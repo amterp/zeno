@@ -439,6 +439,10 @@ change in luminance. It runs on request, outside the gate (`docs/testing.md`, th
 the window. Each look is drawn by code that can ship, so the one chosen becomes the default rather than being drawn
 again. A mock is deleted once its look is chosen, so there may be none open (`docs/mocks.md`).
 
+`tools/ui-map/ui-map serve` shows a board of Zeno's UI states and strings that a person annotates in a browser. It
+describes the commit in `tools/ui-map/as-of.json`, not the current one: leave its screens and strings alone when you
+change the UI, and follow `tools/ui-map/UPDATING.md` when asked to bring it up to date.
+
 `./dev --doctor` says what this repo's own tooling has left running on this machine: every zeno-daemon with the
 socket it serves, any herdr daemon an older Zeno left behind, every checkout's devenv container, each checkout's
 `target/debug/deps` file count, and whatever is currently eating the CPU. It answers the question the load average at

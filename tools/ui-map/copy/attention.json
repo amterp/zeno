@@ -1,0 +1,1515 @@
+[
+  {
+    "id": "attention.banner.spoken-title",
+    "group": "Message banner",
+    "kind": "title",
+    "text": "Message from {author_or_group}",
+    "when": "A message for you arrives. VoiceOver reads this as the banner's name.",
+    "source": "Sources/ZenoMac/Banners.swift:874"
+  },
+  {
+    "id": "attention.banner.in-conversation",
+    "group": "Message banner",
+    "kind": "label",
+    "text": "in {conversation}",
+    "when": "The banner's author is not the agent the conversation is named for. Follows the author's name.",
+    "source": "Sources/ZenoMac/Banners.swift:441"
+  },
+  {
+    "id": "attention.banner.in-group",
+    "group": "Message banner",
+    "kind": "label",
+    "text": "in {group}",
+    "when": "The banner's message was posted in a group. Follows the author's name.",
+    "source": "Sources/ZenoMac/Banners.swift:437"
+  },
+  {
+    "id": "attention.banner.to-you",
+    "group": "Message banner",
+    "kind": "label",
+    "text": "To you",
+    "when": "Every message banner carries this tag.",
+    "source": "Sources/ZenoMac/Banners.swift:597"
+  },
+  {
+    "id": "attention.banner.earlier-day",
+    "group": "Message banner",
+    "kind": "label",
+    "text": "{date} {time}",
+    "when": "The banner's message is from an earlier day.",
+    "source": "Sources/ZenoMac/Banners.swift:236"
+  },
+  {
+    "id": "attention.banner.focus-pane",
+    "group": "Message banner",
+    "kind": "tooltip",
+    "text": "Focus pane",
+    "when": "You hover the pane name in a banner that is about a pane.",
+    "source": "Sources/ZenoMac/Banners.swift:611"
+  },
+  {
+    "id": "attention.banner.open",
+    "group": "Message banner",
+    "kind": "button",
+    "text": "Open",
+    "when": "A message banner is up.",
+    "source": "Sources/ZenoMac/Banners.swift:613"
+  },
+  {
+    "id": "attention.banner.open-help",
+    "group": "Message banner",
+    "kind": "tooltip",
+    "text": "Open the conversation",
+    "when": "You hover Open on a banner.",
+    "source": "Sources/ZenoMac/Banners.swift:615"
+  },
+  {
+    "id": "attention.banner.show-helpers",
+    "group": "Message banner",
+    "kind": "button",
+    "text": "Show Helpers",
+    "when": "The banner says an agent closed with its helpers still running.",
+    "source": "Sources/ZenoMac/Banners.swift:613"
+  },
+  {
+    "id": "attention.banner.show-helpers-help",
+    "group": "Message banner",
+    "kind": "tooltip",
+    "text": "Bring the helpers forward",
+    "when": "You hover Show Helpers on a banner.",
+    "source": "Sources/ZenoMac/Banners.swift:615"
+  },
+  {
+    "id": "attention.banner.dismiss",
+    "group": "Message banner",
+    "kind": "tooltip",
+    "text": "Dismiss, leaving the message unread",
+    "when": "You hover the cross on a banner.",
+    "source": "Sources/ZenoMac/Banners.swift:620"
+  },
+  {
+    "id": "attention.banner.unloaded-one",
+    "group": "Message banner",
+    "kind": "body",
+    "text": "1 message for you from {authors}. {reason}",
+    "when": "One message waits for you and Zeno could not fetch it.",
+    "source": "Sources/ZenoMac/Banners.swift:629"
+  },
+  {
+    "id": "attention.banner.unloaded",
+    "group": "Message banner",
+    "kind": "body",
+    "text": "{count} messages for you from {authors}. {reason}",
+    "when": "Several messages wait for you and Zeno could not fetch them.",
+    "source": "Sources/ZenoMac/Banners.swift:629"
+  },
+  {
+    "id": "attention.banner.unloaded-not-message",
+    "group": "Message banner",
+    "kind": "error",
+    "text": "entry #{seq} in the group's log is not a message",
+    "when": "The banner's message could not be shown because its log entry is something else.",
+    "source": "crates/zeno-seam/src/session/banners.rs:109"
+  },
+  {
+    "id": "attention.banner.unloaded-missing",
+    "group": "Message banner",
+    "kind": "error",
+    "text": "the group's log holds no message #{seq}",
+    "when": "The banner's message is no longer in the group's log.",
+    "source": "crates/zeno-seam/src/session/banners.rs:110"
+  },
+  {
+    "id": "attention.banner.more",
+    "group": "Message banner",
+    "kind": "hint",
+    "text": "More in the conversation",
+    "when": "The message is longer than the banner shows.",
+    "source": "Sources/ZenoMac/Banners.swift:635"
+  },
+  {
+    "id": "attention.banner.wrote-since",
+    "group": "Message banner",
+    "kind": "label",
+    "text": "{author} wrote since",
+    "when": "Another message arrived while you were writing a reply.",
+    "source": "Sources/ZenoMac/Banners.swift:568"
+  },
+  {
+    "id": "attention.reply.pick-help",
+    "group": "Reply banner",
+    "kind": "tooltip",
+    "text": "Pick this answer; send it with or without a note",
+    "when": "You hover an offered answer you have not picked.",
+    "source": "Sources/ZenoMac/AnswerButtons.swift:60"
+  },
+  {
+    "id": "attention.reply.unpick-help",
+    "group": "Reply banner",
+    "kind": "tooltip",
+    "text": "Take this answer back",
+    "when": "You hover the answer you picked.",
+    "source": "Sources/ZenoMac/AnswerButtons.swift:60"
+  },
+  {
+    "id": "attention.reply.recommended",
+    "group": "Reply banner",
+    "kind": "label",
+    "text": "Recommended",
+    "when": "The agent marked one of its answers as the one it recommends.",
+    "source": "Sources/ZenoMac/AnswerButtons.swift:92"
+  },
+  {
+    "id": "attention.reply.picked",
+    "group": "Reply banner",
+    "kind": "label",
+    "text": "Answer: {answer}",
+    "when": "You picked an answer in a banner and have not sent it.",
+    "source": "Sources/ZenoMac/Banners.swift:680"
+  },
+  {
+    "id": "attention.reply.take-back",
+    "group": "Reply banner",
+    "kind": "tooltip",
+    "text": "Take the answer back",
+    "when": "You hover the cross beside the answer you picked.",
+    "source": "Sources/ZenoMac/Banners.swift:685"
+  },
+  {
+    "id": "attention.reply.placeholder",
+    "group": "Reply banner",
+    "kind": "placeholder",
+    "text": "Reply to {author}",
+    "when": "The banner's reply field is empty and no answer is picked.",
+    "source": "Sources/ZenoMac/Banners.swift:707"
+  },
+  {
+    "id": "attention.reply.note-placeholder",
+    "group": "Reply banner",
+    "kind": "placeholder",
+    "text": "Add a note, or send the answer alone",
+    "when": "The banner's reply field is empty and you picked an answer.",
+    "source": "Sources/ZenoMac/Banners.swift:707"
+  },
+  {
+    "id": "attention.reply.send-help",
+    "group": "Reply banner",
+    "kind": "tooltip",
+    "text": "Send ({chord})",
+    "when": "You hover the key that sends the reply.",
+    "source": "Sources/ZenoMac/Banners.swift:744"
+  },
+  {
+    "id": "attention.reply.unbound",
+    "group": "Reply banner",
+    "kind": "label",
+    "text": "unbound",
+    "when": "Send Message has no shortcut, so the send button shows this instead of a chord.",
+    "source": "Sources/ZenoMac/Banners.swift:758"
+  },
+  {
+    "id": "attention.reply.sending",
+    "group": "Reply banner",
+    "kind": "state",
+    "text": "Sending…",
+    "when": "You sent a reply and the daemon has not answered.",
+    "source": "Sources/ZenoMac/Banners.swift:643"
+  },
+  {
+    "id": "attention.reply.refused",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "Not sent: {reason}",
+    "when": "Your reply was not posted.",
+    "source": "Sources/ZenoMac/Banners.swift:645"
+  },
+  {
+    "id": "attention.reply.unknown",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "Perhaps sent: {reason}",
+    "when": "Zeno cannot tell whether your reply was posted.",
+    "source": "Sources/ZenoMac/Banners.swift:649"
+  },
+  {
+    "id": "attention.reply.pick-while-sending",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "a reply from this banner is still being sent, so its answer cannot change now",
+    "when": "You pick another answer while your reply is being sent.",
+    "source": "crates/zeno-core/src/banners.rs:383"
+  },
+  {
+    "id": "attention.reply.no-such-answer",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "the message the banner for {group} shows offers {count} answers, so answer {number} is none of them; nothing was picked",
+    "when": "An answer was picked that the message does not offer.",
+    "source": "crates/zeno-core/src/banners.rs:394"
+  },
+  {
+    "id": "attention.reply.unloaded",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "the banner for {group} could not load its message, so whom a reply would go to is not known and nothing was sent; open the conversation to answer there",
+    "when": "You reply from a banner whose message could not be fetched.",
+    "source": "crates/zeno-core/src/banners.rs:420"
+  },
+  {
+    "id": "attention.reply.to-zeno",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "{author} is Zeno itself, which nobody can address, so nothing was sent",
+    "when": "You reply to a message Zeno itself wrote without asking anything.",
+    "source": "crates/zeno-core/src/banners.rs:430"
+  },
+  {
+    "id": "attention.reply.empty",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "the reply is empty, so nothing was sent",
+    "when": "You send an empty reply.",
+    "source": "crates/zeno-core/src/banners.rs:436"
+  },
+  {
+    "id": "attention.reply.twice",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "a reply from this banner is still being sent; it was not sent again",
+    "when": "You send again before the first send has finished.",
+    "source": "crates/zeno-core/src/banners.rs:440"
+  },
+  {
+    "id": "attention.reply.dismiss-while-sending",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "a reply from this banner is still being sent, so it stays up until the daemon answers; nothing was dismissed",
+    "when": "You dismiss a banner whose reply is still being sent.",
+    "source": "crates/zeno-core/src/banners.rs:478"
+  },
+  {
+    "id": "attention.reply.replaced",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "the banner for {group} now shows message #{new_seq}, not #{old_seq}; nothing was done",
+    "when": "You act on a banner just as a newer message replaces it.",
+    "source": "crates/zeno-core/src/banners.rs:541"
+  },
+  {
+    "id": "attention.reply.gone",
+    "group": "Reply banner",
+    "kind": "error",
+    "text": "no banner for {group} is up, so nothing was done; it may have been answered, dismissed or read",
+    "when": "You act on a banner that has already come down.",
+    "source": "crates/zeno-core/src/banners.rs:546"
+  },
+  {
+    "id": "attention.folded.count",
+    "group": "Folded banners",
+    "kind": "label",
+    "text": "{count} more",
+    "when": "More banners wait than fit, and Zeno does not know who from.",
+    "source": "Sources/ZenoMac/Banners.swift:378"
+  },
+  {
+    "id": "attention.folded.count-from",
+    "group": "Folded banners",
+    "kind": "label",
+    "text": "{count} more, from {authors}",
+    "when": "More banners wait than fit.",
+    "source": "Sources/ZenoMac/Banners.swift:378"
+  },
+  {
+    "id": "attention.folded.names",
+    "group": "Folded banners",
+    "kind": "label",
+    "text": "{names} and {last_name}",
+    "when": "The folded banners come from two or more authors, all of them known.",
+    "source": "Sources/ZenoMac/Banners.swift:374"
+  },
+  {
+    "id": "attention.folded.one-other",
+    "group": "Folded banners",
+    "kind": "label",
+    "text": "{names} and 1 other",
+    "when": "The folded banners come from the named authors and one more.",
+    "source": "Sources/ZenoMac/Banners.swift:376",
+    "assembled": true
+  },
+  {
+    "id": "attention.folded.others",
+    "group": "Folded banners",
+    "kind": "label",
+    "text": "{names} and {count} others",
+    "when": "The folded banners come from the named authors and several more.",
+    "source": "Sources/ZenoMac/Banners.swift:376"
+  },
+  {
+    "id": "attention.folded.show",
+    "group": "Folded banners",
+    "kind": "button",
+    "text": "Show",
+    "when": "More banners wait than fit.",
+    "source": "Sources/ZenoMac/Banners.swift:484"
+  },
+  {
+    "id": "attention.native.blocked",
+    "group": "macOS notification",
+    "kind": "notification",
+    "text": "is waiting on you",
+    "when": "An agent is stopped at a dialog while you are not looking at it. The title is the pane's name.",
+    "source": "Sources/ZenoMac/Notifications.swift:29"
+  },
+  {
+    "id": "attention.native.stuck",
+    "group": "macOS notification",
+    "kind": "notification",
+    "text": "has stopped reading its input",
+    "when": "A pane's program stopped reading its input while you are not looking at it.",
+    "source": "Sources/ZenoMac/Notifications.swift:30"
+  },
+  {
+    "id": "attention.native.done",
+    "group": "macOS notification",
+    "kind": "notification",
+    "text": "has finished",
+    "when": "An agent finished, or a long command ended, while you are not looking at it.",
+    "source": "Sources/ZenoMac/Notifications.swift:31"
+  },
+  {
+    "id": "attention.native.notified",
+    "group": "macOS notification",
+    "kind": "notification",
+    "text": "has something for you",
+    "when": "A program in a pane sent a notification with no text of its own.",
+    "source": "Sources/ZenoMac/Notifications.swift:32"
+  },
+  {
+    "id": "attention.native.fallback",
+    "group": "macOS notification",
+    "kind": "notification",
+    "text": "needs you",
+    "when": "A pane asks for you for a reason this version of Zeno does not know.",
+    "source": "Sources/ZenoMac/Notifications.swift:36"
+  },
+  {
+    "id": "attention.native.messages",
+    "group": "macOS notification",
+    "kind": "notification",
+    "text": "1 message for you",
+    "when": "Messages wait for you while Zeno is not in front and their authors are not known.",
+    "source": "Sources/ZenoMac/Notifications.swift:84"
+  },
+  {
+    "id": "attention.native.messages-many",
+    "group": "macOS notification",
+    "kind": "notification",
+    "text": "{count} messages for you",
+    "when": "Several messages wait for you while Zeno is not in front and their authors are not known.",
+    "source": "Sources/ZenoMac/Notifications.swift:84"
+  },
+  {
+    "id": "attention.native.messages-from-one",
+    "group": "macOS notification",
+    "kind": "notification",
+    "text": "1 message for you from {authors}",
+    "when": "One message waits for you while Zeno is not in front. The title is the group's name.",
+    "source": "Sources/ZenoMac/Notifications.swift:84"
+  },
+  {
+    "id": "attention.native.messages-from",
+    "group": "macOS notification",
+    "kind": "notification",
+    "text": "{count} messages for you from {authors}",
+    "when": "Several messages wait for you while Zeno is not in front. The title is the group's name.",
+    "source": "Sources/ZenoMac/Notifications.swift:84"
+  },
+  {
+    "id": "attention.zeno.long-dialog",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "{agent} has been at a dialog for {time}, it is at a dialog, waiting for somebody to answer it, and nothing is waiting on it. Only somebody at its pane can answer it, so Zeno tells you, once; `zeno pane show --pane {pane}` brings it forward.",
+    "when": "An agent you started has been stopped at a dialog for a long time. Arrives as a banner from Zeno.",
+    "source": "plugins/stalls/notice.lua:168"
+  },
+  {
+    "id": "attention.zeno.unread-message",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "{agent} has had #{seq}, from {authors}, waiting unread for {time}: {reason}. Only somebody at its pane can free it, so Zeno tells you, once; `zeno pane show --pane {pane}` brings it forward.",
+    "when": "An agent has left a message unread for a long time because its pane is stopped. Arrives as a banner from Zeno.",
+    "source": "plugins/stalls/notice.lua:156"
+  },
+  {
+    "id": "attention.zeno.long-wait",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "{agent} has been waiting on {reason} for {time}. Nobody made its pane, so only you are told. {deadline} `zeno pane read --pane {pane} --turn` shows its last turn. Zeno tells you once for each wait.",
+    "when": "An agent you started has been waiting on something for a long time.",
+    "source": "plugins/stalls/notice.lua:189"
+  },
+  {
+    "id": "attention.zeno.wait-no-deadline",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "It gave the wait no deadline, so nothing ends it but its own next turn.",
+    "when": "The deadline part of the line above, when the agent gave none.",
+    "source": "plugins/stalls/notice.lua:179"
+  },
+  {
+    "id": "attention.zeno.wait-deadline",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "Zeno ends the wait and wakes it in {time}, at the deadline it gave.",
+    "when": "The deadline part of the line above, when the agent gave one.",
+    "source": "plugins/stalls/notice.lua:181"
+  },
+  {
+    "id": "attention.zeno.wait-message",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "The wait ends when the message it waits for arrives, and it gave no deadline.",
+    "when": "The deadline part of the line above, when the agent waits for a message.",
+    "source": "plugins/stalls/notice.lua:184"
+  },
+  {
+    "id": "attention.zeno.wait-process",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "The wait ends when the process it waits for exits, and it gave no deadline.",
+    "when": "The deadline part of the line above, when the agent waits for a process to exit.",
+    "source": "plugins/stalls/notice.lua:186"
+  },
+  {
+    "id": "attention.zeno.crashed",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "{agent} crashed {time} ago: its agent ({program}) is gone, and {how}.{crash_report} Nobody made its pane, so only you are told. {what_to_do} Zeno tells you once for each crash.",
+    "when": "An agent you started crashed. Arrives as a banner from Zeno.",
+    "source": "plugins/stalls/notice.lua:217"
+  },
+  {
+    "id": "attention.zeno.crash-signal",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "{signal} ended it (exit status {status})",
+    "when": "How the agent ended, when a signal ended it.",
+    "source": "plugins/stalls/notice.lua:203"
+  },
+  {
+    "id": "attention.zeno.crash-exit",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "it exited with status {status}",
+    "when": "How the agent ended, when it exited with an error.",
+    "source": "plugins/stalls/notice.lua:204"
+  },
+  {
+    "id": "attention.zeno.crash-report-mac",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": " macOS wrote a crash report: {path}.",
+    "when": "Added to the crash message when macOS wrote a crash report.",
+    "source": "plugins/stalls/notice.lua:208"
+  },
+  {
+    "id": "attention.zeno.crash-report-linux",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": " Linux saved a core dump: {path}.",
+    "when": "Added to the crash message when Linux saved a core dump.",
+    "source": "plugins/stalls/notice.lua:208"
+  },
+  {
+    "id": "attention.zeno.crash-resumable",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "Restart Agent in the pane's menu, or `zeno pane restart --pane {pane}`, resumes its session; nothing restarts it unasked.",
+    "when": "What to do about the crash, when the agent's session can be resumed.",
+    "source": "plugins/stalls/notice.lua:213"
+  },
+  {
+    "id": "attention.zeno.crash-lost",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "It had reported no session, so nothing can resume it.",
+    "when": "What to do about the crash, when there is no session to resume.",
+    "source": "plugins/stalls/notice.lua:215"
+  },
+  {
+    "id": "attention.zeno.crash-restart",
+    "group": "Messages Zeno sends you",
+    "kind": "button",
+    "text": "Restart it",
+    "when": "The crash banner offers this as an answer when the agent's session can be resumed.",
+    "source": "plugins/stalls/init.lua:323"
+  },
+  {
+    "id": "attention.zeno.helper-dialog",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "{helper}, a helper of {parent}, has been at a dialog for {time}, and its parent has not answered it. Only somebody at its pane can answer it now, so Zeno tells you, once. `zeno pane show --pane {pane}` brings it forward.",
+    "when": "A helper has been stopped at a dialog and the agent that made it has not answered.",
+    "source": "plugins/helpers/init.lua:255"
+  },
+  {
+    "id": "attention.zeno.orphan-one",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "{parent} closed; its helper {helper} is still running, and closes once it is idle. `zeno pane show --helpers-of {parent_id}` brings it forward, and it then stays open until you close it.",
+    "when": "An agent closed while one of its helpers was still running.",
+    "source": "plugins/helpers/init.lua:112"
+  },
+  {
+    "id": "attention.zeno.orphans",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "{parent} closed; {count} of its helpers are still running, and each closes once it is idle: {helpers}. `zeno pane show --helpers-of {parent_id}` brings them forward, and they then stay open until you close them.",
+    "when": "An agent closed while several of its helpers were still running.",
+    "source": "plugins/helpers/init.lua:117"
+  },
+  {
+    "id": "attention.zeno.watch-ended",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "watch {id} {reason}",
+    "when": "A watch set with zeno watch --notify ended.",
+    "source": "plugins/watch/init.lua:216"
+  },
+  {
+    "id": "attention.zeno.watch-matched",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "matched {what_it_watched}{notes}",
+    "when": "The reason in the line above, when what the watch looked for happened.",
+    "source": "plugins/watch/init.lua:242"
+  },
+  {
+    "id": "attention.zeno.watch-timed-out",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "timed out after {time}",
+    "when": "The reason in the line above, when the watch ran out of time.",
+    "source": "plugins/watch/init.lua:221"
+  },
+  {
+    "id": "attention.zeno.watch-pane-closed",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "failed: watched pane {name} closed",
+    "when": "The reason in the line above, when the pane it watched closed.",
+    "source": "plugins/watch/init.lua:496"
+  },
+  {
+    "id": "attention.zeno.watch-pane-unreachable",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "failed: watched pane {name} is unreachable",
+    "when": "The reason in the line above, when the pane it watched is on a machine that cannot be reached.",
+    "source": "plugins/watch/init.lua:510"
+  },
+  {
+    "id": "attention.zeno.watch-pane-gone",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "failed: watched pane {name} closed permanently",
+    "when": "The reason in the line above, when the pane it watched closed and cannot be reopened.",
+    "source": "plugins/watch/init.lua:521"
+  },
+  {
+    "id": "attention.zeno.watch-output",
+    "group": "Messages Zeno sends you",
+    "kind": "body",
+    "text": "watch {id} output #{number} [{machine}]",
+    "when": "A watch on a command's output has new lines, which follow.",
+    "source": "plugins/watch/stream.lua:135"
+  },
+  {
+    "id": "attention.zeno.watch-action-failed",
+    "group": "Messages Zeno sends you",
+    "kind": "error",
+    "text": "watch {id} action {reason}",
+    "when": "The command a watch was to run did not run or did not succeed.",
+    "source": "plugins/watch/action.lua:10"
+  },
+  {
+    "id": "attention.zeno.watch-action-timeout",
+    "group": "Messages Zeno sends you",
+    "kind": "error",
+    "text": "timed out",
+    "when": "The reason in the line above, when the command took too long.",
+    "source": "plugins/watch/action.lua:25"
+  },
+  {
+    "id": "attention.zeno.watch-action-status",
+    "group": "Messages Zeno sends you",
+    "kind": "error",
+    "text": "exited with status {status}",
+    "when": "The reason in the line above, when the command failed.",
+    "source": "plugins/watch/action.lua:26"
+  },
+  {
+    "id": "attention.zeno.watch-action-signal",
+    "group": "Messages Zeno sends you",
+    "kind": "error",
+    "text": "exited on signal {signal}",
+    "when": "The reason in the line above, when a signal ended the command.",
+    "source": "plugins/watch/action.lua:27"
+  },
+  {
+    "id": "attention.zeno.watch-action-not-run",
+    "group": "Messages Zeno sends you",
+    "kind": "error",
+    "text": "could not run",
+    "when": "The reason in the line above, when nothing more is known.",
+    "source": "plugins/watch/action.lua:28"
+  },
+  {
+    "id": "attention.zeno.watch-action-not-started",
+    "group": "Messages Zeno sends you",
+    "kind": "error",
+    "text": "could not start",
+    "when": "The reason in the line above, when the command never began.",
+    "source": "plugins/watch/action.lua:33"
+  },
+  {
+    "id": "attention.zeno.watch-action-limit",
+    "group": "Messages Zeno sends you",
+    "kind": "error",
+    "text": "could not start (exec limit reached)",
+    "when": "The reason in the line above, when the plugin already runs too many commands.",
+    "source": "plugins/watch/action.lua:33"
+  },
+  {
+    "id": "attention.zeno.watch-action-unrecorded",
+    "group": "Messages Zeno sends you",
+    "kind": "error",
+    "text": "could not record its launch",
+    "when": "The reason in the line above, when the launch could not be saved first.",
+    "source": "plugins/watch/action.lua:47"
+  },
+  {
+    "id": "attention.zeno.watch-action-unscheduled",
+    "group": "Messages Zeno sends you",
+    "kind": "error",
+    "text": "could not schedule its launch",
+    "when": "The reason in the line above, when the launch could not be scheduled.",
+    "source": "plugins/watch/action.lua:52"
+  },
+  {
+    "id": "attention.card.info",
+    "group": "Cards from plugins",
+    "kind": "label",
+    "text": "Information",
+    "when": "VoiceOver reads this before the title of an information card, where it is the only name for the icon.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:90"
+  },
+  {
+    "id": "attention.card.success",
+    "group": "Cards from plugins",
+    "kind": "label",
+    "text": "Success",
+    "when": "VoiceOver reads this before the title of a success card, where it is the only name for the icon.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:91"
+  },
+  {
+    "id": "attention.card.warning",
+    "group": "Cards from plugins",
+    "kind": "label",
+    "text": "Warning",
+    "when": "VoiceOver reads this before the title of a warning card, where it is the only name for the icon.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:92"
+  },
+  {
+    "id": "attention.card.error",
+    "group": "Cards from plugins",
+    "kind": "label",
+    "text": "Error",
+    "when": "VoiceOver reads this before the title of an error card, where it is the only name for the icon.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:93"
+  },
+  {
+    "id": "attention.card.critical",
+    "group": "Cards from plugins",
+    "kind": "label",
+    "text": "Zeno error",
+    "when": "VoiceOver reads this before the title of a card from Zeno about a serious error.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:94"
+  },
+  {
+    "id": "attention.card.untitled",
+    "group": "Cards from plugins",
+    "kind": "label",
+    "text": "Overlay",
+    "when": "VoiceOver reads this for a card with no title.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:178"
+  },
+  {
+    "id": "attention.card.provenance",
+    "group": "Cards from plugins",
+    "kind": "label",
+    "text": "{publisher} on {machine}",
+    "when": "A card says which plugin or program drew it, and on which machine.",
+    "source": "crates/zeno-seam/src/session/overlays.rs:702"
+  },
+  {
+    "id": "attention.card.dismiss",
+    "group": "Cards from plugins",
+    "kind": "tooltip",
+    "text": "Dismiss",
+    "when": "You hover the cross on a card.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:214"
+  },
+  {
+    "id": "attention.card.preview-loading",
+    "group": "Cards from plugins",
+    "kind": "state",
+    "text": "Loading…",
+    "when": "You hover a link whose plugin is still fetching a preview.",
+    "source": "crates/zeno-seam/src/session/overlays.rs:143"
+  },
+  {
+    "id": "attention.card.preview-unavailable",
+    "group": "Cards from plugins",
+    "kind": "state",
+    "text": "Preview unavailable",
+    "when": "You hover a link whose plugin could not fetch a preview.",
+    "source": "crates/zeno-seam/src/session/overlays.rs:144"
+  },
+  {
+    "id": "attention.card.link-open",
+    "group": "Cards from plugins",
+    "kind": "button",
+    "text": "Open",
+    "when": "A link card is pinned and its rule opens a web page.",
+    "source": "Sources/ZenoMac/Overlays/LinkMatchTracker.swift:205"
+  },
+  {
+    "id": "attention.card.link-run",
+    "group": "Cards from plugins",
+    "kind": "button",
+    "text": "Run",
+    "when": "A link card is pinned and its rule runs a plugin action.",
+    "source": "Sources/ZenoMac/Overlays/LinkMatchTracker.swift:205"
+  },
+  {
+    "id": "attention.stack.more",
+    "group": "Several cards at once",
+    "kind": "label",
+    "text": "{count} more",
+    "when": "More cards are up than fit.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:441"
+  },
+  {
+    "id": "attention.stack.all",
+    "group": "Several cards at once",
+    "kind": "label",
+    "text": "Showing all",
+    "when": "You opened the stack to see every card.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:441"
+  },
+  {
+    "id": "attention.stack.show",
+    "group": "Several cards at once",
+    "kind": "button",
+    "text": "Show",
+    "when": "More cards are up than fit.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:444"
+  },
+  {
+    "id": "attention.stack.hide",
+    "group": "Several cards at once",
+    "kind": "button",
+    "text": "Hide",
+    "when": "You opened the stack to see every card.",
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:444"
+  },
+  {
+    "id": "attention.stack.spoken-more",
+    "group": "Several cards at once",
+    "kind": "label",
+    "text": "More overlays folded",
+    "when": "VoiceOver says this when a stack of cards folds.",
+    "source": "Sources/ZenoMac/Overlays/OverlayHost.swift:809"
+  },
+  {
+    "id": "attention.stack.spoken-all",
+    "group": "Several cards at once",
+    "kind": "label",
+    "text": "All overlays shown",
+    "when": "VoiceOver says this when a stack of cards opens.",
+    "source": "Sources/ZenoMac/Overlays/OverlayHost.swift:809"
+  },
+  {
+    "id": "attention.card-reply.placeholder",
+    "group": "Replying on a card",
+    "kind": "placeholder",
+    "text": "Reply",
+    "when": "A card takes a reply and its plugin gave the field no hint.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:223"
+  },
+  {
+    "id": "attention.card-reply.send",
+    "group": "Replying on a card",
+    "kind": "button",
+    "text": "Send",
+    "when": "A card takes a written reply and its plugin did not name the button.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:248"
+  },
+  {
+    "id": "attention.card-reply.submit",
+    "group": "Replying on a card",
+    "kind": "button",
+    "text": "Submit",
+    "when": "A card takes a picked answer and nothing written.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:248"
+  },
+  {
+    "id": "attention.card-reply.send-help",
+    "group": "Replying on a card",
+    "kind": "tooltip",
+    "text": "{button} ({chord})",
+    "when": "You hover the button that sends your answer.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:258"
+  },
+  {
+    "id": "attention.card-reply.sending",
+    "group": "Replying on a card",
+    "kind": "state",
+    "text": "Sending…",
+    "when": "Your answer is on its way to the plugin.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:265"
+  },
+  {
+    "id": "attention.card-reply.refused",
+    "group": "Replying on a card",
+    "kind": "error",
+    "text": "Not delivered: {reason}",
+    "when": "The plugin or its machine refused your answer.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:267"
+  },
+  {
+    "id": "attention.card-reply.uncertain",
+    "group": "Replying on a card",
+    "kind": "error",
+    "text": "May not have arrived: {reason}",
+    "when": "Zeno cannot tell whether your answer arrived.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:269"
+  },
+  {
+    "id": "attention.card-reply.not-connected",
+    "group": "Replying on a card",
+    "kind": "error",
+    "text": "Zeno is not connected to the machine that asked",
+    "when": "The reason in the line above, when the card's machine is disconnected.",
+    "source": "crates/zeno-seam/src/session/daemon_overlays.rs:86"
+  },
+  {
+    "id": "attention.card-reply.no-answer",
+    "group": "Replying on a card",
+    "kind": "error",
+    "text": "the machine that asked did not answer",
+    "when": "The reason in the line above, when the card's machine said nothing in time.",
+    "source": "crates/zeno-seam/src/session/daemon_overlays.rs:107"
+  },
+  {
+    "id": "attention.card-reply.ended",
+    "group": "Replying on a card",
+    "kind": "error",
+    "text": "the card ended before its publisher acknowledged the submission",
+    "when": "The card went away before its plugin confirmed your answer.",
+    "source": "crates/zeno-core/src/overlay/ledger.rs:580"
+  },
+  {
+    "id": "attention.card-reply.retry",
+    "group": "Replying on a card",
+    "kind": "button",
+    "text": "Retry",
+    "when": "Your answer did not arrive, or may not have.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:283"
+  },
+  {
+    "id": "attention.card-reply.orphaned",
+    "group": "Replying on a card",
+    "kind": "error",
+    "text": "This card is gone, so what you wrote was not sent.",
+    "when": "A card went away while you were writing in it.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:291"
+  },
+  {
+    "id": "attention.card-reply.copy",
+    "group": "Replying on a card",
+    "kind": "button",
+    "text": "Copy",
+    "when": "A card went away while you were writing in it.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:297"
+  },
+  {
+    "id": "attention.card-reply.discard",
+    "group": "Replying on a card",
+    "kind": "button",
+    "text": "Discard",
+    "when": "A card went away while you were writing in it.",
+    "source": "Sources/ZenoMac/Overlays/OverlayReply.swift:298"
+  },
+  {
+    "id": "attention.card-reply.closed",
+    "group": "Replying on a card",
+    "kind": "error",
+    "text": "that overlay is no longer shown in this window",
+    "when": "You answer a card that has just closed.",
+    "source": "crates/zeno-seam/src/session/overlays.rs:1198"
+  },
+  {
+    "id": "attention.card-reply.replaced",
+    "group": "Replying on a card",
+    "kind": "error",
+    "text": "that overlay was replaced; nothing was sent",
+    "when": "You answer a card just as its plugin changes it.",
+    "source": "crates/zeno-seam/src/session/overlays.rs:1214"
+  },
+  {
+    "id": "attention.card-reply.daemon-gone",
+    "group": "Replying on a card",
+    "kind": "error",
+    "text": "the daemon that published that overlay is gone",
+    "when": "You answer a card whose machine is no longer attached.",
+    "source": "crates/zeno-seam/src/session/overlays.rs:1217"
+  },
+  {
+    "id": "attention.card-reply.other-window",
+    "group": "Replying on a card",
+    "kind": "error",
+    "text": "another window answers that overlay",
+    "when": "The same card is up in two windows and you answer the one that cannot take it.",
+    "source": "crates/zeno-seam/src/session/overlays.rs:1245"
+  },
+  {
+    "id": "attention.problem.hide",
+    "group": "Problem box",
+    "kind": "tooltip",
+    "text": "Hide this until it changes. It stays counted until the cause is fixed.",
+    "when": "You hover the cross on the problem box at the foot of the sidebar.",
+    "source": "Sources/ZenoMac/Problems.swift:164"
+  },
+  {
+    "id": "attention.problem.more",
+    "group": "Problem box",
+    "kind": "label",
+    "text": "+{count} more",
+    "when": "More than one problem is outstanding. The box shows the worst.",
+    "source": "Sources/ZenoMac/Problems.swift:200"
+  },
+  {
+    "id": "attention.problem.collapsed",
+    "group": "Problem box",
+    "kind": "tooltip",
+    "text": "{count} still outstanding. Click to read.",
+    "when": "You hid the problem box and hover the count that remains.",
+    "source": "Sources/ZenoMac/Problems.swift:215"
+  },
+  {
+    "id": "attention.problem.reattach",
+    "group": "Problem box",
+    "kind": "button",
+    "text": "Reattach",
+    "when": "The problem is a pane that is no longer drawn.",
+    "source": "crates/zeno-core/src/problems.rs:95"
+  },
+  {
+    "id": "attention.problem.restart",
+    "group": "Problem box",
+    "kind": "button",
+    "text": "Restart…",
+    "when": "The problem is a pane whose program stopped reading its input.",
+    "source": "crates/zeno-core/src/problems.rs:96"
+  },
+  {
+    "id": "attention.problem.reconnect",
+    "group": "Problem box",
+    "kind": "button",
+    "text": "Reconnect SSH",
+    "when": "The problem is a slow connection to an SSH machine.",
+    "source": "crates/zeno-core/src/problems.rs:97"
+  },
+  {
+    "id": "attention.pane.not-painting",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "Input reached the pane {pane} over {waited} ago and it has painted nothing since. It shows whatever it painted last, so it reads as a program that has stopped rather than a pane that has - the agent behind it goes on working and every other pane in the window is unaffected. Usual causes: the bridge carrying this pane's output has wedged or gone without saying so, or its daemon has stopped sending this one pane's output while it goes on answering everything else. The run log carries `bridge.painted` for as long as output arrives, and `bridge.ended` or `link.bridge.gone` when a bridge ends; output the daemon did not send is explained in the daemon's own log on its own machine. {reattach} starts a new bridge and leaves the agent alone. A pane that is fine says this too if what is running in it turned echo off - a password prompt - and takes it back the moment anything paints.",
+    "when": "You typed in a pane and nothing on it has changed for a while.",
+    "source": "crates/zeno-core/src/painting.rs:533"
+  },
+  {
+    "id": "attention.pane.not-reading",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "Input reached the pane {pane} over {waited} ago and nothing has painted since, because its program, {program} (pid {pid}), has stopped reading its input: it has left {bytes} unread. The pane, its bridge and its daemon are fine, so a reattach would change nothing. {way_out}; this goes the moment it reads again. Its daemon's log carries `daemon.pane.unread_input` from when it stopped.",
+    "when": "You typed in a pane whose program has stopped reading its input.",
+    "source": "crates/zeno-core/src/painting.rs:564"
+  },
+  {
+    "id": "attention.pane.not-reading-restart",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "Interrupting the program frees it, and Restart ends it and resumes its session",
+    "when": "The way out in the line above, when the agent's session can be resumed.",
+    "source": "crates/zeno-core/src/painting.rs:559"
+  },
+  {
+    "id": "attention.pane.not-reading-manual",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "Interrupting the program, or ending it and resuming its session, frees it",
+    "when": "The way out in the line above, when Zeno knows no session to resume.",
+    "source": "crates/zeno-core/src/painting.rs:561"
+  },
+  {
+    "id": "attention.pane.no-bridge",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "The pane {pane} has had a socket open for over {waited}, and no bridge has attached - the bridge that draws this pane either never started or cannot reach the socket or its daemon. The pane shows what it last drew and nothing typed into it appears, so it looks frozen rather than broken; every other pane in the window is unaffected. Zeno asks for another bridge every {asking} and keeps asking; {reattach} asks now. The run log has the cause: look for `link.accept.failed`, `bridge.exited.reported` and `pane.channel.unavailable`.",
+    "when": "Nothing has connected a pane to its daemon since it opened.",
+    "source": "crates/zeno-core/src/typeable.rs:562"
+  },
+  {
+    "id": "attention.pane.held-elsewhere",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "The pane {pane} has been dark for over {waited}: something else was drawing it when this window asked, and the daemon lets one bridge draw a pane at a time. The agent behind it is untouched and every other pane in the window is unaffected. {reattach} takes it over from whatever holds it.",
+    "when": "Something else was already drawing the pane when this window asked for it.",
+    "source": "crates/zeno-core/src/typeable.rs:578"
+  },
+  {
+    "id": "attention.pane.connection-lost",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "The pane {pane} lost the connection carrying it and has not got one back within {waited}. It shows what it last painted and takes no keystrokes; the agent behind it is untouched, and panes on other machines in this window are unaffected. Check that the machine holding it is reachable - the run log says `tunnel.down` when the connection is the reason, and Zeno keeps asking for a bridge until one dials. {reattach} asks now, once the machine is back.",
+    "when": "A pane lost its connection and has not got one back.",
+    "source": "crates/zeno-core/src/typeable.rs:588"
+  },
+  {
+    "id": "attention.pane.taken-over",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "Another bridge took over the pane {pane} - most often another Zeno window showing the same machine - so this window has stopped drawing it. Nothing is broken: the daemon lets one bridge draw a pane at a time, the agent behind it is untouched, and every other pane in this window is unaffected. Work in the window that is showing it now, or bring it back here with Reattach or {command}, which takes it from that window.",
+    "when": "Another Zeno window started drawing the pane.",
+    "source": "crates/zeno-core/src/respawn.rs:365"
+  },
+  {
+    "id": "attention.pane.gave-up",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "Zeno started {tried} bridges for the pane {pane} and each one ended within {seconds} seconds, so it has stopped. This pane shows what it last painted, and what is typed into it reaches the program without being drawn; every other pane in the window is unaffected. The run log says why each one ended - most often the bridge could not reach the daemon, which for a pane on another machine is the ssh connection to it being down. Once that is fixed, {command} asks for another bridge, which is the way back that keeps the agent - closing the pane also gets a fresh bridge, by ending what is running in it.",
+    "when": "Zeno tried several times to draw the pane and each try ended at once.",
+    "source": "crates/zeno-core/src/respawn.rs:384"
+  },
+  {
+    "id": "attention.pane.unconfirmed",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "Zeno asked {daemon} for {asked}, to be called {pane}, and has not heard back, so it may still appear. The window shows it as soon as {daemon} says so. Splitting the same pane again before then may make two; `zeno window` lists what the machine holds once it answers, and `zeno pane close --pane {pane}` ends a pane that was made after all.",
+    "when": "You made a pane and its machine has not confirmed it.",
+    "source": "crates/zeno-core/src/unconfirmed.rs:152"
+  },
+  {
+    "id": "attention.pane.unconfirmed-beside",
+    "group": "A pane that stopped working",
+    "kind": "error",
+    "text": "a pane beside {from}",
+    "when": "What was asked for in the line above, when it was a split.",
+    "source": "crates/zeno-core/src/unconfirmed.rs:145"
+  },
+  {
+    "id": "attention.machine.unreachable",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno has tried {failures} times to reopen the connection to {host} and none of them has held. Every pane on that machine is showing what it last painted and its agent states are a guess about the present; panes on other machines in this window are unaffected, and so is the work on {host} itself - the daemon there keeps running and its agents keep going. Check that {host} is reachable, and whether a VPN needs reconnecting. Zeno keeps trying about every {seconds} seconds and the panes come back on their own once it answers, so relaunching is not necessary and would cost the panes on every other machine.",
+    "when": "Zeno has failed several times to reconnect to an SSH machine.",
+    "source": "crates/zeno-core/src/reconnect.rs:160"
+  },
+  {
+    "id": "attention.machine.slow",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "{daemon} has been slow to answer, over {ms} ms {times} times in a row, so what you type in its panes shows late.",
+    "when": "An SSH machine has answered slowly several times in a row.",
+    "source": "crates/zeno-seam/src/session/ssh_latency.rs:196"
+  },
+  {
+    "id": "attention.machine.slow-split",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "SSH takes {ssh_ms} ms and its daemon adds {daemon_ms} ms.",
+    "when": "Follows the line above and says where the time goes.",
+    "source": "crates/zeno-seam/src/session/ssh_latency.rs:205"
+  },
+  {
+    "id": "attention.machine.slow-ssh",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "SSH takes {ssh_ms} ms, and its daemon could not be timed: {reason}.",
+    "when": "Follows the first line when only SSH could be timed.",
+    "source": "crates/zeno-seam/src/session/ssh_latency.rs:210"
+  },
+  {
+    "id": "attention.machine.slow-untimed",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "SSH could not be timed: {reason}.",
+    "when": "Follows the first line when SSH could not be timed.",
+    "source": "crates/zeno-seam/src/session/ssh_latency.rs:213"
+  },
+  {
+    "id": "attention.machine.slow-reconnect",
+    "group": "Machines and daemons",
+    "kind": "hint",
+    "text": "A new connection helps when this machine has changed networks.",
+    "when": "Ends the slow machine problem when a new connection could help.",
+    "source": "crates/zeno-seam/src/session/ssh_latency.rs:216"
+  },
+  {
+    "id": "attention.machine.slow-busy",
+    "group": "Machines and daemons",
+    "kind": "hint",
+    "text": "The delay is on that machine rather than in the connection, so look at what is keeping it busy.",
+    "when": "Ends the slow machine problem when the machine itself is the cause.",
+    "source": "crates/zeno-seam/src/session/ssh_latency.rs:218"
+  },
+  {
+    "id": "attention.machine.log-delay",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "The link to {daemon} delivered daemon log records about {delay_sec} seconds late. The daemon had already written those records during the delay.",
+    "when": "The connection to a machine delivered its daemon's log late.",
+    "source": "crates/zeno-core/src/painting/link.rs:99"
+  },
+  {
+    "id": "attention.daemon.not-started",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno could not start its own daemon on this machine: {refusal}. This window has no panes until it does. Zeno keeps trying about every {backoff} seconds and the panes arrive on their own once it answers, so relaunching is not necessary.",
+    "when": "Zeno could not start its own daemon and keeps trying.",
+    "source": "crates/zeno-seam/src/session/attaching.rs:462"
+  },
+  {
+    "id": "attention.daemon.not-reached",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno could not reach the daemon {daemon}: {refusal}. Its panes are absent from this window, and every other daemon's are unaffected. Zeno keeps trying about every {seconds} seconds and its panes arrive on their own once it answers, so relaunching is not necessary. Check that the daemon is running and that the machine it is on is reachable.",
+    "when": "Zeno could not reach a daemon your config names and keeps trying.",
+    "source": "crates/zeno-seam/src/session/attaching.rs:468"
+  },
+  {
+    "id": "attention.daemon.stopped-trying",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "{whose}: {refusal}. Waiting will not change that, so Zeno has stopped trying, and this daemon's panes are absent from the window until it is fixed and Zeno is relaunched. Every other daemon's panes are unaffected.",
+    "when": "Zeno could not reach a daemon for a reason that waiting will not fix.",
+    "source": "crates/zeno-seam/src/session/attaching.rs:486"
+  },
+  {
+    "id": "attention.daemon.stopped-own",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno could not start its own daemon on this machine",
+    "when": "Begins the line above when it is Zeno's own daemon.",
+    "source": "crates/zeno-seam/src/session/attaching.rs:481"
+  },
+  {
+    "id": "attention.daemon.stopped-named",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno could not reach the daemon {daemon}",
+    "when": "Begins the line above when your config names the daemon.",
+    "source": "crates/zeno-seam/src/session/attaching.rs:483"
+  },
+  {
+    "id": "attention.daemon.no-binary-path",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "this app was not told where its zeno-daemon is, so there is no daemon to start and this window will render nothing. A build stages it beside the bridge; this is a bug in how the shell starts Zeno.",
+    "when": "The reason in the lines above, when the app does not know where its daemon is.",
+    "source": "crates/zeno-seam/src/session/attaching.rs:516"
+  },
+  {
+    "id": "attention.daemon.not-program",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "the zeno-daemon at {path} is not a program this machine can run",
+    "when": "The reason in the lines above, when the daemon file cannot be run.",
+    "source": "crates/zeno-seam/src/session/attaching.rs:535"
+  },
+  {
+    "id": "attention.daemon.missing",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "there is no zeno-daemon at {path} ({error})",
+    "when": "The reason in the lines above, when the daemon file is not there.",
+    "source": "crates/zeno-seam/src/session/attaching.rs:538"
+  },
+  {
+    "id": "attention.daemon.no-state",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "the daemon {daemon} did not send its state within {seconds}s",
+    "when": "The reason in the lines above, when a daemon connected and then said nothing.",
+    "source": "crates/zeno-seam/src/session/attaching.rs:610"
+  },
+  {
+    "id": "attention.daemon.none-answer",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "none of the daemons the config named is answering: {daemons}. This window has no session behind it, so it renders nothing and ignores the keyboard. A `daemon.unavailable` record in the run log says what each one refused with; the usual causes are a daemon that is not running, a socket path that has moved, and an ssh host that is not reachable.",
+    "when": "None of the daemons your config names answered when Zeno opened.",
+    "source": "crates/zeno-seam/src/session/attaching.rs:645"
+  },
+  {
+    "id": "attention.daemon.no-home",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno cannot work out where its daemon's socket goes, because nothing in the environment says where home is - neither ZENO_HOME nor HOME. This window will render nothing. Give the daemon a `socket` in the config file to say outright.",
+    "when": "Zeno cannot find your home directory.",
+    "source": "crates/zeno-seam/src/session/reach.rs:725"
+  },
+  {
+    "id": "attention.daemon.restarted",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "{daemon} restarted, so {which} came back from its saved state with new processes: each shell starts again in its directory, under the scrollback it had unless `persist_scrollback` is off.",
+    "when": "A daemon stopped and started again and brought its panes back.",
+    "source": "crates/zeno-core/src/mirror/restart.rs:113"
+  },
+  {
+    "id": "attention.daemon.restarted-empty",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "{daemon} restarted with nothing saved to bring back, so {panes} it held did not come back.",
+    "when": "A daemon stopped and started again with nothing to bring back.",
+    "source": "crates/zeno-core/src/mirror/restart.rs:119"
+  },
+  {
+    "id": "attention.daemon.resumed-one",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": " The daemon resumed 1 agent in its session ({agent}).",
+    "when": "Follows the restart line when one agent carried on in its session.",
+    "source": "crates/zeno-core/src/mirror/restart.rs:129"
+  },
+  {
+    "id": "attention.daemon.resumed",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": " The daemon resumed {count} agents in their sessions ({agents}).",
+    "when": "Follows the restart line when several agents carried on in their sessions.",
+    "source": "crates/zeno-core/src/mirror/restart.rs:136"
+  },
+  {
+    "id": "attention.daemon.stopped-one",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": " 1 agent stopped and has to be started again ({agent}).",
+    "when": "Follows the restart line when one agent did not carry on.",
+    "source": "crates/zeno-core/src/mirror/restart.rs:146"
+  },
+  {
+    "id": "attention.daemon.stopped",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": " {count} agents stopped and have to be started again ({agents}).",
+    "when": "Follows the restart line when several agents did not carry on.",
+    "source": "crates/zeno-core/src/mirror/restart.rs:153"
+  },
+  {
+    "id": "attention.daemon.lost",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": " {panes} did not come back: {names}. The daemon's log says why.",
+    "when": "Follows the restart line when some panes did not come back.",
+    "source": "crates/zeno-core/src/mirror/restart.rs:162"
+  },
+  {
+    "id": "attention.handover.unfinished",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno could not finish the handoff for {daemon}: {detail}.",
+    "when": "You opened a newer Zeno and the older daemon could not finish handing over its panes.",
+    "source": "crates/zeno-seam/src/session/reach.rs:469"
+  },
+  {
+    "id": "attention.handover.gone",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno asked the daemon {daemon} (version {running}) to hand its panes to the one this Zeno carries ({ours}), and it stopped answering: {detail}. Its log beside its socket says why.",
+    "when": "You opened a newer Zeno and the older daemon stopped answering while handing over its panes.",
+    "source": "crates/zeno-seam/src/session/reach.rs:491"
+  },
+  {
+    "id": "attention.handover.unanswered",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno asked the daemon {daemon} (version {running}) to hand its panes to the one this Zeno carries ({ours}), and it has not answered. The handoff may still be under way; the window reconnects by itself if it goes through.",
+    "when": "You opened a newer Zeno and the older daemon has not said whether it handed over its panes.",
+    "source": "crates/zeno-seam/src/session/reach.rs:514"
+  },
+  {
+    "id": "attention.handover.refused",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "The daemon {daemon} is version {running} and this Zeno carries {ours}, and it did not hand its panes to the newer one: {why}. Its panes keep running and nothing in them is lost; the newer daemon's fixes, and the plugins in your config, reach them only once it hands over, which Zeno asks for again at its next launch.",
+    "when": "You opened a newer Zeno and the older daemon kept its panes.",
+    "source": "crates/zeno-seam/src/session/reach.rs:560"
+  },
+  {
+    "id": "attention.daemon.app-gone",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "macOS may refuse files to panes on this machine. Their daemon was started by {app}, which is no longer there, so programs in them may get \"Operation not permitted\" on an external drive or in a protected folder, with no prompt. {remedy}.",
+    "when": "The app that started this Mac's daemon has been removed.",
+    "source": "crates/zeno-seam/src/session/reach/app_gone.rs:117"
+  },
+  {
+    "id": "attention.daemon.app-gone-reopen",
+    "group": "Machines and daemons",
+    "kind": "hint",
+    "text": "Quit Zeno and open it again: it asks that daemon to hand its panes to this Zeno's, which ends nothing",
+    "when": "Ends the line above when opening Zeno again fixes it.",
+    "source": "crates/zeno-seam/src/session/reach/app_gone.rs:109"
+  },
+  {
+    "id": "attention.daemon.app-gone-update",
+    "group": "Machines and daemons",
+    "kind": "hint",
+    "text": "This Zeno cannot replace that daemon. Updating Zeno does, and ends nothing",
+    "when": "Ends the line above when only a newer Zeno fixes it.",
+    "source": "crates/zeno-seam/src/session/reach/app_gone.rs:113"
+  },
+  {
+    "id": "attention.daemon.other-install",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Another Zeno install's daemon on this machine holds panes this window cannot show: {installs}. This Zeno is install {this_install} and runs a daemon of its own, so the agents in those panes keep running out of its sight. Open the Zeno they belong to to see them; `zeno daemons` lists every daemon here and how to end one.",
+    "when": "Another copy of Zeno is running panes on this Mac.",
+    "source": "crates/zeno-seam/src/session/other_installs.rs:112"
+  },
+  {
+    "id": "attention.daemon.other-install-checkout",
+    "group": "Machines and daemons",
+    "kind": "hint",
+    "text": " A build meant to replace the installed Zeno has to be built for its install, with ZENO_INSTALL: tools/install-main in a Zeno checkout does that.",
+    "when": "Added to the line above when this Zeno was built from a checkout.",
+    "source": "crates/zeno-seam/src/session/other_installs.rs:120"
+  },
+  {
+    "id": "attention.ssh.not-remembered",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno could not remember which local daemon owns the SSH links. {error}",
+    "when": "Zeno could not write down which daemon holds your SSH connections.",
+    "source": "crates/zeno-seam/src/session/machine_links.rs:210"
+  },
+  {
+    "id": "attention.ssh.not-kept",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "The local daemon could not keep the SSH configuration. {reason}",
+    "when": "The daemon on this Mac refused the list of SSH machines.",
+    "source": "crates/zeno-seam/src/session/machine_links.rs:249"
+  },
+  {
+    "id": "attention.ssh.not-forgotten",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Zeno could not forget the previous SSH coordinator. {error}",
+    "when": "Zeno could not clear its note of which daemon held your SSH connections.",
+    "source": "crates/zeno-seam/src/session/machine_links.rs:307"
+  },
+  {
+    "id": "attention.pane.reopened-apart",
+    "group": "Machines and daemons",
+    "kind": "error",
+    "text": "Reopened {callsign} in a tab of its own because {why}.",
+    "when": "You reopened a pane and it could not go back into the tab it came from.",
+    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:1238"
+  },
+  {
+    "id": "attention.hotkey.quick-terminal",
+    "group": "Shortcuts macOS refused",
+    "kind": "error",
+    "text": "Quick Terminal shortcut. {reason}",
+    "when": "The quick terminal's global shortcut could not be set. The reason follows.",
+    "source": "Sources/ZenoMac/GlobalHotkeys.swift:86"
+  },
+  {
+    "id": "attention.hotkey.global",
+    "group": "Shortcuts macOS refused",
+    "kind": "error",
+    "text": "[global_keymap] {action}. {reason}",
+    "when": "A shortcut in [global_keymap] could not be set.",
+    "source": "Sources/ZenoMac/GlobalHotkeys.swift:92"
+  },
+  {
+    "id": "attention.hotkey.unsupported",
+    "group": "Shortcuts macOS refused",
+    "kind": "error",
+    "text": "macOS cannot register {chord} as a global shortcut.",
+    "when": "macOS has no way to set the shortcut.",
+    "source": "Sources/ZenoMac/GlobalHotkeys.swift:109"
+  },
+  {
+    "id": "attention.hotkey.duplicate",
+    "group": "Shortcuts macOS refused",
+    "kind": "error",
+    "text": "{chord} is also assigned to another global shortcut.",
+    "when": "Two global shortcuts use the same keys.",
+    "source": "Sources/ZenoMac/GlobalHotkeys.swift:112"
+  },
+  {
+    "id": "attention.hotkey.in-use",
+    "group": "Shortcuts macOS refused",
+    "kind": "error",
+    "text": "macOS reports that {chord} is already in use.",
+    "when": "Another app already uses the shortcut.",
+    "source": "Sources/ZenoMac/GlobalHotkeys.swift:133"
+  },
+  {
+    "id": "attention.hotkey.refused",
+    "group": "Shortcuts macOS refused",
+    "kind": "error",
+    "text": "macOS refused {chord} (status {status}).",
+    "when": "macOS refused the shortcut for another reason.",
+    "source": "Sources/ZenoMac/GlobalHotkeys.swift:134"
+  },
+  {
+    "id": "attention.hotkey.previous-active",
+    "group": "Shortcuts macOS refused",
+    "kind": "error",
+    "text": " {chord} is still active.",
+    "when": "The quick terminal's new shortcut could not be set, so the old one still works.",
+    "source": "Sources/ZenoMac/GlobalHotkeys.swift:97"
+  },
+  {
+    "id": "attention.link-rules.unread",
+    "group": "Link rules",
+    "kind": "error",
+    "text": "Some plugin files could not be read. See the configuration log.",
+    "when": "Zeno could not read some plugin files, so your link rules were not updated.",
+    "source": "crates/zeno-seam/src/session/link_rules.rs:39"
+  },
+  {
+    "id": "attention.link-rules.not-loaded",
+    "group": "Link rules",
+    "kind": "error",
+    "text": "Plugin `{plugin}` could not load its replacement. The previous link rules stay active.",
+    "when": "A plugin that adds link rules failed to load again.",
+    "source": "Sources/ZenoMac/Core.swift:1722"
+  },
+  {
+    "id": "attention.link-rules.not-registered",
+    "group": "Link rules",
+    "kind": "error",
+    "text": "Plugin `{plugin}` could not register {rule}. The previous link rules stay active.",
+    "when": "A plugin's link rule was refused.",
+    "source": "Sources/ZenoMac/Core.swift:1722"
+  }
+]

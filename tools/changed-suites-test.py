@@ -164,6 +164,7 @@ def the_gate_runs_the_tests_of_what_changed():
     expect(["dev"], exactly=set(), gate={"dev-suites-test.py", "dev-deps-test.py", "dev-proto-test.py", "dev-data-test.py", "dev-timing-test.py"})
     expect(["tools/launch-time.py"], exactly=set(), gate={"launch-time-test.py", *READ_EVERY_TOOL})
     expect(["tools/linux-run/build-tests"], exactly=set(), gate={"test-build-tests.py", *READ_EVERY_TOOL})
+    expect(["tools/ui-map/copy/sidebar.json"], exactly=set(), gate={"ui-map-test.py", *READ_EVERY_TOOL})
     expect(["tools/stress-test.py"], exactly=set(), gate={"stress-test.py", *READ_EVERY_TOOL})
     expect([".github/workflows/gate.yml"], exactly=set(), gate={"prepare-checkout-test.py"})
     expect(["tools/install-bundle"], exactly=set(), gate={
@@ -178,7 +179,7 @@ def a_tool_no_test_names_runs_all_of_them():
 def every_test_of_the_gate_is_one_it_runs():
     tools = changed.REPO / "tools"
     tests = {str(path.relative_to(changed.REPO))
-             for pattern in ("*-test.py", "linux-run/test-*", "qa/*-test.py") for path in tools.glob(pattern)}
+             for pattern in ("*-test.py", "linux-run/test-*", "qa/*-test.py", "ui-map/*-test.py") for path in tools.glob(pattern)}
     # Run by hand: the first needs docker, and the others start real boxes, which a busy machine can fail.
     tests -= {"tools/linux-run/test-runner.py", "tools/qa/box-test.py", "tools/qa/stand-in-test.py"}
     assert tests == set(changed.GATE_TESTS), tests ^ set(changed.GATE_TESTS)

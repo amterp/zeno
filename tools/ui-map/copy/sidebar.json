@@ -1,0 +1,818 @@
+[
+  {
+    "id": "sidebar.needs-you.heading",
+    "group": "Needs You strip",
+    "kind": "title",
+    "text": "NEEDS YOU",
+    "when": "At least one agent or conversation is waiting for you.",
+    "source": "Sources/ZenoMac/NeedsYouStrip.swift:154"
+  },
+  {
+    "id": "sidebar.needs-you.count",
+    "group": "Needs You strip",
+    "kind": "tooltip",
+    "text": "{count} need you",
+    "when": "Names the number beside the Needs You heading for VoiceOver.",
+    "source": "Sources/ZenoMac/NeedsYouStrip.swift:188"
+  },
+  {
+    "id": "sidebar.needs-you.unfold",
+    "group": "Needs You strip",
+    "kind": "tooltip",
+    "text": "show who needs you",
+    "when": "Names the folded strip's heading for VoiceOver, where it is the only name for the arrow.",
+    "source": "Sources/ZenoMac/NeedsYouStrip.swift:204"
+  },
+  {
+    "id": "sidebar.needs-you.fold",
+    "group": "Needs You strip",
+    "kind": "tooltip",
+    "text": "fold who needs you",
+    "when": "Names the open strip's heading for VoiceOver, where it is the only name for the arrow.",
+    "source": "Sources/ZenoMac/NeedsYouStrip.swift:204"
+  },
+  {
+    "id": "sidebar.needs-you.blocked",
+    "group": "Needs You strip",
+    "kind": "state",
+    "text": "Blocked",
+    "when": "An agent is stopped at a dialog. The time it has waited follows once known.",
+    "source": "Sources/ZenoMac/NeedsYou.swift:79"
+  },
+  {
+    "id": "sidebar.needs-you.stuck",
+    "group": "Needs You strip",
+    "kind": "state",
+    "text": "Stuck",
+    "when": "A pane's program has stopped reading its input. The time follows once known.",
+    "source": "Sources/ZenoMac/NeedsYou.swift:80"
+  },
+  {
+    "id": "sidebar.needs-you.done",
+    "group": "Needs You strip",
+    "kind": "state",
+    "text": "Done",
+    "when": "An agent or a long command finished and you have not looked at it. The time follows once known.",
+    "source": "Sources/ZenoMac/NeedsYou.swift:81"
+  },
+  {
+    "id": "sidebar.needs-you.error",
+    "group": "Needs You strip",
+    "kind": "state",
+    "text": "Error",
+    "when": "A command ended with an error and you have not looked at it. The time follows once known.",
+    "source": "Sources/ZenoMac/NeedsYou.swift:81"
+  },
+  {
+    "id": "sidebar.needs-you.notified",
+    "group": "Needs You strip",
+    "kind": "state",
+    "text": "Notified",
+    "when": "A program in a pane sent a notification. The time follows once known.",
+    "source": "Sources/ZenoMac/NeedsYou.swift:82"
+  },
+  {
+    "id": "sidebar.needs-you.timed",
+    "group": "Needs You strip",
+    "kind": "state",
+    "text": "{word} {time}",
+    "when": "Any of the words above, once Zeno knows how long it has been true, such as Blocked 7m.",
+    "source": "Sources/ZenoMac/NeedsYou.swift:58"
+  },
+  {
+    "id": "sidebar.needs-you.message",
+    "group": "Needs You strip",
+    "kind": "state",
+    "text": "Message",
+    "when": "A conversation waits for you and nothing in it is counted as unread.",
+    "source": "Sources/ZenoMac/NeedsYou.swift:99"
+  },
+  {
+    "id": "sidebar.needs-you.to-you",
+    "group": "Needs You strip",
+    "kind": "state",
+    "text": "{count} to you",
+    "when": "A conversation holds unread messages addressed to you.",
+    "source": "Sources/ZenoMac/NeedsYou.swift:100"
+  },
+  {
+    "id": "sidebar.needs-you.unread",
+    "group": "Needs You strip",
+    "kind": "state",
+    "text": "{count} unread",
+    "when": "A conversation holds unread messages, none addressed to you.",
+    "source": "Sources/ZenoMac/NeedsYou.swift:101"
+  },
+  {
+    "id": "sidebar.state.blocked",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "Blocked",
+    "when": "An agent is stopped at a dialog. The time follows once known.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1023"
+  },
+  {
+    "id": "sidebar.state.stuck",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "Stuck",
+    "when": "The pane's program has stopped reading its input. The time follows once known.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1024"
+  },
+  {
+    "id": "sidebar.state.crashed",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "Crashed",
+    "when": "An agent died and Zeno does not know the exit status. The time follows once known.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1025"
+  },
+  {
+    "id": "sidebar.state.crashed-detail",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "Crashed · {crash}",
+    "when": "An agent died of a signal or exited nonzero, such as Crashed · exit 1. The time follows once known.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1025"
+  },
+  {
+    "id": "sidebar.state.crash-exit",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "exit {status}",
+    "when": "The agent died with an exit status and no signal. Fills in the crash part of the line above.",
+    "source": "Sources/ZenoMac/PaneAgent.swift:198"
+  },
+  {
+    "id": "sidebar.state.done",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "Done",
+    "when": "An agent finished and you have not looked at its pane. The time follows once known.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1026"
+  },
+  {
+    "id": "sidebar.state.waiting",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "Waiting",
+    "when": "An agent said it is waiting, without saying on what.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1027"
+  },
+  {
+    "id": "sidebar.state.waiting-on",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "Waiting on {reason}",
+    "when": "An agent said what it is waiting on.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1027"
+  },
+  {
+    "id": "sidebar.state.unreachable",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "Unreachable",
+    "when": "The pane's machine cannot be reached and its last state is not known.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1032"
+  },
+  {
+    "id": "sidebar.state.unreachable-was",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "Unreachable · was {last_state}",
+    "when": "The pane's machine cannot be reached. Shows what the agent was doing when last heard from.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1032"
+  },
+  {
+    "id": "sidebar.state.unknown",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "Unknown",
+    "when": "Zeno cannot tell what the agent is doing.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1033"
+  },
+  {
+    "id": "sidebar.state.program",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "{state} · {detail}",
+    "when": "A program in the pane reported its own state and a message.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1020"
+  },
+  {
+    "id": "sidebar.state.timed",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "{word} {time}",
+    "when": "A state that wants attention, with how long it has held.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1016"
+  },
+  {
+    "id": "sidebar.subtitle.unreachable",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "unreachable",
+    "when": "The pane's machine cannot be reached, on a card or a conversation member's line.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1161"
+  },
+  {
+    "id": "sidebar.subtitle.unreachable-was",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "unreachable · was {last_state}",
+    "when": "The pane's machine cannot be reached, with the agent's last state, on a card or a conversation member's line.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1161"
+  },
+  {
+    "id": "sidebar.subtitle.waiting-on",
+    "group": "An agent's state",
+    "kind": "state",
+    "text": "waiting on {reason}",
+    "when": "An agent said what it is waiting on, on a card or a conversation member's line.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1164"
+  },
+  {
+    "id": "sidebar.time.under-minute",
+    "group": "How long ago",
+    "kind": "label",
+    "text": "<1m",
+    "when": "A state has held for less than a minute.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1044"
+  },
+  {
+    "id": "sidebar.time.minutes",
+    "group": "How long ago",
+    "kind": "label",
+    "text": "{minutes}m",
+    "when": "A state has held for less than an hour.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1045"
+  },
+  {
+    "id": "sidebar.time.hours",
+    "group": "How long ago",
+    "kind": "label",
+    "text": "{hours}h",
+    "when": "A state has held for less than a day.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1046"
+  },
+  {
+    "id": "sidebar.time.days",
+    "group": "How long ago",
+    "kind": "label",
+    "text": "{days}d",
+    "when": "A state has held for a day or more.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1047"
+  },
+  {
+    "id": "sidebar.row.callsign-beside",
+    "group": "Row names",
+    "kind": "label",
+    "text": "{callsign} · {directory_and_agent}",
+    "when": "A pane you have not named, shown by its callsign and then its directory and agent.",
+    "source": "crates/zeno-core/src/roster.rs:1247"
+  },
+  {
+    "id": "sidebar.row.directory-agent",
+    "group": "Row names",
+    "kind": "label",
+    "text": "{directory} · {agent}",
+    "when": "A pane you have not named, shown by its directory and the agent in it.",
+    "source": "crates/zeno-core/src/roster.rs:1273"
+  },
+  {
+    "id": "sidebar.row.task-subtitle",
+    "group": "Row names",
+    "kind": "label",
+    "text": "{task} · {subtitle}",
+    "when": "An agent row has both a task name and a subtitle set by a plugin.",
+    "source": "Sources/ZenoMac/Sidebar.swift:638"
+  },
+  {
+    "id": "sidebar.row.canvas",
+    "group": "Row names",
+    "kind": "label",
+    "text": "Canvas",
+    "when": "A row for a canvas with no title.",
+    "source": "Sources/ZenoMac/Sidebar.swift:991"
+  },
+  {
+    "id": "sidebar.row.canvas-title",
+    "group": "Row names",
+    "kind": "label",
+    "text": "Canvas · {title}",
+    "when": "A row for a canvas with a title.",
+    "source": "Sources/ZenoMac/Sidebar.swift:991"
+  },
+  {
+    "id": "sidebar.tab.numbered",
+    "group": "Row names",
+    "kind": "label",
+    "text": "Tab {number}",
+    "when": "A tab you have not named.",
+    "source": "crates/zeno-core/src/roster.rs:1004"
+  },
+  {
+    "id": "sidebar.tab.helpers",
+    "group": "Row names",
+    "kind": "label",
+    "text": "Helpers",
+    "when": "A tab that holds only helpers and has no name of its own.",
+    "source": "crates/zeno-core/src/roster.rs:997"
+  },
+  {
+    "id": "sidebar.row.machine",
+    "group": "Row names",
+    "kind": "tooltip",
+    "text": "on {machine}",
+    "when": "You hover the machine mark on a row.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1624"
+  },
+  {
+    "id": "sidebar.mark.unreadable",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "cannot read the screen",
+    "when": "Names the crossed-out eye for VoiceOver: Zeno cannot read the agent's screen.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:731"
+  },
+  {
+    "id": "sidebar.mark.program-state",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "state written by a program in the pane",
+    "when": "Names the speech bubble for VoiceOver: a program in the pane wrote the state.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:734"
+  },
+  {
+    "id": "sidebar.mark.bell",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "the bell rang",
+    "when": "Names the bell for VoiceOver: a program rang it and you have not looked since.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:736"
+  },
+  {
+    "id": "sidebar.mark.one-subagent",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "1 sub-agent",
+    "when": "Names the number 1 on a row for VoiceOver: the agent runs one sub-agent.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:738"
+  },
+  {
+    "id": "sidebar.mark.subagents",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "{count} sub-agents",
+    "when": "Names the number on a row for VoiceOver: the agent runs several sub-agents.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:738"
+  },
+  {
+    "id": "sidebar.mark.quiet",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "quiet",
+    "when": "Names the crossed-out bell for VoiceOver: you made the pane quiet.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:744"
+  },
+  {
+    "id": "sidebar.mark.member",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "in the conversation shown",
+    "when": "Names the speech bubbles for VoiceOver: the pane is in the conversation on screen.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:748"
+  },
+  {
+    "id": "sidebar.mark.context",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "{percent}% of its context used",
+    "when": "You hover the bar showing how full an agent's context is.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1734"
+  },
+  {
+    "id": "sidebar.envelope.open",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "Open your conversation",
+    "when": "You hover the envelope on a row and nothing is unread.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1527"
+  },
+  {
+    "id": "sidebar.envelope.unread",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "Open your conversation: {count} unread",
+    "when": "You hover the envelope on a row with unread messages, none addressed to you.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1528"
+  },
+  {
+    "id": "sidebar.envelope.to-you",
+    "group": "Marks on a row",
+    "kind": "tooltip",
+    "text": "Open your conversation: {count} unread, {to_you} to you",
+    "when": "You hover the envelope on a row with unread messages, some addressed to you.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1530"
+  },
+  {
+    "id": "sidebar.tab.unfold",
+    "group": "Folding a tab",
+    "kind": "tooltip",
+    "text": "unfold tab",
+    "when": "You hover the arrow on a folded tab.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1474"
+  },
+  {
+    "id": "sidebar.tab.fold",
+    "group": "Folding a tab",
+    "kind": "tooltip",
+    "text": "fold tab",
+    "when": "You hover the arrow on an open tab.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1474"
+  },
+  {
+    "id": "sidebar.tab.folded-pane",
+    "group": "Folding a tab",
+    "kind": "tooltip",
+    "text": "{name}: {state}",
+    "when": "You hover a folded tab. There is one line like this for each pane in it.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1145"
+  },
+  {
+    "id": "sidebar.helpers.one",
+    "group": "Helpers",
+    "kind": "label",
+    "text": "1 helper",
+    "when": "You hover the helper count on a row whose agent made one helper.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1113"
+  },
+  {
+    "id": "sidebar.helpers.many",
+    "group": "Helpers",
+    "kind": "label",
+    "text": "{count} helpers",
+    "when": "You hover the helper count on a row whose agent made several helpers.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1113"
+  },
+  {
+    "id": "sidebar.helpers.states",
+    "group": "Helpers",
+    "kind": "label",
+    "text": "{helpers} · {states}",
+    "when": "You hover the helper count and some helpers are working or need attention.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1115"
+  },
+  {
+    "id": "sidebar.helpers.tally",
+    "group": "Helpers",
+    "kind": "label",
+    "text": "{count} {state}",
+    "when": "One part of a count of states, such as 1 blocked. The state is blocked, stuck, crashed, error, done or working.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1097"
+  },
+  {
+    "id": "sidebar.helpers.pill",
+    "group": "Helpers",
+    "kind": "tooltip",
+    "text": "{name}: {state}",
+    "when": "You hover one helper's pill.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1104"
+  },
+  {
+    "id": "sidebar.helpers.made-by",
+    "group": "Helpers",
+    "kind": "tooltip",
+    "text": "made by {maker}",
+    "when": "You hover one helper's pill. Says which agent made it.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1106"
+  },
+  {
+    "id": "sidebar.helpers.fold",
+    "group": "Helpers",
+    "kind": "tooltip",
+    "text": "fold helpers",
+    "when": "Names the arrow beside open helpers for VoiceOver.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1309"
+  },
+  {
+    "id": "sidebar.helpers.show",
+    "group": "Helpers",
+    "kind": "tooltip",
+    "text": "show helpers",
+    "when": "Names the arrow beside folded helpers for VoiceOver.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1309"
+  },
+  {
+    "id": "sidebar.helpers.listed",
+    "group": "Helpers",
+    "kind": "tooltip",
+    "text": "{helpers}, listed",
+    "when": "VoiceOver reads the helpers line while they are listed.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1327"
+  },
+  {
+    "id": "sidebar.helpers.folded",
+    "group": "Helpers",
+    "kind": "tooltip",
+    "text": "{helpers}, folded",
+    "when": "VoiceOver reads the helpers line while they are folded.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:1327"
+  },
+  {
+    "id": "sidebar.hidden.caption",
+    "group": "Hidden section",
+    "kind": "title",
+    "text": "Hidden",
+    "when": "At least one pane is hidden from every window.",
+    "source": "Sources/ZenoMac/Sidebar.swift:912"
+  },
+  {
+    "id": "sidebar.hidden.one",
+    "group": "Hidden section",
+    "kind": "label",
+    "text": "1 hidden pane",
+    "when": "You hover the folded Hidden caption and it holds one pane.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1151"
+  },
+  {
+    "id": "sidebar.hidden.many",
+    "group": "Hidden section",
+    "kind": "label",
+    "text": "{count} hidden panes",
+    "when": "You hover the folded Hidden caption and it holds several panes.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1151"
+  },
+  {
+    "id": "sidebar.hidden.states",
+    "group": "Hidden section",
+    "kind": "label",
+    "text": "{panes} · {states}",
+    "when": "You hover the folded Hidden caption and some hidden panes are working or need attention.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1152"
+  },
+  {
+    "id": "sidebar.hidden.count-one",
+    "group": "Hidden section",
+    "kind": "tooltip",
+    "text": "1 hidden pane",
+    "when": "Names the number beside Hidden for VoiceOver when one pane is hidden.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:751"
+  },
+  {
+    "id": "sidebar.hidden.count-many",
+    "group": "Hidden section",
+    "kind": "tooltip",
+    "text": "{count} hidden panes",
+    "when": "Names the number beside Hidden for VoiceOver when several panes are hidden.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:751"
+  },
+  {
+    "id": "sidebar.hidden.show",
+    "group": "Hidden section",
+    "kind": "tooltip",
+    "text": "show hidden panes",
+    "when": "Names the arrow on the folded Hidden caption for VoiceOver.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:755"
+  },
+  {
+    "id": "sidebar.hidden.fold",
+    "group": "Hidden section",
+    "kind": "tooltip",
+    "text": "fold hidden panes",
+    "when": "Names the arrow on the open Hidden caption for VoiceOver.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:755"
+  },
+  {
+    "id": "sidebar.hover.callsign",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "callsign {callsign}",
+    "when": "You hover a pane you have named.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1274"
+  },
+  {
+    "id": "sidebar.hover.machine",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "on {machine}",
+    "when": "You hover a pane while the window shows more than one machine.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1277"
+  },
+  {
+    "id": "sidebar.hover.reported",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": ", as the agent reports",
+    "when": "You hover an agent that reports its own state. Follows the state word.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1288"
+  },
+  {
+    "id": "sidebar.hover.unreachable",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "its machine cannot be reached",
+    "when": "You hover a pane whose machine cannot be reached.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1285"
+  },
+  {
+    "id": "sidebar.hover.unreachable-was",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "; it was {last_state} when last heard from",
+    "when": "Added to the line above when Zeno knows what the agent was doing.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1286"
+  },
+  {
+    "id": "sidebar.hover.program-heading",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "Program status",
+    "when": "You hover a pane whose programs reported their own status. The reports follow.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1292"
+  },
+  {
+    "id": "sidebar.hover.unread-input-one",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "{program} (pid {pid}) has not read its input since {time} - 1 byte is waiting",
+    "when": "You hover a pane whose program left one byte of input unread.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1303"
+  },
+  {
+    "id": "sidebar.hover.unread-input",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "{program} (pid {pid}) has not read its input since {time} - {count} bytes are waiting",
+    "when": "You hover a pane whose program has stopped reading its input.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1303"
+  },
+  {
+    "id": "sidebar.hover.unreadable",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "Zeno cannot read this agent's screen",
+    "when": "You hover an agent whose screen Zeno cannot read.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1306"
+  },
+  {
+    "id": "sidebar.hover.program-wrote",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "Its state is what a program in the pane wrote, not what Zeno read",
+    "when": "You hover a pane whose state was written by a program in it.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1308"
+  },
+  {
+    "id": "sidebar.hover.adapter-silent",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "its adapter is not reporting (zeno docs harnesses)",
+    "when": "You hover an agent whose adapter should be reporting to Zeno and is not.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1311"
+  },
+  {
+    "id": "sidebar.hover.waiting-on",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "waiting on {reason}",
+    "when": "You hover an agent that said what it is waiting on.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1313"
+  },
+  {
+    "id": "sidebar.hover.crashed",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "its agent crashed",
+    "when": "You hover a crashed agent and Zeno does not know its exit status.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1315"
+  },
+  {
+    "id": "sidebar.hover.crashed-detail",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "its agent crashed: {crash}",
+    "when": "You hover a crashed agent. Gives the signal or exit status.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1315"
+  },
+  {
+    "id": "sidebar.hover.crash-report",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "crash report: {path}",
+    "when": "You hover a crashed agent and macOS wrote a crash report.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1318"
+  },
+  {
+    "id": "sidebar.hover.core-dump",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "core dump: {path}",
+    "when": "You hover a crashed agent and Linux saved a core dump.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1318"
+  },
+  {
+    "id": "sidebar.hover.context",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "{percent}% of its context used",
+    "when": "You hover an agent that reports how full its context is.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1324"
+  },
+  {
+    "id": "sidebar.hover.one-subagent",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "1 sub-agent running",
+    "when": "You hover an agent running one sub-agent.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1327"
+  },
+  {
+    "id": "sidebar.hover.subagents",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "{count} sub-agents running",
+    "when": "You hover an agent running several sub-agents.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1328"
+  },
+  {
+    "id": "sidebar.hover.model",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "{model} · {effort}",
+    "when": "You hover an agent that reports its model and effort.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1331"
+  },
+  {
+    "id": "sidebar.hover.cost",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "${amount} so far",
+    "when": "You hover an agent that reports what its session has cost.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1333"
+  },
+  {
+    "id": "sidebar.hover.bell",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "the bell rang",
+    "when": "You hover a pane whose program rang the bell since you last looked.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1334"
+  },
+  {
+    "id": "sidebar.hover.member",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "in the conversation shown",
+    "when": "You hover a pane that belongs to the conversation on screen.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1335"
+  },
+  {
+    "id": "sidebar.hover.conversation",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "your conversation with it",
+    "when": "You hover an agent you have a conversation with and nothing is unread.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1260"
+  },
+  {
+    "id": "sidebar.hover.conversation-unread",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "{count} unread in your conversation with it",
+    "when": "You hover an agent whose conversation with you has unread messages.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1261"
+  },
+  {
+    "id": "sidebar.hover.conversation-to-you",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "{count} unread in your conversation with it, {to_you} to you",
+    "when": "You hover an agent whose conversation with you has unread messages addressed to you.",
+    "source": "Sources/ZenoMac/Sidebar.swift:1263"
+  },
+  {
+    "id": "sidebar.hover.name",
+    "group": "Hovering a row",
+    "kind": "tooltip",
+    "text": "{name}: {subtitle}",
+    "when": "You hover a row's name while its details are not shown.",
+    "source": "Sources/ZenoMac/SidebarRow.swift:540"
+  },
+  {
+    "id": "sidebar.badge.watch",
+    "group": "Badges from plugins",
+    "kind": "label",
+    "text": "Watch",
+    "when": "An agent has one watch running, set with zeno watch.",
+    "source": "plugins/watch/init.lua:94"
+  },
+  {
+    "id": "sidebar.badge.watches",
+    "group": "Badges from plugins",
+    "kind": "label",
+    "text": "Watch {count}",
+    "when": "An agent has several watches running.",
+    "source": "plugins/watch/init.lua:94"
+  }
+]

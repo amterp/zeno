@@ -1,0 +1,250 @@
+[
+  {
+    "id": "canvas.strip.back",
+    "group": "Address strip",
+    "kind": "tooltip",
+    "text": "Back",
+    "when": "You hover the left arrow above a web page canvas.",
+    "source": "Sources/ZenoMac/CanvasStrip.swift:11"
+  },
+  {
+    "id": "canvas.strip.forward",
+    "group": "Address strip",
+    "kind": "tooltip",
+    "text": "Forward",
+    "when": "You hover the right arrow above a web page canvas.",
+    "source": "Sources/ZenoMac/CanvasStrip.swift:12"
+  },
+  {
+    "id": "canvas.strip.reload",
+    "group": "Address strip",
+    "kind": "tooltip",
+    "text": "Reload",
+    "when": "You hover the reload button above a web page canvas.",
+    "source": "Sources/ZenoMac/CanvasStrip.swift:13"
+  },
+  {
+    "id": "canvas.strip.stop",
+    "group": "Address strip",
+    "kind": "tooltip",
+    "text": "Stop",
+    "when": "You hover the same button while the page is loading.",
+    "source": "Sources/ZenoMac/CanvasStrip.swift:104"
+  },
+  {
+    "id": "canvas.strip.open-browser",
+    "group": "Address strip",
+    "kind": "tooltip",
+    "text": "Open in Browser",
+    "when": "You hover the compass above a web page canvas.",
+    "source": "Sources/ZenoMac/CanvasStrip.swift:14"
+  },
+  {
+    "id": "canvas.strip.address",
+    "group": "Address strip",
+    "kind": "placeholder",
+    "text": "Address",
+    "when": "The address field above a web page canvas is empty.",
+    "source": "Sources/ZenoMac/CanvasStrip.swift:48"
+  },
+  {
+    "id": "canvas.web.forwarding",
+    "group": "Loading a web page",
+    "kind": "label",
+    "text": "Forwarding {address}…",
+    "when": "A canvas opens a localhost page on an SSH machine and Zeno is connecting its port to this Mac.",
+    "source": "Sources/ZenoMac/CanvasView.swift:1039"
+  },
+  {
+    "id": "canvas.web.failed",
+    "group": "Loading a web page",
+    "kind": "error",
+    "text": "This page did not load: {reason}",
+    "when": "A web page canvas could not load its page.",
+    "source": "Sources/ZenoMac/CanvasView.swift:1001"
+  },
+  {
+    "id": "canvas.web.unshowable",
+    "group": "Loading a web page",
+    "kind": "error",
+    "text": "A canvas does not download files or show this kind of file.",
+    "when": "A link in a web page canvas leads to a download or a kind of file it cannot show.",
+    "source": "Sources/ZenoMac/CanvasView.swift:1004"
+  },
+  {
+    "id": "canvas.web.no-forward",
+    "group": "Loading a web page",
+    "kind": "error",
+    "text": "The page's port was not forwarded.",
+    "when": "Zeno could not connect the SSH machine's port and has no reason to give.",
+    "source": "Sources/ZenoMac/CanvasView.swift:1093"
+  },
+  {
+    "id": "canvas.web.open-browser",
+    "group": "Loading a web page",
+    "kind": "button",
+    "text": "Open in Browser",
+    "when": "A notice under the address strip says the canvas cannot show a page.",
+    "source": "Sources/ZenoMac/CanvasStrip.swift:17"
+  },
+  {
+    "id": "canvas.web.forward-not-started",
+    "group": "Loading a web page",
+    "kind": "error",
+    "text": "could not start forwarding the page: {error}",
+    "when": "Zeno could not begin connecting the page's port to this Mac.",
+    "source": "crates/zeno-seam/src/handler.rs:4878"
+  },
+  {
+    "id": "canvas.web.policy",
+    "group": "Loading a web page",
+    "kind": "body",
+    "text": "This canvas holds a web page, which canvas_policy = \"{policy}\" in config.toml keeps Zeno from loading. Set it to \"unrestricted\" to load the page here. zeno canvas read prints its URL.",
+    "when": "Your config's canvas_policy keeps web pages from loading, so the canvas shows this instead.",
+    "source": "crates/zeno-core/src/canvas.rs:457"
+  },
+  {
+    "id": "canvas.fail.read",
+    "group": "Canvas that cannot be shown",
+    "kind": "error",
+    "text": "Could not read the canvas page.",
+    "when": "Zeno could not get the canvas's contents from its machine.",
+    "source": "Sources/ZenoMac/CanvasView.swift:711"
+  },
+  {
+    "id": "canvas.fail.rules",
+    "group": "Canvas that cannot be shown",
+    "kind": "error",
+    "text": "Could not install the canvas content rules.",
+    "when": "Zeno could not set up the rules that limit what a canvas may load.",
+    "source": "Sources/ZenoMac/CanvasView.swift:725"
+  },
+  {
+    "id": "canvas.fail.display",
+    "group": "Canvas that cannot be shown",
+    "kind": "error",
+    "text": "Could not display the canvas page.",
+    "when": "The canvas's contents arrived but could not be drawn.",
+    "source": "Sources/ZenoMac/CanvasView.swift:750"
+  },
+  {
+    "id": "canvas.fail.stopped",
+    "group": "Canvas that cannot be shown",
+    "kind": "error",
+    "text": "The canvas web content stopped.",
+    "when": "The canvas's page crashed, was reloaded, and crashed again.",
+    "source": "Sources/ZenoMac/CanvasView.swift:650"
+  },
+  {
+    "id": "canvas.image.actual-size",
+    "group": "Image canvas",
+    "kind": "tooltip",
+    "text": "Show image at actual size",
+    "when": "Names the image itself for VoiceOver as something to click to see it at full size.",
+    "source": "crates/zeno-core/src/canvas.rs:429"
+  },
+  {
+    "id": "canvas.image.alt",
+    "group": "Image canvas",
+    "kind": "tooltip",
+    "text": "Canvas image",
+    "when": "VoiceOver reads the picture in an image canvas.",
+    "source": "crates/zeno-core/src/canvas.rs:430"
+  },
+  {
+    "id": "canvas.script.one",
+    "group": "Script errors",
+    "kind": "error",
+    "text": "1 script error",
+    "when": "One script on the canvas's page failed. The banner above the page goes on to give the error.",
+    "source": "Sources/ZenoMac/CanvasErrorBanner.swift:128"
+  },
+  {
+    "id": "canvas.script.many",
+    "group": "Script errors",
+    "kind": "error",
+    "text": "{count} script errors",
+    "when": "Several scripts on the canvas's page failed. The banner above the page goes on to give the first.",
+    "source": "Sources/ZenoMac/CanvasErrorBanner.swift:128"
+  },
+  {
+    "id": "canvas.script.many-more",
+    "group": "Script errors",
+    "kind": "error",
+    "text": "{count}+ script errors",
+    "when": "More scripts failed than Zeno keeps.",
+    "source": "Sources/ZenoMac/CanvasErrorBanner.swift:128"
+  },
+  {
+    "id": "canvas.script.line",
+    "group": "Script errors",
+    "kind": "error",
+    "text": "{count_of_errors}: {message}{place}",
+    "when": "The whole line of the banner above the page.",
+    "source": "Sources/ZenoMac/CanvasErrorBanner.swift:135"
+  },
+  {
+    "id": "canvas.script.place",
+    "group": "Script errors",
+    "kind": "error",
+    "text": "line {line}",
+    "when": "The banner says which line of the script failed.",
+    "source": "Sources/ZenoMac/CanvasErrorBanner.swift:133"
+  },
+  {
+    "id": "canvas.script.not-loaded",
+    "group": "Script errors",
+    "kind": "error",
+    "text": "could not load {address}",
+    "when": "A script the page asked for could not be loaded.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:894"
+  },
+  {
+    "id": "canvas.script.unreadable",
+    "group": "Script errors",
+    "kind": "error",
+    "text": "a rejection whose reason could not be read",
+    "when": "The page failed with an error Zeno could not read.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:887"
+  },
+  {
+    "id": "canvas.script.dismiss",
+    "group": "Script errors",
+    "kind": "tooltip",
+    "text": "Dismiss",
+    "when": "You hover the cross on the script error banner.",
+    "source": "Sources/ZenoMac/CanvasErrorBanner.swift:89"
+  },
+  {
+    "id": "canvas.dialog.site-says",
+    "group": "Dialogs a page opens",
+    "kind": "body",
+    "text": "{site} says:\n\n{message}",
+    "when": "A web page canvas opens a JavaScript dialog. The site is named first.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:1566"
+  },
+  {
+    "id": "canvas.dialog.ok",
+    "group": "Dialogs a page opens",
+    "kind": "button",
+    "text": "OK",
+    "when": "A canvas's page asks you to confirm or type something.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:80"
+  },
+  {
+    "id": "canvas.dialog.cancel",
+    "group": "Dialogs a page opens",
+    "kind": "button",
+    "text": "Cancel",
+    "when": "A canvas's page asks you to confirm or type something.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:81"
+  },
+  {
+    "id": "canvas.dialog.stop",
+    "group": "Dialogs a page opens",
+    "kind": "button",
+    "text": "Stop dialogs from this page",
+    "when": "A canvas's page keeps opening dialogs. This is a checkbox on the dialog.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:57"
+  }
+]

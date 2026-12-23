@@ -70,6 +70,12 @@ def linux_run(name, *arguments):
     return command
 
 
+def ui_map(root):
+    shutil.copytree(TOOLS / "ui-map", root / "tools/ui-map")
+    (root / "Sources/ZenoMac/Generated").mkdir(parents=True)
+    return [root / "tools/ui-map/ui-map", "render", "--only", "none"]
+
+
 TARGET = "x86_64-unknown-linux-musl"
 # Each tool that starts cargo, or that starts one of these, with how to run it as far as that. None is for
 # one whose cargo compiles nothing.
@@ -79,6 +85,7 @@ STARTS_CARGO = {
     "pack-macos-tests.py": pack,
     "linux-run/build-tests": linux_run("build-tests", TARGET, "tests.tar.gz"),
     "linux-run/on": linux_run("on", "elsewhere"),
+    "ui-map/ui-map": ui_map,
     "changed-suites.py": None,
     "failed_tests.py": None,
     "gate-report.py": None,

@@ -501,6 +501,14 @@ skipped. A new variant is a new entry in `SheetVariant.all`.
 
 To choose between several looks for something, on screen and moving, use a mock instead (`docs/mocks.md`).
 
+## The UI map
+
+`tools/ui-map/ui-map` draws several hundred of the window's states and lists the strings Zeno shows, on a board in a
+browser where a person annotates them. It is for walking through the whole UI now and then, where the contact sheet is
+for checking one change. The map describes one commit and is brought up to date on request
+(`tools/ui-map/UPDATING.md`). `Package.swift` leaves its screens in `Tests/ZenoMacTests/UIMap/` out of the test build
+unless `ZENO_UI_MAP` is set, so a change to a view never has to update them.
+
 ## The real app, headless
 
 `zeno --headless` runs the whole app with windows nobody sees, so a change can be tried end to end on a Mac somebody

@@ -1,0 +1,355 @@
+[
+  {
+    "id": "palettes.omni.placeholder",
+    "group": "Omni bar",
+    "kind": "placeholder",
+    "text": "Go to a pane, or > for an action",
+    "when": "You open the omni bar with cmd+P.",
+    "source": "Sources/ZenoMac/OmniBar.swift:79"
+  },
+  {
+    "id": "palettes.omni.split-on",
+    "group": "Omni bar",
+    "kind": "label",
+    "text": "Split Right on {machine}",
+    "when": "The omni bar offers a split when several machines are attached.",
+    "source": "Sources/ZenoMac/OmniBar.swift:138",
+    "assembled": true
+  },
+  {
+    "id": "palettes.omni.floating",
+    "group": "Omni bar",
+    "kind": "label",
+    "text": "floating over the window",
+    "when": "The omni bar lists a pane that floats over the window.",
+    "source": "crates/zeno-seam/src/omni_bar.rs:25"
+  },
+  {
+    "id": "palettes.omni.other-window",
+    "group": "Omni bar",
+    "kind": "label",
+    "text": "{window} · {tab}",
+    "when": "The omni bar lists a pane in another window.",
+    "source": "crates/zeno-seam/src/omni_bar.rs:30"
+  },
+  {
+    "id": "palettes.omni.hidden",
+    "group": "Omni bar",
+    "kind": "label",
+    "text": "hidden",
+    "when": "The omni bar lists a hidden pane.",
+    "source": "crates/zeno-seam/src/omni_bar.rs:38"
+  },
+  {
+    "id": "palettes.question.placeholder",
+    "group": "Questions from plugins",
+    "kind": "placeholder",
+    "text": "Type to narrow the list",
+    "when": "A plugin's action asks you to choose from a list.",
+    "source": "Sources/ZenoMac/PluginPrompts.swift:134"
+  },
+  {
+    "id": "palettes.question.search",
+    "group": "Questions from plugins",
+    "kind": "label",
+    "text": "Search",
+    "when": "VoiceOver reads the omni bar's field.",
+    "source": "Sources/ZenoMac/PickerPanel.swift:140"
+  },
+  {
+    "id": "palettes.shortcuts.title",
+    "group": "Shortcuts panel",
+    "kind": "title",
+    "text": "zeno Shortcuts",
+    "when": "You choose zeno Shortcuts in the Help menu. Most rows repeat the menu items' titles.",
+    "source": "Sources/ZenoMac/ShortcutsPanel.swift:70"
+  },
+  {
+    "id": "palettes.shortcuts.newer",
+    "group": "Shortcuts panel",
+    "kind": "title",
+    "text": "Newer than this window",
+    "when": "The panel lists shortcuts this window has no name for.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:73"
+  },
+  {
+    "id": "palettes.shortcuts.editing",
+    "group": "Shortcuts panel",
+    "kind": "title",
+    "text": "Editing",
+    "when": "The panel lists the shortcuts macOS gives every app.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:75"
+  },
+  {
+    "id": "palettes.shortcuts.undo",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Undo",
+    "when": "A row under Editing.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:87"
+  },
+  {
+    "id": "palettes.shortcuts.undo-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "in Zeno's own text fields; a pane gets the key",
+    "when": "Beside Undo in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:87"
+  },
+  {
+    "id": "palettes.shortcuts.redo",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Redo",
+    "when": "A row under Editing.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:88"
+  },
+  {
+    "id": "palettes.shortcuts.redo-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "in Zeno's own text fields; a pane gets the key",
+    "when": "Beside Redo in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:88"
+  },
+  {
+    "id": "palettes.shortcuts.cut",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Cut",
+    "when": "A row under Editing.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:89"
+  },
+  {
+    "id": "palettes.shortcuts.cut-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "in Zeno's own text fields; a pane gets the key",
+    "when": "Beside Cut in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:89"
+  },
+  {
+    "id": "palettes.shortcuts.copy",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Copy",
+    "when": "A row under Editing.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:90"
+  },
+  {
+    "id": "palettes.shortcuts.copy-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "the selection in the focused pane",
+    "when": "Beside Copy in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:90"
+  },
+  {
+    "id": "palettes.shortcuts.paste",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Paste",
+    "when": "A row under Editing.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:91"
+  },
+  {
+    "id": "palettes.shortcuts.quit",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Quit zeno",
+    "when": "A row under Editing.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:92"
+  },
+  {
+    "id": "palettes.shortcuts.quit-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "sessions keep running; agents are unaffected",
+    "when": "Beside Quit zeno in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:92"
+  },
+  {
+    "id": "palettes.shortcuts.mouse",
+    "group": "Shortcuts panel",
+    "kind": "title",
+    "text": "With the mouse",
+    "when": "The panel lists what the mouse does.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:76"
+  },
+  {
+    "id": "palettes.shortcuts.focus",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Focus a pane",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:100"
+  },
+  {
+    "id": "palettes.shortcuts.focus-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "click it",
+    "when": "Beside Focus a pane in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:100"
+  },
+  {
+    "id": "palettes.shortcuts.go-to",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Go to a pane nothing is showing",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:101"
+  },
+  {
+    "id": "palettes.shortcuts.go-to-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "click its row in the list",
+    "when": "Beside Go to a pane nothing is showing in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:101"
+  },
+  {
+    "id": "palettes.shortcuts.show-tab",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Show a tab",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:102"
+  },
+  {
+    "id": "palettes.shortcuts.show-tab-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "click its caption in the list",
+    "when": "Beside Show a tab in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:102"
+  },
+  {
+    "id": "palettes.shortcuts.resize",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Resize panes",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:103"
+  },
+  {
+    "id": "palettes.shortcuts.resize-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "drag the divider between them",
+    "when": "Beside Resize panes in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:103"
+  },
+  {
+    "id": "palettes.shortcuts.move",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Move a pane",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:105"
+  },
+  {
+    "id": "palettes.shortcuts.move-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "drag the handle at its top onto another pane's edge",
+    "when": "Beside Move a pane in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:106"
+  },
+  {
+    "id": "palettes.shortcuts.trade",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Trade two panes' places",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:107"
+  },
+  {
+    "id": "palettes.shortcuts.trade-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "drag one's row onto the other's",
+    "when": "Beside Trade two panes' places in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:107"
+  },
+  {
+    "id": "palettes.shortcuts.move-tab",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Move a pane to another tab",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:109"
+  },
+  {
+    "id": "palettes.shortcuts.move-tab-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "drag its row onto the tab's caption",
+    "when": "Beside Move a pane to another tab in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:109"
+  },
+  {
+    "id": "palettes.shortcuts.move-window",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Move a tab to another window",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:111"
+  },
+  {
+    "id": "palettes.shortcuts.move-window-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "drag its caption into that window, or any row of a window holding one tab",
+    "when": "Beside Move a tab to another window in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:112"
+  },
+  {
+    "id": "palettes.shortcuts.menus",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Split, rename, move or close; copy its ID",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:114"
+  },
+  {
+    "id": "palettes.shortcuts.menus-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "right-click a pane, a tab's caption or an agent's row",
+    "when": "Beside the row on splitting, renaming, moving and closing.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:115"
+  },
+  {
+    "id": "palettes.shortcuts.back",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Go back to the pane before, or forward again",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:117"
+  },
+  {
+    "id": "palettes.shortcuts.back-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "the mouse's back and forward buttons",
+    "when": "Beside the row on going back in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:118"
+  },
+  {
+    "id": "palettes.shortcuts.scroll",
+    "group": "Shortcuts panel",
+    "kind": "label",
+    "text": "Scroll back",
+    "when": "A row under With the mouse.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:119"
+  },
+  {
+    "id": "palettes.shortcuts.scroll-note",
+    "group": "Shortcuts panel",
+    "kind": "hint",
+    "text": "the wheel, over the pane",
+    "when": "Beside Scroll back in the panel.",
+    "source": "Sources/ZenoMac/Shortcuts.swift:119"
+  }
+]

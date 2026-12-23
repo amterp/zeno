@@ -1,0 +1,20 @@
+id = "ui-map-snapshot"
+question = "How is the map of Zeno's UI kept up to date?"
+tags = ["ui", "tooling", "tests"]
+paths = ["tools/ui-map/**", "Tests/ZenoMacTests/UIMap/**", "Package.swift"]
+
+[[revisions]]
+id = "kb2xiqe3"
+date = 2026-12-23
+recorded_by = "other"
+level = "shown"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "It is a snapshot. `tools/ui-map/as-of.json` names the commit the map describes, and nobody updates it with each change to the UI. When a person wants to look at the UI again, an agent goes through what changed since that commit, updates the screens and strings, and records the new commit."
+why = "The map is read now and then, and its screens reach into nearly every view, so keeping it current would make every change to the UI pay for something seldom looked at. The screens are therefore compiled only when the map is drawn, and no check in the gate compares the strings with the source. The cost is a larger repair when the map is next wanted. `ui-map changes` limits that by listing the screens and strings that come from each changed file."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-22
+  quote = "Let's like build this into a real tool ... maybe it doesn't need continuous maintenance. Maybe we can just like snapshot a commit as of which it's relevance or something like that ... And then once in a while, when I want to go look at the UI again ... I'll ask to kind of look at the diffs since the last time it was updated to update the menus and UI and everything like that."
+  note = "Said after seeing the UI map and being asked whether to merge and maintain it or use it once from its branch."

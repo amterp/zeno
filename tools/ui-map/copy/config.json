@@ -1,0 +1,1914 @@
+[
+  {
+    "id": "config.config.unreadable",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "Zeno could not read its config file at {path}: {error}. Check that the path exists and is readable.",
+    "when": "Zeno cannot open your config file.",
+    "source": "crates/zeno-seam/src/handler.rs:5573"
+  },
+  {
+    "id": "config.config.not-toml",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "the config file is not valid TOML, so none of it was applied. The parser says: {error}",
+    "when": "Your config file has a syntax error.",
+    "source": "crates/zeno-core/src/config.rs:866"
+  },
+  {
+    "id": "config.config.section-refused",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "The config file applied except for {sections}, which is left at {kept}. {details}",
+    "when": "One of [keymap] or [text] in your config was refused and the rest of the file was used.",
+    "source": "crates/zeno-seam/src/handler.rs:5691"
+  },
+  {
+    "id": "config.config.sections-refused",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "The config file applied except for {sections}, which are left at {kept}. {details}",
+    "when": "Both [keymap] and [text] in your config were left as they were and the rest of the file was used.",
+    "source": "crates/zeno-seam/src/handler.rs:5691"
+  },
+  {
+    "id": "config.config.sibling-kept",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "kept as it was running too, since its chords were checked only against the [{because}] the file holds",
+    "when": "One of [keymap] and [text] was refused, so the other was kept as it was too.",
+    "source": "crates/zeno-seam/src/handler.rs:5713"
+  },
+  {
+    "id": "config.config.kept-defaults",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "its defaults",
+    "when": "What a refused block was left at, when Zeno has just opened.",
+    "source": "crates/zeno-seam/src/handler.rs:5651"
+  },
+  {
+    "id": "config.config.kept-running",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "what the window was already running",
+    "when": "What a refused block was left at, when you saved the file while Zeno runs.",
+    "source": "crates/zeno-seam/src/handler.rs:5652"
+  },
+  {
+    "id": "config.config.daemon-waits",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "The config no longer names {daemons} as Zeno attached it, and taking a daemon out while Zeno runs would take the tabs of agents still running on it out of the window. So it stays attached, with its panes where they are, until Zeno is relaunched; a daemon added to the file is attached as soon as it is saved.",
+    "when": "You removed or changed a daemon on this Mac in your config while Zeno runs.",
+    "source": "crates/zeno-seam/src/handler.rs:5774"
+  },
+  {
+    "id": "config.config.files",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "{detail} Config files: {paths}.",
+    "when": "Added to a config problem when your config is made of several files.",
+    "source": "crates/zeno-core/src/config/file.rs:423"
+  },
+  {
+    "id": "config.config.unknown-key",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "{where} has a key called \"{key}\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: {known}.",
+    "when": "Your config has a key Zeno does not know.",
+    "source": "crates/zeno-core/src/config.rs:2573"
+  },
+  {
+    "id": "config.config.not-block",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "`{name}` in {source} is {value}, and it has to be a block - `[{name}]` with its settings under it. None of the file was applied. Known keys there: {known}.",
+    "when": "Your config gives a value where a block such as [font] belongs.",
+    "source": "crates/zeno-core/src/config.rs:1974"
+  },
+  {
+    "id": "config.config.not-string",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "{where} sets `{key}` to {value}, and it has to be a string. None of the file was applied.",
+    "when": "A [[daemon]] key needs text and has something else.",
+    "source": "crates/zeno-core/src/config.rs:2588"
+  },
+  {
+    "id": "config.config.not-list",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "{where} sets `{key}` to {value}, and it has to be a list of strings. None of the file was applied.",
+    "when": "A key needs a list of strings and has something else.",
+    "source": "crates/zeno-core/src/config.rs:2599"
+  },
+  {
+    "id": "config.config.list-entry",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "{where} has {value} in its `{key}`, and every entry has to be a string. None of the file was applied.",
+    "when": "A list of strings in your config has an entry that is not a string.",
+    "source": "crates/zeno-core/src/config.rs:2609"
+  },
+  {
+    "id": "config.config.not-number",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "`{key}` in {where} is {value}, and it has to be a number. None of the file was applied.",
+    "when": "A key in your config needs a number and has something else.",
+    "source": "crates/zeno-core/src/config.rs:2135"
+  },
+  {
+    "id": "config.config.kind-string",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "a string",
+    "when": "How a config problem names a value that is text.",
+    "source": "crates/zeno-core/src/config.rs:2659"
+  },
+  {
+    "id": "config.config.kind-number",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "a number",
+    "when": "How a config problem names a value that is a number.",
+    "source": "crates/zeno-core/src/config.rs:2662"
+  },
+  {
+    "id": "config.config.kind-boolean",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "a true or false",
+    "when": "How a config problem names a value that is true or false.",
+    "source": "crates/zeno-core/src/config.rs:2663"
+  },
+  {
+    "id": "config.config.kind-date",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "a date",
+    "when": "How a config problem names a value that is a date.",
+    "source": "crates/zeno-core/src/config.rs:2664"
+  },
+  {
+    "id": "config.config.kind-list",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "a list",
+    "when": "How a config problem names a value that is a list.",
+    "source": "crates/zeno-core/src/config.rs:2665"
+  },
+  {
+    "id": "config.config.kind-block",
+    "group": "Reading the file",
+    "kind": "error",
+    "text": "a block",
+    "when": "How a config problem names a value that is a block.",
+    "source": "crates/zeno-core/src/config.rs:2666"
+  },
+  {
+    "id": "config.option.type",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`option_as_alt` in the config file is {value}, and it has to be one of {choices}. None of the file was applied.",
+    "when": "`option_as_alt` in your config is not text.",
+    "source": "crates/zeno-core/src/config.rs:2154"
+  },
+  {
+    "id": "config.option.unknown",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`option_as_alt` in the config file is \"{name}\", which Zeno does not know, so none of the file was applied. It is one of {choices}: `never` leaves option composing characters the way macOS does, and the others make that side of the keyboard send alt instead.",
+    "when": "`option_as_alt` in your config is not a choice Zeno knows.",
+    "source": "crates/zeno-core/src/config.rs:2162"
+  },
+  {
+    "id": "config.numbered.panes",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`numbered_chords` in the config file is \"panes\", a scheme Zeno no longer has, so none of the file was applied. ⌘1 to ⌘9 now name a tab and the press after one names a pane inside it, which is what `tab_then_pane` did. Delete the line; nothing replaces it.",
+    "when": "Your config still sets the removed `numbered_chords` to panes.",
+    "source": "crates/zeno-core/src/config.rs:1910"
+  },
+  {
+    "id": "config.numbered.removed",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`numbered_chords` in the config file is {value}, and the key no longer chooses anything, so none of the file was applied. ⌘1 to ⌘9 always name a tab and the press after one names a pane inside it. Delete the line.",
+    "when": "Your config still sets the removed `numbered_chords`.",
+    "source": "crates/zeno-core/src/config.rs:1916"
+  },
+  {
+    "id": "config.keymap.not-table",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`keymap` in the config file is {value}, and it has to be a table of actions - `[keymap]` with a line like `core.split_right = \"cmd+d\"` under it. None of [keymap] was applied.",
+    "when": "[keymap] in your config is not a table.",
+    "source": "crates/zeno-core/src/config.rs:2254"
+  },
+  {
+    "id": "config.keymap.twice",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "the config file's [keymap] names `{name}` twice, once as a quoted key (`\"{name}\" = ...`) and once nested (`{name} = ...`), and only one of them can win. None of [keymap] was applied. Delete one of the two lines.",
+    "when": "Your config binds one action twice, spelled two ways.",
+    "source": "crates/zeno-core/src/config.rs:2267"
+  },
+  {
+    "id": "config.keymap.not-string",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{name}` in the config file's [keymap] is {value}, and a binding is a string like `\"cmd+shift+d\"`. None of [keymap] was applied.",
+    "when": "A shortcut in [keymap] is not text.",
+    "source": "crates/zeno-core/src/config.rs:2275"
+  },
+  {
+    "id": "config.keymap.unreadable-chord",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "the config file binds `{name}` to `{chord}`, which Zeno cannot read: {refusal} None of [keymap] was applied.",
+    "when": "A shortcut in [keymap] cannot be read.",
+    "source": "crates/zeno-core/src/config.rs:2287"
+  },
+  {
+    "id": "config.keymap.chord-empty",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "a chord with nothing in it",
+    "when": "The reason in the line above, when the shortcut is empty.",
+    "source": "crates/zeno-core/src/input/bindings.rs:1032"
+  },
+  {
+    "id": "config.keymap.chord-two-keys",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{part}` is a second key in one chord. A chord is any number of modifiers and exactly one key.",
+    "when": "The reason in the line above, when the shortcut names two keys.",
+    "source": "crates/zeno-core/src/input/bindings.rs:1052"
+  },
+  {
+    "id": "config.keymap.chord-unknown-key",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{part}` is not a key Zeno knows. Letters and digits are themselves, and the rest are spelled out: left, right, up, down, enter, tab, space, escape, backspace, delete, home, end, pageup, pagedown, f1 to f12.",
+    "when": "The reason in the line above, when the shortcut names a key Zeno does not know.",
+    "source": "crates/zeno-core/src/input/bindings.rs:1058"
+  },
+  {
+    "id": "config.keymap.chord-no-key",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{text}` is modifiers with no key",
+    "when": "The reason in the line above, when the shortcut is only modifiers.",
+    "source": "crates/zeno-core/src/input/bindings.rs:1067"
+  },
+  {
+    "id": "config.keymap.clash",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "the config file's [keymap] binds both `{held}` and `{name}` to `{chord}`, and only one menu item can hold a shortcut - which of them the key reaches is not something Zeno decides. None of [keymap] was applied. Give one of them a different chord.{spelling_note}",
+    "when": "Your config gives two actions the same shortcut.",
+    "source": "crates/zeno-core/src/config.rs:2308"
+  },
+  {
+    "id": "config.keymap.clash-spelling",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": " (`{spelling}` and `{chord}` are the same chord.)",
+    "when": "Added to the line above when the two shortcuts are spelled differently.",
+    "source": "crates/zeno-core/src/config.rs:2315"
+  },
+  {
+    "id": "config.keymap.clash-text",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "the config file binds `{name}` to `{chord}` in [keymap] and gives the same chord bytes to send in [text], and the menu takes it first - so the [text] line would never fire. None of [keymap] was applied. Give one of them a different chord.",
+    "when": "Your config uses one shortcut in both [keymap] and [text].",
+    "source": "crates/zeno-core/src/config.rs:2321"
+  },
+  {
+    "id": "config.keymap.reserved",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "the config file binds `{name}` to `{chord}`, which is how every pane does {cost}. A menu shortcut is offered the key first, so taking this one stops that working in every shell in the window and nothing on screen would connect the two. None of [keymap] was applied. Give `{name}` a different chord, or put `{chord}` in [text] to say what it should send instead.",
+    "when": "Your config takes a key every shell uses for editing a line.",
+    "source": "crates/zeno-core/src/config.rs:2332"
+  },
+  {
+    "id": "config.keymap.reserved-line-start",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "moving to the start of the line",
+    "when": "What the line above says is lost, for cmd+left.",
+    "source": "crates/zeno-core/src/input/keymap.rs:128"
+  },
+  {
+    "id": "config.keymap.reserved-line-end",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "moving to the end of the line",
+    "when": "What the line above says is lost, for cmd+right.",
+    "source": "crates/zeno-core/src/input/keymap.rs:129"
+  },
+  {
+    "id": "config.keymap.reserved-delete",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "deleting to the start of the line",
+    "when": "What the line above says is lost, for cmd+backspace.",
+    "source": "crates/zeno-core/src/input/keymap.rs:131"
+  },
+  {
+    "id": "config.keymap.reserved-word-left",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "moving one word left",
+    "when": "What the line above says is lost, for option+left.",
+    "source": "crates/zeno-core/src/input/keymap.rs:133"
+  },
+  {
+    "id": "config.keymap.reserved-word-right",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "moving one word right",
+    "when": "What the line above says is lost, for option+right.",
+    "source": "crates/zeno-core/src/input/keymap.rs:134"
+  },
+  {
+    "id": "config.keymap.action-prefix",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{name}` in the config file's [{section}] uses the removed `action:` prefix. None of [{section}] was applied. Write it as `{rest}`.",
+    "when": "Your config names an action with the old `action:` prefix.",
+    "source": "crates/zeno-core/src/config.rs:2369"
+  },
+  {
+    "id": "config.keymap.no-id",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{name}` in [{section}] needs an action ID like `wake.snooze` or `core.split_right`.",
+    "when": "Your config names an action with something that is not an action ID.",
+    "source": "crates/zeno-core/src/config.rs:2379"
+  },
+  {
+    "id": "config.keymap.core-prefix",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{name}` in the config file's [{section}] needs the `core.` prefix. None of [{section}] was applied. Write it as `core.{name}`.",
+    "when": "Your config names one of Zeno's actions without `core.`.",
+    "source": "crates/zeno-core/src/config.rs:2396"
+  },
+  {
+    "id": "config.keymap.renamed",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{name}` in the config file's [{section}] is the old name of `core.{now}`, which is the same chord under a name that says what it does: the first press names a tab and the press after it a pane inside that tab. None of [{section}] was applied. Rename it `core.{now}`.",
+    "when": "Your config uses the old name of the numbered shortcuts.",
+    "source": "crates/zeno-core/src/config.rs:2400"
+  },
+  {
+    "id": "config.keymap.argument",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{name}` in the config file's [{section}] gives `core.{bare}` an argument, and Zeno's actions take none. None of [{section}] was applied. Write it as `core.{bare}`.",
+    "when": "Your config gives one of Zeno's actions an argument.",
+    "source": "crates/zeno-core/src/config.rs:2406"
+  },
+  {
+    "id": "config.keymap.ghostty-name",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{name}` in the config file's [{section}] is Ghostty's name, and Zeno's is {ours}. None of [{section}] was applied.",
+    "when": "Your config uses Ghostty's name for an action.",
+    "source": "crates/zeno-core/src/config.rs:2411"
+  },
+  {
+    "id": "config.keymap.unknown",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "`{name}` in the config file's [{section}] is not something Zeno does, so none of [{section}] was applied. What it does: {known}. Ghostty's binding actions outside that list are not offered: they are about Ghostty's own windows, tabs and clipboard.",
+    "when": "Your config names an action Zeno does not have.",
+    "source": "crates/zeno-core/src/config.rs:2415"
+  },
+  {
+    "id": "config.global-keymap.not-table",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "[global_keymap] must be a table of actions",
+    "when": "[global_keymap] in your config is not a table.",
+    "source": "crates/zeno-core/src/config/global_keymap.rs:8"
+  },
+  {
+    "id": "config.global-keymap.twice",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "[global_keymap] names `{action}` twice. Use either a quoted key or a dotted key.",
+    "when": "[global_keymap] names one action twice.",
+    "source": "crates/zeno-core/src/config/global_keymap.rs:15"
+  },
+  {
+    "id": "config.global-keymap.not-string",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "[global_keymap] `{action}` must be a string like \"ctrl+opt+n\"",
+    "when": "A shortcut in [global_keymap] is not text.",
+    "source": "crates/zeno-core/src/config/global_keymap.rs:20"
+  },
+  {
+    "id": "config.global-keymap.unreadable-chord",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "[global_keymap] `{action}` has invalid chord \"{spelled}\". {why}",
+    "when": "A shortcut in [global_keymap] cannot be read.",
+    "source": "crates/zeno-core/src/config/global_keymap.rs:26"
+  },
+  {
+    "id": "config.global-keymap.clash",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "[global_keymap] binds `{other}` and `{action}` to the same chord (\"{spelled}\").",
+    "when": "[global_keymap] gives two actions the same shortcut.",
+    "source": "crates/zeno-core/src/config/global_keymap.rs:30"
+  },
+  {
+    "id": "config.global-keymap.no-modifier",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "A global shortcut requires Command, Control, or Option.",
+    "when": "A global shortcut has no Command, Control or Option in it.",
+    "source": "crates/zeno-core/src/config/global_keymap.rs:41"
+  },
+  {
+    "id": "config.global-keymap.no-key",
+    "group": "Key bindings",
+    "kind": "error",
+    "text": "macOS has no virtual key for `{key}`.",
+    "when": "A global shortcut uses a key macOS cannot register.",
+    "source": "crates/zeno-core/src/config/global_keymap.rs:44"
+  },
+  {
+    "id": "config.include.not-list",
+    "group": "Included files",
+    "kind": "error",
+    "text": "`include` must be an array of paths, such as [\"?local.toml\"].",
+    "when": "`include` in your config is not a list of paths.",
+    "source": "crates/zeno-core/src/config/file.rs:428"
+  },
+  {
+    "id": "config.include.entry",
+    "group": "Included files",
+    "kind": "error",
+    "text": "{path}: include \"{entry}\": {detail}",
+    "when": "One entry of `include` could not be used.",
+    "source": "crates/zeno-core/src/config/file.rs:247"
+  },
+  {
+    "id": "config.include.cannot-open",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Could not open included config {path}: {error}.",
+    "when": "An included config file could not be opened.",
+    "source": "crates/zeno-core/src/config/file.rs:262"
+  },
+  {
+    "id": "config.include.cycle",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Config include cycle: {trace}.",
+    "when": "Two config files include each other.",
+    "source": "crates/zeno-core/src/config/file.rs:273"
+  },
+  {
+    "id": "config.include.too-deep",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Config include nesting exceeds {max_include_depth} at {path}.",
+    "when": "Included config files include others too many levels down.",
+    "source": "crates/zeno-core/src/config/file.rs:277"
+  },
+  {
+    "id": "config.include.too-many",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Config includes more than {max_included_files} files at {path}.",
+    "when": "Your config includes too many files, found while reading one of them.",
+    "source": "crates/zeno-core/src/config/file.rs:283"
+  },
+  {
+    "id": "config.include.too-many-matches",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Config includes more than {max_included_files} files.",
+    "when": "Your config includes too many files, found while expanding a pattern.",
+    "source": "crates/zeno-core/src/config/file.rs:380"
+  },
+  {
+    "id": "config.include.cannot-inspect",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Could not inspect included config {path}: {error}.",
+    "when": "macOS would not say what an included config file is.",
+    "source": "crates/zeno-core/src/config/file.rs:288"
+  },
+  {
+    "id": "config.include.not-file",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Included config {path} is not a regular file.",
+    "when": "An included config path is a folder or something else that is not a file.",
+    "source": "crates/zeno-core/src/config/file.rs:291"
+  },
+  {
+    "id": "config.include.cannot-read",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Could not read included config {path}: {error}.",
+    "when": "An included config file could not be read.",
+    "source": "crates/zeno-core/src/config/file.rs:297"
+  },
+  {
+    "id": "config.include.empty",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Give the path of a config file.",
+    "when": "An entry of `include` has no path in it.",
+    "source": "crates/zeno-core/src/config/file.rs:317"
+  },
+  {
+    "id": "config.include.no-home",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Cannot find HOME to expand '~/'.",
+    "when": "An entry of `include` starts with ~/ and Zeno does not know your home directory.",
+    "source": "crates/zeno-core/src/config/file.rs:321"
+  },
+  {
+    "id": "config.include.glob",
+    "group": "Included files",
+    "kind": "error",
+    "text": "A glob may use '*' in only one path component.",
+    "when": "An entry of `include` uses * in more than one part of its path.",
+    "source": "crates/zeno-core/src/config/file.rs:339"
+  },
+  {
+    "id": "config.include.cannot-list",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Could not list {path}: {error}.",
+    "when": "The folder an `include` pattern names could not be listed.",
+    "source": "crates/zeno-core/src/config/file.rs:345"
+  },
+  {
+    "id": "config.include.cannot-inspect-match",
+    "group": "Included files",
+    "kind": "error",
+    "text": "Could not inspect {path}: {error}.",
+    "when": "A file an `include` pattern matched could not be looked at.",
+    "source": "crates/zeno-core/src/config/file.rs:363"
+  },
+  {
+    "id": "config.include.no-match",
+    "group": "Included files",
+    "kind": "error",
+    "text": "No files match \"{name}\".",
+    "when": "No file matches an `include` pattern.",
+    "source": "crates/zeno-core/src/config/file.rs:384"
+  },
+  {
+    "id": "config.schedule.not-blocks",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "Write each schedule as its own `[[schedule]]` block.",
+    "when": "`schedule` in your config is not a list of blocks.",
+    "source": "crates/zeno-core/src/config/schedules.rs:28"
+  },
+  {
+    "id": "config.schedule.not-table",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "{where} must be a table",
+    "when": "A [[schedule]] block is not a table.",
+    "source": "crates/zeno-core/src/config/schedules.rs:33"
+  },
+  {
+    "id": "config.schedule.twice",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "two `[[schedule]]` blocks have the id `{id}`",
+    "when": "Two [[schedule]] blocks have the same id.",
+    "source": "crates/zeno-core/src/config/schedules.rs:36"
+  },
+  {
+    "id": "config.schedule.missing",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "{where} needs `{key}`",
+    "when": "A [[schedule]] block lacks a key it needs.",
+    "source": "crates/zeno-core/src/config/schedules.rs:46"
+  },
+  {
+    "id": "config.schedule.invalid",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "{where} has an invalid `{key}`: {why}",
+    "when": "A key of a [[schedule]] block cannot be used.",
+    "source": "crates/zeno-core/src/config/schedules.rs:47"
+  },
+  {
+    "id": "config.schedule.cwd",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "use an absolute path or start it with `~/`",
+    "when": "The reason in the line above, for a folder that is not an absolute path.",
+    "source": "crates/zeno-core/src/config/schedules.rs:58"
+  },
+  {
+    "id": "config.schedule.long",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "the duration is too long",
+    "when": "The reason in the line above, for a time that is too long.",
+    "source": "crates/zeno-core/src/config/schedules.rs:63"
+  },
+  {
+    "id": "config.schedule.duration",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "`{text}` is not a duration: write a whole number and a unit, as in \"500ms\", \"10s\", \"2m\", \"1h\" or \"1d\"",
+    "when": "The reason in the line above, for a time that cannot be read.",
+    "source": "crates/zeno-core/src/duration.rs:13"
+  },
+  {
+    "id": "config.schedule.cron",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "`{text}` is not a cron expression: it takes five fields, minute, hour, day of month, month and day of week, as in \"*/15 9-17 * * mon-fri\"",
+    "when": "The reason in the line above, for a cron expression without five fields.",
+    "source": "crates/zeno-core/src/schedule.rs:283"
+  },
+  {
+    "id": "config.schedule.cron-field",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "`{text}` is not a cron expression: its {what}, {why}",
+    "when": "The reason in the line above, for a cron expression with a bad field.",
+    "source": "crates/zeno-core/src/schedule.rs:289"
+  },
+  {
+    "id": "config.schedule.cron-value",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "`{given}`, has `{part}`, which is not a value",
+    "when": "What is wrong with a cron field that is not a value.",
+    "source": "crates/zeno-core/src/schedule.rs:353"
+  },
+  {
+    "id": "config.schedule.cron-range",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "`{given}`, has {number}, outside {low} to {high}",
+    "when": "What is wrong with a cron field that is out of range.",
+    "source": "crates/zeno-core/src/schedule.rs:358"
+  },
+  {
+    "id": "config.schedule.cron-step",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "`{given}`, has the step `{step}`",
+    "when": "What is wrong with a cron field's step.",
+    "source": "crates/zeno-core/src/schedule.rs:369"
+  },
+  {
+    "id": "config.schedule.cron-backwards",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "`{given}`, has the range `{range}`, which runs backwards",
+    "when": "What is wrong with a cron range that runs backwards.",
+    "source": "crates/zeno-core/src/schedule.rs:385"
+  },
+  {
+    "id": "config.schedule.no-command",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "a schedule needs a command to run",
+    "when": "A [[schedule]] block has no command.",
+    "source": "crates/zeno-core/src/schedule.rs:55"
+  },
+  {
+    "id": "config.schedule.command-long",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "that command cannot be kept: it is {argv_bytes} bytes, more than {max_argv_bytes}, or holds a NUL; put it in a script and schedule the script",
+    "when": "A [[schedule]] block's command is too long.",
+    "source": "crates/zeno-core/src/schedule.rs:60"
+  },
+  {
+    "id": "config.schedule.id",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "`{id}` cannot be a schedule's id: use lowercase letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most {id_max_bytes} characters",
+    "when": "A [[schedule]] block's id has characters it cannot have.",
+    "source": "crates/zeno-core/src/schedule.rs:78"
+  },
+  {
+    "id": "config.schedule.daemon-or-daemons",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "{where} must choose `daemon` or `daemons`",
+    "when": "A [[schedule]] block has both `daemon` and `daemons`.",
+    "source": "crates/zeno-core/src/config/schedules.rs:67"
+  },
+  {
+    "id": "config.schedule.no-daemon",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "{where} needs at least one daemon name",
+    "when": "A [[schedule]] block has an empty list of daemons.",
+    "source": "crates/zeno-core/src/config/schedules.rs:73"
+  },
+  {
+    "id": "config.schedule.enabled",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "`enabled` in {where} must be true or false",
+    "when": "A [[schedule]] block's `enabled` is not true or false.",
+    "source": "crates/zeno-core/src/config/schedules.rs:78"
+  },
+  {
+    "id": "config.schedule.unknown-daemon",
+    "group": "Schedules",
+    "kind": "error",
+    "text": "schedule `{id}` names daemon `{target}`, which has no `[[daemon]]` block",
+    "when": "A [[schedule]] block names a machine your config does not have.",
+    "source": "crates/zeno-core/src/config/schedules.rs:90"
+  },
+  {
+    "id": "config.plugin-ui.setting",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "`{key}` in the config file's [plugin_ui] is {value}, and it has to be {wanted}. None of the file was applied.",
+    "when": "A [plugin_ui] setting is not usable.",
+    "source": "crates/zeno-core/src/config.rs:1165"
+  },
+  {
+    "id": "config.plugin-ui.whole",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "a whole {unit} from {low} to {high}",
+    "when": "What [plugin_ui] wants for a whole number.",
+    "source": "crates/zeno-core/src/config.rs:1177"
+  },
+  {
+    "id": "config.plugin-ui.gap",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "a number of points from 0 to {max_stack_gap_pt}",
+    "when": "What [plugin_ui] wants for the gap between cards.",
+    "source": "crates/zeno-core/src/config.rs:1191"
+  },
+  {
+    "id": "config.plugins.not-table",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "`plugins` in {where} is {value}, and it has to hold a table for each plugin - `[plugins.compaction]`, or `plugins.compaction.enabled = false` inside a block. None of the file was applied.",
+    "when": "A `plugins` setting is not a table.",
+    "source": "crates/zeno-core/src/config.rs:1692"
+  },
+  {
+    "id": "config.plugins.name",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "`plugins` in {where} names `{name}`, which is not a plugin's name: a name starts with a lowercase letter and holds at most 32 lowercase letters, digits and underscores. None of the file was applied.",
+    "when": "Your config configures a plugin with a name no plugin can have.",
+    "source": "crates/zeno-core/src/config.rs:1706"
+  },
+  {
+    "id": "config.plugins.not-installed",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "{where} is for a plugin that is not installed, so nothing would read it. None of the file was applied. Installed plugins: {known}.",
+    "when": "Your config configures a plugin you have not installed.",
+    "source": "crates/zeno-core/src/config.rs:1602"
+  },
+  {
+    "id": "config.plugins.enabled",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "`enabled` in {where} is {value}, and it has to be true or false. None of the file was applied.",
+    "when": "A plugin's `enabled` setting is not true or false.",
+    "source": "crates/zeno-core/src/config.rs:1611"
+  },
+  {
+    "id": "config.plugins.unknown-key",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "{where} has a key called \"{key}\", which the plugin does not declare. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: {known}.",
+    "when": "Your config sets something a plugin does not have.",
+    "source": "crates/zeno-core/src/config.rs:1630"
+  },
+  {
+    "id": "config.plugins.root-only",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "`{key}` in {where} is root-only and cannot be set per harness or directory; set `[plugins.{name}] {key}` instead. None of the file was applied.",
+    "when": "Your config sets a plugin-wide setting for one harness or directory.",
+    "source": "crates/zeno-core/src/config.rs:1638"
+  },
+  {
+    "id": "config.plugins.where",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "{why}, in {where}. None of the file was applied.",
+    "when": "Says where a plugin setting with the wrong kind of value is.",
+    "source": "crates/zeno-core/src/config.rs:1644"
+  },
+  {
+    "id": "config.plugins.value",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "`{key}` is {value}, and it must be {wanted}{or_none}",
+    "when": "A plugin setting has the wrong kind of value. Begins the line above.",
+    "source": "crates/zeno-core/src/plugin_setting.rs:171"
+  },
+  {
+    "id": "config.plugins.wants-list",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "a list of strings",
+    "when": "What a plugin setting wants, when it holds several values.",
+    "source": "crates/zeno-core/src/plugin_setting.rs:162"
+  },
+  {
+    "id": "config.plugins.wants-int",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "a whole number",
+    "when": "What a plugin setting wants, when it counts something.",
+    "source": "crates/zeno-core/src/plugin_setting.rs:163"
+  },
+  {
+    "id": "config.plugins.wants-bool",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "true or false",
+    "when": "What a plugin setting wants, when it is on or off.",
+    "source": "crates/zeno-core/src/plugin_setting.rs:165"
+  },
+  {
+    "id": "config.plugins.wants-duration",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "a duration such as \"10s\" or \"2m\"",
+    "when": "What a plugin setting wants, when it is a length of time.",
+    "source": "crates/zeno-core/src/plugin_setting.rs:166"
+  },
+  {
+    "id": "config.plugins.wants-percent",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "a number from 0 to 100",
+    "when": "What a plugin setting wants, when it is a percentage.",
+    "source": "crates/zeno-core/src/plugin_setting.rs:167"
+  },
+  {
+    "id": "config.plugins.wants-choice",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "one of {choices}",
+    "when": "What a plugin setting wants, when it has a few choices.",
+    "source": "crates/zeno-core/src/plugin_setting.rs:168"
+  },
+  {
+    "id": "config.plugins.max-spawns",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "`plugins.max_spawns` is {value}, and has to be an integer from 0 to {most}. None of the file was applied.",
+    "when": "`plugins.max_spawns` in your config is out of range.",
+    "source": "crates/zeno-core/src/config.rs:1504"
+  },
+  {
+    "id": "config.lua.type",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "`lua` in the config file is {value}, and it has to be a table - `[lua]` with its budgets under it. None of the file was applied. Known keys there: {known}.",
+    "when": "`lua` in your config is not a table.",
+    "source": "crates/zeno-core/src/config.rs:1554"
+  },
+  {
+    "id": "config.lua.budget",
+    "group": "Plugins",
+    "kind": "error",
+    "text": "`{key}` in {where} is {value}, and it has to be a whole number from {low} to {high}: {what}. None of the file was applied.",
+    "when": "A Lua budget in your config is out of range.",
+    "source": "crates/zeno-core/src/config.rs:1575"
+  },
+  {
+    "id": "config.packages.refused",
+    "group": "Packages",
+    "kind": "error",
+    "text": "{problem} None of the file was applied. Each package is a block, `[packages.<name>]`, with `source` and `commit`; `zeno pkg add` writes one.",
+    "when": "A package in your config cannot be used. The problem comes first.",
+    "source": "crates/zeno-core/src/packages.rs:71"
+  },
+  {
+    "id": "config.packages.not-table",
+    "group": "Packages",
+    "kind": "error",
+    "text": "`packages` in the config file is not a table.",
+    "when": "`packages` in your config is not a table.",
+    "source": "crates/zeno-core/src/packages.rs:77"
+  },
+  {
+    "id": "config.packages.not-block",
+    "group": "Packages",
+    "kind": "error",
+    "text": "{scope} is not a block of settings.",
+    "when": "A package in your config is not a block.",
+    "source": "crates/zeno-core/src/packages.rs:84"
+  },
+  {
+    "id": "config.packages.nested",
+    "group": "Packages",
+    "kind": "error",
+    "text": "{scope} holds a table called \"{nested}\". A package whose name has a namespace is one block with its name in quotes: {block}.",
+    "when": "A package's name has a slash and is not in quotes.",
+    "source": "crates/zeno-core/src/packages.rs:89"
+  },
+  {
+    "id": "config.packages.unknown-key",
+    "group": "Packages",
+    "kind": "error",
+    "text": "{scope} has a key called \"{unknown}\", which Zeno does not read. Known keys there: {known}.",
+    "when": "A package block has a key Zeno does not know.",
+    "source": "crates/zeno-core/src/packages.rs:96"
+  },
+  {
+    "id": "config.packages.missing",
+    "group": "Packages",
+    "kind": "error",
+    "text": "{scope} has no `{key}`.",
+    "when": "A package block lacks its source or commit.",
+    "source": "crates/zeno-core/src/packages.rs:104"
+  },
+  {
+    "id": "config.packages.not-text",
+    "group": "Packages",
+    "kind": "error",
+    "text": "{scope} sets `{key}` to something other than text.",
+    "when": "A key of a package block is not text.",
+    "source": "crates/zeno-core/src/packages.rs:111"
+  },
+  {
+    "id": "config.packages.commit",
+    "group": "Packages",
+    "kind": "error",
+    "text": "{scope} pins `commit` to \"{commit}\", which is not a whole commit id: 40 or 64 lowercase hex digits.",
+    "when": "A package's commit is shortened or misspelled.",
+    "source": "crates/zeno-core/src/packages.rs:128"
+  },
+  {
+    "id": "config.packages.auto-update",
+    "group": "Packages",
+    "kind": "error",
+    "text": "{scope} sets `auto_update` to something other than true or false.",
+    "when": "A package's `auto_update` is not true or false.",
+    "source": "crates/zeno-core/src/packages.rs:137"
+  },
+  {
+    "id": "config.packages.replaces",
+    "group": "Packages",
+    "kind": "error",
+    "text": "{scope} sets `replaces` to something other than a list of names.",
+    "when": "A package's `replaces` is not a list.",
+    "source": "crates/zeno-core/src/packages.rs:162"
+  },
+  {
+    "id": "config.packages.replaces-entry",
+    "group": "Packages",
+    "kind": "error",
+    "text": "{scope} lists something other than text in `replaces`.",
+    "when": "An entry of a package's `replaces` is not text.",
+    "source": "crates/zeno-core/src/packages.rs:168"
+  },
+  {
+    "id": "config.packages.name",
+    "group": "Packages",
+    "kind": "error",
+    "text": "\"{name}\" is not a package name: a lowercase letter, then up to 63 lowercase letters, digits, `_` or `-`, with an optional namespace of the same form and a `/` before it, as in alice/widgets",
+    "when": "A package's name has characters it cannot have.",
+    "source": "crates/zeno-core/src/packages.rs:187"
+  },
+  {
+    "id": "config.packages.source",
+    "group": "Packages",
+    "kind": "error",
+    "text": "\"{source}\" is not a package source: a source may not start with `-`, which git reads as an option",
+    "when": "A package's source cannot be used.",
+    "source": "crates/zeno-core/src/packages.rs:212"
+  },
+  {
+    "id": "config.packages.path",
+    "group": "Packages",
+    "kind": "error",
+    "text": "\"{path}\" is not a directory of the repository: parts of letters, digits, `.`, `_` or `-`, joined by `/`, with no part `.` or `..`, and no `/` at either end",
+    "when": "A package's folder cannot be used.",
+    "source": "crates/zeno-core/src/packages.rs:234"
+  },
+  {
+    "id": "config.open-urls.choice",
+    "group": "Links",
+    "kind": "error",
+    "text": "`open_urls` in the config file is {what}, and it has to be one of {choices}. None of the file was applied.",
+    "when": "`open_urls` in your config is not one of its choices.",
+    "source": "crates/zeno-core/src/config.rs:1016"
+  },
+  {
+    "id": "config.links.not-blocks",
+    "group": "Links",
+    "kind": "error",
+    "text": "Write each custom link as a `[[links]]` block.",
+    "when": "`links` in your config is not a list of blocks.",
+    "source": "crates/zeno-core/src/config/links.rs:9"
+  },
+  {
+    "id": "config.links.not-table",
+    "group": "Links",
+    "kind": "error",
+    "text": "{place} must be a table",
+    "when": "A [[links]] block is not a table.",
+    "source": "crates/zeno-core/src/config/links.rs:16"
+  },
+  {
+    "id": "config.links.missing",
+    "group": "Links",
+    "kind": "error",
+    "text": "{place} needs `{key}`",
+    "when": "A [[links]] block lacks a key it needs.",
+    "source": "crates/zeno-core/src/config/links.rs:19"
+  },
+  {
+    "id": "config.links.invalid",
+    "group": "Links",
+    "kind": "error",
+    "text": "{place} is invalid ({why})",
+    "when": "A [[links]] block cannot be used.",
+    "source": "crates/zeno-core/src/config/links.rs:26"
+  },
+  {
+    "id": "config.links.pattern",
+    "group": "Links",
+    "kind": "error",
+    "text": "pattern must contain 1 to 4096 bytes and no NUL",
+    "when": "The reason in the line above, when the pattern is empty or too long.",
+    "source": "crates/zeno-core/src/link_rules.rs:33"
+  },
+  {
+    "id": "config.links.url-or-action",
+    "group": "Links",
+    "kind": "error",
+    "text": "choose exactly one of url and action",
+    "when": "The reason in the line above, when the block has both a URL and an action, or neither.",
+    "source": "crates/zeno-core/src/link_rules.rs:38"
+  },
+  {
+    "id": "config.links.scheme",
+    "group": "Links",
+    "kind": "error",
+    "text": "url needs a literal http:// or https:// scheme",
+    "when": "The reason in the line above, when the URL does not start with http:// or https://.",
+    "source": "crates/zeno-core/src/link_rules.rs:149"
+  },
+  {
+    "id": "config.links.host",
+    "group": "Links",
+    "kind": "error",
+    "text": "url needs a literal host and optional port, without userinfo",
+    "when": "The reason in the line above, when the site is not spelled out.",
+    "source": "crates/zeno-core/src/link_rules.rs:157"
+  },
+  {
+    "id": "config.links.url",
+    "group": "Links",
+    "kind": "error",
+    "text": "url is too long or contains whitespace or invisible characters",
+    "when": "The reason in the line above, when the URL is too long or has spaces.",
+    "source": "crates/zeno-core/src/link_rules.rs:163"
+  },
+  {
+    "id": "config.links.template",
+    "group": "Links",
+    "kind": "error",
+    "text": "template exceeds 8192 bytes",
+    "when": "The reason in the line above, when the URL template is too long.",
+    "source": "crates/zeno-core/src/link_rules.rs:178"
+  },
+  {
+    "id": "config.links.raw",
+    "group": "Links",
+    "kind": "error",
+    "text": "use ${1:raw} through ${9:raw} for raw captures",
+    "when": "The reason in the line above, when a raw capture is misspelled.",
+    "source": "crates/zeno-core/src/link_rules.rs:191"
+  },
+  {
+    "id": "config.links.raw-place",
+    "group": "Links",
+    "kind": "error",
+    "text": "raw URL captures belong in the path",
+    "when": "The reason in the line above, when a raw capture is outside the path.",
+    "source": "crates/zeno-core/src/link_rules.rs:198"
+  },
+  {
+    "id": "config.links.too-many",
+    "group": "Links",
+    "kind": "error",
+    "text": "Zeno supports up to {max_rules} custom link rules, but found {count}",
+    "when": "Your config has more link rules than Zeno takes.",
+    "source": "crates/zeno-core/src/link_rules.rs:107"
+  },
+  {
+    "id": "config.ssh.limit",
+    "group": "Machines",
+    "kind": "error",
+    "text": "`{key}` in the config file's [ssh_latency] is {value}, and it has to be a whole number of {unit}, zero or more. None of the file was applied.",
+    "when": "An [ssh_latency] setting is not a whole number.",
+    "source": "crates/zeno-core/src/config.rs:1095"
+  },
+  {
+    "id": "config.ssh.order",
+    "group": "Machines",
+    "kind": "error",
+    "text": "[ssh_latency] in the config file clears its warning below {clear_below_ms} ms and raises it above {warn_above_ms} ms, so a connection between the two would be slow and quick at once. None of the file was applied. `clear_below_ms` has to be no more than `warn_above_ms`.",
+    "when": "The two [ssh_latency] limits are the wrong way round.",
+    "source": "crates/zeno-core/src/config.rs:1114"
+  },
+  {
+    "id": "config.daemon.not-blocks",
+    "group": "Machines",
+    "kind": "error",
+    "text": "the config file's `daemon` is not a list of blocks, so no daemon in it was applied. Each one is its own `[[daemon]]` block, with the double brackets - a single `[daemon]` declares one table and is the usual way to arrive here.",
+    "when": "`daemon` in your config is written as one block rather than a list.",
+    "source": "crates/zeno-core/src/config.rs:2470"
+  },
+  {
+    "id": "config.daemon.entry",
+    "group": "Machines",
+    "kind": "error",
+    "text": "one of the `[[daemon]]` entries is not a block, so no daemon in the file was applied. Every entry is a `[[daemon]]` header followed by its keys.",
+    "when": "One [[daemon]] entry is not a block.",
+    "source": "crates/zeno-core/src/config.rs:2479"
+  },
+  {
+    "id": "config.daemon.ssh-name",
+    "group": "Machines",
+    "kind": "error",
+    "text": "\"{id}\" cannot name an SSH machine. Use up to 64 letters, digits, dots, underscores or hyphens.",
+    "when": "An SSH machine's id has characters it cannot have.",
+    "source": "crates/zeno-core/src/config.rs:2494"
+  },
+  {
+    "id": "config.daemon.ssh-destination",
+    "group": "Machines",
+    "kind": "error",
+    "text": "\"{id}\" needs an SSH destination.",
+    "when": "An SSH machine has no host.",
+    "source": "crates/zeno-core/src/config.rs:2498"
+  },
+  {
+    "id": "config.daemon.ssh-socket",
+    "group": "Machines",
+    "kind": "error",
+    "text": "\"{id}\" needs an absolute path for its SSH socket.",
+    "when": "An SSH machine's socket path is not absolute.",
+    "source": "crates/zeno-core/src/config.rs:2501"
+  },
+  {
+    "id": "config.daemon.refused",
+    "group": "Machines",
+    "kind": "error",
+    "text": "{where}: {reason} The config did not take effect.",
+    "when": "Says which [[daemon]] block an SSH problem is in.",
+    "source": "crates/zeno-core/src/config.rs:2531"
+  },
+  {
+    "id": "config.daemon.no-id",
+    "group": "Machines",
+    "kind": "error",
+    "text": "{where} has no `id`, so there is no name to refer to it by and none of the file was applied. An id is Zeno's own name for a daemon rather than anything the daemon knows about itself - `local` and `devenv` read well in a log line, which is where they are met.",
+    "when": "A [[daemon]] block has no id.",
+    "source": "crates/zeno-core/src/config.rs:2512"
+  },
+  {
+    "id": "config.daemon.empty-id",
+    "group": "Machines",
+    "kind": "error",
+    "text": "{where} has an empty `id`, so nothing could refer to it and none of the file was applied. Give it a name that reads well in a log line.",
+    "when": "A [[daemon]] block's id is empty.",
+    "source": "crates/zeno-core/src/config.rs:2520"
+  },
+  {
+    "id": "config.daemon.twice",
+    "group": "Machines",
+    "kind": "error",
+    "text": "two daemons are called `{id}`, and a name is how everything else refers to one - a region, a log line, a pane that belongs to it. None of the file was applied. Rename one: the first is {first}, the second is {second}.",
+    "when": "Two [[daemon]] blocks have the same id.",
+    "source": "crates/zeno-core/src/config.rs:891"
+  },
+  {
+    "id": "config.daemon.options-no-host",
+    "group": "Machines",
+    "kind": "error",
+    "text": "{where} sets `ssh_options` and no `host`, so it describes a daemon on this machine reached over ssh, which is not a thing. None of the file was applied. Add the `host` this was meant for, or drop the options.",
+    "when": "A [[daemon]] block has SSH options and no host.",
+    "source": "crates/zeno-core/src/config.rs:2536"
+  },
+  {
+    "id": "config.daemon.color-type",
+    "group": "Machines",
+    "kind": "error",
+    "text": "{where} has a `color` that is {value}, and it has to be a string of six hex digits - `color = \"#e5484d\"`. None of the file was applied.",
+    "when": "A machine's color is not text.",
+    "source": "crates/zeno-core/src/config.rs:2548"
+  },
+  {
+    "id": "config.daemon.color",
+    "group": "Machines",
+    "kind": "error",
+    "text": "{where} has a `color` Zeno cannot read: {refusal} None of the file was applied.",
+    "when": "A machine's color cannot be read.",
+    "source": "crates/zeno-core/src/config.rs:2554"
+  },
+  {
+    "id": "config.theme.no-home",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "Cannot find HOME to open theme \"{name}\".",
+    "when": "Your config names a theme and Zeno does not know your home directory.",
+    "source": "crates/zeno-core/src/config/file.rs:519"
+  },
+  {
+    "id": "config.theme.unknown",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "No theme named \"{name}\". Check the theme name or give the path to its TOML file.",
+    "when": "Your config names a theme that does not exist.",
+    "source": "crates/zeno-core/src/config/file.rs:531"
+  },
+  {
+    "id": "config.theme.no-file",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "Theme file {path} does not exist.",
+    "when": "Your config names a theme file that is not there.",
+    "source": "crates/zeno-core/src/config/file.rs:539"
+  },
+  {
+    "id": "config.theme.cannot-read",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "Could not read theme file {path}: {error}.",
+    "when": "The theme file your config names could not be read.",
+    "source": "crates/zeno-core/src/config/file.rs:541"
+  },
+  {
+    "id": "config.theme.not-toml",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "{source} is not valid TOML. None of the config was applied. {error}",
+    "when": "The theme file your config names has a syntax error.",
+    "source": "crates/zeno-core/src/config/theme.rs:68"
+  },
+  {
+    "id": "config.theme.appearance",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`appearance` in {scope} must be \"dark\" or \"light\", got \"{other}\". None of the config was applied.",
+    "when": "A theme file's appearance is neither dark nor light.",
+    "source": "crates/zeno-core/src/config/theme.rs:83"
+  },
+  {
+    "id": "config.theme.ambiguous",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "More than one package provides \"{name}\": {paths}. Set `theme` to the file path.",
+    "when": "Two installed packages have a theme of the same name.",
+    "source": "crates/zeno-core/src/config/theme.rs:181"
+  },
+  {
+    "id": "config.theme.cannot-list",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "Could not list themes in {path}: {error}.",
+    "when": "A folder of themes could not be listed.",
+    "source": "crates/zeno-core/src/config/theme.rs:194"
+  },
+  {
+    "id": "config.theme.empty",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`theme` must name a theme or a TOML file. None of the config was applied.",
+    "when": "`theme` in your config is empty.",
+    "source": "crates/zeno-core/src/config/theme.rs:249"
+  },
+  {
+    "id": "config.theme.not-applied",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "{error} None of the config was applied.",
+    "when": "Added to a theme problem, since the config is not used without its theme.",
+    "source": "crates/zeno-core/src/config/theme.rs:253"
+  },
+  {
+    "id": "config.theme.chrome-not-table",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "{scope} must be a table. None of the config was applied.",
+    "when": "A [chrome] block for one part of the window is not a block.",
+    "source": "crates/zeno-core/src/config/theme.rs:277"
+  },
+  {
+    "id": "config.color.unreadable",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`{text}` is not a colour Zeno can read. Write six hex digits, with or without a leading hash - `#4a4a4a`.",
+    "when": "A color in your config or theme is not six hex digits.",
+    "source": "crates/zeno-core/src/config.rs:707"
+  },
+  {
+    "id": "config.color.not-string",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`{key}` in {scope} is {value}, and it has to be a string of six hex digits - `{key} = \"#4a4a4a\"`. None of the file was applied.",
+    "when": "A color in your config or theme is not text.",
+    "source": "crates/zeno-core/src/config.rs:2049"
+  },
+  {
+    "id": "config.color.in-key",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`{key}` in {scope}: {refusal} None of the file was applied.",
+    "when": "Says which key holds the color that could not be read.",
+    "source": "crates/zeno-core/src/config.rs:2056"
+  },
+  {
+    "id": "config.color.palette-size",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`palette` in {scope} has {count} {colors}, and it has to have exactly 16 - one for each ANSI colour, black through bright white. None of the file was applied. A palette is a set rather than a list of separate choices, so a partial one would leave the rest as the renderer's and produce a scheme nobody designed.",
+    "when": "A palette in your config or theme does not have 16 colors.",
+    "source": "crates/zeno-core/src/config.rs:2066"
+  },
+  {
+    "id": "config.color.palette-entry",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "the {position} entry of `palette` in {scope}: {refusal} None of the file was applied.",
+    "when": "One color of a palette is wrong.",
+    "source": "crates/zeno-core/src/config.rs:2079"
+  },
+  {
+    "id": "config.font.size",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`size` in the config file's [font] is {value}, and it has to be a number of points between 1 and 255. None of the file was applied.",
+    "when": "The font size in your config is not a usable number.",
+    "source": "crates/zeno-core/src/config.rs:1994"
+  },
+  {
+    "id": "config.font.missing",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`{family}` in the config file's [font] family is not a font family this machine has, so panes are painted with the renderer's own default instead. Check the spelling, and whether the font is installed for this user rather than for another one.",
+    "when": "The font your config names is not installed.",
+    "source": "crates/zeno-core/src/font.rs:60"
+  },
+  {
+    "id": "config.font.not-monospaced",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`{family}` in the config file's [font] family is installed but is not monospaced, so columns will not line up and the grid will look wrong. That is the font rather than Zeno - a terminal needs every cell the same width. Name a monospace family, or leave `family` out for the renderer's own.",
+    "when": "The font your config names is not monospaced.",
+    "source": "crates/zeno-core/src/font.rs:75"
+  },
+  {
+    "id": "config.cursor.style-type",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`style` in the config file's [cursor] is {value}, and it has to be one of {choices}. None of the file was applied.",
+    "when": "The cursor style in your config is not text.",
+    "source": "crates/zeno-core/src/config.rs:2095"
+  },
+  {
+    "id": "config.cursor.style",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`style` in the config file's [cursor] is \"{name}\", which is not a shape Zeno knows, so none of the file was applied. It is one of {choices}.",
+    "when": "The cursor style in your config is not one Zeno knows.",
+    "source": "crates/zeno-core/src/config.rs:2103"
+  },
+  {
+    "id": "config.cursor.blink",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`blink` in the config file's [cursor] is {value}, and it has to be true or false. None of the file was applied. Leave it out to let the program in the pane decide, which is what it did before this key existed.",
+    "when": "The cursor's blink setting is not true or false.",
+    "source": "crates/zeno-core/src/config.rs:2113"
+  },
+  {
+    "id": "config.text.not-table",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "`text` in the config file is {value}, and it has to be a table of chords - `[text]` with a line like `\"shift+enter\" = \"\\n\"` under it. None of [text] was applied.",
+    "when": "[text] in your config is not a table.",
+    "source": "crates/zeno-core/src/config.rs:2183"
+  },
+  {
+    "id": "config.text.unreadable-chord",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "the config file's [text] has a chord `{chord}` which Zeno cannot read: {refusal} None of [text] was applied.",
+    "when": "A shortcut in [text] cannot be read.",
+    "source": "crates/zeno-core/src/config.rs:2194"
+  },
+  {
+    "id": "config.text.not-string",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "the config file's [text] gives `{chord}` {value}, and it has to be the string to send - `\"\\n\"` for a newline. None of [text] was applied.",
+    "when": "A shortcut in [text] is given something other than text to send.",
+    "source": "crates/zeno-core/src/config.rs:2200"
+  },
+  {
+    "id": "config.text.empty",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "the config file's [text] gives `{chord}` an empty string, so pressing it would send nothing at all. None of [text] was applied. Delete the line to leave the chord alone.",
+    "when": "A shortcut in [text] is given nothing to send.",
+    "source": "crates/zeno-core/src/config.rs:2210"
+  },
+  {
+    "id": "config.text.twice",
+    "group": "Themes, colors and fonts",
+    "kind": "error",
+    "text": "the config file's [text] binds `{chord}` twice under different spellings, and one of them silently wins. None of [text] was applied.",
+    "when": "[text] holds one shortcut twice, spelled two ways.",
+    "source": "crates/zeno-core/src/config.rs:2217"
+  },
+  {
+    "id": "config.shell.command-empty",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "`command` in the config file's [shell] is empty, and a pane has to run something. None of the file was applied. Leave the key out for the shell this machine already thinks is yours.",
+    "when": "The shell command in your config is empty.",
+    "source": "crates/zeno-core/src/config.rs:1770"
+  },
+  {
+    "id": "config.shell.command-control",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "`command` in the config file's [shell] is \"{command}\", which holds a control character. None of the file was applied. A program name is a path - if that is a pasted escape sequence, retype it.",
+    "when": "The shell command in your config holds a control character.",
+    "source": "crates/zeno-core/src/config.rs:1779"
+  },
+  {
+    "id": "config.shell.mode-type",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "`mode` in the config file's [shell] is {value}, and it has to be one of {choices}. None of the file was applied.",
+    "when": "The shell mode in your config is not text.",
+    "source": "crates/zeno-core/src/config.rs:1790"
+  },
+  {
+    "id": "config.shell.mode",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "`mode` in the config file's [shell] is \"{name}\", which is not a way of starting a shell that Zeno knows, so none of the file was applied. It is one of {choices}.",
+    "when": "The shell mode in your config is not one Zeno knows.",
+    "source": "crates/zeno-core/src/config.rs:1798"
+  },
+  {
+    "id": "config.shell.switch",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "`{key}` in the config file's [shell] is {value}, and it has to be true or false. None of the file was applied.",
+    "when": "A [shell] setting is not true or false.",
+    "source": "crates/zeno-core/src/config.rs:1813"
+  },
+  {
+    "id": "config.shell.done-after",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "`command_done_after_seconds` in the config file's [shell] is {value}, and it has to be a whole number of seconds, zero or more: how long a command runs before its end shows as done or error. None of the file was applied.",
+    "when": "`command_done_after_seconds` in your config is not a whole number.",
+    "source": "crates/zeno-core/src/config.rs:1826"
+  },
+  {
+    "id": "config.shell.ignore-name",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "`ignore_commands` in the config file's [shell] holds \"{name}\", which is not a program's name. None of the file was applied. Each entry is one name, such as \"ssh\", matched against the first word of a pane's command.",
+    "when": "An entry of `ignore_commands` is not a program's name.",
+    "source": "crates/zeno-core/src/config.rs:1840"
+  },
+  {
+    "id": "config.shell.ignore-path",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "`ignore_commands` in the config file's [shell] holds \"{name}\", a path. None of the file was applied. A command is matched by its program's name without its directory, so write \"{program}\".",
+    "when": "An entry of `ignore_commands` is a path.",
+    "source": "crates/zeno-core/src/config.rs:1847"
+  },
+  {
+    "id": "config.directory.not-blocks",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "the config file's `directory` is not a list of blocks, so none of the file was applied. Each directory is its own `[[directory]]` block, with the double brackets, holding a `path` and its settings.",
+    "when": "`directory` in your config is not a list of blocks.",
+    "source": "crates/zeno-core/src/config.rs:1747"
+  },
+  {
+    "id": "config.directory.no-path",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "{where} has no `path`, so there is no directory for its settings to apply in and none of the file was applied. Write the directory, such as `path = \"~/src/zeno\"`.",
+    "when": "A [[directory]] block has no path.",
+    "source": "crates/zeno-core/src/config.rs:1447"
+  },
+  {
+    "id": "config.directory.path",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "{where} has the `path` \"{path}\", and it has to start at `/` or at `~`, since a pane's directory is compared with it whole. None of the file was applied.",
+    "when": "A [[directory]] block's path does not start at / or ~.",
+    "source": "crates/zeno-core/src/config.rs:1454"
+  },
+  {
+    "id": "config.directory.twice",
+    "group": "Shells and directories",
+    "kind": "error",
+    "text": "two `[[directory]]` blocks have the `path` \"{path}\", so which one's settings apply there would depend on their order. None of the file was applied. Put that directory's settings in one block.",
+    "when": "Two [[directory]] blocks name the same path.",
+    "source": "crates/zeno-core/src/config.rs:1461"
+  },
+  {
+    "id": "config.human-name.refused",
+    "group": "Names",
+    "kind": "error",
+    "text": "`human_name` in the config file is {what}. None of the file was applied. It is what messages call you beside `@human`, which stays your address.",
+    "when": "`human_name` in your config cannot be used.",
+    "source": "crates/zeno-core/src/config.rs:1034"
+  },
+  {
+    "id": "config.human-name.type",
+    "group": "Names",
+    "kind": "error",
+    "text": "{value}, and it has to be a string",
+    "when": "What is wrong with `human_name` when it is not text.",
+    "source": "crates/zeno-core/src/config.rs:1040"
+  },
+  {
+    "id": "config.human-name.line",
+    "group": "Names",
+    "kind": "error",
+    "text": "empty or holds a line break, and it has to be a name on one line",
+    "when": "What is wrong with `human_name` when it is empty or has a line break.",
+    "source": "crates/zeno-core/src/config.rs:1044"
+  },
+  {
+    "id": "config.human-name.long",
+    "group": "Names",
+    "kind": "error",
+    "text": "{count} bytes long, and it can be at most {most}",
+    "when": "What is wrong with `human_name` when it is too long.",
+    "source": "crates/zeno-core/src/config.rs:1049"
+  },
+  {
+    "id": "config.callsigns.refused",
+    "group": "Names",
+    "kind": "error",
+    "text": "{place}: {why}. None of the file was applied.",
+    "when": "Your [callsigns] block cannot be used.",
+    "source": "crates/zeno-core/src/config/callsigns.rs:18"
+  },
+  {
+    "id": "config.callsigns.pane-id",
+    "group": "Names",
+    "kind": "error",
+    "text": "\"{word}\" in `add` has the shape of a pane id (`p` and nine more letters or digits), and an address naming a pane's id reaches that pane first",
+    "when": "The reason in the line above, when a word looks like a pane's id.",
+    "source": "crates/zeno-core/src/callsigns.rs:126"
+  },
+  {
+    "id": "config.callsigns.reserved",
+    "group": "Names",
+    "kind": "error",
+    "text": "\"{word}\" in `add` is one of Zeno's own words ({reserved_words}), which a callsign would make ambiguous",
+    "when": "The reason in the line above, when a word is one of Zeno's own.",
+    "source": "crates/zeno-core/src/callsigns.rs:132"
+  },
+  {
+    "id": "config.callsigns.both",
+    "group": "Names",
+    "kind": "error",
+    "text": "\"{word}\" is in both `add` and `exclude`; keep it in the one you mean",
+    "when": "The reason in the line above, when a word is both added and excluded.",
+    "source": "crates/zeno-core/src/callsigns.rs:142"
+  },
+  {
+    "id": "config.callsigns.none-left",
+    "group": "Names",
+    "kind": "error",
+    "text": "`exclude` takes out every built-in word and `add` adds none, which leaves no word to call a pane by",
+    "when": "The reason in the line above, when no word is left.",
+    "source": "crates/zeno-core/src/callsigns.rs:147"
+  },
+  {
+    "id": "config.callsigns.not-word",
+    "group": "Names",
+    "kind": "error",
+    "text": "\"{word}\" in `{list}` is not a callsign: one has {fewest} to {most} lowercase letters, a to z, and nothing else",
+    "when": "The reason in the line above, when a word cannot be a callsign.",
+    "source": "crates/zeno-core/src/callsigns.rs:182"
+  },
+  {
+    "id": "config.sessions.name",
+    "group": "Agents and sessions",
+    "kind": "error",
+    "text": "`name_sessions` in the config file is {value}, and it has to be true or false. None of the file was applied.",
+    "when": "`name_sessions` in your config is not true or false.",
+    "source": "crates/zeno-core/src/config.rs:1311"
+  },
+  {
+    "id": "config.sessions.resume",
+    "group": "Agents and sessions",
+    "kind": "error",
+    "text": "`resume_agents` in the config file is {value}, and it has to be true or false. None of the file was applied.",
+    "when": "`resume_agents` in your config is not true or false.",
+    "source": "crates/zeno-core/src/config.rs:1321"
+  },
+  {
+    "id": "config.sessions.reopen",
+    "group": "Agents and sessions",
+    "kind": "error",
+    "text": "`reopen_closed_minutes` in the config file is {value}, and it has to be a whole number of minutes, zero or more: how long a closed pane can be reopened. None of the file was applied. 0 remembers none.",
+    "when": "`reopen_closed_minutes` in your config is not a whole number.",
+    "source": "crates/zeno-core/src/config.rs:1334"
+  },
+  {
+    "id": "config.sessions.persist",
+    "group": "Agents and sessions",
+    "kind": "error",
+    "text": "`persist_scrollback` in the config file is {value}, and it has to be true or false. None of the file was applied.",
+    "when": "`persist_scrollback` in your config is not true or false.",
+    "source": "crates/zeno-core/src/config.rs:1345"
+  },
+  {
+    "id": "config.sessions.scrollback",
+    "group": "Agents and sessions",
+    "kind": "error",
+    "text": "`scrollback_bytes` in the config file is {value}, and it has to be a whole number of bytes, zero or more. None of the file was applied. Bytes rather than lines because that is what the daemon measures the buffer in; leave it out for its own answer.",
+    "when": "`scrollback_bytes` in your config is not a whole number.",
+    "source": "crates/zeno-core/src/config.rs:1372"
+  },
+  {
+    "id": "config.sessions.clipboard",
+    "group": "Agents and sessions",
+    "kind": "error",
+    "text": "`clipboard_write` in the config file is {what}, and it has to be one of {choices}. None of the file was applied.",
+    "when": "`clipboard_write` in your config is not one of its choices.",
+    "source": "crates/zeno-core/src/config.rs:1358"
+  },
+  {
+    "id": "config.sessions.resume-rules",
+    "group": "Agents and sessions",
+    "kind": "error",
+    "text": "OSC 7577 resume rules live in the owning daemon's `~/.zeno/resume.toml` (`$ZENO_HOME/resume.toml` if set), not in `config.toml`. Move them to `resume.toml` under `[[rules]]`.",
+    "when": "Your config holds program resume rules, which belong in resume.toml.",
+    "source": "crates/zeno-core/src/config.rs:877"
+  },
+  {
+    "id": "config.compaction.moved",
+    "group": "Agents and sessions",
+    "kind": "error",
+    "text": "`{old}` in {where} has moved: compaction is the `compaction` plugin now, so write it as {instead}, with the same value. None of the file was applied.",
+    "when": "Your config sets compaction where it used to go.",
+    "source": "crates/zeno-core/src/config.rs:1405"
+  },
+  {
+    "id": "config.harness.type",
+    "group": "Agents and sessions",
+    "kind": "error",
+    "text": "`harness` in the config file is {value}, and it has to be a block for each harness - `[harness.claude]` with its settings under it. None of the file was applied. Known keys there: {known}.",
+    "when": "`harness` in your config is not a set of blocks.",
+    "source": "crates/zeno-core/src/config.rs:1418"
+  },
+  {
+    "id": "config.harness.direct",
+    "group": "Agents and sessions",
+    "kind": "error",
+    "text": "`harness` in the config file sets `{name}` directly, and a harness's settings go in a block under its name - `[harness.claude]`. None of the file was applied. Known keys there: {known}.",
+    "when": "Your config puts a value directly under [harness].",
+    "source": "crates/zeno-core/src/config.rs:1429"
+  },
+  {
+    "id": "config.notifications.switch",
+    "group": "Banners and notifications",
+    "kind": "error",
+    "text": "`{key}` in the config file's [notifications] is {value}, and it has to be true or false. None of the file was applied. `muted` silences them all without forgetting which of them you wanted.",
+    "when": "A [notifications] setting is not true or false.",
+    "source": "crates/zeno-core/src/config.rs:1075"
+  },
+  {
+    "id": "config.banners.setting",
+    "group": "Banners and notifications",
+    "kind": "error",
+    "text": "`{key}` in the config file's [message_banners] is {value}, and it has to be {wanted}. None of the file was applied.",
+    "when": "A [message_banners] setting is not usable.",
+    "source": "crates/zeno-core/src/config.rs:1240"
+  },
+  {
+    "id": "config.banners.position",
+    "group": "Banners and notifications",
+    "kind": "error",
+    "text": "one of {choices}",
+    "when": "What [message_banners] wants for `position`.",
+    "source": "crates/zeno-core/src/config.rs:1251"
+  },
+  {
+    "id": "config.banners.inset",
+    "group": "Banners and notifications",
+    "kind": "error",
+    "text": "a number of points from 0 to {max_message_inset_pt}",
+    "when": "What [message_banners] wants for a distance from the edge.",
+    "source": "crates/zeno-core/src/config.rs:1262"
+  },
+  {
+    "id": "config.panes.padding",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "`pane_padding` in the config file is {value}, and it has to be a whole number of points, zero or more. None of the file was applied. Zero is the one that fits the most rows in a window; leave it out for the renderer's own answer.",
+    "when": "The pane padding in your config is not a whole number.",
+    "source": "crates/zeno-core/src/config.rs:1944"
+  },
+  {
+    "id": "config.resize.unreadable",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "`resize_step` in the config file is `{text}`, which is not a distance Zeno can read. Write a whole number and a unit: `\"20c\"` moves twenty cells, and `\"150px\"` moves a hundred and fifty points.",
+    "when": "The resize step in your config cannot be read.",
+    "source": "crates/zeno-core/src/config.rs:435"
+  },
+  {
+    "id": "config.resize.zero",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "`resize_step` in the config file is `{text}`, so a resize chord would move nothing. Name a distance of at least one, or leave the key out to keep the daemon's own step.",
+    "when": "The resize step in your config is zero.",
+    "source": "crates/zeno-core/src/config.rs:453"
+  },
+  {
+    "id": "config.resize.no-unit",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "`resize_step` in the config file is {value}, and it needs a unit now. None of the file was applied. {advice} Two units, each spelled out, so there is nothing to guess.",
+    "when": "The resize step in your config has no unit.",
+    "source": "crates/zeno-core/src/config.rs:2651"
+  },
+  {
+    "id": "config.resize.no-unit-advice",
+    "group": "Window and other settings",
+    "kind": "hint",
+    "text": "Write `\"{whole}c\"` to keep moving that many cells, or `\"{whole}px\"` to move that many points instead.",
+    "when": "The advice in the line above, when the step is a whole number.",
+    "source": "crates/zeno-core/src/config.rs:2644"
+  },
+  {
+    "id": "config.resize.no-unit-advice-other",
+    "group": "Window and other settings",
+    "kind": "hint",
+    "text": "Write a whole number and a unit - `\"20c\"` for cells, `\"150px\"` for points.",
+    "when": "The advice in the line above, when the step is anything else.",
+    "source": "crates/zeno-core/src/config.rs:2647"
+  },
+  {
+    "id": "config.scroll.multiplier",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "`scroll_multiplier` in the config file is {multiplier}, so the wheel would scroll nowhere or backwards. None of the file was applied. It scales what the input device reports, so 1 is the device's own answer, 2 is twice as far, and 0.5 is half.",
+    "when": "The scroll multiplier in your config is zero or negative.",
+    "source": "crates/zeno-core/src/config.rs:1875"
+  },
+  {
+    "id": "config.scroll.hide-pointer",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "`hide_pointer_while_typing` in the config file is {value}, and it has to be true or false. None of the file was applied.",
+    "when": "`hide_pointer_while_typing` in your config is not true or false.",
+    "source": "crates/zeno-core/src/config.rs:1887"
+  },
+  {
+    "id": "config.quick.height",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "[quick_terminal] height_fraction must be greater than zero and at most one",
+    "when": "The quick terminal's height in your config is out of range.",
+    "source": "crates/zeno-core/src/config/quick_terminal.rs:32"
+  },
+  {
+    "id": "config.quick.switch",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "[quick_terminal] {name} must be true or false",
+    "when": "A quick terminal setting is not true or false.",
+    "source": "crates/zeno-core/src/config/quick_terminal.rs:43"
+  },
+  {
+    "id": "config.quick.hotkey",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "[quick_terminal] global_hotkey \"{spelled}\" is invalid. {why}",
+    "when": "The quick terminal's shortcut cannot be read.",
+    "source": "crates/zeno-core/src/config/quick_terminal.rs:48"
+  },
+  {
+    "id": "config.quick.hotkey-global",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "[quick_terminal] global_hotkey uses the same chord as [global_keymap] `{action}`.",
+    "when": "The quick terminal's shortcut is also in [global_keymap].",
+    "source": "crates/zeno-core/src/config/quick_terminal.rs:58"
+  },
+  {
+    "id": "config.quick.hotkey-bound",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "[quick_terminal] global_hotkey is already bound to {action}",
+    "when": "The quick terminal's shortcut already belongs to one of Zeno's actions.",
+    "source": "crates/zeno-core/src/config/quick_terminal.rs:67"
+  },
+  {
+    "id": "config.quick.hotkey-other",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "[quick_terminal] global_hotkey is already bound in the config",
+    "when": "The quick terminal's shortcut already belongs to [text] or a plugin's action.",
+    "source": "crates/zeno-core/src/config/quick_terminal.rs:74"
+  },
+  {
+    "id": "config.animation.style",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "The config file's [animation] style is \"{style}\". Use \"push\", \"bloom\", or \"instant\". None of the file was applied.",
+    "when": "The animation style in your config is not one Zeno knows.",
+    "source": "crates/zeno-core/src/config.rs:1133"
+  },
+  {
+    "id": "config.animation.duration",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "\"{key}\" in the config file's [animation] is {value}, and it has to be a whole number of milliseconds from 0 to {most}. None of the file was applied.",
+    "when": "An animation time in your config is not usable.",
+    "source": "crates/zeno-core/src/config.rs:1142"
+  },
+  {
+    "id": "config.telemetry.setting",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "`{key}` in the config file's [telemetry] is {value}, and it has to be {wanted}. None of the file was applied. `enabled = false` is what stops Zeno recording.",
+    "when": "A [telemetry] setting is not usable.",
+    "source": "crates/zeno-core/src/config.rs:1275"
+  },
+  {
+    "id": "config.telemetry.whole",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "a whole number of {unit}, one or more",
+    "when": "What [telemetry] wants for a whole number.",
+    "source": "crates/zeno-core/src/config.rs:1294"
+  },
+  {
+    "id": "config.switch.not-boolean",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "`{key}` in the config file is {value}, and it has to be true or false. None of the file was applied. `true` {does}.",
+    "when": "A setting that is on or off is not true or false.",
+    "source": "crates/zeno-core/src/config.rs:975"
+  },
+  {
+    "id": "config.canvas.policy",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "`canvas_policy` in the config file is {value}, and it has to be \"unrestricted\", \"offline\" or \"no-scripts\". None of the file was applied. \"offline\" keeps an HTML canvas off the network, and \"no-scripts\" also keeps its scripts from running.",
+    "when": "`canvas_policy` in your config is not one of its three choices.",
+    "source": "crates/zeno-core/src/config.rs:987"
+  },
+  {
+    "id": "config.canvas.scripts-removed",
+    "group": "Window and other settings",
+    "kind": "error",
+    "text": "`canvas_scripts` in the config file was replaced by `canvas_policy`, so none of the file was applied. Write `canvas_policy = \"no-scripts\"` where the file said `canvas_scripts = false`, and `canvas_policy = \"offline\"` to keep what `true` did: scripts that cannot reach the network. Deleting the line gives the default, \"unrestricted\", where an HTML canvas runs its scripts and may use the network.",
+    "when": "Your config still sets the removed `canvas_scripts`.",
+    "source": "crates/zeno-core/src/config.rs:1004"
+  }
+]

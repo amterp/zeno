@@ -1,0 +1,1846 @@
+{
+ "commit": "a5cf2975e4d7ea2019d57685e74542042e38c680",
+ "screens": {
+  "window.busy": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "window.no-sidebar": [
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "window.narrow": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/PaneHeader.swift"
+  ],
+  "window.one-pane": [
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "window.empty": [
+   "Sources/ZenoMac/EmptyWindow.swift"
+  ],
+  "window.empty-unbound": [
+   "Sources/ZenoMac/EmptyWindow.swift"
+  ],
+  "window.empty-connecting": [
+   "Sources/ZenoMac/EmptyWindow.swift"
+  ],
+  "window.empty-connecting-several": [
+   "Sources/ZenoMac/EmptyWindow.swift"
+  ],
+  "window.fifteen-panes": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/TabView.swift"
+  ],
+  "window.many-tabs": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "window.too-narrow": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "window.wide-list": [
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "window.two-machines": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/TabView.swift"
+  ],
+  "window.floating": [
+   "Sources/ZenoMac/FloatingLayer.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "window.floating-minimized": [
+   "Sources/ZenoMac/FloatingLayer.swift"
+  ],
+  "window.floating-over-window": [
+   "Sources/ZenoMac/FloatingLayer.swift"
+  ],
+  "window.quick-terminal": [
+   "Sources/ZenoMac/QuickTerminalPanel.swift"
+  ],
+  "window.chord-numbers": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "window.split-midway": [
+   "Sources/ZenoMac/TabView.swift",
+   "Sources/ZenoMac/PaneAnimation.swift"
+  ],
+  "window.close-midway": [
+   "Sources/ZenoMac/TabView.swift",
+   "Sources/ZenoMac/PaneAnimation.swift"
+  ],
+  "window.split-bloom": [
+   "Sources/ZenoMac/TabView.swift",
+   "Sources/ZenoMac/PaneAnimation.swift"
+  ],
+  "window.theme-custom": [
+   "Sources/ZenoMac/ChromePalette.swift",
+   "Sources/ZenoMac/WindowLook.swift"
+  ],
+  "window.theme-split": [
+   "Sources/ZenoMac/ChromePalette.swift",
+   "Sources/ZenoMac/WindowLook.swift"
+  ],
+  "window.tab-loading": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/TabView.swift"
+  ],
+  "window.placeholder": [
+   "Sources/ZenoMac/PlaceholderView.swift"
+  ],
+  "window.machine-lost": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/WindowLook.swift"
+  ],
+  "window.machine-lost-no-sidebar": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/WindowLook.swift"
+  ],
+  "window.status": [
+   "Sources/ZenoMac/WindowLook.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "sidebar.every-state": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.working": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.working-selected": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.blocked": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.blocked-selected": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.stuck": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.waiting": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.waiting-unnamed": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.done": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.idle": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.crashed": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.crashed-exit": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.unknown": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.unreachable": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.command-running": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.command-done": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.command-error": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.shell": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.titled": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.named": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.long-text": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.long-text-narrow": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.wide": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.plugin-subtitle": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.context-levels": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "sidebar.models": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "plugins/models/init.lua"
+  ],
+  "sidebar.bell": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.subagents": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.quiet": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.unreadable": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.program-status": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.badges": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.all-marks": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.progress": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.progress-start": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.progress-failed": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.progress-blocked-selected": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/StateIcon.swift"
+  ],
+  "sidebar.tooltip-working": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "sidebar.tooltip-stuck": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "sidebar.tooltip-crashed": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "sidebar.tooltip-silent-adapter": [
+   "Sources/ZenoMac/SidebarRow.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "sidebar.helpers-folded": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.helpers-open": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.helpers-many": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.helper-selected": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.tooltip-helper": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.tabs": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.tab-folded": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.tab-colors": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.long-tab-names": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.many-panes": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.hidden-open": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.hidden-folded": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.tooltip-hidden": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.tooltip-folded-tab": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.canvas": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.conversation": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.messages": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.floating": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.quick-terminal": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.zoomed": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.zoom-selection": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.two-machines": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.machine-empty": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.machine-connections": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.machine-lost": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.machine-restarted": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.chord-half-typed": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.drag-onto-row": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.drag-onto-tab": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.drag-tab": [
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/SidebarRow.swift"
+  ],
+  "sidebar.needs-you-one": [
+   "Sources/ZenoMac/NeedsYouStrip.swift",
+   "Sources/ZenoMac/NeedsYou.swift"
+  ],
+  "sidebar.needs-you-many": [
+   "Sources/ZenoMac/NeedsYouStrip.swift",
+   "Sources/ZenoMac/NeedsYou.swift"
+  ],
+  "sidebar.needs-you-scrolling": [
+   "Sources/ZenoMac/NeedsYouStrip.swift",
+   "Sources/ZenoMac/NeedsYou.swift"
+  ],
+  "sidebar.needs-you-folded": [
+   "Sources/ZenoMac/NeedsYouStrip.swift",
+   "Sources/ZenoMac/NeedsYou.swift"
+  ],
+  "sidebar.needs-you-narrow": [
+   "Sources/ZenoMac/NeedsYouStrip.swift",
+   "Sources/ZenoMac/NeedsYou.swift"
+  ],
+  "sidebar.needs-you-elsewhere": [
+   "Sources/ZenoMac/NeedsYouStrip.swift",
+   "Sources/ZenoMac/NeedsYou.swift"
+  ],
+  "panes.every-state": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-working": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-blocked": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-stuck": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-waiting": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-done": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-idle": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-crashed": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-command-error": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-unknown": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-unreachable": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-named": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-plugins": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-progress": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-progress-failed": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-plugin-progress": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-narrow": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-hover": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.header-menu-hover": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.short": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.focus": [
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.asking-pair": [
+   "Sources/ZenoMac/PaneChrome.swift",
+   "Sources/ZenoMac/PaneHeader.swift"
+  ],
+  "panes.colors": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.zoomed": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.zoomed-pair": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.zoom-selection": [
+   "Sources/ZenoMac/PaneHeader.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.drop-left": [
+   "Sources/ZenoMac/PaneDrag.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.drop-right": [
+   "Sources/ZenoMac/PaneDrag.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.drop-up": [
+   "Sources/ZenoMac/PaneDrag.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.drop-down": [
+   "Sources/ZenoMac/PaneDrag.swift",
+   "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.find-empty": [
+   "Sources/ZenoMac/FindBar.swift"
+  ],
+  "panes.find-matches": [
+   "Sources/ZenoMac/FindBar.swift"
+  ],
+  "panes.find-step": [
+   "Sources/ZenoMac/FindBar.swift"
+  ],
+  "panes.find-none": [
+   "Sources/ZenoMac/FindBar.swift"
+  ],
+  "panes.find-narrow": [
+   "Sources/ZenoMac/FindBar.swift"
+  ],
+  "panes.copy-start": [
+   "Sources/ZenoMac/CopyModeOverlay.swift"
+  ],
+  "panes.copy-characters": [
+   "Sources/ZenoMac/CopyModeOverlay.swift"
+  ],
+  "panes.copy-lines": [
+   "Sources/ZenoMac/CopyModeOverlay.swift"
+  ],
+  "panes.copy-block": [
+   "Sources/ZenoMac/CopyModeOverlay.swift"
+  ],
+  "panes.link": [
+   "Sources/ZenoMac/PaneChrome.swift",
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "panes.link-long": [
+   "Sources/ZenoMac/PaneChrome.swift",
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "panes.pasting-image": [
+   "Sources/ZenoMac/PaneChrome.swift",
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "panes.copying-files": [
+   "Sources/ZenoMac/PaneChrome.swift",
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "panes.opened-link": [
+   "Sources/ZenoMac/PaneChrome.swift",
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "panes.opened-links": [
+   "Sources/ZenoMac/PaneChrome.swift",
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "panes.opposite-appearance": [
+   "Sources/ZenoMac/PaneChrome.swift",
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "panes.held-paste": [
+   "Sources/ZenoMac/HeldPastes.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "canvas.markdown": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "canvas.diff": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "canvas.image": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "canvas.empty": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "canvas.find": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "canvas.find-match": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "canvas.find-none": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "canvas.blocked-offline": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "canvas.web": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/CanvasStrip.swift"
+  ],
+  "canvas.web-history": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/CanvasStrip.swift"
+  ],
+  "canvas.web-loading": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/CanvasStrip.swift"
+  ],
+  "canvas.web-editing": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/CanvasStrip.swift"
+  ],
+  "canvas.web-long-address": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/CanvasStrip.swift"
+  ],
+  "canvas.web-forwarding": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/CanvasStrip.swift"
+  ],
+  "canvas.web-forwarded": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/CanvasStrip.swift"
+  ],
+  "canvas.web-not-forwarded": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/CanvasStrip.swift"
+  ],
+  "canvas.web-failed": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/CanvasStrip.swift"
+  ],
+  "canvas.web-download": [
+   "Sources/ZenoMac/CanvasView.swift",
+   "Sources/ZenoMac/CanvasStrip.swift"
+  ],
+  "canvas.script-error": [
+   "Sources/ZenoMac/CanvasErrorBanner.swift",
+   "Sources/ZenoMac/CanvasView.swift"
+  ],
+  "canvas.script-errors": [
+   "Sources/ZenoMac/CanvasErrorBanner.swift",
+   "Sources/ZenoMac/CanvasView.swift"
+  ],
+  "canvas.script-errors-many": [
+   "Sources/ZenoMac/CanvasErrorBanner.swift",
+   "Sources/ZenoMac/CanvasView.swift"
+  ],
+  "canvas.script-error-long": [
+   "Sources/ZenoMac/CanvasErrorBanner.swift",
+   "Sources/ZenoMac/CanvasView.swift"
+  ],
+  "canvas.unreadable": [
+   "Sources/ZenoMac/CanvasView.swift"
+  ],
+  "canvas.no-rules": [
+   "Sources/ZenoMac/CanvasView.swift"
+  ],
+  "canvas.undrawable": [
+   "Sources/ZenoMac/CanvasView.swift"
+  ],
+  "canvas.stopped": [
+   "Sources/ZenoMac/CanvasView.swift"
+  ],
+  "attention.banner-short": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-in-window": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-in-group": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-long": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-table": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-yesterday": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-from-canvas": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-unloaded": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-question": [
+   "Sources/ZenoMac/Banners.swift",
+   "Sources/ZenoMac/AnswerButtons.swift"
+  ],
+  "attention.banner-recommended": [
+   "Sources/ZenoMac/Banners.swift",
+   "Sources/ZenoMac/AnswerButtons.swift"
+  ],
+  "attention.banner-picked": [
+   "Sources/ZenoMac/Banners.swift",
+   "Sources/ZenoMac/AnswerButtons.swift"
+  ],
+  "attention.banner-picked-note": [
+   "Sources/ZenoMac/Banners.swift",
+   "Sources/ZenoMac/AnswerButtons.swift"
+  ],
+  "attention.banner-typing": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-newer-waiting": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-sending": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-refused": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-unknown": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.zeno-helpers-running": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.zeno-helper-blocked": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.zeno-group-held-up": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.zeno-crashed": [
+   "Sources/ZenoMac/Banners.swift",
+   "Sources/ZenoMac/AnswerButtons.swift"
+  ],
+  "attention.zeno-long-wait": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banners-folded": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banners-many": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banners-expanded": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banners-one-held": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.banner-short-window": [
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.card-tones": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-title-only": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-body": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-buttons": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-many-buttons": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-status": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-long-title": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-choices": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/OverlayReply.swift"
+  ],
+  "attention.card-choices-only": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/OverlayReply.swift"
+  ],
+  "attention.card-text-reply": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/OverlayReply.swift"
+  ],
+  "attention.card-choice-picked": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/OverlayReply.swift"
+  ],
+  "attention.card-sending": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/OverlayReply.swift"
+  ],
+  "attention.card-refused": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/OverlayReply.swift"
+  ],
+  "attention.card-uncertain": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/OverlayReply.swift"
+  ],
+  "attention.card-orphaned": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/OverlayReply.swift"
+  ],
+  "attention.card-other-window": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/OverlayReply.swift"
+  ],
+  "attention.card-on-pane": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-spotlight": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-on-header": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-on-row": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.card-on-tab": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.ring-only": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.cards-in-pane": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.cards-stacked": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.cards-stack-open": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "attention.cards-and-message": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Banners.swift"
+  ],
+  "attention.link-preview": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/LinkMatchTracker.swift"
+  ],
+  "attention.link-pinned": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Overlays/LinkMatchTracker.swift"
+  ],
+  "attention.problem-config-refused": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-config-unreadable": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-config-long": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-font-missing": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-font-proportional": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-daemons-changed": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-pane-taken-over": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-pane-connection-lost": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-pane-not-painting": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-pane-not-reading": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-pane-unconfirmed": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-ssh-slow": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-daemon-unreached": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-daemon-restarted": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-daemon-kept-old": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-app-gone": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-other-install": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-hotkey-taken": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problem-hotkeys-several": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problems-in-window": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problems-several": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problems-dismissed": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problems-dismissed-warnings": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problems-short-window": [
+   "Sources/ZenoMac/Problems.swift",
+   "Sources/ZenoMac/Sidebar.swift"
+  ],
+  "attention.problems-sidebar-hidden": [
+   "Sources/ZenoMac/WindowLook.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "attention.machine-disconnected": [
+   "Sources/ZenoMac/WindowLook.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "attention.link-opened-in-window": [
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "attention.link-opened": [
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "attention.link-opened-again": [
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "attention.link-opened-long": [
+   "Sources/ZenoMac/OpenUrlNotice.swift"
+  ],
+  "attention.native-notifications": [
+   "Sources/ZenoMac/Notifications.swift"
+  ],
+  "messaging.group": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/Avatar.swift"
+  ],
+  "messaging.messages": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.one-to-one": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/OneToOne.swift"
+  ],
+  "messaging.empty": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.loading": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.long": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.folded": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.unread": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.special-authors": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.changes": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.narrow": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.very-narrow": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.question": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/AnswerButtons.swift"
+  ],
+  "messaging.question-picked": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/AnswerButtons.swift"
+  ],
+  "messaging.question-answered": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/AnswerButtons.swift"
+  ],
+  "messaging.question-for-another": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/AnswerButtons.swift"
+  ],
+  "messaging.members": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.held-up": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.members-gone": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.paused": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.other-machine": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.unreachable": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.not-fetched": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.deleted": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.unavailable": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
+  "messaging.box-empty": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.box-draft": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.box-names": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.box-when-idle": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.box-answer-hint": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.box-sending": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.box-sent": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.box-nobody-heard": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.box-refused": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.box-unknown": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.box-long": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/MessageBox.swift"
+  ],
+  "messaging.menu": [
+   "Sources/ZenoMac/ConversationsMenu.swift"
+  ],
+  "messaging.menu-group": [
+   "Sources/ZenoMac/ConversationsMenu.swift"
+  ],
+  "messaging.menu-empty": [
+   "Sources/ZenoMac/ConversationsMenu.swift"
+  ],
+  "palettes.omni-bar": [
+   "Sources/ZenoMac/OmniBar.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.omni-bar-panes": [
+   "Sources/ZenoMac/OmniBar.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.omni-bar-one-pane": [
+   "Sources/ZenoMac/OmniBar.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.omni-bar-actions": [
+   "Sources/ZenoMac/OmniBar.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.omni-bar-more-actions": [
+   "Sources/ZenoMac/OmniBar.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.omni-bar-split": [
+   "Sources/ZenoMac/OmniBar.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.omni-bar-none": [
+   "Sources/ZenoMac/OmniBar.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.omni-bar-long": [
+   "Sources/ZenoMac/OmniBar.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.plugin-pick": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.plugin-pick-typed": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.plugin-pick-none": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.plugin-pick-long": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.plugin-text": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.plugin-text-typed": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift"
+  ],
+  "palettes.shortcuts": [
+   "Sources/ZenoMac/ShortcutsPanel.swift",
+   "Sources/ZenoMac/Shortcuts.swift",
+   "Sources/ZenoMac/Keycap.swift"
+  ],
+  "palettes.shortcuts-unbound": [
+   "Sources/ZenoMac/ShortcutsPanel.swift",
+   "Sources/ZenoMac/Shortcuts.swift",
+   "Sources/ZenoMac/Keycap.swift"
+  ],
+  "dialogs.close-agent": [
+   "Sources/ZenoMac/CloseQuestion.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.close-agent-no-session": [
+   "Sources/ZenoMac/CloseQuestion.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.close-pane-with-helpers": [
+   "Sources/ZenoMac/CloseQuestion.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.close-named-long": [
+   "Sources/ZenoMac/CloseQuestion.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.close-tab-one-agent": [
+   "Sources/ZenoMac/CloseQuestion.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.close-tab": [
+   "Sources/ZenoMac/CloseQuestion.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.quit": [
+   "Sources/ZenoMac/QuitSummary.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.quit-one": [
+   "Sources/ZenoMac/QuitSummary.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.quit-found-running": [
+   "Sources/ZenoMac/QuitSummary.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.quit-empty": [
+   "Sources/ZenoMac/QuitSummary.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.quit-no-machines": [
+   "Sources/ZenoMac/QuitSummary.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.restart-agent": [
+   "Sources/ZenoMac/RestartQuestion.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "dialogs.restart-no-session": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.delete-group": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.rename-pane": [
+   "Sources/ZenoMac/RenameSheet.swift"
+  ],
+  "dialogs.rename-named-pane": [
+   "Sources/ZenoMac/RenameSheet.swift"
+  ],
+  "dialogs.rename-tab": [
+   "Sources/ZenoMac/RenameSheet.swift"
+  ],
+  "dialogs.custom-color": [
+   "Sources/ZenoMac/CustomColorPanel.swift"
+  ],
+  "dialogs.custom-color-refused": [
+   "Sources/ZenoMac/CustomColorPanel.swift"
+  ],
+  "dialogs.paste": [
+   "Sources/ZenoMac/HeldPastes.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.paste-long": [
+   "Sources/ZenoMac/HeldPastes.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.open-link": [
+   "Sources/ZenoMac/LinkPolicy.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.link-failed": [
+   "Sources/ZenoMac/ClipboardImage.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "dialogs.image-paste-failed": [
+   "Sources/ZenoMac/ClipboardImage.swift"
+  ],
+  "dialogs.file-drop-failed": [
+   "Sources/ZenoMac/ClipboardImage.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "dialogs.clear-website-data": [
+   "Sources/ZenoMac/ZenoWindow.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.upgrade-elsewhere": [
+   "Sources/ZenoMac/Upgrading.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "dialogs.upgrade-checkout": [
+   "Sources/ZenoMac/Upgrading.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "dialogs.upgrade-no-installer": [
+   "Sources/ZenoMac/Upgrading.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "dialogs.upgrade-unknown-place": [
+   "Sources/ZenoMac/Upgrading.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "dialogs.name-taken": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.machine-unreachable": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.window-status": [
+   "Sources/ZenoMac/WindowLook.swift",
+   "Sources/ZenoMac/ConfirmSheet.swift"
+  ],
+  "dialogs.page-alert": [
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "dialogs.page-alert-again": [
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "dialogs.page-confirm": [
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "dialogs.page-prompt": [
+   "Sources/ZenoMac/WKCanvasBrowser.swift"
+  ],
+  "setup.welcome": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.permissions": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.permissions-refused": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.permissions-changed": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.permissions-on": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.permissions-no-settings": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.themes": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.themes-preview": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.themes-preview-light": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.themes-loading": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.themes-failed": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.themes-not-saved": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.agents": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.agents-checking": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.agents-none": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.agents-no-adapters": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.agents-installing": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.agents-installed": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.agents-failed": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.agents-many": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.agents-second-page": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.agents-check-failed": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.import": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.import-done": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.import-failed": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.import-nothing-useful": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.import-none": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.import-loading": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.import-unreadable": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.import-prompt": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.import-copied": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.import-copy-failed": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.shortcuts": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.shortcuts-no-tour": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.shortcuts-restart": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.shortcuts-custom": [
+   "Sources/ZenoMac/SetupView.swift",
+   "Sources/ZenoMac/SetupSheet.swift",
+   "Sources/ZenoMac/SetupState.swift"
+  ],
+  "setup.tour-welcome": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-split": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-sidebar": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-zoom": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-omni-bar": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-agents-starting": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-agents": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-agents-failed": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-helpers-starting": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-helpers": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-helpers-replied": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-helpers-overdue": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-canvas-opening": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-canvas": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-answer": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-programmable": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-programmable-spotlight": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-snippet": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-snippet-run": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-finish": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-closing": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-pane-closed": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-tab-moved": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-select-a-pane": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "menus.app": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.edit": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.window": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.window-reopen": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.window-conversations": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.window-hidden": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.window-reopen-empty": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.window-conversations-empty": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.window-hidden-empty": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.tab": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.tab-move": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.tab-move-empty": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.pane": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.pane-closed": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.pane-closed-empty": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.view": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.help": [
+   "Sources/ZenoMac/AppMenu.swift",
+   "Sources/ZenoMac/MenuActions.swift"
+  ],
+  "menus.agent-pane": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.agent-pane-conversations": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.split-onto-machine": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.shell-pane": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.canvas-pane": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.url-canvas-pane": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.floating-pane": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.quiet-pane": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.unreachable-pane": [
+   "Sources/ZenoMac/ContextMenus.swift"
+  ],
+  "menus.agent-row": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.agent-row-color": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.shell-row": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.minimized-row": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.hidden-row": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.helpers": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.tab-row": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.tab-row-machine": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.tab-row-color": [
+   "Sources/ZenoMac/ContextMenus.swift",
+   "Sources/ZenoMac/Sidebar.swift",
+   "Sources/ZenoMac/ZenoWindow.swift"
+  ],
+  "menus.conversation": [
+   "Sources/ZenoMac/ContextMenus.swift"
+  ]
+ }
+}

@@ -1,0 +1,1539 @@
+[
+  {
+    "id": "agents.wake.header",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": "[zeno] {group}: {count} new ({range}), {to_you} to you, from {names}",
+    "when": "A message comes for an agent. This opens every wake, before what to do about it.",
+    "source": "crates/zeno-daemon-proto/src/messaging.rs:163"
+  },
+  {
+    "id": "agents.wake.count",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": "{count} new ({range})",
+    "when": "Part of a wake: how many messages wait, and their numbers.",
+    "source": "crates/zeno-daemon-proto/src/messaging.rs:153"
+  },
+  {
+    "id": "agents.wake.to-you",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": "{count} to you",
+    "when": "Part of a wake: how many of the waiting messages are addressed to this agent.",
+    "source": "crates/zeno-daemon-proto/src/messaging.rs:155"
+  },
+  {
+    "id": "agents.wake.again",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": "still unread",
+    "when": "Added to a wake when the agent was woken for the same messages before and has not read them.",
+    "source": "crates/zeno-daemon-proto/src/messaging.rs:161"
+  },
+  {
+    "id": "agents.wake.read",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": "Read: zeno msg read --group {group}",
+    "when": "Ends a wake for messages that can be read in the agent's own time.",
+    "source": "crates/zeno-daemon-proto/src/messaging.rs:171"
+  },
+  {
+    "id": "agents.wake.read-now",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": "Read it now, before you go on: zeno msg read --group {group}",
+    "when": "Ends a wake that reaches an agent in the middle of a turn.",
+    "source": "crates/zeno-daemon-proto/src/messaging.rs:170"
+  },
+  {
+    "id": "agents.wake.carrying",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": "[zeno] {group}: {count} new ({range}), from {names}. {author} wrote: \"{message}\"",
+    "when": "A single short message (120 characters or fewer) is carried in the wake itself.",
+    "source": "crates/zeno-daemon-proto/src/messaging.rs:124"
+  },
+  {
+    "id": "agents.wake.carrying-now",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": " Take it in now, before you go on.",
+    "when": "Added before a carried message when the agent is in the middle of a turn.",
+    "source": "crates/zeno-daemon-proto/src/messaging.rs:123"
+  },
+  {
+    "id": "agents.wake.answer",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": "[zeno] {group}: {count} new ({range}), from {names}. {author} answered #{question}: \"Answer: {answer}\". Read: zeno msg read --group {group}",
+    "when": "The person answers a question the agent asked.",
+    "source": "crates/zeno-daemon-proto/src/messaging.rs:138"
+  },
+  {
+    "id": "agents.wake.other-groups",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": ". Also unread in {groups}. Read all: zeno msg read",
+    "when": "Added to a wake when the agent also has unread messages in other groups.",
+    "source": "crates/zeno-daemon/src/messages/doorbell.rs:580"
+  },
+  {
+    "id": "agents.wake.via",
+    "group": "A message arrives (the wake typed into a prompt)",
+    "kind": "agent-message",
+    "text": "{author} via {via}",
+    "when": "Names the author in a carried message that a program, plugin or pane posted for them.",
+    "source": "crates/zeno-daemon/src/messages/doorbell.rs:1036"
+  },
+  {
+    "id": "agents.read.message-start",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "--- {group} #{number} | {author} -> {names}, answering #{question} ---",
+    "when": "The line above each message an agent reads.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:120"
+  },
+  {
+    "id": "agents.read.message-end",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "--- end {group} #{number} | {author} ---",
+    "when": "The line below each message an agent reads.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:122"
+  },
+  {
+    "id": "agents.read.to",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": " -> {names}",
+    "when": "Added to a message's first line when it is addressed to somebody.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:98"
+  },
+  {
+    "id": "agents.read.answering",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": ", answering #{question}",
+    "when": "Added to a message's first line when it answers a question.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:101"
+  },
+  {
+    "id": "agents.read.canvas-author",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "{author} (canvas)",
+    "when": "Names the author of a message that a canvas's page posted.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:105"
+  },
+  {
+    "id": "agents.read.via-author",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "{author} via {via}",
+    "when": "Names the author of a message that a program, plugin or pane posted for them.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:117"
+  },
+  {
+    "id": "agents.read.answers",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "Answers (reply with `zeno msg post --group {group} --answer {number}:N`):",
+    "when": "Printed under a question that offers answers.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:193"
+  },
+  {
+    "id": "agents.read.recommended",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": " (recommended)",
+    "when": "Marks the answer that the question recommends.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:197"
+  },
+  {
+    "id": "agents.read.created",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "--- {name} #{seq} | created by {who} ---",
+    "when": "A group's log shows that somebody made the group.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:128"
+  },
+  {
+    "id": "agents.read.joined",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "--- {name} #{seq} | {who} joined ---",
+    "when": "A group's log shows that somebody joined.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:131"
+  },
+  {
+    "id": "agents.read.left",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "--- {name} #{seq} | {who} left ---",
+    "when": "A group's log shows that somebody left.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:134"
+  },
+  {
+    "id": "agents.read.changed",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "--- {name} #{seq} | {who} {change} ---",
+    "when": "A group's log shows a change to the group.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:137"
+  },
+  {
+    "id": "agents.read.changed.policy",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "set the policy",
+    "when": "The change in a group's log is a new policy.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:206"
+  },
+  {
+    "id": "agents.read.changed.paused",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "paused it",
+    "when": "The change in a group's log is a pause.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:207"
+  },
+  {
+    "id": "agents.read.changed.resumed",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "resumed it",
+    "when": "The change in a group's log is a resume.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:208"
+  },
+  {
+    "id": "agents.read.changed.other",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "changed it",
+    "when": "The change in a group's log is one this Zeno does not know.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:209"
+  },
+  {
+    "id": "agents.read.nothing",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "nothing unread",
+    "when": "An agent reads its messages and has none waiting.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:146"
+  },
+  {
+    "id": "agents.read.earlier",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "earlier entries are not shown: `zeno msg log --group {group} --before {number} --last {count}` prints the page before",
+    "when": "A read or a log shows only the newest entries of a longer log.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:158"
+  },
+  {
+    "id": "agents.read.behind",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "{machine} cannot be reached now, so {group} may be missing messages posted since",
+    "when": "A group is kept on a machine that cannot be reached now.",
+    "source": "crates/zeno-daemon-proto/src/reading.rs:167"
+  },
+  {
+    "id": "agents.read.agy-truncated",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "[zeno] truncated to fit Antigravity's hook limit; read the full messages with `zeno msg log --group {group} --since {number}`",
+    "when": "Messages handed to Antigravity at its next step are too long for its hook.",
+    "source": "extras/harnesses/agy/plugin/report.py:63"
+  },
+  {
+    "id": "agents.read.agy-truncated-any",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "[zeno] truncated to fit Antigravity's hook limit; read the full messages with `zeno msg log --group <group>`",
+    "when": "Messages handed to Antigravity are too long, and which groups they are from cannot be told.",
+    "source": "extras/harnesses/agy/plugin/report.py:54"
+  },
+  {
+    "id": "agents.read.answer-body",
+    "group": "Reading messages",
+    "kind": "agent-message",
+    "text": "Answer: {answer}",
+    "when": "The person answers a question from the banner. This is the message the agent gets.",
+    "source": "crates/zeno-core/src/posting.rs:176"
+  },
+  {
+    "id": "agents.start.title",
+    "group": "When an agent's session starts",
+    "kind": "agent-message",
+    "text": "# Zeno",
+    "when": "An agent starts in a Zeno pane. This heads what its session-start hook adds to its context.",
+    "source": "crates/zeno-daemon/src/session_start.md:1"
+  },
+  {
+    "id": "agents.start.identity",
+    "group": "When an agent's session starts",
+    "kind": "agent-message",
+    "text": "You are running in a Zeno pane: callsign `{callsign}`, id `{pane}`. Other agents reach you by the callsign. The `zeno` command drives the window from here. `zeno docs` is the reference for the Zeno installed here, so read a verb's topic, or load the `zeno` skill, before you use it.",
+    "when": "An agent starts in a Zeno pane, and is told its callsign and where the reference is.",
+    "source": "crates/zeno-daemon/src/session_start.md:3"
+  },
+  {
+    "id": "agents.start.canvas",
+    "group": "When an agent's session starts",
+    "kind": "agent-message",
+    "text": "**Show work beside the chat:** `zeno canvas open` draws Markdown, HTML, an image or a web page in a pane beside yours, and `zeno canvas write` replaces it. Use one for a long table, diff, report or diagram rather than printing it here. (`zeno docs canvas`)",
+    "when": "An agent starts in a Zeno pane: how to show work in a canvas.",
+    "source": "crates/zeno-daemon/src/session_start.md:7"
+  },
+  {
+    "id": "agents.start.overlay",
+    "group": "When an agent's session starts",
+    "kind": "agent-message",
+    "text": "**Point at something without a pane:** `zeno ui overlay` puts a card with Markdown, buttons or choices over a pane, a tab or the window. (`zeno docs ui`)",
+    "when": "An agent starts in a Zeno pane: how to put a card over the window.",
+    "source": "crates/zeno-daemon/src/session_start.md:10"
+  },
+  {
+    "id": "agents.start.delegate",
+    "group": "When an agent's session starts",
+    "kind": "agent-message",
+    "text": "**Delegate:** `zeno pane new --helper --run <agent>` starts a worker or reviewer in a pane of its own, and `zeno msg post --to <callsign>` hands it work and wakes it. A reply wakes you. (`zeno docs agents`, `zeno docs msg`)",
+    "when": "An agent starts in a Zeno pane: how to start a helper and give it work.",
+    "source": "crates/zeno-daemon/src/session_start.md:12"
+  },
+  {
+    "id": "agents.start.ask",
+    "group": "When an agent's session starts",
+    "kind": "agent-message",
+    "text": "**Ask the person:** `zeno msg post --to @human` shows them a banner they answer in Zeno, with `--option` answers as buttons. Their reply wakes you.",
+    "when": "An agent starts in a Zeno pane: how to ask the person something.",
+    "source": "crates/zeno-daemon/src/session_start.md:15"
+  },
+  {
+    "id": "agents.start.wait",
+    "group": "When an agent's session starts",
+    "kind": "agent-message",
+    "text": "**Wait without polling:** `zeno watch add` wakes you when panes reach a state, a process exits, a file changes, or a command prints a matching line. `zeno schedule add` runs a command later or on a cron schedule, such as a `zeno msg post` that wakes a pane. (`zeno docs watch`, `zeno docs schedule`)",
+    "when": "An agent starts in a Zeno pane: how to be woken instead of polling.",
+    "source": "crates/zeno-daemon/src/session_start.md:17"
+  },
+  {
+    "id": "agents.start.workspace",
+    "group": "When an agent's session starts",
+    "kind": "agent-message",
+    "text": "**Read the workspace:** `zeno window` lists every pane, what its agent is doing and how full its context is. `zeno pane read --find <text>` searches a pane's scrollback. (`zeno docs window`)",
+    "when": "An agent starts in a Zeno pane: how to see what the other panes are doing.",
+    "source": "crates/zeno-daemon/src/session_start.md:21"
+  },
+  {
+    "id": "agents.start.machines",
+    "group": "When an agent's session starts",
+    "kind": "agent-message",
+    "text": "**Cross machines:** from an SSH pane, `zeno forward open` opens a server the pane runs in the person's browser, and `zeno open` opens a URL there. On the person's Mac, `zeno cp` copies files to and from an SSH machine, and `zeno forward add` forwards a port. (`zeno docs ssh`)",
+    "when": "An agent starts in a Zeno pane: how to work across machines.",
+    "source": "crates/zeno-daemon/src/session_start.md:24"
+  },
+  {
+    "id": "agents.start.script",
+    "group": "When an agent's session starts",
+    "kind": "agent-message",
+    "text": "**Script it:** `zeno action run` runs one of Zeno's or a plugin's actions, `zeno plugin show` prints a loaded plugin, and `zeno lua` runs Lua against the live workspace. (`zeno docs plugins`)",
+    "when": "An agent starts in a Zeno pane: how to run actions, plugins and Lua.",
+    "source": "crates/zeno-daemon/src/session_start.md:27"
+  },
+  {
+    "id": "agents.wait-rule.end-turn",
+    "group": "How to wait (told as a session starts)",
+    "kind": "agent-message",
+    "text": "In Zeno: to wait for a message or a person, just end your turn.",
+    "when": "Claude Code or Codex starts in a pane: what to do to wait for a message or the person.",
+    "source": "extras/harnesses/claude/plugin/hooks/hooks.json:27"
+  },
+  {
+    "id": "agents.wait-rule.declare",
+    "group": "How to wait (told as a session starts)",
+    "kind": "agent-message",
+    "text": "Only when you end a turn to wait on work you started (a build, a background job, a sub-agent), first run \"$ZENO_DAEMON\" report --waiting \"<what>\".",
+    "when": "Claude Code or Codex starts in a pane: how to say it is waiting on work it started.",
+    "source": "extras/harnesses/claude/plugin/hooks/hooks.json:27"
+  },
+  {
+    "id": "agents.wait-rule.message-from",
+    "group": "How to wait (told as a session starts)",
+    "kind": "agent-message",
+    "text": "When it is an answer from another pane, add --until-message-from <its callsign>, or several callsigns separated by commas when any one of them may answer: without it the wait outlives the answer.",
+    "when": "Claude Code or Codex starts in a pane: how to make a wait end when another pane answers.",
+    "source": "extras/harnesses/claude/plugin/hooks/hooks.json:27"
+  },
+  {
+    "id": "agents.wait-rule.time",
+    "group": "How to wait (told as a session starts)",
+    "kind": "agent-message",
+    "text": "Add --until-time 45m to any wait to be woken if it lasts that long.",
+    "when": "Claude Code or Codex starts in a pane: how to give a wait a deadline.",
+    "source": "extras/harnesses/claude/plugin/hooks/hooks.json:27"
+  },
+  {
+    "id": "agents.wait-rule.codex-exits",
+    "group": "How to wait (told as a session starts)",
+    "kind": "agent-message",
+    "text": "Nothing wakes you when a job you started in the background ends, so for one add --until-exits <its pid> (the $! after starting it with &): Zeno then messages you when it exits.",
+    "when": "Codex starts in a pane: how to be told when a background job ends.",
+    "source": "extras/harnesses/codex/plugin/hooks/hooks.json:18"
+  },
+  {
+    "id": "agents.wait-rule.codex-limit",
+    "group": "How to wait (told as a session starts)",
+    "kind": "agent-message",
+    "text": "A wait without it ends after 10 minutes.",
+    "when": "Codex starts in a pane: how long a wait with no process to watch lasts.",
+    "source": "extras/harnesses/codex/plugin/hooks/hooks.json:18"
+  },
+  {
+    "id": "agents.skill.description",
+    "group": "The Zeno skill",
+    "kind": "agent-message",
+    "text": "Use when working in a Zeno pane ($ZENO_PANE is set) and you want to start another agent or hand it work, see what other agents are doing, message an agent or the person, show a document, diagram or web page beside your pane, put a card over the window, wait for a pane, process, file or command without polling, be woken later, or copy files and forward ports between this machine and an SSH machine.",
+    "when": "Listed among an agent's skills, so that the agent knows when to load it.",
+    "source": "extras/skill/SKILL.md:3"
+  },
+  {
+    "id": "agents.skill.council-description",
+    "group": "The Zeno skill",
+    "kind": "agent-message",
+    "text": "Use when taking part in, directing, or convening a council - several agents and the human discussing, reviewing or deciding something together over `zeno msg` - or when you are woken by a message from a group you were added to. Not for handing one agent a brief; `zeno msg post --to` alone does that.",
+    "when": "Listed among an agent's skills, so that the agent knows when to load it.",
+    "source": "extras/skill/council/SKILL.md:3"
+  },
+  {
+    "id": "agents.compaction.nudge-percent",
+    "group": "Compaction",
+    "kind": "agent-message",
+    "text": "Your context is {context_used}% full, past the {nudge_at}% this pane is set to be reminded at. If you have not compacted since this was sent, compact yourself at your next clean break: `zeno pane compact <what to keep> --then <prompt to carry on>`.",
+    "when": "An agent's context passes the percentage it is set to be reminded at.",
+    "source": "plugins/compaction/init.lua:44"
+  },
+  {
+    "id": "agents.compaction.nudge-tokens",
+    "group": "Compaction",
+    "kind": "agent-message",
+    "text": "Your context holds {context_tokens} tokens, past the {nudge_at_tokens} tokens this pane is set to be reminded at. If you have not compacted since this was sent, compact yourself at your next clean break: `zeno pane compact <what to keep> --then <prompt to carry on>`.",
+    "when": "An agent's context passes the token count it is set to be reminded at.",
+    "source": "plugins/compaction/init.lua:42"
+  },
+  {
+    "id": "agents.compaction.backstop",
+    "group": "Compaction",
+    "kind": "agent-message",
+    "text": " Zeno compacts you itself at {compact_at}.",
+    "when": "Added to the reminder when Zeno will compact the agent itself later on.",
+    "source": "plugins/compaction/init.lua:39"
+  },
+  {
+    "id": "agents.compaction.command-claude",
+    "group": "Compaction",
+    "kind": "agent-message",
+    "text": "/compact {what to keep}",
+    "when": "Typed into Claude Code when its context is compacted.",
+    "source": "extras/harnesses/claude/manifest.toml:101"
+  },
+  {
+    "id": "agents.compaction.command-codex",
+    "group": "Compaction",
+    "kind": "agent-message",
+    "text": "/compact",
+    "when": "Typed into Codex when its context is compacted.",
+    "source": "extras/harnesses/codex/manifest.toml:113"
+  },
+  {
+    "id": "agents.compaction.command-agy",
+    "group": "Compaction",
+    "kind": "agent-message",
+    "text": "/compact {what to keep}",
+    "when": "Typed into Antigravity when its context is compacted.",
+    "source": "extras/harnesses/agy/manifest.toml:71"
+  },
+  {
+    "id": "agents.session.clear-claude",
+    "group": "Clearing and renaming a session",
+    "kind": "agent-message",
+    "text": "/clear",
+    "when": "Typed into Claude Code when its context is cleared.",
+    "source": "extras/harnesses/claude/manifest.toml:104"
+  },
+  {
+    "id": "agents.session.clear-codex",
+    "group": "Clearing and renaming a session",
+    "kind": "agent-message",
+    "text": "/clear",
+    "when": "Typed into Codex when its context is cleared.",
+    "source": "extras/harnesses/codex/manifest.toml:118"
+  },
+  {
+    "id": "agents.session.clear-agy",
+    "group": "Clearing and renaming a session",
+    "kind": "agent-message",
+    "text": "/clear",
+    "when": "Typed into Antigravity when its context is cleared.",
+    "source": "extras/harnesses/agy/manifest.toml:70"
+  },
+  {
+    "id": "agents.session.rename-claude",
+    "group": "Clearing and renaming a session",
+    "kind": "agent-message",
+    "text": "/rename {name}",
+    "when": "Typed into Claude Code when its pane is renamed.",
+    "source": "extras/harnesses/claude/manifest.toml:97"
+  },
+  {
+    "id": "agents.session.rename-codex",
+    "group": "Clearing and renaming a session",
+    "kind": "agent-message",
+    "text": "/rename {name}",
+    "when": "Typed into Codex when its pane is renamed.",
+    "source": "extras/harnesses/codex/manifest.toml:110"
+  },
+  {
+    "id": "agents.session.rename-agy",
+    "group": "Clearing and renaming a session",
+    "kind": "agent-message",
+    "text": "/rename {name}",
+    "when": "Typed into Antigravity when its pane is renamed.",
+    "source": "extras/harnesses/agy/manifest.toml:69"
+  },
+  {
+    "id": "agents.wait.exited",
+    "group": "A wait the agent declared ends",
+    "kind": "agent-message",
+    "text": "Your wait on {waited} is over: process {pid} has exited.",
+    "when": "The process an agent said it was waiting for has exited.",
+    "source": "crates/zeno-daemon/src/messages/waits.rs:412"
+  },
+  {
+    "id": "agents.wait.deadline",
+    "group": "A wait the agent declared ends",
+    "kind": "agent-message",
+    "text": "Your wait on {waited} is over: the deadline you gave it with --until-time has passed.{still} Check on what you were waiting for.",
+    "when": "The deadline an agent gave its own wait has passed.",
+    "source": "crates/zeno-daemon/src/messages/waits.rs:423"
+  },
+  {
+    "id": "agents.wait.deadline-still-running",
+    "group": "A wait the agent declared ends",
+    "kind": "agent-message",
+    "text": " Process {pid} is still running.",
+    "when": "Added when the deadline passes and the process is still running.",
+    "source": "crates/zeno-daemon/src/messages/waits.rs:416"
+  },
+  {
+    "id": "agents.wait.deadline-no-message",
+    "group": "A wait the agent declared ends",
+    "kind": "agent-message",
+    "text": " No message it waited for has arrived.",
+    "when": "Added when the deadline passes and no message came from whom the agent was waiting on.",
+    "source": "crates/zeno-daemon/src/messages/waits.rs:420"
+  },
+  {
+    "id": "agents.helper.never-started",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "Helper {callsign} exited with status {status} before Zeno found an agent. Its pane is still open so you can check what happened.",
+    "when": "A helper's command ends before any agent starts in its pane.",
+    "source": "crates/zeno-daemon/src/messages/mod.rs:83"
+  },
+  {
+    "id": "agents.helper.waiting",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "{helper} had been waiting on {reason} for {duration} at {time}. `zeno pane read --pane {helper} --turn` shows its last turn. Check whether it still needs help. Zeno says this once for each declared wait.",
+    "when": "A helper has been waiting on something for a long time.",
+    "source": "plugins/helpers/init.lua:33"
+  },
+  {
+    "id": "agents.helper.waiting-past-deadline",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": " It is {duration} past the deadline it gave, and the wait still stands.",
+    "when": "Added when the helper's wait has outlived the deadline it gave.",
+    "source": "plugins/helpers/init.lua:29"
+  },
+  {
+    "id": "agents.helper.blocked",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "{helper} is blocked at a dialog: it is at a dialog, waiting for somebody to answer it, and has been for {duration}. `zeno pane read --pane {helper}` shows it and `zeno pane send --pane {helper} --key <key>` answers it, or bring it forward with `zeno pane show --pane {helper}` and ask the person. Zeno says this once each time it blocks.",
+    "when": "A helper has stopped at a dialog, such as a permission prompt.",
+    "source": "plugins/helpers/init.lua:38"
+  },
+  {
+    "id": "agents.helper.crashed",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "{helper} crashed {duration} ago: its agent ({harness}) is gone, and {how}. `zeno pane read --pane {helper}` shows what it left on its screen. {what_next} Zeno says this once for each crash.",
+    "when": "A helper's agent crashes.",
+    "source": "plugins/helpers/init.lua:61"
+  },
+  {
+    "id": "agents.helper.crashed.signal",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "{signal} ended it (exit status {status})",
+    "when": "Says how a helper's agent ended, when a signal ended it.",
+    "source": "plugins/helpers/init.lua:46"
+  },
+  {
+    "id": "agents.helper.crashed.status",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "it exited with status {status}",
+    "when": "Says how a helper's agent ended, when it exited with an error.",
+    "source": "plugins/helpers/init.lua:47"
+  },
+  {
+    "id": "agents.helper.crashed.macos-report",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": " macOS wrote a crash report: {path}.",
+    "when": "Added when macOS wrote a crash report for the helper's agent.",
+    "source": "plugins/helpers/init.lua:51"
+  },
+  {
+    "id": "agents.helper.crashed.linux-core",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": " Linux saved a core dump: {path}.",
+    "when": "Added when Linux kept a core dump of the helper's agent.",
+    "source": "plugins/helpers/init.lua:51"
+  },
+  {
+    "id": "agents.helper.crashed.resumable",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "`zeno pane restart --pane {helper}` resumes its session; nothing restarts it unasked.",
+    "when": "What the parent can do when the crashed helper's session can be resumed.",
+    "source": "plugins/helpers/init.lua:56"
+  },
+  {
+    "id": "agents.helper.crashed.not-resumable",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "It had reported no session, so nothing can resume it: start an agent in its pane, or close it.",
+    "when": "What the parent can do when the crashed helper left no session.",
+    "source": "plugins/helpers/init.lua:57"
+  },
+  {
+    "id": "agents.helper.stuck",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "{helper} has stopped reading its input: {program} left {bytes} bytes unread. `zeno pane restart --pane {helper}` ends it and resumes its session. Zeno says this once each time it stops.",
+    "when": "A helper's program has stopped reading what is typed into it.",
+    "source": "plugins/helpers/init.lua:69"
+  },
+  {
+    "id": "agents.helper.stuck-unknown",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "nothing reaches it until somebody interrupts it",
+    "when": "Stands in for the program and byte count when they are not known.",
+    "source": "plugins/helpers/init.lua:67"
+  },
+  {
+    "id": "agents.helper.idle-unreported",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "{helper} went idle without posting since it went to work {duration} ago: {why}. `zeno pane read --pane {helper} --turn` shows what it printed. If you told it to stand by or that nothing further is needed, post that with `zeno msg post --no-reply` and Zeno will not say this. Zeno says this once each time it goes idle.",
+    "when": "A helper goes idle without posting anything to its parent.",
+    "source": "plugins/helpers/init.lua:89"
+  },
+  {
+    "id": "agents.helper.idle.subagent",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "its harness still reports {count} sub-agent running, {duration} after it went idle, which can be a sub-agent whose end was never reported",
+    "when": "Why a helper went idle: its harness still counts a sub-agent as running.",
+    "source": "plugins/helpers/init.lua:76"
+  },
+  {
+    "id": "agents.helper.idle.subagents",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "its harness still reports {count} sub-agents running, {duration} after it went idle, which can be a sub-agent whose end was never reported",
+    "when": "Why a helper went idle: its harness still counts several sub-agents as running.",
+    "source": "plugins/helpers/init.lua:76"
+  },
+  {
+    "id": "agents.helper.idle.wait-declared",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "the wait it declared on {reason} ran out after {duration} with nothing ending it",
+    "when": "Why a helper went idle: a wait it declared ran out.",
+    "source": "plugins/helpers/init.lua:81"
+  },
+  {
+    "id": "agents.helper.idle.wait-on-screen",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "the wait its screen showed on {reason} ran out after {duration} with nothing ending it",
+    "when": "Why a helper went idle: a wait seen on its screen ran out.",
+    "source": "plugins/helpers/init.lua:81"
+  },
+  {
+    "id": "agents.helper.idle.unknown",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "its turn may have ended on an error, or it stopped without saying so",
+    "when": "Why a helper went idle, when Zeno knows of no reason.",
+    "source": "plugins/helpers/init.lua:84"
+  },
+  {
+    "id": "agents.stall.unread",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "{member} has not read #{number}, from {author}, {duration} after it was posted: {why}. Zeno says this once; `zeno window` shows its pane.",
+    "when": "A message an agent posted has not been read for a while.",
+    "source": "plugins/stalls/notice.lua:136"
+  },
+  {
+    "id": "agents.stall.interrupted",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "{member} {blocked, crashed or exited with an error} before Zeno could deliver the wake for #{number}. `zeno pane read --pane {member}` shows its screen.",
+    "when": "The agent a message was for blocks, crashes or exits before it could be woken.",
+    "source": "plugins/stalls/notice.lua:149"
+  },
+  {
+    "id": "agents.stall.why.unreachable",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "its machine cannot be reached, and this was the last message it held unread",
+    "when": "Why a message is unread: the agent's machine cannot be reached.",
+    "source": "plugins/stalls/notice.lua:61"
+  },
+  {
+    "id": "agents.stall.why.working",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "it has read as working for {duration} without a break, and what waits for it to be idle is rung only once it stops; a post with --now reaches it at work",
+    "when": "Why a message is unread: the agent has been at work the whole time.",
+    "source": "plugins/stalls/notice.lua:67"
+  },
+  {
+    "id": "agents.stall.why.stopped-reading",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "its program, {program}, has stopped reading its input and left {bytes} bytes unread, so nothing reaches it until somebody interrupts it; `zeno pane restart --pane {member}` ends it and resumes its session",
+    "when": "Why a message is unread: the agent's program stopped reading its input.",
+    "source": "plugins/stalls/notice.lua:72"
+  },
+  {
+    "id": "agents.stall.why.no-agent",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "no agent is in its pane any more",
+    "when": "Why a message is unread: the agent has left its pane.",
+    "source": "plugins/stalls/notice.lua:76"
+  },
+  {
+    "id": "agents.stall.why.crashed",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "its agent crashed",
+    "when": "Why a message is unread: the agent crashed.",
+    "source": "plugins/stalls/notice.lua:77"
+  },
+  {
+    "id": "agents.stall.why.error",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "its command exited with an error",
+    "when": "Why a message is unread: the pane's command failed.",
+    "source": "plugins/stalls/notice.lua:78"
+  },
+  {
+    "id": "agents.stall.why.dialog",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "it is at a dialog, waiting for somebody to answer it",
+    "when": "Why a message is unread: the agent is at a dialog.",
+    "source": "plugins/stalls/notice.lua:40"
+  },
+  {
+    "id": "agents.stall.why.no-prompt",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "its agent's prompt cannot be read, so it is never rung; it sees the message when it next reads",
+    "when": "Why a message is unread: Zeno cannot read this agent's prompt.",
+    "source": "plugins/stalls/notice.lua:81"
+  },
+  {
+    "id": "agents.stall.why.unsent",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "Zeno's notice of the post is typed into its prompt but has not been sent: the Returns pressed for it were not taken. `zeno pane send --pane {member} --key Enter --confirm` sends it",
+    "when": "Why a message is unread: the wake was typed and its Return was not taken.",
+    "source": "plugins/stalls/notice.lua:43"
+  },
+  {
+    "id": "agents.stall.why.typed",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "a wake for it is typed into its prompt and not yet taken",
+    "when": "Why a message is unread: the wake is typed and not yet taken.",
+    "source": "plugins/stalls/notice.lua:84"
+  },
+  {
+    "id": "agents.stall.why.held",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "a wake for it is held because {reason}",
+    "when": "Why a message is unread: something keeps the wake from being typed.",
+    "source": "plugins/stalls/notice.lua:86"
+  },
+  {
+    "id": "agents.stall.why.waiting",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "a wake for it is waiting to be rung",
+    "when": "Why a message is unread: the wake has not been typed yet.",
+    "source": "plugins/stalls/notice.lua:87"
+  },
+  {
+    "id": "agents.stall.why.zoomed",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "; its tab is zoomed on {pane}, which hides it",
+    "when": "Added when another pane is zoomed over the agent's pane.",
+    "source": "plugins/stalls/notice.lua:89"
+  },
+  {
+    "id": "agents.stall.why.zoomed-more",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "; its tab is zoomed on {pane} and {count} more, which hides it",
+    "when": "Added when several other panes are zoomed over the agent's pane.",
+    "source": "plugins/stalls/notice.lua:89"
+  },
+  {
+    "id": "agents.stall.why.empty-prompt",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": ". If you can see an empty prompt, use `zeno pane send --pane {member} --enter --confirm 'Read: zeno msg read --group {group}'`",
+    "when": "Added when Zeno cannot find the prompt on the agent's screen.",
+    "source": "plugins/stalls/notice.lua:94"
+  },
+  {
+    "id": "agents.stall.why.ignored",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "it was rung, and has neither read it nor gone to work",
+    "when": "Why a message is unread: the agent was woken and did nothing.",
+    "source": "plugins/stalls/notice.lua:99"
+  },
+  {
+    "id": "agents.stall.why.ignored-twice",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "it was rung again, and still has not read it",
+    "when": "Why a message is unread: the agent was woken twice and did nothing.",
+    "source": "plugins/stalls/notice.lua:100"
+  },
+  {
+    "id": "agents.stall.not-in-pane",
+    "group": "A message sits unread (told to whoever posted it)",
+    "kind": "agent-message",
+    "text": "pane ({member})",
+    "when": "Names a member whose pane has closed.",
+    "source": "plugins/stalls/notice.lua:117"
+  },
+  {
+    "id": "agents.held.draft",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "its prompt holds something typed and not sent",
+    "when": "A wake waits because somebody has typed in the agent's prompt.",
+    "source": "crates/zeno-daemon/src/messages/doorbell.rs:359"
+  },
+  {
+    "id": "agents.held.compaction",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "a compaction is queued ahead of it",
+    "when": "A wake waits behind a compaction.",
+    "source": "crates/zeno-daemon/src/messages/doorbell.rs:1566"
+  },
+  {
+    "id": "agents.held.after-compaction",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "the prompt after compaction is queued ahead of it",
+    "when": "A wake waits behind the prompt that follows a compaction.",
+    "source": "crates/zeno-daemon/src/messages/doorbell.rs:1564"
+  },
+  {
+    "id": "agents.held.both",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "{queued}. The agent cannot take it while {prompt}",
+    "when": "A wake waits behind a compaction, and the compaction itself cannot be typed.",
+    "source": "crates/zeno-daemon/src/messages/holding.rs:112"
+  },
+  {
+    "id": "agents.held.no-manifests",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "detection has not loaded its manifests",
+    "when": "A wake waits because the daemon has only just started.",
+    "source": "crates/zeno-daemon/src/messages/prompt.rs:91"
+  },
+  {
+    "id": "agents.held.unreadable",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "its manifest cannot read its prompt",
+    "when": "A wake waits because Zeno cannot read this harness's prompt.",
+    "source": "crates/zeno-daemon/src/messages/prompt.rs:92"
+  },
+  {
+    "id": "agents.held.background",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "its agent is no longer in the foreground",
+    "when": "A wake waits because another program is in front of the agent.",
+    "source": "crates/zeno-daemon/src/messages/prompt.rs:93"
+  },
+  {
+    "id": "agents.held.covered-by",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "{shows} covers its prompt",
+    "when": "A wake waits because a menu or viewer Zeno recognizes covers the prompt.",
+    "source": "crates/zeno-daemon/src/messages/prompt.rs:94"
+  },
+  {
+    "id": "agents.held.covered",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "a menu, a viewer or a dialog covers its prompt",
+    "when": "A wake waits because something covers the prompt.",
+    "source": "crates/zeno-daemon/src/messages/prompt.rs:95"
+  },
+  {
+    "id": "agents.held.at-work",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "its screen reads as its agent at work",
+    "when": "A wake waits because the agent's screen shows it working.",
+    "source": "crates/zeno-daemon/src/messages/prompt.rs:96"
+  },
+  {
+    "id": "agents.held.no-prompt",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "its prompt is not on its screen",
+    "when": "A wake waits because the prompt cannot be found on the screen.",
+    "source": "crates/zeno-daemon/src/messages/prompt.rs:97"
+  },
+  {
+    "id": "agents.held.size",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "{why}. The pane is {cols}x{rows}{hint}",
+    "when": "Says how big the pane is when the prompt cannot be found.",
+    "source": "crates/zeno-daemon/src/messages/stalls.rs:205"
+  },
+  {
+    "id": "agents.held.size-both",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": " and may be too narrow or short to show it",
+    "when": "Added when the pane is both narrow and short.",
+    "source": "crates/zeno-daemon/src/messages/stalls.rs:200"
+  },
+  {
+    "id": "agents.held.size-narrow",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": " and may be too narrow to show it",
+    "when": "Added when the pane is narrow.",
+    "source": "crates/zeno-daemon/src/messages/stalls.rs:201"
+  },
+  {
+    "id": "agents.held.size-short",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": " and may be too short to show it",
+    "when": "Added when the pane is short.",
+    "source": "crates/zeno-daemon/src/messages/stalls.rs:202"
+  },
+  {
+    "id": "agents.held.shows.claude-transcript",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "its transcript viewer",
+    "when": "Names what covers the prompt: Claude Code's transcript is open.",
+    "source": "extras/harnesses/claude/manifest.toml:225"
+  },
+  {
+    "id": "agents.held.shows.claude-menu",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "a menu opened from its prompt",
+    "when": "Names what covers the prompt: a Claude Code menu is open.",
+    "source": "extras/harnesses/claude/manifest.toml:244"
+  },
+  {
+    "id": "agents.held.shows.claude-login",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "its /login menu",
+    "when": "Names what covers the prompt: Claude Code's login menu is open.",
+    "source": "extras/harnesses/claude/manifest.toml:360"
+  },
+  {
+    "id": "agents.held.shows.claude-bug-report",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "Claude Code's box for a bug report it drafted (1 to review, 2 to send, 0 to dismiss)",
+    "when": "Names what covers the prompt: Claude Code offers a bug report.",
+    "source": "extras/harnesses/claude/manifest.toml:375"
+  },
+  {
+    "id": "agents.held.shows.claude-heads-up",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "a selection in Claude Code's Heads up banner",
+    "when": "Names what covers the prompt: something is selected in Claude Code's banner.",
+    "source": "extras/harnesses/claude/manifest.toml:397"
+  },
+  {
+    "id": "agents.held.shows.claude-model",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "its /model menu",
+    "when": "Names what covers the prompt: Claude Code's model menu is open.",
+    "source": "extras/harnesses/claude/manifest.toml:441"
+  },
+  {
+    "id": "agents.held.shows.codex-model",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "its /model picker",
+    "when": "Names what covers the prompt: Codex's model picker is open.",
+    "source": "extras/harnesses/codex/manifest.toml:241"
+  },
+  {
+    "id": "agents.held.shows.codex-permissions",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "its /permissions picker",
+    "when": "Names what covers the prompt: Codex's permissions picker is open.",
+    "source": "extras/harnesses/codex/manifest.toml:250"
+  },
+  {
+    "id": "agents.held.shows.codex-mcp",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "MCP server startup",
+    "when": "Names what covers the prompt: Codex is starting its MCP servers.",
+    "source": "extras/harnesses/codex/manifest.toml:301"
+  },
+  {
+    "id": "agents.held.shows.agy-survey-quota",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "a feedback survey, shown after it ran out of quota,",
+    "when": "Names what covers the prompt: Antigravity shows a survey after its quota ran out.",
+    "source": "extras/harnesses/agy/manifest.toml:104"
+  },
+  {
+    "id": "agents.held.shows.agy-survey",
+    "group": "What holds a wake back",
+    "kind": "agent-message",
+    "text": "a feedback survey",
+    "when": "Names what covers the prompt: Antigravity shows a survey.",
+    "source": "extras/harnesses/agy/manifest.toml:117"
+  },
+  {
+    "id": "agents.watch.ended",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "watch {id} {reason}",
+    "when": "A watch an agent set up ends. This wraps each of the reasons below.",
+    "source": "plugins/watch/init.lua:216"
+  },
+  {
+    "id": "agents.watch.matched",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "matched {condition}",
+    "when": "What an agent was watching for has happened.",
+    "source": "plugins/watch/init.lua:241"
+  },
+  {
+    "id": "agents.watch.matched-exit",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": " (exit {status})",
+    "when": "Added when a repeated command check matched.",
+    "source": "plugins/watch/init.lua:687"
+  },
+  {
+    "id": "agents.watch.timed-out",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "timed out after {duration}",
+    "when": "A watch reaches its time limit.",
+    "source": "plugins/watch/init.lua:221"
+  },
+  {
+    "id": "agents.watch.pane-closed",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "failed: watched pane {pane} closed",
+    "when": "A watched pane closes and the watch was told to fail then.",
+    "source": "plugins/watch/init.lua:496"
+  },
+  {
+    "id": "agents.watch.pane-closed-for-good",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "failed: watched pane {pane} closed permanently",
+    "when": "A watched pane closes and can no longer be reopened.",
+    "source": "plugins/watch/init.lua:496"
+  },
+  {
+    "id": "agents.watch.pane-unreachable",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "failed: watched pane {pane} is unreachable",
+    "when": "A watched pane's machine has been out of reach too long.",
+    "source": "plugins/watch/init.lua:510"
+  },
+  {
+    "id": "agents.watch.pid-reused",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "failed: PID {pid} exit (pid_reused)",
+    "when": "The watched process ended while nobody looked, and another has its number.",
+    "source": "plugins/watch/init.lua:595",
+    "assembled": true
+  },
+  {
+    "id": "agents.watch.file-unreadable",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "failed: could not stat {path} ({reason})",
+    "when": "A watched file can no longer be checked.",
+    "source": "plugins/watch/file.lua:42"
+  },
+  {
+    "id": "agents.watch.command-not-started",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "failed: could not start {command} ({reason})",
+    "when": "A watch's command cannot be started.",
+    "source": "plugins/watch/init.lua:680"
+  },
+  {
+    "id": "agents.watch.restarted",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "stopped because daemon restarted",
+    "when": "The daemon restarts while a watched command's output is being followed.",
+    "source": "plugins/watch/init.lua:768"
+  },
+  {
+    "id": "agents.watch.plugin-reloaded",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "stopped because the plugin reloaded",
+    "when": "The watch plugin is reloaded while a watched command is running.",
+    "source": "plugins/watch/init.lua:768"
+  },
+  {
+    "id": "agents.watch.command-failed",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "failed: command {stopped because daemon restarted}",
+    "when": "A daemon restart or reload stops a command before it matched.",
+    "source": "plugins/watch/init.lua:773"
+  },
+  {
+    "id": "agents.watch.handoff",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "stopped during daemon handoff",
+    "when": "A new daemon takes over while a watched command is running.",
+    "source": "plugins/watch/stream.lua:216"
+  },
+  {
+    "id": "agents.watch.ended-unmatched",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "failed: command {exited with status 1} before matching",
+    "when": "A watched command ends before printing a matching line.",
+    "source": "plugins/watch/stream.lua:214"
+  },
+  {
+    "id": "agents.watch.stream-error",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "failed: {error}",
+    "when": "A watched command's output cannot be followed any more.",
+    "source": "plugins/watch/stream.lua:218"
+  },
+  {
+    "id": "agents.watch.exit-status",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "exited with status {status}",
+    "when": "Says how a watched command ended.",
+    "source": "plugins/watch/stream.lua:83"
+  },
+  {
+    "id": "agents.watch.exit-signal",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "exited on signal {signal}",
+    "when": "Says which signal ended a watched command.",
+    "source": "plugins/watch/stream.lua:84"
+  },
+  {
+    "id": "agents.watch.output",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "watch {id} output #{number} [{daemon}]",
+    "when": "A watched command prints lines the agent asked to be woken for. The lines follow.",
+    "source": "plugins/watch/stream.lua:135"
+  },
+  {
+    "id": "agents.watch.lines-dropped",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "[+{count} earlier matching lines dropped]",
+    "when": "More lines matched than one wake can carry.",
+    "source": "plugins/watch/stream.lua:50"
+  },
+  {
+    "id": "agents.watch.output-clipped",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "[output clipped]",
+    "when": "The matching lines were too long to carry whole.",
+    "source": "plugins/watch/stream.lua:52"
+  },
+  {
+    "id": "agents.watch.stdout-clipped",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "[stdout clipped]",
+    "when": "A command check's output was too long to carry whole.",
+    "source": "plugins/watch/init.lua:689"
+  },
+  {
+    "id": "agents.watch.action-failed",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "watch {id} action {reason}",
+    "when": "The command a watch runs on a match goes wrong. This wraps each reason below, and goes to the person.",
+    "source": "plugins/watch/action.lua:10"
+  },
+  {
+    "id": "agents.watch.action.timed-out",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "timed out",
+    "when": "The command a watch ran took too long.",
+    "source": "plugins/watch/action.lua:25"
+  },
+  {
+    "id": "agents.watch.action.could-not-run",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "could not run",
+    "when": "The command a watch ran failed without an exit status.",
+    "source": "plugins/watch/action.lua:28"
+  },
+  {
+    "id": "agents.watch.action.limit",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "could not start (exec limit reached)",
+    "when": "Too many commands were running already.",
+    "source": "plugins/watch/action.lua:33"
+  },
+  {
+    "id": "agents.watch.action.not-recorded",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "could not record its launch",
+    "when": "Zeno could not write down that it was about to run the command.",
+    "source": "plugins/watch/action.lua:47"
+  },
+  {
+    "id": "agents.watch.action.not-scheduled",
+    "group": "A watch ends or matches",
+    "kind": "agent-message",
+    "text": "could not schedule its launch",
+    "when": "Zeno could not queue the command.",
+    "source": "plugins/watch/action.lua:52"
+  },
+  {
+    "id": "agents.person.helper-blocked",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "{helper}, a helper of {parent}, has been at a dialog for {duration}, and its parent has not answered it. Only somebody at its pane can answer it now, so Zeno tells you, once. `zeno pane show --pane {helper}` brings it forward.",
+    "when": "A helper has been at a dialog for a while and its parent has not answered it.",
+    "source": "plugins/helpers/init.lua:255"
+  },
+  {
+    "id": "agents.person.orphan",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "{parent} closed; its helper {helper} is still running, and closes once it is idle. `zeno pane show --helpers-of {parent}` brings it forward, and it then stays open until you close it.",
+    "when": "You close a pane and one helper of it is still working.",
+    "source": "plugins/helpers/init.lua:112"
+  },
+  {
+    "id": "agents.person.orphans",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "{parent} closed; {count} of its helpers are still running, and each closes once it is idle: {helpers}. `zeno pane show --helpers-of {parent}` brings them forward, and they then stay open until you close them.",
+    "when": "You close a pane and several helpers of it are still working.",
+    "source": "plugins/helpers/init.lua:118"
+  },
+  {
+    "id": "agents.person.stall",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "{member} has had #{number}, from {author}, waiting unread for {duration}: {why}. Only somebody at its pane can free it, so Zeno tells you, once; `zeno pane show --pane {member}` brings it forward.",
+    "when": "An agent holds an unread message and only somebody at its pane can free it.",
+    "source": "plugins/stalls/notice.lua:156"
+  },
+  {
+    "id": "agents.person.long-block",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "{agent} has been at a dialog for {duration}, it is at a dialog, waiting for somebody to answer it, and nothing is waiting on it. Only somebody at its pane can answer it, so Zeno tells you, once; `zeno pane show --pane {agent}` brings it forward.",
+    "when": "An agent has been at a dialog for a long time.",
+    "source": "plugins/stalls/notice.lua:168"
+  },
+  {
+    "id": "agents.person.long-wait",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "{agent} has been waiting on {reason} for {duration}. Nobody made its pane, so only you are told. {how_it_ends} `zeno pane read --pane {agent} --turn` shows its last turn. Zeno tells you once for each wait.",
+    "when": "An agent has been waiting on something for a long time.",
+    "source": "plugins/stalls/notice.lua:190"
+  },
+  {
+    "id": "agents.person.long-wait.no-deadline",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "It gave the wait no deadline, so nothing ends it but its own next turn.",
+    "when": "Says how the long wait ends: only when the agent goes on by itself.",
+    "source": "plugins/stalls/notice.lua:179"
+  },
+  {
+    "id": "agents.person.long-wait.deadline",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "Zeno ends the wait and wakes it in {duration}, at the deadline it gave.",
+    "when": "Says how the long wait ends: at a deadline.",
+    "source": "plugins/stalls/notice.lua:181"
+  },
+  {
+    "id": "agents.person.long-wait.message",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "The wait ends when the message it waits for arrives, and it gave no deadline.",
+    "when": "Says how the long wait ends: with a message.",
+    "source": "plugins/stalls/notice.lua:184"
+  },
+  {
+    "id": "agents.person.long-wait.exit",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "The wait ends when the process it waits for exits, and it gave no deadline.",
+    "when": "Says how the long wait ends: with a process.",
+    "source": "plugins/stalls/notice.lua:186"
+  },
+  {
+    "id": "agents.person.crashed",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "{agent} crashed {duration} ago: its agent ({harness}) is gone, and {how}. Nobody made its pane, so only you are told. {what_next} Zeno tells you once for each crash.",
+    "when": "An agent crashes in a pane you made.",
+    "source": "plugins/stalls/notice.lua:217"
+  },
+  {
+    "id": "agents.person.crashed.resumable",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "Restart Agent in the pane's menu, or `zeno pane restart --pane {agent}`, resumes its session; nothing restarts it unasked.",
+    "when": "What you can do when the crashed agent's session can be resumed.",
+    "source": "plugins/stalls/notice.lua:213"
+  },
+  {
+    "id": "agents.person.crashed.not-resumable",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "It had reported no session, so nothing can resume it.",
+    "when": "What the notice says when the crashed agent left no session.",
+    "source": "plugins/stalls/notice.lua:215"
+  },
+  {
+    "id": "agents.person.crashed.restart",
+    "group": "Told to the person about an agent",
+    "kind": "button",
+    "text": "Restart it",
+    "when": "The answer offered on a crash notice when the session can be resumed.",
+    "source": "plugins/stalls/init.lua:323"
+  },
+  {
+    "id": "agents.person.schedule-failed",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "Scheduled command `{id}` {outcome}.",
+    "when": "A scheduled command fails.",
+    "source": "crates/zeno-daemon/src/schedules/mod.rs:996"
+  },
+  {
+    "id": "agents.person.schedule-failed-more",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "`zeno schedule show {id}` has the rest.",
+    "when": "Ends the notice of a scheduled command that failed.",
+    "source": "crates/zeno-daemon/src/schedules/mod.rs:1011"
+  },
+  {
+    "id": "agents.person.schedule-missed",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "Schedule `{id}` was due at {due} and did not run: it was reached {late} late, with no daemon running or the machine asleep until then.\n\n`--catch-up <duration>` on `zeno schedule add` lets a late run happen.",
+    "when": "A scheduled command's time passed while the machine was asleep or no daemon ran.",
+    "source": "crates/zeno-daemon/src/schedules/mod.rs:1022"
+  },
+  {
+    "id": "agents.person.schedules-skipped",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "Zeno skipped the config schedules already held as runtime schedules: {ids}. Rename them in config.toml or cancel the runtime schedules and reload.",
+    "when": "A schedule in the config file has the id of one added from the command line.",
+    "source": "crates/zeno-daemon/src/schedules/config.rs:48"
+  },
+  {
+    "id": "agents.person.old-app-one",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "**macOS may refuse files to 1 pane.** It was started by {app}, which is no longer there. Programs in it may get \"Operation not permitted\" on an external drive or in a protected folder, with no prompt, as if the drive had failed. New panes are not affected.",
+    "when": "An update removed the app that started the daemon, and one pane is still tied to it.",
+    "source": "crates/zeno-daemon/src/own_app.rs:264"
+  },
+  {
+    "id": "agents.person.old-app",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "**macOS may refuse files to {count} panes.** They were started by {app}, which is no longer there. Programs in one of them may get \"Operation not permitted\" on an external drive or in a protected folder, with no prompt, as if the drive had failed. New panes are not affected.",
+    "when": "An update removed the app that started the daemon, and several panes are still tied to it.",
+    "source": "crates/zeno-daemon/src/own_app.rs:264"
+  },
+  {
+    "id": "agents.person.old-app-fix",
+    "group": "Told to the person about an agent",
+    "kind": "notification",
+    "text": "If that happens, either of these helps:\n\n- Close the pane and reopen it: `zeno pane close --pane {pane}`, then `zeno pane reopen --pane {pane}`. This ends what it is running. An agent with a saved session comes back in it.\n- Put the app back where it was, if you moved it. This ends nothing.\n\nStarted that way: {panes}.",
+    "when": "Ends the notice about panes tied to a removed app, with what to do.",
+    "source": "crates/zeno-daemon/src/own_app.rs:270"
+  },
+  {
+    "id": "agents.report.no-daemon",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "zeno-daemon report: ZENO_DAEMON_SOCKET is not set, so this is not running in a pane of a Zeno daemon and there is nobody to tell",
+    "when": "An agent declares a wait outside a Zeno pane.",
+    "source": "crates/zeno-daemon/src/report.rs:204"
+  },
+  {
+    "id": "agents.report.no-process",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "no process {pid}: it has already exited, or never ran, so a wait on it would never end; no wait is declared",
+    "when": "An agent waits for a process that has already ended.",
+    "source": "crates/zeno-daemon/src/session/reports.rs:259"
+  },
+  {
+    "id": "agents.report.exits-needs-waiting",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "--until-exits needs --waiting, saying what the agent waits on",
+    "when": "An agent gives a process to wait for without saying what it waits on.",
+    "source": "crates/zeno-daemon/src/report.rs:661"
+  },
+  {
+    "id": "agents.report.time-needs-waiting",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "--until-time needs --waiting, saying what the agent waits on",
+    "when": "An agent gives a deadline without saying what it waits on.",
+    "source": "crates/zeno-daemon/src/report.rs:666"
+  },
+  {
+    "id": "agents.report.from-needs-waiting",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "--until-message-from needs --waiting",
+    "when": "An agent names a sender to wait for without saying what it waits on.",
+    "source": "crates/zeno-daemon/src/report.rs:677"
+  },
+  {
+    "id": "agents.report.from-or-exits",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "use --until-message-from or --until-exits, not both",
+    "when": "An agent gives both a sender and a process to one wait.",
+    "source": "crates/zeno-daemon/src/report.rs:680"
+  },
+  {
+    "id": "agents.report.empty-sender",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "--until-message-from {given} names an empty sender; give pane ids, callsigns, names or @human, separated by commas",
+    "when": "An agent leaves a sender's name empty.",
+    "source": "crates/zeno-daemon/src/report.rs:882"
+  },
+  {
+    "id": "agents.report.bad-time",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "--until-time {given} is not a time to wait: {why}",
+    "when": "An agent gives a deadline Zeno cannot read.",
+    "source": "crates/zeno-daemon/src/report.rs:896"
+  },
+  {
+    "id": "agents.report.unknown-pane",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "the daemon has no pane {pane}; name one by the id, callsign or name `zeno window` lists it under",
+    "when": "An agent reports for a pane the daemon does not hold.",
+    "source": "crates/zeno-daemon/src/report.rs:1026"
+  },
+  {
+    "id": "agents.report.nested",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "pane {pane} runs {own}, and this report came from another {harness} (pid {pid}), outside the process group the pane's own agent runs in; it inherited the pane's environment, and its reports are not the pane's",
+    "when": "An agent started inside another agent's pane tries to report as that pane.",
+    "source": "crates/zeno-daemon/src/session/attribution.rs:41"
+  },
+  {
+    "id": "agents.report.shared-server",
+    "group": "Refusals an agent meets when it reports a wait",
+    "kind": "agent-message",
+    "text": "this {report} came through `{program} {subcommand}` (pid {pid}), which runs the commands and hooks of every {harness} session on this machine with the environment of the session that started it, so it cannot say which pane it is from. To fix it, {fix}",
+    "when": "A report comes through a server that runs several sessions at once, as Codex's app-server does.",
+    "source": "crates/zeno-daemon/src/attribution.rs:101"
+  }
+]

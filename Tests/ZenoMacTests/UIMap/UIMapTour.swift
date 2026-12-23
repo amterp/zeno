@@ -167,8 +167,8 @@ extension MapScreen {
     MapScreen(
       id: "setup.tour-\(name)", group: "The tour", title: title, when: when,
       sources: [
-        "plugins/tour/init.lua", "Sources/ZenoMac/OverlayCard.swift",
-        "Sources/ZenoMac/OverlayHost.swift",
+        "plugins/tour/init.lua", "Sources/ZenoMac/Overlays/OverlayCard.swift",
+        "Sources/ZenoMac/Overlays/OverlayHost.swift",
       ],
       leadsTo: leadsTo.map { "setup.tour-\($0)" }
     ) { stage in
