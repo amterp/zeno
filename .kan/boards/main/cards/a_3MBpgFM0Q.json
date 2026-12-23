@@ -15,6 +15,12 @@
       "body": "2026-12-22 re-triage: human-raised, blocked - a new look replaces an answer the owner agreed to (overlay-ring-luminous-halo, owner-nodded), so he picks from mocks. Making the mocks needs no approval.",
       "author": "Alexander Terp",
       "created_at_millis": 1797988581876
+    },
+    {
+      "id": "c_3MF9p0fJg",
+      "body": "2026-12-22: the mock the owner liked is `canvas-emphasis-study.html` (Antigravity session, 2026-12-17), option 1; a copy is in `~/inbox/zeno-mocks/` on the laptop. The owner tried six live looks and said none is as good as that one, and is keen on doing it. It differs from what shipped: the rim sits outside the target and brightens, the glow is only outside, and the target has empty room around it. The study's exact numbers are now a look in `./dev --mock halo` (branch mock-tool, c4fa14787), and a second one set in 4 pt. Next: the owner judges those two live.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797996505666
     }
   ],
   "created_at_millis": 1797988581713,
@@ -31,7 +37,7 @@
   ],
   "title": "Luminous Halo reads as a second border: mock alternatives for the owner to choose from",
   "type": "enhancement",
-  "updated_at_millis": 1797991769230,
+  "updated_at_millis": 1797996505666,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988581713}
   ]
