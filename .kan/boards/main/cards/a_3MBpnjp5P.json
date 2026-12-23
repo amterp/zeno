@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3MBpoC0U6",
@@ -19,24 +19,28 @@
       "body": "2026-12-22: mocked for the owner. Use Tab to toggle a row, not Space: the filter field has the keyboard, so Space has to type a space.",
       "author": "Alexander Terp",
       "created_at_millis": 1797991108587
+    },
+    {
+      "id": "c_3MDAWfgoV",
+      "body": "2026-12-22: approved. The owner said yes after seeing the mock. Mocked in ~/inbox/zeno-mocks/plugin-api-mocks.html on the Mac Mini, section a.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797991766178
     }
   ],
   "created_at_millis": 1797988586354,
   "creator": "Alexander Terp",
-  "description": "`ui.pick` takes a title and a list of plain strings, and returns one of them. A plugin that asks which of about 100 services to deploy has to open it once per service. It cannot start with the likely ones selected, say why an option is suggested, or group options.\n\nProposed, with today's form still working:\n- `multiple = true`: Space or Tab toggles, Return accepts, and the handler gets a list. The panel shows how many are selected and keeps them while the filter changes.\n- Options as tables, `{ id, label, detail, section, selected }`, returning the `id`. `detail` is dim text that the filter also matches, `section` groups options under a heading, and `selected` starts one checked.\n\nWhere: `crates/zeno-lua/src/prompt.rs` and `Sources/ZenoMac/PluginPrompts.swift`.\n\nRaised from tooling feedback a_3MBAEs1OZ (2026-12-22).",
+  "description": "`ui.pick` takes a title and a list of plain strings, and returns one of them. A plugin that asks which of about 100 services to deploy has to open it once per service. It cannot start with the likely ones selected, say why an option is suggested, or group options.\n\nProposed, with today's form still working:\n- `multiple = true`: Tab toggles (Space types a space in the filter), Return accepts, and the handler gets a list. The panel shows how many are selected and keeps them while the filter changes.\n- Options as tables, `{ id, label, detail, section, selected }`, returning the `id`. `detail` is dim text that the filter also matches, `section` groups options under a heading, and `selected` starts one checked.\n\nWhere: `crates/zeno-lua/src/prompt.rs` and `Sources/ZenoMac/PluginPrompts.swift`.\n\nRaised from tooling feedback a_3MBAEs1OZ (2026-12-22).",
   "id": "a_3MBpnjp5P",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b7p",
-  "provenance": "ai-proposed",
+  "position": "YzP",
+  "provenance": "approved",
   "related": [
     "a_3MBpoeVOJ"
   ],
   "title": "ui.pick: choose several options, start with some selected, and describe each one",
   "type": "enhancement",
-  "updated_at_millis": 1797991108587,
+  "updated_at_millis": 1797991766178,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797988586354}
+    {"field":"column","value":"backlog-lo","at":1797988586354},
+    {"field":"column","value":"backlog-hi","at":1797991765965}
   ]
 }

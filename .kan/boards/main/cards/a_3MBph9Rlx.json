@@ -5,6 +5,9 @@
   "area": [
     "shell"
   ],
+  "blocked_by": [
+    "a_3MCtQZ0H1"
+  ],
   "column": "backlog-hi",
   "comments": [
     {
@@ -12,6 +15,12 @@
       "body": "2026-12-22 re-triage: human-raised, blocked - fails test 2: it changes progress-bar-bottom-edge, which the owner agreed to. Question for the owner: may the bar leave the bottom edge? Recommendation: yes, drawn beside the row's text so that rows keep their height, with mocks first.",
       "author": "Alexander Terp",
       "created_at_millis": 1797988582562
+    },
+    {
+      "id": "c_3MDAcUAWd",
+      "body": "2026-12-22: the owner agreed to see mocks for where the bar goes, and puts part of the problem down to the build not matching the mock he chose. Include the bottom edge drawn well among the variants.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797991769783
     }
   ],
   "created_at_millis": 1797988582396,
@@ -25,7 +34,7 @@
   "provenance": "human-raised",
   "title": "The agent list's progress bar covers the row's border and crowds its text",
   "type": "enhancement",
-  "updated_at_millis": 1797988620447,
+  "updated_at_millis": 1797991769783,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988582396}
   ]

@@ -1,34 +1,41 @@
 {
   "_v": 4,
-  "alias": "mock-ui-changes-with",
+  "alias": "mock-ui-changes-in",
   "alias_explicit": false,
   "area": [
     "testing",
     "shell"
   ],
-  "column": "ideas",
+  "column": "next",
   "comments": [
     {
       "id": "c_3MCtRbPwt",
       "body": "The trial's Swift file and its page are in ~/inbox/zeno-mocks on the Mac Mini. Filed as an idea, since the owner was wondering; the recommendation is to build it before the halo and progress bar.",
       "author": "Alexander Terp",
       "created_at_millis": 1797991109552
+    },
+    {
+      "id": "c_3MDAaz8Wz",
+      "body": "2026-12-22: approved. The owner: \"yes, you're correct ... I would go ahead and approve that. And yeah, I'd want to see mocks for those things\", asking for more thought on sharing code with the product. The description now answers that.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797991768858
     }
   ],
   "created_at_millis": 1797991109049,
   "creator": "Alexander Terp",
-  "description": "The halo and the progress bar both looked different in the app than in the mocks the owner chose from. He wondered about \"some sort of mock tool utility as a developer tool in this project, which makes it easy to write or do mocks rapidly that are much more aligned with what the final product will look like, perhaps in Rust?\"\n\nRecommended shape: grow `./dev --ui-sheet` rather than start a new tool, and in Swift rather than Rust, because the app draws its window in Swift. The sheet already stages a real window offscreen with fake terminals.\n\n- `./dev --mock \u003cname\u003e` draws one mock file's variants, each beside today's look, in the owner's own theme, and opens them in a canvas.\n- Animated changes come out as a short clip, since a still cannot show how the halo breathes.\n- The variant he picks is kept. The change that builds it draws the same scene, and review shows the two side by side.\n\nTried on 2026-12-22 for four plugin API proposals: one throwaway Swift test file drew seven scenes, and drawing them took about 4 seconds once built. macOS draws context menus itself, so those were imitated.\n\nFirst uses: a_3MBpgFM0Q (halo) and a_3MBph9Rlx (progress bar).",
+  "description": "The halo and the progress bar both looked different in the app than in the mocks the owner chose from. Those mocks were web pages, so building one meant writing it again in another drawing system. He asked for a tool whose mocks are \"much more aligned with what the final product will look like\", and whether mock and product \"need to share code\".\n\nThey do. The rules:\n1. **A mock is a variant of the shipping code.** A piece that already exists, such as `OverlayHaloLayer`, takes its look as a value or as one of several small drawing types, and today's look is one of them. A new piece is written as the view that will ship, fed sample data. Written in Swift, since that is what draws the window.\n2. **Approving a mock picks a variant.** The build makes it the default and deletes the others. Nobody redraws it.\n3. **He judges it live.** `./dev --mock \u003cname\u003e` opens a real Zeno window on sample panes, with keys to flip between today's look and each variant, at real speed and in his theme. An offscreen picture is drawn by a different path from the screen (`cacheDisplay`), which can get glows and shadows wrong and cannot show motion. Pictures are for chat and review only.\n4. **The build is checked against the choice.** The approved variant's picture is kept, and review shows the finished window beside it.\n\nVariants stay out of a release build. Sample panes go through the real core for layout where they can, rather than a stand-in.\n\nBuild on what exists: the contact sheet (`./dev --ui-sheet`) stages a real window offscreen, and the `ui-map` branch adds many more staged screens and a page for leaving notes on them. Share that staging rather than adding a third copy.\n\nFirst uses, in this order: a_3MBpgFM0Q (halo), then a_3MBph9Rlx (progress bar). The trial that led here is in ~/inbox/zeno-mocks on the Mac Mini.",
   "id": "a_3MCtQZ0H1",
-  "position": "b1E",
-  "provenance": "human-raised",
+  "position": "Zx",
+  "provenance": "approved",
   "related": [
     "a_3MBpgFM0Q",
     "a_3MBph9Rlx"
   ],
-  "title": "Mock UI changes with Zeno's own views, and check the build against the approved mock",
+  "title": "Mock UI changes in the code Zeno ships, so the approved mock is the build",
   "type": "chore",
-  "updated_at_millis": 1797991109552,
+  "updated_at_millis": 1797991768858,
   "history": [
-    {"field":"column","value":"ideas","at":1797991109049}
+    {"field":"column","value":"ideas","at":1797991109049},
+    {"field":"column","value":"next","at":1797991768559}
   ]
 }

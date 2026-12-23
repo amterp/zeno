@@ -1,6 +1,6 @@
 {
   "_v": 4,
-  "alias": "tour-step-8-point",
+  "alias": "let-an-overlay-point-at",
   "alias_explicit": false,
   "area": [
     "shell",
@@ -19,20 +19,23 @@
       "body": "2026-12-22: the owner questioned the role this card names: \"I don't know that Banner is that currently a primitive that Zeno exposes? ... is there another baser primitive we should be thinking about\". He is right: a plugin can post a message, and a banner is only one place a window draws it. New recommendation, waiting for his answer: a `message` role that names a message by its group and entry number, as `zeno.msg.history` does. The window points at wherever it draws that message now: the banner, its line in an open conversation, or its row under Needs You. That covers this card's fallback too, with no `window.banner`.",
       "author": "Alexander Terp",
       "created_at_millis": 1797991108397
+    },
+    {
+      "id": "c_3MDAVEO4T",
+      "body": "2026-12-22: approved. The owner agreed to the `message` role (\"number four sounds okay\").",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797991765285
     }
   ],
   "created_at_millis": 1797988580585,
   "creator": "Alexander Terp",
-  "description": "Step 8's card says \"Pick an answer in the message banner\", but it points at the middle of the title bar while the banner is at the top right. It also covers the demo agent's output. The owner: \"this should probably point at the banner?\"\n\nNo overlay role names a message banner: `crates/zeno-core/src/overlay/spec.rs` has the pane header and body, the agent list, the window chrome and the omni bar. Pointing at one needs a new role that can name the message it is about, which adds to the plugin API.\n\nWith the role, the card sits beside or below the banner and never covers its answer buttons. When the banner is not showing, because it was closed or Do Not Disturb is on, the card points at the message's row under Needs You instead and its text says so.\n\nRaised from tooling feedback a_3M5AQCbLU (2026-12-22).",
+  "description": "Step 8's card says \"Pick an answer in the message banner\", but it points at the middle of the title bar while the banner is at the top right. It also covers the demo agent's output. The owner: \"this should probably point at the banner?\"\n\nAdd an overlay role named `message`, which names a message by its group and entry number, as `zeno.msg.history` does. A banner is only one place a window draws a message, so the window points at wherever it draws this one now: its banner, its line in an open conversation, or its row under Needs You. When it draws the message nowhere, the overlay is suspended, as it is for any target off screen.\n\nOn step 8 the card sits beside or below the banner and never covers its answer buttons. Its text matches where the message is, since the banner may be closed or held back by Do Not Disturb.\n\nWhere: `Target` and `Role` in `crates/zeno-core/src/overlay/spec.rs`, `Sources/ZenoMac/Overlays` and step 8 in `plugins/tour/init.lua`. Record the role in Fencil: the owner agreed to pointing at the message rather than at a banner.\n\nRaised from tooling feedback a_3M5AQCbLU (2026-12-22).",
   "id": "a_3MBpeQ2xQ",
-  "labels": [
-    "blocked"
-  ],
   "position": "Yzi",
-  "provenance": "human-raised",
-  "title": "Tour step 8: point the card at the message banner",
+  "provenance": "approved",
+  "title": "Let an overlay point at a message, and use it on tour step 8",
   "type": "enhancement",
-  "updated_at_millis": 1797991108397,
+  "updated_at_millis": 1797991765285,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988580585}
   ]
