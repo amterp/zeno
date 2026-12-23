@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "moving-the-mouse",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MEw8D4RB",
+      "body": "2026-12-22: approved. The owner reported the delay, was shown this fix and the logging, and asked for a card.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797995979416
+    }
+  ],
+  "created_at_millis": 1797995978448,
+  "creator": "Alexander Terp",
+  "description": "Moving the mouse over an idle agent's pane delays a wake by 3 seconds after the last mouse event. The doorbell waits until a pane has had no input for `QUIET` (3 s) so that it does not type over a person, and mouse moves, clicks and scrolling count as input. After answering a banner, the pointer often crosses the pane of the agent being answered.\n\nSeen on 2026-12-22 (daemon log times are UTC, 2026-12-23): the answer `@human+tapir #7` was stored at 03:16:54.086 with `deferred`, and `msg.rang` came at 03:16:59.686, 5.6 s later. The pane redrew in small bursts until about 03:16:56.7. That the mouse caused this delay is inferred from the timing: neither pointer input nor the reason a wake was held is logged.\n\n`Input::is_typed` (`writer.rs`) includes `Mouse` and `Wheel`, `wrote_input` stamps `typed.input` for them, and `may_ring` (`doorbell.rs`) adds `QUIET` to that time.\n\n**Wanted**\n- Mouse and wheel input no longer starts the `QUIET` wait. Keys, bound text, pastes and `pane send` still do, as do the doorbell's own writes.\n- Pointer input still counts as input for detection, which must not read its echo as the agent working (38ee39fa8, 09559fc47).\n- The daemon log says which rule held a wake (recent input, or a screen still being redrawn) and for how long. Today `msg.ring.waits` is logged only for a prompt that is not empty or not visible, a compaction queued first, or an earlier ring not yet taken. This stays in the internal log, with no change to the API or CLI. `a_3KHgwK87K` asks for wake timestamps in the same log.\n\nHover redraws can still hold a wake through `STILL`, until the screen has been still for 500 ms, or for 5 s at most (`MOVING`). By the bridge's paint log, this wake would have been typed about 0.2 s after the click.",
+  "id": "a_3MEw6RiAn",
+  "position": "b4L",
+  "provenance": "approved",
+  "related": [
+    "a_3KHgwK87K"
+  ],
+  "title": "Moving the mouse over an agent's pane delays its wake by 3 seconds",
+  "type": "bug",
+  "updated_at_millis": 1797995979416,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797995978448}
+  ]
+}

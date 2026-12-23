@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "a-message-to-a-newly",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocked_by": [
+    "a_3MEw6RiAn"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MEw8WT72",
+      "body": "2026-12-22: agent-approved. It follows from the owner's report of slow wakes \"in other places too\" (test 1), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797995979605
+    }
+  ],
+  "created_at_millis": 1797995978923,
+  "creator": "Alexander Terp",
+  "description": "A message sent to an agent as its pane is created is typed several seconds after the agent looks ready. Find which rule holds it, and shorten the wait if that is safe.\n\nMeasured in the Mac Mini's daemon log, 2026-12-21 to 2026-12-22, from `msg.posted` (deferred) to `msg.rang`:\n- `@human` messages to the new Claude Code panes tapir and birch took 9.50 s and 9.37 s. The app showed each agent idle about 4.3 s after the post, so about 5 s passed after that. That fits `MOVING` (5 s), the limit on waiting for a screen that never stays still for `STILL` (500 ms), but the log does not say so.\n- About 45 wakes between agents took 3.5 to 4.5 s, mostly to panes that appear to have just started. What held these is not traced. `QUIET` (3 s after the last input) is one candidate.\n\n`STILL` exists because a harness that has just drawn its prompt may not read input yet: Codex 0.154 never submitted a wake pasted at that moment (`docs/observations/codex-0.154.0.md`). A shorter wait must not bring that back.\n\nThe logging in the blocking card shows which rule held each wake.",
+  "id": "a_3MEw7DF04",
+  "position": "b4M",
+  "provenance": "agent-approved",
+  "title": "A message to a newly started agent is typed seconds after it is idle",
+  "type": "bug",
+  "updated_at_millis": 1797995979605,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797995978923}
+  ]
+}
