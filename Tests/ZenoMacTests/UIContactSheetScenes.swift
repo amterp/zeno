@@ -102,7 +102,7 @@ struct SheetVariant {
 
   private func freezeHalo(_ phase: HaloKeyframes.Phase, in shell: ZenoWindow) throws -> CGRect {
     let backdrop = shell.overlays.view.backdrop
-    let halo = try #require(backdrop.halos.first)
+    let halo = try #require(backdrop.luminousHalos.first)
     try HaloKeyframes(halo).draw(phase, on: halo)
 
     // Sample just inside the left edge, away from the rim, corners and card arrow.

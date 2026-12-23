@@ -33,7 +33,11 @@ enum WindowPicture {
   /// How long a window's web pages have to give their pictures. A page that hangs never does.
   private static let pageWait: Duration = .seconds(3)
 
-  static func take(of window: NSWindow) async throws -> WindowScreenshot {
+  /// `posing` is handed each window's root layer once it is laid out, right before it is drawn,
+  /// and what it returns is run right after.
+  static func take(
+    of window: NSWindow, posing: (CALayer) -> () -> Void = { _ in {} }
+  ) async throws -> WindowScreenshot {
     guard !window.isMiniaturized, window.isVisible else {
       throw WindowScreenshotRefusal(
         reason: "the window is minimized or closed, so it is drawing nothing")
@@ -48,7 +52,7 @@ enum WindowPicture {
     let scale = window.backingScaleFactor
     let bitmap = try self.bitmap(size: size, scale: scale)
     for layer in stack(over: window) {
-      let drawn = try draw(layer, scale: scale, pages: pages)
+      let drawn = try draw(layer, scale: scale, pages: pages, posing: posing)
       let origin = NSPoint(
         x: layer.frame.minX - window.frame.minX, y: layer.frame.minY - window.frame.minY)
       within(bitmap) { drawn.draw(in: NSRect(origin: origin, size: layer.frame.size)) }
@@ -91,7 +95,8 @@ enum WindowPicture {
   // MARK: One window
 
   private static func draw(
-    _ window: NSWindow, scale: CGFloat, pages: [ObjectIdentifier: NSImage?]
+    _ window: NSWindow, scale: CGFloat, pages: [ObjectIdentifier: NSImage?],
+    posing: (CALayer) -> () -> Void
   ) throws -> NSBitmapImageRep {
     guard let content = window.contentView else {
       throw WindowScreenshotRefusal(reason: "the window has no content to draw")
@@ -133,7 +138,9 @@ enum WindowPicture {
     }
 
     let drawn = try bitmap(size: root.bounds.size, scale: scale)
+    let unpose = root.layer.map(posing)
     root.cacheDisplay(in: root.bounds, to: drawn)
+    unpose?()
     return drawn
   }
 

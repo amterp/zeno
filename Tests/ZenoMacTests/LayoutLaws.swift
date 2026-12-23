@@ -60,7 +60,7 @@ enum LayoutLaws {
             law: "containment",
             detail: "\(backdrop.halos.count) rings drawn for \(marks.count) marked views"))
       }
-      for (index, (halo, mark)) in zip(backdrop.halos, marks).enumerated() {
+      for (index, (halo, mark)) in zip(backdrop.luminousHalos, marks).enumerated() {
         let target = host.convert(mark.bounds, from: mark)
         let strokes = [halo.rim] + (halo.backing.isHidden ? [] : [halo.backing])
         for stroke in strokes {

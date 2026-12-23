@@ -178,6 +178,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // Before the first window says where it is, since that report is measured against these.
       Displays.watch()
       zeno.show()
+      #if DEBUG
+        MockControls.startIfAsked()
+      #endif
 
       // After the window is up, because nothing about it is needed to draw one and asking
       // CoreText for a font it has never been asked about costs a few milliseconds. The core

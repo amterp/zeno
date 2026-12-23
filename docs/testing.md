@@ -499,6 +499,8 @@ into a bitmap, so no Screen Recording permission is asked for. It is a Swift tes
 already stand up a window. `ZENO_UI_SHEET` names the PNG and enables it, and without it the gate lists it as
 skipped. A new variant is a new entry in `SheetVariant.all`.
 
+To choose between several looks for something, on screen and moving, use a mock instead (`docs/mocks.md`).
+
 ## The real app, headless
 
 `zeno --headless` runs the whole app with windows nobody sees, so a change can be tried end to end on a Mac somebody

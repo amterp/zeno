@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Opens this checkout's Zeno on sample panes, to choose between the looks of one mock.
+
+    tools/mock halo                      open it, and flip the looks from its panel
+    tools/mock halo --theme catppuccin-latte   in another theme than ~/.zeno/config.toml's
+    tools/mock halo --pictures out/      draw a PNG of each look instead, showing no window
+    tools/mock halo --record out/        record how each look moves instead, showing no window
+
+`./dev --mock <name>` builds first and then runs this. The Zeno it opens is the debug build itself,
+with its own core, daemon and terminals, in a home that is deleted when it quits. Settings come from
+~/.zeno/config.toml, without its machines, schedules, packages, plugins, harnesses and included files.
+docs/mocks.md says how to add a mock.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+MOCKS = REPO / "tools/mocks"
+APP = REPO / ".build/debug/zeno"
+CLI = REPO / "target/debug/zeno"
+
+# Settings that would reach another machine, run something, or change what the sample shows. An
+# included file can hold any of them.
+LEFT_OUT = ("include", "daemon", "schedule", "packages", "plugins", "harness")
+START_SECONDS = 30
+END_SECONDS = 10
+ENDING_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def main():
+    names = sorted(path.parent.name for path in MOCKS.glob("*/init.lua"))
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("name", choices=names)
+    parser.add_argument("--theme", help="a theme's name, in place of the configured one")
+    parser.add_argument("--pictures", type=Path, metavar="DIR", help="write a PNG of each look")
+    parser.add_argument(
+        "--record", type=Path, metavar="DIR",
+        help="write how each look moves: its frames, a strip of them, a GIF and their brightness")
+    parser.add_argument("--seconds", type=float, default=3, help="how long to record (default: 3)")
+    parser.add_argument("--fps", type=float, default=8, help="frames a second to record (default: 8)")
+    parser.add_argument("--count", type=int, metavar="N", help="set the counter, where it has one")
+    parser.add_argument("--look", type=int, metavar="N", help="draw or record only the Nth look")
+    parser.add_argument(
+        "--step", type=int, default=0, metavar="N",
+        help="run the sample's `next` action N times first, where it has one")
+    asked = parser.parse_args()
+    for built in (APP, CLI):
+        if not built.exists():
+            sys.exit(f"mock: no build at {built}. Run ./dev -b first.")
+
+    # A daemon's socket is in the home, and its path may hold 103 bytes.
+    home = Path(tempfile.mkdtemp(prefix="zeno-mock-", dir="/tmp")).resolve()
+    app = None
+    for number in ENDING_SIGNALS:
+        signal.signal(number, asked_to_end)
+    try:
+        write_home(home, asked.name, asked.theme)
+        app = launch(home, asked.name, asked.count, headless=bool(asked.pictures or asked.record))
+        run_action(app, home, "build", retry_seconds=START_SECONDS)
+        for _ in range(asked.step):
+            run_action(app, home, "next")
+        if asked.pictures or asked.record:
+            for path in each_look(app, home, asked.look):
+                if asked.pictures:
+                    draw(app, home, asked.pictures / f"{path}.png")
+                if asked.record:
+                    record(app, home, asked.record / path, asked.seconds, asked.fps)
+        else:
+            print(f"Showing the {asked.name} mock. Quit that Zeno, or press Ctrl-C, to end it.")
+            app.wait()
+    except AskedToEnd:
+        pass
+    except Failure as failure:
+        if app is None:
+            sys.exit(f"mock: {failure}")
+        keep = Path(tempfile.mkdtemp(prefix=f"zeno-mock-{asked.name}-failed-"))
+        shutil.copytree(home / "logs", keep / "logs", dirs_exist_ok=True)
+        shutil.copy(home / "run.out", keep)
+        sys.exit(f"mock: {refused_settings(home) or failure}\nIts logs are in {keep}")
+    finally:
+        for number in ENDING_SIGNALS:
+            signal.signal(number, signal.SIG_IGN)
+        if app:
+            end(app, home)
+        shutil.rmtree(home, ignore_errors=True)
+
+
+class Failure(Exception):
+    pass
+
+
+class AskedToEnd(Exception):
+    pass
+
+
+def asked_to_end(number, frame):
+    raise AskedToEnd
+
+
+def end(app, home):
+    """Ends the app, and waits for its daemon, which writes its state into the home as it stops."""
+    if app.poll() is None:
+        app.terminate()
+        try:
+            app.wait(timeout=END_SECONDS)
+        except subprocess.TimeoutExpired:
+            app.kill()
+            app.wait()
+    deadline = time.monotonic() + END_SECONDS
+    while daemons := daemon_pids(home):
+        if time.monotonic() >= deadline:
+            for pid in daemons:
+                os.kill(pid, signal.SIGKILL)
+            return
+        time.sleep(0.05)
+
+
+def daemon_pids(home):
+    found = subprocess.run(
+        ["/usr/bin/pgrep", "-f", f"{home.name}/daemon/"], capture_output=True, text=True)
+    return [int(pid) for pid in found.stdout.split()]
+
+
+def write_home(home, name, theme):
+    own = Path.home() / ".zeno"
+    config = (own / "config.toml").read_text() if (own / "config.toml").exists() else ""
+    (home / "config.toml").write_text(sample_config(config, theme))
+    if any(key == "include" for _, key in statements(config)):
+        print("Leaving out the files that ~/.zeno/config.toml includes, so their settings do not show.")
+    if (own / "themes").is_dir():
+        (home / "themes").symlink_to(own / "themes")
+    plugin = home / "plugins/mock"
+    shutil.copytree(MOCKS / name, plugin)
+    shutil.copytree(MOCKS / "lib", plugin / "lib")
+    (plugin / "plugin.toml").write_text(
+        'name = "mock"\nversion = "1.0.0"\napi = "0.10"\n'
+        'summary = "Shows sample panes for a mock."\nimpact = "The mock has no sample panes."\n')
+    (plugin / "lib/where.lua").write_text(
+        f"return {{ scene = {json.dumps(str(plugin))}, directory = {json.dumps(str(REPO))} }}\n")
+
+
+def sample_config(text, theme):
+    """The person's settings without those in LEFT_OUT, and with `theme` when there is one."""
+    kept = [f"theme = {json.dumps(theme)}"] if theme else []
+    left_out = LEFT_OUT + (("theme",) if theme else ())
+    table = None
+    for statement, key in statements(text):
+        if statement.lstrip().startswith("["):
+            table = key
+        if (table or key) not in left_out:
+            kept.append(statement)
+    return "\n".join(kept) + "\n"
+
+
+def statements(text):
+    """Each statement of a TOML file with the first part of its key, which a comment has none of."""
+    held = []
+    for line in text.splitlines():
+        held.append(line)
+        try:
+            parsed = tomllib.loads("\n".join(held))
+        except tomllib.TOMLDecodeError:
+            continue  # an array or a string that goes on
+        yield "\n".join(held), next(iter(parsed), None)
+        held = []
+    if held:
+        raise Failure("~/.zeno/config.toml is not valid TOML")
+
+
+def refused_settings(home):
+    """Why the app refused the settings, when it did: it then loads no plugin, so no sample."""
+    for log in (home / "logs").glob("zeno-*.jsonl"):
+        for line in log.read_text().splitlines():
+            if '"config.refused"' in line:
+                return f"Zeno refused the settings: {json.loads(line)['detail']}"
+    return None
+
+
+def launch(home, name, count, headless):
+    passed = {key: os.environ[key] for key in ("HOME", "USER", "LOGNAME", "TMPDIR") if key in os.environ}
+    environment = passed | {
+        "SHELL": os.environ.get("SHELL", "/bin/zsh"),
+        "LANG": os.environ.get("LANG", "en_US.UTF-8"),
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        "ZENO_HOME": str(home),
+        "ZENO_MOCK": name,
+        "ZENO_NO_ONBOARDING": "1",
+        "ZENO_DISABLE_CONFIG_SCHEDULES": "1",
+    }
+    if count is not None:
+        environment["ZENO_MOCK_COUNT"] = str(count)
+    # The daemon otherwise outlives the app, holding the sample panes. `exec` keeps the shell's pid.
+    start = 'ZENO_DAEMON_ENDS_WITH=$$ exec "$@"'
+    with open(home / "run.out", "wb") as out:
+        return subprocess.Popen(
+            ["/bin/sh", "-c", start, "sh", APP] + (["--headless"] if headless else []),
+            env=environment, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+
+
+def zeno(app, home, *arguments):
+    socket = home / f"state/command-{app.pid}.sock"
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("ZENO_")}
+    return subprocess.run(
+        [CLI, "--socket", socket, *arguments], env=environment | {"ZENO_HOME": str(home)},
+        capture_output=True, text=True)
+
+
+def run_action(app, home, action, retry_seconds=0):
+    """Runs one of the scene's actions, trying again while the app is still starting."""
+    deadline = time.monotonic() + retry_seconds
+    while True:
+        ran = zeno(app, home, "action", "run", f"mock.{action}")
+        if ran.returncode == 0:
+            return
+        if app.poll() is not None:
+            raise Failure(f"Zeno exited with {app.returncode} before its sample was ready")
+        if time.monotonic() >= deadline:
+            raise Failure(f"the sample's {action} action failed: {ran.stderr or ran.stdout}")
+        time.sleep(0.25)
+
+
+def each_look(app, home, only):
+    """Shows each look in turn, or the one numbered `only`, and yields a file name for it."""
+    looks = shown_look(home)["looks"]
+    if only is not None and not 1 <= only <= len(looks):
+        raise Failure(f"there is no look {only}: there are {len(looks)}")
+    for index, title in enumerate(looks):
+        wait_until(lambda: shown_look(home)["chosen"] == index, 5, f"the window never showed {title}")
+        if only in (None, index + 1):
+            # Long enough for the window to lay out again and an animation to get under way.
+            time.sleep(0.8)
+            yield f"{index + 1}-{re.sub(r'[^a-z0-9]+', '-', title.lower())}"
+        app.send_signal(signal.SIGUSR1)
+
+
+def draw(app, home, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    shot = zeno(app, home, "window", "screenshot", "--out", str(path.resolve()))
+    if shot.returncode != 0:
+        raise Failure(f"no picture for {path}: {shot.stderr}")
+    print(path)
+
+
+def record(app, home, directory, seconds, fps):
+    directory.mkdir(parents=True, exist_ok=True)
+    summary = directory / "motion.json"
+    summary.unlink(missing_ok=True)
+    (home / "mock-record.json").write_text(json.dumps(
+        {"directory": str(directory.resolve()), "seconds": seconds, "framesPerSecond": fps}))
+    app.send_signal(signal.SIGUSR2)
+    # A frame is a whole window drawn and written as a PNG, which takes a fraction of a second.
+    wait_until(summary.exists, 10 + 2 * seconds * fps, f"no recording came for {directory}")
+    levels = [step["brightness"] for step in json.loads(summary.read_text())["steps"]]
+    print(f"{directory / 'strip.png'}  brightness {min(levels):.3f} to {max(levels):.3f}")
+
+
+def wait_until(holds, seconds, otherwise):
+    deadline = time.monotonic() + seconds
+    while not holds():
+        if time.monotonic() >= deadline:
+            raise Failure(otherwise)
+        time.sleep(0.05)
+
+
+def shown_look(home):
+    """The looks' titles and the place of the one drawn, as the app last wrote them."""
+    return json.loads((home / "mock.json").read_text())
+
+
+if __name__ == "__main__":
+    main()

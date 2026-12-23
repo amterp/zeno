@@ -318,6 +318,9 @@ final class SidebarRowView: NSView {
     callsignChip?.removeFromSuperview()
     name.isHidden = false
     progressClip.removeFromSuperlayer()
+    #if DEBUG
+      progressLayers.restore()
+    #endif
     for field in [subtitle, taskField, stateField, directoryField, statusField, chipBadges] {
       field.removeFromSuperview()
     }
@@ -942,7 +945,7 @@ final class SidebarRowView: NSView {
     layoutProgress(in: marked)
     let isHelper = shown?.isHelper ?? false
     // A helper's one line is as tall as its row, so its text sits in the middle of it.
-    let first =
+    var first =
       isHelper
       ? CGRect(x: textLeft, y: 0, width: max(0, right - textLeft), height: bounds.height)
       : slot(SidebarRowView.firstLineHeight)
@@ -965,7 +968,12 @@ final class SidebarRowView: NSView {
     }
 
     if isHelper {
-      layoutHelperLine(in: first, right: firstRight)
+      #if DEBUG
+        layoutMockedProgress(card: marked, line: &first, right: firstRight)
+        layoutHelperLine(in: first, right: min(firstRight, first.maxX))
+      #else
+        layoutHelperLine(in: first, right: firstRight)
+      #endif
       return
     }
 
@@ -1016,6 +1024,9 @@ final class SidebarRowView: NSView {
     // never to less than a word's worth, and ends in an ellipsis when it does.
     var state = slot(SidebarRowView.textLineHeight)
     if !hasTask { state.size.width = max(0, placeMarks(in: state) - textLeft) }
+    #if DEBUG
+      layoutMockedProgress(card: marked, line: &state, right: right)
+    #endif
     // A plugin's status at the far edge, under the context bar, so the chord, the bar and the
     // status read as one column down the list. It comes before the directory, which says all of
     // itself on hover, and never takes the state's word.
@@ -1064,6 +1075,19 @@ final class SidebarRowView: NSView {
     let filled = progressFilled > 0 ? max(card.width * progressFilled, Self.cardRadius) : 0
     progressBar.frame = CGRect(x: 0, y: 0, width: min(filled, card.width), height: height)
   }
+
+  #if DEBUG
+    private var progressLayers: RowProgressLook.Layers {
+      .init(clip: progressClip, track: progressTrack, bar: progressBar)
+    }
+
+    private func layoutMockedProgress(card: CGRect, line: inout CGRect, right: CGFloat) {
+      guard showsProgress, let look = Mocks.progress.look else { return }
+      look.layOut(
+        progressLayers, filled: progressFilled, card: card, icon: icon.frame, stateLine: &line,
+        right: right)
+    }
+  #endif
 
   /// A helper listed under its parent's entry: its callsign, then its state or else its directory,
   /// with its marks at the far edge and a plugin's status just left of them, all on the one line.

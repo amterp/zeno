@@ -626,7 +626,7 @@ struct OverlayHostTests {
     #expect(path.contains(CGPoint(x: 600, y: 100), using: .evenOdd))
     #expect(!path.contains(CGPoint(x: 200, y: 450), using: .evenOdd))
     #expect(backdrop.halos.count == 1)
-    let halo = backdrop.halos[0]
+    let halo = backdrop.luminousHalos[0]
     #expect(halo.rim.lineDashPattern == nil, "the rim is solid")
     #expect(halo.rim.lineWidth == OverlayHaloLayer.rimWidth)
     #expect(halo.backing.isHidden, "only Increase Contrast draws a backing stroke")
@@ -659,7 +659,7 @@ struct OverlayHostTests {
     backdrop.draw(
       rings: [OverlayRing(rect: target, outside: outside)], spotlight: nil, look: .standard,
       increasedContrast: contrast, reduceMotion: reduceMotion)
-    return (backdrop, backdrop.halos[0])
+    return (backdrop, backdrop.luminousHalos[0])
   }
 
   @Test("a halo's glow breathes, and drawing it again keeps the same breath")
@@ -682,7 +682,7 @@ struct OverlayHostTests {
         spotlight: nil, look: .standard, increasedContrast: false, reduceMotion: false)
     }
     #expect(backdrop.halos.count == 1)
-    #expect(backdrop.halos[0] === halo, "the same ring keeps its layer")
+    #expect(backdrop.luminousHalos[0] === halo, "the same ring keeps its layer")
     #expect(halo.glow.animationKeys() == [OverlayHaloLayer.breathKey], "one breath, not three")
     let after = try #require(halo.glow.animation(forKey: OverlayHaloLayer.breathKey))
     #expect(after.beginTime == breath.beginTime, "the breath was not restarted")
@@ -764,7 +764,7 @@ struct OverlayHostTests {
     }
     fixture.host.apply(changed(targets: [target()], cards: [card()]))
     fixture.host.layoutNow()
-    let halo = try #require(fixture.host.view.backdrop.halos.first)
+    let halo = try #require(fixture.host.view.backdrop.luminousHalos.first)
     #expect(halo.isBreathing)
 
     fixture.host.reduceMotion = { true }
@@ -1062,4 +1062,9 @@ struct OverlayPaletteTests {
     }
     #expect(OverlayTone(.neutral).spoken.isEmpty)
   }
+}
+
+extension OverlayBackdropView {
+  /// The halos drawn in the look Zeno ships.
+  var luminousHalos: [OverlayHaloLayer] { halos.compactMap { $0 as? OverlayHaloLayer } }
 }

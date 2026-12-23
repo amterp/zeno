@@ -428,6 +428,10 @@ is work to do, so the tier passes whatever failed. It is worth running before a 
 It compares the dim and bright Luminous Halo frames and the start and end of a split for a visible
 change in luminance. It runs on request, outside the gate (`docs/testing.md`, the UI contact sheet).
 
+`./dev --mock <name>` opens this checkout's Zeno on sample panes to choose between several looks for one piece of
+the window, such as `halo`. Each look is drawn by code that can ship, so the one chosen becomes the default rather
+than being drawn again (`docs/mocks.md`).
+
 `./dev --doctor` says what this repo's own tooling has left running on this machine: every zeno-daemon with the
 socket it serves, any herdr daemon an older Zeno left behind, every checkout's devenv container, each checkout's
 `target/debug/deps` file count, and whatever is currently eating the CPU. It answers the question the load average at

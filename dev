@@ -34,6 +34,7 @@ args:
     doctor bool    # Say what this repo's own tooling has left running on this machine.
     ui_sheet bool  # Draw the window's UI variants offscreen into one contact-sheet PNG to look at. Not in the gate.
     out str = ""   # With --ui-sheet, the PNG to write, rather than target/ui-sheet/contact-sheet.png.
+    mock str = ""  # Open this checkout's Zeno on sample panes to choose between the looks of one mock, e.g. halo (docs/mocks.md).
     host_only bool        # Skip Linux musl cross-builds and Linux clippy (gate.yml runs them in --linux-check).
     skip_rust_suite bool  # In test, run discovery, checks, doc tests and Swift; skip Rust test binaries (gate.yml shards them).
     linux_check bool      # Run only deps, Linux musl daemon/CLI cross-builds and Linux clippy (for gate.yml).
@@ -1934,6 +1935,19 @@ if claude_code or codex or opencode:
 if ui_sheet:
     deps = true
 
+// A mock runs the debug app and nothing else: no Linux machine is attached to it.
+if mock != "":
+    if not get_path("tools/mocks/{mock}/init.lua").exists:
+        print_err(red("There is no mock called {mock}."))
+        print_err("Each is a directory in tools/mocks/, and docs/mocks.md says how to add one.")
+        exit(1)
+    if bundle or notarize or ssh or linux or linux_check:
+        print_err(red("--mock runs this checkout's debug app and cannot be combined with --bundle, --notarize, --ssh, --linux or --linux-check."))
+        exit(1)
+    deps = true
+    build = true
+    host_only = true
+
 if record and not perf:
     print_err(red("--record only means something with --perf."))
     print_err("It records what a perf run measured, so on its own there is nothing to")
@@ -2106,7 +2120,7 @@ if build:
     $`cargo build --workspace --all-targets`
     // --changed stops short of both the Linux builds and the app, unless another tier is to run them:
     // clippy below compiles the Linux code, and `swift test` the Swift, when the change can break them.
-    if not changed or contract or ssh:
+    if not changed or contract or ssh or mock != "":
         if not host_only:
             build_linux_daemons()
         $`swift build`
@@ -2203,6 +2217,11 @@ if ui_sheet:
         exit(1)
     print(green("Contact sheet: {sheet}"))
     print("Each tile at full resolution: {replace(sheet, "(?i)\\.png$", "", regex=true)}/")
+
+if mock != "":
+    announce("mock")
+    $`tools/mock {mock}` catch:
+        exit(1)
 
 // The live tests' agents and the tests themselves run `zeno`, which building the daemon's tests
 // does not build: without this they fail in a fresh worktree, and drive an old CLI in any other.

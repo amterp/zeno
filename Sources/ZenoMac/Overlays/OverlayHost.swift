@@ -1037,7 +1037,8 @@ struct OverlayRing: Equatable {
 @MainActor
 final class OverlayBackdropView: NSView {
   let spotlight = CAShapeLayer()
-  private(set) var halos: [OverlayHaloLayer] = []
+  private(set) var halos: [any OverlayHalo] = []
+  private(set) var rings: [OverlayRing] = []
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -1063,6 +1064,7 @@ final class OverlayBackdropView: NSView {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
+    rings = wanted
     spotlight.frame = bounds
     if let cutout {
       let path = CGMutablePath()
@@ -1078,7 +1080,7 @@ final class OverlayBackdropView: NSView {
       halos.removeLast().removeFromSuperlayer()
     }
     while halos.count < wanted.count {
-      let halo = OverlayHaloLayer()
+      let halo = makeHalo()
       layer?.addSublayer(halo)
       halos.append(halo)
     }
@@ -1088,6 +1090,30 @@ final class OverlayBackdropView: NSView {
         breathing: !reduceMotion)
     }
   }
+
+  private func makeHalo() -> any OverlayHalo {
+    #if DEBUG
+      if let mocked = Mocks.halo.look { return mocked.makeLayer() }
+    #endif
+    return OverlayHaloLayer()
+  }
+
+  #if DEBUG
+    /// Takes every halo down, so that the next draw makes them in the look now chosen.
+    func dropHalos() {
+      for halo in halos { halo.removeFromSuperlayer() }
+      halos = []
+    }
+  #endif
+}
+
+/// One way to draw an emphasis ring, as a layer of its own.
+protocol OverlayHalo: CALayer {
+  /// Draws `ring` in a window of `bounds`. Drawing it again with nothing changed leaves its
+  /// animation alone rather than restarting it.
+  func draw(
+    _ ring: OverlayRing, within bounds: CGRect, look: PaneLook, increasedContrast: Bool,
+    breathing: Bool)
 }
 
 /// One emphasis ring as a Luminous Halo: a solid rim in the theme's accent and a glow in the
@@ -1096,7 +1122,7 @@ final class OverlayBackdropView: NSView {
 /// A ring inside a row or a pane keeps its glow inside the target too, by clipping to it, so the
 /// glow never spills across a divider into the next row or pane. A ring outside its target is
 /// clipped only to the window.
-final class OverlayHaloLayer: CALayer {
+final class OverlayHaloLayer: CALayer, OverlayHalo {
   let rim = CAShapeLayer()
   let glow = CAShapeLayer()
   /// The background-colored stroke under the rim, drawn only with Increase Contrast, which keeps
@@ -1148,8 +1174,6 @@ final class OverlayHaloLayer: CALayer {
 
   var isBreathing: Bool { glow.animation(forKey: Self.breathKey) != nil }
 
-  /// Draws `ring` in a window of `bounds`. Drawing it again with nothing changed leaves a breath
-  /// already under way alone rather than restarting it.
   func draw(
     _ ring: OverlayRing, within bounds: CGRect, look: PaneLook, increasedContrast: Bool,
     breathing: Bool
