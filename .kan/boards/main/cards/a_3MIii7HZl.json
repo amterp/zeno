@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-pane-floated-right",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MIitqA6e",
+      "body": "2026-12-22: agent-approved as a defect fix. It overturns no decision, adds no interface or dependency, and changes nothing outside the repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798005003903
+    }
+  ],
+  "created_at_millis": 1798004996770,
+  "creator": "Alexander Terp",
+  "description": "`./dev --contract` fails now and then in `a_window_float_stays_above_a_tab_switch_and_toggles_minimized`:\n\n    bridge.attach.failed: the daemon refused: another bridge is drawing this pane; attach with takeover to replace it\n    impact: this pane renders nothing\n\nIt failed twice in three runs on the Mac Mini on 2026-12-22, once on main at a5cf2975e, so it is not from a change in progress. To run it alone, use the command in `dev`'s contract section with the test's name added.\n\nWhat the run log shows, from one failure:\n- 0 ms: the app makes a surface for the new pane.\n- 24 ms: the daemon records the pane as floating over its window.\n- 39 ms: the app makes a second surface for the same pane, for the float.\n- 54 ms: the first bridge attaches.\n- 93 ms: the second bridge attaches without takeover and is refused.\n- 95 ms: the app skips replacing the bridge, saying \"its tab is in another window now\".\n\nSo the app appears to replace the surface before the first bridge has let go, and then not try again. Whether the pane stays blank afterward or a later bridge draws it is not checked: the test ends on the logged error. A plugin that makes a pane and floats it at once does the same thing.",
+  "id": "a_3MIii7HZl",
+  "position": "b4O",
+  "provenance": "agent-approved",
+  "title": "A pane floated right after it is made can come up blank: two bridges attach to it",
+  "type": "bug",
+  "updated_at_millis": 1798005003903,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798004996770}
+  ]
+}

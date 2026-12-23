@@ -6,7 +6,7 @@
     "testing",
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3MCtRbPwt",
@@ -25,13 +25,19 @@
       "body": "Built on branch mock-tool (be376f695, not landed): `./dev --mock halo` and `./dev --mock progress` open the live window; `tools/mock \u003cname\u003e --pictures DIR` and `--record DIR` write files for agents. Reviewed by a fresh Claude opus: one P1 and three P2 in the launcher, one P3 in its help, all fixed. Left: try the live window, then the owner picks a halo and a progress bar.",
       "author": "Alexander Terp",
       "created_at_millis": 1797995454555
+    },
+    {
+      "id": "c_3MIieM7J3",
+      "body": "2026-12-22: landed on main (5da62dd6f), not pushed. The full gate and `./dev --contract` pass. A second Claude opus review of the later changes found nothing in the code. The owner used the live window to pick the halo. To check: `./dev --mock halo` and `./dev --mock progress`, which opens the progress bar looks he has yet to choose from.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798004994303
     }
   ],
   "created_at_millis": 1797991109049,
   "creator": "Alexander Terp",
   "description": "The halo and the progress bar both looked different in the app than in the mocks the owner chose from. Those mocks were web pages, so building one meant writing it again in another drawing system. He asked for a tool whose mocks are \"much more aligned with what the final product will look like\", and whether mock and product \"need to share code\".\n\nThey do. The rules:\n1. **A mock is a variant of the shipping code.** A piece that already exists, such as `OverlayHaloLayer`, takes its look as a value or as one of several small drawing types, and today's look is one of them. A new piece is written as the view that will ship, fed sample data. Written in Swift, since that is what draws the window.\n2. **Approving a mock picks a variant.** The build makes it the default and deletes the others. Nobody redraws it.\n3. **He judges it live.** `./dev --mock \u003cname\u003e` opens a real Zeno window on sample panes, with keys to flip between today's look and each variant, at real speed and in his theme. An offscreen picture is drawn by a different path from the screen (`cacheDisplay`), which can get glows and shadows wrong and cannot show motion. Pictures are for chat and review only.\n4. **The build is checked against the choice.** The approved variant's picture is kept, and review shows the finished window beside it.\n\nVariants stay out of a release build. Sample panes go through the real core for layout where they can, rather than a stand-in.\n\nBuild on what exists: the contact sheet (`./dev --ui-sheet`) stages a real window offscreen, and the `ui-map` branch adds many more staged screens and a page for leaving notes on them. Share that staging rather than adding a third copy.\n\nFirst uses, in this order: a_3MBpgFM0Q (halo), then a_3MBph9Rlx (progress bar). The trial that led here is in ~/inbox/zeno-mocks on the Mac Mini.",
   "id": "a_3MCtQZ0H1",
-  "position": "a0",
+  "position": "YuM",
   "provenance": "approved",
   "related": [
     "a_3MBpgFM0Q",
@@ -39,10 +45,11 @@
   ],
   "title": "Mock UI changes in the code Zeno ships, so the approved mock is the build",
   "type": "chore",
-  "updated_at_millis": 1797995454555,
+  "updated_at_millis": 1798004994303,
   "history": [
     {"field":"column","value":"ideas","at":1797991109049},
     {"field":"column","value":"next","at":1797991768559},
-    {"field":"column","value":"in-progress","at":1797991844416}
+    {"field":"column","value":"in-progress","at":1797991844416},
+    {"field":"column","value":"review","at":1798004994100}
   ]
 }
