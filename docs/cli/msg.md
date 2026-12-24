@@ -377,8 +377,9 @@ for the human, whom every post that wakes them notifies at once.
 hooks.** The adapters in `extras/harnesses/claude`, `extras/harnesses/codex`,
 `extras/harnesses/opencode` and `extras/harnesses/agy` call `zeno-daemon report --read-messages
 at-work`, which reads the agent's messages from each group holding one delivered at once and hands
-them to the model: Claude Code after tool calls as feedback on exit 2, Codex after tool calls as
-JSON `additionalContext`, OpenCode after completed tool calls (`tool.execute.after`) appended to the
+them to the model: Claude Code and Codex after tool calls as JSON `additionalContext`, except that
+Claude Code, which cuts that at 10,000 characters, gets a longer batch as feedback on exit 2 and
+draws it as a hook error, OpenCode after completed tool calls (`tool.execute.after`) appended to the
 tool's output, and Antigravity before each model call (`PreInvocation`) as an `injectSteps`
 `systemMessage` (capped at 40,000 UTF-8 bytes with a `zeno msg log` pointer to stay below
 Antigravity's step limit). They count as read only once the report has printed them, so a hook that

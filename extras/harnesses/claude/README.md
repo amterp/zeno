@@ -176,8 +176,10 @@ context is. That needs `jq`, which macOS ships in `/usr/bin` and a Linux devenv 
 The plugin's `PostToolUse` and `PostToolUseFailure` hooks hand the session its messages while it
 works (`zeno docs msg`). Their report runs `zeno-daemon report --read-messages at-work`, which
 on the same connection reads the agent's messages from each group holding one delivered at once,
-and the hook prints them on stderr with exit 2, which Claude Code hands the model as the hook's
-feedback before it goes on. A sub-agent's call reads nothing, leaving the messages for the main
+and the hook prints them as JSON `additionalContext`, which Claude Code hands the model beside the
+tool's result. Claude Code cuts `additionalContext` to a preview past 10,000 characters, so the
+hook writes a longer batch to stderr with exit 2 instead. The model gets all of that, and Claude
+Code shows it as a hook error. A sub-agent's call reads nothing, leaving the messages for the main
 agent. A group whose unread posts all wait for idle stays unread, and the daemon rings the session
 for it once its turn ends.
 
@@ -192,4 +194,5 @@ with the first statusline, the context used with the first message, and the sub-
 to one when a sub-agent started and fell back to none when it stopped. With the hooks loaded as a
 plugin, a turn read working and then idle from the hooks alone. `./dev --claude-code` checks that
 last part against whatever Claude Code is installed, and that a `Stop` hook marked `asyncRewake`
-still wakes an idle session and a `PostToolUse` hook's stderr still reaches the model.
+still wakes an idle session and a `PostToolUse` hook's `additionalContext` and its stderr both
+still reach the model.

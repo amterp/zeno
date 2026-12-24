@@ -1825,8 +1825,9 @@ fn an_urgent_post_left_to_hooks_is_rung_within_seconds_of_their_lapse() {
 }
 
 /// Claude Code's own PostToolUse hook, run as Claude Code runs it, through the real `report`: at
-/// a tool call it hands the model what was posted to reach it at work on stderr with exit 2, and
-/// says nothing when there is nothing, and the pane is not rung over its work meanwhile.
+/// a tool call it hands the model what was posted to reach it at work as added context, and says
+/// nothing when there is nothing, and the pane is not rung over its work meanwhile. A batch too
+/// long for Claude Code to take as context is handed over whole on stderr with exit 2.
 #[test]
 fn claude_codes_tool_call_hook_hands_the_model_an_urgent_post_and_its_pane_is_not_rung() {
     let hooks: Value = serde_json::from_str(include_str!(
@@ -1858,18 +1859,36 @@ fn claude_codes_tool_call_hook_hands_the_model_an_urgent_post_and_its_pane_is_no
         let input = r#"{"session_id":"s1","tool_name":"Bash","tool_input":{}}"#;
         std::io::Write::write_all(&mut hook.stdin.take().unwrap(), input.as_bytes()).unwrap();
         let ran = hook.wait_with_output().unwrap();
-        (ran.status.code(), String::from_utf8(ran.stderr).unwrap())
+        let said = |bytes| String::from_utf8(bytes).unwrap();
+        (ran.status.code(), said(ran.stdout), said(ran.stderr))
     };
 
-    assert_eq!(tool_call(), (Some(0), String::new()), "nothing was posted");
+    let context = |printed: &str| {
+        let printed: Value = serde_json::from_str(printed).unwrap();
+        let output = &printed["hookSpecificOutput"];
+        assert_eq!(output["hookEventName"], "PostToolUse", "{printed}");
+        output["additionalContext"].as_str().unwrap().to_string()
+    };
+
+    let nothing = (Some(0), String::new(), String::new());
+    assert_eq!(tool_call(), nothing, "nothing was posted");
     let posted = agent.post_urgently("worker", "stop: the schema changed");
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::NextToolCall);
     let before = agent.pass(QUIET, 2);
     assert_eq!(agent.rings(before), 0, "rung at work");
-    let (status, told) = tool_call();
-    assert_eq!(status, Some(2), "{told}");
+    let (status, printed, error) = tool_call();
+    assert_eq!((status, error.as_str()), (Some(0), ""), "{printed}");
+    let told = context(&printed);
     assert!(told.contains("\nstop: the schema changed\n"), "{told}");
-    assert_eq!(tool_call(), (Some(0), String::new()), "handed over twice");
+    assert_eq!(tool_call(), nothing, "handed over twice");
+
+    let long = format!("{} the end", "a long brief ".repeat(1_000));
+    agent.post_urgently("worker", &long);
+    let (status, printed, error) = tool_call();
+    assert_eq!((status, printed.as_str()), (Some(2), ""));
+    let told = context(&error);
+    assert!(told.contains(&long), "{told}");
+    assert_eq!(tool_call(), nothing, "handed over twice");
     let after = agent.pass(QUIET, 2);
     assert_eq!(agent.rings(after), 0, "rung at work");
     assert_eq!(agent.heard_to_here(), ["working"]);

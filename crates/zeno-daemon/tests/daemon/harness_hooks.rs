@@ -115,11 +115,13 @@ const CLAUDE_CODE: Harness = Harness {
         ("PreToolUse", "[report][--agent][claude][--from][accepted-prompt-id=/prompt_id]"),
         (
             "PostToolUse",
-            "[report][--unless][/agent_id][--agent][claude][--state][working][--read-messages][at-work]",
+            "[report][--unless][/agent_id][--agent][claude][--state][working][--read-messages]\
+             [at-work][--print-as][context:PostToolUse]",
         ),
         (
             "PostToolUseFailure",
-            "[report][--unless][/agent_id][--agent][claude][--state][working][--read-messages][at-work]",
+            "[report][--unless][/agent_id][--agent][claude][--state][working][--read-messages]\
+             [at-work][--print-as][context:PostToolUseFailure]",
         ),
         ("PermissionRequest", "[report][--agent][claude][--state][blocked]"),
         ("Notification", "[report][--agent][claude][--state][blocked]"),
@@ -896,6 +898,45 @@ fn codexs_hooks_hand_what_they_read_to_the_model_as_context() {
         let long = format!("{{\"additionalContext\":\"{}\"}}\n", "x".repeat(200_000));
         std::fs::write(&printed, &long).unwrap();
         assert_eq!(run(command), long, "{event}: the report's print did not pass through whole");
+    }
+}
+
+/// Claude Code cuts a hook's `additionalContext` past 10,000 characters to a preview and hands the
+/// model all of what a hook wrote to stderr with exit 2, which it draws as an error
+/// (docs/observations/claude-code-2.1.358.md, section 1).
+#[test]
+fn claude_codes_hooks_hand_over_as_context_what_fits_and_as_feedback_what_does_not() {
+    let scratch = Scratch::new("claude-messaging");
+    let printed = scratch.0.join("printed");
+    let daemon = scratch.0.join("daemon");
+    zeno_harness::write_script(&daemon, &format!("cat '{}' 2>/dev/null\n", printed.display()));
+    for event in ["PostToolUse", "PostToolUseFailure"] {
+        let command = &commands(&CLAUDE_CODE, event)[0];
+        let run = || {
+            let ran = Command::new("/bin/sh")
+                .args(["-c", command])
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("ZENO_DAEMON", &daemon)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            let said = |bytes| String::from_utf8(bytes).unwrap();
+            (ran.status.code(), said(ran.stdout), said(ran.stderr))
+        };
+        let _ = std::fs::remove_file(&printed);
+        assert_eq!(run(), (Some(0), String::new(), String::new()), "{event}: nothing unread");
+
+        let fits = "x".repeat(10_000);
+        std::fs::write(&printed, format!("{fits}\n")).unwrap();
+        assert_eq!(run(), (Some(0), format!("{fits}\n"), String::new()), "{event}: fits");
+
+        // Past Linux's 128 KiB limit on one argument, which a message of up to 1 MiB may be.
+        for length in [10_001, 200_000] {
+            let long = "x".repeat(length);
+            std::fs::write(&printed, format!("{long}\n")).unwrap();
+            assert_eq!(run(), (Some(2), String::new(), format!("{long}\n")), "{event}: {length}");
+        }
     }
 }
 

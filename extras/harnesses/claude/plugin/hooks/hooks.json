@@ -99,7 +99,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; out=$(\"$ZENO_DAEMON\" report --unless /agent_id --agent claude --state working --read-messages at-work 2>/dev/null); [ -n \"$out\" ] && { printf '%s\\n' \"$out\" >&2; exit 2; }; exit 0"
+            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; out=$(\"$ZENO_DAEMON\" report --unless /agent_id --agent claude --state working --read-messages at-work --print-as context:PostToolUse 2>/dev/null); [ ${#out} -gt 10000 ] && { printf '%s\\n' \"$out\" >&2; exit 2; }; [ -z \"$out\" ] || printf '%s\\n' \"$out\"; exit 0"
           }
         ]
       }
@@ -109,7 +109,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; out=$(\"$ZENO_DAEMON\" report --unless /agent_id --agent claude --state working --read-messages at-work 2>/dev/null); [ -n \"$out\" ] && { printf '%s\\n' \"$out\" >&2; exit 2; }; exit 0"
+            "command": "[ -n \"$ZENO_DAEMON\" ] || exit 0; out=$(\"$ZENO_DAEMON\" report --unless /agent_id --agent claude --state working --read-messages at-work --print-as context:PostToolUseFailure 2>/dev/null); [ ${#out} -gt 10000 ] && { printf '%s\\n' \"$out\" >&2; exit 2; }; [ -z \"$out\" ] || printf '%s\\n' \"$out\"; exit 0"
           }
         ]
       }

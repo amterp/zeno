@@ -228,8 +228,8 @@ fn an_async_rewake_stop_hook_wakes_an_idle_session_each_time_it_exits_2() {
     eprintln!("claude-code: an exit of 1 started nothing");
 }
 
-/// Which of a `PostToolUse` hook's two ways of speaking reaches the model: JSON on stdout with
-/// `additionalContext`, or stderr with exit 2.
+/// Both of a `PostToolUse` hook's ways of speaking reach the model: JSON on stdout with
+/// `additionalContext`, and stderr with exit 2.
 #[test]
 #[ignore = "reaches the network with the real Claude Code; run through ./dev --claude-code"]
 fn what_a_post_tool_use_hook_says_reaches_the_model() {
@@ -270,8 +270,8 @@ fn what_a_post_tool_use_hook_says_reaches_the_model() {
         heard("by-stderr")
     );
     assert!(
-        heard("by-json") || heard("by-stderr"),
-        "neither way reached the model: {}",
+        heard("by-json") && heard("by-stderr"),
+        "a way of speaking did not reach the model: {}",
         read_text(&mut control, "tools", 0, 0).text
     );
 }

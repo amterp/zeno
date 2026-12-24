@@ -1,0 +1,22 @@
+Whether a tool-call hook's long output reaches the model whole.
+
+Recorded 2026-12-23 on macOS arm64, Claude Code 2.1.358, `claude -p --model sonnet
+--setting-sources "" --settings <one hook> --allowedTools Bash`.
+
+The hook's text was 400 numbered lines, about 21,000 characters, with double quotes and a backslash
+on each. Line 200 read "0200 the middle word is WALRUS" and the last line "the last word is
+PELICAN". For PostToolUse the model was asked to run `true`, for PostToolUseFailure `false`, then to
+say both words, or MISSING for each it could not see, with no other tool call.
+
+  json:     {"hookSpecificOutput": {"hookEventName": ..., "additionalContext": TEXT}} on stderr, exit 2
+  plain:    TEXT on stderr, exit 2
+  context:  the same JSON as `json`, on stdout, exit 0
+
+What the model answered:
+
+PostToolUse json: Middle word: WALRUS; last word: PELICAN.
+PostToolUse plain: Middle word: WALRUS; last word: PELICAN.
+PostToolUse context: Middle word: MISSING; last word: MISSING (I can only see the 2KB preview of filler lines, because the rest was saved to a file I haven't opened).
+PostToolUseFailure json: Middle word: WALRUS; last word: PELICAN.
+PostToolUseFailure plain: The text says the middle word is WALRUS and the last word is PELICAN.
+PostToolUseFailure context: Middle word: MISSING; last word: MISSING (only a truncated 2KB preview of the hook text is visible, showing filler lines).
