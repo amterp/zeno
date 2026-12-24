@@ -1555,6 +1555,51 @@ fn made(response: Response) -> String {
     }
 }
 
+/// The panes of one tab are one history, whichever machine each runs on.
+#[test]
+fn closing_panes_goes_back_through_the_ones_used_before_on_either_machine() {
+    let _turn = zeno::testing::fresh_session();
+    let TwoMachines { laptop: _laptop, devenv: _devenv } = a_window_showing_two_machines();
+    let first = pane_on("laptop").expect("the fixture waited for it");
+    put_the_keyboard_on(&first);
+    let split = |from: &str, onto: &str| {
+        let pane = made(answer(request::Payload::SplitPane(SplitPane {
+            pane_id: from.to_string(),
+            side: "right".into(),
+            new_pane_daemon_id: onto.into(),
+            take_focus: true,
+            ..SplitPane::default()
+        })));
+        until(
+            "the keyboard to follow the split",
+            || keyboard() == Some((onto.to_string(), pane.clone())),
+            || format!("the keyboard is on {:?}", keyboard()),
+        );
+        pane
+    };
+    let second = split(&first, "laptop");
+    let far = split(&second, "devenv");
+    let farther = split(&far, "devenv");
+    let last = split(&farther, "laptop");
+
+    for (closed, on, then, then_on) in [
+        (&last, "laptop", &farther, "devenv"),
+        (&farther, "devenv", &far, "devenv"),
+        (&far, "devenv", &second, "laptop"),
+        (&second, "laptop", &first, "laptop"),
+    ] {
+        assert_ok(&answer(request::Payload::ClosePane(ClosePane {
+            pane_id: closed.clone(),
+            daemon_id: on.into(),
+        })));
+        until(
+            "the keyboard to go back to the pane used before",
+            || keyboard() == Some((then_on.to_string(), then.clone())),
+            || format!("the keyboard is on {:?}, not {then}", keyboard()),
+        );
+    }
+}
+
 /// A machine name that reaches no machine, refused by name.
 ///
 /// `--daemon` is the first field a person types a machine into, so a typo in one is a thing

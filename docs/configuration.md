@@ -313,6 +313,9 @@ pointer is in the window, and they go to Zeno even over a program that uses the 
 `focus_back` and `focus_forward` are the same walk on `cmd+opt+[` and `cmd+opt+]`, beside
 `cmd+[` for panes and `cmd+shift+[` for tabs.
 
+**Closing a pane takes you back to the pane you used last in that tab**, on either machine. Hiding a
+pane or moving it to another tab does the same.
+
 **`cmd+1` to `cmd+9` go to a tab, and the press after one goes to a pane inside it.** `cmd+2`
 moves you to the second tab the moment you press it. Keep `cmd` down and press `3`, and you land
 on that tab's third pane. A tab's number is its place in the window's tab order, counted across

@@ -868,7 +868,7 @@ impl Session {
         let Some(mirror) = mirrors.get(daemon) else { return };
 
         for window in self.windows.values_mut() {
-            conversation::give_the_keyboard_back(window, &self.boxes, &mirrors, daemon);
+            navigation::give_the_keyboard_back(window, &mirrors, daemon);
             let held: Vec<TabId> = window.composition.tabs().map(|tab| tab.id.clone()).collect();
             window.composition.reconcile(daemon, mirror);
             if window.composition.showing().is_none()

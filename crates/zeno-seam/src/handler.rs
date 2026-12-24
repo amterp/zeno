@@ -1515,7 +1515,7 @@ fn read_closed_panes(window: WindowId) -> Response {
 }
 
 /// Takes a pane out of every window into the hidden list, its agent still running. The keyboard
-/// does not follow it anywhere; one that was on it falls to the first pane left in its tab.
+/// does not follow it anywhere; one that was on it goes back to the pane last used in its tab.
 fn hide_pane(window: WindowId, hide: &proto::HidePane) -> Response {
     let target = match target(window, &hide.daemon_id, &hide.pane_id) {
         Ok(target) => target,

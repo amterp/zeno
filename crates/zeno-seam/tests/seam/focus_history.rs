@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use prost::Message;
 use zeno::proto::{
-    CenteredFloat, ClosePane, CreateTab, Event, FocusHistory, FocusPane, MoveTab, OpenWindow,
-    Request, Response, RosterChanged, SetFloatingPane, SplitPane, Startup, ViewChanged, Went,
-    event, request, response, set_floating_pane,
+    CenteredFloat, ClosePane, CreateTab, Event, FocusHistory, FocusPane, HidePane, MoveTab,
+    OpenWindow, Request, Response, RosterChanged, SetFloatingPane, SplitPane, Startup, ViewChanged,
+    Went, event, request, response, set_floating_pane,
 };
 use zeno::testing::assert_ok;
 use zeno_core::composition::holding::to_toml;
@@ -87,6 +87,64 @@ fn a_pane_that_closed_is_stepped_over() {
     assert_eq!(keyboard().as_deref(), Some(last.as_str()));
 
     assert_eq!(walk(false).pane_id, first, "back went somewhere other than the pane before");
+}
+
+/// Splitting right several times and closing back walks back through the splits, rather than
+/// jumping to the tab's first pane at the first close.
+#[test]
+fn closing_panes_goes_back_through_the_ones_used_before() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window opened with the keyboard on a pane");
+    let second = split();
+    let third = split();
+    let fourth = split();
+    focus(&second);
+    focus(&fourth);
+
+    for (closed, then) in [(&fourth, &second), (&second, &third), (&third, &first)] {
+        close(closed);
+        assert_eq!(keyboard().as_ref(), Some(then));
+    }
+}
+
+/// The background tab is on screen once the tab in front closes, with the keyboard on the pane
+/// used before the one that closed.
+#[test]
+fn a_pane_closed_in_a_background_tab_leaves_the_keyboard_and_the_tab_on_screen() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let first = keyboard().expect("the window opened with the keyboard on a pane");
+    let tab = tab_of(&first).expect("the pane is in a tab");
+    let second = split();
+    let third = split();
+    assert_ok(&answer(request::Payload::CreateTab(CreateTab {
+        take_focus: true,
+        ..CreateTab::default()
+    })));
+    let elsewhere = keyboard().expect("the new tab took the keyboard");
+
+    close(&third);
+    assert_eq!(keyboard().as_ref(), Some(&elsewhere));
+
+    close(&elsewhere);
+    assert_eq!(on_screen(), Some(tab));
+    assert_eq!(keyboard(), Some(second));
+}
+
+#[test]
+fn hiding_a_pane_goes_back_to_the_one_used_before() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = a_window();
+    let second = split();
+    let third = split();
+
+    assert_ok(&answer(request::Payload::HidePane(HidePane {
+        pane_id: third.clone(),
+        ..HidePane::default()
+    })));
+    until_gone(&third);
+    assert_eq!(keyboard(), Some(second));
 }
 
 #[test]
@@ -192,6 +250,29 @@ fn split() -> String {
         Some(response::Payload::Made(made)) => made.pane_id,
         other => panic!("a split answered {other:?}"),
     }
+}
+
+fn focus(pane: &str) {
+    assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+        pane_id: pane.to_string(),
+        ..FocusPane::default()
+    })));
+}
+
+fn close(pane: &str) {
+    assert_ok(&answer(request::Payload::ClosePane(ClosePane {
+        pane_id: pane.to_string(),
+        ..ClosePane::default()
+    })));
+    until_gone(pane);
+}
+
+fn until_gone(pane: &str) {
+    until(
+        "the pane to leave the window",
+        || !panes().iter().any(|held| held == pane),
+        || format!("the window still holds {:?}", panes()),
+    );
 }
 
 fn walk(forward: bool) -> Went {

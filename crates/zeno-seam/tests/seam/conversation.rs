@@ -337,8 +337,7 @@ fn a_closed_conversation_cannot_reopen_beside_its_replacement() {
     assert_eq!(reopened.pane_id, original.pane_id);
 }
 
-/// Any other pane that closes hands the keyboard to its tab's first pane. After a conversation
-/// that sent the next words typed to an agent the person was not with.
+/// The tab's first pane would send the next words typed to an agent the person was not with.
 #[test]
 fn leaving_a_conversation_returns_to_the_pane_it_was_opened_from() {
     let _open = opened_from_the_middle_of_three_panes();

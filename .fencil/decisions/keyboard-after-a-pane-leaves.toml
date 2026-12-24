@@ -1,0 +1,32 @@
+id = "keyboard-after-a-pane-leaves"
+question = "Where does a tab's keyboard go when the pane it is on closes, is hidden or moves out of the tab?"
+tags = ["focus", "panes", "tabs"]
+paths = ["crates/zeno-core/src/focus_history.rs", "crates/zeno-core/src/composition/record.rs", "crates/zeno-seam/src/session/navigation.rs"]
+
+[[revisions]]
+id = "wtmgwcns"
+date = 2026-12-24
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+To the pane the keyboard was on last that is still a tile of that tab, on whichever machine it runs,
+taken from the window's focus history. A tab in the background follows the same rule and stays in
+the background. With nothing in the history for that tab, as after a relaunch, it goes to the tab's
+first pane in layout order.
+'''
+why = '''
+It used to be the first pane always, so closing several panes one after another jumped around the
+tab, and in a tab spanning two machines it stayed on the closed pane's machine. That rule was chosen
+because naming a closed pane's neighbor needs the layout from before the close, which would be a
+copy of the daemon's truth kept in the window. The focus history is the window's own, so using it
+keeps no such copy. The nearest pane would be a better fallback than the first, but it needs that
+copy.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-23
+  quote = "yes, i dont remember that rule, last used seems sensible?"
+  note = "Asked whether, when a pane closes, the keyboard may go to the pane used last instead of the tab's first pane, which was the rule until then."

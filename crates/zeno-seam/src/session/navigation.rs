@@ -1,6 +1,9 @@
 //! Window request routing, surfacing and focusing panes and tabs, focus history, numbered chords,
 //! window open/reopen/raise, and pane addressing.
 
+use std::collections::BTreeMap;
+use std::sync::MutexGuard;
+
 use zeno_core::composition::{DaemonId, PaneKey, RegionId, Step, WindowName};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
@@ -13,8 +16,8 @@ use crate::ffi;
 use crate::proto::{Event, Names, RaiseWindow, ReopenWindow, Request, event, request};
 
 use super::{
-    SESSION, Session, WindowId, announce_roster, bring_back_tab_of, daemon_holding_tab,
-    is_attaching, is_hidden, publish, set_floating, window_name,
+    Mirror, SESSION, Session, Window, WindowId, announce_roster, bring_back_tab_of,
+    daemon_holding_tab, is_attaching, is_hidden, publish, set_floating, window_name,
 };
 
 impl Session {
@@ -353,6 +356,57 @@ pub(crate) fn walk_focus(window: WindowId, forward: bool) -> Result<Option<PaneK
         publish("focus");
     }
     Ok(went)
+}
+
+/// Gives the keyboard of each of a window's tabs back once its pane has left the tab, to the pane
+/// it was last on there, before the composition would hand it to the first pane.
+///
+/// `mirrors` has to be the hold the composition is then reconciled under: a close heard between
+/// two holds would be missed.
+pub(super) fn give_the_keyboard_back(
+    window: &mut Window,
+    mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+    daemon: &DaemonId,
+) {
+    let Some(mirror) = mirrors.get(daemon).filter(|mirror| mirror.is_complete()) else { return };
+    let float_closed = window
+        .float_with_keyboard()
+        .is_some_and(|float| &float.daemon == daemon && mirror.pane(&float.pane).is_none());
+    if float_closed {
+        window.float_keyboard = None;
+    }
+    let back: Vec<_> = window
+        .composition
+        .tabs()
+        .filter(|tab| {
+            tab.focused_region().is_some_and(|region| {
+                &region.daemon == daemon
+                    && region.pane.as_ref().is_some_and(|pane| !is_in(mirror, pane, &tab.id))
+            })
+        })
+        .filter_map(|tab| {
+            window.focus_history.latest_first().find_map(|last| {
+                let mirror = mirrors.get(&last.daemon).filter(|mirror| mirror.is_complete())?;
+                // A tile, because a float may be minimized or behind another one.
+                if !is_in(mirror, &last.pane, &tab.id)
+                    || mirror.tab(&tab.id)?.float(&last.pane).is_some()
+                {
+                    return None;
+                }
+                let region = tab.regions().find(|region| region.daemon == last.daemon)?;
+                Some((region.id, last.pane.clone()))
+            })
+        })
+        .collect();
+    for (region, pane) in back {
+        window.composition.focus_in_tab(region, pane);
+    }
+}
+
+/// Whether a window can show `pane` in `tab`, as the daemon `mirror` follows has it.
+fn is_in(mirror: &Mirror, pane: &PaneId, tab: &TabId) -> bool {
+    mirror.tab(tab).is_some_and(|tab| !tab.hidden)
+        && mirror.pane(pane).is_some_and(|pane| &pane.tab == tab)
 }
 
 /// Moves the keyboard one pane along, in the window's own reading order.

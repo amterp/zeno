@@ -621,13 +621,18 @@ impl Composition {
     /// truth, and [`Composition::reconcile`] is where daemon truth is applied. Checking here
     /// would need the mirror on a path that is called from a keystroke.
     pub fn focus_pane(&mut self, region: RegionId, pane: PaneId) {
+        self.focus_in_tab(region, pane);
         let Some(tab) = self.tab_holding_mut(region) else { return };
-        if let Some(found) = tab.regions.iter_mut().find(|held| held.id == region) {
-            found.pane = Some(pane);
-        }
-        tab.focused = Some(region);
         let id = tab.id.clone();
         self.showing = Some(id);
+    }
+
+    /// Points a tab's keyboard at a pane, leaving whichever tab is on screen there.
+    pub fn focus_in_tab(&mut self, region: RegionId, pane: PaneId) {
+        self.set_pane(region, pane);
+        if let Some(tab) = self.tab_holding_mut(region) {
+            tab.focused = Some(region);
+        }
     }
 
     /// Says which pane a region last fed, without pointing the keyboard there or bringing its
@@ -847,10 +852,11 @@ impl Composition {
                 if holds {
                     continue;
                 }
-                // The first pane rather than the closed one's neighbour. Naming the neighbour
-                // needs the order as it stood before the change, and that is a cache of daemon
-                // truth - which is exactly what this layer must not keep. A rule someone can
-                // predict beats one that is usually nicer and occasionally inexplicable.
+                // For a region with no pane the keyboard was on before to go back to, which the
+                // window's focus history has answered by now where it can. The first pane rather
+                // than the closed one's neighbor: naming the neighbor needs the order as it stood
+                // before the change, and that is a cache of daemon truth, which this layer must
+                // not keep.
                 region.pane = panes_of(mirror, &tab.id).into_iter().next();
             }
             tab.settle_focus();
