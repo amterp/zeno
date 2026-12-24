@@ -188,7 +188,7 @@ fn a_daemon_of_this_version_from_another_app_is_kept_with_its_panes() {
     let home = scratch_home();
     let [moved_away, installed] =
         ["MovedAway", "Installed"].map(|name| home.join(format!("{name}.app")));
-    let mut daemon = Daemon::start_as_own_app(daemon_in_app(built_daemon(), &moved_away), &[]);
+    let daemon = Daemon::start_as_own_app(daemon_in_app(built_daemon(), &moved_away), &[]);
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
     let before = daemon.connect().welcome().instance;
 
