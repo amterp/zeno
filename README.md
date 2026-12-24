@@ -11,26 +11,21 @@
   <img src="packaging/readme-screenshot.png" width="900" alt="A Zeno window: the agent list down the left showing working, blocked, and done agents across four tabs, beside a working agent, an agent waiting on a decision, and a shell running a dev server.">
 </p>
 
-Works with any terminal coding agent: Zeno ships adapters for Antigravity, Claude Code, Codex, and
-OpenCode (hook state, context usage, session resume, and message wakes), and reads working,
-blocked, and idle states off the screen for [other harnesses](docs/cli/harnesses.md) with no setup.
+Works with Antigravity, Claude Code, Codex, OpenCode, and
+[other terminal agents](docs/cli/harnesses.md).
 
 ## Why Zeno
 
-- **A great terminal first.** Every pane is a real, GPU-rendered terminal powered by
-  [libghostty](https://github.com/ghostty-org/ghostty), with native macOS splits, tabs, and
-  shortcuts. There is no prefix key.
-- **Every agent's state at a glance.** See who is working, blocked, stuck, or done, and press
-  `cmd+shift+a` to jump to whoever needs you.
-- **Local and remote agents in one window.** Panes on an SSH machine sit beside local ones, even in
-  the same tab.
-- **Sessions that outlive the app.** Quit Zeno or drop the connection, and your agents keep
-  running. Every pane is there when you come back.
-- **A CLI agents can drive.** An agent can open panes, start helpers, message other agents, and read
-  what they print.
-- **Yours to reshape.** Rebind every shortcut, change themes, and script Zeno in
-  [Lua](docs/cli/plugins.md): add actions, commands, and cards, or react to what your agents do.
-  Several of Zeno's own features are Lua plugins you can turn off or replace.
+- **A great terminal first.** Fast, native macOS splits and tabs, powered by
+  [libghostty](https://github.com/ghostty-org/ghostty).
+- **Every agent's state at a glance.** See who is working, done, or blocked, and jump
+  straight to whoever needs you.
+- **Local and remote agents in one window.** Panes on an SSH machine sit beside local ones.
+- **Sessions that outlive the app.** Quit Zeno or lose your SSH connection, and your agents keep
+  running.
+- **A CLI your agents can drive.** They can open panes, start helper agents, and message each other.
+- **Yours to reshape.** Change the shortcuts and themes, or script Zeno in
+  [Lua](docs/cli/plugins.md).
 
 ## Install
 
@@ -40,50 +35,19 @@ Requires Apple Silicon and macOS 26.4 or newer.
 brew install --cask amterp/tap/zeno
 ```
 
-This installs `/Applications/Zeno.app` and puts `zeno` on your `PATH`. To upgrade later, choose
-**Upgrade zeno** in the app menu or run `zeno upgrade`; your agents keep running.
+## Getting started
 
-## Driving Zeno from the CLI
+1. **Open Zeno and follow the setup guide.** It connects your coding agents, helps you bring over
+   your terminal settings, and lets you pick a theme.
+2. **Take the tour.** The setup guide offers it at the end, and it stays in the Help menu.
+3. **Let your agent show you the rest.** Zeno's full reference is built in. Start your agent in a
+   pane and give it this:
 
-Every action the keyboard can take has a CLI command, and agents inside a pane can run them
-directly:
-
-```sh
-zeno window                                        # list tabs, panes, callsigns, and states
-zeno pane new --down --run claude                  # split below and start an agent
-zeno msg post --to otter "run the test suite"      # message a pane by its callsign; wakes it when idle
-zeno pane wait --pane otter --until idle,blocked   # block until it finishes or needs input
-zeno pane read --pane otter                        # read back its output
-```
-
-Run `zeno docs` for the built-in reference, or browse [`docs/cli/`](docs/cli/overview.md).
-
-## Configuring
-
-Configure Zeno in `~/.zeno/config.toml`. Every key is optional:
-
-```toml
-option_as_alt = "left"         # send opt+key to the terminal instead of typing accented characters
-
-[[daemon]]
-id = "devenv"                  # attach an SSH host alongside local panes
-host = "devenv"
-
-[notifications]
-done = false                   # notify on blocked agents, not finished ones
-
-[keymap]
-core.split_right = "cmd+d"     # Ghostty defaults wherever Ghostty has one
-core.close_pane = ""           # unbind a shortcut while keeping the action
-
-[font]
-family = "Fira Code"
-size = 13
-```
-
-Saving applies changes live to open panes; `zeno config check` validates the file from a terminal.
-See [`docs/configuration.md`](docs/configuration.md) for every setting and
-[`docs/cli/harnesses.md`](docs/cli/harnesses.md) for harness adapters.
+   ```text
+   Read `zeno docs`, then onboard me to Zeno. Explain the main concepts and how they
+   fit together, so I understand what Zeno is and what it can do for me. Then help me
+   onboard my setup to leverage Zeno.
+   ```
 
 ## Contributing and license
 
