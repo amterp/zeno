@@ -314,7 +314,7 @@ struct OverlayHostTests {
     guide.layer = .guide
     let standard = Double(OverlayCardSize.standard.widthPt)
     fixture.answer = { request in
-      var layout = self.shown(request)
+      var layout = self.roomy(request)
       if request.measured[0].widthPt > standard {
         layout.placements[0].presentation = .suspended
         layout.placements[0].suspendedBecause = .covered
@@ -331,12 +331,90 @@ struct OverlayHostTests {
     fixture.host.layoutNow()
     #expect(fixture.asked.count == 3, "a window that stayed as it was is not asked twice again")
 
-    fixture.answer = { self.shown($0) }
+    fixture.answer = { self.roomy($0) }
     fixture.safeRect = CGRect(x: 0, y: 0, width: 790, height: 600)
     fixture.host.layoutNow()
     #expect(
       fixture.asked.last?.measured.first?.widthPt == Double(OverlayCardSize.guide.widthPt),
       "a window that changed may have room")
+  }
+
+  @Test("a guide that is shown again at the standard size is reported visible again")
+  func aShrunkGuideIsReportedAgain() throws {
+    let fixture = Fixture()
+    var guide = card()
+    guide.layer = .guide
+    fixture.answer = { self.roomy($0) }
+    fixture.host.apply(changed(targets: [target()], cards: [guide]))
+    fixture.host.layoutNow()
+    #expect(fixture.presented.map(\.visible) == [true])
+
+    let standard = Double(OverlayCardSize.standard.widthPt)
+    fixture.answer = { request in
+      var layout = self.roomy(request)
+      if request.measured[0].widthPt > standard {
+        layout.placements[0].presentation = .suspended
+        layout.placements[0].suspendedBecause = .covered
+      }
+      return layout
+    }
+    fixture.safeRect = CGRect(x: 0, y: 0, width: 700, height: 600)
+    fixture.host.layoutNow()
+    #expect(
+      fixture.presented.map(\.visible) == [true, true],
+      "the core counted it as hidden when it had no room for it")
+  }
+
+  @Test("a guide cut short, or one that leaves another card out, takes the standard size")
+  func guidesGiveUpRoom() throws {
+    var guide = card()
+    guide.layer = .guide
+    let standard = Double(OverlayCardSize.standard.widthPt)
+
+    let short = Fixture()
+    short.answer = { request in
+      var layout = self.roomy(request)
+      if request.measured[0].widthPt > standard { layout.placements[0].rect.heightPt -= 20 }
+      return layout
+    }
+    short.host.apply(changed(targets: [target()], cards: [guide]))
+    short.host.layoutNow()
+    #expect(short.asked.last?.measured.map(\.widthPt) == [standard])
+
+    let code = Fixture()
+    code.answer = { request in
+      var layout = self.roomy(request)
+      if request.measured[0].widthPt > standard { layout.placements[0].rect.heightPt -= 20 }
+      return layout
+    }
+    var widened = card()
+    widened.content.body = [codeBlock(columns: 44)]
+    code.host.apply(changed(targets: [target()], cards: [widened]))
+    code.host.layoutNow()
+    #expect(
+      (code.asked.last?.measured.first?.widthPt ?? 0) > standard,
+      "its code would wrap at the standard width, and it would be taller")
+    #expect(code.asked.count == 1)
+
+    let shared = Fixture()
+    shared.answer = { request in
+      var layout = self.roomy(request)
+      if request.measured[0].widthPt > standard { layout.placements[1].presentation = .folded }
+      return layout
+    }
+    shared.host.apply(changed(targets: [target()], cards: [guide, card("c2")]))
+    shared.host.layoutNow()
+    #expect(shared.asked.last?.measured.map(\.widthPt) == [standard, standard])
+    #expect(shared.host.chrome(for: "c2")?.isHidden == false)
+  }
+
+  /// Every card shown at the size it was measured.
+  private func roomy(_ request: Zeno_LayoutOverlays) -> Zeno_OverlayLayout {
+    var layout = shown(request, ids: request.measured.map(\.id))
+    for (index, measured) in request.measured.enumerated() {
+      layout.placements[index].rect = rect(0, 0, measured.widthPt, measured.heightPt)
+    }
+    return layout
   }
 
   @Test("buttons too wide for one row wrap onto as few rows as hold them, inside the card")

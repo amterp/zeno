@@ -368,12 +368,16 @@ final class OverlayHost {
       request = layoutRequest(targets)
     }
     guard var layout = ask(request) else { return }
-    let crowded = crowdedOut(layout)
+    let crowded = crowded(by: layout, asked: request)
     if !crowded.isEmpty {
       compact = ((compact?.ids ?? []).union(crowded), Room(request))
       refreshCards()
       request = layoutRequest(targets)
       compact?.room = Room(request)
+      // The core holds a card it had no room for as out of sight until it is told otherwise.
+      for placement in layout.placements where placement.presentation != .shown {
+        told[placement.id] = nil
+      }
       guard let smaller = ask(request) else { return }
       layout = smaller
     }
@@ -422,15 +426,35 @@ final class OverlayHost {
     return Core.speaking(for: windowName()) { requests.layout(request) }
   }
 
-  /// The cards wider than the standard one that `layout` found no room for.
-  private func crowdedOut(_ layout: Zeno_OverlayLayout) -> [String] {
-    layout.placements.filter { placement in
-      let left =
-        placement.presentation == .folded
-        || (placement.presentation == .suspended && placement.suspendedBecause == .covered)
-      return left
-        && (drawn[placement.id]?.model.size.widthPt ?? 0) > OverlayCardSize.standard.widthPt
+  /// The cards to draw at the standard size because `layout` was short of room: every larger one
+  /// when it left a card out, since the cards share the room, or else each one it cut short that
+  /// is shorter at that size. Narrower text can take more lines than a smaller font saves.
+  private func crowded(by layout: Zeno_OverlayLayout, asked: Zeno_LayoutOverlays) -> [String] {
+    let larger = layout.placements.filter { placement in
+      drawn[placement.id].map { $0.model.size != OverlayCardSize.standard.within(roomPt) } ?? false
+    }
+    let leftOut = layout.placements.contains { placement in
+      drawn[placement.id] != nil
+        && (placement.presentation == .folded
+          || (placement.presentation == .suspended && placement.suspendedBecause == .covered))
+    }
+    if leftOut { return larger.map(\.id) }
+    let heights = Dictionary(
+      asked.measured.map { ($0.id, $0.heightPt) }, uniquingKeysWith: { first, _ in first })
+    return larger.filter { placement in
+      guard placement.presentation == .shown, placement.hasRect,
+        let height = heights[placement.id], placement.rect.heightPt < height - 1
+      else { return false }
+      return standardHeightPt(of: placement.id).map { $0 < height - 1 } ?? false
     }.map(\.id)
+  }
+
+  private func standardHeightPt(of id: String) -> Double? {
+    guard let card = cards.first(where: { $0.id == id }), var model = drawn[id]?.model else {
+      return nil
+    }
+    model.size = .standard.within(roomPt)
+    return Double(NSHostingView(rootView: content(model, card: card)).fittingSize.height)
   }
 
   /// Draws the core's answer to pass `asked`, unless a newer pass or revision has begun.
