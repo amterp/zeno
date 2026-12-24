@@ -735,6 +735,21 @@ fn a_change_saved_before_the_first_settle_forgets_none_of_the_daemons_windows() 
     assert_eq!(window(&settled, "shelf").title.as_deref(), Some("kept"));
 }
 
+/// A new daemon has no workspace to answer with when the app connects, and the shell reports its
+/// displays before that.
+#[test]
+fn a_daemon_with_no_workspace_yet_learns_the_displays_reported_at_launch() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    report_displays(&[display("laptop", rect(0.0, 0.0, 1512.0, 982.0), true)]);
+    one_window(&daemon, &daemon.zeno_config());
+
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to hold the display", |workspace| {
+        workspace.displays.iter().any(|display| display.display_id == "laptop")
+    });
+}
+
 /// A window says where it is as it opens. Nobody moved it there, so a frame the daemon
 /// already records for it stands, and a window the daemon records no frame for gets this one.
 #[test]

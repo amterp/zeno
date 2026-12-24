@@ -717,9 +717,10 @@ pub(super) fn heard(daemon: &DaemonId, connected: bool) {
     if connected {
         // A daemon started again may have lost both.
         sync.shared_sent = None;
-        if !sync.displays.is_empty() {
-            sync.queue.owe(Owed::Displays(sync.displays.clone()));
-        }
+    }
+    // A new daemon connects before it has a workspace to give, so its first account counts too.
+    if (connected || first) && !sync.displays.is_empty() {
+        sync.queue.owe(Owed::Displays(sync.displays.clone()));
     }
     sync.queue.settle_later();
 }
