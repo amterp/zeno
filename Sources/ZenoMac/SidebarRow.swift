@@ -377,15 +377,15 @@ final class SidebarRowView: NSView {
       zoomOutline.borderColor = palette.accentText.color.cgColor
       backgrounds.append(zoomOutline)
     }
-    if row.isTinted {
-      paint(edgeBar, PaneAppearance.borderColor(state: row.state))
-      backgrounds.append(edgeBar)
-    }
     if let progress, let wash {
       let percent = progress.state == "error" ? 100 : min(max(progress.percent ?? 0, 0), 100)
       progressFilled = CGFloat(percent) / 100
       paint(progressWash, wash.fill.color)
       backgrounds.append(progressClip)
+    }
+    if row.isTinted {
+      paint(edgeBar, PaneAppearance.borderColor(state: row.state))
+      backgrounds.append(edgeBar)
     }
     for (index, layer) in backgrounds.enumerated() {
       self.layer?.insertSublayer(layer, at: UInt32(index))

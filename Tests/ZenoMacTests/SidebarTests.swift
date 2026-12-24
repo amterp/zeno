@@ -2609,6 +2609,23 @@ struct SidebarTests {
     #expect((pills.pillFrames.last?.maxX ?? 0) < pills.bounds.width, "pills ran under the count")
   }
 
+  @Test("a tinted row's state bar is drawn over its progress, in the color it has without any")
+  @MainActor func progressLeavesTheStateBar() throws {
+    let pane = agentPane()
+    var blocked = agent("blocked")
+    blocked.progress = PaneAgent.Progress(state: "running", percent: 40)
+    let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
+    sidebar.apply(roster: roster([pane]), agents: [pane.key: blocked])
+    _ = sidebar.drawnRows
+    let view = try #require(sidebar.rowView(at: 1))
+    let edge = try #require(view.shownStateColors.edge)
+    let layers = try #require(view.layer?.sublayers)
+    let bar = try #require(layers.firstIndex { $0.backgroundColor == edge })
+    let wash = try #require(layers.firstIndex { $0.masksToBounds && $0.sublayers?.count == 1 })
+    #expect(view.showsProgress)
+    #expect(wash < bar)
+  }
+
   @Test("a row's progress fills its card from the left and never changes its height")
   @MainActor func progressFillsTheCard() throws {
     let plain = agentPane()
