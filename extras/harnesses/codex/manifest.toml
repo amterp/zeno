@@ -1,7 +1,7 @@
 id = "codex"
-version = "2026.12.20.1"
+version = "2026.12.23.1"
 min_engine_version = 21
-updated_at = "2026-12-20T00:00:00Z"
+updated_at = "2026-12-23T00:00:00Z"
 
 # Stop runs before Codex accepts commands again; its working spinner covers the remaining hooks.
 defer_idle_while_working = true
@@ -50,7 +50,7 @@ end = { row = "shortcuts_before_warning", offset = 1, if_missing = "bottom" }
 
 [[rows]]
 id = "status_line_detail"
-regex = '^[ \t]+(?:.*\|[ \t]+[▓░]{10}[ \t]+[0-9]{1,3}%|\|[ \t]+\S.*…[ \t]*$)'
+regex = '^[ \t]+(?:(?:.*[ \t])?[▓░]{10}[ \t]+[0-9]{1,3}%|\|[ \t]+\S.*…[ \t]*$)'
 start = { row = "current_prompt", offset = 1 }
 end = { row = "screen_bottom", offset = 1 }
 reject_after = '^(?:\s*|─+)$'

@@ -44,6 +44,71 @@
       }
     },
     {
+      "name": "codex 0.179.0: a wrapped status line with no divider before its meter leaves the composer empty",
+      "why": "This status line has no | before the meter. The blank row inside it belongs to the footer, not to the end of the composer. Rebuilt from a report of the screen, not recorded.",
+      "given": {
+        "agent": "codex",
+        "progress": "4;0;",
+        "screen": "› Check the parser\n\n• The parser checks passed.\n\n› Ask Codex to do anything\n\n  [12:34:56] /tmp/project on example\n\n   GPT-6.1 Terra high ░░░░░░░░░░ 6%\n  ← for agents · ? for shortcuts\n",
+        "typed": "› Check the parser\n\n• The parser checks passed.\n\n›\n\n  [12:34:56] /tmp/project on example\n\n   GPT-6.1 Terra high ░░░░░░░░░░ 6%\n  ← for agents · ? for shortcuts\n"
+      },
+      "expect": {
+        "atPrompt": true
+      }
+    },
+    {
+      "name": "codex 0.179.0: a one-row status line with no divider before its meter leaves the composer empty",
+      "why": "The clock and the meter share a row, and a warning stands below it after a blank row.",
+      "given": {
+        "agent": "codex",
+        "progress": "4;0;",
+        "screen": "› Check the parser\n\n• The parser checks passed.\n\n› Ask Codex to do anything\n\n  [12:34:56] /tmp/project on example GPT-6.1 Terra high ░░░░░░░░░░ 6%\n  ← for agents · ? for shortcuts\n\n  ⚠ 4 warnings · f2 to view\n",
+        "typed": "› Check the parser\n\n• The parser checks passed.\n\n›\n\n  [12:34:56] /tmp/project on example GPT-6.1 Terra high ░░░░░░░░░░ 6%\n  ← for agents · ? for shortcuts\n\n  ⚠ 4 warnings · f2 to view\n"
+      },
+      "expect": {
+        "atPrompt": true
+      }
+    },
+    {
+      "name": "codex 0.179.0: a draft above a wrapped status line with no divider holds only the draft",
+      "why": "Words somebody typed still hold a wake, blank rows in the draft included, and the status line adds nothing to them.",
+      "given": {
+        "agent": "codex",
+        "progress": "4;0;",
+        "screen": "› Check the parser\n\n• The parser checks passed.\n\n› first paragraph\n\n  second paragraph\n\n  [12:34:56] /tmp/project on example\n\n   GPT-6.1 Terra high ░░░░░░░░░░ 6%\n  ← for agents · ? for shortcuts\n"
+      },
+      "expect": {
+        "atPrompt": true,
+        "holds": "first paragraph second paragraph"
+      }
+    },
+    {
+      "name": "codex 0.179.0: a draft above a one-row status line with no divider holds only the draft",
+      "why": "The clock and the meter share a row, and neither is part of the draft.",
+      "given": {
+        "agent": "codex",
+        "progress": "4;0;",
+        "screen": "› Check the parser\n\n• The parser checks passed.\n\n› half typed\n\n  [12:34:56] /tmp/project on example GPT-6.1 Terra high ░░░░░░░░░░ 6%\n  ← for agents · ? for shortcuts\n\n  ⚠ 4 warnings · f2 to view\n"
+      },
+      "expect": {
+        "atPrompt": true,
+        "holds": "half typed"
+      }
+    },
+    {
+      "name": "codex 0.179.0: a pasted status line with no divider stays in the draft",
+      "why": "The clock and meter above the rule were typed into the composer; those below it are the footer.",
+      "given": {
+        "agent": "codex",
+        "progress": "4;0;",
+        "screen": "› Check the parser\n\n• The parser checks passed.\n\n› draft\n  [01:02:03] /tmp/pasted\n\n   GPT-6.1 Terra high ░░░░░░░░░░ 0%\n──────────────────────────\n  [12:34:56] /tmp/project on example\n\n   GPT-6.1 Terra high ░░░░░░░░░░ 6%\n  ← for agents · ? for shortcuts\n"
+      },
+      "expect": {
+        "atPrompt": true,
+        "holds": "draft [01:02:03] /tmp/pasted GPT-6.1 Terra high ░░░░░░░░░░ 0%"
+      }
+    },
+    {
       "name": "codex 0.179.0: typing a draft hides the shortcuts hint at 56 columns",
       "why": "In a recorded stock Codex screen, the warning stays next to the wrapped status line when typing hides the shortcuts hint. The workspace path is replaced.",
       "given": {

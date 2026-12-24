@@ -470,12 +470,17 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
                         "← for agents" | "← for agents · ? for shortcuts" | "? for shortcuts"
                     )
                 });
+            // The legacy region finds a status line's meter only after a |.
+            let has_meter_without_divider =
+                drawn.lines().any(|row| row.contains("░░░") && !row.contains('|'));
             let mut screen = Screen::new(screen(drawn), &manifest.regions);
             for (defined, legacy) in *names {
                 if (*agent == "claude"
                     && (has_indented_rule || has_clipped_title)
                     && *defined != "after_composer_border")
-                    || (*agent == "codex" && *defined == "composer" && has_warning_after_hint)
+                    || (*agent == "codex"
+                        && *defined == "composer"
+                        && (has_warning_after_hint || has_meter_without_divider))
                 {
                     continue;
                 }
