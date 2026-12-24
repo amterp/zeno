@@ -5,17 +5,18 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1797918224695,
   "creator": "Alexander Terp",
   "description": "Right-click an agent row or a pane in the sidebar whose tab is not the one on screen: Close Pane is disabled. Select that pane first and the same menu enables it. It is so for a shell and for a blocked agent.\n\nAn explorer saw this on 2026-12-21; it was not repeated by a second person. `zeno pane close` closes such a pane, and the Fencil decision `close-off-screen-tabs-and-panes` allows a close that names a pane out of sight, so read that first.\n\nDone when Close Pane works on the pane that was right-clicked, with the usual question when it runs an agent.",
   "id": "a_3LiJN758F",
-  "position": "b4I",
+  "position": "Zj",
   "provenance": "agent-approved",
   "title": "Close Pane is off in the sidebar's menu for a pane in another tab",
   "type": "bug",
-  "updated_at_millis": 1797918224695,
+  "updated_at_millis": 1798089254067,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797918224695}
+    {"field":"column","value":"backlog-hi","at":1797918224695},
+    {"field":"column","value":"in-progress","at":1798089254067}
   ]
 }

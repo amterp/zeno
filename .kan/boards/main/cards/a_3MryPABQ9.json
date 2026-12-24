@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3MryqtMaK",
@@ -18,12 +18,13 @@
   "creator": "Alexander Terp",
   "description": "With a custom status line, Zeno reads Codex's empty prompt as holding a typed draft. A wake is then held (\"its prompt holds something typed and not sent\") and `zeno pane send --enter` is refused. `zeno pane detect` shows the status line as the draft, such as `[10:23:47] \u003ccwd\u003e on main GPT-6.1 Terra high ░░░░░░░░░░ 6%`.\n\n`status_line_detail` in `extras/harnesses/codex/manifest.toml` needs a `|` before the context meter. This status line has none, so `status_line_start` never matches, and the blank row inside the status line is taken for the composer's end. It was seen with the line wrapped at 83 columns and also with it on one row, with only the `Ask Codex to do anything` placeholder in the prompt. Zeno 0.39.0, Codex 0.179.0.\n\nAccept the meter without the pipe, for both layouts, and add both screens to the replays. A real draft must still hold the wake.\n\nRaised from tooling feedback a_3MYgOKwog (2026-12-23).",
   "id": "a_3MryPABQ9",
-  "position": "a4",
+  "position": "Zy",
   "provenance": "agent-approved",
   "title": "Codex's status line is read as a typed draft, so messages to it are held",
   "type": "bug",
-  "updated_at_millis": 1798089031919,
+  "updated_at_millis": 1798089248920,
   "history": [
-    {"field":"column","value":"next","at":1798089014855}
+    {"field":"column","value":"next","at":1798089014855},
+    {"field":"column","value":"in-progress","at":1798089248920}
   ]
 }

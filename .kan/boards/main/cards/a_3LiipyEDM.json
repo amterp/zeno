@@ -5,17 +5,18 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "in-progress",
   "created_at_millis": 1797919203564,
   "creator": "Alexander Terp",
   "description": "In a conversation, the first letter typed after a message was sent makes the core take the \"Sent\" line away. It says so in a `MessageBoxChanged` event that carries the draft as it was at that letter. The app applies the event later on its main thread, and `MessageBox.apply` puts that draft into the field. Whatever was typed in between is gone.\n\nSeen in a headless Zeno, 2 of 2 on 2026-12-21, and 4 of 4 by the explorer who found it (f056):\n\n1. Open a conversation, type a message and send it.\n2. When it says Sent, run `zeno input type \"ab\"`, then `zeno input type \"cd efg\"`. The field holds `acd efg`.\n3. Send it. `acd efg` is what goes out.\n\n`zeno input type` sends its keys with no pause, so only the first letter survives a burst. Letters typed one command at a time are safe. In a Zeno with a window, by the code, it takes a second key before the main thread gets to the event: a busy main thread, or a program that types for you, such as a text expander. A paste is one edit and should be safe. Neither was tried in a shown window. 0.38.0 has the same code.\n\n`save_draft` in `crates/zeno-seam/src/session/conversation.rs` already warns of this: \"an event carrying it back could land after the next keystroke and undo it\". Clearing the outcome is the one case that still sends the draft back. The answer to `SaveDraft` could carry the outcome instead, so that no event is needed.\n\nDone when keys sent in one burst after a send all reach the field, with a test that fails today.",
   "id": "a_3LiipyEDM",
-  "position": "Zy",
+  "position": "Zs",
   "provenance": "agent-approved",
   "title": "Letters typed fast right after sending a message are lost",
   "type": "bug",
-  "updated_at_millis": 1797919203564,
+  "updated_at_millis": 1798089250783,
   "history": [
-    {"field":"column","value":"next","at":1797919203564}
+    {"field":"column","value":"next","at":1797919203564},
+    {"field":"column","value":"in-progress","at":1798089250783}
   ]
 }

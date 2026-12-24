@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "next",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3MrytPflJ",
@@ -19,12 +19,13 @@
   "creator": "Alexander Terp",
   "description": "Closing a pane gives the keyboard to the first pane in the tab, in layout order, so closing several panes one after another jumps around the tab. In a tab that spans two machines it goes to the first pane on the same machine. The owner, after splitting right about 16 times and closing them all: \"the order in which they got focused did not seem intuitive to me\".\n\nGo to the most recently focused pane still in the tab, on any machine. `FocusHistory` (`crates/zeno-core/src/focus_history.rs`) already holds that order for each window. With no history left in the tab, prefer the nearest pane in the layout to the first.\n\n`reconcile` in `crates/zeno-core/src/composition/record.rs` chose the first pane on purpose, because naming a closed pane's neighbor needs the layout from before the close. The focus history is the window's own state, so using it caches nothing of the daemon's. Choose before the fallback pane is recorded as a visit, and keep the guard for a tab that is briefly missing panes during a split.\n\nTest: split right several times and close repeatedly, and expect the reverse order. Repeat it across two machines.\n\nRaised from tooling feedback a_3MbDuorhL (2026-12-23).",
   "id": "a_3MrySLJVl",
-  "position": "a8",
+  "position": "Zl",
   "provenance": "approved",
   "title": "Closing a pane goes to the pane used last, not the first one",
   "type": "enhancement",
-  "updated_at_millis": 1798089033473,
+  "updated_at_millis": 1798089253332,
   "history": [
-    {"field":"column","value":"next","at":1798089016837}
+    {"field":"column","value":"next","at":1798089016837},
+    {"field":"column","value":"in-progress","at":1798089253332}
   ]
 }

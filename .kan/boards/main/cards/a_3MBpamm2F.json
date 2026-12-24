@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3MBpbEtoQ",
@@ -18,12 +18,13 @@
   "creator": "Alexander Terp",
   "description": "The tour's demo agent prints plain text in one color, with the prompt, tool calls and answer all at the same weight. The owner: \"this should look a bit more like a harness so it's more recognizable, colors, hard to understand what's going on right now\".\n\nHave its script draw a small, generic agent TUI:\n- a framed header with a name and a short \"demo, runs offline\" note\n- the prompt set apart by a tint or an accent marker\n- tool calls with a colored bullet, a bold tool name and a dim result line\n- a spinner with elapsed time while working, then a \"done in 6s\" line\n- the finding highlighted, and an input box with a dim placeholder once idle\n- pauses long enough to watch the header and the agent list change with it\n\nUse the terminal's 16 colors so that it follows the theme, keep it readable in a narrow split, and copy no real product's name or logo. Give the helper on step 6 and the question on step 8 the same look. It stays a POSIX sh script that needs no network (Fencil `builtin-tour-shape`).\n\nRaised from tooling feedback a_3M56ouBkp (2026-12-22).",
   "id": "a_3MBpamm2F",
-  "position": "Yzd",
+  "position": "Ze",
   "provenance": "approved",
   "title": "Tour: draw the demo agent as a recognizable agent TUI, with color and layout",
   "type": "enhancement",
-  "updated_at_millis": 1797988619180,
+  "updated_at_millis": 1798089255845,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797988578321}
+    {"field":"column","value":"backlog-hi","at":1797988578321},
+    {"field":"column","value":"in-progress","at":1798089255845}
   ]
 }

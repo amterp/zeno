@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3LhISdxU3",
@@ -18,12 +18,13 @@
   "creator": "Alexander Terp",
   "description": "A message that arrives below the visible part of the conversation you are in is marked read at once, and nothing says it came: no banner, no Needs You card, unread stays 0, and nothing is drawn in the thread. It still counts as read after you leave with Esc.\n\nTo see it: have an agent post something longer than the pane, open the conversation (it opens at that message's top), and have the agent post again before you scroll down. Reproduced four times in a headless Zeno on 2026-12-21.\n\n`looking_at_conversation` (crates/zeno-seam/src/session/conversation.rs) asks only whether the conversation has the keyboard. The view knows whether its end is on screen (`atEnd` in Sources/ZenoMac/Conversation.swift) and does not tell the core. The Fencil decision `conversation-reading-and-composer-addressing` says the same thing and does not mention scrolling, so it needs amending with the fix.\n\nDone when a message that arrives out of sight stays unread until its start has been on screen, and the conversation shows that something new is below.",
   "id": "a_3LhIRx8hm",
-  "position": "Zz",
+  "position": "Zq",
   "provenance": "agent-approved",
   "title": "A message below the visible part of an open conversation counts as read",
   "type": "bug",
-  "updated_at_millis": 1797988615725,
+  "updated_at_millis": 1798089251385,
   "history": [
-    {"field":"column","value":"next","at":1797915805973}
+    {"field":"column","value":"next","at":1797915805973},
+    {"field":"column","value":"in-progress","at":1798089251385}
   ]
 }
