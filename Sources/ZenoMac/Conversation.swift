@@ -789,7 +789,7 @@ struct ConversationThreadView: View {
         .padding(14)
       }
       .onChange(of: rows.map(\.id)) { before, after in
-        scroll(proxy, from: before, to: after)
+        scroll(proxy, from: before, to: after, yours: yours(among: rows))
       }
       // A group left and shown again can come back with the rows it had, which changes no id.
       .onChange(of: thread.opening) { _, _ in scroll(proxy, from: [], to: rows.map(\.id)) }
@@ -805,11 +805,17 @@ struct ConversationThreadView: View {
     }
   }
 
-  private func scroll(_ proxy: ScrollViewProxy, from before: [String], to after: [String]) {
+  private func yours(among rows: [(id: String, row: Zeno_ConversationRow)]) -> Set<String> {
+    Set(rows.filter { $0.row.message.byYou }.map(\.id))
+  }
+
+  private func scroll(
+    _ proxy: ScrollViewProxy, from before: [String], to after: [String], yours: Set<String> = []
+  ) {
     guard thread.group != nil else { return }
     let scrolling = ThreadScroll.next(
       opening: thread.opening, scrolledFor: scrolledFor, before: before, after: after,
-      keeping: keeping, atEnd: atEnd)
+      yours: yours, keeping: keeping, atEnd: atEnd)
     switch scrolling {
     case .open(let row):
       scrolledFor = thread.opening
@@ -826,8 +832,9 @@ struct ConversationThreadView: View {
 }
 
 /// Where a conversation's thread scrolls when its rows change: on opening, to the first message
-/// the human has not read, or the end; afterwards to new messages only while the end is on
-/// screen, and to the reader's place when an earlier page lands above it (mine).
+/// the human has not read, or the end; afterwards to a message of the human's own, to anybody
+/// else's only while the end is on screen, and to the reader's place when an earlier page lands
+/// above it.
 enum ThreadScroll: Equatable {
   /// The thread's first scroll since it came on screen, to this row's top.
   case open(String)
@@ -837,8 +844,8 @@ enum ThreadScroll: Equatable {
   case follow
 
   static func next(
-    opening: Int, scrolledFor: Int?, before: [String], after: [String], keeping: String?,
-    atEnd: Bool
+    opening: Int, scrolledFor: Int?, before: [String], after: [String], yours: Set<String> = [],
+    keeping: String?, atEnd: Bool
   ) -> ThreadScroll? {
     guard !after.isEmpty else { return nil }
     if scrolledFor != opening {
@@ -850,10 +857,16 @@ enum ThreadScroll: Equatable {
     // Rows that were not there before are the thread arriving, not a message: an opening that
     // changed the rows too is told twice, and the second telling would scroll past the unread
     // line to the end.
-    if atEnd, !before.isEmpty, before.last != after.last {
-      return .follow
-    }
-    return nil
+    guard !before.isEmpty, before.last != after.last else { return nil }
+    return atEnd || arrived(from: before, to: after).contains(where: yours.contains)
+      ? .follow : nil
+  }
+
+  /// The rows below every row that was there before, which leaves out an earlier page.
+  private static func arrived(from before: [String], to after: [String]) -> ArraySlice<String> {
+    let known = Set(before)
+    guard let last = after.lastIndex(where: known.contains) else { return [] }
+    return after[(last + 1)...]
   }
 }
 

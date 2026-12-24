@@ -580,6 +580,23 @@ struct ConversationTests {
     #expect(away == nil, "and not when the reader has scrolled away from the end")
   }
 
+  @Test("your own message is scrolled to from anywhere in the thread, and nobody else's is")
+  func yourOwnMessageComesIntoView() {
+    let rows = ["d:1", "unread", "m:3", "m:4"]
+    func next(_ after: [String], yours: Set<String>, keeping: String? = nil) -> ThreadScroll? {
+      ThreadScroll.next(
+        opening: 2, scrolledFor: 2, before: rows, after: after, yours: yours, keeping: keeping,
+        atEnd: false)
+    }
+    #expect(next(rows + ["m:5"], yours: ["m:5"]) == .follow)
+    #expect(
+      next(rows + ["m:5", "m:6"], yours: ["m:5"]) == .follow, "an answer came with it")
+    #expect(next(rows + ["m:5"], yours: ["m:3"]) == nil, "one of yours was there before")
+    #expect(
+      next(["m:1", "m:2"] + rows + ["m:5"], yours: ["m:1"]) == nil,
+      "one of yours in an earlier page is not a new message")
+  }
+
   @Test("the window's view says which conversation it shows")
   func theViewNamesTheConversation() {
     var changed = Zeno_ViewChanged()
