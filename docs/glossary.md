@@ -39,8 +39,9 @@ One name per concept; docs and code use these terms. Alphabetical.
   appears in the code.
 - **control plane** - everything except output: events, state, intents, input. Flows through the core.
 - **conversation** - a group's thread, members column and message box, drawn in a conversation pane in a tab (Fencil:
-  `pane-body`, `conversation-pane-target`, `conversation-replaces-transcript-pane`; MIP-9). It marks the group read for
-  the human only while it has keyboard focus in the front, focused window and its first page of messages has loaded
+  `pane-body`, `conversation-pane-target`, `conversation-replaces-transcript-pane`; MIP-9). It marks messages read for
+  the human once they have been on screen, only while it has keyboard focus in the front, focused window and its first
+  page of messages has loaded
   (Fencil: `conversation-reading-and-composer-addressing`). What MIP-4 called the transcript, a pane following the
   group's log, is gone.
 - **core** - the headless, OS-free view-model: mirror, dispatcher, keymap, attention, config.

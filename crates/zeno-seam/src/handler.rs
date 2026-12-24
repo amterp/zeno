@@ -168,6 +168,7 @@ fn shell_only(request: &Request) -> Option<&'static str> {
         | request::Payload::PickBannerAnswer(_)
         | request::Payload::PostFromConversation(_)
         | request::Payload::PickConversationAnswer(_)
+        | request::Payload::ConversationSeen(_)
         | request::Payload::SaveDraft(_)
         | request::Payload::LeaveGroup(_)
         | request::Payload::DeleteGroup(_)
@@ -849,6 +850,13 @@ fn route(
                 unaddress: saved.unaddress,
                 complete: Some(saved.complete).filter(|name| !name.is_empty()),
             },
+        ),
+        request::Payload::ConversationSeen(seen) => session::conversation::seen(
+            window,
+            &seen.daemon_id,
+            &seen.group,
+            seen.through,
+            seen.at_end,
         ),
         request::Payload::LoadEarlier(earlier) => {
             session::conversation::load_earlier(&earlier.daemon_id, &earlier.group)

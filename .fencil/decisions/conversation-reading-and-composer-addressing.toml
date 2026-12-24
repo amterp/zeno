@@ -22,3 +22,21 @@ Requiring front-window keyboard focus plus a loaded log (`looking_at_conversatio
   date = 2026-10-24
   source = "docs/mip/0009-group-conversation.md"
   note = "MIP-9 sections 2 and 3 record conversation reading conditions and composer addressing."
+
+[[revisions]]
+id = "muysomdx"
+base = "ubk9f4wd"
+date = 2026-12-24
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A conversation pane marks a message read for the human once the message's first line has been on screen, and only while that pane has keyboard focus in the front, focused window and its first page of messages has loaded. Reaching the end of the thread, by scrolling or by sending a message, reads everything above it, and while the end is on screen the next message is read as it arrives, since the thread scrolls to its start; one behind it waits until it has been on screen too. A message still below what has been on screen stays unread and stays in the list of what needs the human, with no banner while they are in the conversation. The message box opens addressed to the author of the newest loaded message for the human (either addressed to the human or unaddressed under the group's current policy) when that author is still an addressable member, or leaves routing to group policy otherwise. At the start of the message box, typing `@` and a member's name followed by whitespace or accepting a completion adds that member as a recipient, while completing an `@` later in the message leaves the name in the text. Only the message box interprets leading `@` mentions; the daemon never parses `@` inside a message body."
+why = "Reading the whole group as its log loaded cleared messages below the visible part of the thread, so the human was never told of them again. The first line is the test, because a message taller than the pane never fits on screen whole. The daemon keeps one place per group rather than a mark per message, so messages passed on the way to the end count as read. Requiring front-window keyboard focus plus a loaded log (`looking_at_conversation`) stops unseen or failed-to-load groups from clearing unread messages, and deriving the opening recipient from the loaded log against current policy (`conversation::draft::opening` and `Group::woke_human`) keeps addressing consistent without daemon-side reply tracking. Keeping `@` parsing strictly in the composer (`conversation::draft`) avoids hijacking literal `@` text in CLI or agent posts. Rejected: a banner for a message below what is on screen, because it would cover the thread that already holds it; marking read before the log loads, because it can clear messages the person never saw; and parsing `@` in the daemon, because it would misaddress pasted text or code."
+change = "A conversation reads only the messages that have been on screen, where it read the whole group once its log had loaded."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-12-24
+  source = "crates/zeno-seam/tests/seam/conversation.rs"
+  note = "The seam tests hold a message below what was on screen as unread and asking, and one on screen as read."

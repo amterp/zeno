@@ -721,8 +721,10 @@ the named pane's, or the focused one). Both verbs need an open window.
 Opening the group again shows the draft you left in it. After Zeno quits, only the draft of a pane
 that is open or can still be reopened comes back. Moving the pane carries its draft with it.
 
-Zeno reads messages for the human once the conversation pane has the keyboard in the focused
-window and its first page has arrived. The agent list marks the members of the focused conversation.
+Zeno reads a message for the human once its first line has been on screen in the conversation, while
+that pane has the keyboard in the focused window. A message still below stays unread and listed
+under Needs you, with no banner, and New messages below scrolls to it. Scrolling to the end, or
+sending a message, which scrolls there, reads everything above it too. The agent list marks the members of the focused conversation.
 This machine's daemon follows a group kept on a devenv as `review@devenv`. A pane running
 `log --follow` is an ordinary terminal and reads nothing for the human.
 

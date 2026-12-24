@@ -13,10 +13,10 @@ use crate::unreachable::until_heard;
 use prost::Message;
 use zeno::proto::{
     CloseConversation, ClosePane, CloseWindow, ConversationChanged, ConversationMembersChanged,
-    Event, FocusPane, HidePane, LoadEarlier, MessageBoxChanged, MoveTab, OpenPaneLink, OpenWindow,
-    PauseGroup, PickConversationAnswer, PostFromConversation, Quitting, ReopenPane, Request,
-    Response, SaveDraft, SetPaneColor, ShowConversation, Startup, ViewChanged, WindowFocus,
-    ZoomPane, conversation_row, event, post_outcome, request, response,
+    ConversationSeen, Event, FocusPane, HidePane, LoadEarlier, MessageBoxChanged, MoveTab,
+    OpenPaneLink, OpenWindow, PauseGroup, PickConversationAnswer, PostFromConversation, Quitting,
+    ReadWindow, ReopenPane, Request, Response, SaveDraft, SetPaneColor, ShowConversation, Startup,
+    ViewChanged, WindowFocus, ZoomPane, conversation_row, event, post_outcome, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -187,14 +187,15 @@ fn showing_a_conversation_reads_the_group_and_follows_it() {
 
     assert_ok(&answer(focus(true)));
     show("window-1");
-    until_read(&open.daemon, "the human's place to move to the end once the conversation is read");
     let rows = until_rows(|rows| rows.iter().any(|row| is_message(row, asked)));
+    see("window-1", asked, true);
     let kinds: Vec<&str> = rows.iter().map(kind).collect();
     assert_eq!(
         kinds,
         ["divider", "changes", "fold", "unread", "message"],
         "two messages between agents fold, and the unread line is before the question"
     );
+    until_read(&open.daemon, "the human's place to move to the end once the conversation is read");
 
     let next = post(&mut open.control, "b", "@human", "and the build is green");
     until_rows(|rows| rows.iter().any(|row| is_message(row, next)));
@@ -216,7 +217,7 @@ fn a_conversation_reads_the_group_only_once_its_log_has_arrived() {
             is_a_first_page(request) && first_pages.fetch_add(1, Ordering::SeqCst) == 0
         })
     });
-    post(&mut open.control, "a", "@human", "ok to merge?");
+    let asked = post(&mut open.control, "a", "@human", "ok to merge?");
     until_heard(&open.daemon, "p2");
     assert_ok(&answer(focus(true)));
     zeno::testing::use_product_patience();
@@ -226,12 +227,183 @@ fn a_conversation_reads_the_group_only_once_its_log_has_arrived() {
         || first_pages.load(Ordering::SeqCst) == 1,
         || "no first page was asked for".to_string(),
     );
+    see("window-1", 0, true);
     until_requests_taken();
     assert_eq!(unread(&mut open.control), 1, "read while the log was still on its way");
 
     until_loaded("window-1");
+    until_requests_taken();
+    assert_eq!(unread(&mut open.control), 1, "read for the end of a thread with nothing in it");
+    see("window-1", asked, true);
     until_read(&open.daemon, "the group to be read once its log arrived");
     drop(relay);
+}
+
+/// The human's place in the group moves as far as they have had on screen, and what is below it
+/// goes on asking, with no banner over the conversation that holds it.
+#[test]
+fn only_the_messages_that_were_on_screen_are_read() {
+    let mut open = Open::built();
+    let first = post(&mut open.control, "a", "@human", "ok to merge?");
+    let second = post(&mut open.control, "b", "@human", "and is the build green?");
+    until_asking(2);
+    assert_ok(&answer(focus(true)));
+    show("window-1");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, second)));
+    see("window-1", 0, false);
+    until_requests_taken();
+    assert_eq!(unread(&mut open.control), 2, "opening the conversation read what is in it");
+
+    see("window-1", first, false);
+    until(
+        "the first message alone to be read",
+        || unread(&mut open.control) == 1,
+        || "the first message still waits, or the second was read with it".to_string(),
+    );
+    assert_eq!(asking_groups(), ["g"], "the second message stopped asking");
+
+    let third = post(&mut open.control, "a", "@human", "one more below");
+    until_asking(2);
+    assert_eq!(unread(&mut open.control), 2);
+    assert!(
+        !events().iter().any(|event| matches!(
+            &event.payload,
+            Some(event::Payload::BannersChanged(told))
+                if told.shown.iter().any(|banner| banner.seq == third)
+        )),
+        "a banner came up over the conversation that holds its message"
+    );
+
+    see("window-1", third, true);
+    until_read(&open.daemon, "everything to be read at the end of the thread");
+    until(
+        "the group to stop asking",
+        || asking_groups().is_empty(),
+        || format!("{:?} still ask", asking_groups()),
+    );
+}
+
+/// The thread's end was on screen when the conversation was left, and messages have arrived
+/// below it since.
+#[test]
+fn a_conversation_shown_again_reads_nothing_new_until_it_has_been_on_screen() {
+    let mut open = Open::built();
+    assert_ok(&answer(focus(true)));
+    let first = post(&mut open.control, "a", "@human", "ok to merge?");
+    show("window-1");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, first)));
+    until_asking(1);
+    see("window-1", first, true);
+    until_read(&open.daemon, "the message on screen to be read");
+
+    assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+        daemon_id: "local".to_string(),
+        pane_id: "p1".to_string(),
+        without_waiting: false,
+    })));
+    until_shown("window-1", "");
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane::default())));
+    until(
+        "the terminal to be zoomed over the conversation",
+        || view("window-1").zoomed_pane_ids == ["p1"],
+        || format!("the view is {:?}", view("window-1")),
+    );
+    let second = post(&mut open.control, "b", "@human", "the build is red");
+    until_asking(1);
+    show("window-1");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, second)));
+    until_requests_taken();
+    assert_eq!(unread(&mut open.control), 1, "read before it was on screen");
+
+    see("window-1", second, true);
+    until_read(&open.daemon, "the message to be read once it was on screen");
+}
+
+/// The thread scrolls to the start of the first message that arrives at its end, so one arriving
+/// before the shell has drawn that may be below the visible part.
+#[test]
+fn a_burst_at_the_end_of_a_thread_reads_only_its_first_message_until_more_is_on_screen() {
+    let mut open = Open::built();
+    assert_ok(&answer(focus(true)));
+    let drawn = post(&mut open.control, "a", "@human", "ok to merge?");
+    show("window-1");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, drawn)));
+    see("window-1", drawn, true);
+    until_read(&open.daemon, "the message on screen to be read");
+
+    post(&mut open.control, "a", "@human", "the build is red");
+    until_read(&open.daemon, "the message the thread scrolls to to be read");
+    // The shell answers for the rows it had before that message was drawn.
+    see("window-1", drawn, true);
+    let below = post(&mut open.control, "b", "@human", "and so is the deploy");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, below)));
+    until_asking(1);
+    assert_eq!(unread(&mut open.control), 1, "a message was read before it was on screen");
+
+    see("window-1", below, true);
+    until_read(&open.daemon, "it to be read once it was on screen");
+}
+
+/// The thread scrolls to the first message to arrive, whoever it is for, so one for the human
+/// behind it may be below the visible part.
+#[test]
+fn a_message_behind_one_between_agents_is_not_read_until_it_is_on_screen() {
+    let mut open = Open::built();
+    assert_ok(&answer(focus(true)));
+    let drawn = post(&mut open.control, "a", "@human", "ok to merge?");
+    show("window-1");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, drawn)));
+    see("window-1", drawn, true);
+    until_read(&open.daemon, "the message on screen to be read");
+
+    let between = post(&mut open.control, "a", "b", "can you look at the build?");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, between)));
+    let asked = post(&mut open.control, "a", "@human", "the build is red");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, asked)));
+    until_asking(1);
+    assert_eq!(unread(&mut open.control), 1, "read before it was on screen");
+
+    see("window-1", asked, true);
+    until_read(&open.daemon, "it to be read once it was on screen");
+}
+
+#[test]
+fn a_conversation_opens_with_every_message_that_waits() {
+    let mut open = Open::built();
+    let first = post(&mut open.control, "a", "@human", "the first");
+    for n in 0..405 {
+        post(&mut open.control, "a", "b", &format!("message {n}"));
+    }
+    until_asking(1);
+    show("window-1");
+    until_loaded("window-1");
+    let told = conversation("window-1");
+    let kinds: Vec<&str> = told.rows.iter().map(kind).collect();
+    assert!(told.rows.iter().any(|row| is_message(row, first)), "the thread holds {kinds:?}");
+    assert!(kinds.contains(&"unread"), "no unread line in {kinds:?}");
+}
+
+/// Messages that arrive while Zeno is behind another app are not drawn yet when it comes back.
+#[test]
+fn coming_back_to_a_conversation_left_at_its_end_reads_nothing_new_until_it_is_on_screen() {
+    let mut open = Open::built();
+    assert_ok(&answer(focus(true)));
+    let drawn = post(&mut open.control, "a", "@human", "ok to merge?");
+    show("window-1");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, drawn)));
+    see("window-1", drawn, true);
+    until_read(&open.daemon, "the message on screen to be read");
+
+    assert_ok(&answer(focus(false)));
+    post(&mut open.control, "a", "@human", "the build is red");
+    let last = post(&mut open.control, "b", "@human", "and so is the deploy");
+    until_asking(2);
+    assert_ok(&answer(focus(true)));
+    until_requests_taken();
+    assert_eq!(unread(&mut open.control), 2, "coming back read what had not been drawn");
+
+    see("window-1", last, true);
+    until_read(&open.daemon, "both to be read once they were on screen");
 }
 
 #[test]
@@ -249,6 +421,7 @@ fn a_message_arriving_while_the_conversation_is_read_is_read_once() {
     assert_ok(&answer(focus(true)));
     show("window-1");
     until_loaded("window-1");
+    see("window-1", 0, true);
     let before = reads.load(Ordering::SeqCst);
 
     let asked = post(&mut open.control, "a", "@human", "ok to merge?");
@@ -266,7 +439,7 @@ fn a_second_window_on_the_group_reads_nothing_until_it_comes_to_the_front() {
     let mut open = Open::built();
     open_second_window(&open.daemon);
     assert_ok(&answer(focus(true)));
-    post(&mut open.control, "a", "@human", "ok to merge?");
+    let asked = post(&mut open.control, "a", "@human", "ok to merge?");
 
     show("window-2");
     until(
@@ -274,6 +447,8 @@ fn a_second_window_on_the_group_reads_nothing_until_it_comes_to_the_front() {
         || conversation("window-2").rows.len() > 1,
         || format!("window-2 was told {:?}", conversation("window-2")),
     );
+    see("window-2", asked, true);
+    until_requests_taken();
     assert_eq!(unread(&mut open.control), 1, "a window that is not in front reads nothing");
 
     assert_ok(&answer_in("window-2", focus(true)));
@@ -566,6 +741,7 @@ fn another_pane_with_the_keyboard_leaves_the_conversation_visible_and_unread() {
     until_rows(|rows| rows.iter().any(|row| is_message(row, seq)));
     assert_eq!(unread(&mut open.control), 1);
     assert_eq!(open_group("window-1", "g"), conversation);
+    see("window-1", seq, true);
     until_read(&open.daemon, "the newly focused conversation to be read");
 }
 
@@ -1533,6 +1709,14 @@ fn a_long_group_is_paged_newest_first() {
     for n in 0..205 {
         post(&mut open.control, "a", "@human", &format!("message {n}"));
     }
+    let read =
+        Asked::Read(msg_request::Read { group: Some("g".to_string()), ..Default::default() });
+    expect(&mut open.control, msg(&the_human(), read), daemon_proto::Outcome::Done);
+    until(
+        "the window to hear that nothing waits",
+        || asking_groups().is_empty(),
+        || format!("{:?} still ask", asking_groups()),
+    );
     show("window-1");
     until_loaded("window-1");
     let told = conversation("window-1");
@@ -1758,6 +1942,45 @@ fn open_second_window(daemon: &Daemon) {
 
 fn show(window: &str) {
     assert_eq!(open_group(window, "g").window, window);
+}
+
+/// Says what the shell does of the thread it has drawn: the newest message whose start has been
+/// on screen, and whether the end is.
+fn see(window: &str, through: u64, at_end: bool) {
+    let seen = ConversationSeen {
+        daemon_id: "local".to_string(),
+        group: "g".to_string(),
+        through,
+        at_end,
+    };
+    assert_ok(&answer_in(window, request::Payload::ConversationSeen(seen)));
+}
+
+fn read_window() -> zeno::proto::Window {
+    match answer(request::Payload::ReadWindow(ReadWindow::default())).payload {
+        Some(response::Payload::Window(window)) => window,
+        other => panic!("reading the window answered {other:?}"),
+    }
+}
+
+/// The groups in the list of what asks for the human.
+fn asking_groups() -> Vec<String> {
+    read_window().asking.into_iter().map(|entry| entry.group).collect()
+}
+
+/// Waits until `g` asks in the window with `unread` messages waiting there.
+fn until_asking(unread: u64) {
+    until(
+        "the group to ask for the human",
+        || {
+            asking_groups() == ["g"]
+                && read_window()
+                    .groups
+                    .iter()
+                    .any(|told| told.group == "g" && told.unread == unread)
+        },
+        || format!("{:?} ask, and the groups are {:?}", asking_groups(), read_window().groups),
+    );
 }
 
 fn open_group(window: &str, group: &str) -> zeno::proto::Opened {
@@ -2005,7 +2228,7 @@ fn until_follows(follows: &AtomicUsize, count: usize) {
 fn is_a_read_by_the_human(request: &daemon_proto::Request) -> bool {
     matches!(
         &request.service,
-        Some(Service::Msg(daemon_proto::MsgRequest { caller: Some(caller), request: Some(Asked::Read(_)) }))
+        Some(Service::Msg(daemon_proto::MsgRequest { caller: Some(caller), request: Some(Asked::Ack(_)) }))
             if caller.as_name.is_none()
     )
 }
@@ -2128,6 +2351,7 @@ extern "C" fn note(bytes: *const u8, len: usize) {
                 | event::Payload::PaneStateChanged(_)
                 | event::Payload::GroupsChanged(_)
                 | event::Payload::ReopenWindow(_)
+                | event::Payload::BannersChanged(_)
         )
     );
     if kept {

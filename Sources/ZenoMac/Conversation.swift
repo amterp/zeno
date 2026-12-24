@@ -49,6 +49,8 @@ struct ConversationRequests {
   var post:
     @MainActor (ConversationGroup, _ then: @escaping @MainActor @Sendable () -> Void) -> Void
   var loadEarlier: @MainActor (ConversationGroup) -> Void
+  /// Says the newest message whose start has been on screen, and whether the thread's end is now.
+  var seen: @MainActor (ConversationGroup, _ through: UInt64, _ atEnd: Bool) -> Void
   var pause: @MainActor (ConversationGroup, Bool) -> Void
   var focus: @MainActor (PaneKey) -> Void
 
@@ -75,6 +77,11 @@ struct ConversationRequests {
       },
       post: { group, then in Core.postFromConversation(group, window: window(), then: then) },
       loadEarlier: { group in Core.speaking(for: window()) { Core.loadEarlier(group) } },
+      seen: { group, through, atEnd in
+        Core.speaking(for: window()) {
+          Core.conversationSeen(group, through: through, atEnd: atEnd)
+        }
+      },
       pause: { group, paused in
         Core.speaking(for: window()) { Core.pauseGroup(group, paused: paused) }
       },
@@ -90,6 +97,8 @@ final class ConversationThread: ObservableObject {
   @Published private(set) var shown = Zeno_ConversationChanged()
   /// An answer asked to take the keyboard, for the thread to give it to; the thread clears it.
   @Published var answerFocus: AnswerFocus?
+  /// A message asked to be brought on screen, for the thread to scroll to; the thread clears it.
+  @Published var bringing: UInt64?
 
   var group: ConversationGroup? {
     shown.group.isEmpty ? nil : ConversationGroup(daemon: shown.daemonID, group: shown.group)
@@ -117,10 +126,58 @@ final class ConversationThread: ObservableObject {
   /// the hosted view, and what it remembers, outlives leaving the conversation.
   private(set) var opening = 0
 
+  /// The newest message whose start has been on screen, which outlives leaving the conversation.
+  @Published private(set) var seenThrough: UInt64 = 0
+  /// Whether the end of the thread is on screen.
+  @Published private(set) var atEnd = false
+  /// Counts what the core has sent, for the thread's end to say where it is again after each: the
+  /// core forgets that when the conversation comes back on screen.
+  private(set) var applied = 0
+  var onSeen: ((ConversationGroup, _ through: UInt64, _ atEnd: Bool) -> Void)?
+  private var telling = false
+
   func apply(_ changed: Zeno_ConversationChanged) {
     let before = group
+    applied += 1
     shown = changed
     if let group, group != before { opening += 1 }
+  }
+
+  func startSeen(of seq: UInt64) {
+    guard seq > seenThrough else { return }
+    seenThrough = seq
+    tellSoon()
+  }
+
+  func endSeen(_ onScreen: Bool) {
+    if atEnd != onScreen { atEnd = onScreen }
+    tellSoon()
+  }
+
+  /// The first message from somebody else that has not been on screen, while the end is not.
+  var firstUnseen: UInt64? {
+    guard !atEnd, seenThrough > 0 else { return nil }
+    for row in shown.rows {
+      if case .message(let message) = row.kind, message.seq > seenThrough, !message.byYou {
+        return message.seq
+      }
+    }
+    return nil
+  }
+
+  func showFirstUnseen() {
+    bringing = firstUnseen
+  }
+
+  /// Once for everything one layout brought on screen.
+  private func tellSoon() {
+    guard !telling else { return }
+    telling = true
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      telling = false
+      if let group { onSeen?(group, seenThrough, atEnd) }
+    }
   }
 }
 
@@ -464,6 +521,9 @@ final class ConversationHost {
     self.requests = requests
     box = MessageBox(requests: requests)
     box.onFocus = { [weak self] in self?.takeKeyboard() }
+    thread.onSeen = { [weak self] group, through, atEnd in
+      self?.requests.seen(group, through, atEnd)
+    }
     box.tabToAnswers = { [weak self] in self?.focusNewestQuestion() ?? false }
     box.fieldContents = { [weak self] in
       guard let hosting = self?.hosting, let field = Self.field(in: hosting),
@@ -752,8 +812,6 @@ struct ConversationThreadView: View {
   /// The opening whose first rows this thread has scrolled to, so it does that once each time a
   /// group comes on screen.
   @State private var scrolledFor: Int?
-  /// Whether the end of the thread is on screen, which is when a new message scrolls to it.
-  @State private var atEnd = true
   /// The row that was first when "Load earlier" was chosen, to stay on once the page lands, or
   /// the end once the human has sent something since.
   @State private var keeping: String?
@@ -781,19 +839,46 @@ struct ConversationThreadView: View {
               row: entry.row, group: thread.group, box: box, members: members,
               requests: requests, focus: $answerFocus
             )
+            .onGeometryChange(for: Bool.self) {
+              Self.startIsOnScreen($0)
+            } action: { onScreen in
+              if onScreen, case .message(let message) = entry.row.kind {
+                thread.startSeen(of: message.seq)
+              }
+            }
             .id(entry.id)
           }
-          Color.clear.frame(height: 1).id(ThreadScroll.end)
-            .onAppear { atEnd = true }
-            .onDisappear { atEnd = false }
+          Color.clear.frame(height: 1)
+            .onGeometryChange(for: End.self) { [applied = thread.applied] in
+              End(applied: applied, onScreen: Self.startIsOnScreen($0))
+            } action: {
+              thread.endSeen($0.onScreen)
+            }
+            .onDisappear { thread.endSeen(false) }
+            // Outermost: under `onGeometryChange`, `scrollTo` finds no id until the marker is drawn.
+            .id(ThreadScroll.end)
         }
         .padding(14)
+      }
+      .overlay(alignment: .bottom) {
+        if scrolledFor == thread.opening, thread.firstUnseen != nil {
+          Button(action: thread.showFirstUnseen) {
+            Label("New messages below", systemImage: "arrow.down")
+          }
+          .buttonStyle(.borderedProminent)
+          .padding(10)
+        }
       }
       .onChange(of: rows.map(\.id)) { before, after in
         scroll(proxy, from: before, to: after, yours: yours(among: rows))
       }
       // A group left and shown again can come back with the rows it had, which changes no id.
       .onChange(of: thread.opening) { _, _ in scroll(proxy, from: [], to: rows.map(\.id)) }
+      .onChange(of: thread.bringing) { _, message in
+        guard let message else { return }
+        thread.bringing = nil
+        proxy.scrollTo("m:\(message)", anchor: .top)
+      }
       .onChange(of: thread.answerFocus) { _, wanted in
         guard let wanted else { return }
         thread.answerFocus = nil
@@ -806,6 +891,21 @@ struct ConversationThreadView: View {
     }
   }
 
+  private struct End: Equatable, Sendable {
+    let applied: Int
+    let onScreen: Bool
+  }
+
+  /// Whether a view's first line, or all of a shorter view, is above the bottom of the thread's
+  /// visible part.
+  nonisolated private static func startIsOnScreen(_ view: GeometryProxy) -> Bool {
+    let linePt: CGFloat = 24
+    // A scroll stops on a whole pixel, which can leave the row it was asked for just short.
+    let roundingPt: CGFloat = 1
+    guard let visible = view.bounds(of: .scrollView) else { return false }
+    return visible.maxY >= min(linePt, view.size.height) - roundingPt
+  }
+
   private func yours(among rows: [(id: String, row: Zeno_ConversationRow)]) -> Set<String> {
     Set(rows.filter { $0.row.message.byYou }.map(\.id))
   }
@@ -816,7 +916,7 @@ struct ConversationThreadView: View {
     guard thread.group != nil else { return }
     let scrolling = ThreadScroll.next(
       opening: thread.opening, scrolledFor: scrolledFor, before: before, after: after,
-      yours: yours, keeping: keeping, atEnd: atEnd)
+      yours: yours, keeping: keeping, atEnd: thread.atEnd)
     switch scrolling {
     case .open(let row):
       scrolledFor = thread.opening
@@ -828,8 +928,8 @@ struct ConversationThreadView: View {
       let pageLanded = before.first != after.first
       keeping = keeping == nil || pageLanded ? nil : ThreadScroll.end
       proxy.scrollTo(ThreadScroll.end, anchor: .bottom)
-    case .follow:
-      proxy.scrollTo(ThreadScroll.end, anchor: .bottom)
+    case .follow(let row):
+      proxy.scrollTo(row, anchor: .top)
     case nil:
       break
     }
@@ -845,8 +945,8 @@ enum ThreadScroll: Equatable {
   case open(String)
   /// Back to the row that was first when an earlier page was asked for.
   case keep(String)
-  /// To the end, after a new message.
-  case follow
+  /// To the start of the first new row, or the end when there is less than a screen below that.
+  case follow(String)
   /// To the end, after a message of the human's own.
   case yours
 
@@ -870,7 +970,7 @@ enum ThreadScroll: Equatable {
     // changed the rows too is told twice, and the second telling would scroll past the unread
     // line to the end.
     guard !before.isEmpty, before.last != after.last else { return nil }
-    return atEnd ? .follow : nil
+    return atEnd ? .follow(arrived.first ?? end) : nil
   }
 
   /// The rows below every row that was there before, which leaves out an earlier page.

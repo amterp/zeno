@@ -38,6 +38,12 @@ final class ConversationRecorder {
     return draft
   }
 
+  struct Seen: Equatable {
+    let through: UInt64
+    let atEnd: Bool
+  }
+  var seen: [Seen] = []
+
   var requests: ConversationRequests {
     ConversationRequests(
       leave: { [self] in sent.append("leave") },
@@ -56,9 +62,25 @@ final class ConversationRecorder {
         if holdPosts { postCompletions.append(done) } else { done() }
       },
       loadEarlier: { [self] in sent.append("earlier \($0.group)") },
+      seen: { [self] _, through, atEnd in seen.append(Seen(through: through, atEnd: atEnd)) },
       pause: { [self] in sent.append("pause \($0.group) \($1)") },
       focus: { [self] in sent.append("focus \($0.pane)") })
   }
+}
+
+private func tallRow(_ seq: UInt64, byYou: Bool = false, lines: Int = 8) -> Zeno_ConversationRow {
+  var row = Zeno_ConversationRow()
+  row.message.seq = seq
+  row.message.author = byYou ? "@human" : "otter"
+  row.message.byYou = byYou
+  row.message.body = (1...lines).map { line in
+    var block = Zeno_MarkdownBlock()
+    var run = Zeno_MarkdownRun()
+    run.text = "Line \(line) of message \(seq)."
+    block.paragraph.runs = [run]
+    return block
+  }
+  return row
 }
 
 private func recipient(_ name: String) -> Zeno_Recipient {
@@ -574,7 +596,7 @@ struct ConversationTests {
     #expect(toldAgain == nil, "the same opening told a second time stays on the unread line")
     let arrived = ThreadScroll.next(
       opening: 2, scrolledFor: 2, before: rows, after: rows + ["m:5"], keeping: nil, atEnd: true)
-    #expect(arrived == .follow, "a new message with the end on screen is followed")
+    #expect(arrived == .follow("m:5"), "a new message with the end on screen is followed")
     let away = ThreadScroll.next(
       opening: 2, scrolledFor: 2, before: rows, after: rows + ["m:5"], keeping: nil, atEnd: false)
     #expect(away == nil, "and not when the reader has scrolled away from the end")
@@ -601,6 +623,71 @@ struct ConversationTests {
     #expect(
       next(["m:1", "m:2"] + rows, yours: [], keeping: ThreadScroll.end) == .keep(ThreadScroll.end),
       "the page landing after a message of yours leaves the thread at its end")
+  }
+
+  @Test("a thread says which messages were on screen, and points at the first that was not")
+  func aThreadSaysWhatWasOnScreen() async throws {
+    let recorder = ConversationRecorder()
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "g"), requests: recorder.requests)
+    pane.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    let window = NSWindow(
+      contentRect: pane.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = pane
+    let thread = pane.host.thread
+    func tell(_ rows: [Zeno_ConversationRow]) {
+      var changed = Zeno_ConversationChanged()
+      changed.daemonID = "local"
+      changed.group = "g"
+      changed.rows = rows
+      thread.apply(changed)
+    }
+
+    var unread = Zeno_ConversationRow()
+    unread.unread = true
+    var rows = (1...4).map { tallRow(UInt64($0)) } + [unread] + (5...12).map { tallRow(UInt64($0)) }
+    tell(rows)
+    await until("the thread to open on its unread line") {
+      pane.layoutSubtreeIfNeeded()
+      return recorder.seen.last.map { $0.through >= 5 } ?? false
+    }
+    try await Task.sleep(for: .milliseconds(300))
+    let opened = try #require(recorder.seen.last)
+    #expect(opened.through < 8, "messages below the window were reported: \(opened)")
+    #expect(!opened.atEnd)
+    #expect(thread.firstUnseen == opened.through + 1)
+
+    rows.append(tallRow(13))
+    tell(rows)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(recorder.seen.last?.through == opened.through, "one arrived out of sight")
+
+    rows.append(tallRow(14, byYou: true))
+    tell(rows)
+    await until("a sent message to bring the end on screen") {
+      pane.layoutSubtreeIfNeeded()
+      return recorder.seen.last == .init(through: 14, atEnd: true)
+    }
+    #expect(thread.firstUnseen == nil)
+
+    rows.append(tallRow(15, lines: 60))
+    tell(rows)
+    await until("the start of a message taller than the window to come on screen") {
+      pane.layoutSubtreeIfNeeded()
+      return recorder.seen.last == .init(through: 15, atEnd: false)
+    }
+    rows.append(tallRow(16))
+    tell(rows)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(recorder.seen.last == .init(through: 15, atEnd: false))
+    #expect(thread.firstUnseen == 16)
+
+    thread.showFirstUnseen()
+    await until("New messages below to bring the message on screen") {
+      pane.layoutSubtreeIfNeeded()
+      return recorder.seen.last?.through == 16
+    }
   }
 
   @Test("the window's view says which conversation it shows")

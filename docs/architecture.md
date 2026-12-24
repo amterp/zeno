@@ -842,8 +842,9 @@ before a program's notification, because addressing the human is the one interru
 message that waits announces again, one banner per group replaced each time, and a group met at launch announces where
 a pane does not: a message to the human waits for the next window rather than being history. Going to it shows the
 group's conversation (below), as `zeno msg open` does. When the conversation pane has keyboard focus in the front,
-focused window and its first page of messages has loaded, Zeno tells the daemon the human is reading the group
-(Fencil: `conversation-reading-and-composer-addressing`). The banner comes down when the daemon says nothing waits. A
+focused window and its first page of messages has loaded, Zeno tells the daemon the human has read the group as far
+as they have had on screen (Fencil: `conversation-reading-and-composer-addressing`). What is still below asks from the
+list alone, with no banner over the conversation that holds it. The banner comes down when the daemon says nothing waits. A
 pane running `zeno msg log --follow` is an ordinary pane, and reads nothing for the human.
 
 **While Zeno is in front, a message is answered where it is read** (MIP-9, Fencil: `zeno-own-message-ui`). Zeno draws
@@ -876,9 +877,13 @@ on a connection of its own, since a follow holds its connection until an entry a
 (`conversation/`): folded runs between agents, merged membership rows, the unread line, a long body cut at 40 lines, and
 the message box's draft and whom it addresses. A question's row carries its answers, and who answered it once somebody
 has; the draft keeps an answer picked from one, whole, by the question's number and the answer's words, and a post of it
-is the answer with the words as a note, carrying `answering`. Zeno reads the group for the human once the
-conversation pane has the keyboard in the focused window and its first page has arrived. A box the human has not touched opens afresh each time the conversation is shown, addressed to
-whoever last wrote to them, since that can change while it is not shown. Its header and rows, its members column and its
+is the answer with the words as a note, carrying `answering`. The shell reports the newest message
+whose first line has been on screen, and whether the thread's end is (`ConversationSeen`). While the conversation pane
+has the keyboard in the focused window and its first page has arrived, the core reads that far for the human (`msg.ack`).
+At the end it also reads the next message as it arrives, since the thread scrolls to that one's start; another behind it
+waits until the shell has reported it. The pages fetched on opening reach back to the first message waiting, so that
+reading a later one never passes over one the thread does not hold. A box the human has not touched opens afresh each time the conversation is shown,
+addressed to whoever last wrote to them, since that can change while it is not shown. Its header and rows, its members column and its
 message box travel as three events, because they change at different paces and typing must never send the thread again:
 a draft edit is answered with the draft instead, and a member's agent state is its pane's own event. The shell marks the
 sidebar rows of the members' panes from the members column's event.

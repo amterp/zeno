@@ -59,6 +59,8 @@ pub(crate) struct Showing {
     pane: PaneKey,
     view: ThreadView,
     thread_sent: Option<proto::ConversationChanged>,
+    /// The last entry the log held when the thread was last sent.
+    sent_head: u64,
     members_sent: Option<proto::ConversationMembersChanged>,
     box_sent: Option<proto::MessageBoxChanged>,
     /// The window's last post here that was kept, and whom it woke, said under it.
@@ -81,6 +83,15 @@ pub(super) struct Boxes {
     file: Option<(PathBuf, String)>,
 }
 
+/// How much of a thread its pane has had on screen.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Sight {
+    /// The newest message whose start has been on screen.
+    pub through: u64,
+    /// While the thread's end is on screen, the last entry it was drawn with.
+    end: Option<u64>,
+}
+
 #[derive(Debug)]
 struct MessageBox {
     pane: PaneKey,
@@ -92,6 +103,7 @@ struct MessageBox {
     /// When a window last began to show it, against the other boxes. The file keeps its rows in
     /// this order.
     shown: u64,
+    sight: Sight,
     /// Its pane cannot come back, so the box is kept in memory only, for the group's next pane.
     pane_gone: bool,
 }
@@ -105,6 +117,7 @@ impl MessageBox {
             revision: 0,
             sending: None,
             shown: 0,
+            sight: Sight::default(),
             pane_gone: false,
         };
         if let Some(draft) = draft {
@@ -336,20 +349,41 @@ impl Following {
 }
 
 impl Session {
-    /// Whether the human is reading `group` in its conversation: shown in the window in front,
-    /// while that window is focused (MIP-9, section 2; Fencil:
+    /// How much of `group`'s conversation the human has had on screen, while they are in it: it
+    /// has the keyboard in the window in front, while that window is focused (MIP-9, section 2; Fencil:
     /// conversation-reading-and-composer-addressing), once its log has arrived. A second
     /// window showing it while another is in front reads nothing until it comes to the front, and
     /// a conversation still fetching, or failing to fetch, shows the human no message to read.
-    pub(super) fn looking_at_conversation(&self, group: &GroupKey) -> bool {
+    pub(super) fn looking_at_conversation(&self, group: &GroupKey) -> Option<Sight> {
         let front = &self.windows[self.front];
-        front.is_open()
+        let shown = front.conversations.get(group)?;
+        let looking = front.is_open()
             && self.attention.focused()
-            && front
-                .conversations
-                .get(group)
-                .is_some_and(|shown| self.keyboard_key(self.front).as_ref() == Some(&shown.pane))
-            && self.conversations.get(group).is_some_and(|shared| shared.loaded && !shared.ended)
+            && self.keyboard_key(self.front).as_ref() == Some(&shown.pane)
+            && self.conversations.get(group).is_some_and(|shared| shared.loaded && !shared.ended);
+        let box_ = self.boxes.panes.get(&shown.pane.pane)?;
+        looking.then_some(box_.sight)
+    }
+
+    /// How far the human, who is in `group`'s conversation, has it on screen now that `first` is
+    /// the first message waiting there. At its end the thread scrolls to the start of the first
+    /// message to arrive, so `first` counts when it is that one. A message behind another may be
+    /// below the visible part, and counts once the shell says it was on screen.
+    pub(super) fn seen_as_it_arrives(&mut self, group: &GroupKey, first: u64) -> u64 {
+        let front = &self.windows[self.front];
+        let Some(shown) = front.conversations.get(group) else { return 0 };
+        let Some(box_) = self.boxes.panes.get_mut(&shown.pane.pane) else { return 0 };
+        let Some(shared) = self.conversations.get(group) else { return 0 };
+        let log = &shared.group.log;
+        let next = box_.sight.end.is_some_and(|end| {
+            first > box_.sight.through
+                && log.head() + 1 >= first
+                && !log.logged().any(|message| message.seq > end && message.seq < first)
+        });
+        if next {
+            box_.sight = Sight { through: first, end: None };
+        }
+        box_.sight.through
     }
 
     /// The open windows showing `group`'s conversation.
@@ -677,6 +711,8 @@ fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
     box_.pane.clone_from(pane);
     box_.group.clone_from(group);
     box_.shown = shown;
+    // Messages may have arrived below the end it was left on.
+    box_.sight.end = None;
 }
 
 /// Derive conversations from the panes the window draws, including restored panes.
@@ -721,6 +757,7 @@ pub(super) fn sync(
                     view: ThreadView { unread_from, ..ThreadView::default() },
                     posted: None,
                     thread_sent: None,
+                    sent_head: 0,
                     members_sent: None,
                     box_sent: None,
                 },
@@ -914,23 +951,38 @@ fn gone(following: &Following, why: &str) {
     announce_group(group, Parts::ALL);
 }
 
-/// The newest page of the group's log. A daemon before 1.8 does not page, and answers the whole
-/// log: what a window showing a group kept there gets (MIP-9, section 7).
+/// The newest page of the group's log, and those before it as far back as the first message
+/// waiting for the human: the thread opens there, and reading a later one reads it too. A daemon
+/// before 1.8 does not page, and answers the whole log: what a window showing a group kept there
+/// gets (MIP-9, section 7).
 fn first_page(following: &Following) -> Result<(), Refusal> {
     let group = &following.group;
-    let log = msg_request::Log {
-        group: group.group.clone(),
-        newest: Some(PAGE),
-        exact_group: true,
-        ..Default::default()
+    let answer = page(group, None)?;
+    let mut called = answer.called.clone();
+    let mut held = messaging::log_page(&answer, &group.group);
+    let first_waiting = {
+        let session = poison::lock(&SESSION, "session");
+        session.backends.get(&group.daemon).and_then(|backend| {
+            let mirror = poison::lock(&backend.mirror, "mirror");
+            mirror.human_notice(&group.group).filter(|notice| notice.count > 0).map(|it| it.first)
+        })
     };
-    let answer = answer_as_human(&group.daemon, Asked::Log(log))?;
-    let held = messaging::log_page(&answer, &group.group);
+    while held.earlier {
+        let earliest = held.entries.iter().map(|entry| entry.seq).min();
+        if earliest.is_none() || first_waiting.is_none_or(|first| earliest <= Some(first)) {
+            break;
+        }
+        let answer = page(group, earliest)?;
+        let before = messaging::log_page(&answer, &group.group);
+        called.extend(answer.called);
+        held.earlier = before.earlier && !before.entries.is_empty();
+        held.entries.extend(before.entries);
+    }
     let count = held.entries.len();
     let settled = {
         let mut session = poison::lock(&SESSION, "session");
         let Some(shared) = following.shared(&mut session) else { return Ok(()) };
-        shared.group.called.extend(answer.called.clone());
+        shared.group.called.extend(called);
         shared.group.log.behind = held.behind;
         shared.group.log.seen(held.last);
         shared.group.log.page(held.entries, held.earlier);
@@ -953,6 +1005,18 @@ fn first_page(following: &Following) -> Result<(), Refusal> {
         },
     );
     Ok(())
+}
+
+/// Asks for the newest entries of the group's log, or the newest before entry `before`.
+fn page(group: &GroupKey, before: Option<u64>) -> Result<zeno_daemon_proto::MsgAnswer, Refusal> {
+    let log = msg_request::Log {
+        group: group.group.clone(),
+        newest: Some(PAGE),
+        before,
+        exact_group: true,
+        ..Default::default()
+    };
+    answer_as_human(&group.daemon, Asked::Log(log))
 }
 
 /// Entries that followed the last one held, kept for the shell to be told of (`tell`), or the
@@ -1195,6 +1259,48 @@ pub(super) fn messaging_changed() {
     }
 }
 
+/// Takes how much of `group`'s conversation `window` has had on screen, and reads that much of the
+/// group for the human while they are in it: `through` is the newest message whose start was, and
+/// `at_end` whether the thread's end is now.
+pub(crate) fn seen(
+    window: WindowId,
+    daemon: &str,
+    group: &str,
+    through: u64,
+    at_end: bool,
+) -> Response {
+    let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
+    let waits = {
+        let mut session = poison::lock(&SESSION, "session");
+        let Session { boxes, windows, attention, .. } = &mut *session;
+        let Some(shown) = windows[window].conversations.get(&key) else {
+            return Response::noted("that conversation pane is no longer in this view");
+        };
+        let box_ = boxes.panes.get_mut(&shown.pane.pane).expect("a visible conversation has a box");
+        // The shell may be speaking of a thread sent before the last one, or one still loading,
+        // which is empty and shows its end too.
+        let drew_the_last = shown.thread_sent.as_ref().is_some_and(|sent| {
+            !sent.loading && last_message(sent).is_none_or(|last| through >= last)
+        });
+        box_.sight = Sight {
+            through: through.max(box_.sight.through),
+            end: (at_end && drew_the_last).then_some(shown.sent_head),
+        };
+        attention.human_notice(&key).is_some() && session.looking_at_conversation(&key).is_some()
+    };
+    if waits {
+        super::human_noticed(&key.daemon, &key.group);
+    }
+    Response::ok()
+}
+
+fn last_message(thread: &proto::ConversationChanged) -> Option<u64> {
+    thread.rows.iter().rev().find_map(|row| match &row.kind {
+        Some(proto::conversation_row::Kind::Message(message)) => Some(message.seq),
+        _ => None,
+    })
+}
+
 /// Fetches the page of `group`'s log before the earliest entry held, for every window showing it.
 pub(crate) fn load_earlier(daemon: &str, group: &str) -> Response {
     let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
@@ -1210,14 +1316,7 @@ pub(crate) fn load_earlier(daemon: &str, group: &str) -> Response {
         }
         shared.group.log.earliest()
     };
-    let log = msg_request::Log {
-        group: key.group.clone(),
-        newest: Some(PAGE),
-        before,
-        exact_group: true,
-        ..Default::default()
-    };
-    let answer = match answer_as_human(&key.daemon, Asked::Log(log)) {
+    let answer = match page(&key, before) {
         Ok(answer) => answer,
         Err(refusal) => return refused(&refusal),
     };
@@ -1612,6 +1711,7 @@ fn announce_parts(windows: &[WindowId], parts: Parts, only: Option<&GroupKey>) {
                 if parts.thread {
                     let thread =
                         conversation(shown, shared, partners.get(&key).map(String::as_str));
+                    shown.sent_head = shared.group.log.head();
                     if shown.thread_sent.as_ref() != Some(&thread) {
                         shown.thread_sent = Some(thread.clone());
                         events.push(

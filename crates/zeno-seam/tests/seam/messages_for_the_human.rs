@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use zeno::proto::{
     AskingListChanged, AttentionChanged, ConversationChanged, DeleteGroup, Event, FocusAsking,
     GroupsChanged, LeaveGroup, OpenWindow, ReadWindow, Request, Response, Startup, WindowFocus,
-    event, request, response,
+    conversation_row, event, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -101,6 +101,7 @@ fn a_message_preview_is_fetched_when_notifications_are_disabled() {
 fn a_message_for_the_human_notifies_once_and_lands_on_its_conversation() {
     let _turn = zeno::testing::fresh_session();
     zeno::ffi::zeno_set_event_callback(Some(note));
+    CONVERSATION.lock().expect("conversation").take();
     ASKED.lock().expect("a panicking test poisoned the log").clear();
     let daemon = Daemon::start_built();
     let mut control = daemon.connect();
@@ -132,6 +133,7 @@ fn a_message_for_the_human_notifies_once_and_lands_on_its_conversation() {
     assert_eq!(went.group, "g", "went to {went:?}");
     assert_eq!(went.pane_id, "");
     assert_eq!(conversation_shown(), ("local".to_string(), "g".to_string()));
+    see_all_of_the_conversation("need input");
     until(
         "going there to take the banner back",
         || asked_of("g").last().is_some_and(|last| last.state.is_empty()),
@@ -164,6 +166,7 @@ fn a_message_for_the_human_notifies_once_and_lands_on_its_conversation() {
 fn the_humans_groups_are_listed_with_what_waits_in_each_until_they_leave() {
     let _turn = zeno::testing::fresh_session();
     zeno::ffi::zeno_set_event_callback(Some(note));
+    CONVERSATION.lock().expect("conversation").take();
     GROUPS.lock().expect("a panicking test poisoned the log").take();
     let daemon = Daemon::start_built();
     let mut control = daemon.connect();
@@ -182,6 +185,7 @@ fn the_humans_groups_are_listed_with_what_waits_in_each_until_they_leave() {
         ..Default::default()
     })));
     assert_ok(&answer(show_conversation("")));
+    see_all_of_the_conversation("and this");
     until_groups(&[("g", 0, 0)]);
 
     let leave = Asked::Leave(msg_request::Leave { group: Some("g".to_string()) });
@@ -853,6 +857,29 @@ fn a_conversation_shown_naming_no_daemon_is_on_the_first_the_config_names() {
 
     assert_ok(&answer(show_conversation("")));
     assert_eq!(conversation_shown(), ("zz-home".to_string(), "g".to_string()));
+}
+
+/// Says what the shell does once it has drawn `g`'s thread down to its end, where the message
+/// saying `last` is.
+fn see_all_of_the_conversation(last: &str) {
+    let newest = || {
+        let shown = CONVERSATION.lock().expect("conversation").clone()?;
+        let Some(conversation_row::Kind::Message(message)) = shown.rows.last()?.kind.clone() else {
+            return None;
+        };
+        format!("{:?}", message.body).contains(last).then_some(message.seq)
+    };
+    until(
+        "the conversation to hold the last message",
+        || newest().is_some(),
+        || format!("the conversation: {:?}", CONVERSATION.lock().expect("conversation")),
+    );
+    assert_ok(&answer(request::Payload::ConversationSeen(zeno::proto::ConversationSeen {
+        daemon_id: "local".to_string(),
+        group: "g".to_string(),
+        through: newest().expect("just seen"),
+        at_end: true,
+    })));
 }
 
 /// Shows group `g`'s conversation on `daemon`, or on the one on this machine for an empty one.

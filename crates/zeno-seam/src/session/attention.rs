@@ -17,6 +17,7 @@ use zeno_core::message_groups::{self, MessageGroup};
 use zeno_core::mirror::backend::{AgentFacts, PaneId, Progress};
 use zeno_core::mirror::{Change, Health};
 use zeno_core::telemetry::event::{ErrorCode, Subsystem};
+use zeno_daemon_proto::msg_request::{Ack, Request as Asked};
 
 use crate::proto::{
     AskingChanged, AttentionChanged, Event, GroupsChanged, MessageGroup as GroupMessage, event,
@@ -277,22 +278,29 @@ impl Session {
         }
     }
 
-    /// Tells the group's daemon the human has read it. Queued rather than waited on, so it is
+    /// Tells the group's daemon the human has read it as far as they have had on screen, `through`,
+    /// and says whether that is all that waits there. Queued rather than waited on, so it is
     /// safe under the session's lock, like [`Session::report_seen`]; one that finds its daemon
     /// disconnected is not held, since what waits is said again when it comes back.
-    fn read_as_human(&self, group: &GroupKey) {
+    fn read_through(&self, group: &GroupKey, waiting: &HumanNotice, through: u64) -> bool {
+        if through < waiting.first {
+            return false;
+        }
+        let ack = Ack { group: group.group.clone(), through, ..Default::default() };
         let sent = self
             .backends
             .get(&group.daemon)
-            .is_some_and(|backend| backend.follower.read_as_human(&group.group));
+            .is_some_and(|backend| backend.follower.as_human(Asked::Ack(ack)).is_some());
         log::info(
             "attention.message.read",
             fields! {
                 "daemon" => group.daemon.to_string(),
                 "group" => group.group.clone(),
+                "through" => through,
                 "sent" => sent,
             },
         );
+        through >= waiting.last
     }
 
     /// One pane's agent as this window paints it, from what its daemon said: `waiting` for an
@@ -887,9 +895,9 @@ pub(super) fn announce_attention(pane: &PaneKey, attend: Attend) {
 }
 
 /// What waits for the human in a group moved: a message arrived for them, or they read it
-/// (MIP-4, section 10; Fencil: messaging-human-participant-and-home). The human already reading the
-/// group's conversation is the human reading
-/// it, so the daemon is told that instead of anybody being interrupted.
+/// (MIP-4, section 10; Fencil: messaging-human-participant-and-home). In the group's conversation
+/// nobody is interrupted: what has been on screen there is read, and a message still below it asks
+/// from the list alone, with no banner over the thread that holds it.
 pub(super) fn human_noticed(daemon: &DaemonId, group: &str) {
     let key = GroupKey { daemon: daemon.clone(), group: group.to_string() };
     let attend = {
@@ -898,18 +906,20 @@ pub(super) fn human_noticed(daemon: &DaemonId, group: &str) {
             poison::lock(&backend.mirror, "mirror").human_notice(group).cloned()
         });
         let waiting = notice.as_ref().is_some_and(|notice| notice.count > 0);
-        let looking = waiting && session.looking_at_conversation(&key);
+        let looking = waiting && session.looking_at_conversation(&key).is_some();
+        let read = looking
+            && notice.as_ref().is_some_and(|notice| {
+                let through = session.seen_as_it_arrives(&key, notice.first);
+                session.read_through(&key, notice, through)
+            });
         let previous = session.attention.human_notice(&key).map(|notice| notice.last);
-        let latest = notice.as_ref().filter(|_| waiting && !looking).map(|notice| notice.last);
+        let latest = notice.as_ref().filter(|_| waiting && !read).map(|notice| notice.last);
         if latest.is_none() {
             session.asking_previews.remove(&key);
         }
-        if looking {
-            session.read_as_human(&key);
-        }
         let fetch = session.banners.noticed(&key, notice.as_ref(), looking);
         (
-            session.attention.messaged(&key, notice, looking, clock::wall_clock_millis()),
+            session.attention.messaged(&key, notice, read, clock::wall_clock_millis()),
             fetch,
             latest.filter(|seq| Some(*seq) != previous),
         )
@@ -929,9 +939,9 @@ pub(super) fn human_noticed(daemon: &DaemonId, group: &str) {
 }
 
 /// Groups whose conversation the human has just come to look at, in a window that came to the
-/// front or was focused, while a message there waits for them: the human reading them. Each is
-/// read, and stops asking now rather than once the daemon has said so, as a pane somebody looks
-/// at does.
+/// front or was focused, while a message there waits for them. What they have had on screen is
+/// read, and a group with nothing else waiting stops asking now rather than once the daemon has
+/// said so, as a pane somebody looks at does.
 pub(super) fn read_what_is_looked_at() {
     let withdrawn: Vec<(GroupKey, Attend)> = {
         let mut session = poison::lock(&SESSION, "session");
@@ -946,11 +956,15 @@ pub(super) fn read_what_is_looked_at() {
             .collect();
         let mut withdrawn = Vec::new();
         for key in asking {
-            if !session.looking_at_conversation(&key) {
+            let Some(sight) = session.looking_at_conversation(&key) else { continue };
+            session.banners.noticed(&key, None, true);
+            let read = session
+                .attention
+                .human_notice(&key)
+                .is_some_and(|waiting| session.read_through(&key, waiting, sight.through));
+            if !read {
                 continue;
             }
-            session.read_as_human(&key);
-            session.banners.noticed(&key, None, true);
             if let Some(attend) =
                 session.attention.messaged(&key, None, true, clock::wall_clock_millis())
             {

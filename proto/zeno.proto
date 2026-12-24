@@ -135,6 +135,7 @@ message Request {
     RunAction run_action = 126;
     SetPanePluginSettings set_pane_plugin_settings = 127;
     FindPane find_pane = 128;
+    ConversationSeen conversation_seen = 129;
     ListActions list_actions = 157;
     AnswerPluginPrompt answer_plugin_prompt = 177;
     SearchPluginPrompt search_plugin_prompt = 178;
@@ -3063,6 +3064,17 @@ message SaveDraft {
   // Posted to reach its recipients the other way from how the group delivers: the message box's
   // toggle.
   bool against_delivery = 9;
+}
+
+// How much of a conversation the window has drawn where the person can see it. While they are in
+// the conversation, that much of the group is read for them.
+message ConversationSeen {
+  string daemon_id = 1;
+  string group = 2;
+  // The newest message whose start has been on screen, or 0 for none.
+  uint64 through = 3;
+  // The end of the thread is on screen, where a new message is scrolled into view as it arrives.
+  bool at_end = 4;
 }
 
 // Fetches the page of the group's log before the earliest entry the conversation holds, for every

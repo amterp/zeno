@@ -2544,6 +2544,19 @@ public enum Core {
     sendLater(request, queue: conversationActions) { _ in then() }
   }
 
+  /// Says how much of a conversation has been on screen: the newest message whose start was, and
+  /// whether the end of the thread is now.
+  static func conversationSeen(_ group: ConversationGroup, through: UInt64, atEnd: Bool) {
+    var seen = Zeno_ConversationSeen()
+    seen.daemonID = group.daemon
+    seen.group = group.group
+    seen.through = through
+    seen.atEnd = atEnd
+    var request = Zeno_Request()
+    request.conversationSeen = seen
+    _ = send(request)
+  }
+
   @MainActor
   static func loadEarlier(_ group: ConversationGroup) {
     var earlier = Zeno_LoadEarlier()
@@ -3462,6 +3475,7 @@ public enum Core {
     case .postFromConversation: return "post_from_conversation"
     case .saveDraft: return "save_draft"
     case .loadEarlier: return "load_earlier"
+    case .conversationSeen: return "conversation_seen"
     case .pauseGroup: return "pause_group"
     case .readReopening: return "read_reopening"
     case .askForWindow: return "ask_for_window"

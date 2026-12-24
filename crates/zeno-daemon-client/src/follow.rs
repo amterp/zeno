@@ -494,16 +494,6 @@ impl Follower {
         }
     }
 
-    /// Reads a group as the human, who is looking at its conversation, and says whether it was
-    /// sent. Not held for a later connection: the next look reads it then.
-    pub fn read_as_human(&self, group: &str) -> bool {
-        let Some(control) = self.connection.control() else {
-            return false;
-        };
-        drop(control.read_as_human(group));
-        true
-    }
-
     /// Asks the daemon's messaging something as the human, for the caller to wait on. None while
     /// not connected.
     pub fn as_human(&self, request: proto::msg_request::Request) -> Option<Pending> {

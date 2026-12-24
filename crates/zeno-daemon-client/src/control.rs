@@ -744,18 +744,6 @@ impl Control {
         self.ask(session(session_request::Request::Shown(shown)))
     }
 
-    /// Reads a group's messages as the human, which is what the human looking at the group's
-    /// conversation is: the daemon then says nothing waits for them there (MIP-4, section 10;
-    /// Fencil: messaging-human-participant-and-home).
-    pub fn read_as_human(&self, group: &str) -> Pending {
-        use proto::msg_request::{Read, Request};
-        self.as_human(Request::Read(Read {
-            group: Some(group.to_string()),
-            exact_group: true,
-            ..Read::default()
-        }))
-    }
-
     /// Sends a messaging request from the native window as the human.
     pub fn as_human(&self, request: proto::msg_request::Request) -> Pending {
         self.ask(Service::Msg(proto::MsgRequest {
