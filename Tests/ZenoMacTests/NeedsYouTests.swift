@@ -356,6 +356,57 @@ struct NeedsYouTests {
     #expect(groups == ["local/g"])
   }
 
+  private func click(_ type: NSEvent.EventType, in view: NSView, count: Int) -> NSEvent {
+    let middle = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+    return NSEvent.mouseEvent(
+      with: type, location: middle, modifierFlags: [], timestamp: 0, windowNumber: 0,
+      context: nil, eventNumber: 0, clickCount: count, pressure: 1)!
+  }
+
+  @Test("the later clicks of a double click act on no other card and no agent's row")
+  func aDoubleClickActsOnce() throws {
+    let list = sidebar(
+      entries: [entry("done", pane: "w1:p3"), entry("blocked", pane: "w1:p1")],
+      roster: roster([p1, p3]), agents: agents)
+    var picked: [PaneKey] = []
+    list.onPanePicked = { picked.append($0) }
+    let row = CGPoint(x: list.bounds.midX, y: list.bounds.maxY - 40)
+
+    let first = list.needsYou.shownCards[0]
+    list.currentEvent = { click(.leftMouseDown, in: first, count: 1) }
+    #expect(list.hitTest(row) !== list)
+    first.mouseDown(with: click(.leftMouseDown, in: first, count: 1))
+    first.mouseUp(with: click(.leftMouseUp, in: first, count: 1))
+    list.asking = [entry("blocked", pane: "w1:p1")]
+    list.layoutSubtreeIfNeeded()
+    let next = list.needsYou.shownCards[0]
+    for count in 2...3 {
+      list.currentEvent = { click(.leftMouseDown, in: next, count: count) }
+      #expect(list.hitTest(row) === list, "click \(count) reached an agent's row")
+      next.mouseDown(with: click(.leftMouseDown, in: next, count: count))
+      next.mouseUp(with: click(.leftMouseUp, in: next, count: count))
+    }
+    #expect(picked == [p3.key])
+
+    list.currentEvent = { click(.leftMouseDown, in: next, count: 1) }
+    #expect(list.hitTest(row) !== list, "a new click is a row's again")
+  }
+
+  @Test("a card replaced between the press and the release is not picked")
+  func aReplacedCardIsNotPicked() {
+    let list = sidebar(
+      entries: [entry("done", pane: "w1:p3")], roster: roster([p1, p3]), agents: agents)
+    var picked: [PaneKey] = []
+    list.onPanePicked = { picked.append($0) }
+    let card = list.needsYou.shownCards[0]
+
+    card.mouseDown(with: click(.leftMouseDown, in: card, count: 1))
+    list.asking = [entry("blocked", pane: "w1:p1")]
+    card.mouseUp(with: click(.leftMouseUp, in: card, count: 1))
+
+    #expect(picked.isEmpty)
+  }
+
   @Test("the header asks to fold an open strip and to open a folded one")
   func theFoldIsARequest() {
     let list = sidebar(

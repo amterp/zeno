@@ -27,6 +27,11 @@ final class NeedsYouStripView: NSView {
   private(set) var cards: [NeedsYouModel.Card] = []
   private(set) var isFolded = false
 
+  /// Whether the clicks being made began with one that picked a card, so that the rest of a double
+  /// click acts on nothing: the card goes at once, and something else moves under the pointer.
+  private(set) var pickedByThisClick = false
+  func clicksBeganAfresh() { pickedByThisClick = false }
+
   /// How many cards have been drawn since this was made. What a change costs: one card for one
   /// agent's change, none for a republish that changed nothing.
   private(set) var redrawCount = 0
@@ -102,6 +107,7 @@ final class NeedsYouStripView: NSView {
   }
 
   private func picked(_ card: NeedsYouModel.Card) {
+    pickedByThisClick = true
     switch card.subject {
     case .pane(let key): onPanePicked?(key)
     case .group(let daemon, let group): onGroupPicked?(daemon, group)
@@ -231,6 +237,7 @@ final class NeedsYouHeader: NSView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
   override func mouseDown(with event: NSEvent) {
+    guard event.clickCount == 1 else { return }
     onPressed?()
   }
 
@@ -424,8 +431,19 @@ final class NeedsYouCardView: NSView {
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+  /// What the card was about when the pointer went down on it: a list arriving before the release
+  /// can put another in its place.
+  private var pressed: NeedsYouModel.Card.Subject?
+
+  override func mouseDown(with event: NSEvent) {
+    pressed = event.clickCount == 1 ? card?.subject : nil
+  }
+
   override func mouseUp(with event: NSEvent) {
-    guard let card, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+    defer { pressed = nil }
+    guard let card, card.subject == pressed,
+      bounds.contains(convert(event.locationInWindow, from: nil))
+    else { return }
     onPressed?(card)
   }
 

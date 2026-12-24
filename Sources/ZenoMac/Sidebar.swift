@@ -1981,6 +1981,19 @@ public final class SidebarView: NSView {
   /// The strip, so a test can read what it draws.
   var needsYou: NeedsYouStripView { strip }
 
+  /// The event being handled, which says how many clicks the press under way makes.
+  var currentEvent: () -> NSEvent? = { NSApp?.currentEvent }
+
+  /// Takes the later presses of a double click that began on a Needs you card, wherever in the
+  /// sidebar they land: with the card gone, that can be an agent's row, which a double click
+  /// renames.
+  override public func hitTest(_ point: NSPoint) -> NSView? {
+    let hit = super.hitTest(point)
+    guard let press = currentEvent(), press.type == .leftMouseDown else { return hit }
+    if press.clickCount == 1 { strip.clicksBeganAfresh() }
+    return strip.pickedByThisClick && hit != nil ? self : hit
+  }
+
   /// Whether some row or card shows how long a state has held, which is whether a minute passing
   /// can change what the list draws.
   var showsTime: Bool {
