@@ -2253,7 +2253,7 @@ extension ZenoWindow {
       guard let pane = row.pane else { return nil }
       let entry = namedPane(pane)
       let menu = ContextMenus.agentRow(
-        pane, onScreen: row.onScreen, canCompact: entry?.compactable ?? false,
+        pane, canCompact: entry?.compactable ?? false,
         canClear: entry?.clearable ?? false, canRestart: !(entry?.resumesAs.isEmpty ?? true),
         canMarkUnread: row.agent?.markableUnread ?? false, quiet: row.quiet,
         helpers: roster.helpers(of: pane), window: name,

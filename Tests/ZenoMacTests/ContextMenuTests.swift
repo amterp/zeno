@@ -42,7 +42,7 @@ struct ContextMenuTests {
       zoom: .init(canAdd: false, canRemove: true, canUnzoom: true), rename: { _ in })
     let covered = PaneKey(daemon: "devenv", pane: "covered")
     let row = ContextMenus.agentRow(
-      covered, onScreen: false, window: "window-2",
+      covered, window: "window-2",
       zoom: .init(canAdd: true, canRemove: false, canUnzoom: true), rename: { _ in })
 
     #expect(item("Add to Zoom", in: pane)?.isEnabled == false)
@@ -142,7 +142,7 @@ struct ContextMenuTests {
     _ = recorder()
     let menu = ContextMenus.pane(
       laptopPane, surface: nil, machines: ["laptop", "devenv"], rename: { _ in })
-    let row = ContextMenus.agentRow(laptopPane, onScreen: true, rename: { _ in })
+    let row = ContextMenus.agentRow(laptopPane, rename: { _ in })
     let tab = ContextMenus.tab("t1", firstPane: laptopPane, machines: [], rename: { _ in })
 
     let onMachines = item("Split Right", in: menu)?.submenu?.items ?? []
@@ -308,7 +308,7 @@ struct ContextMenuTests {
       ContextMenus.pane(
         laptopPane, surface: nil, machines: [], rename: { _ in }, close: { closed.append($0) }),
       ContextMenus.agentRow(
-        laptopPane, onScreen: true, rename: { _ in }, close: { closed.append($0) }),
+        laptopPane, rename: { _ in }, close: { closed.append($0) }),
       ContextMenus.hiddenRow(
         laptopPane, quiet: false, rename: { _ in }, close: { closed.append($0) }),
     ]
@@ -376,7 +376,7 @@ struct ContextMenuTests {
     _ = recorder()
     var renamed: [PaneKey] = []
     let menu = ContextMenus.agentRow(
-      laptopPane, onScreen: false, rename: { renamed.append($0) })
+      laptopPane, rename: { renamed.append($0) })
 
     choose("Rename Pane…", in: menu)
 
@@ -392,7 +392,7 @@ struct ContextMenuTests {
       {
         ContextMenus.pane(laptopPane, surface: nil, machines: [], canCompact: $0, rename: { _ in })
       },
-      { ContextMenus.agentRow(laptopPane, onScreen: false, canCompact: $0, rename: { _ in }) },
+      { ContextMenus.agentRow(laptopPane, canCompact: $0, rename: { _ in }) },
     ]
     for menu in menus {
       #expect(item("Compact Agent", in: menu(false))?.isEnabled == false)
@@ -406,7 +406,7 @@ struct ContextMenuTests {
     _ = recorder()
     let menus: [(Bool) -> NSMenu] = [
       { ContextMenus.pane(laptopPane, surface: nil, machines: [], canClear: $0, rename: { _ in }) },
-      { ContextMenus.agentRow(laptopPane, onScreen: false, canClear: $0, rename: { _ in }) },
+      { ContextMenus.agentRow(laptopPane, canClear: $0, rename: { _ in }) },
     ]
     for menu in menus {
       #expect(item("Clear Context", in: menu(false))?.isEnabled == false)
@@ -419,7 +419,7 @@ struct ContextMenuTests {
     let recorder = recorder()
     let menus = [
       ContextMenus.pane(laptopPane, surface: nil, machines: [], canClear: true, rename: { _ in }),
-      ContextMenus.agentRow(laptopPane, onScreen: false, canClear: true, rename: { _ in }),
+      ContextMenus.agentRow(laptopPane, canClear: true, rename: { _ in }),
     ]
     let mark = recorder.requests.count
 
@@ -443,7 +443,7 @@ struct ContextMenuTests {
         laptopPane, surface: nil, machines: [], canMarkUnread: can, rename: { _ in })
     }
     let rowMenu = { (can: Bool) in
-      ContextMenus.agentRow(otherPane, onScreen: false, canMarkUnread: can, rename: { _ in })
+      ContextMenus.agentRow(otherPane, canMarkUnread: can, rename: { _ in })
     }
     let mark = recorder.requests.count
 
@@ -476,7 +476,7 @@ struct ContextMenuTests {
       },
       {
         ContextMenus.agentRow(
-          laptopPane, onScreen: false, canRestart: $0, rename: { _ in },
+          laptopPane, canRestart: $0, rename: { _ in },
           restart: { asked.append($0) })
       },
     ]
@@ -498,7 +498,7 @@ struct ContextMenuTests {
     let recorder = recorder()
     let menus = [
       ContextMenus.pane(laptopPane, surface: nil, machines: [], canCompact: true, rename: { _ in }),
-      ContextMenus.agentRow(laptopPane, onScreen: false, canCompact: true, rename: { _ in }),
+      ContextMenus.agentRow(laptopPane, canCompact: true, rename: { _ in }),
     ]
     let mark = recorder.requests.count
 
@@ -513,23 +513,19 @@ struct ContextMenuTests {
     #expect(sent.allSatisfy { $0.focus.isEmpty })
   }
 
-  /// The core refuses to close a pane no region shows, and a menu should not offer what it will
-  /// refuse.
-  @Test("an agent row offers Close Pane only for a pane on screen")
+  @Test("an agent row offers Close Pane, whichever tab its pane is in")
   func anAgentRowsMenu() {
     _ = recorder()
-    let offScreen = ContextMenus.agentRow(laptopPane, onScreen: false, rename: { _ in })
-    let shown = ContextMenus.agentRow(laptopPane, onScreen: true, rename: { _ in })
+    let menu = ContextMenus.agentRow(laptopPane, rename: { _ in })
 
     #expect(
-      titles(offScreen) == [
+      titles(menu) == [
         "Mark as Unread", "-",
         "Rename Pane…", "Compact Agent", "Clear Context", "Restart Agent…", "Move Pane to New Tab",
         "Hide Pane", "New Floating Pane", "Float Pane", "Float Pane in Window",
         "Quiet Pane", "-", "Copy Pane ID", "-", "Close Pane",
       ])
-    #expect(item("Close Pane", in: offScreen)?.isEnabled == false)
-    #expect(item("Close Pane", in: shown)?.isEnabled == true)
+    #expect(item("Close Pane", in: menu)?.isEnabled == true)
   }
 
   /// Hiding and quieting act on the pane that was right-clicked. Quiet goes as a toggle, which is
@@ -539,7 +535,7 @@ struct ContextMenuTests {
     let recorder = recorder()
     let menus = [
       ContextMenus.pane(laptopPane, surface: nil, machines: [], quiet: true, rename: { _ in }),
-      ContextMenus.agentRow(laptopPane, onScreen: false, quiet: true, rename: { _ in }),
+      ContextMenus.agentRow(laptopPane, quiet: true, rename: { _ in }),
     ]
     let mark = recorder.requests.count
 
@@ -559,7 +555,7 @@ struct ContextMenuTests {
     #expect(hidden.count == 2 && quieted.count == 2)
     #expect(hidden.allSatisfy { $0.daemonID == "laptop" && $0.paneID == "p1w3r07bsd" })
     #expect(quieted.allSatisfy { $0.paneID == "p1w3r07bsd" && !$0.hasQuiet })
-    let loud = ContextMenus.agentRow(laptopPane, onScreen: true, rename: { _ in })
+    let loud = ContextMenus.agentRow(laptopPane, rename: { _ in })
     #expect(item("Quiet Pane", in: loud)?.state == .off)
   }
 
@@ -597,7 +593,7 @@ struct ContextMenuTests {
   func aParentsRowShowsAndHidesItsHelpers() async {
     let recorder = recorder()
     let helpers = ContextMenuModel.Helpers(canShow: true, canHide: false)
-    let menu = ContextMenus.agentRow(laptopPane, onScreen: true, helpers: helpers, rename: { _ in })
+    let menu = ContextMenus.agentRow(laptopPane, helpers: helpers, rename: { _ in })
     let mark = recorder.requests.count
 
     #expect(
@@ -625,7 +621,7 @@ struct ContextMenuTests {
     #expect(shown.map(\.paneID) == ["p1w3r07bsd"])
     #expect(shown.map(\.takeFocus) == [true])
     #expect(hidden.map(\.paneID) == ["p1w3r07bsd"] && hidden.allSatisfy { $0.daemonID == "laptop" })
-    let plain = ContextMenus.agentRow(laptopPane, onScreen: true, rename: { _ in })
+    let plain = ContextMenus.agentRow(laptopPane, rename: { _ in })
     #expect(item("Show Helpers", in: plain) == nil)
   }
 
@@ -642,7 +638,7 @@ struct ContextMenuTests {
       })
     var told: [String] = []
     let menu = ContextMenus.agentRow(
-      laptopPane, onScreen: true, rename: { _ in }, refused: { told.append("\($0): \($1)") })
+      laptopPane, rename: { _ in }, refused: { told.append("\($0): \($1)") })
 
     choose("Quiet Pane", in: menu)
     await settled()
@@ -746,7 +742,7 @@ struct ContextMenuTests {
     let tab = ContextMenus.tab(
       "t1", firstPane: nil, machines: [], color: colorMenu("", palette: palette), rename: { _ in })
     let row = ContextMenus.agentRow(
-      laptopPane, onScreen: true, color: colorMenu("red", palette: palette), rename: { _ in })
+      laptopPane, color: colorMenu("red", palette: palette), rename: { _ in })
     let hidden = ContextMenus.hiddenRow(
       laptopPane, quiet: false, color: colorMenu(red.hex, palette: palette), rename: { _ in })
 
@@ -827,7 +823,7 @@ struct ContextMenuTests {
         picker.open(for: tabHost, title: "Tab Color", color: initial, save: save)
       }, rename: { _ in })
     let row = ContextMenus.agentRow(
-      laptopPane, onScreen: true, window: "window-3",
+      laptopPane, window: "window-3",
       color: ContextMenus.ColorMenu(current: "", palette: palette) { initial, save in
         picker.open(for: paneHost, title: "Pane Color", color: initial, save: save)
       }, rename: { _ in })

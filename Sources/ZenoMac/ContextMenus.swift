@@ -184,13 +184,12 @@ public enum ContextMenuModel {
   ///
   /// Compact Agent is greyed out on both menus where the pane's daemon says nothing would be
   /// typed: no agent, or one whose manifest gives no compact line. Restart Agent is greyed out
-  /// where there is no session to resume. It is offered off screen, unlike Close, because it
-  /// asks first and the pane is still there afterwards, running its agent again.
+  /// where there is no session to resume.
   ///
   /// A pane with helpers gets Show Helpers and Hide Helpers beside Hide Pane; one with none gets
   /// neither, which is most panes.
   public static func agentRow(
-    onScreen: Bool, canCompact: Bool = false, canClear: Bool = false, canRestart: Bool = false,
+    canCompact: Bool = false, canClear: Bool = false, canRestart: Bool = false,
     canMarkUnread: Bool = false, quiet: Bool = false, helpers: Helpers? = nil,
     color: ContextEntry? = nil, floatingMinimized: Bool? = nil, zoom: Zoom? = nil
   ) -> [ContextEntry] {
@@ -215,14 +214,12 @@ public enum ContextMenuModel {
       .separator,
       .item(.copyPaneID),
       .separator,
-      .item(.action("close_pane"), enabled: onScreen),
+      .item(.action("close_pane")),
     ]
     return entries
   }
 
-  /// A hidden pane's row. Close is offered although nothing shows the pane: the rule that greys
-  /// it out on an agent row keeps a destructive verb to panes somebody can see, and a hidden pane
-  /// is one somebody put away on purpose and is looking at in this list.
+  /// A hidden pane's row.
   public static func hiddenRow(
     quiet: Bool, helpers: Helpers? = nil, color: ContextEntry? = nil
   ) -> [ContextEntry] {
@@ -513,7 +510,7 @@ public enum ContextMenus {
   /// and the window asks first. So is `close`, because closing a pane that runs an agent ends it
   /// too; a menu with no `close` closes at once, which only a test wants.
   public static func agentRow(
-    _ pane: PaneKey, onScreen: Bool, canCompact: Bool = false, canClear: Bool = false,
+    _ pane: PaneKey, canCompact: Bool = false, canClear: Bool = false,
     canRestart: Bool = false, canMarkUnread: Bool = false, quiet: Bool = false,
     helpers: ContextMenuModel.Helpers? = nil, pasteboard: NSPasteboard = .general,
     window: String = "", color: ColorMenu? = nil, floatingMinimized: Bool? = nil,
@@ -525,7 +522,7 @@ public enum ContextMenus {
   ) -> NSMenu {
     ContextMenu.build(
       ContextMenuModel.agentRow(
-        onScreen: onScreen, canCompact: canCompact, canClear: canClear, canRestart: canRestart,
+        canCompact: canCompact, canClear: canClear, canRestart: canRestart,
         canMarkUnread: canMarkUnread, quiet: quiet, helpers: helpers, color: color?.entry,
         floatingMinimized: floatingMinimized, zoom: zoom),
       subject: subject(pane), window: window
