@@ -588,13 +588,19 @@ struct ConversationTests {
         opening: 2, scrolledFor: 2, before: rows, after: after, yours: yours, keeping: keeping,
         atEnd: false)
     }
-    #expect(next(rows + ["m:5"], yours: ["m:5"]) == .follow)
+    #expect(next(rows + ["m:5"], yours: ["m:5"]) == .yours)
     #expect(
-      next(rows + ["m:5", "m:6"], yours: ["m:5"]) == .follow, "an answer came with it")
+      next(rows + ["m:5", "m:6"], yours: ["m:5"]) == .yours, "an answer came with it")
     #expect(next(rows + ["m:5"], yours: ["m:3"]) == nil, "one of yours was there before")
     #expect(
       next(["m:1", "m:2"] + rows + ["m:5"], yours: ["m:1"]) == nil,
       "one of yours in an earlier page is not a new message")
+    #expect(
+      next(["m:1", "m:2"] + rows + ["m:5"], yours: ["m:5"], keeping: "d:1") == .yours,
+      "sent while an earlier page was on its way, and arriving with it")
+    #expect(
+      next(["m:1", "m:2"] + rows, yours: [], keeping: ThreadScroll.end) == .keep(ThreadScroll.end),
+      "the page landing after a message of yours leaves the thread at its end")
   }
 
   @Test("the window's view says which conversation it shows")

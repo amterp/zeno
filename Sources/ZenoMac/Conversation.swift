@@ -754,7 +754,8 @@ struct ConversationThreadView: View {
   @State private var scrolledFor: Int?
   /// Whether the end of the thread is on screen, which is when a new message scrolls to it.
   @State private var atEnd = true
-  /// The row that was first when "Load earlier" was chosen, to stay on once the page lands.
+  /// The row that was first when "Load earlier" was chosen, to stay on once the page lands, or
+  /// the end once the human has sent something since.
   @State private var keeping: String?
   /// Which question's answer holds the keyboard, if one does.
   @FocusState private var answerFocus: AnswerFocus?
@@ -782,7 +783,7 @@ struct ConversationThreadView: View {
             )
             .id(entry.id)
           }
-          Color.clear.frame(height: 1).id("end")
+          Color.clear.frame(height: 1).id(ThreadScroll.end)
             .onAppear { atEnd = true }
             .onDisappear { atEnd = false }
         }
@@ -823,8 +824,12 @@ struct ConversationThreadView: View {
     case .keep(let row):
       keeping = nil
       proxy.scrollTo(row, anchor: .top)
+    case .yours:
+      let pageLanded = before.first != after.first
+      keeping = keeping == nil || pageLanded ? nil : ThreadScroll.end
+      proxy.scrollTo(ThreadScroll.end, anchor: .bottom)
     case .follow:
-      proxy.scrollTo("end", anchor: .bottom)
+      proxy.scrollTo(ThreadScroll.end, anchor: .bottom)
     case nil:
       break
     }
@@ -842,6 +847,11 @@ enum ThreadScroll: Equatable {
   case keep(String)
   /// To the end, after a new message.
   case follow
+  /// To the end, after a message of the human's own.
+  case yours
+
+  /// The row below every message.
+  static let end = "end"
 
   static func next(
     opening: Int, scrolledFor: Int?, before: [String], after: [String], yours: Set<String> = [],
@@ -849,17 +859,18 @@ enum ThreadScroll: Equatable {
   ) -> ThreadScroll? {
     guard !after.isEmpty else { return nil }
     if scrolledFor != opening {
-      return .open(after.contains("unread") ? "unread" : "end")
+      return .open(after.contains("unread") ? "unread" : end)
     }
-    if let keeping, before.first != after.first, after.contains(keeping) {
+    let arrived = before.isEmpty ? [] : arrived(from: before, to: after)
+    if arrived.contains(where: yours.contains) { return .yours }
+    if let keeping, before.first != after.first, after.contains(keeping) || keeping == end {
       return .keep(keeping)
     }
     // Rows that were not there before are the thread arriving, not a message: an opening that
     // changed the rows too is told twice, and the second telling would scroll past the unread
     // line to the end.
     guard !before.isEmpty, before.last != after.last else { return nil }
-    return atEnd || arrived(from: before, to: after).contains(where: yours.contains)
-      ? .follow : nil
+    return atEnd ? .follow : nil
   }
 
   /// The rows below every row that was there before, which leaves out an earlier page.
