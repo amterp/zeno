@@ -1221,7 +1221,11 @@ extension SurfaceView {
       let empty = CopyGridInfo(
         cols: 0, rows: 0, totalRows: 0, viewportTopRow: 0, rowsTrimmed: 0,
         cursorCol: 0, cursorRow: 0, isAlternateScreen: false)
-      _ = copyStep(pane: pane, grid: currentSurface?.copyGridInfo() ?? empty, kind: .exit(true))
+      let step = copyStep(
+        pane: pane, grid: currentSurface?.copyGridInfo() ?? empty, kind: .exit(true))
+      if case .effect(let effect) = step, let row = effect.scrollToRow {
+        currentSurface?.scrollToRow(row)
+      }
     }
     onCopyModeChanged?(nil)
   }

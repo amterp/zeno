@@ -77,8 +77,10 @@ impl Modes {
                 ("enter", 0usize, CopyStep::Done(effect))
             }
             Some(copy_mode_step::Kind::Exit(_)) => {
-                self.lock().remove(&key);
-                ("exit", 0, CopyStep::Done(inactive_effect(grid)))
+                let entry = self.lock().remove(&key).filter(|entry| entry.window == window);
+                let effect =
+                    entry.map_or_else(|| inactive_effect(grid), |mut entry| entry.mode.leave(grid));
+                ("exit", 0, CopyStep::Done(effect))
             }
             Some(copy_mode_step::Kind::SyncClampToViewport(clamp)) => (
                 "sync",

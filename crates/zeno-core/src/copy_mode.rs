@@ -8,6 +8,11 @@ use crate::input::{Key, KeyAction, KeyEvent, Modifiers};
 
 const MAX_WORD_SCAN_ROWS: usize = 64;
 
+/// A row past the end of any screen, which a terminal takes as the live bottom. Output can arrive
+/// between reading the grid and scrolling, and a terminal sent to the row that was the bottom
+/// would then stop just short of it and never follow its output again.
+const LIVE_BOTTOM: u64 = u32::MAX as u64;
+
 /// Active-screen geometry and scrollback counters read from a surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct GridInfo {
@@ -30,6 +35,9 @@ impl GridInfo {
     }
     fn max_vp(self) -> u64 {
         self.total_rows.saturating_sub(u64::from(self.rows))
+    }
+    fn scroll_target(self, row: u64) -> u64 {
+        if row >= self.max_vp() { LIVE_BOTTOM } else { row }
     }
     fn to_abs(self, screen_row: u64) -> u64 {
         self.rows_trimmed.saturating_add(screen_row)
@@ -259,6 +267,10 @@ pub struct CopyMode {
     anchor: Option<(u64, u16)>,
     selection_kind: SelectionKind,
     is_alternate_screen: bool,
+    /// The grid as the last step left it, which says whether output has moved the view since.
+    seen: GridInfo,
+    /// The view's top row when copy mode last kept it from following output.
+    held_abs_row: Option<u64>,
     pending: Option<PendingScan>,
     keymap: CopyKeymap,
 }
@@ -274,6 +286,8 @@ impl CopyMode {
             anchor: None,
             selection_kind: SelectionKind::None,
             is_alternate_screen: grid.is_alternate_screen,
+            seen: grid,
+            held_abs_row: None,
             pending: None,
             keymap: CopyKeymap,
         };
@@ -282,6 +296,7 @@ impl CopyMode {
     }
 
     pub fn sync(&mut self, grid: GridInfo, clamp_to_viewport: bool) -> CopyEffect {
+        self.keep_hold_through_resize(grid);
         let cleared = self.reconcile_screen(grid);
         if clamp_to_viewport && grid.rows > 0 {
             let vp_top = grid.viewport_top_row.min(grid.max_vp());
@@ -291,12 +306,74 @@ impl CopyMode {
             self.cursor_abs_row = grid.to_abs(row);
         }
         self.cursor_col = self.cursor_col.min(grid.max_col());
-        let mut eff = self.effect(grid, None, self.cursor_wide);
+        let held = if clamp_to_viewport { None } else { self.hold_view(grid) };
+        let mut eff = self.effect(grid, held, self.cursor_wide);
         eff.clear_selection = cleared && eff.selection.is_none();
+        self.saw(grid, &eff);
         eff
     }
 
+    fn hold_view(&mut self, grid: GridInfo) -> Option<u64> {
+        let held = self.view_before_output(grid);
+        self.held_abs_row = held.map(|row| grid.to_abs(row)).or(self.held_abs_row);
+        held
+    }
+
+    /// A resize wraps lines anew and so numbers the rows anew, while the view stays on its text.
+    fn keep_hold_through_resize(&mut self, grid: GridInfo) {
+        let was = self.seen;
+        let resized = (was.cols, was.rows) != (grid.cols, grid.rows)
+            && was.is_alternate_screen == grid.is_alternate_screen;
+        if resized && self.held_abs_row == Some(was.to_abs(was.viewport_top_row)) {
+            self.held_abs_row = Some(grid.to_abs(grid.viewport_top_row));
+        }
+    }
+
+    /// The row to put the view back on when it sat at the live bottom and new output took it
+    /// along. A terminal stops following once it is scrolled off the bottom, so this happens
+    /// once for each stay there.
+    fn view_before_output(&self, grid: GridInfo) -> Option<u64> {
+        let was = self.seen;
+        let end = |grid: GridInfo| grid.to_abs(grid.total_rows);
+        let same_screen = (was.cols, was.rows, was.is_alternate_screen)
+            == (grid.cols, grid.rows, grid.is_alternate_screen);
+        let followed = was.viewport_top_row >= was.max_vp()
+            && grid.viewport_top_row >= grid.max_vp()
+            && end(grid) > end(was);
+        (same_screen && followed).then(|| grid.to_screen(was.to_abs(was.viewport_top_row)))
+    }
+
+    fn saw(&mut self, grid: GridInfo, effect: &CopyEffect) {
+        self.seen = GridInfo { viewport_top_row: effect.viewport_top_row, ..grid };
+    }
+
     pub fn handle_key(&mut self, key: &KeyEvent, grid: GridInfo) -> CopyStep {
+        self.step_in_held_view(grid, |mode, grid| mode.key_step(key, grid))
+    }
+
+    pub fn supply_row(&mut self, screen_row: u64, cells: &[CellInfo], grid: GridInfo) -> CopyStep {
+        self.step_in_held_view(grid, |mode, grid| mode.row_step(screen_row, cells, grid))
+    }
+
+    /// Takes a step from the view the person was looking at, since a key can come before the
+    /// sync that would have put it back.
+    fn step_in_held_view(
+        &mut self,
+        grid: GridInfo,
+        step: impl FnOnce(&mut Self, GridInfo) -> CopyStep,
+    ) -> CopyStep {
+        self.keep_hold_through_resize(grid);
+        let held = self.hold_view(grid);
+        let viewed = GridInfo { viewport_top_row: held.unwrap_or(grid.viewport_top_row), ..grid };
+        let mut outcome = step(self, viewed);
+        if let CopyStep::Done(effect) = &mut outcome {
+            effect.scroll_to_row = effect.scroll_to_row.or(held);
+            self.saw(grid, effect);
+        }
+        outcome
+    }
+
+    fn key_step(&mut self, key: &KeyEvent, grid: GridInfo) -> CopyStep {
         self.pending = None;
         let cleared = self.reconcile_screen(grid);
         let Some(cmd) = self.keymap.resolve(key) else {
@@ -307,7 +384,7 @@ impl CopyMode {
         self.run_command(cmd, grid, cleared)
     }
 
-    pub fn supply_row(&mut self, screen_row: u64, cells: &[CellInfo], grid: GridInfo) -> CopyStep {
+    fn row_step(&mut self, screen_row: u64, cells: &[CellInfo], grid: GridInfo) -> CopyStep {
         let Some(scan) = self.pending.take() else {
             return CopyStep::Done(self.effect(grid, None, self.cursor_wide));
         };
@@ -636,18 +713,28 @@ impl CopyMode {
         self.effect(grid, scroll_to, wide)
     }
 
+    /// Ends copy mode from outside it, as a paste or the chord that started it does.
+    pub fn leave(&mut self, grid: GridInfo) -> CopyEffect {
+        self.keep_hold_through_resize(grid);
+        self.exit_effect(grid, false)
+    }
+
     fn exit_effect(&self, grid: GridInfo, copy: bool) -> CopyEffect {
+        // A pane that followed its output before copy mode held it goes back to following. One
+        // that somebody scrolled stays where they left it.
+        let still_held =
+            self.held_abs_row.is_some_and(|row| grid.to_screen(row) == grid.viewport_top_row);
         CopyEffect {
             active: false,
             cursor_screen_row: grid.to_screen(self.cursor_abs_row),
             cursor_col: self.cursor_col.min(grid.max_col()),
             cursor_wide: false,
-            viewport_top_row: grid.viewport_top_row,
+            viewport_top_row: if still_held { grid.max_vp() } else { grid.viewport_top_row },
             total_rows: grid.total_rows,
             mode_label: SelectionKind::None.label(),
             selection: None,
             clear_selection: true,
-            scroll_to_row: None,
+            scroll_to_row: still_held.then_some(LIVE_BOTTOM),
             copy_selection: copy,
             open_find: false,
         }
@@ -666,7 +753,7 @@ impl CopyMode {
             mode_label: self.selection_kind.label(),
             selection: self.compute_selection(grid, cur_row, cur_col, cursor_wide),
             clear_selection: false,
-            scroll_to_row,
+            scroll_to_row: scroll_to_row.map(|row| grid.scroll_target(row)),
             copy_selection: false,
             open_find: false,
         }
@@ -855,6 +942,92 @@ mod tests {
     }
 
     #[test]
+    fn new_output_leaves_the_view_where_it_was() {
+        let mut grid = FakeGrid::new(20, 3, &["r0", "r1", "r2", "r3", "r4", "r5"]);
+        let (mut mode, _) = CopyMode::enter(grid.info);
+        let eff = grid.drive(&mut mode, text_key("k", false));
+        assert_eq!((eff.cursor_screen_row, eff.scroll_to_row), (4, None));
+
+        // Four lines arrive and the terminal, at its bottom, follows them.
+        grid.info.total_rows = 10;
+        grid.info.viewport_top_row = 7;
+        let eff = mode.sync(grid.info, false);
+        assert_eq!((eff.cursor_screen_row, eff.scroll_to_row), (4, Some(3)));
+        assert_eq!(eff.viewport_top_row, 3);
+
+        // It stays there while more arrives, with the scrollback full and dropping its oldest.
+        grid.info.viewport_top_row = 1;
+        grid.info.rows_trimmed = 2;
+        assert_eq!(mode.sync(grid.info, false).scroll_to_row, None);
+
+        // Somebody who scrolls back to the bottom is held there in turn.
+        grid.info.viewport_top_row = 7;
+        assert_eq!(mode.sync(grid.info, false).scroll_to_row, None);
+        grid.info.rows_trimmed = 4;
+        assert_eq!(mode.sync(grid.info, false).scroll_to_row, Some(5));
+    }
+
+    #[test]
+    fn leaving_goes_back_to_following_only_a_view_copy_mode_held() {
+        let mut grid = FakeGrid::new(20, 3, &["r0", "r1", "r2", "r3", "r4", "r5"]);
+        let (mut mode, _) = CopyMode::enter(grid.info);
+        assert_eq!(mode.leave(grid.info).scroll_to_row, None);
+
+        grid.info.total_rows = 10;
+        grid.info.viewport_top_row = 7;
+        assert_eq!(mode.sync(grid.info, false).scroll_to_row, Some(3));
+        grid.info.viewport_top_row = 3;
+        grid.info.total_rows = 12;
+        assert_eq!(mode.leave(grid.info).scroll_to_row, Some(LIVE_BOTTOM));
+        let eff = grid.drive(&mut mode, text_key("q", false));
+        assert_eq!((eff.scroll_to_row, eff.viewport_top_row), (Some(LIVE_BOTTOM), 9));
+
+        grid.info.viewport_top_row = 1;
+        assert_eq!(mode.leave(grid.info).scroll_to_row, None);
+    }
+
+    #[test]
+    fn a_held_view_goes_back_to_following_after_a_resize() {
+        let mut grid = FakeGrid::new(20, 3, &["r0", "r1", "r2", "r3", "r4", "r5"]);
+        let (mut mode, _) = CopyMode::enter(grid.info);
+        grid.info.total_rows = 10;
+        grid.info.viewport_top_row = 7;
+        assert_eq!(mode.sync(grid.info, false).scroll_to_row, Some(3));
+
+        grid.info.cols = 10;
+        grid.info.total_rows = 18;
+        grid.info.viewport_top_row = 5;
+        assert_eq!(mode.clone().leave(grid.info).scroll_to_row, Some(LIVE_BOTTOM));
+        assert_eq!(mode.sync(grid.info, false).scroll_to_row, None);
+        assert_eq!(mode.leave(grid.info).scroll_to_row, Some(LIVE_BOTTOM));
+    }
+
+    #[test]
+    fn a_key_that_comes_before_the_sync_keeps_the_view_too() {
+        let mut grid = FakeGrid::new(20, 3, &["r0", "r1", "r2", "r3", "r4", "r5"]);
+        let (mut mode, _) = CopyMode::enter(grid.info);
+        grid.info.total_rows = 16;
+        grid.info.viewport_top_row = 13;
+        let eff = grid.drive(&mut mode, text_key("v", false));
+        assert_eq!((eff.cursor_screen_row, eff.scroll_to_row), (5, Some(3)));
+        assert_eq!(eff.viewport_top_row, 3);
+
+        grid.info.viewport_top_row = 3;
+        assert_eq!(mode.sync(grid.info, false).scroll_to_row, None);
+        assert_eq!(mode.leave(grid.info).scroll_to_row, Some(LIVE_BOTTOM));
+    }
+
+    #[test]
+    fn a_resize_at_the_bottom_does_not_move_the_view() {
+        let mut grid = FakeGrid::new(20, 3, &["r0", "r1", "r2", "r3", "r4", "r5"]);
+        let (mut mode, _) = CopyMode::enter(grid.info);
+        grid.info.cols = 10;
+        grid.info.total_rows = 9;
+        grid.info.viewport_top_row = 6;
+        assert_eq!(mode.sync(grid.info, false).scroll_to_row, None);
+    }
+
+    #[test]
     fn hjkl_arrows_and_line_motions_clamp_and_scroll() {
         let mut grid = FakeGrid::new(20, 3, &["  foo bar  ", "second", "third", "fourth"]);
         grid.info.cursor_row = 3;
@@ -913,7 +1086,7 @@ mod tests {
 
         let eff = grid.drive(&mut mode, text_key("G", true));
         assert_eq!(eff.cursor_screen_row, 9);
-        assert_eq!(eff.scroll_to_row, Some(6));
+        assert_eq!(eff.scroll_to_row, Some(LIVE_BOTTOM));
 
         let eff = grid.drive(&mut mode, text_key("g", false));
         assert_eq!((eff.cursor_screen_row, eff.cursor_col), (0, 0));
