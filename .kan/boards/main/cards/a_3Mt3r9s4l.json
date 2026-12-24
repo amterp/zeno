@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "tab-can-move-a-half",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3Mt3rfvgu",
+      "body": "2026-12-23: stays ai-proposed. It changes what a documented key does, so it is the owner's to decide. Recommended: as the description says.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798091607879
+    }
+  ],
+  "created_at_millis": 1798091607685,
+  "creator": "Alexander Terp",
+  "description": "In a group conversation, a reply half written to one agent can be sent to another. Start a reply to alpha, let beta post a question with answers, then press Tab and Space: that picks beta's first answer, changes the recipient from alpha to beta, and leaves the text written for alpha in the box. Cmd+Return then sends both to beta. The recipient chip and a small hint under the box are the only signs.\n\nTab reaching the newest question is as documented. What is not said anywhere is what happens to a reply already begun for somebody else.\n\nRecommendation: while the box holds text, Tab goes to the answers of the message the reply is to, and to nothing if it has none. A question from somebody else can still be answered by clicking, and by Tab once the box is empty.\n\nFound by QA on 2026-12-23 (f027) and seen again by a second agent.",
+  "id": "a_3Mt3r9s4l",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b4X",
+  "provenance": "ai-proposed",
+  "title": "Tab can move a half-written reply to a different agent",
+  "type": "bug",
+  "updated_at_millis": 1798091607879,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798091607685}
+  ]
+}
