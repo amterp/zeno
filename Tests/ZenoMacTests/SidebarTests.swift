@@ -2594,6 +2594,20 @@ struct SidebarTests {
     }
   }
 
+  @Test("a minute passing does not change the state's width or whether the directory shows")
+  @MainActor func aPassingMinuteMovesNothing() throws {
+    for state in ["done", "blocked"] {
+      let views = try (10..<60).map { minutes in
+        var timed = agent(state, since: Double(minutes) * 60)
+        timed.decorations = [status("opus·XH")]
+        return try paneRowView(agentPane(), agent: timed, width: SidebarModel.width)
+      }
+      #expect(views[10].shownStateText?.contains("20m") == true)
+      #expect(Set(views.map(\.stateFieldWidth)).count == 1, "\(state) changes width")
+      #expect(Set(views.map(\.shownDirectory)).count == 1, "\(state)'s directory comes and goes")
+    }
+  }
+
   @Test("a long reason for waiting is cut, and leaves the directory and the status their room")
   @MainActor func aLongReasonGivesWay() throws {
     var waiting = agent("waiting", waiting: "the whole test suite and then the release build")

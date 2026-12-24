@@ -601,7 +601,10 @@ final class SidebarRowView: NSView {
       stateText = NSAttributedString(
         string: row.stateLine,
         attributes: [
-          .font: NSFont.systemFont(ofSize: 11, weight: loud ? .semibold : .regular),
+          // Digits of one width, so that a minute passing does not move what follows the time, or
+          // leave out a directory that the minute before had room for.
+          .font: NSFont.monospacedDigitSystemFont(
+            ofSize: 11, weight: loud ? .semibold : .regular),
           .foregroundColor: word, .paragraphStyle: Self.truncating(.byTruncatingTail),
         ])
       stateSeparator = NSAttributedString(
