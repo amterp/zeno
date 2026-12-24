@@ -3738,11 +3738,15 @@ fn run_plugin_action(
 
 fn answer_plugin_prompt(answered: proto::AnswerPluginPrompt) -> Response {
     use zeno_core::intent::PluginAnswer;
+    use zeno_core::plugin_prompt::PluginReply;
 
     let daemon = DaemonId::new(&answered.daemon_id);
     let answer = match answered.answer {
         _ if answered.window_closed => PluginAnswer::WindowClosed,
-        Some(answer) => PluginAnswer::Given(answer),
+        typed if answered.confirmed => {
+            PluginAnswer::Given(PluginReply::Confirmed { typed: typed.unwrap_or_default() })
+        }
+        Some(text) => PluginAnswer::Given(PluginReply::Text(text)),
         None => PluginAnswer::Dismissed,
     };
     match session::answer_plugin_prompt(&daemon, answered.id, answer) {
@@ -3806,7 +3810,8 @@ fn plugin_action_stepped(
     step: zeno_core::intent::PluginActionStep,
 ) -> Result<Response, String> {
     use proto::plugin_prompt::Asks;
-    use zeno_core::intent::{PluginActionStep, PluginAsks};
+    use zeno_core::intent::PluginActionStep;
+    use zeno_core::plugin_prompt::PluginAsks;
 
     match step {
         PluginActionStep::Done(outcome) if outcome.exit == 0 => Ok(Response {
@@ -3830,6 +3835,16 @@ fn plugin_action_stepped(
                     PluginAsks::Input { placeholder } => {
                         Asks::Input(proto::PluginInput { placeholder })
                     }
+                    PluginAsks::Confirm(confirm) => Asks::Confirm(proto::PluginConfirm {
+                        return_confirms: confirm.return_confirms(),
+                        body: confirm
+                            .markdown
+                            .map(|text| convert::markdown(&zeno_core::markdown::parse(&text)))
+                            .unwrap_or_default(),
+                        label: confirm.label,
+                        tone: session::overlays::tone_message(confirm.tone).into(),
+                        type_to_confirm: confirm.type_to_confirm.unwrap_or_default(),
+                    }),
                 }),
             })),
         }),

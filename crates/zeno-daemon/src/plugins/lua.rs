@@ -19,7 +19,7 @@ pub(crate) struct Script {
     pub(crate) timeout_ms: u64,
     pub(crate) json: bool,
     /// The control connection that asked, whose closing ends the script.
-    pub(crate) connection: Option<u64>,
+    pub(crate) connection: Option<super::AskedBy>,
 }
 
 impl From<proto::session_request::RunLua> for Script {
@@ -90,7 +90,7 @@ pub(crate) fn run(shared: &Shared, mut script: Script) -> Reply {
         }
     }
     if let Some(connection) = script.connection {
-        shared.plugins.may_ask_over(connection);
+        shared.plugins.may_ask_over(connection.id);
     }
     actions::ask(shared, Asked::RunLua(script))
 }

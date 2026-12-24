@@ -37,7 +37,7 @@ use crate::host::{
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
 use crate::plugin_process::{ProcessCallback, ProcessCallbackKind, SpawnHandlers};
-use crate::prompt::{Asks, MOST_WAITING};
+use crate::prompt::{Asking, Asks, MOST_WAITING};
 use crate::sandbox;
 use crate::store::{Kept, StoredTimer};
 use crate::watch::Watch;
@@ -751,7 +751,7 @@ impl Shared {
 const AWAIT_BY_DEFAULT: bool = false;
 
 /// The handler running now is in a thread the runtime can suspend: an action's or a command's.
-/// `ui.pick` and `ui.input` suspend it on the person, and a verb called with `await` on its
+/// `ui.pick`, `ui.input` and `ui.confirm` suspend it on the person, and a verb called with `await` on its
 /// ending.
 pub(crate) struct Suspending {
     pub(crate) terminal_link: bool,
@@ -2531,11 +2531,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "prompt",
-        lua.create_function(move |lua, (pick, opts): (bool, Value)| {
-            let what = if pick { "ui.pick" } else { "ui.input" };
+        lua.create_function(move |lua, (kind, opts): (String, Value)| {
+            let asking = Asking::from_name(&kind)
+                .ok_or_else(|| wrong(format!("ui: `{kind}` is not a question")))?;
+            let what = asking.call();
             let opts = lua_to_json(&opts)
                 .map_err(|error| wrong(format!("{what}: the table holds {error}")))?;
-            let asks = Asks::read(what, pick, &opts).map_err(wrong)?;
+            let asks = Asks::read(asking, &opts).map_err(wrong)?;
             let mut state = this.state();
             let Some(asking) = state.suspending.as_mut().filter(|handler| handler.may_ask) else {
                 return Err(wrong(format!(

@@ -2575,7 +2575,16 @@ fn answer_prompt(id: u64, answer: Option<&str>) -> proto::request::Service {
     session(proto::session_request::Request::AnswerPluginPrompt(proto::AnswerPluginPrompt {
         id,
         answer: answer.map(str::to_string),
-        window_closed: false,
+        ..Default::default()
+    }))
+}
+
+fn confirm_prompt(id: u64, typed: &str) -> proto::request::Service {
+    session(proto::session_request::Request::AnswerPluginPrompt(proto::AnswerPluginPrompt {
+        id,
+        answer: Some(typed.to_string()),
+        confirmed: true,
+        ..Default::default()
     }))
 }
 
@@ -2625,6 +2634,81 @@ fn an_action_asks_the_person_through_the_connection_that_ran_it() {
     assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "green otter"));
 }
 
+const CONFIRMING_INIT: &str = r#"
+zeno.action("drop", { title = "Drop", interactive = true }, function()
+  local yes = ui.confirm{
+    title = "Drop it?", body = { markdown = "It is **live**." }, confirm = "Drop",
+    tone = "error", type_to_confirm = "production",
+  }
+  zeno.store:set("dropped", tostring(yes))
+  return tostring(yes)
+end)
+zeno.action("dropped", { title = "Dropped", interactive = true }, function()
+  return zeno.store:get("dropped") or "unset"
+end)
+"#;
+
+fn printed(detail: Option<proto::answer::Detail>) -> String {
+    match detail {
+        Some(proto::answer::Detail::PluginActionOutcome(outcome)) if outcome.exit == 0 => {
+            outcome.stdout
+        }
+        other => panic!("no outcome: {other:?}"),
+    }
+}
+
+/// The window sends what was typed with the yes, and the daemon holds it to the word the plugin
+/// asked for rather than taking the window's.
+#[test]
+fn a_confirm_is_a_yes_only_with_the_word_it_asks_for() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", CONFIRMING_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("fixture", files)]);
+    let mut window = daemon.connect();
+    for (answer, given) in [
+        (confirm_prompt as fn(u64, &str) -> _, "true"),
+        (|id, _| confirm_prompt(id, "produc"), "nil"),
+        (|id, typed| answer_prompt(id, Some(typed)), "nil"),
+        (|id, _| answer_prompt(id, None), "nil"),
+    ] {
+        let asked = question(run_from_omni(&mut window, "fixture.drop"));
+        assert_eq!(
+            asked.asks,
+            Some(proto::plugin_prompt::Asks::Confirm(proto::PluginConfirm {
+                markdown: Some("It is **live**.".to_string()),
+                label: "Drop".to_string(),
+                tone: proto::OverlayTone::Error.into(),
+                type_to_confirm: Some("production".to_string()),
+            }))
+        );
+        let answered = expect(&mut window, answer(asked.id, "production"), proto::Outcome::Done);
+        assert_eq!(printed(answered.answer.detail), given);
+    }
+}
+
+/// A window from before `ui.confirm` would fail to read the question and leave its handler
+/// waiting, so the action is refused with what to do, and the handler ends.
+#[test]
+fn a_window_too_old_to_show_a_confirm_is_told_to_update() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", CONFIRMING_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("fixture", files)]);
+    let mut old = Control::connect_at_minor(daemon.socket_path(), 29);
+    let run = proto::RunPluginAction {
+        action: "fixture.drop".to_string(),
+        caller: proto::PluginCaller::Omni.into(),
+        ..Default::default()
+    };
+    let refused = expect(
+        &mut old,
+        session(proto::session_request::Request::RunPluginAction(run)),
+        proto::Outcome::Refused,
+    );
+    assert!(refused.answer.reason.contains("update Zeno"), "{refused:?}");
+    let ended = run_from_omni(&mut daemon.connect(), "fixture.dropped");
+    assert_eq!(printed(Some(ended)), "nil", "the handler was given no answer");
+}
+
 /// A window that goes away with a question open has dismissed it: the handler is resumed with
 /// no answer rather than left suspended, where eight of them would refuse the plugin's next.
 #[test]
@@ -2672,8 +2756,8 @@ fn a_handler_that_asks_until_answered_ends_with_its_window() {
     let closed =
         session(proto::session_request::Request::AnswerPluginPrompt(proto::AnswerPluginPrompt {
             id: second.id,
-            answer: None,
             window_closed: true,
+            ..Default::default()
         }));
     let ended = expect(&mut window, closed, proto::Outcome::Done);
     assert!(

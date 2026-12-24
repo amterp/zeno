@@ -1015,3 +1015,39 @@ fn t_finish_accepts_empty_helpers_and_rejects_named_or_mixed_detail() {
     let report = run("0.10", plugin, cases);
     assert!(report.passed(), "{}", report.render());
 }
+
+#[test]
+fn a_test_answers_a_confirm_with_true_or_the_text_it_asks_for() {
+    passes(
+        r#"
+        zeno.action("restart", { title = "Restart", interactive = true }, function()
+          return tostring(ui.confirm{ title = "Restart?", tone = "warning" })
+        end)
+        zeno.action("drop", { title = "Drop", interactive = true }, function()
+          return tostring(ui.confirm{ title = "Drop?", type_to_confirm = "production" })
+        end)
+        "#,
+        r#"
+        t.case("a plain confirm", function()
+          local asked = t.run_action("restart", {}, { interactive = true })
+          t.eq(asked.prompt, {
+            id = asked.prompt.id, kind = "confirm", title = "Restart?", confirm = "Confirm",
+            tone = "warning",
+          })
+          t.eq(t.answer_prompt(true).stdout, "true")
+          t.run_action("restart", {}, { interactive = true })
+          t.eq(t.dismiss_prompt().stdout, "nil")
+          local ok, problem = pcall(t.answer_prompt, false)
+          assert(not ok and tostring(problem):find("t.dismiss_prompt", 1, true), problem)
+        end)
+        t.case("a typed confirm", function()
+          for typed, given in pairs({ production = "true", produc = "nil" }) do
+            t.run_action("drop", {}, { interactive = true })
+            t.eq(t.answer_prompt(typed).stdout, given)
+          end
+          t.run_action("drop", {}, { interactive = true })
+          t.eq(t.answer_prompt(true).stdout, "nil")
+        end)
+        "#,
+    );
+}

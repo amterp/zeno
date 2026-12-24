@@ -37,6 +37,7 @@ use std::time::Duration;
 
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::plugin_prompt::PluginReply;
 use zeno_lua::command::RunsOn;
 use zeno_lua::host::{Kind, Observation, PluginId, PluginIdentity, Wanted};
 
@@ -111,6 +112,14 @@ pub(crate) const NOT_STARTED: &str = "this daemon has not started its plugins ye
 
 const STOPPED: &str = "this daemon's plugins have stopped";
 
+/// The control connection that asked for something, and the protocol minor it speaks, which says
+/// which questions its window can show.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct AskedBy {
+    pub(crate) id: u64,
+    pub(crate) protocol_minor: u32,
+}
+
 /// What a request asks of the plugins (`SessionRequest.ListPlugins` and the rest).
 #[derive(Debug, Clone)]
 pub(crate) enum Asked {
@@ -122,10 +131,10 @@ pub(crate) enum Asked {
     /// The person's answer to a question an action asked, from control connection `connection`.
     AnswerPrompt {
         id: u64,
-        answer: Option<String>,
+        reply: Option<PluginReply>,
         /// The window that showed it is gone, so the handler may ask nothing more.
         window_closed: bool,
-        connection: u64,
+        connection: AskedBy,
     },
     RunCommand(commands::Invocation),
     Status(String),
@@ -147,7 +156,7 @@ pub(crate) enum Asked {
 
 impl Asked {
     /// The same question, as asked over control connection `connection`.
-    pub(crate) fn over(mut self, connection: u64) -> Asked {
+    pub(crate) fn over(mut self, connection: AskedBy) -> Asked {
         match &mut self {
             Asked::RunAction(asked) => asked.connection = Some(connection),
             Asked::AnswerPrompt { connection: over, .. } => *over = connection,
@@ -166,9 +175,9 @@ impl Asked {
             S::RunPluginAction(asked) => Asked::RunAction(asked.into()),
             S::AnswerPluginPrompt(asked) => Asked::AnswerPrompt {
                 id: asked.id,
-                answer: asked.answer,
+                reply: actions::reply(&asked),
                 window_closed: asked.window_closed,
-                connection: 0,
+                connection: AskedBy::default(),
             },
             S::ListPluginCommands(_) => Asked::ListCommands,
             S::RunPluginCommand(asked) => Asked::RunCommand(asked.into()),

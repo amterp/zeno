@@ -1569,7 +1569,7 @@ reader that draws no color.
 ### 5.9 Asking the person
 
 A plugin can ask the person in a conversation with `zeno.post` or prompt them in the window
-that ran an action with `ui.pick` or `ui.input`.
+that ran an action with `ui.pick`, `ui.input` or `ui.confirm`.
 
 **`zeno.post{ to = "@human", track_reply = true, ... }`** tracks the person's answer to a post.
 Tracking defaults to false and requires `@human` as the sole recipient. A post takes the fields,
@@ -1605,8 +1605,9 @@ typed. How the answer finds the plugin:
   dropped when the pane is forgotten or the home drops the record. A plugin with a different
   identity (5.1) cannot receive it.
 
-**`ui.pick{ title, options }`** and **`ui.input{ title, placeholder }`** ask the person something
-now and return the answer, or nil when they dismiss it. They work inside an action or command
+**`ui.pick{ title, options }`**, **`ui.input{ title, placeholder }`** and, since Lua API 0.12,
+**`ui.confirm{ title, body, confirm, tone, type_to_confirm }`** ask the person something now and
+return the answer, or nil when they dismiss it. A confirm's answer is `true`. They work inside an action or command
 handler whose `ctx.interactive` is true, which is when a person started it from a window: the omni
 bar, a key or a menu. Anywhere else they raise an error.
 
@@ -1617,7 +1618,15 @@ bar, a key or a menu. Anywhere else they raise an error.
 - The window that started the action shows the prompt. For a pane on another machine, the window
   sends the action to that machine's daemon itself, so the prompt and its answer travel on the
   window's own connection to it. An action carried from one daemon to another has no window to
-  ask, and `ui.pick` and `ui.input` raise in its handler.
+  ask, and asking raises in its handler.
+- A confirm shows `body.markdown` under its title and two buttons, Cancel and the one named by
+  `confirm`. `tone` takes an overlay card's names and defaults to `neutral`. With
+  `type_to_confirm`, the button stays off until the person has typed that text exactly, and the
+  daemon compares it again before the handler gets `true`. Return presses the button, except for
+  `tone = "error"` without `type_to_confirm`: that one takes a click or Command-Return, so that a
+  Return meant for the terminal as the question opens confirms nothing.
+- A window from before a kind of question existed cannot show it. The daemon refuses the action,
+  asking the person to update Zeno, and the handler is answered nil.
 - The prompt has no time limit. Dismissing it, closing the window or losing the link answers nil.
   After its window has closed or its link is lost, a handler that asks again gets an error, as
   it does wherever nobody can be asked. A reload of the plugin ends the handler.
@@ -1649,7 +1658,7 @@ A group keeps the policy it was made with, as today.
 `zeno.action(name, spec, fn)` and `zeno.command(name, spec)` register, from `init.lua` only,
 as today. A command's spec holds its typed arguments and flags, its `run` handler and its
 `subcommands`, each with a `run` of its own. A spec with `interactive = true` says the handler
-asks the person with `ui.pick` or `ui.input`. Either kind of handler may call a verb with
+asks the person (5.9). Either kind of handler may call a verb with
 `await = true` and be suspended until it ends (5.4).
 
 A command's flag with `repeatable = true` may be given more than once, and its last positional
@@ -2511,7 +2520,8 @@ Each line is a change to the tree. The card that builds it cites the section.
     `link.changed` are gone; `msg.posted`, `msg.read` and plugin events change shape; a kind nobody
     sends is an error; `scope = "all"` hears linked machines' panes; events come in batches.
 16. `zeno.post` with `track_reply` delivers an answer at least once to the plugin that posted it.
-    `ui.pick` and `ui.input` suspend their handler until the person answers or dismisses the prompt.
+    `ui.pick`, `ui.input` and `ui.confirm` suspend their handler until the person answers or
+    dismisses the prompt.
 17. `api` is a version string; a plugin's identity is its name and where it came from, for its
     store, operations and tracked posts; arrays survive JSON and `zeno.null` holds a place in one;
     `zeno.at` is new and `zeno.every` returns a timer; `durable`; decorations take `kind` and

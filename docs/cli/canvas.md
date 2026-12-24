@@ -329,8 +329,8 @@ that starts `core.` is refused.
   or the machine where its opener is still open. Left out, the action acts on the pane that
   opened the canvas. The daemon holding the target runs the action.
 - The handler's `ctx.caller` is `canvas`, and `ctx.caller_pane` is the canvas.
-- A question the handler asks with `ui.pick` or `ui.input` is drawn over the window, as for an
-  action run from the omni bar. The Promise stays pending until the action ends, whether the
+- A question the handler asks with `ui.pick`, `ui.input` or `ui.confirm` is drawn over the window,
+  as for an action run from the omni bar. The Promise stays pending until the action ends, whether the
   question was answered or dismissed.
 
 The Promise resolves with `text`, what the action printed, and `json`, the data its handler

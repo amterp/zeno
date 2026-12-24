@@ -1167,11 +1167,12 @@ public enum Core {
     }
   }
 
-  /// What a plugin's action asks the person, with `ui.pick` or `ui.input`.
+  /// What a plugin's action asks the person, with `ui.pick`, `ui.input` or `ui.confirm`.
   struct PluginPrompt: Equatable, Sendable {
     enum Asks: Equatable, Sendable {
       case pick([String])
       case input(placeholder: String)
+      case confirm(Zeno_PluginConfirm)
     }
 
     var daemonID: String
@@ -1183,6 +1184,8 @@ public enum Core {
 
   enum PluginAnswer: Equatable, Sendable {
     case given(String)
+    /// Yes to a confirm, with what was typed in its field.
+    case confirmed(typed: String)
     case dismissed
     case windowClosed
   }
@@ -1202,6 +1205,7 @@ public enum Core {
         switch prompt.asks {
         case .pick(let pick): asks = .pick(pick.options)
         case .input(let input): asks = .input(placeholder: input.placeholder)
+        case .confirm(let confirm): asks = .confirm(confirm)
         case nil:
           self = .failed("The action asked a question this version of Zeno cannot show.")
           return
@@ -1243,6 +1247,9 @@ public enum Core {
     answered.id = prompt.id
     switch answer {
     case .given(let text): answered.answer = text
+    case .confirmed(let typed):
+      answered.confirmed = true
+      answered.answer = typed
     case .dismissed: break
     case .windowClosed: answered.windowClosed = true
     }

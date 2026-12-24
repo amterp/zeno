@@ -292,7 +292,7 @@ fn a_link_action_records_its_id_after_a_prompt_and_keeps_match_text_out_of_error
     let answered = control.ask(session(S::AnswerPluginPrompt(proto::AnswerPluginPrompt {
         id: prompt.id,
         answer: Some("Inspect".into()),
-        window_closed: false,
+        ..Default::default()
     })));
     assert!(
         matches!(answered.answer.detail, Some(proto::answer::Detail::PluginActionOutcome(ended))

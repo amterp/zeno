@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use crate::canvas::{CanvasDocument, CanvasRead, ScriptErrors};
 use crate::mirror::backend::{PaneId, TabId};
 use crate::pane_text::{PaneText, Scope};
+use crate::plugin_prompt::{PluginAsks, PluginReply};
 
 /// A direction on screen, as a person means it.
 ///
@@ -826,7 +827,7 @@ pub enum PluginActionStep {
     Asks(PluginPrompt),
 }
 
-/// What an action's handler asks the person, with `ui.pick` or `ui.input`.
+/// What an action's handler asks the person, with `ui.pick`, `ui.input` or `ui.confirm`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginPrompt {
     /// Names it to [`BackendChannel::answer_plugin_prompt`], on the backend that asked.
@@ -836,16 +837,10 @@ pub struct PluginPrompt {
     pub asks: PluginAsks,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PluginAsks {
-    Pick { options: Vec<String> },
-    Input { placeholder: String },
-}
-
 /// How a question ended for the person it was shown to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginAnswer {
-    Given(String),
+    Given(PluginReply),
     Dismissed,
     /// The window that showed it closed, so there is nowhere to show another.
     WindowClosed,

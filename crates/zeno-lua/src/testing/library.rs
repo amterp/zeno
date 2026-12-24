@@ -6,15 +6,15 @@ use std::time::Duration;
 use mlua::chunk::ChunkMode;
 use mlua::{Function, HookTriggers, Lua, Table, Value, Variadic, VmState};
 use zeno_core::diagnostics::poison;
+use zeno_core::plugin_prompt::PluginAsks;
 
-use super::harness::{EndingFields, Finishing, Harness, ending};
+use super::harness::{Answer, EndingFields, Finishing, Harness, ending};
 use super::{CaseReport, SpawnFixtureEvent};
 use crate::convert::{json_to_lua, json_to_lua_with_null, lua_to_json, map_to_lua};
 use crate::duration;
 use crate::host::{Clock, ExecResult, FakeClock, Json, JsonMap, OutputStream, SpawnExit};
 use crate::loader::PluginSource;
 use crate::plugin::caller;
-use crate::prompt::Kind as PromptKind;
 use crate::runtime::{Outcome, Ran, describe};
 use crate::sandbox;
 
@@ -189,13 +189,24 @@ fn ran_table(lua: &Lua, ran: &Ran) -> mlua::Result<Table> {
     asked.set("id", prompt.id)?;
     asked.set("title", prompt.asks.title.as_str())?;
     match &prompt.asks.kind {
-        PromptKind::Pick { options } => {
+        PluginAsks::Pick { options } => {
             asked.set("kind", "pick")?;
             asked.set("options", options.clone())?;
         }
-        PromptKind::Input { placeholder } => {
+        PluginAsks::Input { placeholder } => {
             asked.set("kind", "input")?;
             asked.set("placeholder", placeholder.as_str())?;
+        }
+        PluginAsks::Confirm(confirm) => {
+            asked.set("kind", "confirm")?;
+            if let Some(markdown) = &confirm.markdown {
+                let body = lua.create_table()?;
+                body.set("markdown", markdown.as_str())?;
+                asked.set("body", body)?;
+            }
+            asked.set("confirm", confirm.label.as_str())?;
+            asked.set("tone", confirm.tone.name())?;
+            asked.set("type_to_confirm", confirm.type_to_confirm.as_deref())?;
         }
     }
     let table = lua.create_table()?;
@@ -1178,9 +1189,20 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     t.set(
         "answer_prompt",
-        lua.create_function(move |lua, (answer, asked): (String, Value)| {
+        lua.create_function(move |lua, (answer, asked): (Value, Value)| {
             let id = prompt_id(lua, "t.answer_prompt", &asked)?;
-            let ran = with(lua, &this, |harness| harness.answer_prompt(id, Some(answer)))?;
+            let answer = match &answer {
+                Value::Boolean(true) => Answer::Yes,
+                Value::String(text) => Answer::Text(text.to_string_lossy()),
+                _ => {
+                    return Err(failed(
+                        lua,
+                        "t.answer_prompt: expected the option picked or the text typed, or true \
+                         for a `ui.confirm`; `t.dismiss_prompt` dismisses one",
+                    ));
+                }
+            };
+            let ran = with(lua, &this, |harness| harness.answer_prompt(id, answer))?;
             ran_table(lua, &ran)
         })?,
     )?;
@@ -1190,7 +1212,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
         "dismiss_prompt",
         lua.create_function(move |lua, asked: Value| {
             let id = prompt_id(lua, "t.dismiss_prompt", &asked)?;
-            let ran = with(lua, &this, |harness| harness.answer_prompt(id, None))?;
+            let ran = with(lua, &this, |harness| harness.answer_prompt(id, Answer::Dismissed))?;
             ran_table(lua, &ran)
         })?,
     )?;

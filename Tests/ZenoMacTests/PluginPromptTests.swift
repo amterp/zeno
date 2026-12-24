@@ -191,6 +191,86 @@ struct PluginPromptTests {
     #expect(asking.refusals == ["no such pane"])
   }
 
+  @Test("a confirm answers yes to Return, and shows who asks what")
+  func aConfirmIsConfirmed() async {
+    let asking = Asking(["fixture.restart": [.confirm(1, "Restart 3?", .ordinary)]])
+    asking.window.holdsKeyboard = true
+    asking.run("fixture.restart")
+    await until("the question") { asking.confirming.isShown }
+    #expect(!asking.panel.isShown)
+    #expect(asking.confirming.question.heading == .init(title: "Restart 3?", source: "fixture"))
+    #expect(asking.confirming.takes(key("\r")))
+    await until("the answer") { asking.answers.count == 1 }
+    #expect(asking.answers == [.confirmed(1, "")])
+    #expect(!asking.confirming.isShown)
+    #expect(asking.keyboardMoves == [.toQuestion, .toWindow])
+  }
+
+  @Test("Escape dismisses a confirm, and other keys leave it up")
+  func aConfirmIsDismissed() async {
+    let asking = Asking(["fixture.restart": [.confirm(1, "Restart 3?", .ordinary)]])
+    asking.run("fixture.restart")
+    await until("the question") { asking.confirming.isShown }
+    #expect(!asking.confirming.takes(key("y")))
+    #expect(asking.confirming.takes(key("\r", isARepeat: true)), "held since before it opened")
+    #expect(asking.confirming.isShown)
+    #expect(asking.confirming.takes(key("\u{1b}")))
+    await until("the answer") { asking.answers.count == 1 }
+    #expect(asking.answers == [.dismissed(1)])
+  }
+
+  @Test("an error's confirm takes Command-Return, and Return alone does nothing")
+  func anErrorsConfirm() async {
+    let asking = Asking(["fixture.drop": [.confirm(1, "Drop it?", .guarded)]])
+    asking.run("fixture.drop")
+    await until("the question") { asking.confirming.isShown }
+    #expect(asking.confirming.takes(key("\r")))
+    #expect(asking.confirming.isShown)
+    #expect(asking.confirming.takes(key("\r", .command)))
+    await until("the answer") { asking.answers.count == 1 }
+    #expect(asking.answers == [.confirmed(1, "")])
+  }
+
+  @Test("a confirm that has a word typed is off until the word matches exactly")
+  func aTypedConfirm() async {
+    let asking = Asking(["fixture.drop": [.confirm(1, "Drop it?", .typed("production"))]])
+    asking.run("fixture.drop")
+    await until("the question") { asking.confirming.isShown }
+    for typed in ["", "produc", "Production", "production "] {
+      asking.typeToConfirm(typed)
+      #expect(!asking.confirming.question.canConfirm, "\(typed)")
+      #expect(asking.confirming.takes(key("\r")))
+      asking.confirming.confirm()
+      #expect(asking.confirming.isShown, "\(typed)")
+    }
+    asking.typeToConfirm("production")
+    #expect(asking.confirming.takes(key("\r")))
+    await until("the answer") { asking.answers.count == 1 }
+    #expect(asking.answers == [.confirmed(1, "production")])
+  }
+
+  @Test("a confirm takes its turn with the other questions, and ends with its window")
+  func aConfirmTakesItsTurn() async {
+    let asking = Asking([
+      "fixture.restart": [
+        .confirm(1, "Restart?", .ordinary), .input(2, "Why?", ""),
+        .confirm(3, "Sure?", .typed("yes")),
+      ]
+    ])
+    asking.run("fixture.restart")
+    await until("the first question") { asking.confirming.isShown }
+    asking.confirming.confirm()
+    await until("the second question") { asking.title == "Why?" }
+    #expect(!asking.confirming.isShown)
+    asking.press(#selector(NSResponder.insertNewline(_:)))
+    await until("the third question") { asking.confirming.isShown }
+    #expect(asking.confirming.question.typed.isEmpty)
+    asking.prompts.windowClosed()
+    #expect(!asking.confirming.isShown)
+    await until("the answers") { asking.answers.count == 3 }
+    #expect(asking.answers == [.confirmed(1, ""), .given(2, ""), .closed(3)])
+  }
+
   // An action something other than the person ran, as a canvas's page does: the person is still
   // the one asked, and whoever ran it is the one told how it ended.
 
@@ -275,10 +355,38 @@ func offscreenPanel() -> PickerPanel {
   return panel
 }
 
+/// A confirm panel that is never put on screen.
+@MainActor
+private func offscreenConfirm() -> ConfirmPanel {
+  let panel = ConfirmPanel()
+  panel.present = { _, _ in }
+  panel.giveKeyboard = { _, _ in }
+  panel.retire = { _, _, _ in }
+  return panel
+}
+
+private func key(
+  _ characters: String, _ held: NSEvent.ModifierFlags = [], isARepeat: Bool = false
+) -> NSEvent {
+  NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: held, timestamp: 0, windowNumber: 0,
+    context: nil, characters: characters, charactersIgnoringModifiers: characters,
+    isARepeat: isARepeat, keyCode: 0)!
+}
+
+/// The kinds of confirm the core sends.
+private enum Confirming: Sendable {
+  case ordinary
+  /// An error, which the core says Return alone does not confirm.
+  case guarded
+  case typed(String)
+}
+
 /// What a handler does next: asks, or fails. One with no step left has finished.
 private enum HandlerStep: Sendable {
   case pick(UInt64, String, [String])
   case input(UInt64, String, String, daemon: String = "local")
+  case confirm(UInt64, String, Confirming)
   case failure(String)
 
   var payload: Zeno_Response.OneOf_Payload {
@@ -295,6 +403,22 @@ private enum HandlerStep: Sendable {
       prompt.id = id
       prompt.title = title
       prompt.input.placeholder = placeholder
+    case .confirm(let id, let title, let kind):
+      prompt.id = id
+      prompt.title = title
+      prompt.confirm = .with {
+        $0.label = "Restart 3"
+        $0.returnConfirms = true
+        switch kind {
+        case .ordinary: break
+        case .guarded:
+          $0.tone = .error
+          $0.returnConfirms = false
+        case .typed(let word):
+          $0.tone = .error
+          $0.typeToConfirm = word
+        }
+      }
     case .failure(let reason):
       var failure = Zeno_Failure()
       failure.reason = reason
@@ -305,7 +429,7 @@ private enum HandlerStep: Sendable {
 
   var id: UInt64? {
     switch self {
-    case .pick(let id, _, _), .input(let id, _, _, _): id
+    case .pick(let id, _, _), .input(let id, _, _, _), .confirm(let id, _, _): id
     case .failure: nil
     }
   }
@@ -313,6 +437,7 @@ private enum HandlerStep: Sendable {
 
 private enum Answer: Hashable {
   case given(UInt64, String)
+  case confirmed(UInt64, String)
   case dismissed(UInt64)
   case closed(UInt64)
 }
@@ -335,6 +460,7 @@ private final class Asking {
     contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled],
     backing: .buffered, defer: true)
   let panel = offscreenPanel()
+  let confirming = offscreenConfirm()
   let prompts: PluginPrompts
   private let told = Told()
   private let core: RecordingDispatcher
@@ -371,9 +497,13 @@ private final class Asking {
     }
     _ = seam(core)
     let told = self.told
-    prompts = PluginPrompts(window: window, panel: panel) { told.refusals.append($0) }
+    prompts = PluginPrompts(window: window, panel: panel, confirming: confirming) {
+      told.refusals.append($0)
+    }
     panel.giveKeyboard = { _, _ in told.keyboardMoves.append(.toQuestion) }
     panel.retire = { _, _, returning in if returning { told.keyboardMoves.append(.toWindow) } }
+    confirming.giveKeyboard = panel.giveKeyboard
+    confirming.retire = panel.retire
   }
 
   var refusals: [String] { told.refusals }
@@ -384,6 +514,7 @@ private final class Asking {
     core.requests.compactMap { request in
       guard case .answerPluginPrompt(let answered) = request.payload else { return nil }
       if answered.windowClosed { return .closed(answered.id) }
+      if answered.confirmed { return .confirmed(answered.id, answered.answer) }
       return answered.hasAnswer ? .given(answered.id, answered.answer) : .dismissed(answered.id)
     }
   }
@@ -406,6 +537,11 @@ private final class Asking {
   func type(_ text: String) {
     panel.field.stringValue = text
     panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+  }
+
+  func typeToConfirm(_ text: String) {
+    confirming.field.stringValue = text
+    confirming.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
   }
 
   func press(_ command: Selector) {

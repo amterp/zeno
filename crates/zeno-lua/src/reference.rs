@@ -17,6 +17,7 @@ const V08: &str = "0.8";
 const V09: &str = "0.9";
 const V10: &str = "0.10";
 const V11: &str = "0.11";
+const V12: &str = "0.12";
 
 struct Item {
     name: &'static str,
@@ -145,6 +146,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "zeno.post" "(opts)" "Post a message. Returns an intent.";
     V02 "ui.pick" "({ title, options })" "Ask the person who ran this action to pick one of `options`, in the window they ran it from. The handler waits, and gets the option, or nil when they dismissed it. Raises outside an action a person ran from a window.";
     V02 "ui.input" "({ title, placeholder })" "Ask the person who ran this action for a line of text, in the window they ran it from. The handler waits, and gets the text, or nil when they dismissed it. Raises outside an action a person ran from a window.";
+    V12 "ui.confirm" "({ title, [body = { markdown }], [confirm], [tone], [type_to_confirm] })" "Ask the person who ran this action to confirm something, in the window they ran it from. The handler waits, and gets true, or nil when they dismissed it. `confirm` is the button's words, `Confirm` by default. `tone` is `neutral`, `info`, `success`, `warning` or `error`. With `type_to_confirm` the button works once they have typed that text exactly. Return confirms, except for `tone = \"error\"` without `type_to_confirm`, which takes a click or Command-Return. Raises outside an action a person ran from a window.";
     V02 "zeno.ring" "(opts)" "Ring a member again about what holds them in a group. Returns an intent.";
     V02 "zeno.cancel" "(operation)" "Cancel queued work for an operation.";
     V02 "zeno.forget" "(operation)" "Cancel and forget an operation so its name may be used again.";
@@ -229,9 +231,9 @@ const TEST_FUNCTIONS: &[Item] = items![
     V02 "t.reload" "()" "Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work.";
     V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
-    V01 "t.run_action" "(name, [args], [{ pane, interactive }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder } }` when the handler asks them. Returns `{ waits = true }` when the handler waits on an intent it called with `await`.";
+    V01 "t.run_action" "(name, [args], [{ pane, interactive }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder | body, confirm, tone, type_to_confirm } }` when the handler asks them. Returns `{ waits = true }` when the handler waits on an intent it called with `await`.";
     V11 "t.link_preview" "(rule, { match, [captures], [pane] })" "Load a link rule's preview as a pointer resting on `match` does. Returns what `t.run_action` does, with the card in `json`.";
-    V02 "t.answer_prompt" "(answer, [asked])" "The person answers a prompt with the option they picked or the text they typed, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt.";
+    V02 "t.answer_prompt" "(answer, [asked])" "The person answers a prompt with the option they picked or the text they typed, or a `ui.confirm` with true or the text its `type_to_confirm` asks for, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt.";
     V02 "t.dismiss_prompt" "([asked])" "The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does.";
     V05 "t.resumed" "()" "How the handler that has waited longest on an intent went on after `t.finish` ended it: what `t.run_action` returns, or nil while every waiting handler still waits.";
     V05 "t.spawn_fixture" "(events)" "Give the next spawn scripted output and exit on the fake clock. Each event has an optional duration `at` from launch and one of `stdout`, `stderr`, or `exit_code`.";

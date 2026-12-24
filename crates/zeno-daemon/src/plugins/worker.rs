@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::plugin_prompt::PluginReply;
 use zeno_core::telemetry::event::{ErrorCode, Subsystem};
 use zeno_daemon_proto as proto;
 use zeno_lua::command::RunsOn;
@@ -25,7 +26,7 @@ use super::host::{DaemonHost, PluginClock};
 use super::pushed::{Code, Push, Rejected};
 use super::store::FilePluginStore;
 use super::usage::Used;
-use super::{Asked, Feed, Started, WorkerSender};
+use super::{Asked, AskedBy, Feed, Started, WorkerSender};
 use crate::clock::{self, Moment};
 use crate::session::{Reply, Shared};
 use crate::settle::Round;
@@ -158,7 +159,7 @@ struct Asker {
     waits_exec: Arc<AtomicBool>,
     /// The control connection that shows the person a question, if one asked. A script's is
     /// the one whose closing ends it.
-    connection: Option<u64>,
+    connection: Option<AskedBy>,
     /// What was run, which says the detail it answers under.
     ran: Asking,
     /// What to record once the run ends.
@@ -1057,8 +1058,18 @@ impl Worker {
                     }
                 }
             }
+            (Ran::Asks(prompt), Some(connection))
+                if connection.protocol_minor < super::actions::shown_since(&prompt.asks.kind) =>
+            {
+                let _ = self.runtime.abandon_prompt(prompt.id);
+                self.record(asker.used.take(), 1);
+                return Some(Reply::refused(
+                    "the action asked a question this version of Zeno cannot show; update Zeno \
+                     and run it again",
+                ));
+            }
             (Ran::Asks(prompt), Some(connection)) => {
-                self.prompts.insert(prompt.id, (connection, asker.used.take()));
+                self.prompts.insert(prompt.id, (connection.id, asker.used.take()));
                 proto::answer::Detail::PluginPrompt(super::actions::prompt(prompt))
             }
             (Ran::Asks(prompt), None) => {
@@ -1096,13 +1107,13 @@ impl Worker {
     fn answer_prompt(
         &mut self,
         id: u64,
-        answer: Option<String>,
+        said: Option<PluginReply>,
         window_closed: bool,
-        connection: u64,
+        connection: AskedBy,
         reply: &Sender<Reply>,
         waits_exec: Arc<AtomicBool>,
     ) -> Option<Reply> {
-        if self.prompts.get(&id).is_none_or(|(over, _)| *over != connection) {
+        if self.prompts.get(&id).is_none_or(|(over, _)| *over != connection.id) {
             return Some(Reply::refused(
                 "that question is not open on this connection: it was answered, or its plugin \
                  was reloaded",
@@ -1120,7 +1131,7 @@ impl Worker {
         let ran = if window_closed {
             zeno_lua::runtime::Ran::Done(self.runtime.abandon_prompt(id))
         } else {
-            self.runtime.answer_prompt(id, answer)
+            self.runtime.answer_prompt(id, said)
         };
         self.ran(
             ran,
@@ -1167,8 +1178,8 @@ impl Worker {
                     },
                 )
             }
-            Asked::AnswerPrompt { id, answer, window_closed, connection } => {
-                self.answer_prompt(id, answer, window_closed, connection, reply, waits_exec)
+            Asked::AnswerPrompt { id, reply: said, window_closed, connection } => {
+                self.answer_prompt(id, said, window_closed, connection, reply, waits_exec)
             }
             Asked::RunCommand(asked) => {
                 let call = asked.call();
@@ -1481,7 +1492,8 @@ impl Worker {
             .waiting
             .iter()
             .filter(|(_, asker)| {
-                asker.connection == Some(connection) && matches!(asker.ran, Asking::Script { .. })
+                asker.connection.is_some_and(|over| over.id == connection)
+                    && matches!(asker.ran, Asking::Script { .. })
             })
             .map(|(run, _)| *run)
             .collect();
@@ -1490,7 +1502,7 @@ impl Worker {
         }
         // Nobody is left to show a question from a handler this connection waits on.
         for asker in self.waiting.values_mut() {
-            if asker.connection == Some(connection) {
+            if asker.connection.is_some_and(|over| over.id == connection) {
                 asker.connection = None;
             }
         }

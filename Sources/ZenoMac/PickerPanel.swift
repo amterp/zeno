@@ -80,19 +80,10 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
 
   /// Puts the panel on screen, gives its field the keyboard, and takes it off. Replaced in tests,
   /// which open no window and give no text field the keyboard.
-  var present: @MainActor (NSPanel, NSWindow) -> Void = { panel, window in
-    window.addChildWindow(panel, ordered: .above)
-    panel.orderFront(nil)
-  }
-  var giveKeyboard: @MainActor (NSPanel, NSView) -> Void = { panel, field in
-    panel.makeKeyAndOrderFront(nil)
-    panel.makeFirstResponder(field)
-  }
+  var present: @MainActor (NSPanel, NSWindow) -> Void = { KeyPanel.present($0, over: $1) }
+  var giveKeyboard: @MainActor (NSPanel, NSView) -> Void = { KeyPanel.giveKeyboard($0, to: $1) }
   var retire: @MainActor (NSPanel, NSWindow?, _ returningKeyboard: Bool) -> Void = {
-    panel, window, returningKeyboard in
-    window?.removeChildWindow(panel)
-    panel.orderOut(nil)
-    if returningKeyboard { window?.makeKey() }
+    KeyPanel.retire($0, from: $1, returningKeyboard: $2)
   }
 
   private(set) var rows: [PickerRow] = []
@@ -282,24 +273,10 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   }
 
   private func makePanel() -> KeyPanel {
-    // A nonactivating window is used while another app is active, so what opens over it has to
-    // show and take the keyboard then too.
-    let usedInactive = parent?.styleMask.contains(.nonactivatingPanel) == true
-    let panel = KeyPanel(
-      contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.fieldHeight),
-      styleMask: usedInactive ? [.borderless, .nonactivatingPanel] : [.borderless],
-      backing: .buffered, defer: false)
-    panel.isFloatingPanel = true
-    panel.hidesOnDeactivate = !usedInactive
-    if usedInactive, let parent { panel.collectionBehavior = parent.collectionBehavior }
-    panel.hasShadow = true
-    panel.isOpaque = false
-    panel.delegate = self
     let content = NSView()
-    content.wantsLayer = true
-    content.layer?.cornerRadius = 10
-    content.layer?.masksToBounds = true
-    panel.contentView = content
+    let panel = KeyPanel.over(
+      parent, size: NSSize(width: Self.width, height: Self.fieldHeight), content: content)
+    panel.delegate = self
 
     field.isBordered = false
     field.drawsBackground = false
@@ -405,11 +382,6 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   func windowDidResignKey(_ notification: Notification) {
     if closesOnLosingTheKeyboard { dismiss() }
   }
-}
-
-/// A borderless panel that can still take the keyboard, which AppKit refuses one by default.
-private final class KeyPanel: NSPanel {
-  override var canBecomeKey: Bool { true }
 }
 
 /// One row: a state icon or nothing, the lead and title on the first line, the detail under them,

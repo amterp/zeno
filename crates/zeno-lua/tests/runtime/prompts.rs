@@ -1,6 +1,8 @@
-//! `ui.pick` and `ui.input`: an action's handler suspended on a question for the person.
+//! `ui.pick`, `ui.input` and `ui.confirm`: an action's handler suspended on a question for the person.
 
-use zeno_lua::prompt::{Kind, MOST_WAITING, Prompt};
+use zeno_core::overlay::Tone;
+use zeno_core::plugin_prompt::{Confirm, PluginAsks, PluginReply};
+use zeno_lua::prompt::{MOST_WAITING, Prompt};
 use zeno_lua::runtime::{Call, Caller, Outcome, Ran};
 
 use crate::bench::{Bench, plugin};
@@ -36,6 +38,14 @@ fn asked(ran: Ran) -> Prompt {
     }
 }
 
+fn text(said: &str) -> PluginReply {
+    PluginReply::Text(said.to_string())
+}
+
+fn yes(typed: &str) -> PluginReply {
+    PluginReply::Confirmed { typed: typed.to_string() }
+}
+
 fn done(ran: Ran) -> Outcome {
     match ran {
         Ran::Done(outcome) => outcome,
@@ -56,10 +66,10 @@ fn a_pick_gives_the_handler_the_option_picked_and_nil_when_dismissed() {
     assert_eq!(prompt.asks.title, "Which color?");
     assert_eq!(
         prompt.asks.kind,
-        Kind::Pick { options: vec!["red".to_string(), "green".to_string()] }
+        PluginAsks::Pick { options: vec!["red".to_string(), "green".to_string()] }
     );
     assert_eq!(bench.runtime.prompts(), std::slice::from_ref(&prompt));
-    let answered = bench.runtime.answer_prompt(prompt.id, Some("green".to_string()));
+    let answered = bench.runtime.answer_prompt(prompt.id, Some(text("green")));
     assert_eq!(said(answered), (0, "picked green".to_string()));
     assert!(bench.runtime.prompts().is_empty());
 
@@ -68,7 +78,7 @@ fn a_pick_gives_the_handler_the_option_picked_and_nil_when_dismissed() {
 
     // An answer that was never offered is no answer.
     let prompt = asked(bench.runtime.start_action("subject.color", &at_window()));
-    let answered = bench.runtime.answer_prompt(prompt.id, Some("blue".to_string()));
+    let answered = bench.runtime.answer_prompt(prompt.id, Some(text("blue")));
     assert_eq!(said(answered), (0, "picked nil".to_string()));
 }
 
@@ -76,12 +86,12 @@ fn a_pick_gives_the_handler_the_option_picked_and_nil_when_dismissed() {
 fn another_handler_runs_while_one_waits_and_the_resumed_one_reads_the_present() {
     let mut bench = Bench::running(ASKS);
     let prompt = asked(bench.runtime.start_action("subject.name", &at_window()));
-    assert_eq!(prompt.asks.kind, Kind::Input { placeholder: "a name".to_string() });
+    assert_eq!(prompt.asks.kind, PluginAsks::Input { placeholder: "a name".to_string() });
 
     let saw = bench.runtime.run_action("subject.see", &Call::from(Caller::Cli));
     assert_eq!((saw.exit, saw.stdout.as_str()), (0, "saw"));
 
-    let answered = bench.runtime.answer_prompt(prompt.id, Some("otter".to_string()));
+    let answered = bench.runtime.answer_prompt(prompt.id, Some(text("otter")));
     assert_eq!(said(answered), (0, "named otter with later".to_string()));
 }
 
@@ -90,12 +100,12 @@ fn a_handler_can_ask_twice_and_each_answer_reaches_its_own_question() {
     let mut bench = Bench::running(ASKS);
     let first = asked(bench.runtime.start_action("subject.both", &at_window()));
     assert_eq!(first.asks.title, "First");
-    let second = asked(bench.runtime.answer_prompt(first.id, Some("a".to_string())));
+    let second = asked(bench.runtime.answer_prompt(first.id, Some(text("a"))));
     assert_eq!(second.asks.title, "Second");
     assert_ne!(first.id, second.id);
-    let gone = bench.runtime.answer_prompt(first.id, Some("again".to_string()));
+    let gone = bench.runtime.answer_prompt(first.id, Some(text("again")));
     assert_eq!(done(gone).exit, 1);
-    let answered = bench.runtime.answer_prompt(second.id, Some("b".to_string()));
+    let answered = bench.runtime.answer_prompt(second.id, Some(text("b")));
     assert_eq!(said(answered), (0, "a+b".to_string()));
 }
 
@@ -121,7 +131,7 @@ fn a_reload_ends_a_waiting_handler_and_its_answer_fails() {
     let prompt = asked(bench.runtime.start_action("subject.color", &at_window()));
     bench.load(&[plugin("subject", &format!("{ASKS}\n-- changed"))]);
     assert!(bench.runtime.prompts().is_empty());
-    let (exit, error) = said(bench.runtime.answer_prompt(prompt.id, Some("red".to_string())));
+    let (exit, error) = said(bench.runtime.answer_prompt(prompt.id, Some(text("red"))));
     assert_eq!(exit, 1);
     assert!(error.contains("no longer open"), "{error}");
 }
@@ -156,7 +166,7 @@ fn a_question_from_before_a_restart_is_never_taken_for_one_asked_since() {
     bench.load(&[plugin("subject", ASKS)]);
     let since = asked(bench.runtime.start_action("subject.name", &at_window()));
 
-    assert_eq!(done(bench.runtime.answer_prompt(before.id, Some("stale".to_string()))).exit, 1);
+    assert_eq!(done(bench.runtime.answer_prompt(before.id, Some(text("stale")))).exit, 1);
     assert_eq!(bench.runtime.prompts(), [since]);
 }
 
@@ -201,7 +211,7 @@ end)
 ",
     );
     let prompt = asked(bench.runtime.start_action("subject.spin", &at_window()));
-    let (exit, error) = said(bench.runtime.answer_prompt(prompt.id, Some("go".to_string())));
+    let (exit, error) = said(bench.runtime.answer_prompt(prompt.id, Some(text("go"))));
     assert_eq!(exit, 1);
     assert!(error.contains("ran past its budget"), "{error}");
 }
@@ -213,4 +223,108 @@ fn asking_raises_for_a_caller_that_cannot_show_the_question() {
     assert_eq!(outcome.exit, 1);
     assert!(outcome.stderr.contains("only an action run from a window"), "{outcome:?}");
     assert!(bench.runtime.prompts().is_empty());
+}
+
+const CONFIRMS: &str = r"
+zeno.action('restart', { title = 'Restart', interactive = true }, function()
+  return tostring(ui.confirm{ title = 'Restart 3 services?' })
+end)
+zeno.action('drop', { title = 'Drop', interactive = true }, function()
+  return tostring(ui.confirm{
+    title = 'Drop it?',
+    body = { markdown = 'Customers are **using** it.' },
+    confirm = 'Drop',
+    tone = 'error',
+    type_to_confirm = 'production',
+  })
+end)
+";
+
+#[test]
+fn a_confirm_gives_the_handler_true_and_nil_when_dismissed() {
+    let mut bench = Bench::running(CONFIRMS);
+    let prompt = asked(bench.runtime.start_action("subject.restart", &at_window()));
+    assert_eq!(prompt.asks.title, "Restart 3 services?");
+    let plain = Confirm {
+        markdown: None,
+        label: "Confirm".to_string(),
+        tone: Tone::Neutral,
+        type_to_confirm: None,
+    };
+    assert_eq!(prompt.asks.kind, PluginAsks::Confirm(plain));
+    assert_eq!(
+        said(bench.runtime.answer_prompt(prompt.id, Some(yes("")))),
+        (0, "true".to_string())
+    );
+
+    // Dismissed, and answered as another kind of question would be.
+    for reply in [None, Some(text("yes"))] {
+        let prompt = asked(bench.runtime.start_action("subject.restart", &at_window()));
+        assert_eq!(said(bench.runtime.answer_prompt(prompt.id, reply)), (0, "nil".to_string()));
+    }
+}
+
+#[test]
+fn a_confirm_that_asks_for_a_word_is_no_yes_without_exactly_that_word() {
+    let mut bench = Bench::running(CONFIRMS);
+    for (typed, given) in [
+        ("production", "true"),
+        ("Production", "nil"),
+        ("production ", "nil"),
+        ("produc", "nil"),
+        ("", "nil"),
+    ] {
+        let prompt = asked(bench.runtime.start_action("subject.drop", &at_window()));
+        assert_eq!(
+            prompt.asks.kind,
+            PluginAsks::Confirm(Confirm {
+                markdown: Some("Customers are **using** it.".to_string()),
+                label: "Drop".to_string(),
+                tone: Tone::Error,
+                type_to_confirm: Some("production".to_string()),
+            })
+        );
+        let ran = bench.runtime.answer_prompt(prompt.id, Some(yes(typed)));
+        assert_eq!(said(ran), (0, given.to_string()), "{typed:?}");
+    }
+}
+
+#[test]
+fn return_alone_confirms_no_error_unless_a_word_was_typed() {
+    let confirm = |tone, asks_for: Option<&str>| Confirm {
+        markdown: None,
+        label: "Go".to_string(),
+        tone,
+        type_to_confirm: asks_for.map(str::to_string),
+    };
+    for tone in Tone::ALL {
+        assert_eq!(confirm(tone, None).return_confirms(), tone != Tone::Error, "{tone:?}");
+        assert!(confirm(tone, Some("production")).return_confirms(), "{tone:?}");
+    }
+}
+
+#[test]
+fn a_confirm_says_which_of_its_fields_is_wrong() {
+    for (opts, problem) in [
+        ("{}", "`title` is required"),
+        ("{ title = 'Go?', label = 'Go' }", "`label` is not a field it takes"),
+        ("{ title = 'Go?', confirm = '' }", "`confirm` must be 1 to 40 characters"),
+        ("{ title = 'Go?', confirm = ('x'):rep(41) }", "`confirm` must be 1 to 40 characters"),
+        ("{ title = 'Go?', tone = 'critical' }", "`critical` is not a tone; the tones are neutral"),
+        ("{ title = 'Go?', body = 'text' }", "`body` must be a table holding `markdown`"),
+        ("{ title = 'Go?', body = { html = 'x' } }", "`body.html` is not a field it takes"),
+        ("{ title = 'Go?', body = { markdown = ('x'):rep(16385) } }", "longer than 16384 bytes"),
+        ("{ title = 'Go?', type_to_confirm = '' }", "`type_to_confirm` must be one line"),
+        ("{ title = 'Go?', type_to_confirm = 'a\\nb' }", "`type_to_confirm` must be one line"),
+        ("{ title = 'Go?', type_to_confirm = 'a ' }", "`type_to_confirm` must be one line"),
+    ] {
+        let mut bench = Bench::running(&format!(
+            "zeno.action('ask', {{ title = 'Ask', interactive = true }}, function()
+               return ui.confirm({opts})
+             end)"
+        ));
+        let (exit, error) = said(bench.runtime.start_action("subject.ask", &at_window()));
+        assert_eq!(exit, 1, "{opts}");
+        assert!(error.contains(problem), "{opts}: {error}");
+    }
 }

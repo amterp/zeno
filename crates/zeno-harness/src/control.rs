@@ -52,6 +52,24 @@ impl Control {
         Ok(Control { stream, welcome, next_id: 0, logged: Vec::new() })
     }
 
+    /// Connects as a window from the release that spoke protocol 1.`minor`.
+    pub fn connect_at_minor(socket: &Path, minor: u32) -> Control {
+        let mut stream = UnixStream::connect(socket).expect("connect to the daemon");
+        let hello = proto::Hello {
+            protocol: Some(proto::Version { minor, ..proto::version::PROTOCOL }),
+            kind: ConnectionKind::Control.into(),
+            client: "older release".to_string(),
+        };
+        connection::send(&mut stream, &hello).expect("send the hello");
+        let answered = connection::receive::<proto::HelloAnswer>(&mut stream);
+        match answered.ok().flatten().and_then(|answered| answered.answer) {
+            Some(proto::hello_answer::Answer::Welcome(welcome)) => {
+                Control { stream, welcome, next_id: 0, logged: Vec::new() }
+            }
+            other => panic!("the daemon did not welcome 1.{minor}: {other:?}"),
+        }
+    }
+
     pub fn welcome(&self) -> &proto::Welcome {
         &self.welcome
     }
