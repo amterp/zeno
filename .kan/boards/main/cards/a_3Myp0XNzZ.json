@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "let-a-qa-tester",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Myp1294v",
+      "body": "2026-12-24: agent-approved if the way in needs no new public interface, such as a line in the charter that sets the key and names the presses. It is upkeep of the QA tools.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798105336768
+    }
+  ],
+  "created_at_millis": 1798105336591,
+  "creator": "Alexander Terp",
+  "description": "A QA tester cannot take the tour. A hidden Zeno refuses clicks on cards, `zeno ui respond` needs a handle that only the card's publisher holds, and Space or Return on a card focused with `core.focus_overlay` did not press its button in the one try. On 2026-12-24 a tester told to take the whole tour stopped at its first card.\n\nDone when a tester in a box can press a card's button, or `tools/qa/charters/first-use.md` says how to.",
+  "id": "a_3Myp0XNzZ",
+  "position": "b8N",
+  "provenance": "agent-approved",
+  "title": "Let a QA tester press an overlay card's button",
+  "type": "enhancement",
+  "updated_at_millis": 1798105336769,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798105336591}
+  ]
+}

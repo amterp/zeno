@@ -5,26 +5,33 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3Lg5CrPre",
       "body": "The test was at fault: it pressed Continue on a card the tour was about to replace, and the daemon refuses an answer to a replaced card. It now waits for the card's last version (e18a2bee6, 40256b675).",
       "author": "Alexander Terp",
       "created_at_millis": 1797912913453
+    },
+    {
+      "id": "c_3MyoxDed9",
+      "body": "2026-12-24: back. Failed once in the full gate of 0.39.1 at a load of 10.6 and passed when run again: 60 s waiting for window-2 to be told its overlays, with step 8's card last on screen (\"badger is blocked until you answer. Pick an answer in the message banner.\"). So the earlier fix, and `16f94dcd4`, did not cover every cause. Steps 5 to 8 were changed the same night to wait for a button. Moved out of review.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798105334398
     }
   ],
   "created_at_millis": 1797906672694,
   "creator": "Alexander Terp",
   "description": "`tour_end_to_end::the_tour_runs_from_absent_config_through_skip_replay_and_cleanup` (zeno-seam) waited 60 s for window-2's overlays and failed in two full runs on 2026-12-21, at loads of 38 and 53. It passes alone. Find what the wait depends on before raising it: a tour that needs over a minute on a busy Mac may be slow for people too.",
   "id": "a_3LdSqZOZM",
-  "position": "YuU",
+  "position": "YzL",
   "provenance": "agent-approved",
   "title": "The Zeno Tour walkthrough test times out on a loaded machine",
   "type": "bug",
-  "updated_at_millis": 1797912913453,
+  "updated_at_millis": 1798105334691,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797906672694},
-    {"field":"column","value":"review","at":1797912912946}
+    {"field":"column","value":"review","at":1797912912946},
+    {"field":"column","value":"backlog-hi","at":1798105334691}
   ]
 }

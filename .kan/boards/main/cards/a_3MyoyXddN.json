@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-divider-between",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Myoz23M8",
+      "body": "2026-12-24: agent-approved. It is upkeep of a test, or a defect if the wait is real.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798105335522
+    }
+  ],
+  "created_at_millis": 1798105335344,
+  "creator": "Alexander Terp",
+  "description": "`across_machines::a_divider_between_machines_moves_at_once_while_one_machine_stalls` (zeno-seam) failed once in the full gate of 0.39.1 on 2026-12-24 at a load of 23, and passed when run again.\n\nAt `across_machines.rs:2448` the core answered `Unanswered`: \"the daemon devenv did not answer within 60s\". The test stalls one of two machines on purpose, so either the change waited for the stalled machine, which is the fault the test is there to catch, or the daemon was starved of CPU. Find out which before raising a wait.",
+  "id": "a_3MyoyXddN",
+  "position": "b8M",
+  "provenance": "agent-approved",
+  "title": "🎲 A divider between machines waited 60 s for the stalled one, once",
+  "type": "bug",
+  "updated_at_millis": 1798105335522,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798105335344}
+  ]
+}

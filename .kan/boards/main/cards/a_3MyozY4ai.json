@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "say-when-a-change",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3Myp03SNM",
+      "body": "2026-12-24: agent-approved. It is upkeep that changes nothing a user sees.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798105336150
+    }
+  ],
+  "created_at_millis": 1798105335972,
+  "creator": "Alexander Terp",
+  "description": "A new daemon test can pass on the Mac and fail every time on Linux, and nothing says so until a release runs `./dev --linux`. Two doorbell tests did on 2026-12-24 and stopped the first build of 0.39.1: they typed into a shell that had not drawn its prompt, which on Linux puts the command's output behind the prompt (fixed in a1b6785d0).\n\n`./dev --changed` already ends by naming `./dev --contract` when window code changed. It could name `./dev --linux` the same way when a test or the code of the daemon, detection or messaging changed.\n\nUntil then: run `./dev --linux` before landing a new daemon test, and wait for the shell's prompt before typing into a pane.",
+  "id": "a_3MyozY4ai",
+  "position": "b4d",
+  "provenance": "agent-approved",
+  "title": "Say when a change needs a Linux run before it lands",
+  "type": "enhancement",
+  "updated_at_millis": 1798105336150,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798105335972}
+  ]
+}

@@ -18,6 +18,12 @@
       "body": "2026-12-24: built with tests, `615f16a46` on local branch overnight4. Left out of 0.39.1 because it changes core state close to the freeze. Left: a review, then cherry-pick.",
       "author": "Alexander Terp",
       "created_at_millis": 1798099252686
+    },
+    {
+      "id": "c_3MypPJGXF",
+      "body": "Also left: zeno-seam's tests, which never ran although it changes how the seam leaves copy mode.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798105351817
     }
   ],
   "created_at_millis": 1798091607001,
@@ -28,7 +34,7 @@
   "provenance": "agent-approved",
   "title": "Copy mode's view follows new output away from the cursor and selection",
   "type": "bug",
-  "updated_at_millis": 1798099253091,
+  "updated_at_millis": 1798105351817,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798091607001},
     {"field":"column","value":"next","at":1798099253091}
