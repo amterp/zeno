@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-guide-card-s-text",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1798090406951,
+  "creator": "Alexander Terp",
+  "description": "A plugin cannot read which keys a person bound to an action, so the tour's text can only point at the shortcut badge in the card's corner. The owner asked for the key to be in the sentence itself.\n\nOne way is a token in card text that Zeno replaces with the bound keys, or with the menu command when none are bound. That adds to the plugin API, so it needs the owner's approval. Found while building a_3KHgiot2O on 2026-12-23.",
+  "id": "a_3MsYcTos5",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b7z",
+  "provenance": "ai-proposed",
+  "title": "A guide card's text can name the person's own shortcut",
+  "type": "enhancement",
+  "updated_at_millis": 1798090406951,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798090406951}
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "help-start-zeno-tour",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MsbeNkI5",
+      "body": "2026-12-23: agent-approved. It fixes a defect (test 1), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798090523319
+    }
+  ],
+  "created_at_millis": 1798090523026,
+  "creator": "Alexander Terp",
+  "description": "Start the tour, close the practice window with cmd+shift+w, and choose Help \u003e Start Zeno Tour again. A sheet says \"Zeno couldn't run the plugin action. A tour is already in progress. Use Resume Zeno Tour to return to it. Run with arguments using `zeno action run tour.start`.\" Help has no Resume Zeno Tour: it is only in the omni bar. The same happens while the practice window is open.\n\nStarting a tour that is already there should bring its practice window forward and go on with it, as Resume Zeno Tour does.\n\nAlso: cmd+w in the practice window, before the first step, replaces its pane with a new shell and leaves the welcome card up. Resume Zeno Tour then says that the practice window is unavailable, while that window is on screen. \"Start over\" does work there.\n\nWhere: the `start` and `resume` actions in `plugins/tour/init.lua`. Found by QA on 2026-12-23 (f001, f002), each repeated in a fresh box. The Help menu part of a_3LgXF2d6U is the same fault.",
+  "id": "a_3MsbdbviC",
+  "position": "b4R",
+  "provenance": "agent-approved",
+  "title": "Help \u003e Start Zeno Tour shows an error while a tour is open or paused",
+  "type": "bug",
+  "updated_at_millis": 1798090523319,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798090523026}
+  ]
+}

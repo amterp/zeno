@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "zeno-has-no-settings",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1798090523933,
+  "creator": "Alexander Terp",
+  "description": "Somebody new to Zeno looks for its settings where other Mac apps keep them: Settings… in the app menu, on cmd+,. Zeno has neither, and the omni bar finds nothing for \"settings\", \"preferences\" or \"theme\". The only clue in the app is the Appearance page of Help \u003e Set Up Zeno, which names the path of `config.toml`.\n\nSmallest useful version: a Settings… item on cmd+, that opens `config.toml` in the person's editor, writing a commented one first if there is none, and the same action in the omni bar.\n\nThis is a new action and a new default key, so it needs the owner's approval. Recommendation: build it. Found by QA on 2026-12-23 (f004).",
+  "id": "a_3Msbf5yVR",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b4S",
+  "provenance": "ai-proposed",
+  "title": "Zeno has no Settings menu item, and cmd+, does nothing",
+  "type": "feature",
+  "updated_at_millis": 1798090523933,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798090523933}
+  ]
+}
