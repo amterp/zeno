@@ -288,6 +288,18 @@ enum BannerMarkdown {
 struct MarkdownBlocksView: View {
   let blocks: [Zeno_MarkdownBlock]
 
+  private static let codePaddingPt: CGFloat = 6
+
+  /// How wide a code block holding `text` is drawn with no line wrapped.
+  static func codeWidthPt(_ text: String) -> CGFloat {
+    let font = NSFont.monospacedSystemFont(
+      ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
+    let lines = text.split(separator: "\n").map {
+      (String($0) as NSString).size(withAttributes: [.font: font]).width
+    }
+    return ceil(lines.max() ?? 0) + 2 * codePaddingPt
+  }
+
   @Environment(\.paneLook) private var look
   @Environment(\.colorSchemeContrast) private var contrast
 
@@ -311,7 +323,7 @@ struct MarkdownBlocksView: View {
           Text(code.text)
             .font(.system(.body, design: .monospaced))
             .textSelection(.enabled)
-            .padding(6)
+            .padding(Self.codePaddingPt)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(look.raised)
             .clipShape(RoundedRectangle(cornerRadius: 4))

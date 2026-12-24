@@ -136,6 +136,11 @@ final class OverlayHost {
   }
   private var folds: [String: OverlayHostingView<AnyView>] = [:]
   private var passQueued = false
+  /// How wide the window's room for cards was at the last pass.
+  private var roomPt = CGFloat.infinity
+  /// The cards the core found no room for at the size they ask for, drawn at the standard size
+  /// for as long as the window stays as it was.
+  private var compact: (ids: Set<String>, room: Room)?
   /// The send chord the cards' keycaps were drawn with.
   private var drawnChord = ""
   private var outsideClicks: Any?
@@ -151,6 +156,19 @@ final class OverlayHost {
   /// Whether the last card to appear faded in.
   private(set) var lastAppearanceAnimated = false
   private(set) var lastLayout: Zeno_OverlayLayout?
+
+  /// What the core places cards by, besides the cards themselves.
+  private struct Room: Equatable {
+    let safe: Zeno_OverlayRect
+    let reserved: [Zeno_OverlayReserved]
+    let targets: [Zeno_OverlayTargetGeometry]
+
+    init(_ request: Zeno_LayoutOverlays) {
+      safe = request.safeRect
+      reserved = request.reserved
+      targets = request.targets
+    }
+  }
 
   private struct DrawnCard {
     let chrome: OverlayCardChrome
@@ -186,6 +204,7 @@ final class OverlayHost {
     revision = changed.revision
     cards = changed.cards
     wanted = changed.targets
+    compact = nil
     let ids = Set(cards.map(\.id))
     // A card gone from this window but not ended is shown in another tab or window, and its
     // draft waits for it there.
@@ -314,6 +333,40 @@ final class OverlayHost {
         drawnMessages[card.id]?.hosting.rootView = card.view
       }
     }
+    let started = ContinuousClock.now
+    let room = targets.overlaySafeRect(in: view).width
+    if room != roomPt {
+      roomPt = room
+      refreshCards()
+    }
+    var request = layoutRequest(targets)
+    if let held = compact, held.room != Room(request) {
+      compact = nil
+      refreshCards()
+      request = layoutRequest(targets)
+    }
+    guard var layout = ask(request) else { return }
+    let crowded = crowdedOut(layout)
+    if !crowded.isEmpty {
+      compact = ((compact?.ids ?? []).union(crowded), Room(request))
+      refreshCards()
+      request = layoutRequest(targets)
+      compact?.room = Room(request)
+      guard let smaller = ask(request) else { return }
+      layout = smaller
+    }
+    apply(layout, epoch: request.layoutEpoch)
+    Core.debug(
+      "overlays.laid_out",
+      [
+        "revision": String(revision), "epoch": String(request.layoutEpoch),
+        "cards": String(cards.count), "messages": String(messageOrder.count),
+        "us": String(started.duration(to: .now).microseconds),
+      ])
+  }
+
+  /// A new pass's question for the core, with every card measured as it is now drawn.
+  private func layoutRequest(_ targets: OverlayTargets) -> Zeno_LayoutOverlays {
     epoch &+= 1
     var request = Zeno_LayoutOverlays()
     request.revision = revision
@@ -339,20 +392,23 @@ final class OverlayHost {
     request.backingScale = Double(view.window?.backingScaleFactor ?? 2)
     if let focused = focusedCard { request.focusedCard = focused }
     request.expandedStacks = expandedStacks.sorted()
-    let asked = epoch
+    return request
+  }
+
+  private func ask(_ request: Zeno_LayoutOverlays) -> Zeno_OverlayLayout? {
     passes += 1
-    let started = ContinuousClock.now
-    guard let layout = Core.speaking(for: windowName(), { requests.layout(request) }) else {
-      return
-    }
-    apply(layout, epoch: asked)
-    Core.debug(
-      "overlays.laid_out",
-      [
-        "revision": String(revision), "epoch": String(asked),
-        "cards": String(cards.count), "messages": String(messageOrder.count),
-        "us": String(started.duration(to: .now).microseconds),
-      ])
+    return Core.speaking(for: windowName()) { requests.layout(request) }
+  }
+
+  /// The cards wider than the standard one that `layout` found no room for.
+  private func crowdedOut(_ layout: Zeno_OverlayLayout) -> [String] {
+    layout.placements.filter { placement in
+      let left =
+        placement.presentation == .folded
+        || (placement.presentation == .suspended && placement.suspendedBecause == .covered)
+      return left
+        && (drawn[placement.id]?.model.size.widthPt ?? 0) > OverlayCardSize.standard.widthPt
+    }.map(\.id)
   }
 
   /// Draws the core's answer to pass `asked`, unless a newer pass or revision has begun.
@@ -410,7 +466,11 @@ final class OverlayHost {
     drawnChord = chord
     for card in cards where card.hasContent {
       let target = wanted.first { $0.id == card.target }
-      var model = OverlayCardModel(card, hostAction: target.flatMap(hostAction))
+      let size =
+        compact?.ids.contains(card.id) == true
+        ? OverlayCardSize.standard.within(roomPt)
+        : .preferred(for: card, on: target?.role, roomPt: roomPt)
+      var model = OverlayCardModel(card, hostAction: target.flatMap(hostAction), size: size)
       model.entered = entered == card.id
       if var existing = drawn[card.id] {
         if existing.model != model || rechorded {

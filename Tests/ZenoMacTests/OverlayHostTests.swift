@@ -46,6 +46,7 @@ struct OverlayHostTests {
     let host = OverlayHost()
     var places: [String: OverlayGeometry.Place] = [:]
     var covers: [CGRect] = []
+    var safeRect: CGRect?
     var reserved: [Zeno_OverlayReserved] = []
     var asked: [Zeno_LayoutOverlays] = []
     var responses: [(Zeno_OverlayResponse, Zeno_HumanInput?)] = []
@@ -81,7 +82,7 @@ struct OverlayHostTests {
     {
       (places[target.id] ?? .view(pane), covers)
     }
-    func overlaySafeRect(in root: NSView) -> CGRect { root.bounds }
+    func overlaySafeRect(in root: NSView) -> CGRect { safeRect ?? root.bounds }
     func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] { reserved }
 
     /// What a click at `point`, in the host view's own flipped coordinates, lands on.
@@ -244,9 +245,98 @@ struct OverlayHostTests {
       OverlayGeometry.rect(geometry.visibleRect) == CGRect(x: 0, y: 300, width: 400, height: 300))
     let measured = try #require(request.measured.first)
     #expect(measured.id == "c1")
-    #expect(measured.widthPt == Double(OverlayCardContent.width))
+    #expect(measured.widthPt == Double(OverlayCardSize.standard.widthPt))
     #expect(measured.heightPt > 0)
     #expect(request.focusedCard.isEmpty)
+  }
+
+  private func codeBlock(columns: Int) -> Zeno_MarkdownBlock {
+    var block = Zeno_MarkdownBlock()
+    block.code.text = String(repeating: "x", count: columns)
+    return block
+  }
+
+  @Test("a card that guides is drawn larger than one in a corner, and never wider than the window")
+  func guidesAreLarger() throws {
+    var beside = card("beside")
+    beside.beside.side = .above
+    beside.layer = .guide
+    var centered = card("centered", target: "window")
+    centered.inside.position = .center
+    centered.layer = .hud
+    var corner = card("corner", target: "window")
+    corner.inside.position = .topRight
+    corner.layer = .hud
+    let targets = [target(), target("window", role: .window)]
+
+    let fixture = Fixture()
+    fixture.host.apply(changed(targets: targets, cards: [beside, centered, corner]))
+    fixture.host.layoutNow()
+    let widths = try #require(fixture.asked.last).measured.map(\.widthPt)
+    let standard = Double(OverlayCardSize.standard.widthPt)
+    let guide = Double(OverlayCardSize.guide.widthPt)
+    #expect(widths == [guide, guide, standard])
+
+    fixture.safeRect = CGRect(x: 0, y: 0, width: 280, height: 600)
+    fixture.host.layoutNow()
+    #expect(try #require(fixture.asked.last).measured.map(\.widthPt) == [280, 280, 280])
+  }
+
+  @Test("a card grows to keep its code on one line, up to the widest a card may be")
+  func codeWidensACard() throws {
+    func measured(_ body: [Zeno_MarkdownBlock], guide: Bool = false) throws -> CGSize {
+      let fixture = Fixture()
+      var shown = card()
+      shown.content.body = body
+      if guide { shown.layer = .guide }
+      fixture.host.apply(changed(targets: [target()], cards: [shown]))
+      fixture.host.layoutNow()
+      let size = try #require(fixture.asked.last?.measured.first)
+      return CGSize(width: size.widthPt, height: size.heightPt)
+    }
+    let short = try measured([codeBlock(columns: 4)])
+    let snippet = try measured([codeBlock(columns: 44)])
+    let long = try measured([codeBlock(columns: 200)])
+    #expect(short.width == OverlayCardSize.standard.widthPt)
+    #expect(snippet.width > short.width)
+    #expect(snippet.height == short.height, "the line did not wrap")
+    #expect(long.width == OverlayCardSize.widestPt)
+    #expect(long.height > short.height)
+    #expect(
+      try measured([codeBlock(columns: 48)], guide: true).height
+        == measured([codeBlock(columns: 4)], guide: true).height, "48 columns fit in a guide")
+  }
+
+  @Test("a guide the window has no room for is asked about once more at the standard size")
+  func aCrowdedGuideShrinks() throws {
+    let fixture = Fixture()
+    var guide = card()
+    guide.layer = .guide
+    let standard = Double(OverlayCardSize.standard.widthPt)
+    fixture.answer = { request in
+      var layout = self.shown(request)
+      if request.measured[0].widthPt > standard {
+        layout.placements[0].presentation = .suspended
+        layout.placements[0].suspendedBecause = .covered
+        layout.placements[0].clearRect()
+      }
+      return layout
+    }
+    fixture.host.apply(changed(targets: [target()], cards: [guide]))
+    fixture.host.layoutNow()
+    #expect(fixture.asked.count == 2)
+    #expect(fixture.host.chrome(for: "c1")?.isHidden == false)
+    #expect(fixture.presented.map(\.visible) == [true], "never reported as hidden")
+
+    fixture.host.layoutNow()
+    #expect(fixture.asked.count == 3, "a window that stayed as it was is not asked twice again")
+
+    fixture.answer = { self.shown($0) }
+    fixture.safeRect = CGRect(x: 0, y: 0, width: 790, height: 600)
+    fixture.host.layoutNow()
+    #expect(
+      fixture.asked.last?.measured.first?.widthPt == Double(OverlayCardSize.guide.widthPt),
+      "a window that changed may have room")
   }
 
   @Test("buttons too wide for one row stack inside the card rather than widening it")
@@ -267,7 +357,7 @@ struct OverlayHostTests {
     fixture.host.layoutNow()
     let three = try #require(fixture.asked.last?.measured.first)
 
-    #expect(three.widthPt == Double(OverlayCardContent.width))
+    #expect(three.widthPt == Double(OverlayCardSize.standard.widthPt))
     #expect(three.heightPt > one.heightPt + 20, "the three buttons did not stack")
   }
 

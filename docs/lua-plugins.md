@@ -2005,6 +2005,10 @@ each `{ id, label, recommended }` with at most one recommended, and `composer = 
 submit }` adds a field for a note and a button labeled `submit` (default "Send"). Observed workspace
 effects require a later overlay feature.
 
+Zeno decides how large a card is. One attached to a target, or in the middle of the window, is drawn
+larger than one in a corner or along an edge, and a card widens to keep short lines of code whole.
+Where the window has no room for the larger size, the card takes the smaller one.
+
 What the person sends arrives as `ui.feedback` with `signal = "submitted"`, the `choice` id they
 picked if any, the `text` they wrote, and a `submission` id. A submission counts as delivered once
 a listener runs, and as refused when none does. Until then the window shows it as sending and

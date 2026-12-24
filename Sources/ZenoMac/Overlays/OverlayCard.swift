@@ -8,6 +8,49 @@ import SwiftUI
 // The chrome - the rounded card and its arrow - is AppKit, and what is inside it is SwiftUI. A
 // message card for the person is drawn in the same chrome with its own content (`Banners.swift`).
 
+/// How large a card is drawn: how wide it may be, and the text, padding and buttons to match.
+struct OverlayCardSize: Equatable {
+  var widthPt: CGFloat
+  let paddingPt: CGFloat
+  let spacingPt: CGFloat
+  let title: Font
+  let body: Font
+  let status: Font
+  let footer: Font
+  let buttons: ControlSize
+
+  static let standard = OverlayCardSize(
+    widthPt: 300, paddingPt: 10, spacingPt: 6, title: .callout.bold(), body: .callout,
+    status: .caption, footer: .caption2, buttons: .small)
+  /// For a card that is the main thing to read while it shows.
+  static let guide = OverlayCardSize(
+    widthPt: 440, paddingPt: 16, spacingPt: 10, title: .system(size: 17, weight: .semibold),
+    body: .system(size: 14), status: .system(size: 12), footer: .system(size: 11),
+    buttons: .regular)
+  static let widestPt: CGFloat = 440
+
+  /// The size for `card` in a window with `roomPt` across: large for one that guides, which
+  /// points at something or stands in the middle of the window, and otherwise as wide as its
+  /// code needs.
+  static func preferred(
+    for card: Zeno_OverlayCardView, on role: Zeno_OverlayTargetRole?, roomPt: CGFloat
+  ) -> OverlayCardSize {
+    let centered = role == .window && card.inside.position == .center
+    var size = card.layer == .guide || centered ? guide : standard
+    let code = card.content.body.map(\.codeWidthPt).max() ?? 0
+    if code > 0 {
+      size.widthPt = min(max(size.widthPt, code + 2 * size.paddingPt), widestPt)
+    }
+    return size.within(roomPt)
+  }
+
+  func within(_ roomPt: CGFloat) -> OverlayCardSize {
+    var size = self
+    size.widthPt = min(widthPt, max(roomPt, 0))
+    return size
+  }
+}
+
 /// What a card shows, read from the core's card and from what only this window knows.
 struct OverlayCardModel: Equatable {
   var id: String
@@ -32,8 +75,12 @@ struct OverlayCardModel: Equatable {
   /// focus for Full Keyboard Access. No control is a default button, since a default button
   /// would take Return typed in a pane.
   var entered = false
+  var size: OverlayCardSize
 
-  init(_ card: Zeno_OverlayCardView, hostAction: String? = nil) {
+  init(
+    _ card: Zeno_OverlayCardView, hostAction: String? = nil, size: OverlayCardSize = .standard
+  ) {
+    self.size = size
     id = card.id
     title = card.content.title
     tone = card.content.tone
@@ -109,6 +156,15 @@ struct OverlayTone: Equatable {
 }
 
 extension Zeno_MarkdownBlock {
+  /// How wide the block's code is drawn with no line wrapped, and 0 for a block without any.
+  var codeWidthPt: CGFloat {
+    switch kind {
+    case .code(let code): MarkdownBlocksView.codeWidthPt(code.text)
+    case .list(let list): list.items.flatMap(\.blocks).map(\.codeWidthPt).max() ?? 0
+    default: 0
+    }
+  }
+
   /// The block's words without their markup, for a spoken summary.
   var plainText: String {
     switch kind {
@@ -145,18 +201,15 @@ struct OverlayCardContent: View {
 
   @Environment(\.paneLook) private var look
 
-  static let width: CGFloat = 300
-  static let padding: CGFloat = 10
-
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: model.size.spacingPt) {
       heading
       if !model.body.isEmpty {
         MarkdownBlocksView(blocks: model.body)
-          .font(.callout)
+          .font(model.size.body)
       }
       if !model.status.isEmpty {
-        Text(model.status).font(.caption).foregroundStyle(look.dimText)
+        Text(model.status).font(model.size.status).foregroundStyle(look.dimText)
       }
       if model.asks, let draft {
         OverlayReplyArea(
@@ -166,13 +219,13 @@ struct OverlayCardContent: View {
       buttons
       if !model.provenance.isEmpty {
         Text(model.provenance)
-          .font(.caption2)
+          .font(model.size.footer)
           .foregroundStyle(look.dimText)
           .accessibilityLabel("From \(model.provenance)")
       }
     }
-    .padding(Self.padding)
-    .frame(width: Self.width, alignment: .leading)
+    .padding(model.size.paddingPt)
+    .frame(width: model.size.widthPt, alignment: .leading)
     .fixedSize(horizontal: false, vertical: true)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(model.title.isEmpty ? "Overlay" : model.title)
@@ -197,7 +250,7 @@ struct OverlayCardContent: View {
           .accessibilityLabel(tone.spoken)
       }
       if !model.title.isEmpty {
-        Text(model.title).font(.callout.bold()).foregroundStyle(look.text)
+        Text(model.title).font(model.size.title).foregroundStyle(look.text)
           .fixedSize(horizontal: false, vertical: true)
       }
       Spacer(minLength: 4)
@@ -231,7 +284,7 @@ struct OverlayCardContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
       }
-      .controlSize(.small)
+      .controlSize(model.size.buttons)
     }
   }
 
