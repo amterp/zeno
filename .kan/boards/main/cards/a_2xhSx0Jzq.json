@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "migrate-every-mip-s",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HSt8Gljq",
@@ -36,13 +36,14 @@
   "labels": [
     "ai-lo"
   ],
-  "position": "YyF",
+  "position": "Yjf",
   "provenance": "approved",
   "title": "Migrate every MIP's decisions into Fencil, and make Fencil the only place decisions are read",
   "type": "docs",
-  "updated_at_millis": 1797302024879,
+  "updated_at_millis": 1798154268405,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369888887},
-    {"field":"column","value":"review","at":1797302024879}
+    {"field":"column","value":"review","at":1797302024879},
+    {"field":"column","value":"done","at":1798154268405}
   ]
 }

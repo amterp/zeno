@@ -9,7 +9,7 @@
   "blocked_by": [
     "a_3LWsYHyxZ"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3LdSu0zxJ",
@@ -22,13 +22,14 @@
   "creator": "Alexander Terp",
   "description": "Actions run from the CLI skip hit testing, menus, drags and focus, where many bugs live. A headless Zeno takes pointer and key events at a point in its window and handles them as AppKit would deliver them. Only a headless Zeno takes them.\n\nFrom the owner, 2026-12-21, asking for a QA workflow: overnight, many cheap agents each explore a sandboxed Zeno with a persona or goal of their own, try odd configurations and orders, take screenshots, and file what breaks or looks wrong, so a morning release is solid. He chose headless first and deferred virtual machines.",
   "id": "a_3LWsbnlE9",
-  "position": "YuX",
+  "position": "YjF",
   "provenance": "approved",
   "title": "Send clicks, drags, scrolls and keys to a headless Zeno's window",
   "type": "feature",
-  "updated_at_millis": 1797906674481,
+  "updated_at_millis": 1798154283583,
   "history": [
     {"field":"column","value":"in-progress","at":1797890980123},
-    {"field":"column","value":"review","at":1797906674097}
+    {"field":"column","value":"review","at":1797906674097},
+    {"field":"column","value":"done","at":1798154283583}
   ]
 }

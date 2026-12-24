@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "migrate-mip-1",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2zxbGPNMq",
@@ -19,14 +19,15 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "Yyg",
+  "position": "YfH",
   "provenance": "agent-approved",
   "title": "Migrate MIP-1 (portable core and its seam) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797290413078,
+  "updated_at_millis": 1798154368878,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369990122},
     {"field":"column","value":"in-progress","at":1797289190014},
-    {"field":"column","value":"review","at":1797290413078}
+    {"field":"column","value":"review","at":1797290413078},
+    {"field":"column","value":"done","at":1798154368878}
   ]
 }

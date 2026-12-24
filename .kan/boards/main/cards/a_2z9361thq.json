@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IiqL0gJv",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "Close.by is a pane id from the closing machine, and the other machine's daemon cannot resolve it to that machine's participant (name@lap), so the stall watch's 'closed by its sender' suppression never applies across machines. Found in review of the Close.by change on 2026-11-13. Fixing it means carrying the closer's messaging identity across the link.",
   "id": "a_2z9361thq",
-  "position": "Yw8",
+  "position": "Yip",
   "provenance": "approved",
   "title": "A pane closed from another machine by the agent waiting on it is still reported as a stall",
   "type": "bug",
-  "updated_at_millis": 1797478124350,
+  "updated_at_millis": 1798154293273,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794583390240},
     {"field":"column","value":"next","at":1797476201500},
-    {"field":"column","value":"review","at":1797478124350}
+    {"field":"column","value":"review","at":1797478124350},
+    {"field":"column","value":"done","at":1798154293273}
   ]
 }

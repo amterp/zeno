@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IgQWYqlf",
@@ -31,16 +31,17 @@
   "creator": "Alexander Terp",
   "description": "Give Lua plugins native UI primitives to highlight elements, place anchored callouts/annotations/spotlights over Zeno's own UI, observe user actions, and match the active theme while surviving resizes, splits, zooms, tab switches, and display changes.\n\nBenchmark: an interactive step-by-step Zeno onboarding tour written purely as a plugin using the exact same primitives any user can use. Also consider how this relates to onboarding (`a_3B9id6Zkq`) and lightweight native tooltips/popovers for link rules (`a_3I9rSqojl`).\n\nMust respect Zeno's principles: `view = f(daemon state)`, thin per-OS shell over portable Rust core, headless testability without pixels, SSH-remote plugins included, one shared action path (Lua, CLI, API).\n\nRaised from tooling feedback a_3IS4Jlet4 (2026-12-16); Astra xhigh design + interactive canvas mock commissioned.",
   "id": "a_3IfZ58MxN",
-  "position": "YvZ",
+  "position": "YkG",
   "provenance": "human-raised",
   "related": [
     "a_3I9rSqojl"
   ],
   "title": "Native UI foundations for plugins to highlight, annotate, and guide",
   "type": "feature",
-  "updated_at_millis": 1797502342095,
+  "updated_at_millis": 1798154252917,
   "history": [
     {"field":"column","value":"ideas","at":1797468388626},
-    {"field":"column","value":"review","at":1797502342095}
+    {"field":"column","value":"review","at":1797502342095},
+    {"field":"column","value":"done","at":1798154252917}
   ]
 }

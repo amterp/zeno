@@ -12,6 +12,12 @@
       "body": "2026-12-22 re-triage: approved - the owner asked for this in his own words, and nothing left to settle needs him. Dragging a whole tab out is an agent's suggestion and is not part of this card.",
       "author": "Alexander Terp",
       "created_at_millis": 1797988583689
+    },
+    {
+      "id": "c_3NJRrYLSH",
+      "body": "2026-12-24: the owner saw it played in a mock and chose to build it as shown.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154495644
     }
   ],
   "created_at_millis": 1797988583527,
@@ -25,7 +31,7 @@
   ],
   "title": "Dropping a dragged pane outside every Zeno window opens it in a new window",
   "type": "feature",
-  "updated_at_millis": 1797988625881,
+  "updated_at_millis": 1798154495644,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988583527}
   ]

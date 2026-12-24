@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Geyz9itW",
@@ -24,18 +24,19 @@
   "creator": "Alexander Terp",
   "description": "When a scheduled job failed (`schedule.failed`) or a plugin handler was disabled (`plugin.handler.disabled`) on a linked remote Linux daemon while `@human` was homed on the laptop (v0.30.0 - v0.32.0), `schedule.not_told` and `plugin.stopped.untold` logged `error: \"the person's home is another machine\"` and dropped the banner silently instead of delivering it to the laptop.\n\nFix: route `tell_person_as_zeno` (or schedule/plugin failure notices) over the peer link to the machine where `@human` is homed. Where: crates/zeno-daemon/src/schedules/mod.rs:1014 and crates/zeno-daemon/src/plugins/worker.rs:1075. From tooling feedback a_3FhbyO1dO.",
   "id": "a_3GeyyVY5s",
-  "position": "Zq",
+  "position": "YgD",
   "provenance": "agent-approved",
   "related": [
     "a_3Ej2yrdCa"
   ],
   "title": "Remote daemon schedule failures and plugin disables drop banners ('the person's home is another machine')",
   "type": "bug",
-  "updated_at_millis": 1797194197557,
+  "updated_at_millis": 1798154349660,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171473970},
     {"field":"column","value":"next","at":1797171512716},
     {"field":"column","value":"in-progress","at":1797192655029},
-    {"field":"column","value":"review","at":1797194197275}
+    {"field":"column","value":"review","at":1797194197275},
+    {"field":"column","value":"done","at":1798154349660}
   ]
 }

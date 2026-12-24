@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HWcFR6F9",
@@ -30,7 +30,7 @@
   "creator": "Alexander Terp",
   "description": "Only Claude Code's adapter declares an inbox, whose variable marks every process it starts. So a job another harness left running is the person's when it runs `zeno msg`, once its agent has left the pane, or if it has neither `ZENO_PANE` nor the pane's terminal. Nothing on the process is left to go by (2b3f06eca looked), so this needs new evidence before anybody tries again: for example, a variable that one of those harnesses sets in what it runs.",
   "id": "a_3DfddXhU1",
-  "position": "Yvm",
+  "position": "YiV",
   "provenance": "approved",
   "tags": [
     "retro-2026-12-07",
@@ -38,10 +38,11 @@
   ],
   "title": "A job that Codex, OpenCode or Antigravity left running can still be taken for the person",
   "type": "bug",
-  "updated_at_millis": 1797485313109,
+  "updated_at_millis": 1798154300413,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796729746888},
     {"field":"column","value":"backlog-hi","at":1797476197282},
-    {"field":"column","value":"review","at":1797485313109}
+    {"field":"column","value":"review","at":1797485313109},
+    {"field":"column","value":"done","at":1798154300413}
   ]
 }

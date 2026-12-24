@@ -6,7 +6,7 @@
     "shell",
     "renderer"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3GezF9mTs",
@@ -25,14 +25,15 @@
   "creator": "Alexander Terp",
   "description": "Allow defining custom text-to-URL cmd-click link rules so tokens like `PROJ-1234` or `OTHER-5634` in pane output open their configured tracker URLs on cmd-click (with ordered per-prefix overrides). Today Zeno only makes standard URLs (libghostty's default matcher) and OSC 8 hyperlinks clickable.\n\nSurface to decide: ordered pattern-to-URL rules in `config.toml`, Lua plugin primitives for matching/rewriting links, or both. Note libghostty already supports custom regex link patterns (`deps/ghostty-patches/0004-surface-read-link.patch`), while `onHoverLink`/`onOpenLink` in `ZenoMac` control hover preview and opened URL. Where: Sources/ZenoRenderer/Appearance.swift, Sources/ZenoMac/ZenoWindow.swift. From tooling feedback a_3FiluawJ5.",
   "id": "a_3GezEa0TR",
-  "position": "YzR",
+  "position": "Ym2",
   "provenance": "approved",
   "title": "Custom cmd-click link rules (e.g. issue keys to tracker URLs)",
   "type": "feature",
-  "updated_at_millis": 1797273585618,
+  "updated_at_millis": 1798154216603,
   "history": [
     {"field":"column","value":"ideas","at":1797171483929},
     {"field":"column","value":"backlog-hi","at":1797191980936},
-    {"field":"column","value":"review","at":1797273585618}
+    {"field":"column","value":"review","at":1797273585618},
+    {"field":"column","value":"done","at":1798154216603}
   ]
 }

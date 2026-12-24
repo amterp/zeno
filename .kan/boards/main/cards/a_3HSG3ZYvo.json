@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "no-adapter-file-is",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HSGG7bxV",
@@ -21,13 +21,14 @@
   "creator": "Alexander Terp",
   "description": "2026-12-14 16:52, `./dev --changed` on main at a3cbfe88c, load 23: `directory::tests::no_adapter_file_is_no_adapter` in zeno-adapters failed once, then passed twice alone.\n\n```\ncrates/zeno-adapters/src/directory.rs:575:44: called `Result::unwrap()` on an `Err` value: Os { code: 22, kind: InvalidInput, message: \"Invalid argument\" }\n```\n\nLine 575 is where `Scratch::new` writes an empty `manifest.toml` into the directory it has just made under the system's temp directory. Nothing in the path is invalid, and with no bytes to write, only opening the file can have failed. The cause is unknown. Nothing in Zeno itself is implicated.\n\nAt the next sighting, note whether other tests failed to make files in the temp directory at the same moment, and how much disk was free (131 GB this time).",
   "id": "a_3HSG3ZYvo",
-  "position": "YyM",
+  "position": "YhS",
   "provenance": "agent-approved",
   "title": "🎲 no_adapter_file_is_no_adapter could not write its scratch file once: EINVAL",
   "type": "bug",
-  "updated_at_millis": 1797297886524,
+  "updated_at_millis": 1798154323467,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797288911301},
-    {"field":"column","value":"review","at":1797297886524}
+    {"field":"column","value":"review","at":1797297886524},
+    {"field":"column","value":"done","at":1798154323467}
   ]
 }

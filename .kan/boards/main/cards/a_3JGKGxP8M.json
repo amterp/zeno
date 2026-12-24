@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JGKHOKpO",
@@ -30,17 +30,18 @@
   "creator": "Alexander Terp",
   "description": "Have zeno harness install / zeno harness refresh natively provide:\n1. A concise, version-matched SessionStart context injection (only when $ZENO_PANE is set) giving the agent its pane callsign/ID and summarizing the installed Zeno's core primitives.\n2. The zeno skill installed/refreshed alongside the adapter so agent instructions stay in lockstep with the installed Zeno binary without manual dotfiles setup.\nConfigurable (opt-out or toggleable sections) to keep Zeno workflow-agnostic.\n\nRaised from tooling feedback a_3J0tiDSc5 (2026-12-17).",
   "id": "a_3JGKGxP8M",
-  "position": "YvG",
+  "position": "YfO",
   "provenance": "approved",
   "related": [
     "a_3B65QBn5r"
   ],
   "title": "Ship a version-matched session-start prompt hook and agent skill natively via harness adapters",
   "type": "feature",
-  "updated_at_millis": 1797567645387,
+  "updated_at_millis": 1798154366695,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797556000708},
     {"field":"column","value":"next","at":1797560005499},
-    {"field":"column","value":"review","at":1797567645387}
+    {"field":"column","value":"review","at":1797567645387},
+    {"field":"column","value":"done","at":1798154366695}
   ]
 }

@@ -11,7 +11,7 @@
     "a_3GnaUQTnu",
     "a_3GnaYyevk"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3H3N4yhZZ",
@@ -43,14 +43,15 @@
   "description": "Expose `window.*`, `tab.*`, and placement verbs/reads/events across Lua, Daemon API, and CLI, wire `run_on = \"workstation\"`, and verify the scratchpad capability test end-to-end (`local-daemon-workspace-state@59msy41d`, `shared-verbs@wiui5ea4`).\n\n## Scope\n- **Lua reads (`zeno.*`):** `zeno.windows()`, `zeno.window.focused()`, `zeno.tabs(window_id?)`, `zeno.tab.active(window_id?)`, `zeno.pane.focused()`, `zeno.displays()`.\n- **Lua events (`zeno.on`):** `window.opened`, `window.closed`, `window.focused`, `window.frame_changed`, `displays.changed`, `tab.opened`, `tab.closed`, `tab.focused`, `tab.reordered`, `pane.focused`.\n- **Shared verbs (all with `operation`, guards, yieldable in actions/commands/`zeno lua`, carrying over `PeerFrame.verb_try`):**\n  - `zeno.pane.focus(pane, opts)`, `zeno.pane.move(pane, { tab?, window?, split?, floating?, scope?, rect?, minimized?, operation })`, `zeno.pane.set_rect(pane, rect, opts)`, plus `window?` and `scope?` (`\"tab\" | \"window\"`) on `zeno.pane.new`.\n  - `zeno.window.new(opts)`, `zeno.window.close(window_id, opts)`, `zeno.window.focus(window_id, opts)`, `zeno.window.set_frame(window_id, { x, y, w, h, display? }, opts)` (returns honest `unsupported` on compositors that forbid positioning; no hardcoded presets).\n  - `zeno.tab.new(opts)`, `zeno.tab.focus(tab_id, opts)`, `zeno.tab.reorder(tab_id, { window?, before?, after?, index? }, opts)`, `zeno.tab.rename(tab_id, name, opts)`, `zeno.tab.color(tab_id, color, opts)`, `zeno.tab.close(tab_id, opts)`.\n- **Remote-pane action routing (`run_on = \"workstation\"`):** When a keybound, omni-bar, or menu action with `run_on = \"workstation\"` fires while keyboard focus sits on a remote SSH devenv pane, route `RunPluginAction` to the workstation daemon passing `{ pane, daemon, tab, window }` in `ctx`.\n- **Capability verification #1 (`a_3GezBFySg`):** Write an end-to-end integration test running a ~35-line user `init.lua` toggleable scratchpad plugin (`run_on = \"workstation\"`, `scope = \"window\"`, `floating = true`, `quiet = true`, `minimized` toggle) from BOTH a local pane AND a remote SSH devenv pane, proving zero hardcoded scratchpad code is needed in core.\n\n## Verification \u0026 Docs\n- Unit tests in `crates/zeno-lua` + daemon integration tests for every `window.*`/`tab.*`/`pane.move`/`pane.focus` verb, `run_on = \"workstation\"`, and the end-to-end scratchpad Lua plugin test (local + remote focus).\n- Update `docs/contracts.md`, `crates/zeno-lua/src/reference.rs`, and `docs/cli/`.",
   "id": "a_3GnaZp6Zb",
   "parent": "a_3Geyqm6yy",
-  "position": "Yzk",
+  "position": "Yep",
   "provenance": "approved",
   "title": "M2.4: Lua/API/CLI window and tab verbs, workstation action routing, and scratchpad test",
   "type": "feature",
-  "updated_at_millis": 1797261915864,
+  "updated_at_millis": 1798154377739,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797191985664},
     {"field":"column","value":"in-progress","at":1797241631392},
-    {"field":"column","value":"review","at":1797261915864}
+    {"field":"column","value":"review","at":1797261915864},
+    {"field":"column","value":"done","at":1798154377739}
   ]
 }

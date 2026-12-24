@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JbDEBiug",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "Extend Lua workspace verbs to match CLI placement and layout inspection: zeno.pane.move gains onto (split beside a specific pane or swap two panes in the same tab) and new_tab (+ name); zeno.pane.new gains beside and ratio (matching zeno.canvas.open); expose tab split tree and ratios (matching zeno window --layout) to Lua plugins.",
   "id": "a_3JYo0h6V4",
-  "position": "Yv7",
+  "position": "Ylj",
   "provenance": "approved",
   "title": "Lua parity for pane.move (onto/swap/new_tab), pane.new (beside/ratio), and tab layout tree",
   "type": "enhancement",
-  "updated_at_millis": 1797605778672,
+  "updated_at_millis": 1798154222929,
   "history": [
     {"field":"column","value":"in-progress","at":1797600042878},
-    {"field":"column","value":"review","at":1797605778409}
+    {"field":"column","value":"review","at":1797605778409},
+    {"field":"column","value":"done","at":1798154222929}
   ]
 }

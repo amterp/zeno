@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IPS15rB7",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "In a 940 pt window with four side-by-side panes, a blocked pane's header showed `is...` for the callsign and `Bloc` for the state word, cut at the header's edge with no ellipsis. The callsign truncates properly; the state word should too, or give way before the callsign does. Seen in a stand-in window screenshot after the redesign landed.",
   "id": "a_2wjkhYILc",
-  "position": "Yxa",
+  "position": "Ykz",
   "provenance": "agent-approved",
   "title": "A narrow pane header clips its state word without an ellipsis",
   "type": "bug",
-  "updated_at_millis": 1797430760506,
+  "updated_at_millis": 1798154238364,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794227574429},
     {"field":"column","value":"in-progress","at":1797429984866},
-    {"field":"column","value":"review","at":1797430760506}
+    {"field":"column","value":"review","at":1797430760506},
+    {"field":"column","value":"done","at":1798154238364}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I9roFYtR",
@@ -24,16 +24,17 @@
   "creator": "Alexander Terp",
   "description": "Calling a plugin action declared with `pane = \"optional\"` via `window.zeno.action(...)` from a floating HTML canvas opened with `zeno.canvas.open` (no `beside` pane) fails with `Error: canvas has no opening pane`.\n\nIn `crates/zeno-seam/src/session/canvas_bridge.rs:227-235`, the match handles `PluginPaneUse::None` and then falls through to `(_, None, None) =\u003e Err(declined(\"canvas has no opening pane\"))` (and closed opener error) for both `Optional` and `Required`. Return `None` for `PluginPaneUse::Optional` when there is no opening pane or the opener is closed, and only error for `PluginPaneUse::Required`.\n\nRaised from tooling feedback a_3I2F4wyAK (2026-12-15).",
   "id": "a_3I9rRQeQc",
-  "position": "Yxr",
+  "position": "YlA",
   "provenance": "agent-approved",
   "related": [
     "a_3GonKH4fD"
   ],
   "title": "window.zeno.action refuses pane = \"optional\" on a canvas with no opening pane",
   "type": "bug",
-  "updated_at_millis": 1797404140736,
+  "updated_at_millis": 1798154234592,
   "history": [
     {"field":"column","value":"next","at":1797392829419},
-    {"field":"column","value":"review","at":1797404140736}
+    {"field":"column","value":"review","at":1797404140736},
+    {"field":"column","value":"done","at":1798154234592}
   ]
 }

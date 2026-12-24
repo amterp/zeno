@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "migrate-mip-4-agent",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2zxbHxQMH",
@@ -25,14 +25,15 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "YyR",
+  "position": "Yir",
   "provenance": "agent-approved",
   "title": "Migrate MIP-4 (agent messaging and groups) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797295851411,
+  "updated_at_millis": 1798154292565,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369990805},
     {"field":"column","value":"in-progress","at":1797293135101},
-    {"field":"column","value":"review","at":1797295850909}
+    {"field":"column","value":"review","at":1797295850909},
+    {"field":"column","value":"done","at":1798154292565}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JGK1QdSp",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "During the Zeno Tour (Steps 1, 2, 6, 7), overlay highlight rings are misaligned and hard to read:\n1. Sidebar.overlayRow returns table.rect(ofRow: index) (full NSTableView width) and OverlayHost outsets by 3pt, so the ring spills past the sidebar divider, cuts across tab headers, and overlaps adjacent rows. On pane headers the -3 outset clips against pane/window edges.\n2. Around the floating omni bar, the thin dashed ring is drawn behind the panel directly over dense terminal text, blending into the text along the sides.\n\nFix: return the actual visual row card bounds from Sidebar.overlayRow, clamp/inset highlight rings cleanly against pane and window edges, and polish the ring styling (higher-contrast backing/halo so it reads cleanly over terminal text while staying distinct from the solid keyboard-focus ring).\n\nRaised from tooling feedback a_3J1pIdZTr (2026-12-17).",
   "id": "a_3JGK0ze50",
-  "position": "YvV",
+  "position": "YjU",
   "provenance": "agent-approved",
   "title": "Overlay highlight ring is misaligned on sidebar rows and low-contrast over terminal text",
   "type": "bug",
-  "updated_at_millis": 1797559054203,
+  "updated_at_millis": 1798154276354,
   "history": [
     {"field":"column","value":"next","at":1797555990813},
-    {"field":"column","value":"review","at":1797559054203}
+    {"field":"column","value":"review","at":1797559054203},
+    {"field":"column","value":"done","at":1798154276354}
   ]
 }

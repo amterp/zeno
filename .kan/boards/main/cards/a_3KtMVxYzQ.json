@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3KtMWUvUR",
@@ -30,17 +30,18 @@
   "creator": "Alexander Terp",
   "description": "When `zeno pane compact \"\u003cfocus\u003e\" --then \"\u003cprompt\u003e\"` sends a long single-line `/compact \u003cfocus\u003e` command to a Claude Code pane, Claude Code wraps the entire line in pasted-content tags and treats it as a pasted user message rather than running the `/compact` slash command. No compaction runs, and the `--then` follow-up never arrives.\n\nObserved twice on Mac Mini (2026-12-19, Claude Code):\n- Pane `iris` (`~/src/project-2`): ~1,900-character single-line focus text arrived as pasted content and did not run.\n- Pane `bobcat` (`~/src/project`): ~1,050-character focus text arrived as pasted content and did not run, while a ~700-character focus text earlier the same day in the same pane ran as `/compact`. Workaround was a \u003c400-character focus pointing at a state file.\n\n`crates/zeno-daemon/src/messages/compacts.rs` and `typist.rs` send `/compact \u003cfocus\u003e` as a single `Input::Prompt` burst (the cap was raised from 512 B to 64 KiB in `a_3Geyf5DHw`, which noted live Claude Code had not been checked with long arguments). Investigate Claude Code's paste-detection threshold and either deliver long `/compact` arguments in a way Claude Code executes as a slash command (for example paced/chunked writes) or detect when compaction did not start and report it rather than silently failing.\n\nFrom tooling feedback `a_3KJBjvKHv`.",
   "id": "a_3KtMVxYzQ",
-  "position": "Yug",
+  "position": "Yeo",
   "provenance": "agent-approved",
   "related": [
     "a_3Geyf5DHw"
   ],
   "title": "Long /compact focus text arrives in Claude Code as pasted content instead of running",
   "type": "bug",
-  "updated_at_millis": 1797818620860,
+  "updated_at_millis": 1798154378078,
   "history": [
     {"field":"column","value":"next","at":1797796798195},
     {"field":"column","value":"in-progress","at":1797802072213},
-    {"field":"column","value":"review","at":1797813455333}
+    {"field":"column","value":"review","at":1797813455333},
+    {"field":"column","value":"done","at":1798154378078}
   ]
 }

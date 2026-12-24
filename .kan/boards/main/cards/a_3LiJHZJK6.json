@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MuEso646",
@@ -18,14 +18,15 @@
   "creator": "Alexander Terp",
   "description": "An agent is blocked on a dialog and a message is waiting to ring it. Its pane is closed, then reopened with `zeno pane reopen`. The agent resumes its session at an empty prompt and is never rung, though the message is still unread. `zeno msg who` says it was rung. A later message wakes it, and it then reads both.\n\nSeen in 5 of 6 tries on 2026-12-21, with the agent alone in its tab each time. A control in a tab with other panes delivered the message.\n\nThe daemon drops the wake as the pane closes (`msg.ring.dropped`, \"the pane closed\", in `crates/zeno-daemon/src/messages/doorbell.rs`), and reopening the pane does not queue it again. After a restart of the daemon, the agent does get its message.\n\nDone when an agent that comes back in a reopened pane with unread messages is rung for them, and `msg who` does not call a dropped wake \"rung\".",
   "id": "a_3LiJHZJK6",
-  "position": "YuE",
+  "position": "YiZ",
   "provenance": "agent-approved",
   "title": "A message queued for an agent that is closed and reopened never wakes it",
   "type": "bug",
-  "updated_at_millis": 1798094423486,
+  "updated_at_millis": 1798154299121,
   "history": [
     {"field":"column","value":"next","at":1797918221238},
     {"field":"column","value":"in-progress","at":1798089249518},
-    {"field":"column","value":"review","at":1798094423486}
+    {"field":"column","value":"review","at":1798094423486},
+    {"field":"column","value":"done","at":1798154299121}
   ]
 }

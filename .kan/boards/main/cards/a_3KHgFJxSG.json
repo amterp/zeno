@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3KHgFwSIJ",
@@ -30,14 +30,15 @@
   "creator": "Alexander Terp",
   "description": "Stepping through Zeno Tour from step 4 (Float Pane on the tour pane) into step 5 (`Watch agents at a glance`) fails to start the demo agent when `s.pane2` is unset (for instance because step 1's observe did not fire). `plugins/tour/init.lua:560-570` falls back to `beside = s.pane`, which step 4 just floated, and splitting a floating pane is refused (`intent=new operation=tour:agent:... outcome=refused reason=cannot`).\n\nStep 5 then renders incoherent copy claiming \"An offline demo agent is running in `the demo agent`\" above \"Could not start the demo agent. Continue or Skip to go on.\"\n\nFix: (1) spawn the demo agent against a non-floating tiled pane in `s.tab` (or unfloat / fall back to `s.tab` itself); (2) do not render body copy claiming the demo agent is running when spawning failed.\n\nRaised from tooling feedback a_3JaRnVTMT (2026-12-19).",
   "id": "a_3KHgFJxSG",
-  "position": "Yuu",
+  "position": "Yjc",
   "provenance": "agent-approved",
   "title": "Tour step 5 fails to start demo agent when step 4 floated the tour pane",
   "type": "bug",
-  "updated_at_millis": 1797803648467,
+  "updated_at_millis": 1798154271385,
   "history": [
     {"field":"column","value":"next","at":1797706992041},
     {"field":"column","value":"in-progress","at":1797797799464},
-    {"field":"column","value":"review","at":1797803648467}
+    {"field":"column","value":"review","at":1797803648467},
+    {"field":"column","value":"done","at":1798154271385}
   ]
 }

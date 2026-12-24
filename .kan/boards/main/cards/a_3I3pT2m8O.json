@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I3panYdx",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "2026-12-15, full ./dev on main at f3aae878d (only a Swift canvas change over a green gate): zeno-seam publish_order::the_last_view_the_shell_is_sent_is_the_one_the_core_settled_last hung (the gate's 180 s hang limit) at load 44, and hung again in the gate's one-test rerun at load ~30. Alone at load ~8 it passed three times in 2.7-3.1 s. A wait that never ends, rather than a slow one, points at a lost wake or an ordering the test cannot see; find which, in the test or in the core's publish path. Record: target/gate/failed-tests-bc7d7772-*.jsonl in ~/src/zeno.",
   "id": "a_3I3pT2m8O",
-  "position": "Yxy",
+  "position": "Yf4",
   "provenance": "agent-approved",
   "title": "A seam publish-order test hung for 180 s under load and passes alone in 3 s",
   "type": "bug",
-  "updated_at_millis": 1797380282346,
+  "updated_at_millis": 1798154372941,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797378453846},
-    {"field":"column","value":"review","at":1797380282346}
+    {"field":"column","value":"review","at":1797380282346},
+    {"field":"column","value":"done","at":1798154372941}
   ]
 }

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "closing-a-pane-by",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HULdhqSu",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "`zeno pane close --pane \u003cp\u003e` is refused when the pane's tab belongs to a closed window, because the close asks for an open window that holds it (`crates/zeno-seam/src/session/intents.rs`, the ClosePane arm). `zeno tab close --tab \u003ct\u003e` on the same tab works, through the daemon, without reopening the window.\n\nDecision `tab-belongs-to-one-window` rests on a model in which any command works from any window and goes to the one holding the tab. Closing a tab reaches a closed window and closing one pane in it does not. Found by reading the code while recording MIP-2; not seen run.\n\nWant: a named pane close in a closed window's tab closes that pane at its daemon and leaves the window closed. `docs/cli/limits.md` says what a close reaches, and must follow.\n\nAgent-approved: it fixes a defect against a model the owner approved, and adds no public interface.",
   "id": "a_3HTOprSQq",
-  "position": "YyT",
+  "position": "Yei",
   "provenance": "agent-approved",
   "title": "Closing a pane by name is refused when its window is closed",
   "type": "bug",
-  "updated_at_millis": 1797293892607,
+  "updated_at_millis": 1798154380325,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797291632055},
     {"field":"column","value":"in-progress","at":1797293247559},
-    {"field":"column","value":"review","at":1797293892607}
+    {"field":"column","value":"review","at":1797293892607},
+    {"field":"column","value":"done","at":1798154380325}
   ]
 }

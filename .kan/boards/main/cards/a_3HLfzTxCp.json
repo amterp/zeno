@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "dev-proto-runs-the",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HLgDCnb8",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "`./dev --proto` is documented as regenerating the Swift protobuf types. The check in `dev` that decides whether no narrowing flag was given leaves `proto` out, so the flag also turns on dependencies, build, tests and lint. On a busy machine it cost several extra minutes before the types were usable (seen on bcb9ff5c6).\n\nGive `--proto` its own path: fetch what the generator needs, regenerate, and stop unless another flag asks for more.",
   "id": "a_3HLfzTxCp",
-  "position": "Yz9",
+  "position": "Yjs",
   "provenance": "agent-approved",
   "title": "./dev --proto runs the whole gate, not only the Swift type generation",
   "type": "bug",
-  "updated_at_millis": 1797280703749,
+  "updated_at_millis": 1798154261789,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797273225236},
     {"field":"column","value":"in-progress","at":1797276631801},
-    {"field":"column","value":"review","at":1797280703749}
+    {"field":"column","value":"review","at":1797280703749},
+    {"field":"column","value":"done","at":1798154261789}
   ]
 }

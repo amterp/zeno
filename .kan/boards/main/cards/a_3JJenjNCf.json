@@ -6,7 +6,7 @@
     "shell",
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JLTL8r59",
@@ -19,13 +19,14 @@
   "creator": "Alexander Terp",
   "description": "Geometric assertions cannot catch visual craft and legibility bugs such as dashed emphasis rings blending into dense terminal text (`ffb1ca420`) or weak chrome contrast across light/dark themes and narrow widths. Agents editing macOS UI currently cannot see rendered pixels until a human opens the app, while golden-PNG diffs in CI would flake across macOS updates and slow down `./dev`.\n\nAdd a fast, on-demand offscreen AppKit scene renderer (kept strictly out of CI and the default `./dev` gate) that stands up composed `ZenoWindow` scenes with a stub `PaneSurface` painting a dense mock terminal grid, renders via AppKit's `bitmapImageRepForCachingDisplay(in:)` (requiring no Screen Recording permission and opening no visible windows), and stitches key variants (narrow/wide, dark/light, sidebar shown/hidden, overlay cards, animation keyframes) into one contact-sheet PNG in a scratch path an agent or reviewer can inspect directly.\n\nExpose it through a single simple invocation (for example an opt-in `./dev` flag or Swift test/CLI helper) and document in `docs/testing.md` when UI-touching work should use it.",
   "id": "a_3JJenjNCf",
-  "position": "YvF",
+  "position": "Ylz",
   "provenance": "approved",
   "title": "shell: Add on-demand offscreen UI contact-sheet renderer for agent self-review",
   "type": "enhancement",
-  "updated_at_millis": 1797568265874,
+  "updated_at_millis": 1798154217577,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797563939757},
-    {"field":"column","value":"review","at":1797568265874}
+    {"field":"column","value":"review","at":1797568265874},
+    {"field":"column","value":"done","at":1798154217577}
   ]
 }

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "migrate-mip-6-one",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2zxbIz7Mo",
@@ -25,14 +25,15 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "Yye",
+  "position": "Ykc",
   "provenance": "agent-approved",
   "title": "Migrate MIP-6 (one Zeno process for every window) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797291631545,
+  "updated_at_millis": 1798154245741,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369991261},
     {"field":"column","value":"in-progress","at":1797290417971},
-    {"field":"column","value":"review","at":1797291630806}
+    {"field":"column","value":"review","at":1797291630806},
+    {"field":"column","value":"done","at":1798154245741}
   ]
 }

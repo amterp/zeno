@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "collect-failed",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IiqQVUTK",
@@ -21,14 +21,15 @@
   "creator": "Alexander Terp",
   "description": "An HTML canvas collects `parse`, `exception` and `rejection` errors, and `docs/cli/canvas.md` says it leaves out a `\u003cscript src\u003e` that fails to load (a 404, a network error, or one blocked under `offline`). An agent whose page loads a library that never arrives sees no error, only a page that does nothing.\n\nProposal: add a `load` kind beside the three, in `zeno canvas read --json`, the banner and the API, collected from `error` events on script elements.\n\nSplit from a_3H7EQQvm6.",
   "id": "a_3HLoR5k9I",
-  "position": "Yvt",
+  "position": "Yl5",
   "provenance": "approved",
   "title": "Collect failed `\u003cscript src\u003e` loads as a canvas script error",
   "type": "enhancement",
-  "updated_at_millis": 1797481143052,
+  "updated_at_millis": 1798154236321,
   "history": [
     {"field":"column","value":"ideas","at":1797273549877},
     {"field":"column","value":"next","at":1797476204911},
-    {"field":"column","value":"review","at":1797481143052}
+    {"field":"column","value":"review","at":1797481143052},
+    {"field":"column","value":"done","at":1798154236321}
   ]
 }

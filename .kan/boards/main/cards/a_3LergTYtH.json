@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3LhFcCCLh",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "The agent list shows a canvas as `Unknown`, with the icon of an agent whose state cannot be told. `zeno window` calls the same pane `canvas` and gives its title. The list already draws a conversation's row without a state.\n\nDone when a canvas's row says what it is and no agent state.\n\nFound by QA on 2026-12-21 (f006).",
   "id": "a_3LergTYtH",
-  "position": "YuP",
+  "position": "YgQ",
   "provenance": "agent-approved",
   "title": "A canvas's row in the agent list reads Unknown with a spinning icon",
   "type": "bug",
-  "updated_at_millis": 1797915696845,
+  "updated_at_millis": 1798154345309,
   "history": [
     {"field":"column","value":"next","at":1797910010523},
-    {"field":"column","value":"review","at":1797915696569}
+    {"field":"column","value":"review","at":1797915696569},
+    {"field":"column","value":"done","at":1798154345309}
   ]
 }

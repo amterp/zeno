@@ -9,18 +9,19 @@
   "blocked_by": [
     "a_3LWsYHyxZ"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1797890978715,
   "creator": "Alexander Terp",
   "description": "The app draws its own window into a PNG with no Screen Recording permission: chrome, sheets, overlay cards and each terminal's real contents. a_2izzcnNeP found that a drawn pane keeps its last IOSurface on its layer.\n\nFrom the owner, 2026-12-21, asking for a QA workflow: overnight, many cheap agents each explore a sandboxed Zeno with a persona or goal of their own, try odd configurations and orders, take screenshots, and file what breaks or looks wrong, so a morning release is solid. He chose headless first and deferred virtual machines.",
   "id": "a_3LWsZq6h9",
-  "position": "Yub",
+  "position": "YhY",
   "provenance": "approved",
   "title": "Take a PNG of a whole Zeno window, terminals included",
   "type": "feature",
-  "updated_at_millis": 1797900077274,
+  "updated_at_millis": 1798154321314,
   "history": [
     {"field":"column","value":"in-progress","at":1797890978715},
-    {"field":"column","value":"review","at":1797900077274}
+    {"field":"column","value":"review","at":1797900077274},
+    {"field":"column","value":"done","at":1798154321314}
   ]
 }

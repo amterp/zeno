@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "migrate-mip-10-an",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HV1uEuGv",
@@ -25,13 +25,14 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "YyH",
+  "position": "Yg5",
   "provenance": "agent-approved",
   "title": "Migrate MIP-10 (an API for other tools) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797299188412,
+  "updated_at_millis": 1798154352541,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369992165},
-    {"field":"column","value":"review","at":1797299188140}
+    {"field":"column","value":"review","at":1797299188140},
+    {"field":"column","value":"done","at":1798154352541}
   ]
 }

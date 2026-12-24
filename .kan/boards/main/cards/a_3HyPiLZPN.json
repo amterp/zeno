@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I1BGcaqv",
@@ -30,13 +30,14 @@
   "creator": "Alexander Terp",
   "description": "Each `ZenoWindow` makes its own `CanvasView` and `WKWebView` (`makeCanvas` in `Sources/ZenoMac/ZenoWindow.swift`). Moving a canvas pane to another window destroys the old web view and builds a new one from the daemon's document, so a heavy URL canvas goes blank for seconds and an HTML canvas loses any state its page held in the DOM. Hand the live `CanvasView` to the new window instead.\n\nRaised from tooling feedback a_3HtKdbxA0 (2026-12-15).",
   "id": "a_3HyPiLZPN",
-  "position": "Yy6",
+  "position": "YjN",
   "provenance": "agent-approved",
   "title": "Moving a canvas to another window rebuilds its web view and reloads the page",
   "type": "bug",
-  "updated_at_millis": 1797377562003,
+  "updated_at_millis": 1798154280035,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797365547481},
-    {"field":"column","value":"review","at":1797372141665}
+    {"field":"column","value":"review","at":1797372141665},
+    {"field":"column","value":"done","at":1798154280035}
   ]
 }

@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "zeno-pane-new-onto",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3NJSDGKSc",
+      "body": "2026-12-24: agent-approved. It fixes a defect (test 1), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154509106
+    }
+  ],
+  "created_at_millis": 1798154470313,
+  "creator": "Alexander Terp",
+  "description": "A plugin splits a pane that sits on an SSH machine, putting the new one on the Mac: `zeno.pane.new{ machine = ..., beside = ssh_pane, split = \"down\", await = true }`. The pane is made in the right place, but the request ends `unknown` with reason `interrupted` and \"tab ... changed during the request\". The ending has no `pane`, so a plugin cannot focus it, and a caller that tries again makes a second pane. Two of two on 0.39.0. The other direction ends `done`, and so does the same split from the CLI.\n\nLikely cause, from reading: `create_in_spanning_tab` (`crates/zeno-daemon/src/verbs/workspace/float.rs`) makes the pane, then writes the tab's other copy expecting it unchanged, but the window has already updated that copy.\n\nDone when the request ends `done` if the tab already holds the wanted layout, and any ending names the pane once it is known to exist.\n\nRaised from tooling feedback a_3MazyCHTV (2026-12-24).",
+  "id": "a_3NJRCNfyW",
+  "position": "b4f",
+  "provenance": "agent-approved",
+  "title": "zeno.pane.new onto the other machine ends unknown though the pane was made",
+  "type": "bug",
+  "updated_at_millis": 1798154509106,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798154470313}
+  ]
+}

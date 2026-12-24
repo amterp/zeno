@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JGKBWJSV",
@@ -30,14 +30,15 @@
   "creator": "Alexander Terp",
   "description": "After upgrading Zeno, /Applications/Zeno.app.\u003cold-version\u003e ends in a version number rather than .app, so macOS treats it as a regular folder and Spotlight/Alfred indexes Contents/Library/ZenoDaemon.app inside it.\n\nFix: store upgrade backup bundles outside /Applications (e.g. under ~/Library/Application Support/Zeno/backups/ or with a .noindex directory suffix) so Spotlight and Alfred never index nested helper bundles.\n\nRaised from tooling feedback a_3J7cSR7k1 (2026-12-17).",
   "id": "a_3JGKB6T5D",
-  "position": "YvP",
+  "position": "YkK",
   "provenance": "approved",
   "title": "ZenoDaemon.app appears in Spotlight and Alfred from upgrade backup folder",
   "type": "bug",
-  "updated_at_millis": 1797564540910,
+  "updated_at_millis": 1798154251634,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797555997072},
     {"field":"column","value":"next","at":1797559489745},
-    {"field":"column","value":"review","at":1797564540910}
+    {"field":"column","value":"review","at":1797564540910},
+    {"field":"column","value":"done","at":1798154251634}
   ]
 }

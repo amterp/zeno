@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2wMbMtLcU",
@@ -36,14 +36,15 @@
   "creator": "Alexander Terp",
   "description": "Seen 2026-11-02 once in a full gate on the Mac mini at load 17 to 31 (other agents' builds), on branch reopen-closed-pane, whose change does not touch zeno-ssh, and it passed run alone straight after. It failed at crates/zeno-ssh/tests/fake_ssh/left_behind.rs:31 with \"the master of a Zeno that is gone is still running\": the stand-in master for a Zeno that had exited was still running 5 seconds after `end_left_behind`.\n\nThe deadline is 5 seconds of wall time for a signal and an exit, which a machine with every core busy can exceed. Find what end_left_behind does between finding the master and the stand-in exiting (a process census, a kill, a grace) and whether a step there waits on something load stretches; a longer deadline is the fallback, not the fix.",
   "id": "a_2shK7DirB",
-  "position": "Yww",
+  "position": "Yhr",
   "provenance": "agent-approved",
   "title": "🎲 A left-behind SSH master can outlive its 5-second deadline under load",
   "type": "bug",
-  "updated_at_millis": 1797438549293,
+  "updated_at_millis": 1798154313967,
   "history": [
     {"field":"column","value":"backlog-hi","at":1793630732494},
     {"field":"column","value":"in-progress","at":1797437773304},
-    {"field":"column","value":"review","at":1797438549293}
+    {"field":"column","value":"review","at":1797438549293},
+    {"field":"column","value":"done","at":1798154313967}
   ]
 }

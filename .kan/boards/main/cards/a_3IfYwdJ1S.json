@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IgkOYCND",
@@ -19,13 +19,14 @@
   "creator": "Alexander Terp",
   "description": "On Zeno 0.35.0, running `demo=\"$(zeno window new --daemon local)\"` immediately followed by `zeno --window \"$demo\" tab rename \"Window Management Demo\"` fails with \"this Zeno has no window called window-21, so nothing was done.\" The window appears in `zeno window list` moments later and the same rename then succeeds.\n\nWhen the app is running, `zeno window new` should wait until the app has registered and can address the returned window ID before returning its name.\n\nRaised from tooling feedback a_3IT6FH4CW (2026-12-16); approved by owner for overnight sprint.",
   "id": "a_3IfYwdJ1S",
-  "position": "YwH",
+  "position": "Yit",
   "provenance": "approved",
   "title": "zeno window new returns before the app can address the new window",
   "type": "bug",
-  "updated_at_millis": 1797471207015,
+  "updated_at_millis": 1798154291778,
   "history": [
     {"field":"column","value":"next","at":1797468383483},
-    {"field":"column","value":"review","at":1797471207015}
+    {"field":"column","value":"review","at":1797471207015},
+    {"field":"column","value":"done","at":1798154291778}
   ]
 }

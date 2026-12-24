@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IT5T02im",
@@ -18,14 +18,15 @@
   "creator": "Alexander Terp",
   "description": "Carried over from a_2cbxHzMtk on 2026-11-13, unverified: while a send paces its keys, the doorbell's press_again and its someone_typed_at check may wait behind the pacing, since other input is held until the send's keys are out. Measure before changing anything.",
   "id": "a_2zD8ElJoV",
-  "position": "Ywt",
+  "position": "Yjn",
   "provenance": "agent-approved",
   "title": "The doorbell's press_again may queue behind a send's key gaps",
   "type": "chore",
-  "updated_at_millis": 1797438651071,
+  "updated_at_millis": 1798154263705,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794593120977},
     {"field":"column","value":"in-progress","at":1797437431474},
-    {"field":"column","value":"review","at":1797438651071}
+    {"field":"column","value":"review","at":1797438651071},
+    {"field":"column","value":"done","at":1798154263705}
   ]
 }

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "zeno-window-text",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3ISSHPaKD",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "Ruling 1 of the compaction design: when the config holds a nudge or a harness or directory compaction rule and an attached daemon is older than protocol 1.14, zeno window's text should say that daemon needs updating. pane compaction says it; window does not.",
   "id": "a_2xA52vJpy",
-  "position": "Yx6",
+  "position": "Yii",
   "provenance": "agent-approved",
   "title": "zeno window text says when an attached daemon is too old for scoped compaction",
   "type": "enhancement",
-  "updated_at_millis": 1797437144743,
+  "updated_at_millis": 1798154295733,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794290321764},
     {"field":"column","value":"in-progress","at":1797435163682},
-    {"field":"column","value":"review","at":1797437144743}
+    {"field":"column","value":"review","at":1797437144743},
+    {"field":"column","value":"done","at":1798154295733}
   ]
 }

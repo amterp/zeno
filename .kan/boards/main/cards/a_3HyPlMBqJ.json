@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I0cQB5tk",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "`zeno docs plugins` covers an action's menu options, its `ctx` and the command spec, but not the action spec passed to `zeno.action(name, spec, fn)`: how `args` are declared, and which keys a handler's return table may hold. An agent writing an action hit \"takes no argument\" and \"where only text, stderr, json and exit are read\" (`crates/zeno-lua/src/runtime.rs`) and had to read `crates/zeno-lua/src/command.rs` to find the `args` shape.\n\nRaised from tooling feedback a_3Hx40RcCM (2026-12-15).",
   "id": "a_3HyPlMBqJ",
-  "position": "YyE",
+  "position": "YiQ",
   "provenance": "agent-approved",
   "title": "zeno docs plugins does not say how an action declares args or what a handler returns",
   "type": "docs",
-  "updated_at_millis": 1797370802399,
+  "updated_at_millis": 1798154302076,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797365549454},
-    {"field":"column","value":"review","at":1797370802220}
+    {"field":"column","value":"review","at":1797370802220},
+    {"field":"column","value":"done","at":1798154302076}
   ]
 }

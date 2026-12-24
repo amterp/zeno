@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JGIhIT5F",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "Clicking Help -\u003e Start Zeno Tour logs input.bound.action (action: tour.start, source: menu) and never invokes the plugin action on the daemon.\n\nRoot cause: ZenoWindow.runBoundPluginAction(_:) reads NSApp.currentEvent?.isARepeat unconditionally. On a menu click, currentEvent is .leftMouseUp, so accessing .isARepeat throws AppKit's NSInternalInconsistencyException which AppKit catches and drops.\n\nFix: guard .isARepeat behind event.type == .keyDown (matching BoundAction.record in AppMenu.swift) and add a Swift test covering menu-click dispatch of bound plugin actions.\n\nRaised from tooling feedback a_3J0gWkzYF (2026-12-17).",
   "id": "a_3JGHSxXi6",
-  "position": "YvY",
+  "position": "Yhv",
   "provenance": "agent-approved",
   "title": "Clicking Start Zeno Tour in the menu bar does nothing",
   "type": "bug",
-  "updated_at_millis": 1797557799859,
+  "updated_at_millis": 1798154312390,
   "history": [
     {"field":"column","value":"next","at":1797555892831},
-    {"field":"column","value":"review","at":1797557799859}
+    {"field":"column","value":"review","at":1797557799859},
+    {"field":"column","value":"done","at":1798154312390}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I0rZ2UBz",
@@ -18,16 +18,17 @@
   "creator": "Alexander Terp",
   "description": "Upgrading 0.33.0 to 0.34.0 with `tools/install-release --yes` while two windows were open (`window-1`, 14 panes in 10 tabs; `window-8`, 3 panes) reopened only `window-8`. All 14 of `window-1`'s panes stayed alive, and `zeno window reopen window-1` brought it back intact. The relaunch after an upgrade should restore every window that was open before it.\n\na_2KAFWbZBa fixed the same symptom for an ordinary relaunch; the upgrade path in `install-main` reopens the app differently and may not carry it.\n\nRaised from tooling feedback a_3HpyysvHy (2026-12-15).",
   "id": "a_3HyPfuOO5",
-  "position": "Yy8",
+  "position": "YfZ",
   "provenance": "agent-approved",
   "related": [
     "a_2KAFWbZBa"
   ],
   "title": "An upgrade relaunch brings back one of two open windows",
   "type": "bug",
-  "updated_at_millis": 1797371384481,
+  "updated_at_millis": 1798154363120,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797365545986},
-    {"field":"column","value":"review","at":1797371384320}
+    {"field":"column","value":"review","at":1797371384320},
+    {"field":"column","value":"done","at":1798154363120}
   ]
 }

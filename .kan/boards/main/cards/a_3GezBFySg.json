@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3GezBqHGD",
@@ -37,7 +37,7 @@
   "creator": "Alexander Terp",
   "description": "Workflow goal: bind one shortcut that opens a floating pane mirroring a local file (type into it, save on write) and dismisses it with the same shortcut from any tab.\n\nToday pure Zeno cannot express this natively: floating panes belong to a single tab (so `toggle_floating_pane` does not follow across tabs), HTML canvas panes cannot persist edits back to disk, and `[keymap]` / Lua plugins cannot create, move, float, hide, or show panes or run shell commands.\n\nExplore native support: window-scoped (cross-tab) floating/scratchpad panes, keybindable custom pane/layout actions (building on Lua workspace primitives), and/or an editable file-backed pane or clean way to host an auto-saving editor in a toggleable float. From tooling feedback a_3Fi2VqRSS.",
   "id": "a_3GezBFySg",
-  "position": "Yzj",
+  "position": "YkV",
   "provenance": "approved",
   "related": [
     "a_3Geyn6iew",
@@ -45,10 +45,11 @@
   ],
   "title": "Support custom toggleable scratchpad / file-mirror panes across tabs",
   "type": "feature",
-  "updated_at_millis": 1797261916166,
+  "updated_at_millis": 1798154248032,
   "history": [
     {"field":"column","value":"ideas","at":1797171481851},
     {"field":"column","value":"backlog-hi","at":1797191980533},
-    {"field":"column","value":"review","at":1797261916166}
+    {"field":"column","value":"review","at":1797261916166},
+    {"field":"column","value":"done","at":1798154248032}
   ]
 }

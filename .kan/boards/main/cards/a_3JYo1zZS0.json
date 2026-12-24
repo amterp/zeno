@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JaQ7srUz",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "Expose existing ReadPane and SendToPane daemon APIs in Lua: zeno.pane.read(pane, opts) supporting newest/rows, from/count, turn, and find; and zeno.pane.send(pane, opts) supporting text, keys, enter, append, confirm, and force on any pane (including plain shells and dialogs), distinct from the guarded agent-turn verb pane:type.",
   "id": "a_3JYo1zZS0",
-  "position": "YvA",
+  "position": "Yki",
   "provenance": "approved",
   "title": "Lua parity for pane.read (screen/scrollback/turn/find) and raw pane.send (text + keys)",
   "type": "enhancement",
-  "updated_at_millis": 1797603891201,
+  "updated_at_millis": 1798154243813,
   "history": [
     {"field":"column","value":"in-progress","at":1797600043782},
-    {"field":"column","value":"review","at":1797603890983}
+    {"field":"column","value":"review","at":1797603890983},
+    {"field":"column","value":"done","at":1798154243813}
   ]
 }

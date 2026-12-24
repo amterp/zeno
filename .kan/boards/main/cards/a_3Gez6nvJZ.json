@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Gez7GqSd",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "Because `daemon.request.answered` (`debug`) and `daemon.connection.opened`/`closed` (`info`) log on every IPC call, the 4 MB `release.log.1` on an active devenv rotated in 43 minutes (17:05 - 17:48 UTC), leaving at most a couple hours of daemon log history when investigating incidents.\n\nFix: increase the daemon log rotation budget (larger file size or more rotated files) and/or reduce per-request/per-connection chatter at the default log level. Where: crates/zeno-daemon/src/daemon_log.rs:26. From tooling feedback a_3Fhc0I8XY.",
   "id": "a_3Gez6nvJZ",
-  "position": "Zk",
+  "position": "Yl8",
   "provenance": "agent-approved",
   "title": "Daemon 2x4 MB log rotation keeps under an hour of history on active machines",
   "type": "enhancement",
-  "updated_at_millis": 1797196832865,
+  "updated_at_millis": 1798154235302,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797171479080},
     {"field":"column","value":"in-progress","at":1797192657044},
-    {"field":"column","value":"review","at":1797196832680}
+    {"field":"column","value":"review","at":1797196832680},
+    {"field":"column","value":"done","at":1798154235302}
   ]
 }

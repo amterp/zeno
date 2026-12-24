@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MF9ohE7x",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "The tour's demo agent prints `OSC 133;A` before its transcript (`plugins/tour/lib/demo.lua`, `M.agent`). A terminal treats everything after that mark as a prompt the shell will draw again, and clears it on a resize. The demo never draws it again, so the pane goes blank. The daemon still holds the text: `zeno pane read` prints it.\n\nReproduced on 2026-12-22 with the mock tool's sample panes, which copied this script's start: a headless window resized with `zeno window set-frame` lost all its text, and kept it once the mark was `133;A;redraw=0`. Not run with the tour itself, so confirm it there first.\n\nFix: send `133;A;redraw=0` in the demo's scripts, and check that the pane still shows the states the demo reports.",
   "id": "a_3MF9nMDxJ",
-  "position": "Yu3",
+  "position": "YhP",
   "provenance": "agent-approved",
   "title": "Tour: resizing the window blanks the demo agent's pane",
   "type": "bug",
-  "updated_at_millis": 1798096419062,
+  "updated_at_millis": 1798154324512,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797996504776},
     {"field":"column","value":"in-progress","at":1798089255127},
-    {"field":"column","value":"review","at":1798096419062}
+    {"field":"column","value":"review","at":1798096419062},
+    {"field":"column","value":"done","at":1798154324512}
   ]
 }

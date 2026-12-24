@@ -6,7 +6,7 @@
     "backend",
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Geyixe0j",
@@ -31,17 +31,18 @@
   "creator": "Alexander Terp",
   "description": "When remote panes become laggy on macOS (e.g. an SSH ControlMaster stuck on congested Wi-Fi after docking onto Ethernet on Zeno 0.33.0), Zeno gives no visible signal or built-in diagnostic showing whether delay is on the remote host, remote daemon, or local SSH tunnel. Diagnosing currently requires `lsof`, `route`, `airportd` logs, and manually running `ssh -S \u003cctl\u003e -O exit`.\n\nSurface remote tunnel health (active egress interface vs current OS route, tunnel RTT/latency spikes, remote daemon latency vs transport latency) and provide a diagnostic view/CLI command plus a one-click tunnel recycle action. From tooling feedback a_3Ff7bFrKJ.",
   "id": "a_3GeyiRAKM",
-  "position": "ZY",
+  "position": "Yfu",
   "provenance": "approved",
   "related": [
     "a_2qVkK9qfJ"
   ],
   "title": "Surface remote SSH tunnel health and provide a diagnostic command and one-click tunnel recycle",
   "type": "enhancement",
-  "updated_at_millis": 1797205319946,
+  "updated_at_millis": 1798154356171,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797171463990},
     {"field":"column","value":"backlog-hi","at":1797189664794},
-    {"field":"column","value":"review","at":1797205319768}
+    {"field":"column","value":"review","at":1797205319768},
+    {"field":"column","value":"done","at":1798154356171}
   ]
 }

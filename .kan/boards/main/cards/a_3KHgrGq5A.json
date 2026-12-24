@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3KHgrsKYE",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "Clicking `Toggle Spotlight` on Zeno Tour step 9/10 (`Built to be programmable`) makes the guide overlay card visibly flash each time instead of updating smoothly in place while the spotlight backdrop toggles on/off.\n\nFix: keep the existing overlay card view stably visible across in-place republishes in `Sources/ZenoMac/Overlays/OverlayHost.swift` (avoid tearing down, hiding/re-showing, or re-triggering `fadeIn` when an overlay updates its emphasis or generation).\n\nRaised from tooling feedback a_3JbL8fkCC (2026-12-19).",
   "id": "a_3KHgrGq5A",
-  "position": "Yu5",
+  "position": "YlH",
   "provenance": "agent-approved",
   "title": "Overlay guide card flashes on in-place republish (e.g. Toggle Spotlight)",
   "type": "bug",
-  "updated_at_millis": 1798096417893,
+  "updated_at_millis": 1798154232163,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797707015582},
-    {"field":"column","value":"review","at":1798096417893}
+    {"field":"column","value":"review","at":1798096417893},
+    {"field":"column","value":"done","at":1798154232163}
   ]
 }

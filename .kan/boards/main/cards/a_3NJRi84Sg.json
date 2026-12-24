@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "cancel-a-compaction",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3NJSV795g",
+      "body": "2026-12-24: ai-proposed. It widens what a CLI flag accepts, so it fails test 3. Recommended: build it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154520173
+    }
+  ],
+  "created_at_millis": 1798154490006,
+  "creator": "Alexander Terp",
+  "description": "`--cancel` is documented only for work named with `--operation`, so an agent that queued a plain `zeno pane compact` had to replace it with a named one to cancel it. Let `zeno pane compact --cancel` and `pane clear --cancel` drop whatever this caller queued. First check whether a bare `--cancel` already works, which would make this a docs fix.\n\nRaised from tooling feedback a_3MiR7aX5M (2026-12-24).",
+  "id": "a_3NJRi84Sg",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b1H",
+  "provenance": "ai-proposed",
+  "title": "Cancel a compaction that was queued without --operation",
+  "type": "enhancement",
+  "updated_at_millis": 1798154520173,
+  "history": [
+    {"field":"column","value":"ideas","at":1798154490006}
+  ]
+}

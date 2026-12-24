@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-swift-suite",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2m2XE59JP",
@@ -45,11 +45,11 @@
   "creator": "Alexander Terp",
   "description": "About 3 runs in 16 of ./dev, on sources before and after 2026-09-28's rounds, the Swift test run crashes with an unexpected thread in ViewBridge. It is not tied to one change. Worth a symbolized crash log and a look at which test touches a view off the main thread.",
   "id": "a_2YAdjxmgM",
-  "position": "Yzi",
+  "position": "Ykk",
   "provenance": "agent-approved",
   "title": "The Swift suite sometimes crashes in AppKit's ViewBridge",
   "type": "bug",
-  "updated_at_millis": 1797266116946,
+  "updated_at_millis": 1798154243165,
   "history": [
     {"field":"column","value":"backlog-lo","at":1790597571361},
     {"field":"column","value":"done","at":1790620413482},
@@ -57,6 +57,7 @@
     {"field":"column","value":"done","at":1792648273311},
     {"field":"column","value":"next","at":1797254568384},
     {"field":"column","value":"in-progress","at":1797260460576},
-    {"field":"column","value":"review","at":1797266116946}
+    {"field":"column","value":"review","at":1797266116946},
+    {"field":"column","value":"done","at":1798154243165}
   ]
 }

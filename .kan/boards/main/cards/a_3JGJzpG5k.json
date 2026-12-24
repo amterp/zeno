@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JGK0GFbN",
@@ -25,13 +25,14 @@
   "creator": "Alexander Terp",
   "description": "Opening a second/new window (such as the Tour practice window or zeno window new) while an existing maximized window is focused overwrites the focused window's saved frame with 960x600. On the next display disconnect/reconnect, report_displays shrinks the existing window to 960x600.\n\nRoot cause: WindowOpening.open constructs ZenoWindow (default 960x600, name == \"\") before calling opened(as: name). Delegate callbacks during init call reportFrame(), sending SetWindowFrame with request.window == \"\", which the core resolves to the currently focused window. Also clear window.delegate = nil in windowWillClose so closed windows stop firing screen-change callbacks.\n\nFix: guard reportFrame() when name.isEmpty (and wire delegate after opened(as:) or pass name into init), reject SetWindowFrame with an empty window name in core instead of falling back to the focused window, clear window.delegate on close, and add regression tests.\n\nRaised from tooling feedback a_3J0v3sXGH (2026-12-17).",
   "id": "a_3JGJzpG5k",
-  "position": "YvX",
+  "position": "YjZ",
   "provenance": "agent-approved",
   "title": "Opening a new window poisons the focused window's saved frame to 960x600",
   "type": "bug",
-  "updated_at_millis": 1797557800582,
+  "updated_at_millis": 1798154273216,
   "history": [
     {"field":"column","value":"next","at":1797555990089},
-    {"field":"column","value":"review","at":1797557800582}
+    {"field":"column","value":"review","at":1797557800582},
+    {"field":"column","value":"done","at":1798154273216}
   ]
 }

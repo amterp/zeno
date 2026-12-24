@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IAPVJwf0",
@@ -24,15 +24,16 @@
   "creator": "Alexander Terp",
   "description": "Splitting a pane, closing one and resizing one from the keyboard should animate, so the eye can follow where each pane went. The owner picked two animations from a mockup, and keeps today's behavior as a third style:\n\n- **push** (the default, 200 ms, ease-out quart): pane edges slide to their new places. Each pane's text moves with the pane's top-left corner, so a pane whose left or top edge is pushed carries its text along with that edge. A new pane slides in on its leading edge, like a drawer, and a closed pane slides out the same way.\n- **bloom** (100 ms, ease-out cubic): the layout changes at once and nothing slides. A new pane fades in while scaling up from 96%, from its edge next to the divider. A closed pane fades out and shrinks to 96% where it was, above the pane taking its space.\n- **instant**: no animation, as today.\n\n## Config\n\nThe owner asked for the style and each animation's duration to be configurable, with push as the default. The key names below are the agent's proposal, for the owner's review:\n\n```toml\n[animation]\nstyle = \"push\"      # \"push\", \"bloom\" or \"instant\"\npush_ms = 200\nbloom_ms = 100\n```\n\nDurations are `_ms` integers, as in `[ssh_latency]`. A saved change takes effect live, like every other setting.\n\n## What both animations do\n\n- Keyboard splits, closes and resize chords animate. Dragging a divider with the mouse follows the pointer with no animation.\n- An action pressed during an animation starts from where the panes are drawn at that moment, rather than queuing behind it, so holding a resize chord moves the divider smoothly instead of building a backlog.\n- When macOS Reduce Motion is on, both behave as `instant`. This is the agent's choice, not yet the owner's.\n\n## Terminal size during an animation\n\nResize each pane's terminal once, to its final size, before the animation starts, and let the moving pane frame clip it. Resizing the libghostty surface on every frame would send a `SIGWINCH` per frame, about 12 in 200 ms, to every pane the change touches, and a TUI like Claude Code redraws in full on each one. With one resize up front, a growing pane uncovers text already laid out at its final width, and a shrinking pane shows an empty strip until its edge arrives. Bloom never changes a pane's size partway through, so this applies to push only.\n\nThe animation is presentation only: the daemon and core change the layout once, as they do today, and the shell animates from the old frames to the new ones.",
   "id": "a_3E2PHBiDf",
-  "position": "Yxx",
+  "position": "YiX",
   "provenance": "approved",
   "title": "Animate splits, closes and keyboard resizes: push by default, bloom, or instant",
   "type": "enhancement",
-  "updated_at_millis": 1797402648515,
+  "updated_at_millis": 1798154299779,
   "history": [
     {"field":"column","value":"uncommitted","at":1796784010324},
     {"field":"column","value":"backlog-lo","at":1796784275059},
     {"field":"column","value":"next","at":1797395083669},
-    {"field":"column","value":"review","at":1797402648515}
+    {"field":"column","value":"review","at":1797402648515},
+    {"field":"column","value":"done","at":1798154299779}
   ]
 }

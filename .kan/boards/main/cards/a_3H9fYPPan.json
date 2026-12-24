@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "fall-back-to-the",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HBGZMy0w",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "Pushing a macOS `[shell] command` such as `/opt/homebrew/bin/fish` to a Linux SSH daemon causes every new pane on that machine to fail with ENOENT, unlike restored panes which already fall back to `default_shell`. Fall back to the remote daemon's default shell with a warning when the configured shell path is missing, and decide whether `[[daemon]]` should also allow a per-machine shell override. From the remote pane parity spike (a_3E2PJ4jwf, gap card 3; /Users/amterp/Documents/zeno-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface. Only the fallback; a per-daemon shell key is the owner's.",
   "id": "a_3H9fYPPan",
-  "position": "Yzv",
+  "position": "Yeg",
   "provenance": "agent-approved",
   "title": "Fall back to the account shell when `[shell] command` does not exist on a remote daemon",
   "type": "bug",
-  "updated_at_millis": 1797248416410,
+  "updated_at_millis": 1798154381213,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797244609125},
     {"field":"column","value":"in-progress","at":1797244644328},
-    {"field":"column","value":"review","at":1797248416410}
+    {"field":"column","value":"review","at":1797248416410},
+    {"field":"column","value":"done","at":1798154381213}
   ]
 }

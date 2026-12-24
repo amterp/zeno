@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IRccgseq",
@@ -18,17 +18,18 @@
   "creator": "Alexander Terp",
   "description": "Seen 2026-11-05 on 0.22.0 on the devenv, an integrator Claude Code pane with five Claude Code and Codex worker helpers that post to it with `zeno msg post`. One worker's post ('slot 2 plan ready: ...', around 17:22) never produced a wake in the integrator, though it ended several turns after the post landed and wakes for other groups' posts arrived in that time. The integrator found the post only by reading the worker's pane (`zeno pane read --turn`) and then `zeno msg log --group \u003cgroup\u003e`; `zeno msg read` then showed it as unread. The worker sat waiting about 15 minutes.\n\nCosts: a silent stall in a round; nothing told the sender or the receiver that the wake was lost.\n\nNot one of the causes a_2hIfuUkdQ broke down (a long Bash row read as working, a box over the prompt): the receiver was ending turns and taking other wakes.\n\nPossibly: check how a wake is queued for a pane that is mid-turn when the post lands, and whether its later idle rings it; and have any later wake name every group with unread posts, as a_2hIfuUkdQ wanted.",
   "id": "a_2vDjIbqTt",
-  "position": "YxG",
+  "position": "Yko",
   "provenance": "agent-approved",
   "related": [
     "a_2hIfuUkdQ"
   ],
   "title": "A worker's post to its maker never woke the maker, though later wakes from other groups did",
   "type": "bug",
-  "updated_at_millis": 1797435159152,
+  "updated_at_millis": 1798154241889,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794003492231},
     {"field":"column","value":"in-progress","at":1797433568655},
-    {"field":"column","value":"review","at":1797435159152}
+    {"field":"column","value":"review","at":1797435159152},
+    {"field":"column","value":"done","at":1798154241889}
   ]
 }

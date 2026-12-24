@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "plugin-settings-cannot",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3E1sHzDdj",
@@ -27,14 +27,15 @@
   "creator": "Alexander Terp",
   "description": "A `[plugins.\u003cname\u003e]` table takes scalars only, so the conversation plugin reads `delivery` from config.toml but cannot take `may_override`, `ring`, `allow` or `membership`, which are lists.\nLet a plugin setting be a list of strings.\nRaised on 2026-12-06 by the build of a_3C3IeRHVS. Stays ai-proposed: it widens what config.toml accepts, which is a public format (third test). Recommendation: do it with the next change to the conversation plugin's settings, since nothing needs it before then.",
   "id": "a_3Ce1ZtFVa",
-  "position": "Yvl",
+  "position": "Ylh",
   "provenance": "approved",
   "title": "Plugin settings cannot hold a list",
   "type": "enhancement",
-  "updated_at_millis": 1797485313635,
+  "updated_at_millis": 1798154223590,
   "history": [
     {"field":"column","value":"uncommitted","at":1796578137341},
     {"field":"column","value":"backlog-hi","at":1797476194731},
-    {"field":"column","value":"review","at":1797485313635}
+    {"field":"column","value":"review","at":1797485313635},
+    {"field":"column","value":"done","at":1798154223590}
   ]
 }

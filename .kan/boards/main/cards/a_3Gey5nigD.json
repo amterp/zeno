@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Gey6DIZD",
@@ -24,7 +24,7 @@
   "creator": "Alexander Terp",
   "description": "Observed 2026-12-11 on Mac (Claude Code orchestrator pane in a private project): while the pane was mid-turn on long tool calls, Claude Code's composer showed `❯ Press up to edit queued messages` (holding queued [zeno] notifications). Zeno treated that hint text as user-typed unsent text and held every worker wake for 45 minutes while 7 workers received 'has not read' stall notices.\n\nNote: a separate incident on the same feedback card showed three concatenated `[zeno]` wake strings sitting unsubmitted on the prompt line, which is tracked by the ring_all per-pass guard bug (a_3Gewfh4Ep).\n\nFix: recognize Claude Code's `Press up to edit queued messages` hint in `extras/harnesses/claude/manifest.toml` so Zeno does not treat it as an unsent human draft. From tooling feedback a_3FVDRo5DE.",
   "id": "a_3Gey5nigD",
-  "position": "Zz",
+  "position": "Yk1",
   "provenance": "agent-approved",
   "related": [
     "a_3Gewfh4Ep",
@@ -33,11 +33,12 @@
   ],
   "title": "Claude Code's 'Press up to edit queued messages' prompt is read as typed input, holding wakes",
   "type": "bug",
-  "updated_at_millis": 1797194190992,
+  "updated_at_millis": 1798154258433,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171440014},
     {"field":"column","value":"next","at":1797171511509},
     {"field":"column","value":"in-progress","at":1797192658668},
-    {"field":"column","value":"review","at":1797194190668}
+    {"field":"column","value":"review","at":1797194190668},
+    {"field":"column","value":"done","at":1798154258433}
   ]
 }

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "closing-a-pane-gives",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HN5GgsCB",
@@ -21,14 +21,15 @@
   "creator": "Alexander Terp",
   "description": "Claude Code took up to 10 s to end after SIGTERM when several sessions ended together on a loaded Mac (docs/observations/claude-code-2.1.346.md, section 6), while it was saving its state. A pane being closed kills its program after 3 s (`KILL_GRACE` in `crates/zeno-daemon/src/pane.rs`), after a SIGHUP rather than a SIGTERM. Measure first what is lost when it is killed there, and how long a SIGHUP takes; change the limit only if a session loses something.",
   "id": "a_3HN5Ey4lK",
-  "position": "Yz8",
+  "position": "YjM",
   "provenance": "agent-approved",
   "title": "Closing a pane gives its agent 3 s to end, which a busy Claude Code can need more of",
   "type": "bug",
-  "updated_at_millis": 1797280704231,
+  "updated_at_millis": 1798154280630,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797276579128},
     {"field":"column","value":"in-progress","at":1797276630330},
-    {"field":"column","value":"review","at":1797280704026}
+    {"field":"column","value":"review","at":1797280704026},
+    {"field":"column","value":"done","at":1798154280630}
   ]
 }

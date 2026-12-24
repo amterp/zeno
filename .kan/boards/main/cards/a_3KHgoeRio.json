@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3KHgpIP8f",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "In Zeno Tour step 9/10 (`Built to be programmable`), the overlay card is narrow enough that a ~48-character Lua snippet wraps awkwardly mid-statement and taller/wider content triggers scrollbars.\n\nFix: allow overlay cards (especially those containing fenced code blocks, when the window has room) to size wider in `Sources/ZenoMac/Overlays/OverlayCard.swift` and overlay layout so short code snippets fit without wrapping or scrollbars.\n\nRaised from tooling feedback a_3JbJlwamN (2026-12-19).",
   "id": "a_3KHgoeRio",
-  "position": "Yu7",
+  "position": "YgA",
   "provenance": "agent-approved",
   "title": "Size overlay cards wide enough to avoid wrapping or scrollbars on short code blocks",
   "type": "enhancement",
-  "updated_at_millis": 1798096416658,
+  "updated_at_millis": 1798154350682,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797707013959},
-    {"field":"column","value":"review","at":1798096416658}
+    {"field":"column","value":"review","at":1798096416658},
+    {"field":"column","value":"done","at":1798154350682}
   ]
 }

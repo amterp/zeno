@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JHs041KL",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "OSC 7501 carries `progress` (`progress_percent`), and `zeno docs` says it shows activity and a message in a pane header and sidebar, but the Mac header draws a progress bar only for Lua `pane:decorate` status (`PaneHeader.swift`) and the sidebar bar only for OSC 9;4 (`Sidebar.swift`).\n\nOwner note (2026-12-16): deferred for a future design chat to settle the right primitive/approach before changing header/sidebar bar precedence.\n\nRaised from tooling feedback a_3ITPjbZWg (2026-12-16).",
   "id": "a_3IfZ46Zf1",
-  "position": "YvK",
+  "position": "YfR",
   "provenance": "approved",
   "title": "Draw progress bars in header and sidebar for OSC 7501 progress_percent",
   "type": "enhancement",
-  "updated_at_millis": 1797566196183,
+  "updated_at_millis": 1798154365721,
   "history": [
     {"field":"column","value":"ideas","at":1797468387985},
     {"field":"column","value":"next","at":1797559680709},
-    {"field":"column","value":"review","at":1797566196183}
+    {"field":"column","value":"review","at":1797566196183},
+    {"field":"column","value":"done","at":1798154365721}
   ]
 }

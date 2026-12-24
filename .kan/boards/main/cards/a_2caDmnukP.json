@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Iiq7zGvC",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "So a Claude Code update that stops reading arrows in its dialogs is caught. The trust dialog needs no model turn; corpus/claude-code-2.1.290/dialog-keys.txt has the by-hand recording.",
   "id": "a_2caDmnukP",
-  "position": "Yvj",
+  "position": "Yjh",
   "provenance": "agent-approved",
   "title": "A ./dev --claude-code check that --key down --enter passes folder trust",
   "type": "chore",
-  "updated_at_millis": 1797485314731,
+  "updated_at_millis": 1798154267221,
   "history": [
     {"field":"column","value":"backlog-lo","at":1791249592407},
     {"field":"column","value":"backlog-hi","at":1797476193436},
-    {"field":"column","value":"review","at":1797485314731}
+    {"field":"column","value":"review","at":1797485314731},
+    {"field":"column","value":"done","at":1798154267221}
   ]
 }

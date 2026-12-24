@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBpaKqot",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "Pressing \"Reply 24h TTL to `gull`\" on step 7 closes the canvas, moves the tour to step 8, raises a banner and prints to the agent's pane, all at once. The owner: \"send to gull also shouldn't close the canvas -- too much happens in that button press that it's hard to follow\". The canvas's \"Sent 24h TTL\" confirmation disappears with it, so the person never sees the reply reach the agent, which is what the step teaches.\n\nMake the button do one thing: send the reply. The canvas stays open and shows \"Sent\", the agent's pane visibly receives the reply, and the card points at that pane and offers Continue. The person can send a second value while still on step 7. Continue then goes to step 8. If the canvas closes at that point, the card says so.\n\nWhere: `canvas_reply`, `teardown` and `ask` in `plugins/tour/init.lua`, and `plugins/tour/lib/canvas.lua`.\n\nRaised from tooling feedback a_3M59wyZch (2026-12-22).",
   "id": "a_3MBpZrzc9",
-  "position": "Ytr",
+  "position": "YgZ",
   "provenance": "approved",
   "title": "Tour step 7: the canvas's reply button sends the reply and leaves the canvas open",
   "type": "enhancement",
-  "updated_at_millis": 1798098991367,
+  "updated_at_millis": 1798154341860,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988577757},
-    {"field":"column","value":"review","at":1798098991367}
+    {"field":"column","value":"review","at":1798098991367},
+    {"field":"column","value":"done","at":1798154341860}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MuErElDq",
@@ -18,14 +18,15 @@
   "creator": "Alexander Terp",
   "description": "Post one very long paragraph to @human. The banner clips it above the reply field with no sign that there is more, where a message of many short blocks says that it continues. The conversation shows all of it.\n\nWith six `--option` answers and a paragraph of about 1,650 characters, the banner is taller than the window: its author, its Open button and its reply field are out of sight. The answer buttons stay visible.\n\nSeen with two messages in one headless Zeno on 2026-12-21. To see the first:\n\n    python3 -c 'print(\"BEGIN \"+(\"abcdefghij \"*400)+\"END\")' | zeno msg post --as looker --to @human -\n\nDone when a banner always fits its window with its author, Open and reply field in sight, and says when the message goes on.",
   "id": "a_3LiJLUmo5",
-  "position": "YuI",
+  "position": "YlQ",
   "provenance": "agent-approved",
   "title": "A long paragraph is cut off in a message banner without saying so",
   "type": "bug",
-  "updated_at_millis": 1798094422283,
+  "updated_at_millis": 1798154229180,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797918223663},
     {"field":"column","value":"in-progress","at":1798089251699},
-    {"field":"column","value":"review","at":1798094422283}
+    {"field":"column","value":"review","at":1798094422283},
+    {"field":"column","value":"done","at":1798154229180}
   ]
 }

@@ -6,7 +6,7 @@
     "shell",
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JLpbvKgq",
@@ -19,13 +19,14 @@
   "creator": "Alexander Terp",
   "description": "Five recent fixes (`802aa444f`, `31a631c0d`, `42f5768a6`, `e4cf168bd`, `a60ba153f`) addressed late async replies, queued roster steps, or reopens stealing keyboard focus after the user clicked or moved focus elsewhere. Single-order tests that assert only the final state miss brief focus jumps and out-of-order reply deliveries.\n\nOne approach is a small focus-intent oracle in `Tests/ZenoMacTests` that tracks the user's latest focus action from the test inputs (never reading selection back from the view) and checks observed focus after every intermediate step, not just at the end.\n\nDrive the real in-process shell/seam fixtures through the small set of legal delivery orders - reply before user click, user click before reply, queued roster step interrupted by keyboard move, and late reopen or raise after click - using controlled reply ordering rather than sleeps. Keep it fast, deterministic, and headless inside the existing Swift suite, and verify it rejects at least one old failing order (such as `a60ba153f` or `802aa444f`).",
   "id": "a_3JJemQKYl",
-  "position": "YvD",
+  "position": "Yfc",
   "provenance": "approved",
   "title": "shell: Add async focus-ordering oracle to ZenoMacTests",
   "type": "enhancement",
-  "updated_at_millis": 1797569122058,
+  "updated_at_millis": 1798154362101,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797563938926},
-    {"field":"column","value":"review","at":1797569122058}
+    {"field":"column","value":"review","at":1797569122058},
+    {"field":"column","value":"done","at":1798154362101}
   ]
 }

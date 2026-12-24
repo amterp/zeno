@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-verb-that-runs-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3NJSNFRPx",
+      "body": "2026-12-24: ai-proposed. It is a new verb whose design is open. Recommended: worth a short design, since it would replace two wrapper scripts.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154515292
+    }
+  ],
+  "created_at_millis": 1798154482018,
+  "creator": "Alexander Terp",
+  "description": "`zeno lua --daemon devenv` with `zeno.exec` comes close and took 0.06 s against 1.5 s for an ssh wrapper. It falls short for builds: output arrives only at the end, a call lasts at most 5 minutes, the exit code is lost, and it needs an open window.\n\nPerhaps `zeno exec`: live output, stdin, the command's exit code, interruption, and a refusal when the machine cannot be reached. The design is open. Related: a_3H9fdneAh.\n\nRaised from tooling feedback a_3Md9wdqj6 (2026-12-24).",
+  "id": "a_3NJRVIZla",
+  "position": "b1F",
+  "provenance": "ai-proposed",
+  "title": "A verb that runs a command on another machine as if it were local",
+  "type": "feature",
+  "updated_at_millis": 1798154515293,
+  "history": [
+    {"field":"column","value":"ideas","at":1798154482018}
+  ]
+}

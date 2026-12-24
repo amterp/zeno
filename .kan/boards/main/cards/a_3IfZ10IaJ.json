@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IfssRlSY",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "In a macOS pane with a Lua progress decoration (mirroring OSC 7501 working statuses via `pane:decorate`), sending successive statuses with short and long messages shifts the progress bar and other pane header elements horizontally as the message length changes, even while the pane stays the same width.\n\nKeep the progress bar and header element positions steady as progress text updates.\n\nRaised from tooling feedback a_3Ib1qti3V (2026-12-16); approved by owner for overnight sprint.",
   "id": "a_3IfZ10IaJ",
-  "position": "YwN",
+  "position": "Yku",
   "provenance": "approved",
   "title": "Progress text changing length shifts the pane header horizontally",
   "type": "bug",
-  "updated_at_millis": 1797469149789,
+  "updated_at_millis": 1798154239977,
   "history": [
     {"field":"column","value":"next","at":1797468386069},
-    {"field":"column","value":"review","at":1797469149789}
+    {"field":"column","value":"review","at":1797469149789},
+    {"field":"column","value":"done","at":1798154239977}
   ]
 }

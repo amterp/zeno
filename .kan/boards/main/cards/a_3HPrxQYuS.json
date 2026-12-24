@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-first-prompt-still",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HPryiQ5a",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "Rare. A pane made with `--run claude --prompt ...` is restarted while its agent is still at a startup dialog, so the first prompt is held. The resume fails at the shell, and within 30 seconds the person starts Codex there by hand. Codex is given the prompt.\n\n`agent_changing` in `crates/zeno-daemon/src/session/resume.rs` knows the detected harness and `left.resume.agent`. When they differ and `left.restarted` is set, drop the held prompt there, and refresh the pane's pending record as `drop_resumes_left` does. Keep it when the harness is the same: the daemon cannot tell a fresh agent from a resumed one behind a wrapper that hides its session id, and dropping then would silently lose the task. Found by a review on 2026-12-14, which proved the same-harness case.",
   "id": "a_3HPrxQYuS",
-  "position": "Yyn",
+  "position": "Yg4",
   "provenance": "agent-approved",
   "title": "A first prompt still held when a restart fails can go to a different harness",
   "type": "bug",
-  "updated_at_millis": 1797288324655,
+  "updated_at_millis": 1798154352864,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797283218391},
     {"field":"column","value":"in-progress","at":1797285673730},
-    {"field":"column","value":"review","at":1797288324655}
+    {"field":"column","value":"review","at":1797288324655},
+    {"field":"column","value":"done","at":1798154352864}
   ]
 }

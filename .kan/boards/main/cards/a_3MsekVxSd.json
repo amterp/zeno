@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MselVAiK",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "When an agent whose helpers are hidden is closed, the banner about it has a Show Helpers button. The button is drawn as \"Show\" above \"Helpers\", which makes the header two lines high and cuts the group's name beside it. It should stay on one line, as Open does. Found by QA on 2026-12-23 (f017), seen once.\n\nWhere: the banner header in `Sources/ZenoMac/Banners.swift`.",
   "id": "a_3MsekVxSd",
-  "position": "Ytj",
+  "position": "YkM",
   "provenance": "agent-approved",
   "title": "Show Helpers wraps onto two lines in a banner's header",
   "type": "bug",
-  "updated_at_millis": 1798100487377,
+  "updated_at_millis": 1798154250965,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798090642584},
-    {"field":"column","value":"review","at":1798100487377}
+    {"field":"column","value":"review","at":1798100487377},
+    {"field":"column","value":"done","at":1798154250965}
   ]
 }

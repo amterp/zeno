@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "migrate-mip-7-an",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HV1rcaI6",
@@ -25,13 +25,14 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "YyP",
+  "position": "Yg1",
   "provenance": "agent-approved",
   "title": "Migrate MIP-7 (an agent's helpers) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797296612200,
+  "updated_at_millis": 1798154353873,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369991494},
-    {"field":"column","value":"review","at":1797296611923}
+    {"field":"column","value":"review","at":1797296611923},
+    {"field":"column","value":"done","at":1798154353873}
   ]
 }

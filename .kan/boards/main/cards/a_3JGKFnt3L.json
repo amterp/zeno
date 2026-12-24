@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JGKGDHQt",
@@ -30,14 +30,15 @@
   "creator": "Alexander Terp",
   "description": "When an agent spawns a new pane and immediately runs zeno msg post --to \u003cpane\u003e, zeno msg post returns 'rung once an agent is found'. If the new pane immediately stops in blocked at a folder-trust dialog, the opener assumes work started and the pane sits idle with its unread brief.\n\nOptions: wake the opener (or emit a notice) when a pane holding a queued msg post enters blocked at startup, and/or document in zeno docs agents to follow up with zeno pane wait.\n\nRaised from tooling feedback a_3JEhxrHxz (2026-12-17).",
   "id": "a_3JGKFnt3L",
-  "position": "YvN",
+  "position": "Yio",
   "provenance": "approved",
   "title": "Wake or notify opener when a newly spawned pane with a queued msg post blocks on a startup trust prompt",
   "type": "enhancement",
-  "updated_at_millis": 1797564542201,
+  "updated_at_millis": 1798154293654,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797555999985},
     {"field":"column","value":"next","at":1797559920564},
-    {"field":"column","value":"review","at":1797564542201}
+    {"field":"column","value":"review","at":1797564542201},
+    {"field":"column","value":"done","at":1798154293654}
   ]
 }
