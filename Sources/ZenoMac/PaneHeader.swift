@@ -109,7 +109,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private let icon = StateIcon()
   private let canvasIcon = NSImageView()
   private let name = NSTextField(labelWithString: "")
-  private var callsignChip: CallsignChip?
+  private(set) var callsignChip: CallsignChip?
   private let directory = NSTextField(labelWithString: "")
   private let stateWord = NSTextField(labelWithString: "")
   private let pluginStatus = NSTextField(labelWithString: "")
@@ -178,6 +178,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   var showsDirectory: Bool { directory.superview != nil && !directory.isHidden }
   var showsContext: Bool { contextBar.map { $0.superview != nil && !$0.isHidden } ?? false }
   var shownName: String { name.stringValue }
+  var nameWidth: CGFloat { name.frame.width }
   var shownChip: RGB? { callsignChip?.superview == nil ? nil : callsignChip?.fill }
   var shownStateWord: String? { stateWord.superview == nil ? nil : stateWord.stringValue }
   var shownPluginStatus: String? {
@@ -520,8 +521,8 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   static let gripWidth: CGFloat = 18
   static let buttonHeight: CGFloat = 18
   static let edgeWidth: CGFloat = 3
-  /// What a top-row header keeps free of its identity, when it has the width, so that there is
-  /// somewhere to grab the window by.
+  /// What a top-row header keeps free of its pane's name, when it has the width, so that there
+  /// is somewhere to grab the window by.
   static let windowGrabWidth: CGFloat = 80
   static let pillInset: CGFloat = 4
   static let progressHeight: CGFloat = 2
@@ -614,26 +615,42 @@ final class PaneHeaderView: NSView, NSDraggingSource {
         right -= width + 8
       }
     }
-    // On the top row the identity stops at its own text, and short of the right side by enough to
-    // leave the window something to be grabbed by: that is the part of the line that moves it.
+    // On the top row the identity stops at its own text, and its name stops short of the right
+    // side by enough to leave the window something to be grabbed by: that is the part of the line
+    // that moves it. The callsign gives up nothing for that while it fits.
     let identityRight =
       movesWindow
       ? max(left, min(right, max(right - Self.windowGrabWidth, (left + right) / 2))) : right
     if let chip = callsignChip, chip.superview != nil {
       let size = chip.fittingSize
-      let width = min(size.width, max(0, identityRight - left))
+      let width = min(size.width, max(0, right - left))
       chip.frame = CGRect(
         x: left, y: ((bounds.height - size.height) / 2).rounded(), width: width, height: size.height
       )
       left += width + 5
     }
-    let available = max(0, identityRight - left)
+    let available = max(0, identityRight - left, min(leadingCallsignWidth, right - left))
     let nameWidth = movesWindow ? min(ceil(name.fittingSize.width), available) : available
     place(name, x: left, width: nameWidth)
     identityMaxX =
       movesWindow
       ? (nameWidth > 0 ? left + nameWidth : left - 5)
       : right
+  }
+
+  /// How wide the name has to be to show whole the callsign it starts with, on a pane with no
+  /// color and so no chip. Counts the ellipsis, which would otherwise take the last letters' place.
+  private var leadingCallsignWidth: CGFloat {
+    guard callsignChip?.superview == nil, let row = shown, !row.callsign.isEmpty,
+      name.stringValue.hasPrefix(row.callsign)
+    else { return 0 }
+    let text = NSMutableAttributedString(
+      attributedString: SidebarRowView.firstLine(
+        for: row, color: .labelColor, includesBadges: false))
+    text.append(
+      NSAttributedString(string: "  …", attributes: [.font: NSFont.systemFont(ofSize: 12)]))
+    let labelInsets: CGFloat = 4
+    return ceil(text.size().width) + labelInsets
   }
 
   /// Along the bottom edge, under everything else on the line.

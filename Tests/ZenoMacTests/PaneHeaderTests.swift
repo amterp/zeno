@@ -749,6 +749,26 @@ func titlebarDoubleClickSetting() {
   #expect(header.pressTarget(at: NSPoint(x: header.bounds.width - 60, y: 12)) == .window)
 }
 
+@Test(
+  "a narrow top-row header keeps its whole callsign, and the window moves by what is left",
+  arguments: ["", "cyan"])
+@MainActor func aNarrowTopRowHeaderKeepsItsCallsign(color: String) throws {
+  let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 220, height: 24))
+  header.isTopRow = true
+  header.show(
+    testHeaderRow("p1", callsign: "hippopotamus", givenName: "the release notes", color: color))
+  header.layout()
+  if color.isEmpty {
+    let callsign = NSTextField(labelWithString: "hippopotamus")
+    callsign.font = .monospacedSystemFont(ofSize: 11.5, weight: .semibold)
+    #expect(header.nameWidth > callsign.fittingSize.width)
+  } else {
+    let chip = try #require(header.callsignChip)
+    #expect(chip.frame.width >= chip.fittingSize.width)
+  }
+  #expect(header.pressTarget(at: NSPoint(x: header.identityMaxX + 10, y: 12)) == .window)
+}
+
 // Which of the three things that can say a pane's progress its bar draws: a plugin's status, then
 // the program's OSC 7501 report, then OSC 9;4.
 
