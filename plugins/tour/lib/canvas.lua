@@ -30,8 +30,7 @@ input[type=range] { box-sizing: border-box; display: block; width: 100%; margin:
   accent-color: var(--accent); }
 .meter { height: 8px; border-radius: 4px; background: var(--card); overflow: hidden;
   margin: 10px 0 4px; }
-.meter i { display: block; height: 100%; width: 25%; background: var(--ok);
-  transition: width .2s, background .2s; }
+.meter i { display: block; height: 100%; width: 25%; background: var(--ok); }
 .dim { color: var(--dim); font-size: 12px; }
 button { box-sizing: border-box; margin-top: 10px; min-width: 0; width: 100%; padding: 8px 10px;
   overflow-wrap: anywhere; border: 0; border-radius: 8px;
@@ -59,7 +58,7 @@ h2 { font-size: 13px; margin: 18px 0 2px; }
   <div class="stat"><b id="ttl-stat">__TTL_HOURS__h</b><span id="risk-stat"></span></div>
 </div>
 <label for="ttl">Token TTL <span id="ttl-out">__TTL_HOURS__h</span></label>
-<input id="ttl" type="range" min="4" max="48" step="__TTL_STEP__" value="__TTL_HOURS__">
+<input id="ttl" type="range" min="4" max="48" step="any" value="__TTL_HOURS__">
 <button id="reply" type="button">Reply __TTL_HOURS__h TTL to __AGENT__</button>
 <div class="meter"><i id="bar"></i></div>
 <div id="note" class="dim"></div>
@@ -78,24 +77,34 @@ Use Skip on the tour card to go on.</p></noscript>
   const agent = "__AGENT_ID__";
   const name = "__AGENT__";
   const $ = (id) => document.getElementById(id);
+  // Each level's color is the bar's at its hours. Between two levels the bar blends theirs.
   const levels = [
-    [12, "Low risk", "var(--ok)", "A stolen refresh token stops working within half a day."],
-    [24, "Medium risk", "var(--warn)", "A stolen refresh token keeps working for up to a day."],
-    [48, "High risk", "var(--bad)", "A stolen refresh token keeps working for up to two days."],
+    [12, "Low risk", "var(--ok)"],
+    [24, "Medium risk", "var(--warn)"],
+    [48, "High risk", "var(--bad)"],
   ];
+  function color(at) {
+    const above = levels.findIndex(([hours]) => at <= hours);
+    if (above === 0) return levels[0][2];
+    const [from, , low] = levels[above - 1];
+    const [to, , high] = levels[above];
+    const share = ((at - from) / (to - from)) * 100;
+    return "color-mix(in oklab, " + high + " " + share + "%, " + low + ")";
+  }
   const bridge = window.zeno;
   let sending = false;
   let sent = null;
-  function hours() { return Number($("ttl").value); }
+  function hours() { return Math.round(Number($("ttl").value)); }
   function update() {
     const h = hours();
-    const [, label, color, detail] = levels.find(([max]) => h <= max);
+    const at = Number($("ttl").value);
+    const [, label] = levels.find(([max]) => h <= max);
     $("ttl-out").textContent = h + "h";
     $("ttl-stat").textContent = h + "h";
     $("risk-stat").textContent = label;
-    $("bar").style.width = Math.round((h / 48) * 100) + "%";
-    $("bar").style.background = color;
-    $("risk").textContent = detail;
+    $("bar").style.width = (at / 48) * 100 + "%";
+    $("bar").style.background = color(at);
+    $("risk").textContent = "A stolen refresh token keeps working for up to " + h + " hours.";
     $("reply").disabled = !bridge || sending || h === sent;
     $("reply").textContent = (h === sent ? "Sent " : "Reply ") + h + "h TTL to " + name;
   }
@@ -154,7 +163,7 @@ function M.page(agent, first, hours)
     if not name:match("^[%w_-]+$") then return nil end
   end
   return (template:gsub("__AGENT_ID__", id):gsub("__AGENT__", callsign):gsub("__FIRST__", beside)
-    :gsub("__TTL_HOURS__", tostring(hours)):gsub("__TTL_STEP__", hours % 4 == 0 and "4" or "1"))
+    :gsub("__TTL_HOURS__", tostring(hours)))
 end
 
 return M

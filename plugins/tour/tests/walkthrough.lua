@@ -307,6 +307,7 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   has(opened.document.body, "window.zeno")
   has(opened.document.body, "\"" .. maple.id .. "\"")
   has(opened.document.body, "Reply 12h TTL to maple")
+  has(opened.document.body, 'step="any" value="12"')
   local cedar = t.pane { callsign = "cedar", canvas = { kind = "html" } }
   t.finish(opened, "done", { pane = cedar.id, callsign = "cedar" })
   t.eq(t.overlays()[1].spec.at.role, "pane.header")
