@@ -1243,12 +1243,20 @@ local function bind_to_focus(s)
   end
 end
 
--- The pane the person's split made, which the split moves the keyboard to.
-local function remember_second_pane(s)
-  local focused = zeno.pane.focused()
-  if focused and focused.pane and focused.pane ~= s.pane and not focused.floating then
-    s.pane2 = focused.pane
+local function pane_after_split(node, pane_id)
+  if not node or node.pane then return nil end
+  if node.first.pane == pane_id then
+    local beside = node.second
+    while beside.first do beside = beside.first end
+    return beside.pane
   end
+  return pane_after_split(node.first, pane_id) or pane_after_split(node.second, pane_id)
+end
+
+-- The pane the person's split made. The layout has it as soon as the split is credited, while
+-- the window can report the keyboard's move to it later.
+local function remember_second_pane(s)
+  s.pane2 = pane_after_split(practice_layout(s), s.pane) or s.pane2
 end
 
 local function on_step_signal(s, e)

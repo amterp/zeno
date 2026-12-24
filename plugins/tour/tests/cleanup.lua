@@ -11,6 +11,21 @@ local function place_second(pane)
   }
 end
 
+-- The split the person makes on step 1, as the layout has it before the window reports that the
+-- keyboard moved to the new pane.
+local function split_made(first, second, window, tab)
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = window or "window-2", tabs = { { id = tab or "tab-practice", layout = {
+        axis = "columns", ratio = 0.5,
+        first = { pane = first.id, daemon = "local" },
+        second = { pane = second.id, daemon = "local" },
+      } } } },
+    },
+  }
+end
+
 -- A tour bound to otter in window-2, with birch as the second pane and the keyboard back on
 -- otter, standing at step 5 with its demo agent maple running.
 local function at_act_two()
@@ -29,9 +44,8 @@ local function at_act_two()
   t.eq(t.resumed().exit, 0)
   t.overlay_action("guide", "begin")
   local birch = t.pane { callsign = "birch" }
-  t.workspace { focused_window = "window-2", focused_pane = birch }
+  split_made(otter, birch)
   t.overlay_applied("guide")
-  t.workspace { focused_window = "window-2", focused_pane = otter }
   place_second(birch)
   for _ = 1, 3 do t.overlay_action("guide", "skip") end
   local made = t.expect_intent { intent = "new" }
@@ -268,7 +282,7 @@ t.case("a demo agent that starts after Back closes only its own pane", function(
   t.resumed()
   t.overlay_action("guide", "begin")
   local birch = t.pane { callsign = "birch" }
-  t.workspace { focused_window = "window-2", focused_pane = birch }
+  split_made(otter, birch)
   t.overlay_applied("guide")
   t.update_pane(otter, { floating = { scope = "tab" } })
   for _ = 1, 3 do t.overlay_action("guide", "skip") end

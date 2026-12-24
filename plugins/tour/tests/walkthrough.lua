@@ -46,13 +46,27 @@ local function button_ids()
   return ids
 end
 
--- Splits once the tour has bound to `pane`, with the keyboard moved to the new pane as a split
--- moves it, and walks the rest of Act 1 by its effects. Returns the second pane.
+-- The split the person makes on step 1, as the layout has it before the window reports that the
+-- keyboard moved to the new pane.
+local function split_made(first, second, window, tab)
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = window or "window-2", tabs = { { id = tab or "tab-practice", layout = {
+        axis = "columns", ratio = 0.5,
+        first = { pane = first.id, daemon = "local" },
+        second = { pane = second.id, daemon = "local" },
+      } } } },
+    },
+  }
+end
+
+-- Splits once the tour has bound to `pane`, and walks the rest of Act 1 by its effects. Returns
+-- the second pane.
 local function through_act_one(pane)
   local birch = t.pane { callsign = "birch", state = "idle" }
-  t.workspace { focused_window = "window-2", focused_pane = birch }
+  split_made(pane, birch)
   t.overlay_applied("guide") -- 1 -> 2
-  t.workspace { focused_window = "window-2", focused_pane = pane }
   t.overlay_applied("guide") -- 2 -> 3
   t.overlay_applied("guide") -- zoomed
   t.overlay_applied("guide") -- unzoomed, 3 -> 4
@@ -136,8 +150,7 @@ t.case("Act 1 binds the live pane, checks each effect, and names both panes", fu
       t.eq(card().title, step.title)
       t.overlay_applied("guide", { effect = "tab.zoomed" })
       t.eq(card().title, step.title)
-      -- The split moves the keyboard to the new pane, which the tour takes for the second.
-      t.workspace { focused_window = window_id, focused_pane = birch }
+      split_made(pane, birch, window_id, tab_id)
     elseif index == 2 then
       has(markdown(), "(`otter`, `birch`)")
       t.workspace { focused_window = window_id, focused_pane = pane }
