@@ -748,6 +748,58 @@ fn a_batch_change_takes_its_options_by_name_or_as_a_third_table() {
 }
 
 #[test]
+fn a_refused_overlay_says_what_is_wrong_to_the_plugin_and_its_log() {
+    let plugin = r#"
+        local specs = {
+          anchor = { at = { role = "window.chrome" }, card = { title = "Hi" } },
+          shape = { at = { role = "window" }, crad = {} },
+          fine = { at = { role = "window", window = "w", position = "center" },
+            card = { title = "Hi" } },
+        }
+        zeno.action("put", { title = "Put", args = { spec = { type = "string" } } }, function(ctx)
+          local id, reason, detail = ui.overlay("guide", specs[ctx.args.spec])
+          return tostring(id ~= nil) .. "|" .. (id and "" or reason .. "|" .. detail)
+        end)
+        zeno.action("respond", { title = "Respond" }, function()
+          local ok, reason, detail = ui.respond("no-such-handle", 1, "next")
+          return tostring(ok) .. "|" .. reason .. "|" .. detail
+        end)
+    "#;
+    passes(
+        plugin,
+        r#"
+        local ANCHOR = "at.role window.chrome needs window or tab to locate its window"
+        local function put(spec) return t.run_action("put", { spec = spec }).stdout end
+        local function refusals()
+          local found = {}
+          for _, logged in ipairs(t.logged()) do
+            if logged.event == "plugin.overlay_refused" then table.insert(found, logged) end
+          end
+          return found
+        end
+        t.case("the sentence comes back", function()
+          t.eq(put("anchor"), "false|invalid|" .. ANCHOR)
+          assert(put("shape"):match("^false|invalid|.*crad"))
+          assert(t.run_action("respond").stdout:match("^nil|stale|.+"))
+        end)
+        t.case("a repeated refusal is logged once until it changes or ends", function()
+          put("anchor")
+          put("anchor")
+          t.eq(#refusals(), 1)
+          t.eq(refusals()[1].fields.key, "guide")
+          t.eq(refusals()[1].fields.reason, "invalid")
+          t.eq(refusals()[1].fields.detail, ANCHOR)
+          put("shape")
+          t.eq(#refusals(), 2)
+          t.eq(put("fine"), "true|")
+          put("shape")
+          t.eq(#refusals(), 3)
+        end)
+        "#,
+    );
+}
+
+#[test]
 fn overlays_follow_the_publisher_lifetime_and_deliver_feedback() {
     let report = run(
         "0.8",
