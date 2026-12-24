@@ -41,7 +41,9 @@ upgrade, or another checkout), refresh leaves it alone and points you to `zeno h
 codex`. When Codex cannot list its marketplaces, refresh fails with Codex's reason; `zeno harness
 install codex` registers this directory over the broken one. Adding the plugin again turns it on, so
 a refresh leaves a plugin you turned off as it is, copy included; turn it on before refreshing, or
-install again.
+install again. When `codex plugin list` does not answer within ten seconds, as when Codex waits on
+the network, refresh reads Codex's `config.toml` instead, and goes on only if that plainly turns the
+plugin on.
 
 This directory is the `zeno` marketplace: `.agents/plugins/marketplace.json` offers Codex one
 plugin, `plugin/`, which is what Codex copies. `adapter.toml` says how Zeno installs it, and the

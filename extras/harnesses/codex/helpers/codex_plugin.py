@@ -63,6 +63,17 @@ class StepFailed(Trouble):
         super().__init__(f"`{self.line}` failed ({reason})")
 
 
+class StepTimedOut(StepFailed):
+    """One of Codex's commands that did not finish in time."""
+
+    def waiting(self):
+        """This, with what the person can do about it."""
+        return Trouble(
+            "Codex itself is waiting, probably on the network, and a refresh may work later: "
+            f"{self}"
+        )
+
+
 class Steps:
     """Codex's commands for one helper run, each stopped after `step_seconds`, and all of them by
     the time Zeno's own limit for the helper is near. A step runs in a process group of its own
@@ -80,7 +91,7 @@ class Steps:
         could not be run or ran out of time."""
         limit = min(self.step_seconds, self.deadline - time.monotonic())
         if limit <= 0:
-            raise StepFailed(words, "it was not run: the helper ran out of time before it")
+            raise StepTimedOut(words, "it was not run: the helper ran out of time before it")
         try:
             step = subprocess.Popen(
                 words,
@@ -95,7 +106,7 @@ class Steps:
             out, err = step.communicate(timeout=limit)
         except subprocess.TimeoutExpired:
             stop_group(step)
-            raise StepFailed(words, f"it timed out after {round(limit)} seconds and was stopped")
+            raise StepTimedOut(words, f"it timed out after {round(limit)} seconds and was stopped")
         return step.returncode, out, err
 
     def require(self, words):
@@ -230,6 +241,31 @@ def plugin_enabled(steps):
             enabled = plugin.get("enabled")
             return enabled if isinstance(enabled, bool) else None
     return True
+
+
+def enabled_in_config(home):
+    """Whether Codex's config.toml plainly turns Zeno's plugin on: one table for it, holding
+    `enabled = true`. False for anything else, a file this cannot be sure of included, since
+    adding the plugin would turn on one the person had turned off. Python 3.9 reads no TOML."""
+    try:
+        text = (home / "config.toml").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+    # Inside a multi-line string, a line that looks like a table is not one.
+    if '"""' in text or "'''" in text:
+        return False
+    lines = [line.strip() for line in text.splitlines()]
+    header = f'[plugins."{PLUGIN_ID}"]'
+    named = [line for line in lines if "plugins" in line and PLUGIN_ID in line]
+    if named != [header]:
+        return False
+    settings = []
+    for line in lines[lines.index(header) + 1:]:
+        if line.startswith("["):
+            break
+        if "enabled" in line:
+            settings.append(line.split("#")[0].replace(" ", "").replace("\t", ""))
+    return settings == ["enabled=true"]
 
 
 def say_stopped(trouble):

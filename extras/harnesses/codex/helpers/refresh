@@ -10,8 +10,8 @@ import sys
 sys.dont_write_bytecode = True
 
 from codex_plugin import (
-    StepFailed, Steps, Trouble, codex_home, copy_now, differs, is_ours,
-    zeno_marketplace, plugin_commands, plugin_enabled, say_stopped, unlistable,
+    StepFailed, StepTimedOut, Steps, Trouble, codex_home, copy_now, differs, enabled_in_config,
+    is_ours, zeno_marketplace, plugin_commands, plugin_enabled, say_stopped, unlistable,
 )
 
 # Ten seconds a command, as many as fit in the minute Zeno gives a refresh helper.
@@ -44,6 +44,8 @@ try:
         sys.exit(0)
     try:
         root = zeno_marketplace(STEPS)
+    except StepTimedOut:
+        raise
     except StepFailed as failed:
         raise unlistable(failed)
     if root is None:
@@ -60,7 +62,13 @@ try:
         STEPS.require(words)
     # Adding the plugin turns it on (Codex 0.173), and Codex has no command to turn it off again;
     # Zeno does not edit a harness's config.
-    enabled = plugin_enabled(STEPS)
+    try:
+        enabled = plugin_enabled(STEPS)
+    except StepTimedOut:
+        # `plugin list` can wait on the network (Codex 0.179), which its config does not.
+        if not enabled_in_config(home):
+            raise
+        enabled = True
     if enabled is not True:
         why = (
             "is turned off" if enabled is False
@@ -73,6 +81,8 @@ try:
         )
     STEPS.require(add_plugin)
     print("Codex plugin refreshed; restart Codex and review changed hooks in /hooks.")
+except StepTimedOut as timed_out:
+    say_stopped(timed_out.waiting())
 # Zeno says what a failure leaves and what to run, around the reason given here.
 except (OSError, Trouble) as trouble:
     say_stopped(trouble)

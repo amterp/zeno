@@ -1031,6 +1031,66 @@ fn a_refresh_leaves_the_copy_alone_when_codex_cannot_say_whether_the_plugin_is_o
     }
 }
 
+/// `codex plugin list` can hang on the network, and Codex's config says whether the plugin is on.
+/// Unless it plainly says so, the refresh stops and says that Codex is what is waiting.
+#[test]
+fn a_refresh_goes_on_without_a_plugin_listing_only_when_codexs_config_turns_the_plugin_on() {
+    for (case, enabled) in [("on", "true"), ("off", "false")] {
+        let home = Home::new(&format!("refresh-listing-hangs-{case}"));
+        home.copied_plugin();
+        std::fs::write(home.copy().join("hooks/hooks.json"), "{}").unwrap();
+        home.refresh_codex(&Home::listing(&home.codex_directory().canonicalize().unwrap()));
+        home.codex_lists_plugins("exec /bin/sleep 60");
+        let config = home.0.join("home/.codex/config.toml");
+        let text = format!("[plugins.\"zeno-codex@zeno\"]\nenabled = {enabled}\n");
+        std::fs::write(&config, &text).unwrap();
+        let ran = home.refresh();
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), text, "{case}");
+        let mut asked = home.registered_then_asked();
+        if case == "on" {
+            asked.push("plugin add zeno-codex@zeno".to_string());
+            assert_eq!(ran.status.code(), Some(0), "{}", self::text(&ran.stderr));
+            assert!(self::text(&ran.stdout).contains("refreshed"));
+        } else {
+            let said = self::text(&ran.stderr);
+            assert_eq!(ran.status.code(), Some(1), "{said}");
+            assert!(said.contains("Codex itself is waiting, probably on the network"), "{said}");
+        }
+        assert_eq!(home.asked("codex"), asked, "{case}");
+    }
+}
+
+#[test]
+fn codexs_config_turns_the_plugin_on_only_when_it_says_so_plainly() {
+    const TABLE: &str = "[plugins.\"zeno-codex@zeno\"]\n";
+    let home = Home::new("codex-config-enabled");
+    let trusted = "[hooks.state.\"zeno-codex@zeno:hooks/hooks.json:stop:0:0\"]\nenabled = false\n";
+    for (config, expected) in [
+        (format!("model = \"x\"\n\n{TABLE}enabled = true # mine\n\n{trusted}"), "True"),
+        (format!("{TABLE}enabled = false\n"), "False"),
+        (format!("{TABLE}\n[other]\nenabled = true\n"), "False"),
+        (format!("{TABLE}enabled = true\n[profiles.x.{}enabled = false\n", &TABLE[1..]), "False"),
+        (format!("{TABLE}# enabled = true\n"), "False"),
+        (format!("note = \"\"\"\n{TABLE}enabled = true\n\"\"\"\n"), "False"),
+        ("plugins = { \"zeno-codex@zeno\" = { enabled = true } }\n".to_string(), "False"),
+        (String::new(), "False"),
+    ] {
+        std::fs::write(home.0.join("config.toml"), &config).unwrap();
+        let ran = Command::new("python3")
+            .args(["-B", "-c"])
+            .arg(
+                "import sys, pathlib\nfrom codex_plugin import enabled_in_config\n\
+                 print(enabled_in_config(pathlib.Path(sys.argv[1])))",
+            )
+            .arg(&home.0)
+            .current_dir(Path::new(EXTRAS).join("harnesses/codex/helpers"))
+            .output()
+            .unwrap();
+        let answered = text(&ran.stdout);
+        assert_eq!(answered.trim(), expected, "{config}\n{}", text(&ran.stderr));
+    }
+}
+
 /// When Codex cannot list its marketplaces, as after updating in place a Zeno that registered
 /// its own `extras`, Zeno replaces nothing. A copy that matches is left as it is, since Codex
 /// still runs it; one that differs fails the refresh with Codex's reason and names the install,
