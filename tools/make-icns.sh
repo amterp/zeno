@@ -43,7 +43,7 @@ cp "$set/icon_256x256@2x.png" "$set/icon_512x512.png"
 render_icon "$svg"   1024 "$set/icon_512x512@2x.png"
 
 iconutil -c icns "$set" -o "$out"
-cp "$set/icon_256x256.png" packaging/readme-icon.png
+render_icon packaging/readme-icon.svg 512 packaging/readme-icon.png
 cp "$svg" "$brand/zeno-icon.svg"
 cp "$set/icon_512x512@2x.png" "$brand/zeno-icon-1024.png"
 render_icon "$svg"                     2048 "$brand/zeno-icon-2048.png"

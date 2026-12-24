@@ -10,7 +10,8 @@
 | `zeno-wordmark-light.svg`, `zeno-wordmark-light-2048.png` | Fold mark and Zeno lettering for dark backgrounds |
 
 Edit [`../icon.svg`](../icon.svg) for the macOS icon and [`../icon-16.svg`](../icon-16.svg) for its
-16 px drawing. Edit the mark and wordmark SVGs in this directory. The wordmarks use outlined
+16 px drawing. [`../readme-icon.svg`](../readme-icon.svg) puts the icon in its Dock shape for the README.
+Edit the mark and wordmark SVGs in this directory. The wordmarks use outlined
 lettering and render without an installed font.
 
 Run `./tools/make-icns.sh` from the repo root on macOS with `iconutil` and `rsvg-convert` installed

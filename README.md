@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="packaging/readme-icon.png" width="128" alt="">
+  <img src="packaging/readme-icon.png" width="160" alt="Zeno's icon">
 </p>
 <h1 align="center">Zeno</h1>
 <p align="center">
@@ -17,22 +17,20 @@ blocked, and idle states off the screen for [other harnesses](docs/cli/harnesses
 
 ## Why Zeno
 
-- **Every agent's state at a glance.** The sidebar and each pane header show whether an agent is
-  working, blocked on you, waiting on its own build, stuck, done, or idle.
-- **One key to whichever needs you.** `cmd+shift+a` jumps to the agent that has waited longest,
-  blocked ones first, in any window. Every row also shows its numbered chord: `cmd+1` goes to the
-  first tab, and pressing `2` with `cmd` still down goes to its second pane. Notifications take
-  you straight to the pane that asked.
-- **Local and SSH agents in one window.** Add an SSH host in `config.toml` and its panes appear
-  beside your local ones, including split into the same tab.
-- **Sessions that outlive the app.** A background daemon owns the terminals, so quitting Zeno,
-  closing the lid, or dropping the VPN leaves your agents running. Reopen Zeno and every window
-  and pane comes back.
-- **A real terminal underneath.** Every pane is a
-  [libghostty](https://github.com/ghostty-org/ghostty) surface with GPU rendering and native macOS
-  shortcuts (`cmd+d` splits, `cmd+t` opens a tab, `cmd+f` searches). There is no prefix key.
-- **A CLI agents can drive.** Every pane has `zeno` on its `PATH`, pointed at the window holding
-  it, so an agent can inspect other panes, spawn helpers, exchange messages, and read back output.
+- **A great terminal first.** Every pane is a real, GPU-rendered terminal powered by
+  [libghostty](https://github.com/ghostty-org/ghostty), with native macOS splits, tabs, and
+  shortcuts. There is no prefix key.
+- **Every agent's state at a glance.** See who is working, blocked, stuck, or done, and press
+  `cmd+shift+a` to jump to whoever needs you.
+- **Local and remote agents in one window.** Panes on an SSH machine sit beside local ones, even in
+  the same tab.
+- **Sessions that outlive the app.** Quit Zeno or drop the connection, and your agents keep
+  running. Every pane is there when you come back.
+- **A CLI agents can drive.** An agent can open panes, start helpers, message other agents, and read
+  what they print.
+- **Yours to reshape.** Rebind every shortcut, change themes, and script Zeno in
+  [Lua](docs/cli/plugins.md): add actions, commands, and cards, or react to what your agents do.
+  Several of Zeno's own features are Lua plugins you can turn off or replace.
 
 ## Install
 
