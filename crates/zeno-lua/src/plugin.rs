@@ -12,6 +12,7 @@ use mlua::{Function, HookTriggers, Lua, MultiValue, Table, Value, Variadic, VmSt
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::diagnostics::poison;
 use zeno_core::diagnostics::sink::RECORD_KEYS;
+use zeno_core::overlay::{Rejection, RejectionCode};
 use zeno_msg::{GroupDefaults, PolicyFields};
 use zeno_verbs::{
     Episode, EpisodeWant, Expect, Field, Holding, PaneFacts, Scalar, Unless, Verb, Want, admits,
@@ -440,6 +441,8 @@ pub(crate) enum Hearing {
 pub(crate) struct State {
     pub(crate) phase: Phase,
     pub(crate) overlay_submission: Option<OverlaySubmission>,
+    /// The last refusal logged for each overlay key, so a repeated one is logged once.
+    overlay_refusals: BTreeMap<String, String>,
     pub(crate) listeners: Vec<Listener>,
     pub(crate) watches: Vec<Watch>,
     /// The run of a watch that is running now, which `zeno.again` asks for and whose calls
@@ -525,6 +528,7 @@ impl Shared {
         let state = State {
             phase: Phase::Idle,
             overlay_submission: None,
+            overlay_refusals: BTreeMap::new(),
             hearing: Hearing::Other,
             listeners: Vec::new(),
             watches: Vec::new(),
@@ -2335,6 +2339,46 @@ fn post_intent(about: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Res
     })
 }
 
+/// What `ui.overlay` returns for a refusal, which goes to the plugin's log too unless it passes
+/// on its own: a card that is taking an answer, or a publisher that was just replaced.
+fn overlay_refused(
+    shared: &Shared,
+    key: &str,
+    refused: Rejection,
+) -> (Option<u64>, String, Option<String>) {
+    /// A plugin that makes up a key per overlay would otherwise grow the record without end.
+    const KEYS_REMEMBERED: usize = 64;
+    let reason = refused.code.name();
+    if !matches!(refused.code, RejectionCode::Busy | RejectionCode::Stale) {
+        let said = refused.to_string();
+        let repeated = {
+            let mut state = shared.state();
+            if state.overlay_refusals.len() >= KEYS_REMEMBERED
+                && !state.overlay_refusals.contains_key(key)
+            {
+                state.overlay_refusals.clear();
+            }
+            state.overlay_refusals.insert(key.to_string(), said.clone()) == Some(said)
+        };
+        if !repeated {
+            shared.log(
+                LogLevel::Warn,
+                "plugin.overlay_refused",
+                BTreeMap::from([
+                    ("key".to_string(), key.to_string()),
+                    ("reason".to_string(), reason.to_string()),
+                    ("detail".to_string(), refused.reason.clone()),
+                    (
+                        "impact".to_string(),
+                        "the overlay is not shown; an earlier one under this key stays".to_string(),
+                    ),
+                ]),
+            );
+        }
+    }
+    (None, reason.to_string(), Some(refused.reason))
+}
+
 fn decoration_from(opts: &mut Opts) -> mlua::Result<Decoration> {
     let word = opts.required("kind")?;
     let kind = DecorationKind::parse(&word).ok_or_else(|| {
@@ -2913,8 +2957,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |_, (key, value): (String, Value)| {
             overlay_handler(&this)?;
             let spec = json_arg("ui.overlay", &value)?;
-            let Ok(draft) = serde_json::from_value(spec) else {
-                return Ok((None, "invalid".to_string()));
+            let draft = match serde_json::from_value(spec) {
+                Ok(draft) => draft,
+                Err(error) => {
+                    let refused = Rejection::new(RejectionCode::Invalid, error.to_string());
+                    return Ok(overlay_refused(&this, &key, refused));
+                }
             };
             let by_person = {
                 let state = this.state();
@@ -2932,8 +2980,11 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     draft,
                     by_person,
                 ) {
-                    Ok((generation, handle)) => (Some(generation), handle),
-                    Err(error) => (None, error.code.name().to_string()),
+                    Ok((generation, handle)) => {
+                        this.state().overlay_refusals.remove(&key);
+                        (Some(generation), handle, None)
+                    }
+                    Err(error) => overlay_refused(&this, &key, error),
                 },
             )
         })?,
@@ -2970,8 +3021,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     generation,
                     &button,
                 ) {
-                    Ok(()) => (Some(true), None),
-                    Err(error) => (None, Some(error.code.name())),
+                    Ok(()) => (Some(true), None, None),
+                    Err(error) => (None, Some(error.code.name()), Some(error.reason)),
                 },
             )
         })?,

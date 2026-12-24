@@ -1975,9 +1975,12 @@ pane; `--here` names the daemon of the pane's own machine and `--daemon <id>` an
 ## Native overlays
 
 Publish from a handler with `ui.overlay(key, spec)`. A successful call returns the card's
-generation and a private response handle. A refusal returns `nil, reason` and keeps the previous
-card. The key belongs to one plugin load. `ui.remove_overlay(key)` withdraws it. The daemon clears
-cards when their publisher reloads or stops.
+generation and a private response handle. A refusal returns `nil, reason, detail` and keeps the
+previous card. `reason` is a word to act on, such as `invalid`, and `detail` a sentence saying what is
+wrong, such as `at.role window.chrome needs window or tab to locate its window`. The plugin's log has
+both as `plugin.overlay_refused`, once until the refusal changes. `busy` and `stale` pass on their
+own and are not logged. The key belongs to one plugin load. `ui.remove_overlay(key)` withdraws it.
+The daemon clears cards when their publisher reloads or stops.
 
 ```lua
 local generation
