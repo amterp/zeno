@@ -96,7 +96,10 @@ tick() {
   ! measure || paint
   if [ -n "$doing" ]; then
     case $((ticks % 4)) in 0) turn='◐' ;; 1) turn='◓' ;; 2) turn='◑' ;; *) turn='◒' ;; esac
-    printf '\r\033[K%s%s%s %s %s%ss%s' "$cyan" "$turn" "$off" "$doing" "$dim" "$(elapsed)" "$off"
+    seconds=$(elapsed)
+    # A line that wraps would leave a copy of itself behind at every turn.
+    printf "\r\033[K%s%s%s %.$((cols - 4 - ${#seconds}))s %s%ss%s" \
+      "$cyan" "$turn" "$off" "$doing" "$dim" "$seconds" "$off"
   fi
 }
 ]=]
