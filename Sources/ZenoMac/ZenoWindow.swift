@@ -156,6 +156,7 @@ public final class ZenoWindow: NSObject {
   lazy var omniBar = OmniBar(owner: self)
   private lazy var pluginPrompts = PluginPrompts(
     window: window, willShow: { [weak self] in self?.omniBar.close() },
+    openLink: { [weak self] in self?.open(cardLink: $0, daemon: $1) },
     refused: { [weak self] in self?.tell("Zeno couldn’t run the plugin action", $0) })
 
   /// The banners for messages to the human, drawn over the panes while this is the main window.

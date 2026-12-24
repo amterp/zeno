@@ -8,12 +8,13 @@ use zeno_core::link_rules::MAX_ACTION_ARGS_BYTES;
 use zeno_core::mirror::backend::PaneId;
 use zeno_core::overlay::{self, DraftCard, Limits};
 use zeno_core::plugin_action::{ActionTab, ActionWindow};
+use zeno_core::plugin_prompt::{PluginAsks, PluginReply};
 use zeno_daemon_proto as proto;
 use zeno_lua::command::{ActionSpec, PaneUse, Param};
 use zeno_lua::loader::Layer;
 use zeno_lua::runtime::{Call, Caller, Outcome};
 
-use super::Asked;
+use super::{Asked, AskedBy};
 use crate::api::Cause;
 use crate::session::{Reply, Shared};
 
@@ -36,7 +37,7 @@ pub(crate) struct Invocation {
     pub(crate) cause: Option<Cause>,
     /// The control connection that asked, which is shown what the handler asks the person. An
     /// action run for anything else cannot ask.
-    pub(crate) connection: Option<u64>,
+    pub(crate) connection: Option<AskedBy>,
 }
 
 impl From<proto::RunPluginAction> for Invocation {
@@ -321,7 +322,7 @@ pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
     if asked.interactive
         && let Some(connection) = asked.connection
     {
-        shared.plugins.may_ask_over(connection);
+        shared.plugins.may_ask_over(connection.id);
     }
     ask(shared, Asked::RunAction(asked))
 }
@@ -372,7 +373,6 @@ fn outcome_within(
 
 pub(super) fn prompt(prompt: zeno_lua::prompt::Prompt) -> proto::PluginPrompt {
     use proto::plugin_prompt::Asks;
-    use zeno_lua::prompt::Kind;
     proto::PluginPrompt {
         id: prompt.id,
         plugin: if prompt.layer == Layer::Builtin {
@@ -382,10 +382,32 @@ pub(super) fn prompt(prompt: zeno_lua::prompt::Prompt) -> proto::PluginPrompt {
         },
         title: prompt.asks.title,
         asks: Some(match prompt.asks.kind {
-            Kind::Pick { options } => Asks::Pick(proto::PluginPick { options }),
-            Kind::Input { placeholder } => Asks::Input(proto::PluginInput { placeholder }),
+            PluginAsks::Pick { options } => Asks::Pick(proto::PluginPick { options }),
+            PluginAsks::Input { placeholder } => Asks::Input(proto::PluginInput { placeholder }),
+            PluginAsks::Confirm(confirm) => Asks::Confirm(proto::PluginConfirm {
+                markdown: confirm.markdown,
+                label: confirm.label,
+                tone: proto::overlay::tone_to_wire(confirm.tone).into(),
+                type_to_confirm: confirm.type_to_confirm,
+            }),
         }),
     }
+}
+
+/// The first protocol minor whose window can show a question.
+pub(super) fn shown_since(asks: &PluginAsks) -> u32 {
+    match asks {
+        PluginAsks::Pick { .. } | PluginAsks::Input { .. } => 0,
+        PluginAsks::Confirm(_) => proto::version::PLUGIN_CONFIRMS,
+    }
+}
+
+/// What the person said, or none when they dismissed the question.
+pub(super) fn reply(asked: &proto::AnswerPluginPrompt) -> Option<PluginReply> {
+    if asked.confirmed {
+        return Some(PluginReply::Confirmed { typed: asked.answer.clone().unwrap_or_default() });
+    }
+    asked.answer.clone().map(PluginReply::Text)
 }
 
 pub(super) fn describe(spec: ActionSpec) -> proto::PluginActionSpec {
@@ -425,7 +447,7 @@ pub(super) fn describe_param(param: Param) -> proto::PluginParam {
 #[cfg(test)]
 mod tests {
     use zeno_lua::host::PluginId;
-    use zeno_lua::prompt::{Asks, Kind, Prompt};
+    use zeno_lua::prompt::{Asks, Prompt};
 
     use super::*;
 
@@ -438,7 +460,7 @@ mod tests {
                 layer,
                 asks: Asks {
                     title: "Start again?".into(),
-                    kind: Kind::Pick { options: vec!["yes".into()] },
+                    kind: PluginAsks::Pick { options: vec!["yes".into()] },
                 },
             })
             .plugin

@@ -1,7 +1,7 @@
 import AppKit
 
-/// The questions plugins ask the person at one window, with `ui.pick` and `ui.input`
-/// (`docs/contracts.md`, section 5.9).
+/// The questions plugins ask the person at one window, with `ui.pick`, `ui.input` and
+/// `ui.confirm` (`docs/contracts.md`, section 5.9).
 ///
 /// A question is the answer to running an action, or to the question before it, so this is what
 /// runs a plugin's action for a window. One question is shown at a time and the rest wait, since
@@ -16,6 +16,7 @@ import AppKit
 @MainActor
 final class PluginPrompts {
   private let panel: PickerPanel
+  private let confirming: ConfirmPanel
   private weak var window: NSWindow?
   private let willShow: () -> Void
   private let refused: (String) -> Void
@@ -35,13 +36,16 @@ final class PluginPrompts {
   private var listed: [Int] = []
   private var windowHasClosed = false
 
-  /// `willShow` is called as a question goes up, and `refused` with why an action failed.
+  /// `willShow` is called as a question goes up, `openLink` with a link pressed in one and the
+  /// daemon that asked it, and `refused` with why an action failed.
   init(
-    window: NSWindow, panel: PickerPanel = PickerPanel(), willShow: @escaping () -> Void = {},
+    window: NSWindow, panel: PickerPanel = PickerPanel(), confirming: ConfirmPanel = ConfirmPanel(),
+    willShow: @escaping () -> Void = {}, openLink: @escaping (URL, String) -> Void = { _, _ in },
     refused: @escaping (String) -> Void
   ) {
     self.window = window
     self.panel = panel
+    self.confirming = confirming
     self.willShow = willShow
     self.refused = refused
     panel.closesOnLosingTheKeyboard = false
@@ -49,6 +53,12 @@ final class PluginPrompts {
     panel.onPick = { [weak self] row in self?.pick(row) }
     panel.onText = { [weak self] text in self?.answer(.given(text)) }
     panel.onDismiss = { [weak self] in self?.answer(.dismissed) }
+    confirming.onConfirm = { [weak self] typed in self?.answer(.confirmed(typed: typed)) }
+    confirming.onDismiss = { [weak self] in self?.answer(.dismissed) }
+    confirming.onLink = { [weak self] url in
+      guard let asked = self?.shown?.prompt else { return }
+      openLink(url, asked.daemonID)
+    }
   }
 
   func run(_ action: String, daemonID: String, pane: String?, tab: String? = nil) {
@@ -67,19 +77,21 @@ final class PluginPrompts {
 
   func recolor() {
     panel.recolor()
+    confirming.recolor()
   }
 
   /// Gives an open question the keyboard. False when there is none.
   func takeKeyboard() -> Bool {
     guard shown != nil else { return false }
     panel.takeKeyboard()
+    confirming.takeKeyboard()
     return true
   }
 
   /// Its window is closing, which ends every question it was asked.
   func windowClosed() {
     windowHasClosed = true
-    panel.close(returningKeyboard: false)
+    close(returningKeyboard: false)
     let open = [shown].compactMap { $0 } + queued
     shown = nil
     queued = []
@@ -93,12 +105,18 @@ final class PluginPrompts {
     if let asked = shown, asked.prompt.daemonID == daemonID {
       lost.append(asked)
       shown = nil
-      panel.close(returningKeyboard: panel.holdsKeyboard)
+      close(returningKeyboard: panel.holdsKeyboard || confirming.holdsKeyboard)
       showNext()
     }
     for question in lost {
       question.ended?(.failed("the connection to \(daemonID) was lost while the action ran"))
     }
+  }
+
+  /// Takes down whichever panel shows the question. The other is closed already.
+  private func close(returningKeyboard: Bool) {
+    panel.close(returningKeyboard: returningKeyboard)
+    confirming.close(returningKeyboard: returningKeyboard)
   }
 
   private func took(_ step: Core.PluginActionStep, ended: Ended?) {
@@ -137,6 +155,8 @@ final class PluginPrompts {
       panel.show(
         over: window, placeholder: placeholder, heading: heading, takesText: true,
         takingKeyboard: takingKeyboard)
+    case .confirm(let confirm):
+      confirming.show(confirm, over: window, heading: heading, takingKeyboard: takingKeyboard)
     }
   }
 

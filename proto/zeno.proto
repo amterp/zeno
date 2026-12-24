@@ -798,9 +798,9 @@ message RunAction {
   string tab = 5;
 }
 
-// What a plugin's action asks the person at the window that ran it, with `ui.pick` or `ui.input`:
-// the answer to a RunAction, or to the AnswerPluginPrompt before it. The action's handler waits
-// until AnswerPluginPrompt names it.
+// What a plugin's action asks the person at the window that ran it, with `ui.pick`, `ui.input`
+// or `ui.confirm`: the answer to a RunAction, or to the AnswerPluginPrompt before it. The action's
+// handler waits until AnswerPluginPrompt names it.
 message PluginPrompt {
   // Names the question, with the daemon its plugin runs on.
   string daemon_id = 1;
@@ -811,6 +811,7 @@ message PluginPrompt {
   oneof asks {
     PluginPick pick = 5;
     PluginInput input = 6;
+    PluginConfirm confirm = 7;
   }
 }
 
@@ -824,6 +825,18 @@ message PluginInput {
   string placeholder = 1;
 }
 
+// A yes.
+message PluginConfirm {
+  repeated MarkdownBlock body = 1;
+  // The words on the button that confirms.
+  string label = 2;
+  OverlayCardTone tone = 3;
+  // What has to be typed exactly before the button works. Empty when nothing does.
+  string type_to_confirm = 4;
+  // Whether Return alone confirms, or it takes Command-Return.
+  bool return_confirms = 5;
+}
+
 // The person's answer to a PluginPrompt. Answered as RunAction is, or with the next question the
 // handler asks. Only the window answers: a program on the command socket is refused.
 message AnswerPluginPrompt {
@@ -833,6 +846,8 @@ message AnswerPluginPrompt {
   optional string answer = 3;
   // The window that showed the question has closed, so the handler may ask nothing more.
   bool window_closed = 4;
+  // Yes to a PluginConfirm, with what was typed in its field in `answer`.
+  bool confirmed = 5;
 }
 
 // Which of a pick's options match what the person typed to narrow them. Reads and changes nothing.

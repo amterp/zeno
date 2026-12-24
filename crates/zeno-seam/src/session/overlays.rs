@@ -876,7 +876,7 @@ fn content_message(card: &Card) -> proto::OverlayCardContent {
     }
 }
 
-fn tone_message(tone: Tone) -> proto::OverlayCardTone {
+pub(crate) fn tone_message(tone: Tone) -> proto::OverlayCardTone {
     match tone {
         Tone::Neutral => proto::OverlayCardTone::Neutral,
         Tone::Info => proto::OverlayCardTone::Info,

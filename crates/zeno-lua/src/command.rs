@@ -23,8 +23,8 @@ pub struct ActionSpec {
     pub title: String,
     pub pane: PaneUse,
     pub args: Vec<Param>,
-    /// Its handler asks the person with `ui.pick` or `ui.input`, so only a person at a window
-    /// runs it.
+    /// Its handler asks the person with `ui.pick`, `ui.input` or `ui.confirm`, so only a person
+    /// at a window runs it.
     pub interactive: bool,
     pub menus: Vec<ActionMenu>,
     pub when: Option<ActionWhen>,

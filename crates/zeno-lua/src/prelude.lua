@@ -778,11 +778,15 @@ ui = {
   -- Each suspends the handler until the person answers, and returns nil when they dismissed
   -- it. The handler's thread is resumed by the runtime, so the yield is the unwrapped one.
   pick = function(opts)
-    raw.prompt(true, copied(opts, "ui.pick"))
+    raw.prompt("pick", copied(opts, "ui.pick"))
     return yield_()
   end,
   input = function(opts)
-    raw.prompt(false, copied(opts, "ui.input"))
+    raw.prompt("input", copied(opts, "ui.input"))
+    return yield_()
+  end,
+  confirm = function(opts)
+    raw.prompt("confirm", copied(opts, "ui.confirm"))
     return yield_()
   end,
 }

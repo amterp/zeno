@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use zeno_core::composition::DaemonId;
 use zeno_core::intent::PluginLinkClick;
 use zeno_core::mirror::backend::PaneId;
+use zeno_core::plugin_prompt::{PluginAsks, PluginReply};
 use zeno_verbs::{Detail, Ending, GuardWord, Reason, Step};
 
 use super::group_log::GivenLog;
@@ -25,6 +26,16 @@ use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
 use crate::runtime::{Call, Caller, Health, LoadOutcome, Ran, Runtime};
 use crate::store::MemoryStore;
+
+/// What a test has the person do with a question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Dismissed,
+    /// The option picked, or the text typed.
+    Text(String),
+    /// Yes to a confirm, with nothing typed.
+    Yes,
+}
 
 /// Which try `t.finish` ends.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1632,17 +1643,22 @@ impl Harness {
         Ok(ran)
     }
 
-    /// The person answers a prompt, or dismisses it with no answer: the one named, or the
-    /// newest still waiting.
-    pub fn answer_prompt(
-        &mut self,
-        id: Option<u64>,
-        answer: Option<String>,
-    ) -> Result<Ran, String> {
-        let Some(id) = id.or_else(|| self.runtime.prompts().last().map(|prompt| prompt.id)) else {
+    /// The person answers a prompt or dismisses it: the one named, or the newest still waiting.
+    pub fn answer_prompt(&mut self, id: Option<u64>, answer: Answer) -> Result<Ran, String> {
+        let prompts = self.runtime.prompts();
+        let Some(id) = id.or_else(|| prompts.last().map(|prompt| prompt.id)) else {
             return Err("no handler is waiting on the person".to_string());
         };
-        let ran = self.runtime.answer_prompt(id, answer);
+        let confirms = prompts
+            .iter()
+            .any(|prompt| prompt.id == id && matches!(prompt.asks.kind, PluginAsks::Confirm(_)));
+        let reply = match answer {
+            Answer::Dismissed => None,
+            Answer::Text(typed) if confirms => Some(PluginReply::Confirmed { typed }),
+            Answer::Text(text) => Some(PluginReply::Text(text)),
+            Answer::Yes => Some(PluginReply::Confirmed { typed: String::new() }),
+        };
+        let ran = self.runtime.answer_prompt(id, reply);
         self.settle();
         Ok(ran)
     }

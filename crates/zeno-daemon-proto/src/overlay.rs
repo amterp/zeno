@@ -427,11 +427,11 @@ const TONES: [(OverlayTone, Tone); 5] = [
     (OverlayTone::Error, Tone::Error),
 ];
 
-fn tone_of(wire: OverlayTone) -> Option<Tone> {
+pub fn tone_of(wire: OverlayTone) -> Option<Tone> {
     TONES.iter().find(|(w, _)| *w == wire).map(|(_, tone)| *tone)
 }
 
-fn tone_to_wire(tone: Tone) -> OverlayTone {
+pub fn tone_to_wire(tone: Tone) -> OverlayTone {
     TONES.iter().find(|(_, t)| *t == tone).map(|(wire, _)| *wire).unwrap_or_default()
 }
 

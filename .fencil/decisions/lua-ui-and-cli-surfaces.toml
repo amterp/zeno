@@ -52,3 +52,25 @@ change = "Add declarative right-click context menu placement (menus, when evalua
   date = 2026-12-13
   quote = "2 sgtm ... 3 A"
   note = "Approving declarative context menus (menus and when filters on zeno.action) in question 2 and programmable Lua link rules (zeno.link_rule) in question 3."
+
+[[revisions]]
+id = "ngr5jnkd"
+base = "si5z4ay2"
+date = 2026-12-24
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Lua plugins interact with the person through bounded native UI surfaces - omni bar prompts (`ui.pick` and `ui.input`), a native confirmation (`ui.confirm`) that shows what will run, waits for the person's yes, and can make them type a name first, Zeno's existing Markdown+options banner (`ui.banner`), keyed pane decorations (badges, subtitles, and status), declarative right-click context menu items on `zeno.action` (`menus` targeting `omni`, `pane`, `agent_row`, `tab`, with `when` predicates evaluated synchronously in `zeno-core` and `run_on` choosing `pane` or `workstation` daemon routing), and declarative cmd-click link rules (`zeno.link_rule`) - with no native UI layout language; richer views open a canvas. Omitting `menus` places an action in `omni` only; specifying `menus` places it only in the listed menus. Plugins may also publish namespaced custom records and custom events on the daemon API, register named actions, and declare custom CLI subcommands with typed arg/flag specs. Core structural CLI verbs (`pane`, `tab`, `window`, `msg`, `canvas`, `events`, `harness`, `plugin`, `pkg`, `lua`, `docs`, `daemons`, `completions`) remain in Rust and always take precedence over plugin commands.
+'''
+why = '''
+Bounded declarative slots let plugins integrate natively with context menus and terminal cmd-click links at zero UI-hover or right-click latency without introducing a cross-platform widget DSL or calling Lua synchronously on the UI thread. Evaluating `when` in `zeno-core` keeps predicate semantics identical across every OS shell. A confirmation of its own lets a plugin stop before a risky action without building one from a picker.
+'''
+change = "Add `ui.confirm`, a native confirmation a plugin can wait on before a risky action."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-22
+  quote = "yes to A and B"
+  note = "Asked which of several plugin API additions to build, each lettered and shown in a mock. A was picking several services at once in ui.pick. B was ui.confirm: a confirmation that shows what will run and waits, plus a stricter one where the person types a name."

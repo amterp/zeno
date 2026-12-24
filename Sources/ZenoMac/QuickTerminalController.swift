@@ -15,6 +15,7 @@ public final class QuickTerminalController: NSObject {
   /// External URL launcher, overridable by tests so they never launch a real browser.
   var openExternalURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
   var makePicker: () -> PickerPanel = { PickerPanel() }
+  var makeConfirm: () -> ConfirmPanel = { ConfirmPanel() }
   /// The questions of the plugin actions run from the panel since it was last shown.
   private var prompts: PluginPrompts?
   private var hideOnFocusLoss = true
@@ -167,20 +168,32 @@ public final class QuickTerminalController: NSObject {
   }
 
   private func open(_ link: OpenedLink, from key: PaneKey) {
-    guard let panel else { return }
-    LinkPolicy.open(
-      LinkPolicy.decide(link, onThisMachine: true), on: panel, daemon: key.daemon,
-      opening: openExternalURL,
+    open(
+      link, daemon: key.daemon,
       saying: "A program in this pane linked some text to this address, which the screen does "
         + "not show.")
   }
 
+  private func open(_ link: OpenedLink, daemon: String, saying: String) {
+    guard let panel else { return }
+    LinkPolicy.open(
+      LinkPolicy.decide(link, onThisMachine: daemon == "local"), on: panel, daemon: daemon,
+      opening: openExternalURL, saying: saying)
+  }
+
   private func questions(over panel: NSWindow) -> PluginPrompts {
     if let prompts { return prompts }
-    let made = PluginPrompts(window: panel, panel: makePicker()) { [weak panel] reason in
-      guard let panel else { return }
-      Self.tell("Zeno couldn’t run the plugin action", reason, on: panel)
-    }
+    let made = PluginPrompts(
+      window: panel, panel: makePicker(), confirming: makeConfirm(),
+      openLink: { [weak self] url, daemon in
+        self?.open(
+          OpenedLink(kind: .hyperlink, url: url.absoluteString),
+          daemon: daemon, saying: "A plugin linked some text to this address.")
+      },
+      refused: { [weak panel] reason in
+        guard let panel else { return }
+        Self.tell("Zeno couldn’t run the plugin action", reason, on: panel)
+      })
     prompts = made
     return made
   }

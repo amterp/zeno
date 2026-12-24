@@ -49,6 +49,7 @@ pub mod pane_text;
 pub mod plugin_action;
 pub mod plugin_code;
 pub mod plugin_manifest;
+pub mod plugin_prompt;
 pub mod plugin_setting;
 pub mod posting;
 pub mod presence;

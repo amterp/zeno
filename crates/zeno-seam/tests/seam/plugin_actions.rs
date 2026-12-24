@@ -5,8 +5,9 @@
 use prost::Message;
 use zeno::proto::{
     AnswerPluginPrompt, CloseWindow, ContextMenuAction, ContextMenuKind, FocusPane, OpenWindow,
-    PluginPrompt, ReadContextMenuActions, ReadWindow, Request, Response, RunAction, SearchOmniBar,
-    SearchPluginPrompt, Startup, omni_bar_item, plugin_prompt, request, response,
+    OverlayCardTone, PluginPrompt, ReadContextMenuActions, ReadWindow, Request, Response,
+    RunAction, SearchOmniBar, SearchPluginPrompt, Startup, markdown_block, omni_bar_item,
+    plugin_prompt, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_harness::requests::{create, in_new_tab, make};
@@ -21,6 +22,11 @@ zeno.action("ask", { title = "Ask", interactive = true }, function()
   local color = ui.pick{ title = "Which color?", options = { "red", "green" } }
   local name = ui.input{ title = "Name it", placeholder = "a name" }
   return (color or "none") .. " " .. (name or "none")
+end)
+zeno.action("restart", { title = "Restart", interactive = true }, function()
+  return tostring(ui.confirm{
+    title = "Restart?", body = { markdown = "It is **live**." }, confirm = "Restart", tone = "error",
+  })
 end)
 zeno.action("pane_target", {
   menus = { "pane", "agent_row" }, pane = "required",
@@ -248,7 +254,13 @@ fn plugin_menus_filter_and_run_on_the_clicked_pane_or_tab() {
         .collect();
     assert_eq!(
         plugins,
-        ["fixture.ask".into(), "fixture.private-panes".into(), "fixture.whoami".into()].into()
+        [
+            "fixture.ask".into(),
+            "fixture.private-panes".into(),
+            "fixture.restart".into(),
+            "fixture.whoami".into()
+        ]
+        .into()
     );
 }
 
@@ -288,6 +300,33 @@ fn a_question_comes_back_to_the_window_and_each_answer_brings_what_follows_it() 
 
     let again = answer(&input, Some("late"));
     assert!(reason(&again).contains("that question is not open"), "{again:?}");
+}
+
+#[test]
+fn a_confirm_reaches_the_window_ready_to_draw_and_its_yes_reaches_the_handler() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = window_with_the_plugin();
+
+    let asked = question(run("fixture.restart"));
+    let Some(plugin_prompt::Asks::Confirm(confirm)) = &asked.asks else {
+        panic!("a confirm asked {:?}", asked.asks);
+    };
+    assert_eq!((confirm.label.as_str(), confirm.type_to_confirm.as_str()), ("Restart", ""));
+    assert_eq!(confirm.tone(), OverlayCardTone::Error);
+    assert!(!confirm.return_confirms, "an error takes more than Return");
+    let Some(markdown_block::Kind::Paragraph(body)) = &confirm.body[0].kind else {
+        panic!("the body is {:?}", confirm.body);
+    };
+    let runs: Vec<_> = body.runs.iter().map(|run| (run.text.as_str(), run.strong)).collect();
+    assert_eq!(runs, [("It is ", false), ("live", true), (".", false)]);
+
+    let yes = request::Payload::AnswerPluginPrompt(AnswerPluginPrompt {
+        confirmed: true,
+        ..answer_to(&asked, Some(""))
+    });
+    let refused = from_socket(yes.clone());
+    assert!(reason(&refused).contains("answers it in the window"), "{refused:?}");
+    assert_eq!(note(dispatch(yes)), "true");
 }
 
 #[test]
@@ -389,7 +428,7 @@ fn answer_to(prompt: &PluginPrompt, answer: Option<&str>) -> AnswerPluginPrompt 
         daemon_id: prompt.daemon_id.clone(),
         id: prompt.id,
         answer: answer.map(str::to_string),
-        window_closed: false,
+        ..AnswerPluginPrompt::default()
     }
 }
 

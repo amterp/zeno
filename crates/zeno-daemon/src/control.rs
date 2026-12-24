@@ -776,7 +776,11 @@ pub(crate) fn serve(
                 ) =>
             {
                 let answered = Answered::after(request.id, name, received, lock);
-                run_plugin_later(shared, &outbox, asked.over(outbox.id), &reader_ended, answered);
+                let asked_by = crate::plugins::AskedBy {
+                    id: outbox.id,
+                    protocol_minor: outbox.protocol_minor,
+                };
+                run_plugin_later(shared, &outbox, asked.over(asked_by), &reader_ended, answered);
                 continue;
             }
             Handled::Plugin(crate::plugins::Asked::WatchLua(watch)) => {
