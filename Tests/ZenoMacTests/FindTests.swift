@@ -55,6 +55,14 @@ struct FindTests {
     pane.setFrameSize(NSSize(width: 380, height: 300))
     await until("the bar to follow its pane's edge") { isAtTheRightEdge() }
 
+    pane.setFrameSize(NSSize(width: 220, height: 300))
+    await until("the bar to narrow with its pane") {
+      root.layoutSubtreeIfNeeded()
+      let body = root.convert(pane.content.view.bounds, from: pane.content.view)
+      guard let drawn = bar.frame(in: root) else { return false }
+      return drawn.minX >= body.minX + 7 && abs(drawn.maxX - (body.maxX - 8)) < 1
+    }
+
     pane.isHidden = true
     #expect(bar.frame(in: root) == nil, "in a tab that is not in front")
     pane.isHidden = false

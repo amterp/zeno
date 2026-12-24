@@ -63,7 +63,7 @@ struct FindBarView: View {
       HStack(spacing: 4) {
         TextField("Find", text: $state.needle)
           .textFieldStyle(.plain)
-          .frame(width: 180)
+          .frame(minWidth: 0, idealWidth: 180, maxWidth: 180)
           .padding(.leading, 8)
           .padding(.trailing, 68)
           .padding(.vertical, 6)
@@ -74,6 +74,7 @@ struct FindBarView: View {
               .font(.caption)
               .foregroundColor(.secondary)
               .monospacedDigit()
+              .lineLimit(1)
               .padding(.trailing, 8)
           }
           .onChange(of: state.needle) { _, needle in onNeedle(needle) }
