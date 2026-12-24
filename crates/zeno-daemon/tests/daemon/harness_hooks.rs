@@ -917,6 +917,8 @@ fn claude_codes_hooks_hand_over_as_context_what_fits_and_as_feedback_what_does_n
                 .args(["-c", command])
                 .env_clear()
                 .env("PATH", "/usr/bin:/bin")
+                // Where the shell would count characters rather than bytes.
+                .env("LC_ALL", "en_US.UTF-8")
                 .env("ZENO_DAEMON", &daemon)
                 .stdin(Stdio::null())
                 .output()
@@ -932,9 +934,9 @@ fn claude_codes_hooks_hand_over_as_context_what_fits_and_as_feedback_what_does_n
         assert_eq!(run(), (Some(0), format!("{fits}\n"), String::new()), "{event}: fits");
 
         // Past Linux's 128 KiB limit on one argument, which a message of up to 1 MiB may be.
-        for length in [10_001, 200_000] {
-            let long = "x".repeat(length);
+        for long in ["x".repeat(10_001), "x".repeat(200_000), "🤖".repeat(6_000)] {
             std::fs::write(&printed, format!("{long}\n")).unwrap();
+            let length = long.len();
             assert_eq!(run(), (Some(2), String::new(), format!("{long}\n")), "{event}: {length}");
         }
     }
