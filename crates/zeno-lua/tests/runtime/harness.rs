@@ -753,7 +753,7 @@ fn a_refused_overlay_says_what_is_wrong_to_the_plugin_and_its_log() {
         local specs = {
           anchor = { at = { role = "window.chrome" }, card = { title = "Hi" } },
           shape = { at = { role = "window" }, crad = {} },
-          fine = { at = { role = "window", window = "w", position = "center" },
+          fine = { at = { role = "window", position = "center" }, window = "window-1",
             card = { title = "Hi" } },
         }
         zeno.action("put", { title = "Put", args = { spec = { type = "string" } } }, function(ctx)
