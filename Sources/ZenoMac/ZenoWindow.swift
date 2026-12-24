@@ -3038,6 +3038,10 @@ final class SidebarEdgeView: NSView {
     addCursorRect(bounds, cursor: .resizeLeftRight)
   }
 
+  /// Takes the press. AppKit otherwise passes it to the list under the grip's left half, whose
+  /// table follows the mouse until the release and so takes the whole drag.
+  override func mouseDown(with event: NSEvent) {}
+
   override func mouseDragged(with event: NSEvent) {
     guard let superview else { return }
     onDrag?(superview.convert(event.locationInWindow, from: nil).x)

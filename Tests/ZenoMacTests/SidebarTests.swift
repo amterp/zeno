@@ -1310,6 +1310,36 @@ struct SidebarTests {
     #expect(edge.frame.midX == 312)
   }
 
+  /// The list's table follows the mouse from a press to its release, so one that reached it would
+  /// take the drag.
+  @MainActor
+  @Test("a press on the list's edge never reaches the list under it")
+  func theEdgeTakesItsPress() throws {
+    final class List: NSView {
+      var presses = 0
+      override func mouseDown(with event: NSEvent) { presses += 1 }
+    }
+    let layout = WindowLayout(frame: NSRect(x: 0, y: 0, width: 1000, height: 400))
+    let list = List()
+    layout.attach(sidebar: list, strip: NSView())
+    let window = NSWindow(
+      contentRect: layout.frame, styleMask: .borderless, backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = layout
+    layout.layoutSubtreeIfNeeded()
+    let onTheLeftHalf = NSPoint(x: SidebarModel.width - 2, y: 100)
+    let press = try #require(
+      NSEvent.mouseEvent(
+        with: .leftMouseDown, location: onTheLeftHalf, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+        pressure: 1))
+    let grip = try #require(layout.hitTest(onTheLeftHalf) as? SidebarEdgeView)
+
+    grip.mouseDown(with: press)
+
+    #expect(list.presses == 0)
+  }
+
   @Test("the pane with the keyboard is marked, and only that one")
   func theKeyboardIsFindableInTheList() {
     // The list spans daemons and a window shows two of a dozen panes, so reading one back
