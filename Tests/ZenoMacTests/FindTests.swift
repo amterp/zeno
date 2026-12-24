@@ -34,6 +34,38 @@ private func windowed(_ surface: RecordingSurface) -> (NSWindow, PaneChrome) {
 @Suite("find")
 struct FindTests {
   @MainActor
+  @Test("the bar says where it is drawn while it is open, and when that changes")
+  func theBarSaysWhereItIs() async throws {
+    let bar = FindBar()
+    var moves = 0
+    bar.onMoved = { moves += 1 }
+    let (window, pane) = windowed(RecordingSurface())
+    let root = try #require(window.contentView)
+    #expect(bar.frame(in: root) == nil)
+
+    let isAtTheRightEdge = {
+      root.layoutSubtreeIfNeeded()
+      let body = root.convert(pane.content.view.bounds, from: pane.content.view)
+      guard let drawn = bar.frame(in: root) else { return false }
+      return abs(drawn.maxX - (body.maxX - 8)) < 1 && abs(drawn.maxY - (body.maxY - 8)) < 1
+        && drawn.width > 200 && drawn.height > 20
+    }
+    bar.toggle(over: pane)
+    await until("the bar to say it is in its pane's corner") { isAtTheRightEdge() }
+    pane.setFrameSize(NSSize(width: 380, height: 300))
+    await until("the bar to follow its pane's edge") { isAtTheRightEdge() }
+
+    pane.isHidden = true
+    #expect(bar.frame(in: root) == nil, "in a tab that is not in front")
+    pane.isHidden = false
+
+    let before = moves
+    bar.close()
+    #expect(bar.frame(in: root) == nil)
+    #expect(moves > before)
+  }
+
+  @MainActor
   @Test("a needle of three characters or more is searched for at once")
   func aLongNeedleGoesStraightOut() {
     let surface = RecordingSurface()

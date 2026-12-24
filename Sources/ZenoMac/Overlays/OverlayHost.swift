@@ -123,8 +123,17 @@ final class OverlayHost {
   /// The room the message cards were last drawn for.
   private var drawnMessageRoomPt: CGFloat = 0
 
-  /// How tall a stack of message cards may be, its margins included.
-  var messageRoomPt: CGFloat { targets?.overlaySafeRect(in: view).height ?? 0 }
+  /// The room no message card may cover, as the last pass found it.
+  private var reserved: [Zeno_OverlayReserved] = []
+
+  /// How tall a stack of message cards may be, its margins included: the core moves a card past a
+  /// find bar, and folds one too tall for either side of it.
+  var messageRoomPt: CGFloat {
+    guard let targets else { return 0 }
+    return OverlayGeometry.tallestGap(
+      in: targets.overlaySafeRect(in: view),
+      clearOf: reserved.filter { $0.layer == .editor }.map { OverlayGeometry.rect($0.rect) })
+  }
   private var folds: [String: OverlayHostingView<AnyView>] = [:]
   private var passQueued = false
   /// The send chord the cards' keycaps were drawn with.
@@ -298,6 +307,7 @@ final class OverlayHost {
       fold.takesKeyboard = false
       self.enteredFold = nil
     }
+    reserved = targets.overlayReserved(in: view)
     if messageRoomPt != drawnMessageRoomPt {
       drawnMessageRoomPt = messageRoomPt
       for card in messages?.messageCards ?? [] {
@@ -309,7 +319,7 @@ final class OverlayHost {
     request.revision = revision
     request.layoutEpoch = epoch
     request.safeRect = OverlayGeometry.wire(targets.overlaySafeRect(in: view))
-    request.reserved = targets.overlayReserved(in: view)
+    request.reserved = reserved
     request.targets = wanted.map { target in
       let (place, covers) = targets.overlayPlace(of: target, in: view)
       return OverlayGeometry.geometry(id: target.id, of: place, in: view, covers: covers)

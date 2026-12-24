@@ -566,6 +566,22 @@ fn a_hud_steps_past_the_message_stack_in_its_corner() {
 }
 
 #[test]
+fn a_message_steps_past_an_open_find_bar_in_its_corner() {
+    let mut message = inside("message", WINDOW_TARGET, Position::TopRight, 1);
+    message.layer = Layer::Messages;
+    let mut measured = geometry(Vec::new(), &[("message", 380.0, 120.0)]);
+    let find_bar = Rect::new(700.0, 32.0, 292.0, 42.0);
+    measured.reserved.push(Reserved { rect: find_bar, layer: Layer::Editor });
+
+    let layout = place(&measured, std::slice::from_ref(&message));
+    assert_eq!(rect(&layout, "message").y_pt, 82.0, "a gap below the find bar");
+
+    measured.reserved.clear();
+    let layout = place(&measured, &[message]);
+    assert_eq!(rect(&layout, "message").y_pt, 16.0, "back in its corner once the bar closes");
+}
+
+#[test]
 fn a_lower_layer_card_folds_or_moves_for_a_guide() {
     let row = Rect::new(700.0, 20.0, 100.0, 24.0);
     let measured =

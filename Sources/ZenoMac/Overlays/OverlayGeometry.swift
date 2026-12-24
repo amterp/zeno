@@ -102,6 +102,27 @@ enum OverlayGeometry {
     return pieces.first
   }
 
+  /// The height of the tallest band of `rect` that reaches across it and that none of `taken`
+  /// enters.
+  static func tallestGap(in rect: CGRect, clearOf taken: [CGRect]) -> CGFloat {
+    var tallest: CGFloat = 0
+    var top = rect.minY
+    for blocker in taken.compactMap({ $0.intersection(rect).nonEmpty }).sorted(by: {
+      $0.minY < $1.minY
+    }) {
+      tallest = max(tallest, blocker.minY - top)
+      top = max(top, blocker.maxY)
+    }
+    return max(tallest, rect.maxY - top)
+  }
+
+  static func reserved(_ rect: CGRect, for layer: Zeno_OverlayLayer) -> Zeno_OverlayReserved {
+    var reserved = Zeno_OverlayReserved()
+    reserved.rect = wire(rect)
+    reserved.layer = layer
+    return reserved
+  }
+
   static func wire(_ rect: CGRect) -> Zeno_OverlayRect {
     var wired = Zeno_OverlayRect()
     wired.xPt = Double(rect.minX)

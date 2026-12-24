@@ -2138,6 +2138,7 @@ extension ZenoWindow {
     let bar = FindBar()
     bar.onRefused = { [weak self] refused in self?.reportUnsearched(refused) }
     bar.onClose = { chrome in chrome.terminal?.syncCopyMode(clampToViewport: true) }
+    bar.onMoved = { [weak self] in self?.overlays.setNeedsLayout() }
     findBar = bar
     return bar
   }
@@ -2777,15 +2778,17 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
   }
 
   func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] {
-    guard let picker = omniBarRect(in: root) else { return [] }
+    var reserved: [Zeno_OverlayReserved] = []
+    if let bar = findBar?.frame(in: root) {
+      reserved.append(OverlayGeometry.reserved(bar, for: .editor))
+    }
+    guard let picker = omniBarRect(in: root) else { return reserved }
     omniBar.limitHeight(
       to: OmniBar.heightLimitPoints(
         leavingRoomFor: overlays.windowChromeCardFootprint, beside: picker,
         within: overlaySafeRect(in: root)))
-    var reserved = Zeno_OverlayReserved()
-    reserved.rect = OverlayGeometry.wire(omniBarRect(in: root) ?? picker)
-    reserved.layer = .sheet
-    return [reserved]
+    reserved.append(OverlayGeometry.reserved(omniBarRect(in: root) ?? picker, for: .sheet))
+    return reserved
   }
 
   private func omniBarRect(in root: NSView) -> CGRect? {

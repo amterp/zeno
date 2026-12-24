@@ -48,12 +48,15 @@ struct FindBarView: View {
   let onNeedle: (String) -> Void
   let onStep: (_ forward: Bool) -> Void
   let onClose: () -> Void
+  /// Called with where the bar is drawn in this view, each time that changes.
+  let onMove: (CGRect) -> Void
 
   @State private var corner: Corner = .topRight
   @State private var dragOffset: CGSize = .zero
   @State private var barSize: CGSize = .zero
 
   private let padding: CGFloat = 8
+  private static let space = "find bar's pane"
 
   var body: some View {
     GeometryReader { geometry in
@@ -101,11 +104,12 @@ struct FindBarView: View {
       .background(.background)
       .clipShape(RoundedRectangle(cornerRadius: 8))
       .shadow(radius: 4)
-      .background(
-        GeometryReader { barGeometry in
-          Color.clear.onAppear { barSize = barGeometry.size }
-        }
-      )
+      .onGeometryChange(for: CGRect.self) { bar in
+        bar.frame(in: .named(Self.space))
+      } action: { frame in
+        barSize = frame.size
+        onMove(frame)
+      }
       .padding(padding)
       .offset(dragOffset)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner.alignment)
@@ -123,6 +127,7 @@ struct FindBarView: View {
           }
       )
     }
+    .coordinateSpace(.named(Self.space))
   }
 
   enum Corner {
@@ -194,7 +199,11 @@ public final class FindBar {
         state: state,
         onNeedle: { [weak self] needle in self?.typed(needle) },
         onStep: { [weak self] forward in self?.step(forward: forward) },
-        onClose: { [weak self] in self?.close() }
+        onClose: { [weak self] in self?.close() },
+        onMove: { [weak self] frame in
+          self?.barFrame = frame
+          self?.onMoved?()
+        }
       ))
     // The pane draws itself with a GPU layer underneath this, so anything opaque here would
     // be a rectangle of window colour over a terminal. Only the bar itself paints.
@@ -209,6 +218,20 @@ public final class FindBar {
   /// version that renamed it is a find that quietly counts nothing.
   public var onRefused: (@MainActor ([String]) -> Void)?
   public var onClose: (@MainActor (PaneChrome) -> Void)?
+  /// Called when the bar opens, closes or is drawn somewhere else.
+  var onMoved: (@MainActor () -> Void)?
+
+  /// Where the bar is drawn in its hosting view, which covers the whole pane.
+  private var barFrame: CGRect = .zero
+
+  /// Where the bar is drawn in `view`, or nil while it is closed or its pane is out of sight.
+  func frame(in view: NSView) -> CGRect? {
+    guard chrome != nil, !barFrame.isEmpty, !hosting.bounds.isEmpty, hosting.window != nil,
+      hosting.window === view.window,
+      !hosting.isHiddenOrHasHiddenAncestor
+    else { return nil }
+    return view.convert(barFrame, from: hosting)
+  }
 
   /// How long a needle shorter than `shortNeedle` waits before it is searched for.
   ///
@@ -271,6 +294,7 @@ public final class FindBar {
     if !state.needle.isEmpty {
       search(state.needle)
     }
+    onMoved?()
   }
 
   /// Takes a needle as it is typed, once per keystroke.
@@ -314,6 +338,7 @@ public final class FindBar {
     }
     chrome?.overlay = nil
     leave()
+    onMoved?()
     if let closed { onClose?(closed) }
   }
 

@@ -26,6 +26,7 @@ final class OverlayTestWindow: OverlayTargets {
   var refusal: String?
   /// How many message cards fit before the rest fold.
   var messagesThatFit = Int.max
+  var reserved: [Zeno_OverlayReserved] = []
 
   init() {
     window.isReleasedWhenClosed = false
@@ -60,7 +61,7 @@ final class OverlayTestWindow: OverlayTargets {
     (.view(typing), [])
   }
   func overlaySafeRect(in root: NSView) -> CGRect { root.bounds }
-  func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] { [] }
+  func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] { reserved }
 
   /// Plugin cards at the top left; message cards down the right from the top, as many as fit.
   private func place(_ request: Zeno_LayoutOverlays) -> Zeno_OverlayLayout {
@@ -590,6 +591,29 @@ struct MessageCardTests {
       let measured = try #require(fixture.asked.last?.measured.first)
       #expect(measured.heightPt <= heightPt - 2 * 16, "in a window \(heightPt) points tall")
       #expect(measured.heightPt > heightPt - 2 * 16 - 20, "the message has the room there is")
+    }
+  }
+
+  @Test("a long banner fits beside an open find bar, on whichever side of it has more room")
+  func aLongBannerLeavesRoomForTheFindBar() throws {
+    var banner = aBanner("a", seq: 1)
+    var paragraph = Zeno_MarkdownBlock()
+    var run = Zeno_MarkdownRun()
+    run.text = String(repeating: "abcdefghij ", count: 400)
+    paragraph.paragraph.runs = [run]
+    banner.body = [paragraph]
+    let (fixture, banners, _) = messageWindow(banner)
+    defer { withExtendedLifetime(banners) {} }
+    fixture.host.view.setFrameSize(NSSize(width: 900, height: 600))
+    for (barTopPt, roomPt) in [(8.0, 550.0), (400.0, 400.0)] {
+      let bar = CGRect(x: 600, y: barTopPt, width: 292, height: 42)
+      fixture.reserved = [OverlayGeometry.reserved(bar, for: .editor)]
+      fixture.host.layoutNow()
+      let request = try #require(fixture.asked.last)
+      #expect(request.reserved == fixture.reserved)
+      let heightPt = try #require(request.measured.first).heightPt
+      #expect(heightPt <= roomPt - 2 * 16, "with the find bar \(barTopPt) points down")
+      #expect(heightPt > roomPt - 2 * 16 - 20, "the message has the room there is")
     }
   }
 
