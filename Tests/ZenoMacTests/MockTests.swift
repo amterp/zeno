@@ -16,7 +16,6 @@ struct MockTests {
       #expect(FileManager.default.fileExists(atPath: sample), "\(mock.name) has no \(sample)")
     }
     #expect(Mocks.halo.look == nil)
-    #expect(Mocks.progress.look == nil)
   }
 
   @Test("a halo look replaces the shipped one, and going back restores it")

@@ -348,6 +348,36 @@ struct ChromePaletteTests {
     }
   }
 
+  @Test("text that reads on a row's progress wash reads on the rest of its card")
+  func progressWashContrast() {
+    for theme in themes {
+      let palette = ChromePalette.make(terminal: theme.terminal, agents: [:])
+      let surface = palette.list
+      let cards =
+        [
+          palette.listRowBackground(raised: false, tint: nil, keyboard: false),
+          palette.listRowBackground(raised: true, tint: nil, keyboard: true),
+        ]
+        + surface.tint.values.map {
+          palette.listRowBackground(raised: true, tint: $0, keyboard: false)
+        }
+      for card in cards {
+        for color in [surface.accent, rgb("#ff3b30"), rgb("#ff453a")] {
+          let wash = ChromePalette.progressWash(color, text: surface.text, on: card)
+          #expect(wash.background != card)
+          for wanted in [surface.text, surface.dimText] + surface.stateText.values {
+            let drawn = wanted.pushed(
+              toward: surface.text, until: ChromePalette.minimumContrast, on: [wash.background])
+            #expect(
+              drawn.contrast(againstAll: [card, wash.background])
+                >= ChromePalette.minimumContrast,
+              "\(theme.name), \(wanted.hex) on \(wash.background.hex), a card of \(card.hex)")
+          }
+        }
+      }
+    }
+  }
+
   @Test("a tint is the state's color mixed into the surface, so repainting the state repaints it")
   func tintFollowsTheAgentColor() {
     let list = statePalettes[0]

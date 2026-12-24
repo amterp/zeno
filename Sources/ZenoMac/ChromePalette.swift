@@ -100,6 +100,16 @@ public struct ChromePalette: Equatable, Sendable {
     return (track, color.pushed(toward: text, until: markContrast, on: [background, track]))
   }
 
+  /// How opaque the wash is that fills an agent's row as far as its progress.
+  static let progressWashAmount = 0.22
+
+  /// The color of the wash that shows progress on a row's `card`, in the same color as a
+  /// progress bar there, and what the card looks like under it.
+  static func progressWash(_ color: RGB, text: RGB, on card: RGB) -> (fill: RGB, background: RGB) {
+    let fill = progressBar(color, text: text, on: card).fill
+    return (fill, card.mixed(toward: fill, progressWashAmount))
+  }
+
   /// How far a tint is mixed from its surface toward the state's color.
   static let tintAmount = 0.14
   /// How far a raised panel and a header sit from the surface they stand on, toward its text.

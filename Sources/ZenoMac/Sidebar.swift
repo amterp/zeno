@@ -1531,14 +1531,8 @@ public enum SidebarModel {
   public static let pillsLine: CGFloat = 15
   public static func height(of row: Row) -> CGFloat {
     guard row.isPane else { return row.subtitle.isEmpty ? oneLine : twoLines }
-    #if DEBUG
-      let mocked = progress(of: row) == nil ? 0 : RowProgressLook.extraHeightNowPt
-    #else
-      let mocked: CGFloat = 0
-    #endif
-    if row.isHelper { return helperLine + mocked }
+    if row.isHelper { return helperLine }
     return entry + (hasTaskLine(row) ? taskLine : 0) + (row.helpers.isEmpty ? 0 : pillsLine)
-      + mocked
   }
 
   /// Whether a pane's entry has a task line. Its marks do not earn it one: they come and go with

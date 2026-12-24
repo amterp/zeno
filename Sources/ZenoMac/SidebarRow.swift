@@ -92,10 +92,9 @@ final class SidebarRowView: NSView {
   private var marks: [NSView] = []
   /// What `marks` draws, so a row whose marks did not change keeps the views it has.
   private var accessories: [SidebarModel.Accessory] = []
-  /// The card's bottom edge, rounded as the card is, which the progress track and bar sit in.
+  /// The card's shape, which the progress wash fills from the left.
   private let progressClip = CALayer()
-  private let progressTrack = CALayer()
-  private let progressBar = CALayer()
+  private let progressWash = CALayer()
   /// How much of the bar is filled, from 0 to 1.
   private var progressFilled: CGFloat = 0
   /// Every layer's colour, kept to resolve again when the appearance changes: a layer holds a
@@ -246,17 +245,14 @@ final class SidebarRowView: NSView {
   var shownFoldIcons: [String] { foldIcons.filter { !$0.isHidden }.map(\.state) }
   var foldedMore: String? { foldMore.superview == nil ? nil : foldMore.stringValue }
 
-  /// How many marks sit at the trailing edge, and whether a progress bar runs under the text.
+  /// How many marks sit at the trailing edge, and whether progress fills the card.
   var shownMarks: Int { marks.count }
   var showsProgress: Bool { progressClip.superlayer != nil }
-  /// The track and the bar in the row's own coordinates, and the card they are clipped to.
-  var progressFrames: (track: CGRect, bar: CGRect, card: CGRect)? {
+  /// The wash in the row's own coordinates, and the card it is clipped to.
+  var progressFrames: (wash: CGRect, card: CGRect)? {
     guard showsProgress else { return nil }
     let origin = progressClip.frame.origin
-    return (
-      progressTrack.frame.offsetBy(dx: origin.x, dy: origin.y),
-      progressBar.frame.offsetBy(dx: origin.x, dy: origin.y), progressClip.frame
-    )
+    return (progressWash.frame.offsetBy(dx: origin.x, dy: origin.y), progressClip.frame)
   }
 
   init() {
@@ -280,8 +276,8 @@ final class SidebarRowView: NSView {
     dot.cornerRadius = SidebarRowView.dotSize / 2
     progressClip.cornerRadius = Self.cardRadius
     progressClip.masksToBounds = true
-    progressClip.addSublayer(progressTrack)
-    progressClip.addSublayer(progressBar)
+    progressWash.opacity = Float(ChromePalette.progressWashAmount)
+    progressClip.addSublayer(progressWash)
     subtitle.font = .systemFont(ofSize: 10, weight: .regular)
     subtitle.textColor = .secondaryLabelColor
     // Truncated rather than wrapped, and the full text on hover. Wrapping would make a row's
@@ -318,9 +314,6 @@ final class SidebarRowView: NSView {
     callsignChip?.removeFromSuperview()
     name.isHidden = false
     progressClip.removeFromSuperlayer()
-    #if DEBUG
-      progressLayers.restore()
-    #endif
     for field in [subtitle, taskField, stateField, directoryField, statusField, chipBadges] {
       field.removeFromSuperview()
     }
@@ -355,9 +348,19 @@ final class SidebarRowView: NSView {
       backgrounds.append(outlineLayer)
     }
     let tint = row.isTinted ? palette.tint[row.state] : nil
-    let background = chrome.listRowBackground(
+    let card = chrome.listRowBackground(
       raised: row.panel != nil, tint: bandColors?.background ?? tint, keyboard: row.hasKeyboard,
       text: bandColors?.text)
+    let progress = row.isPane ? SidebarModel.progress(of: row) : nil
+    let wash = progress.map { progress in
+      var red = RGB.black
+      effectiveAppearance.performAsCurrentDrawingAppearance { red = RGB(NSColor.systemRed) }
+      return ChromePalette.progressWash(
+        progress.state == "error" ? red : palette.accent, text: palette.text, on: card)
+    }
+    // The wash is nearer the text's color than the card is, so text that reads on the wash reads
+    // on the rest of the card too.
+    let background = wash?.background ?? card
     let dim = palette.dimText.pushed(
       toward: palette.text, until: ChromePalette.minimumContrast, on: [background]
     ).color
@@ -366,7 +369,7 @@ final class SidebarRowView: NSView {
       backgrounds.append(tintLayer)
     }
     if row.hasKeyboard {
-      paint(highlight, background.color)
+      paint(highlight, card.color)
       highlight.borderColor = palette.accent.color.cgColor
       backgrounds.append(highlight)
     }
@@ -377,6 +380,12 @@ final class SidebarRowView: NSView {
     if row.isTinted {
       paint(edgeBar, PaneAppearance.borderColor(state: row.state))
       backgrounds.append(edgeBar)
+    }
+    if let progress, let wash {
+      let percent = progress.state == "error" ? 100 : min(max(progress.percent ?? 0, 0), 100)
+      progressFilled = CGFloat(percent) / 100
+      paint(progressWash, wash.fill.color)
+      backgrounds.append(progressClip)
     }
     for (index, layer) in backgrounds.enumerated() {
       self.layer?.insertSublayer(layer, at: UInt32(index))
@@ -495,19 +504,6 @@ final class SidebarRowView: NSView {
         }
         addSubview(pills)
         self.pills = pills
-      }
-      if let progress = SidebarModel.progress(of: row) {
-        let failed = progress.state == "error"
-        progressFilled = failed ? 1 : CGFloat(min(max(progress.percent ?? 0, 0), 100)) / 100
-        // The track and fill are worked out from the row's own text and background, so they
-        // read on a tab's colored band and on the row the keyboard is in as well as on the list.
-        var red = RGB.black
-        effectiveAppearance.performAsCurrentDrawingAppearance { red = RGB(NSColor.systemRed) }
-        let colors = ChromePalette.progressBar(
-          failed ? red : palette.accent, text: bandColors?.text ?? palette.text, on: background)
-        paint(progressTrack, colors.track.color)
-        paint(progressBar, colors.fill.color)
-        layer?.addSublayer(progressClip)
       }
     }
     showMarks(SidebarModel.accessories(of: row))
@@ -824,8 +820,7 @@ final class SidebarRowView: NSView {
   private static let blockRadius: CGFloat = 6
   /// Between two trailing marks, and between the last of them and the text.
   static let markGap: CGFloat = 4
-  static let progressHeight: CGFloat = 3
-  /// The corners of the card a row draws: its highlight, its tint and its progress bar's clip.
+  /// The corners of the card a row draws: its highlight, its tint and its progress wash.
   static let cardRadius: CGFloat = 8
   /// A point smaller than a state dot, so the two read as different kinds of mark.
   static let swatchSize: CGFloat = 6
@@ -945,7 +940,7 @@ final class SidebarRowView: NSView {
     layoutProgress(in: marked)
     let isHelper = shown?.isHelper ?? false
     // A helper's one line is as tall as its row, so its text sits in the middle of it.
-    var first =
+    let first =
       isHelper
       ? CGRect(x: textLeft, y: 0, width: max(0, right - textLeft), height: bounds.height)
       : slot(SidebarRowView.firstLineHeight)
@@ -968,12 +963,7 @@ final class SidebarRowView: NSView {
     }
 
     if isHelper {
-      #if DEBUG
-        layoutMockedProgress(card: marked, line: &first, right: firstRight)
-        layoutHelperLine(in: first, right: min(firstRight, first.maxX))
-      #else
-        layoutHelperLine(in: first, right: firstRight)
-      #endif
+      layoutHelperLine(in: first, right: firstRight)
       return
     }
 
@@ -1024,9 +1014,6 @@ final class SidebarRowView: NSView {
     // never to less than a word's worth, and ends in an ellipsis when it does.
     var state = slot(SidebarRowView.textLineHeight)
     if !hasTask { state.size.width = max(0, placeMarks(in: state) - textLeft) }
-    #if DEBUG
-      layoutMockedProgress(card: marked, line: &state, right: right)
-    #endif
     // A plugin's status at the far edge, under the context bar, so the chord, the bar and the
     // status read as one column down the list. It comes before the directory, which says all of
     // itself on hover, and never takes the state's word.
@@ -1063,31 +1050,16 @@ final class SidebarRowView: NSView {
 
   }
 
-  /// Flush along the card's bottom edge and as wide as the card, clipped to its rounded corners.
-  /// It is drawn inside the card rather than under it, so a row with a bar is as tall as one
-  /// without and the rows below it never move.
+  /// Over the card's whole height, clipped to its rounded corners, so a row that shows progress is
+  /// as tall as one that does not and the rows below it never move.
   private func layoutProgress(in card: CGRect) {
-    guard progressClip.superlayer != nil else { return }
+    guard showsProgress else { return }
     progressClip.frame = card
-    let height = min(SidebarRowView.progressHeight, card.height)
-    progressTrack.frame = CGRect(x: 0, y: 0, width: card.width, height: height)
     // A sliver of progress is as wide as the card's corner, which would otherwise clip it away.
     let filled = progressFilled > 0 ? max(card.width * progressFilled, Self.cardRadius) : 0
-    progressBar.frame = CGRect(x: 0, y: 0, width: min(filled, card.width), height: height)
+    progressWash.frame = CGRect(
+      x: 0, y: 0, width: min(filled, card.width), height: card.height)
   }
-
-  #if DEBUG
-    private var progressLayers: RowProgressLook.Layers {
-      .init(clip: progressClip, track: progressTrack, bar: progressBar)
-    }
-
-    private func layoutMockedProgress(card: CGRect, line: inout CGRect, right: CGFloat) {
-      guard showsProgress, let look = Mocks.progress.look else { return }
-      look.layOut(
-        progressLayers, filled: progressFilled, card: card, icon: icon.frame, stateLine: &line,
-        right: right)
-    }
-  #endif
 
   /// A helper listed under its parent's entry: its callsign, then its state or else its directory,
   /// with its marks at the far edge and a plugin's status just left of them, all on the one line.

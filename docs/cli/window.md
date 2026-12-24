@@ -584,11 +584,11 @@ shares.
 ## Program status
 
 Programs can use the [OSC 7501 Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
-to show activity and a message in a pane header and sidebar. A record's `progress_percent` draws
-a bar under the pane's row and in its header. A plugin's status from `pane:decorate` with a
-percentage outranks it, and it outranks OSC 9;4 progress. A pane that shows its agent's state
-rather than a record takes the newest working or blocked record that gave a percentage. Hover the
-pane's row to read its individual records. A row whose state came from a program carries a speech-bubble mark, so a
+to show activity and a message in a pane header and sidebar. A record's `progress_percent` fills
+the pane's row from the left and draws a line along the bottom of its header. A plugin's status
+from `pane:decorate` with a percentage outranks it, and it outranks OSC 9;4 progress. A pane that
+shows its agent's state rather than a record takes the newest working or blocked record that gave a
+percentage. Hover the pane's row to read its individual records. A row whose state came from a program carries a speech-bubble mark, so a
 question a script printed is not mistaken for one Zeno detected. A shell pane shows blocked work first, then working, errors, finished work,
 and idle, with the last write breaking ties. A recognized harness can opt in to displaying its
 root report when neither a hook nor a screen rule supplies its state.

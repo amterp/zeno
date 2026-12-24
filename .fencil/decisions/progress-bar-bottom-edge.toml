@@ -18,3 +18,21 @@ why = "The row's bar sat under the text, short of the card's edges, and the head
   date = 2026-12-17
   quote = "Tonight, let's just ship option A"
   note = "Choosing among drawn options for a pane's progress in the agent list and the pane header; option A is a full-width bar on the bottom edge of the row's card and a hairline on the bottom edge of the header."
+
+[[revisions]]
+id = "lolnsrc2"
+base = "47hry4p7"
+date = 2026-12-24
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "A row's progress fills the row's whole card from the left, as a wash of the bar's color at 22% behind the text, clipped to the card's rounded corners and with no track. A pane header draws a 2pt hairline along its own bottom edge, as wide as the header. Both are in the accent, or in red across the full width for a failure, and neither takes height from the row or width from anything on the header's line. The row's text is chosen to read on the wash."
+why = "The 3pt bar r1 chose, along the bottom of a row's card, is easy to miss in a list of small rows. A wash over the whole card can be read at a glance, still never moves a row or its text, and leaves the state colors at the row's edge as they are. A header is one short line of text over a terminal, where a hairline already spans the pane."
+change = "The row's progress fills its whole card as a wash instead of running along the card's bottom edge. The pane header keeps its hairline."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-23
+  quote = "re: progress mocks, let's do 'filling the card'"
+  note = "Picking from looks for the row's progress drawn in a live window."

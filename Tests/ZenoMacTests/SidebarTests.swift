@@ -2609,8 +2609,8 @@ struct SidebarTests {
     #expect((pills.pillFrames.last?.maxX ?? 0) < pills.bounds.width, "pills ran under the count")
   }
 
-  @Test("a row's progress runs along its card's bottom edge and never changes its height")
-  @MainActor func progressSitsOnTheCardsBottomEdge() throws {
+  @Test("a row's progress fills its card from the left and never changes its height")
+  @MainActor func progressFillsTheCard() throws {
     let plain = agentPane()
     var busy = agent("working")
     busy.progress = PaneAgent.Progress(state: "running", percent: 40)
@@ -2627,12 +2627,10 @@ struct SidebarTests {
     view.layoutSubtreeIfNeeded()
     let frames = try #require(view.progressFrames)
     let card = SidebarRowView.card(in: view.bounds, inTabBlock: with.tabBlock != nil)
-    #expect(frames.card == card, "the bar is clipped to the card the row draws")
-    #expect(frames.track.minX == frames.card.minX && frames.track.maxX == frames.card.maxX)
-    #expect(frames.track.minY == frames.card.minY, "flush with the card's bottom edge")
-    #expect(frames.track.height == SidebarRowView.progressHeight)
-    #expect(frames.bar.minX == frames.card.minX)
-    #expect(abs(frames.bar.width - frames.card.width * 0.4) < 0.5)
+    #expect(frames.card == card, "the wash is clipped to the card the row draws")
+    #expect(frames.wash.minX == frames.card.minX)
+    #expect(frames.wash.minY == frames.card.minY && frames.wash.height == frames.card.height)
+    #expect(abs(frames.wash.width - frames.card.width * 0.4) < 0.5)
     #expect(frames.card.minY >= 0 && frames.card.maxY <= view.bounds.height)
 
     // At 1% on the narrowest list the fill would sit wholly inside the card's rounded corner.
@@ -2643,7 +2641,7 @@ struct SidebarTests {
     let narrow = try #require(sidebar.rowView(at: 1))
     narrow.layoutSubtreeIfNeeded()
     let sliver = try #require(narrow.progressFrames)
-    #expect(sliver.bar.width >= SidebarRowView.cardRadius, "the corner does not clip it away")
+    #expect(sliver.wash.width >= SidebarRowView.cardRadius, "the corner does not clip it away")
   }
 
   @Test("a listed helper draws its progress, at its own percent on a view an entry used before")
@@ -2667,8 +2665,8 @@ struct SidebarTests {
     let view = try #require(sidebar.rowView(at: 2))
     view.layoutSubtreeIfNeeded()
     let drawn = try #require(view.progressFrames)
-    #expect(drawn.track.width > 100)
-    #expect(abs(drawn.bar.width - drawn.track.width * 0.5) < 0.5)
+    #expect(drawn.card.width > 100)
+    #expect(abs(drawn.wash.width - drawn.card.width * 0.5) < 0.5)
 
     // The same view shown an entry at 90% and then the helper again, as a reused row is.
     let rows = sidebar.rows
@@ -2677,7 +2675,7 @@ struct SidebarTests {
     view.show(rows[2])
     view.layoutSubtreeIfNeeded()
     let again = try #require(view.progressFrames)
-    #expect(abs(again.bar.width - again.track.width * 0.5) < 0.5, "it kept the entry's percent")
+    #expect(abs(again.wash.width - again.card.width * 0.5) < 0.5, "it kept the entry's percent")
   }
 
   /// The row of one helper listed under its parent's open entry, `width` wide.

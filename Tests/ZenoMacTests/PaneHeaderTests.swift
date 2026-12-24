@@ -798,7 +798,7 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
     sidebar.layout()
     #expect(sidebar.showsProgress == (expected != nil))
     if let expected, let frames = sidebar.progressFrames {
-      #expect(abs(frames.bar.width - frames.track.width * expected / 100) < 0.5)
+      #expect(abs(frames.wash.width - frames.card.width * expected / 100) < 0.5)
     }
   }
 }
