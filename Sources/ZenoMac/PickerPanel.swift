@@ -111,6 +111,8 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   let field = NSTextField()
   let headingTitle = NSTextField(wrappingLabelWithString: "")
   let headingSource = NSTextField(labelWithString: "")
+  /// Said in the list's place when nothing matches what is typed.
+  let emptyNote = NSTextField(labelWithString: "No matches")
   private let table = NSTableView()
   private let scroll = NSScrollView()
   private var palette: ChromePalette.Surface?
@@ -171,6 +173,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     (field.currentEditor() as? NSTextView)?.textColor = surface.text.color
     headingTitle.textColor = surface.text.color
     headingSource.textColor = surface.dimText.color
+    emptyNote.textColor = surface.dimText.color
   }
 
   /// Closes it with nothing picked, and gives the keyboard back to the window it opened over.
@@ -203,6 +206,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
 
   private func refresh(query: String, selected: () -> Int? = { 0 }) {
     rows = takesText ? [] : onQuery(query)
+    emptyNote.isHidden = takesText || !rows.isEmpty
     selection.replace(count: rows.count, selected: selected())
     table.reloadData()
     showSelection()
@@ -245,8 +249,9 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
         max(
           1, floor(($0 - headingHeight - Self.fieldHeight - Self.listInsetPoints) / Self.rowHeight))
       } ?? CGFloat(Self.visibleRows)
-    let shown = min(CGFloat(min(rows.count, Self.visibleRows)), rowLimit)
-    let listHeight = shown * Self.rowHeight + (rows.isEmpty ? 0 : Self.listInsetPoints)
+    let lines = emptyNote.isHidden ? rows.count : 1
+    let shown = min(CGFloat(min(lines, Self.visibleRows)), rowLimit)
+    let listHeight = shown * Self.rowHeight + (lines == 0 ? 0 : Self.listInsetPoints)
     let height = headingHeight + Self.fieldHeight + listHeight
     let frame = NSRect(
       x: parent.frame.midX - width / 2,
@@ -262,6 +267,10 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
       x: inset, y: height - headingHeight - Self.fieldHeight + 10, width: width - 2 * inset,
       height: 24)
     scroll.frame = NSRect(x: 0, y: 4, width: width, height: listHeight)
+    let noteHeight = ceil(emptyNote.intrinsicContentSize.height)
+    emptyNote.frame = NSRect(
+      x: inset, y: ((listHeight - noteHeight) / 2).rounded(), width: width - 2 * inset,
+      height: noteHeight)
     if panel.frame != oldFrame { onGeometryChanged() }
   }
 
@@ -331,6 +340,8 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     scroll.autohidesScrollers = true
     table.autoresizingMask = [.width]
     content.addSubview(scroll)
+    emptyNote.font = .systemFont(ofSize: 13)
+    content.addSubview(emptyNote)
     self.panel = panel
     return panel
   }

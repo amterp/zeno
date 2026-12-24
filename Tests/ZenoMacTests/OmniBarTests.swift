@@ -68,6 +68,32 @@ struct OmniBarTests {
   }
 
   @MainActor
+  @Test("a query that matches nothing says so, and a prompt for text does not")
+  func nothingMatches() throws {
+    let picker = offscreenPanel()
+    var panel: NSPanel?
+    picker.present = { shown, _ in panel = shown }
+    picker.onQuery = { $0.isEmpty ? [PickerRow(title: "Result")] : [] }
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 960, height: 600), styleMask: [.titled],
+      backing: .buffered, defer: true)
+
+    picker.show(over: window, placeholder: "")
+    #expect(picker.emptyNote.isHidden)
+    let oneRowHeight = try #require(panel).frame.height
+
+    picker.show(over: window, placeholder: "", text: "zzz")
+    #expect(!picker.emptyNote.isHidden)
+    #expect(picker.emptyNote.stringValue == "No matches")
+    #expect(panel?.frame.height == oneRowHeight, "the note has a row's room")
+    #expect(picker.emptyNote.frame.maxY < picker.field.frame.minY)
+
+    picker.show(over: window, placeholder: "", takesText: true)
+    #expect(picker.emptyNote.isHidden)
+    #expect(panel?.frame.height == PickerPanel.fieldHeight)
+  }
+
+  @MainActor
   @Test("the picker keeps all results when it makes room below the panel")
   func pickerMakesRoomForOverlay() throws {
     let picker = PickerPanel()
