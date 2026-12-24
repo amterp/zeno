@@ -1,6 +1,6 @@
 # Bringing the UI map up to date
 
-Work in a worktree at the newest `main`.
+Work in a worktree at the newest `main`, or on the branch whose UI the map should show.
 
 1. Run `tools/ui-map/ui-map changes`. It lists the files changed since the commit in `as-of.json`, with the
    screens and the number of strings that come from each, then the changed files beside those, then the commits.
@@ -13,10 +13,20 @@ Work in a worktree at the newest `main`.
    the new states and delete the ones Zeno no longer has. `--only sidebar,dialogs.quit` draws only the ids that
    start with one of those prefixes.
 5. Look at every picture you added or whose view changed, dark and light.
-6. Run a full `ui-map render`, then `ui-map stamp`, which records the newest `main` commit in your checkout as the
-   one the map describes. It refuses if a file the pictures come from changed after that render. Commit
-   `as-of.json` with the rest.
-7. Run `ui-map serve` and tell the person it is ready, naming the screens that are new or changed.
+6. Commit the screens and strings, then run a full `ui-map render` and `ui-map stamp`. The stamp records your
+   branch's newest commit as the one the map describes, and marks each screen and string that is new or changed
+   since the last stamp. It refuses if a file the pictures come from changed after that render or is not
+   committed. Commit `as-of.json` on its own.
+7. To correct something afterward, repeat step 6 with `ui-map stamp --again`, which adds to the marks. A plain
+   `stamp` would mark only the correction.
+   Five screens can differ between two renders of the same code, and may be marked for that alone:
+   `canvas.diff`, `dialogs.custom-color`, `dialogs.custom-color-refused`, `dialogs.rename-pane` and
+   `sidebar.tooltip-stuck`.
+8. Run `ui-map serve` and tell the person it is ready. "Only the N new or changed" on the page takes them through
+   what the update changed.
+
+The stamped commit has to reach `main` with the hash it has now. If a rebase or a squash gives it another, run
+`ui-map stamp` again: it names the new commit and keeps the marks.
 
 When many areas changed, one agent per area can work in a worktree of its own. Notes already on the map stay with a
 screen or string by its id, so keep an id when its screen is only redrawn.

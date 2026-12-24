@@ -18,3 +18,21 @@ why = "The map is read now and then, and its screens reach into nearly every vie
   date = 2026-12-22
   quote = "Let's like build this into a real tool ... maybe it doesn't need continuous maintenance. Maybe we can just like snapshot a commit as of which it's relevance or something like that ... And then once in a while, when I want to go look at the UI again ... I'll ask to kind of look at the diffs since the last time it was updated to update the menus and UI and everything like that."
   note = "Said after seeing the UI map and being asked whether to merge and maintain it or use it once from its branch."
+
+[[revisions]]
+id = "j9ygm06o"
+base = "kb2xiqe3"
+date = 2026-12-24
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+It is a snapshot. `tools/ui-map/as-of.json` names the commit the map describes, and nobody updates it with each change to the UI. When a person wants to look at the UI again, an agent goes through what changed since that commit, updates the screens and strings, and records the new commit.
+
+The commit recorded is the newest of the checked-out branch, leaving out commits that hold only the stamp. It has to reach main unchanged, or be stamped again. The stamp also keeps a hash of each picture's pixels and of each string, and marks those that are new or changed since the last one, so that the person can go through them alone.'''
+why = '''
+The map is read now and then, and its screens reach into nearly every view, so keeping it current would make every change to the UI pay for something seldom looked at. The screens are therefore compiled only when the map is drawn, and no check in the gate compares the strings with the source. The cost is a larger repair when the map is next wanted. `ui-map changes` limits that by listing the screens and strings that come from each changed file.
+
+The map is updated on the branch whose UI it shows, before that lands, so the newest commit of main would be too old. With several hundred pictures, a person asked to look again needs to be told which ones differ.'''
+change = "A stamp names the newest commit of the branch it is made on, and marks what the update changed."

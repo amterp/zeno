@@ -25,6 +25,8 @@ const state = {
   openArea: null, spaceHeld: false, ready: false,
   /** The note being written: { id, target, marks, kind, text, basedOnMs }. */
   draft: null,
+  /** Show only what the map's last update changed. */
+  onlyChanged: false,
   /** Replies begun and not sent, by note. */
   replies: new Map(),
 };
@@ -103,22 +105,23 @@ function goTo(id) {
 }
 
 function step(by) {
-  const at = data.screens.findIndex((screen) => screen.id === state.picked);
-  const next = data.screens[(at + by + data.screens.length) % data.screens.length];
+  const wanted = data.screens.filter(isWanted);
+  const at = wanted.findIndex((screen) => screen.id === state.picked);
+  const next = wanted[(at + by + wanted.length) % wanted.length];
   if (next) pick(next.id, { go: true });
 }
 
 function nextUnseen() {
   const at = data.screens.findIndex((screen) => screen.id === state.picked);
   const inOrder = [...data.screens.slice(at + 1), ...data.screens.slice(0, at + 1)];
-  const next = inOrder.find((screen) => !data.isSeen(screen.id));
+  const next = inOrder.find((screen) => isWanted(screen) && !data.isSeen(screen.id));
   if (next) pick(next.id, { go: true });
-  else toast("You have been through every screen.");
+  else toast(state.onlyChanged ? "You have been through every screen that changed." : "You have been through every screen.");
 }
 
 async function toggleGood(id) {
   if (!id) return;
-  const good = !(id in data.good);
+  const good = !data.isGood(id);
   await attempt(() => data.setGood(id, good));
   if (good && isScreen(id)) nextUnseen();
 }
@@ -441,7 +444,8 @@ function paint() {
   paintNav();
   for (const [id, { node }] of board.frames) {
     node.classList.toggle("picked", id === state.picked);
-    node.classList.toggle("good", id in data.good);
+    node.classList.toggle("good", data.isGood(id));
+    node.classList.toggle("aside", !isWanted(itemOf(id)));
   }
   paintAllMarks();
   paintPanel();
@@ -456,7 +460,7 @@ function paintWords(within) {
     const id = row.dataset.word;
     row.classList.toggle("picked", id === state.picked);
     row.classList.toggle("noted", noted.has(id));
-    row.classList.toggle("good", id in data.good);
+    row.classList.toggle("good", data.isGood(id));
   }
 }
 
@@ -483,21 +487,29 @@ function matches(item, query) {
   return query.toLowerCase().split(/\s+/).every((part) => said.includes(part));
 }
 
+/** Whether an item is one of those on show, which the switch narrows to what the last update changed. */
+const isWanted = (item) => !state.onlyChanged || Boolean(data.changeOf(item.id));
+
+function changeTag(id) {
+  const change = data.changeOf(id);
+  return change ? el("i", { class: "change" }, change) : null;
+}
+
 function navItem(item) {
   const noted = data.notesOn(item.id).length > 0;
   return el("button", {
-    class: `nav-item ${noted ? "noted" : item.id in data.good ? "good" : ""}`, "aria-current": String(item.id === state.picked),
+    class: `nav-item ${noted ? "noted" : data.isGood(item.id) ? "good" : ""}`, "aria-current": String(item.id === state.picked),
     title: item.when, onclick: () => pick(item.id, { go: true }),
-  }, el("span", {}, item.title ?? item.text));
+  }, el("span", {}, item.title ?? item.text), changeTag(item.id));
 }
 
 function paintNav() {
   const list = $("#nav-list"), kept = list.scrollTop, { query } = state;
-  if (query) {
-    const found = [...data.screens, ...data.words].filter((item) => matches(item, query));
+  if (query || state.onlyChanged) {
+    const found = [...data.screens, ...data.words].filter((item) => isWanted(item) && matches(item, query));
     list.replaceChildren(
       el("p", { class: "empty", style: "margin:4px 8px" }, found.length ? `${found.length} found` : "Nothing says that."),
-      ...found.slice(0, 150).map(navItem));
+      ...(state.onlyChanged ? found : found.slice(0, 150)).map(navItem));
   } else {
     list.replaceChildren(...data.areas.flatMap((area) => {
       const screens = data.screens.filter((screen) => screen.area === area.id);
@@ -531,10 +543,13 @@ function paintNav() {
   }
   list.scrollTop = kept;
 
-  const seen = data.screens.filter((screen) => data.isSeen(screen.id)).length;
+  const wanted = data.screens.filter(isWanted), seen = wanted.filter((screen) => data.isSeen(screen.id)).length;
+  const changed = Object.keys(data.update.marks).length;
+  $("#changed").hidden = !changed;
+  $("#changed span").textContent = `Only the ${changed} new or changed since ${data.update.since}`;
   $("#as-of").textContent = describeAsOf(data.asOf);
-  $("#progress span").textContent = `${seen} of ${data.screens.length} screens looked at`;
-  $("#progress i").style.setProperty("--done", `${data.screens.length ? (100 * seen) / data.screens.length : 0}%`);
+  $("#progress span").textContent = `${seen} of ${wanted.length} ${state.onlyChanged ? "changed screens" : "screens"} looked at`;
+  $("#progress i").style.setProperty("--done", `${wanted.length ? (100 * seen) / wanted.length : 0}%`);
   const waiting = data.waitingToSend().length;
   $("#send").disabled = !waiting;
   $("#send").textContent = waiting ? `Hand over ${waiting} ${waiting === 1 ? "note" : "notes"}` : "No new notes to hand over";
@@ -563,7 +578,7 @@ function paintPanel() {
     const note = data.notes[state.activeNote];
     return panel.replaceChildren(close, el("h2", {}, titleOf(note.target)), thread(note));
   }
-  const notes = data.notesOn(item.id), good = item.id in data.good;
+  const notes = data.notesOn(item.id), good = data.isGood(item.id);
   const area = data.areas.find((one) => one.id === item.area);
   const comesFrom = data.screens.filter((screen) => screen.leadsTo.includes(item.id));
   const link = (screen) => el("button", { onclick: () => pick(screen.id, { go: true }) }, screen.title);
@@ -571,7 +586,7 @@ function paintPanel() {
   panel.replaceChildren(...[
     close,
     el("h2", {}, short(item.title ?? item.text, 140)),
-    el("p", { class: "where" }, `${area.title}, ${item.group}`),
+    el("p", { class: "where" }, `${area.title}, ${item.group}`, changeTag(item.id) ?? ""),
     el("p", {}, item.when),
     el("div", { class: "row" },
       el("button", { class: "verdict", "aria-pressed": String(good), onclick: () => toggleGood(item.id) }, good ? "✓ Looks good" : "Looks good", " ", el("kbd", {}, "G")),
@@ -627,7 +642,7 @@ function paintPages() {
 
 function copyPage() {
   const parts = data.areas.flatMap((area) => {
-    const words = data.words.filter((word) => word.area === area.id && (!state.query || matches(word, state.query)));
+    const words = data.words.filter((word) => word.area === area.id && isWanted(word) && matches(word, state.query));
     if (!words.length) return [];
     return [el("h2", { id: `copy-${area.id}` }, area.title), ...[...groupsOf(words)].map(([title, items]) => {
       const panel = wordPanel(title, items, (word) => data.notesOn(word.id).map(thread));
@@ -635,7 +650,7 @@ function copyPage() {
       return panel;
     })];
   });
-  return parts.length ? parts : el("p", { class: "empty" }, "Nothing says that.");
+  return parts.length ? parts : el("p", { class: "empty" }, state.query ? "Nothing says that." : "No string changed.");
 }
 
 function notesPage() {
@@ -700,6 +715,7 @@ $("#send").addEventListener("click", () => attempt(async () => {
   const sent = await data.handOver();
   toast(`Handed over ${sent} ${sent === 1 ? "note" : "notes"}. Answers show up here.`);
 }));
+$("#changed input").addEventListener("change", (event) => { state.onlyChanged = event.target.checked; paint(); });
 $("#search").addEventListener("input", (event) => { state.query = event.target.value.trim(); paint(); });
 for (const tab of document.querySelectorAll(".view-switch button")) {
   tab.addEventListener("click", () => setView(tab.dataset.view));

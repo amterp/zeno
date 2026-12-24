@@ -4,10 +4,12 @@ import json
 import os
 import shutil
 import socket
+import struct
 import subprocess
 import tempfile
 import time
 import unittest
+import zlib
 from http.client import HTTPConnection
 from pathlib import Path
 
@@ -19,6 +21,16 @@ def git(repo, *arguments):
     identity = ["-c", "user.name=me", "-c", "user.email=me@example.com", "-c", "commit.gpgsign=false"]
     ran = subprocess.run(["git", *identity, *arguments], cwd=repo, check=True, capture_output=True, text=True)
     return ran.stdout.strip()
+
+
+def png(shows, profile):
+    """A picture a pixel high whose pixels are the text, as drawn on a display with this color profile."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    size = struct.pack(">IIBBBBB", len(shows), 1, 8, 0, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + b"".join((
+        chunk(b"IHDR", size), chunk(b"iCCP", b"display\0\0" + zlib.compress(profile.encode())),
+        chunk(b"IDAT", zlib.compress(b"\0" + shows.encode())), chunk(b"IEND", b"")))
 
 
 class Checkout(unittest.TestCase):
@@ -179,29 +191,68 @@ class Age(Checkout):
             self.assertEqual(refused.returncode, 1)
             self.assertIn("work from the newest main", refused.stderr)
 
-    def drawn(self, source="Sources/Row.swift"):
-        """What a full render leaves behind."""
-        self.write("target/ui-map/sidebar.idle.json", json.dumps(
-            {"id": "sidebar.idle", "order": 0, "sources": [source]}))
+    def drawn(self, source="Sources/Row.swift", profile="sRGB", **pictures):
+        """What a full render leaves behind. `pictures` names each screen of the sidebar with what it shows."""
+        for order, (name, shows) in enumerate((pictures or {"idle": "a dim row"}).items()):
+            screen = f"target/ui-map/sidebar.{name}"
+            self.write(f"{screen}.json", json.dumps({"id": f"sidebar.{name}", "order": order, "sources": [source]}))
+            for theme in ("dark", "light"):
+                (self.repo / f"{screen}.{theme}.png").write_bytes(png(f"{shows}, {theme}", profile))
         listed = git(self.repo, "ls-files", "--stage", "--", "Sources", "tools/ui-map/tour-cards.lua").splitlines()
         self.write("target/ui-map-drawn-from.json", json.dumps(
             {line.split("\t")[1]: line.split()[1] for line in listed}))
 
-    def test_stamp_records_the_newest_main_commit_in_the_checkout(self):
+    def stamp(self, *arguments):
+        stamped = self.run_map("stamp", *arguments)
+        self.assertEqual(stamped.returncode, 0, stamped.stderr)
+        return json.loads((self.map / "as-of.json").read_text())
+
+    def marks(self, *arguments):
+        update = self.stamp(*arguments)["update"]
+        return {item: mark["what"] for kind in ("pictures", "strings") for item, mark in update[kind].items()}
+
+    def test_stamp_names_the_newest_commit_that_is_not_a_stamp(self):
         self.write(".gitignore", "target/\n")
         self.commit("Ignore pictures")
         self.assertIn("Run `ui-map render`", self.run_map("stamp").stderr)
-        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-        newest = git(self.repo, "rev-parse", "HEAD")
         git(self.repo, "switch", "-q", "-c", "update")
-        git(self.repo, "branch", "-q", "--force", "main", "HEAD~1")
         self.write("Sources/Row.swift", 'public let title = "Agent is idle"\n')
-        self.commit("Update the map")
+        git(self.repo, "add", "Sources")
         self.drawn()
-        stamped = self.run_map("stamp")
-        self.assertEqual(stamped.returncode, 0, stamped.stderr)
-        self.assertEqual(json.loads((self.map / "as-of.json").read_text())["commit"], newest)
-        self.assertIn("this branch changes in:\n  Sources/Row.swift", stamped.stdout)
+        self.assertIn("commit these first, so that the stamp can name a commit that holds them.\n  Sources/Row.swift",
+                      self.run_map("stamp").stderr)
+        self.commit("Update the map")
+        newest = git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(self.stamp()["commit"], newest)
+        self.commit("Stamp the map")
+        self.assertEqual(self.stamp()["commit"], newest)
+
+    def test_stamp_marks_what_changed_since_the_last_one(self):
+        self.write(".gitignore", "target/\n")
+        self.commit("Ignore pictures")
+        self.drawn(idle="a dim row", busy="a spinner")
+        first = self.stamp()
+        self.commit("Stamp the map")
+        self.drawn(idle="a bright row", busy="a spinner", stuck="a red row")
+        self.assertEqual(self.marks(), {"sidebar.idle": "changed", "sidebar.stuck": "new"})
+        self.commit("Stamp the map")
+        self.drawn(profile="Display P3", idle="a bright row", busy="a spinner", stuck="a red row")
+        self.assertEqual(self.marks(), {"sidebar.idle": "changed", "sidebar.stuck": "new"},
+                         "the same pictures from another display are no change, and the marks stay")
+
+        self.drawn(idle="a bright row", busy="a slower spinner", stuck="an orange row")
+        self.assertEqual(self.marks("--again"),
+                         {"sidebar.idle": "changed", "sidebar.busy": "changed", "sidebar.stuck": "new"})
+        update = json.loads((self.map / "as-of.json").read_text())["update"]
+        self.assertEqual(update["since"], first["commit"])
+        self.commit("Stamp the map")
+
+        self.write("Sources/Row.swift", 'let title = "Agent is resting"\n')
+        copy = self.map / "copy/sidebar.json"
+        copy.write_text(copy.read_text().replace("Agent is idle", "Agent is resting"))
+        self.commit("Reword the idle row")
+        self.drawn(idle="a bright row", busy="a slower spinner", stuck="an orange row")
+        self.assertEqual(self.marks(), {"sidebar.idle-label": "changed"})
 
     def test_stamp_refuses_pictures_older_than_the_source(self):
         self.drawn()

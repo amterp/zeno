@@ -17,7 +17,7 @@ async function ask(method, path, body) {
 }
 
 export const data = {
-  areas: [], screens: [], words: [], asOf: null, byId: new Map(),
+  areas: [], screens: [], words: [], asOf: null, update: { since: "", marks: {} }, byId: new Map(),
   notes: {}, good: {}, revision: -1,
   onChange: () => {},
 
@@ -27,6 +27,7 @@ export const data = {
     this.screens = map.screens;
     this.words = map.copy;
     this.asOf = map.asOf;
+    this.update = map.update;
     this.byId = new Map([...map.screens, ...map.copy].map((item) => [item.id, item]));
     this.take(await ask("GET", "/api/state"));
   },
@@ -61,7 +62,13 @@ export const data = {
   isWaitingToSend(note) {
     return note.status === "open" && note.askedAtMs > Math.max(note.answeredAtMs, note.sentAtMs);
   },
-  isSeen(id) { return id in this.good || this.notesOn(id).length > 0; },
+  /** "new" or "changed" when the map's last update made it so. */
+  changeOf(id) { return this.update.marks[id]?.what; },
+  /** Looking at a screen counts until an update changes it. */
+  isGood(id) { return id in this.good && this.good[id] > (this.update.marks[id]?.atMs ?? 0); },
+  isSeen(id) {
+    return this.isGood(id) || this.notesOn(id).some((note) => note.askedAtMs > (this.update.marks[id]?.atMs ?? 0));
+  },
 };
 
 export function groupsOf(items) {
