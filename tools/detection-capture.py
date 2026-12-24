@@ -33,7 +33,9 @@ a session starts, with its config in <out> and no credentials: `claude-startup` 
 the question about an API key in its environment (one that is not a key, with a base URL at
 127.0.0.1:9, so nothing reaches the network or any account), the security notes, the folder trust
 dialog and the bypass permissions warning, accepting each, then the /login menu opened from the
-prompt, and `claude-signin` the login method picker a config with no key shows.
+prompt, and `claude-signin` the login method picker a config with no key shows. Both then choose the
+first login method and record the browser sign-in, which nothing finishes: an `open` that does
+nothing stands in for the browser. Scrub its URL.
 
 `codex-startup` and `codex-signin` record Codex's startup screens rather than its turns, as cases
 for `codex`, with its home in <out> and a model provider at 127.0.0.1:9, so nothing they run
@@ -391,9 +393,20 @@ CLAUDE = Harness(
 # install shows before a session starts. The API key is not one, and is sent nowhere: the base URL
 # is a port nothing listens at.
 def claude_fresh(out: Path, api_key: bool) -> dict[str, str]:
-    config = out / ".claude-config"
-    config.mkdir(exist_ok=True)
-    environment = {"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    config, home, bin = out / ".claude-config", out / ".home", out / ".bin"
+    for folder in (config, home, bin):
+        folder.mkdir(exist_ok=True)
+    # Signing in opens a browser, which a capture has no use for.
+    opener = bin / "open"
+    opener.write_text("#!/bin/sh\nexit 0\n")
+    opener.chmod(0o755)
+    environment = {
+        "HOME": str(home),
+        "PATH": f"{bin}:{os.environ['PATH']}",
+        "BROWSER": str(opener),
+        "CLAUDE_CONFIG_DIR": str(config),
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    }
     if api_key:
         environment["ANTHROPIC_API_KEY"] = "sk-ant-api03-not-a-key-" + "0" * 40
         environment["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:9"
@@ -441,6 +454,7 @@ def claude_startup(capture: Capture) -> None:
     capture.pump(15, b"login method")
     capture.pump(2)
     capture.mark("the /login menu", "unknown", "/login opened from the prompt: nobody is waiting on anybody, and the state stays what it was.", skip=True)
+    claude_browser_signin(capture, "browser sign-in from /login", "unknown", "The first login method chosen in the /login menu: still a menu somebody opened, so the state stays what it was.", skip=True)
     capture.send("\x1b")
     capture.pump(2)
 
@@ -452,6 +466,18 @@ def claude_signin(capture: Capture) -> None:
     capture.pump(15, b"login method")
     capture.pump(2)
     capture.mark("login method picker", "blocked", "A fresh install with no API key asks how to log in before any session starts.")
+    claude_browser_signin(capture, "browser sign-in", "blocked", "The first login method chosen, Claude Code waits for the browser, or for a code pasted from it.")
+
+
+def claude_browser_signin(capture: Capture, name: str, expect: str, note: str, skip: bool = False) -> None:
+    # Never finished: the URL and its codes are to be scrubbed from what is kept.
+    capture.send("\r")
+    capture.pump(15, b"Opening")
+    capture.pump(0.3)
+    capture.mark(name.replace("sign-in", "opening to sign in"), expect, "For the few seconds before Claude Code shows the sign-in URL.", skip)
+    capture.pump(15, b"Paste")
+    capture.pump(5)
+    capture.mark(name, expect, note, skip)
 
 
 CLAUDE_STARTUP = Harness(

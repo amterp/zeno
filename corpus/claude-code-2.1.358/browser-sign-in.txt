@@ -1,0 +1,48 @@
+What Claude Code 2.1.358 shows once a browser login is chosen, before and inside a session.
+
+Recorded 2026-12-24 on macOS arm64, Claude Code 2.1.358, in 100x30 and 50x30 pseudo-terminals, by
+`tools/detection-capture.py --harness claude-signin` and `claude-startup`, with HOME and
+CLAUDE_CONFIG_DIR fresh directories in the capture folder and no credentials in the environment. An
+`open` that does nothing stood in for the browser, and no login was finished. The screens, rendered,
+are the "claude 2.1.358" cases in corpus/conformance/agent-detection-recorded.json. The URL's query
+is replaced by x's of the same length.
+
+claude-signin: Return on "1. Claude account with subscription" in the login method picker of a fresh
+install. For about three seconds, below the welcome art and with no window title:
+
+     ✻ Opening browser to sign in…
+
+     esc to go back
+
+Then, until a login finishes or Esc is pressed:
+
+     Browser didn't open? Use the URL below to sign in (c to copy)
+
+    https://claude.ai/oauth/authorize?xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+     Hold Shift while selecting to use your terminal's native copy
+
+     Paste code here if prompted
+     >
+
+     esc to go back
+
+At 50 columns "(c to copy)", the URL and "native copy" each move to a line of their own, and the
+welcome art is left out.
+
+claude-startup: the same choice in the /login menu of a session already at its prompt. The window
+title stays "✳ Claude Code", and both screens are drawn under the menu's border and title, with
+another footer:
+
+    ▔▔▔▔▔▔▔▔▔▔ (the width of the pane)
+      Login
+
+      ✶ Opening browser to sign in…
+
+      esc to cancel
+
+At 50 columns the first line of the second screen breaks as "Use the URL below to sign" and "in (c
+to copy)".
+
+With the built-in claude manifest at 2026.12.21.1, the second screen before a session read idle by no
+rule, and the one inside a session read idle by osc_title_idle.

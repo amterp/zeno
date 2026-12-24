@@ -14,3 +14,14 @@ on `additionalContext` at 10,000 characters and names no limit for stderr.
 
 Claude Code draws exit 2 in the session as a hook error, in red, though the model takes it as
 feedback. `additionalContext` draws no error.
+
+## 2. A browser login waits at a screen with no prompt box
+
+Choosing a Claude account at a fresh install's login method picker draws "Opening browser to sign
+in…" for about three seconds, then the sign-in URL over "Paste code here if prompted", and stays
+there until the login finishes or Esc is pressed (`browser-sign-in.txt`). The screen draws no horizontal
+rule, sets no window title and ends in "esc to go back". At 50 columns its first sentence and the URL
+wrap.
+
+The same choice in a session's `/login` menu draws both screens under the menu's `▔` border and its
+"Login" title, and ends in "esc to cancel".

@@ -1774,6 +1774,122 @@
         "state": "idle",
         "prompt": ""
       }
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "Welcome to Claude Code v2.1.358\n..........................................................\n\n     *                                       █████▓▓░\n                                 *         ███▓░     ░░\n            ░░░░░░                        ███▓░\n    ░░░   ░░░░░░░░░░                      ███▓░\n   ░░░░░░░░░░░░░░░░░░░    *                ██▓░░      ▓\n                                             ░▓▓███▓▓░\n *                                 ░░░░\n                                 ░░░░░░░░\n                               ░░░░░░░░░░░░░░░░\n       █████████                                        *\n      ██▄█████▄██                        *\n       █████████      *\n.......█ █   █ █..........................................\n\n ✻ Opening browser to sign in…\n\n esc to go back\n",
+        "title": "",
+        "typed": "Welcome to Claude Code v2.1.358\n..........................................................\n\n     *                                       █████▓▓░\n                                 *         ███▓░     ░░\n            ░░░░░░                        ███▓░\n    ░░░   ░░░░░░░░░░                      ███▓░\n   ░░░░░░░░░░░░░░░░░░░    *                ██▓░░      ▓\n                                             ░▓▓███▓▓░\n *                                 ░░░░\n                                 ░░░░░░░░\n                               ░░░░░░░░░░░░░░░░\n       █████████                                        *\n      ██▄█████▄██                        *\n       █████████      *\n.......█ █   █ █..........................................\n\n ✻ Opening browser to sign in…\n\n esc to go back"
+      },
+      "name": "claude 2.1.358: browser opening to sign in",
+      "why": "For the few seconds before Claude Code shows the sign-in URL."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "Welcome to Claude Code v2.1.358\n..........................................................\n\n     *                                       █████▓▓░\n                                 *         ███▓░     ░░\n            ░░░░░░                        ███▓░\n    ░░░   ░░░░░░░░░░                      ███▓░\n   ░░░░░░░░░░░░░░░░░░░    *                ██▓░░      ▓\n                                             ░▓▓███▓▓░\n *                                 ░░░░\n                                 ░░░░░░░░\n                               ░░░░░░░░░░░░░░░░\n       █████████                                        *\n      ██▄█████▄██                        *\n       █████████      *\n.......█ █   █ █..........................................\n\n Browser didn't open? Use the URL below to sign in (c to copy)\n\nhttps://claude.ai/oauth/authorize?xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n Hold Shift while selecting to use your terminal's native copy\n\n Paste code here if prompted\n >\n\n esc to go back\n",
+        "title": "",
+        "typed": "Welcome to Claude Code v2.1.358\n..........................................................\n\n     *                                       █████▓▓░\n                                 *         ███▓░     ░░\n            ░░░░░░                        ███▓░\n    ░░░   ░░░░░░░░░░                      ███▓░\n   ░░░░░░░░░░░░░░░░░░░    *                ██▓░░      ▓\n                                             ░▓▓███▓▓░\n *                                 ░░░░\n                                 ░░░░░░░░\n                               ░░░░░░░░░░░░░░░░\n       █████████                                        *\n      ██▄█████▄██                        *\n       █████████      *\n.......█ █   █ █..........................................\n\n Browser didn't open? Use the URL below to sign in (c to copy)\n\nhttps://claude.ai/oauth/authorize?xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n Hold Shift while selecting to use your terminal's native copy\n\n Paste code here if prompted\n >\n\n esc to go back"
+      },
+      "name": "claude 2.1.358: browser sign-in",
+      "why": "The first login method chosen, Claude Code waits for the browser, or for a code pasted from it."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Login\n\n  · Opening browser to sign in…\n\n  esc to cancel\n",
+        "title": "✳ Claude Code",
+        "typed": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Login\n\n  · Opening browser to sign in…\n\n  esc to cancel"
+      },
+      "name": "claude 2.1.358: browser opening to sign in from /login",
+      "why": "For the few seconds before Claude Code shows the sign-in URL."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Login\n\n  Browser didn't open? Use the URL below to sign in (c to copy)\n\nhttps://claude.ai/oauth/authorize?xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n  Hold Shift while selecting to use your terminal's native copy\n\n  Paste code here if prompted\n  >\n\n  esc to cancel\n",
+        "title": "✳ Claude Code",
+        "typed": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Login\n\n  Browser didn't open? Use the URL below to sign in (c to copy)\n\nhttps://claude.ai/oauth/authorize?xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n  Hold Shift while selecting to use your terminal's native copy\n\n  Paste code here if prompted\n  >\n\n  esc to cancel"
+      },
+      "name": "claude 2.1.358: browser sign-in from /login",
+      "why": "The first login method chosen in the /login menu: still a menu somebody opened, so the state stays what it was."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "Welcome to Claude Code v2.1.358\n\n ✢ Opening browser to sign in…\n\n esc to go back\n",
+        "title": "",
+        "typed": "Welcome to Claude Code v2.1.358\n\n ✢ Opening browser to sign in…\n\n esc to go back"
+      },
+      "name": "claude 2.1.358: browser opening to sign in, in a narrow pane",
+      "why": "For the few seconds before Claude Code shows the sign-in URL."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "Welcome to Claude Code v2.1.358\n\n Browser didn't open? Use the URL below to sign in\n (c to copy)\n\nhttps://claude.ai/oauth/authorize?xxxxxxxxxxxxxxxx\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n Hold Shift while selecting to use your terminal's\n native copy\n\n Paste code here if prompted\n >\n\n esc to go back\n",
+        "title": "",
+        "typed": "Welcome to Claude Code v2.1.358\n\n Browser didn't open? Use the URL below to sign in\n (c to copy)\n\nhttps://claude.ai/oauth/authorize?xxxxxxxxxxxxxxxx\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n Hold Shift while selecting to use your terminal's\n native copy\n\n Paste code here if prompted\n >\n\n esc to go back"
+      },
+      "name": "claude 2.1.358: browser sign-in, in a narrow pane",
+      "why": "The first login method chosen, Claude Code waits for the browser, or for a code pasted from it."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Login\n\n  ✶ Opening browser to sign in…\n\n  esc to cancel\n",
+        "title": "✳ Claude Code",
+        "typed": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Login\n\n  ✶ Opening browser to sign in…\n\n  esc to cancel"
+      },
+      "name": "claude 2.1.358: browser opening to sign in from /login, in a narrow pane",
+      "why": "For the few seconds before Claude Code shows the sign-in URL."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Login\n\n  Browser didn't open? Use the URL below to sign\n  in (c to copy)\n\nhttps://claude.ai/oauth/authorize?xxxxxxxxxxxxxxxx\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n  Hold Shift while selecting to use your\n  terminal's native copy\n\n  Paste code here if prompted\n  >\n\n  esc to cancel\n",
+        "title": "✳ Claude Code",
+        "typed": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Login\n\n  Browser didn't open? Use the URL below to sign\n  in (c to copy)\n\nhttps://claude.ai/oauth/authorize?xxxxxxxxxxxxxxxx\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n  Hold Shift while selecting to use your\n  terminal's native copy\n\n  Paste code here if prompted\n  >\n\n  esc to cancel"
+      },
+      "name": "claude 2.1.358: browser sign-in from /login, in a narrow pane",
+      "why": "The first login method chosen in the /login menu: still a menu somebody opened, so the state stays what it was."
     }
   ]
 }

@@ -1,7 +1,7 @@
 id = "claude"
-version = "2026.12.21.1"
+version = "2026.12.24.1"
 min_engine_version = 25
-updated_at = "2026-12-21T00:00:00Z"
+updated_at = "2026-12-24T00:00:00Z"
 aliases = ["claude-code"]
 
 # The lower rule starts at the left edge. Draft continuations and status lines are indented.
@@ -360,6 +360,18 @@ skip_state_update = true
 shows = "its /login menu"
 contains = ["select login method:", "esc to cancel"]
 
+# The browser sign-in the picker leads to, under the same title and border: still a menu somebody
+# opened (corpus/claude-code-2.1.358/browser-sign-in.txt).
+[[rules]]
+id = "login_menu_browser"
+state = "unknown"
+priority = 1160
+region = "bottom_non_empty_lines(20)"
+skip_state_update = true
+shows = "its /login menu"
+contains = ["esc to cancel"]
+regex = ['▔{3}\s*\n\s*Login\s*\n', '(?i)opening\s+browser\s+to\s+sign\s+in|paste\s+code\s+here\s+if\s+prompted']
+
 # Once Claude Code's feedback tool drafts a bug report, 2.1.302 leaves a box above the prompt
 # until somebody answers it, and the box takes digits: "1 to review · 2 to send · 0 to dismiss".
 # A ring typed there could send a report nobody approved, and a ring's text holds digits, so it
@@ -383,6 +395,23 @@ region = "bottom_non_empty_lines(20)"
 visible_blocker = true
 contains = ["select login method:"]
 regex = ['(?i)claude\s+account\s+with\s+subscription', '(?i)anthropic\s+console\s+account']
+not = [
+  { regex = ['(?m)^\s*─{3}'] },
+  { contains = ["showing detailed transcript"] },
+]
+
+# Choosing a Claude account on a fresh install opens a browser, then shows the sign-in URL with a
+# line to paste a code into, and waits there (docs/observations/claude-code-2.1.358.md, section 2).
+[[rules]]
+id = "login_browser"
+state = "blocked"
+priority = 1150
+region = "bottom_non_empty_lines(20)"
+visible_blocker = true
+any = [
+  { regex = ['(?i)opening\s+browser\s+to\s+sign\s+in', '(?i)esc\s+to\s+go\s+back'] },
+  { regex = ['(?i)use\s+the\s+url\s+below\s+to\s+sign\s+in', '(?i)paste\s+code\s+here\s+if\s+prompted'] },
+]
 not = [
   { regex = ['(?m)^\s*─{3}'] },
   { contains = ["showing detailed transcript"] },
