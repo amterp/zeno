@@ -163,7 +163,8 @@ impl Input {
         )
     }
 
-    /// Who typed it, as a prompt; none for the pointer's, which prompts nobody.
+    /// Who typed it, as a prompt; none for the pointer's, which prompts nobody unless the wheel
+    /// is sent as arrow keys.
     fn typed_by(&self) -> Option<TypedBy> {
         match self {
             _ if self.is_pointer() => None,
@@ -732,7 +733,9 @@ impl Writer {
         let in_pane = matches!(input, Input::Key(_) | Input::Bound(_));
         // The encoding is released before the write, which can wait on a program that is
         // not reading, so the reader's refresh never waits on it.
-        let bytes = self.encode(input);
+        let (bytes, arrows) = self.encode(input);
+        // An arrow key can recall an earlier prompt, whatever pressed it.
+        let by = if arrows { Some(TypedBy::Someone) } else { by };
         if bytes.is_empty() {
             return true;
         }
@@ -746,7 +749,7 @@ impl Writer {
         }
         let wrote_input = || {
             if typed && let Some(io) = self.io.upgrade() {
-                io.wrote_input(clock::now(), someones, by);
+                io.wrote_input(clock::now(), someones || arrows, by);
             }
         };
         let may_answer = keyed && answers(&bytes);
@@ -867,7 +870,15 @@ impl Writer {
         matches!(job.processes.as_slice(), [only] if only.pid == group && is_shell(&only.name))
     }
 
-    fn encode(&mut self, input: Input) -> Vec<u8> {
+    /// What `input` sends the program, and whether that is a wheel turn as arrow keys.
+    fn encode(&mut self, input: Input) -> (Vec<u8>, bool) {
+        match input {
+            Input::Wheel(wheel) => self.wheeled(&wheel),
+            other => (self.encode_unwheeled(other), false),
+        }
+    }
+
+    fn encode_unwheeled(&mut self, input: Input) -> Vec<u8> {
         let shared = Arc::clone(&self.encoding);
         let mut encoding = poison::lock(&shared, "daemon.pane.encoding");
         let modes = encoding.modes;
@@ -898,28 +909,6 @@ impl Writer {
                 encoding.mouse.set_geometry(geometry);
                 encoding.mouse.set_button_held(self.buttons_held != 0);
                 self.encoded(encoding.mouse.encode(&event))
-            }
-            Input::Wheel(wheel) => {
-                let lines = self.scroll.lines(&wheel, encoding.cell(), encoding.scroll_multiplier);
-                match decide(modes, lines) {
-                    Wheeled::Arrows(bytes) => bytes,
-                    Wheeled::Report(buttons) => {
-                        let geometry = encoding.geometry();
-                        encoding.mouse.set_geometry(geometry);
-                        let mut bytes = Vec::new();
-                        for button in buttons {
-                            let event = MouseEvent {
-                                action: MouseAction::Press,
-                                button: Some(button),
-                                modifiers: wheel.modifiers,
-                                position: wheel.position,
-                            };
-                            bytes.extend(self.encoded(encoding.mouse.encode(&event)));
-                        }
-                        bytes
-                    }
-                    Wheeled::Nothing => Vec::new(),
-                }
             }
             Input::Paste { text, confirmed } => {
                 if modes.bracketed_paste {
@@ -967,9 +956,39 @@ impl Writer {
                 }
                 if focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() }
             }
-            Input::Reset | Input::ClearScreen { .. } | Input::HandoffWriter { .. } => {
+            Input::Wheel(_)
+            | Input::Reset
+            | Input::ClearScreen { .. }
+            | Input::HandoffWriter { .. } => {
                 unreachable!("writer handles these inputs before encoding")
             }
+        }
+    }
+
+    /// What a wheel turn sends the program, and whether that is arrow keys rather than reports of
+    /// the wheel.
+    fn wheeled(&mut self, wheel: &Wheel) -> (Vec<u8>, bool) {
+        let shared = Arc::clone(&self.encoding);
+        let mut encoding = poison::lock(&shared, "daemon.pane.encoding");
+        let lines = self.scroll.lines(wheel, encoding.cell(), encoding.scroll_multiplier);
+        match decide(encoding.modes, lines) {
+            Wheeled::Arrows(bytes) => (bytes, true),
+            Wheeled::Report(buttons) => {
+                let geometry = encoding.geometry();
+                encoding.mouse.set_geometry(geometry);
+                let mut bytes = Vec::new();
+                for button in buttons {
+                    let event = MouseEvent {
+                        action: MouseAction::Press,
+                        button: Some(button),
+                        modifiers: wheel.modifiers,
+                        position: wheel.position,
+                    };
+                    bytes.extend(self.encoded(encoding.mouse.encode(&event)));
+                }
+                (bytes, false)
+            }
+            Wheeled::Nothing => (Vec::new(), false),
         }
     }
 

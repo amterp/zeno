@@ -387,6 +387,18 @@ impl Agent {
         );
     }
 
+    /// Closes `input` and waits until the daemon has taken all it sent, returning the number of the
+    /// last line in the daemon's log.
+    fn until_input_taken(&self, input: Input) -> u64 {
+        let closed = r#""event":"daemon.input.closed""#;
+        let before = self.logged(self.daemon.settle(), &[closed]);
+        drop(input);
+        until_some("the daemon to take the input", || {
+            let last = self.daemon.settle();
+            (self.logged(last, &[closed]) > before).then_some(last)
+        })
+    }
+
     fn until_agent_gone(&mut self) {
         let control = &mut self.control;
         until_some("p1's agent to exit", || {
@@ -793,13 +805,7 @@ fn a_pane_the_pointer_moved_over_is_rung_at_once() {
     pointer.send("p1", at(proto::MouseAction::Press, proto::MouseButton::Left));
     pointer.send("p1", at(proto::MouseAction::Release, proto::MouseButton::Left));
     pointer.send("p1", proto::input_event::Input::Wheel(wheel));
-    let closed = r#""event":"daemon.input.closed""#;
-    let before = agent.logged(agent.daemon.settle(), &[closed]);
-    drop(pointer);
-    let sent = until_some("the daemon to take the pointer's input", || {
-        let last = agent.daemon.settle();
-        (agent.logged(last, &[closed]) > before).then_some(last)
-    });
+    let sent = agent.until_input_taken(pointer);
     assert_eq!(agent.rings(sent), 0);
 
     agent.post("p1", "a brief");
@@ -810,6 +816,29 @@ fn a_pane_the_pointer_moved_over_is_rung_at_once() {
         assert!(line.starts_with("\u{1b}[<0;"), "the pointer never reached the pane: {line:?}");
         Some(())
     });
+}
+
+/// A wheel turn reaches a full-screen program that reads no mouse as arrow keys, which can put an
+/// earlier prompt in its composer, so it holds a ring as any key does.
+#[test]
+fn a_wheel_turn_sent_as_arrow_keys_holds_a_ring_as_typing_does() {
+    let mut agent = Agent::to_come();
+    agent.type_in(r"printf '\033[?1049h\033[?1007hfull screen\n'", true);
+    agent.until_shows("\nfull screen");
+    let mut agent = agent.running();
+    agent.type_in("unechoed", true);
+    agent.until_heard("unechoed");
+    agent.daemon.advance(QUIET);
+
+    let mut pointer = Input::connect(agent.daemon.socket_path());
+    let wheel = proto::input_event::Wheel { dy: 1.0, x: 15.0, y: 25.0, ..Default::default() };
+    pointer.send("p1", proto::input_event::Input::Wheel(wheel));
+    agent.until_input_taken(pointer);
+
+    agent.post("p1", "a brief");
+    let (before, after) = agent.just_before_and_at(QUIET);
+    assert_eq!(agent.rings(before), 0, "rung while the arrow keys were fresh");
+    assert_eq!(agent.rings(after), 1);
 }
 
 /// An agent that finishes its turn with the message still unread is woken once more, saying
