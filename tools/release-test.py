@@ -22,6 +22,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 CASK = "packaging/homebrew/zeno.rb"
+TAP_CASK = "Casks/zeno.rb"
 OLD, NEW = "1.4.0", "1.5.0"
 ZIP = f"Zeno-{NEW}-arm64.zip"
 TEAM = "CV4835A2BN"
@@ -116,7 +117,19 @@ def gh():
     if args[:2] == ["auth", "status"]:
         return True
     if args[:2] == ["repo", "view"]:
-        print(os.environ.get("PRIVATE", "true"))
+        print(os.environ.get("VISIBILITY", "PUBLIC"))
+        return True
+    if args[:2] == ["repo", "clone"]:
+        assert args[2] == "amterp/homebrew-tap" and args[4] == "--", line
+        return answers("gh repo clone") and subprocess.run([real["git"], "clone", *args[5:], real["tap"], args[3]]).returncode == 0
+    if args[0] == "api":
+        assert args[-1] == "repos/amterp/homebrew-tap/contents/Casks/zeno.rb", line
+        if not answers("gh api"):
+            sys.exit("HTTP 502")
+        shown = subprocess.run([real["git"], "-C", real["tap"], "show", "main:Casks/zeno.rb"], capture_output=True, text=True)
+        if shown.returncode != 0:
+            sys.exit("gh: Not Found (HTTP 404)")
+        print(shown.stdout, end="")
         return True
     assert args[0] == "release" and args[args.index("-R") + 1] == "amterp/zeno", line
     verb, tag = args[1:3]
@@ -154,6 +167,7 @@ def gh():
             state["body"] = pathlib.Path(option("--notes-file")).read_text()
         if "--draft" in args or "--draft=false" in args:
             state["isDraft"] = "--draft" in args
+            assert ("--latest" in args) != state["isDraft"], line
         save()
     elif verb == "upload":
         assert "--clobber" in args
@@ -163,6 +177,38 @@ def gh():
     else:
         raise AssertionError(line)
     return True
+
+
+def curl():
+    """GitHub as somebody with no account sees it, which is nothing of a draft."""
+    assert args[0] == "-q" and "--fail" in args, line
+    url, github = args[-1], "https://github.com/amterp/zeno/releases"
+    if not answers("curl"):
+        print("curl: (56) The requested URL returned error: 404", file=sys.stderr)
+        return False
+    out = lambda: [tag for tag in fakes.glob("github/v*") if not json.loads((tag / "state").read_text())["isDraft"]]
+    if url == f"{github}/latest":
+        print(f"{github}/tag/" + os.environ.get("LATEST", max(tag.name for tag in out())))
+        return True
+    tag, name = url.removeprefix(f"{github}/download/").split("/")
+    assert fakes / "github" / tag in out(), line
+    pathlib.Path(args[args.index("--output") + 1]).write_bytes((fakes / "github" / tag / name).read_bytes())
+    return True
+
+
+def brew():
+    tapped = fakes / "homebrew/amterp/tap"
+    if args == ["tap", "amterp/tap"]:
+        return tapped.exists() or subprocess.run([real["git"], "clone", "-q", real["tap"], tapped]).returncode == 0
+    if args == ["--repository", "amterp/tap"]:
+        print(tapped)
+        return True
+    assert args == ["fetch", "--force", "--cask", "amterp/tap/zeno"] and os.environ["HOMEBREW_NO_AUTO_UPDATE"] == "1", line
+    lines = (tapped / "Casks/zeno.rb").read_text().splitlines()
+    version, sha = ([text.split('"')[1] for text in lines if text.startswith(f"  {key} ")][0] for key in ("version", "sha256"))
+    archive = fakes / "github" / f"v{version}" / f"Zeno-{version}-arm64.zip"
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == sha, "the tap names another ZIP"
+    return answers("brew fetch")
 
 
 def codesign():
@@ -221,6 +267,7 @@ class Checkout:
         self.work = self.root / "work"
         self.fakes = self.root / "fakes"
         self.bin = self.root / "bin"
+        self.tap = self.root / "tap.git"
         for directory in (self.work, self.fakes, self.bin, self.root / "home", self.root / "tmp"):
             directory.mkdir()
         self.stand_ins()
@@ -232,14 +279,16 @@ class Checkout:
         self.commit("the last release")
         self.git("tag", f"v{OLD}")
         self.git("push", "-q", "origin", "main", f"v{OLD}")
+        self.git("init", "-q", "--bare", "-b", "main", str(self.tap))
+        self.tapped("muster")
         self.write(f"packaging/release-notes/{NEW}.md", "# What changed\n\n`$HOME` and {braces} stay.\n")
 
     def stand_ins(self) -> None:
         real = {tool: shutil.which(tool) for tool in REAL_TOOLS}
         assert all(real.values()), real
-        (self.fakes / "real").write_text("".join(f"{tool}={path}\n" for tool, path in real.items()))
+        (self.fakes / "real").write_text("".join(f"{tool}={path}\n" for tool, path in [*real.items(), ("tap", self.tap)]))
         self.script = STAND_IN.replace("@PYTHON@", sys.executable)
-        for name in ("gh", "codesign", "xcrun", "spctl", "security", "docker", "cargo", "ditto"):
+        for name in ("gh", "curl", "brew", "codesign", "xcrun", "spctl", "security", "docker", "cargo", "ditto"):
             self.executable(self.bin / name, self.script)
         self.executable(self.bin / "git", GIT.replace("@GIT@", real["git"]))
         for tool in set(REAL_TOOLS) - {"git", "ditto"}:
@@ -271,6 +320,16 @@ class Checkout:
         cask = re.sub(r'^  version ".*"$', f'  version "{OLD}"', cask, flags=re.M)
         self.write(CASK, re.sub(r'^  sha256 ".*"$', f'  sha256 "{"0" * 64}"', cask, flags=re.M))
 
+    def tapped(self, cask: str) -> None:
+        """Somebody else's commit to the tap."""
+        with tempfile.TemporaryDirectory(dir=self.root) as clone:
+            self.git("clone", "-q", str(self.tap), clone)
+            (Path(clone) / "Casks").mkdir(exist_ok=True)
+            (Path(clone) / f"Casks/{cask}.rb").write_text(f'cask "{cask}"\n')
+            self.git("-C", clone, "add", "-A")
+            self.git("-C", clone, "commit", "-q", "-m", cask)
+            self.git("-C", clone, "push", "-q", "origin", "HEAD:main")
+
     def executable(self, path: Path, text: str) -> None:
         path.write_text(text)
         path.chmod(0o755)
@@ -297,11 +356,11 @@ class Checkout:
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
 
-    def release(self, bump: str = "minor", **environment: str) -> subprocess.CompletedProcess[str]:
+    def release(self, *args: str, **environment: str) -> subprocess.CompletedProcess[str]:
         """One run. `calls` is what it called, in order."""
         (self.fakes / "log").write_text("")
         process = subprocess.Popen(
-            [self.bin / "rad", "release", bump], cwd=self.work, env={**self.environment, **environment}, text=True,
+            [self.bin / "rad", "release", *(args or ["minor"])], cwd=self.work, env={**self.environment, **environment}, text=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         output, _ = process.communicate(timeout=300)
         self.calls = (self.fakes / "log").read_text().splitlines()
@@ -326,6 +385,7 @@ class Checkout:
     def nothing_is_published(self) -> None:
         assert self.origin("refs/heads/main") == self.git("rev-parse", f"v{OLD}"), "main was pushed"
         assert self.origin(f"refs/tags/v{NEW}") == "" and self.github() is None
+        assert TAP_CASK not in self.git("-C", str(self.tap), "ls-tree", "-r", "--name-only", "main"), "the tap was pushed"
 
     def is_released(self) -> None:
         state = self.github()
@@ -339,6 +399,8 @@ class Checkout:
         assert self.origin("refs/heads/main") == self.git("rev-parse", "HEAD")
         cask = self.git("show", f"HEAD:{CASK}")
         assert f'version "{NEW}"' in cask and f'sha256 "{sha}"' in cask and "# Still" not in cask
+        assert self.git("-C", str(self.tap), "show", f"main:{TAP_CASK}") == cask, "the tap has another cask"
+        assert "Casks/muster.rb" in self.git("-C", str(self.tap), "ls-tree", "-r", "--name-only", "main")
         assert self.git("show", "HEAD:corpus/lua-baseline/reference.md") == "## Lua API reference\nnew"
         assert self.git("status", "--porcelain", "--", ".", ":!.kan") == ""
 
@@ -368,9 +430,9 @@ def completed(ran: subprocess.CompletedProcess[str]) -> None:
 
 @scratch
 def only_the_stand_ins_can_be_reached(checkout):
-    asked = "for tool in gh security xcrun codesign spctl docker cargo git ditto; do command -v $tool; done; command -v curl ssh open"
+    asked = "for tool in gh curl brew security xcrun codesign spctl docker cargo git ditto; do command -v $tool; done; command -v ssh open"
     found = subprocess.run(["/bin/sh", "-c", asked], env=checkout.environment, text=True, capture_output=True).stdout.split()
-    tools = ("gh", "security", "xcrun", "codesign", "spctl", "docker", "cargo", "git", "ditto")
+    tools = ("gh", "curl", "brew", "security", "xcrun", "codesign", "spctl", "docker", "cargo", "git", "ditto")
     assert found == [str(checkout.bin / tool) for tool in tools], found
     # Rad runs its commands through the same shell, with the same PATH.
     probe = checkout.root / "probe.rad"
@@ -390,7 +452,9 @@ def a_release_is_checked_here_before_anything_is_pushed(checkout):
         "docker info", "security find-identity", "xcrun notarytool history --keychain-profile zeno-notary",
         "dev", "dev --linux", "dev --contract", "git commit", "dev --bundle --notarize", "ditto -x -k .build", "codesign --verify --deep --strict",
         "xcrun stapler validate", "spctl", "zeno-cli --version", "git push -q --atomic origin", "gh release create",
-        "gh release download", f"gh release edit v{NEW} -R amterp/zeno --draft=false", "git push -q origin")]
+        "gh release download", f"gh release edit v{NEW} -R amterp/zeno --draft=false",
+        "curl -q --fail --location --silent --show-error --retry 5 --retry-all-errors --output", "git push -q origin",
+        "gh repo clone amterp/homebrew-tap", "brew fetch")]
     assert order == sorted(order), checkout.calls
     assert (checkout.fakes / "signed-with").read_text() == f"{IDENTITY} zeno-notary\n"
     assert checkout.git("status", "--porcelain") == "M .kan/board"
@@ -407,11 +471,11 @@ def the_release_says_what_changed_and_how_to_install_it(checkout):
 
 Apple Silicon, macOS 26.4 or newer. Notarized and stapled.
 
-From a current Zeno checkout with `gh` authenticated and `rad` on `PATH`:
+```
+brew install --cask amterp/tap/zeno
+```
 
-```
-./tools/install-release
-```
+If you already have Zeno, choose **Upgrade zeno** in its app menu or run `zeno upgrade`.
 
 sha256 `{sha}`
 
@@ -563,7 +627,7 @@ def what_the_release_needs_is_asked_for_before_the_gate(checkout):
         ({"BROKEN": "xcrun notarytool history", "ZENO_NOTARY_PROFILE": "mine"}, "profile mine"),
         ({"ZENO_SIGN_IDENTITY": "E" * 40}, "ZENO_SIGN_IDENTITY is", TEAM),
         ({"ZENO_SIGN_IDENTITY": "Developer ID Application"}, "ZENO_SIGN_IDENTITY is"),
-        ({"PRIVATE": "false"}, "is not private"),
+        ({"VISIBILITY": "PRIVATE"}, "is not public", "--prepare"),
         ({"BROKEN": "codesign -f"}, "could not sign", "set-key-partition-list"),
         ({"BROKEN": "keychain dialog"}, "within 5 seconds", "Always Allow"),
     ]
@@ -584,6 +648,56 @@ def the_identity_and_profile_asked_for_are_used(checkout):
     assert (checkout.fakes / "signed-with").read_text() == f"{renewed} mine\n"
 
 
+@scratch
+def a_prepared_release_is_published_without_building_again(checkout):
+    ran = checkout.release("minor", "--prepare", VISIBILITY="PRIVATE")
+    assert ran.returncode == 0 and "nothing was pushed" in ran.stdout, ran.stdout
+    assert checkout.called("dev --bundle --notarize") == checkout.called("dev --linux") == 1
+    checkout.nothing_is_published()
+    refused(checkout.release(VISIBILITY="PRIVATE"), "is not public")
+    checkout.nothing_is_published()
+    checkout.write(".kan/board", "two\n")
+    checkout.commit("the board alone")
+    completed(checkout.release())
+    checkout.is_released()
+    assert not checkout.called("dev") and not checkout.called("docker") and not checkout.called("codesign -f")
+
+
+@scratch
+def a_prepared_release_is_refused_once_main_has_other_code(checkout):
+    checkout.release("minor", "--prepare")
+    checkout.write("src", "newer\n")
+    checkout.commit("newer")
+    refused(checkout.release(), "changed since 1.5.0 was prepared", "src", "Impact:", "./release minor --prepare")
+    checkout.nothing_is_published()
+    refused(checkout.release("minor", "--prepare", BROKEN="dev"), "The gate is red")
+    refused(checkout.release(), "changed since 1.5.0 was prepared")
+    assert checkout.release("minor", "--prepare").returncode == 0
+    assert checkout.called("dev --linux") == checkout.called("dev --bundle --notarize") == 1
+    completed(checkout.release())
+    checkout.is_released()
+
+
+@scratch
+def a_release_past_preparing_is_not_prepared(checkout):
+    refused(checkout.release(BROKEN="gh release create"), "GitHub did not take")
+    refused(checkout.release("minor", "--prepare"), "tagged already", "Impact:")
+    refused(checkout.release(BROKEN="gh repo clone"), "Could not clone", "Impact:")
+    refused(checkout.release("minor", "--prepare"), "casks are not all pushed", "Impact:")
+    completed(checkout.release())
+
+
+@scratch
+def a_release_nobody_else_can_download_reaches_no_cask(checkout):
+    for environment, said in (({"LATEST": "v9.9.9"}, "latest release is"), ({"BROKEN": "curl"}, "GitHub does not say")):
+        refused(checkout.release(**environment), said, "Impact:")
+        assert "# Still" in checkout.git("show", f"HEAD:{CASK}")
+        assert TAP_CASK not in checkout.git("-C", str(checkout.tap), "ls-tree", "-r", "--name-only", "main")
+    completed(checkout.release())
+    checkout.is_released()
+    assert not checkout.called("dev")
+
+
 CHECKS = [
     only_the_stand_ins_can_be_reached,
     a_release_is_checked_here_before_anything_is_pushed,
@@ -602,6 +716,10 @@ CHECKS = [
     another_build_in_the_checkout_does_not_reach_the_release,
     what_the_release_needs_is_asked_for_before_the_gate,
     the_identity_and_profile_asked_for_are_used,
+    a_prepared_release_is_published_without_building_again,
+    a_prepared_release_is_refused_once_main_has_other_code,
+    a_release_past_preparing_is_not_prepared,
+    a_release_nobody_else_can_download_reaches_no_cask,
 ]
 
 

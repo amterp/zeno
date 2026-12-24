@@ -45,9 +45,9 @@ def kills() -> list[tuple[int, str]]:
         completed(checkout.release())
         calls = checkout.calls
     # Only a call that changes something leaves a state of its own behind it.
-    changing = re.compile(r"dev|cargo|git (add|commit|checkout|push)|gh release (create|download|edit)")
+    changing = re.compile(r"dev|cargo|git (add|commit|checkout|push|-C \S+ (commit|push))|gh release (create|download|edit)")
     numbers = [number for number, call in enumerate(calls, 1) if changing.match(call)]
-    assert len(numbers) >= 12 and calls[numbers[-1] - 1].startswith("git push -q origin "), calls
+    assert len(numbers) >= 12 and re.match(r"git -C \S+ push", calls[numbers[-1] - 1]), calls
     # A kill after one call leaves what a kill before the next one does, except where the script
     # writes files of its own in between. Nothing is left to finish after the last push.
     writes_next = re.compile(r"dev|git commit|cargo|gh release download")

@@ -27,6 +27,33 @@ def a_release_out_before_its_cask_commit_is_pushed_is_finished(checkout):
     assert not checkout.called("dev") and not checkout.called("docker") and not checkout.called("git tag v")
 
 
+@scratch
+def a_release_out_before_its_tap_is_pushed_is_finished(checkout):
+    refused(checkout.release(BROKEN="gh repo clone"), "Could not clone", "Run this again")
+    completed(checkout.release())
+    checkout.is_released()
+    assert not checkout.called("dev") and not checkout.called("git push -q origin")
+    refused(checkout.release(), "No release notes for 1.6.0")
+
+
+@scratch
+def a_tap_somebody_else_pushed_to_is_added_to(checkout):
+    (checkout.fakes / "meanwhile").write_text(
+        f"d=$(mktemp -d) && git clone -q '{checkout.tap}' $d/t && cd $d/t && echo theirs > Casks/other.rb && "
+        "git add -A && git commit -q -m other && git push -q origin HEAD:main\n")
+    refused(checkout.release(MEANWHILE="git -C"), "refused the cask", "Impact:")
+    assert (checkout.fakes / "ran").exists()
+    completed(checkout.release())
+    checkout.is_released()
+
+
+@scratch
+def a_last_version_never_released_here_is_not_given_to_the_tap(checkout):
+    (checkout.work / f"packaging/release-notes/{NEW}.md").unlink()
+    refused(checkout.release(), f"No release notes for {NEW}")
+    assert not checkout.called("gh repo clone")
+
+
 def a_release_cut_while_gh_makes_it_is_completed(cut: str, lose_build: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="zeno-release-test-") as root:
         checkout = Checkout(Path(root))
@@ -144,7 +171,7 @@ def a_published_zip_that_is_not_the_one_named_is_replaced(checkout):
 @scratch
 def a_zip_github_gives_no_right_checksum_for_stays_a_draft(checkout):
     for digest, said in (("null", "gives no checksum"), (f'"sha256:{"0" * 64}"', "0" * 64)):
-        refused(checkout.release(DIGEST=digest), said, "tools/install-release", "still a draft")
+        refused(checkout.release(DIGEST=digest), said, "would refuse the app", "still a draft")
         assert checkout.github()["isDraft"]
     checkout.release(STOP="git add packaging before")
     checkout.git("reset", "-q", "--hard", f"v{NEW}")
@@ -193,6 +220,9 @@ def the_cask_is_replaced_whole_and_a_damaged_one_is_not_built_on(checkout):
 
 CHECKS = [
     a_release_out_before_its_cask_commit_is_pushed_is_finished,
+    a_release_out_before_its_tap_is_pushed_is_finished,
+    a_tap_somebody_else_pushed_to_is_added_to,
+    a_last_version_never_released_here_is_not_given_to_the_tap,
     *(partial(a_release_cut_while_gh_makes_it_is_completed, cut, lost) for cut in ("draft", "uploaded") for lost in (False, True)),
     a_release_out_without_its_zip_is_completed,
     a_tag_of_other_code_is_refused_and_left_alone,

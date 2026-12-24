@@ -1,12 +1,12 @@
 #!/usr/bin/env rad
 ---
-Cut a Zeno release on this Mac, from the version bump to the verified private GitHub release.
+Cut a Zeno release on this Mac, from the version bump to the cask Homebrew installs it by.
 
 Write packaging/release-notes/<version>.md first: it is the one part a script cannot do,
 and this refuses to start without it. Then './release minor' bumps the version, runs the
 gate, the Linux suites and the contract tier, commits, builds, signs and notarizes the app,
-checks it, pushes main and the tag, publishes the ZIP, downloads and checks what was
-published, and updates the local cask checksum.
+checks it, pushes main and the tag, publishes the ZIP, downloads it as somebody with no GitHub
+account would, checks that, and points both casks at it: the one here and the one in the tap.
 
 Everything runs here, and GitHub only hosts the tag and the release. It needs a logged-in GUI
 session, docker running, a Developer ID in the keychain and a notarytool profile (ZENO_SIGN_IDENTITY
@@ -17,17 +17,23 @@ trial signature checks.
 The working tree has to be clean apart from those notes and board edits under .kan/, which
 the release leaves uncommitted as it found them.
 
-It pushes main and a tag without asking: running it is the decision to publish. Neither is
+It pushes main, a tag and the tap without asking: running it is the decision to publish. None is
 pushed until the notarized app has passed its checks.
+
+--prepare stops there, with nothing pushed, and works while the repository is still private.
+Running it again without the flag publishes that build. Until then main takes only board commits.
 Run the same command again after an interruption and it picks up where it stopped.
 ---
 args:
-    bump str  # Which part of the last release's version to raise.
+    bump str      # Which part of the last release's version to raise.
+    prepare bool  # Stop once the app is built, notarized and checked, and push nothing.
 
     bump enum ["major", "minor", "patch"]
 
 REPO = "amterp/zeno"
 CASK = "packaging/homebrew/zeno.rb"
+TAP = "amterp/homebrew-tap"
+TAP_CASK = "Casks/zeno.rb"
 SIGNING_REQUIREMENT = 'anchor apple generic and identifier "dev.amterp.zeno" and certificate leaf[subject.OU] = "CV4835A2BN"'
 // Each schema whose compatible test holds it to a baseline: the daemon's own protocol, and the
 // API for other programs (MIP-10). `version` is the Rust file declaring the schema's version as
@@ -432,8 +438,7 @@ fn release_on_github(target):
           "Impact: there is no telling what is left to do.",
           "Check the network and gh auth status, then run this again."])
 
-// The checksum GitHub gives for a release's ZIP, which tools/install-release goes by, or "" when it
-// has no whole ZIP or gives none.
+// The checksum GitHub gives for a release's ZIP, or "" when it has no whole ZIP or gives none.
 fn checksum_on_github(release, target):
     zips = release.assets.filter(fn(a) a.name == archive_name(target) and a.state == "uploaded")
     if len(zips) == 0:
@@ -453,13 +458,13 @@ fn release_body(target, sha):
     notes = read_file("packaging/release-notes/{target}.md").content.trim_right()
     lines = [notes, "",
              "Apple Silicon, macOS 26.4 or newer. Notarized and stapled.", "",
-             "From a current Zeno checkout with `gh` authenticated and `rad` on `PATH`:", "",
-             "```", "./tools/install-release", "```", "",
+             "```", "brew install --cask amterp/tap/zeno", "```", "",
+             "If you already have Zeno, choose **Upgrade zeno** in its app menu or run `zeno upgrade`.", "",
              "sha256 `{sha}`"]
     return join(lines, "\n")
 
 // Publishes the ZIP as a draft first, which only this repository's writers can see, and makes it public
-// to its readers once what GitHub holds has been downloaded and checked. A release an earlier run left
+// once what GitHub holds has been downloaded and checked. A release an earlier run left
 // unfinished goes back to a draft and has its ZIP replaced.
 fn publish_release(target, commit, sha):
     zip = progress_file(target, archive_name(target))
@@ -489,6 +494,7 @@ fn publish_release(target, commit, sha):
             fail(["GitHub did not take the v{target} ZIP."] + unfinished)
     dir = quiet $`mktemp -d`.stdout.trim()
     fate = ["The release is still a draft, so nobody can install it. Run this again to upload the ZIP afresh."]
+    $`gh release download v{target} -R {REPO} --pattern {archive_name(target)} --dir {dir} --clobber`
     uploaded = verify_artifact(target, dir, fate)
     if uploaded != sha:
         fail(["GitHub's {archive_name(target)} hashes to {uploaded}, and the one built here to {sha}.",
@@ -496,22 +502,22 @@ fn publish_release(target, commit, sha):
     given = checksum_on_github(release_on_github(target), target)
     if given != sha:
         fail(["GitHub gives {given == "" ? "no checksum" : given} for {archive_name(target)}, which hashes to {sha}.",
-              "Impact: tools/install-release goes by GitHub's checksum and would refuse the app."] + fate)
+              "Impact: a Zeno of 0.39.0 or before upgrades by GitHub's checksum and would refuse the app."] + fate)
     require_tag(target, commit)
-    $`gh release edit v{target} -R {REPO} --draft=false` catch:
+    $`gh release edit v{target} -R {REPO} --draft=false --latest` catch:
         fail(["GitHub did not publish the v{target} release."] + unfinished)
 
-fn require_private_repo():
-    stdout, stderr = quiet $`gh repo view {REPO} --json isPrivate -q .isPrivate` catch:
-        lines = ["Could not verify whether {REPO} is private.",
+fn require_public_repo():
+    stdout, stderr = quiet $`gh repo view {REPO} --json visibility -q .visibility` catch:
+        lines = ["Could not verify whether {REPO} is public.",
                  "Impact: refusing to publish without confirming repository visibility."]
         if stderr.trim() != "":
             lines += [stderr.trim()]
         fail(lines)
-    if stdout.trim() != "true":
-        fail(["{REPO} is not private (isPrivate={stdout.trim()}).",
-              "Impact: private releases must not be published while the repository is public.",
-              "Check repository visibility before running a release."])
+    if stdout.trim() != "PUBLIC":
+        fail(["{REPO} is not public (visibility={stdout.trim()}).",
+              "Impact: neither Homebrew nor `zeno upgrade` could download the release.",
+              "Make the repository public first, or run this with --prepare to build the release and push nothing."])
 
 // What a person's Mac will conclude about the app, and its version. The signature is checked
 // first, because asking the version runs the app's CLI. `named` starts each sentence, and `fate`
@@ -540,18 +546,44 @@ fn verify_app(app, target, named, fate):
               "Impact: Launch Services and the release would disagree about which version is installed.",
               "./dev stamps both from Cargo.toml, so look at how they came to differ."] + fate)
 
+// Checks the ZIP downloaded into `dir` and returns its checksum.
 fn verify_artifact(target, dir, fate):
     zip = archive_name(target)
-    $`gh release download v{target} -R {REPO} --pattern {zip} --dir {dir} --clobber`
     sha = sha256_of("{dir}/{zip}")
     if "sha256 `{sha}`" not in release_on_github(target).body:
         fail(["The downloaded {zip} hashes to {sha}, which the release body does not name.",
-              "Impact: the local cask would pin a checksum that does not match what the release says.",
+              "Impact: the casks would pin a checksum that does not match what the release says.",
               "Look at https://github.com/{REPO}/releases before going further."] + fate)
     quiet $`ditto -x -k {dir}/{zip} {dir}`
     verify_app("{dir}/Zeno.app", target, "The downloaded app", fate)
     print("v{target}: {sha}, notarized and stapled.")
     return sha
+
+// curl as somebody with no GitHub account and no settings of their own runs it. GitHub can take a
+// moment to show everybody a release it has just published.
+fn anonymously(args, failed):
+    stdout, stderr = quiet $`curl -q --fail --location --silent --show-error --retry 5 --retry-all-errors {args}` catch:
+        fail([failed[0], stderr.trim()] + failed[1:])
+    return stdout
+
+// Downloads the published ZIP from the address in the cask, and checks that an upgrade would find it.
+fn download_as_anybody(target, dir):
+    fate = ["The release is out. The casks still name the last one. Run this again once it is put right."]
+    latest = anonymously(["--head", "--output", "/dev/null", "--write-out", "%\{url_effective\}",
+                          "https://github.com/{REPO}/releases/latest"],
+                         ["GitHub does not say which release is the latest.",
+                          "Impact: `zeno upgrade` asks the same and would fail."] + fate)
+    if latest.trim() != "https://github.com/{REPO}/releases/tag/v{target}":
+        fail(["GitHub's latest release is {latest.trim()}, not v{target}.",
+              "Impact: `zeno upgrade` would not offer {target}.",
+              "To make it the latest: gh release edit v{target} -R {REPO} --latest"] + fate)
+    urls = cask_at("HEAD").split_lines().filter(fn(l) l.starts_with("  url \""))
+    if len(urls) != 1:
+        fail(["{CASK} does not have exactly one url line, so there is no telling what Homebrew would download."] + fate)
+    url = urls[0].split("\"")[1].replace("#\{version\}", target)
+    anonymously(["--output", "{dir}/{archive_name(target)}", url],
+                ["{url} cannot be downloaded without a GitHub account.",
+                 "Impact: neither Homebrew nor `zeno upgrade` can install {target}."] + fate)
 
 // Pushes the cask commit by its id, once it is shown to bring main nothing else but the board. Somebody
 // may have committed code here since the release was tagged, and pushing HEAD would publish that too.
@@ -564,7 +596,8 @@ fn push_cask(target, commit):
 fn stop_before_cask(target, others):
     fail(["v{target} is out, but main here holds code that is neither in it nor on origin:",
           others,
-          "Impact: pushing the cask's new checksum would push that code too, so neither was pushed.",
+          "Impact: pushing the cask's new checksum would push that code too, so neither was pushed, and the",
+          "tap still names the last release.",
           "To finish: move those commits to a branch of their own, so that main holds only the tag's code, the",
           "board and the cask, and run this again. Then bring them back."])
 
@@ -604,13 +637,73 @@ fn point_cask_at(target, sha):
                   "Impact: origin's cask still names the old checksum; the release itself is out.",
                   "Run this again to push it."])
 
+fn version_in(cask):
+    found = cask.split_lines().filter(fn(l) l.starts_with("  version \""))
+    return len(found) == 1 ? found[0].split("\"")[1] : ""
+
+// The tap's cask as it is on GitHub, or "" before the tap has one.
+fn cask_in_tap():
+    raw = "Accept: application/vnd.github.raw"
+    stdout, stderr, code = quiet $`gh api -H {raw} repos/{TAP}/contents/{TAP_CASK}` catch:
+        pass
+    if code == 0:
+        return stdout
+    if "HTTP 404" in stderr:
+        return ""
+    fail(["Could not read {TAP}'s {TAP_CASK}.",
+          stderr.trim(),
+          "Impact: there is no telling whether Homebrew offers the last release.",
+          "Check the network and gh auth status, then run this again."])
+
+// Whether the tap still has to be given the cask committed here.
+fn tap_is_behind():
+    here = cask_at("HEAD")
+    there = cask_in_tap()
+    return version_in(there) != version_in(here) or checksum_in(there) != checksum_in(here)
+
+// Gives the tap the cask committed here, and has Homebrew download the app by it.
+fn update_tap(target):
+    step("point the tap at v{target}")
+    unfinished = ["Impact: the release is out, but Homebrew does not offer it.",
+                  "Run this again: it finishes the tap."]
+    tap = quiet $`mktemp -d`.stdout.trim() + "/tap"
+    $`gh repo clone {TAP} {tap} -- -q --depth 1` catch:
+        fail(["Could not clone {TAP}."] + unfinished)
+    quiet $`mkdir -p {dir_name("{tap}/{TAP_CASK}")}`
+    write_file("{tap}/{TAP_CASK}", cask_at("HEAD"))
+    $`git -C {tap} add {TAP_CASK}`
+    if quiet $`git -C {tap} diff --cached --quiet`.ok:
+        print("The tap already has this cask.")
+    else:
+        subject = "zeno {target}"
+        $`git -C {tap} commit -q -m {subject}` catch:
+            fail(["git did not commit the tap's cask."] + unfinished)
+        $`git -C {tap} push -q origin HEAD` catch:
+            fail(["{TAP} refused the cask, most likely because somebody pushed to it meanwhile."] + unfinished)
+    if not quiet $`command -v brew >/dev/null`.ok:
+        print("Homebrew is not installed here, so nothing tried the tap's cask.")
+        return
+    name = TAP.replace("homebrew-", "")
+    // The tap alone, since `brew update` would also upgrade the Homebrew somebody is using. Homebrew
+    // loads a cask from a tap only once the person trusts it, which `brew install` of its full name does.
+    cask = "{name}/zeno"
+    $`brew tap {name} && git -C $(brew --repository {name}) pull -q --ff-only && HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_REQUIRE_TAP_TRUST=1 brew fetch --force --cask {cask}` catch:
+        fail(["Homebrew could not download {target} by the tap's new cask.",
+              "Impact: brew install and brew upgrade may fail for everybody until the tap is fixed.",
+              "What it said is above. Check {TAP}'s {TAP_CASK} against {CASK}, then try it by hand:",
+              "  brew update && brew fetch --cask {cask}"])
+
+fn released(target):
+    print(green("\nZeno {target} is out: https://github.com/{REPO}/releases/tag/v{target}"))
+
 // ---------------------------------------------------------------------------------------
 
 // The whole script runs again under a lock on this checkout, since two releases at once would replace
 // each other's build and draft. The lock ends with the process that holds it, however that ends.
 if get_env("ZENO_RELEASE_LOCKED") == "":
     lock = quiet $`git rev-parse --git-path zeno-release.lock`.stdout.trim()
-    code = quiet $`ZENO_RELEASE_LOCKED=1 /usr/bin/lockf -k -s -t 0 {lock} ./release {bump}`.code
+    again = prepare ? [bump, "--prepare"] : [bump]
+    code = quiet $`ZENO_RELEASE_LOCKED=1 /usr/bin/lockf -k -s -t 0 {lock} ./release {again}`.code
     // What lockf exits with when somebody else holds the lock. Nothing below exits with it.
     if code == 75:
         fail(["Another ./release is running in this checkout.",
@@ -629,7 +722,8 @@ if not quiet $`git merge-base --is-ancestor origin/main HEAD`.ok:
 if not quiet $`gh auth status -h github.com >/dev/null 2>&1`.ok:
     fail(["gh is not logged in to github.com.",
           "It is how this publishes the release and reads it back. Run: gh auth login"])
-require_private_repo()
+if not prepare:
+    require_public_repo()
 
 current = workspace_version()
 latest = latest_tag()
@@ -640,16 +734,25 @@ if checksum_in(cask_here) == "" or "\n  version \"" not in cask_here:
           "Restore it: git checkout -- {CASK}"])
 cask_committed = cask_at("HEAD")
 
-// Everything is out and the checksum is committed, but that commit was never pushed.
-if current == latest and completes(cask_committed, cask_at("origin/main")):
-    step("push the cask for v{current}")
-    if not push_cask(current, head_commit()):
-        fail(["origin/main refused the cask commit.",
-              "Impact: origin's cask still names the old checksum; the release itself is out.",
-              "Fetch, rebase onto origin/main, and run this again."])
-    print(green("\nZeno {current} is out: https://github.com/{REPO}/releases/tag/v{current}"))
-    print("Run this again to start the next release.")
-    exit(0)
+// Everything is out and the checksum is committed, but that commit was never pushed or never reached
+// the tap. A version that has no release of its own on GitHub was never the tap's to offer.
+if current == latest and marker_in(cask_committed) == "" and marker_in(cask_here) == "":
+    unpushed = completes(cask_committed, cask_at("origin/main"))
+    if unpushed or (is_complete(release_on_github(current), current) and tap_is_behind()):
+        if prepare:
+            fail(["{current} is out, but its casks are not all pushed.",
+                  "Impact: --prepare pushes nothing, so it cannot finish that release, and nothing was prepared.",
+                  "Run this without --prepare first, which finishes {current} and stops."])
+        if unpushed:
+            step("push the cask for v{current}")
+            if not push_cask(current, head_commit()):
+                fail(["origin/main refused the cask commit.",
+                      "Impact: origin's cask and the tap's still name the old checksum; the release itself is out.",
+                      "Fetch, rebase onto origin/main, and run this again."])
+        update_tap(current)
+        released(current)
+        print("Run this again to start the next release.")
+        exit(0)
 
 // Stopped between writing the checksum and committing it, the marker is only in the commit.
 pending_marker = marker_in(cask_here)
@@ -697,6 +800,19 @@ if tagged and not same_code("v{target}", "HEAD"):
           "Impact: this checkout can no longer build or finish what the tag names, and a pushed tag is not moved.",
           "To finish {target}: move those commits to a branch, so that main holds the tag's code, and run this again.",
           "To give it up: delete the '# Still' line from {CASK}, commit that, and release the next version."])
+if prepare and tagged:
+    fail(["v{target} is tagged already, so it is past preparing.",
+          "Impact: --prepare pushes nothing, so it cannot finish the release.",
+          "Run this without --prepare to finish it."])
+prepared = read_progress(target, "prepared")
+if prepared != "" and not prepare and not tagged and not same_code(prepared, "HEAD"):
+    changed = quiet $`git diff --stat {prepared} HEAD -- . :!.kan`.stdout.trim_right()
+    fail(["main's code has changed since {target} was prepared:",
+          changed,
+          "Impact: the prepared app is not what main holds, so nothing was pushed.",
+          "To release the prepared app: move those commits to a branch, so that main holds only board commits",
+          "since {prepared[:10]}, and run this again. To release the new code: ./release {bump} --prepare, which",
+          "takes the gate and builds again."])
 published = tagged and is_complete(release_on_github(target), target)
 gated = published or (bumped_in_head and gate_passed(target))
 identity = ""
@@ -818,17 +934,26 @@ if not gated:
 if not published:
     step("build and notarize {target}")
     built, sha = build_app(target, identity, profile)
+    if prepare:
+        write_progress(target, "prepared", built)
+        print(green("\nZeno {target} is built, notarized and checked, and nothing was pushed."))
+        print("Publish it with: ./release {bump}")
+        print("Until then commit nothing but the board to main, and leave .build/release-{target}/ in place.")
+        exit(0)
 
     step("publish v{target}")
-    require_private_repo()
+    require_public_repo()
     commit = commit_to_publish(target, built, tagged)
     if tag_on_origin(target) == "":
         push_release(target, commit)
     publish_release(target, commit, sha)
 
-step("verify and update the local cask for v{target}")
+step("download v{target} without an account")
 dir = quiet $`mktemp -d`.stdout.trim()
-artifact_sha = verify_artifact(target, dir, ["The release stays published; do not update the local cask."])
-point_cask_at(target, artifact_sha)
+download_as_anybody(target, dir)
+artifact_sha = verify_artifact(target, dir, ["The release stays published; do not update the casks."])
 
-print(green("\nZeno {target} is out: https://github.com/{REPO}/releases/tag/v{target}"))
+step("point the cask here at v{target}")
+point_cask_at(target, artifact_sha)
+update_tap(target)
+released(target)
