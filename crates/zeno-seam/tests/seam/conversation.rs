@@ -1284,6 +1284,64 @@ fn a_draft_sent_from_another_pane_does_not_come_back() {
     until_draft("window-1", "");
 }
 
+/// The first pane keeps the words the second one went on from, and can still be reopened with them.
+/// Opening the conversation after a relaunch must not take them for its latest draft.
+#[test]
+fn a_draft_finished_and_sent_in_another_pane_does_not_come_back_with_a_relaunch() {
+    let mut open = Open::built();
+    post(&mut open.control, "a", "@human", "ok to merge?");
+    leave_a_draft("half a reply");
+    show("window-1");
+    until_draft("window-1", "half a reply");
+    answer(save_draft("half a reply, done", 18, &["a"]));
+    assert_ok(&answer(post_draft()));
+    until_draft("window-1", "");
+    assert_ok(&answer(leave()));
+    until_shown("window-1", "");
+
+    // Twice, since the second relaunch reads what the first one wrote.
+    for _ in 0..2 {
+        quit_and_relaunch(&mut open);
+        show("window-1");
+        until_loaded("window-1");
+        until_draft("window-1", "");
+        until_addressed("window-1", &["a"]);
+        assert_ok(&answer(leave()));
+        until_shown("window-1", "");
+    }
+}
+
+#[test]
+fn a_relaunch_brings_back_the_later_of_two_drafts() {
+    let mut open = Open::built();
+    leave_a_draft("the first go");
+    show("window-1");
+    until_draft("window-1", "the first go");
+    answer(save_draft("a second, longer go", 19, &["a"]));
+    assert_ok(&answer(leave()));
+    until_shown("window-1", "");
+
+    quit_and_relaunch(&mut open);
+    show("window-1");
+    until_draft("window-1", "a second, longer go");
+}
+
+fn leave_a_draft(text: &str) {
+    show("window-1");
+    until_loaded("window-1");
+    answer(save_draft(text, u32::try_from(text.len()).unwrap(), &["a"]));
+    assert_ok(&answer(leave()));
+    until_shown("window-1", "");
+}
+
+fn quit_and_relaunch(open: &mut Open) {
+    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
+    open.turn.relaunch();
+    zeno::ffi::zeno_set_event_callback(Some(note));
+    forget_events();
+    start_window(&open.daemon.zeno_config(), &open.daemon.root().join("windows/window-1.toml"));
+}
+
 #[test]
 fn a_post_on_its_way_is_followed_by_the_pane_that_opens_next() {
     let (_open, relay) =

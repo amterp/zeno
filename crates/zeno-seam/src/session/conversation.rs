@@ -89,7 +89,8 @@ struct MessageBox {
     /// Which change to the draft this is, for the shell to tell an event's draft from a newer one.
     revision: u64,
     sending: Option<Sending>,
-    /// When a window last began to show it, against the other boxes; 0 for one read from the file.
+    /// When a window last began to show it, against the other boxes. The file keeps its rows in
+    /// this order.
     shown: u64,
     /// Its pane cannot come back, so the box is kept in memory only, for the group's next pane.
     pane_gone: bool,
@@ -135,6 +136,15 @@ impl MessageBox {
             self.write(opening);
         }
     }
+
+    /// What of it is worth writing down: words, or an answer picked.
+    fn unsent(&self) -> Option<&Draft> {
+        self.draft.as_ref().filter(|draft| holds_something(draft))
+    }
+}
+
+fn holds_something(draft: &Draft) -> bool {
+    !draft.text.is_empty() || draft.picked.is_some()
 }
 
 impl Boxes {
@@ -148,7 +158,7 @@ impl Boxes {
         match std::fs::read_to_string(&path) {
             Ok(text) => match saved::drafts_from_toml(&text) {
                 Ok(drafts) => Self {
-                    panes: drafts.into_iter().map(restored_draft).collect(),
+                    panes: (1..).zip(drafts).map(restored_draft).collect(),
                     file: Some((path, text)),
                 },
                 Err(error) => Self::unreadable(&path, &error),
@@ -203,23 +213,31 @@ impl Boxes {
 
     pub(super) fn save(&mut self) -> bool {
         let Some((path, written)) = &mut self.file else { return false };
-        let drafts: Vec<_> = self
-            .panes
-            .values()
-            .filter(|box_| !box_.pane_gone)
-            .filter_map(|box_| {
-                let draft = box_
-                    .draft
-                    .as_ref()
-                    .filter(|draft| !draft.text.is_empty() || draft.picked.is_some())?;
+        let mut boxes: Vec<_> = self.panes.values().collect();
+        boxes.sort_by_key(|box_| box_.shown);
+        let writable = |box_: &MessageBox| box_.unsent().filter(|_| !box_.pane_gone).cloned();
+        let drafts: Vec<_> = boxes
+            .iter()
+            .enumerate()
+            .filter_map(|(at, box_)| {
+                // An empty box that last showed its group is written too, even one whose pane is
+                // gone, when an older one has a draft, which would otherwise read back as the
+                // group's latest.
+                let same_group = |other: &&&MessageBox| other.group == box_.group;
+                let is_last = !boxes[at + 1..].iter().any(|later| same_group(&later));
+                let outdates_a_draft = || {
+                    let mut older = boxes[..at].iter().filter(same_group);
+                    is_last && box_.unsent().is_none() && older.any(|box_| writable(box_).is_some())
+                };
+                let draft = writable(box_).or_else(|| outdates_a_draft().then(Draft::default))?;
                 Some(SavedDraft {
                     pane: box_.pane.clone(),
                     daemon: box_.group.daemon.clone(),
                     group: box_.group.group.clone(),
-                    text: draft.text.clone(),
-                    to: draft.to.clone(),
+                    text: draft.text,
+                    to: draft.to,
                     against_delivery: draft.against_delivery,
-                    picked: draft.picked.clone(),
+                    picked: draft.picked,
                 })
             })
             .collect();
@@ -258,7 +276,8 @@ fn write_drafts(path: &Path, text: &str) -> io::Result<()> {
     File::open(parent)?.sync_all()
 }
 
-fn restored_draft(kept: SavedDraft) -> (PaneId, MessageBox) {
+/// The box a row of the file was written from, `shown` being the row's place in it.
+fn restored_draft((shown, kept): (u64, SavedDraft)) -> (PaneId, MessageBox) {
     let key = GroupKey { daemon: kept.daemon, group: kept.group };
     let draft = Draft {
         text: kept.text,
@@ -268,7 +287,10 @@ fn restored_draft(kept: SavedDraft) -> (PaneId, MessageBox) {
         picked: kept.picked,
     };
     let id = kept.pane.pane.clone();
-    (id, MessageBox::new(kept.pane, key, Some(draft)))
+    // A row with nothing in it opens as the conversation does, addressed to whoever wrote last.
+    let mut restored = MessageBox::new(kept.pane, key, holds_something(&draft).then_some(draft));
+    restored.shown = shown;
+    (id, restored)
 }
 
 /// What the app holds about a group some window shows.
@@ -638,8 +660,8 @@ fn box_may_return(mirror: Option<&Mirror>, pane: &PaneKey) -> bool {
 /// Gives `pane` its message box as a window begins to show it. A pane with none yet starts from the
 /// draft its group was last left with, and from where a post of it stands unless it was kept.
 fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
-    static SHOWINGS: AtomicU64 = AtomicU64::new(1);
     let boxes = &mut session.boxes;
+    let shown = 1 + boxes.panes.values().map(|box_| box_.shown).max().unwrap_or(0);
     if !boxes.panes.contains_key(&pane.pane) {
         let mut made = MessageBox::new(pane.clone(), group.clone(), None);
         if let Some(left) = boxes.last_shown(group) {
@@ -654,7 +676,7 @@ fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
     let box_ = boxes.panes.get_mut(&pane.pane).expect("made above when there was none");
     box_.pane.clone_from(pane);
     box_.group.clone_from(group);
-    box_.shown = SHOWINGS.fetch_add(1, Ordering::Relaxed);
+    box_.shown = shown;
 }
 
 /// Gives a window's keyboard back once the conversation it was on has closed, to the pane it was
@@ -1755,6 +1777,34 @@ mod tests {
 
     fn key(pane: &str) -> PaneKey {
         PaneKey::new(&DaemonId::new("local"), &PaneId::new(pane))
+    }
+
+    /// The pane a reply was sent from can expire before the one that still holds half of it, as
+    /// when they are on two machines and one of those is out of reach.
+    #[test]
+    fn a_sent_draft_stays_gone_after_its_pane_expires_before_an_older_one() {
+        let base = std::env::temp_dir().join(format!("zeno-drafts-{}", std::process::id()));
+        let base = base.to_str().unwrap();
+        let group = GroupKey { daemon: DaemonId::new("local"), group: "g".to_string() };
+        let half = Draft { text: "half a reply".to_string(), ..Draft::default() };
+        let mut boxes = Boxes::restore(base, "");
+        for (shown, pane, draft) in [(1, "older", Some(half)), (2, "sender", None)] {
+            let mut made = MessageBox::new(key(pane), group.clone(), draft);
+            made.shown = shown;
+            boxes.panes.insert(PaneId::new(pane), made);
+        }
+
+        // The second launch reads what the first wrote after the pane had gone.
+        for _ in 0..2 {
+            boxes.forget_gone(|pane| pane.pane.as_str() == "older");
+            assert!(boxes.save());
+            boxes = Boxes::restore(base, "");
+            let latest = boxes.last_shown(&group).expect("the group has a box");
+            assert_eq!(latest.draft, None, "the half reply came back");
+            let older = &boxes.panes[&PaneId::new("older")];
+            assert_eq!(older.unsent().map(|draft| draft.text.as_str()), Some("half a reply"));
+        }
+        std::fs::remove_file(format!("{base}.drafts.toml")).unwrap();
     }
 
     #[test]
