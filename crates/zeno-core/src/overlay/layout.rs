@@ -32,6 +32,10 @@ pub const ARROW_CORNER_PT: f64 = 10.0;
 /// part itself, and the shell draws around it.
 pub const SPOTLIGHT_OUTSET_PT: f64 = 3.0;
 
+/// The least height a card is cut to so that it fits past what is in its corner, which leaves room
+/// for its title and some of its text.
+const LEAST_CUT_PT: f64 = 100.0;
+
 /// The height of a fold's count and Show button.
 pub const FOLD_HEIGHT_PT: f64 = 28.0;
 
@@ -947,7 +951,7 @@ impl<'a> Pass<'a> {
             return emphasis_only(card, interior);
         }
         let budget = frame.budget_for(card);
-        let Some((size, clamped)) = self.stacked_size(card, interior, budget) else {
+        let Some((mut size, clamped)) = self.stacked_size(card, interior, budget) else {
             return CardPlacement::suspended(&card.id, Visibility::Hidden);
         };
         if state.folding && !editor {
@@ -974,6 +978,11 @@ impl<'a> Pass<'a> {
                 break;
             };
             cursor = past;
+            // A card already cut to the whole budget would never fit past anything.
+            let left = budget - cursor;
+            if !state.any_shown && size.height_pt + EPSILON >= budget && left >= LEAST_CUT_PT {
+                size.height_pt = left;
+            }
             rect = stacked_rect(stack.position, interior, cursor, size);
         }
         let area = size.width_pt * size.height_pt;

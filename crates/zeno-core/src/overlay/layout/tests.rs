@@ -566,6 +566,19 @@ fn a_hud_steps_past_the_message_stack_in_its_corner() {
 }
 
 #[test]
+fn a_card_too_tall_for_its_stack_is_cut_to_what_an_obstacle_leaves() {
+    let card = inside("tall", WINDOW_TARGET, Position::TopRight, 1);
+    let mut measured = geometry(Vec::new(), &[("tall", 240.0, 2000.0)]);
+    let whole = rect(&place(&measured, std::slice::from_ref(&card)), "tall");
+
+    let bar = Rect::new(700.0, 8.0, 292.0, 60.0);
+    measured.reserved.push(Reserved { rect: bar, layer: Layer::Messages });
+    let below = rect(&place(&measured, &[card]), "tall");
+    assert!(!below.overlaps(&bar));
+    assert_eq!(below.bottom(), whole.bottom(), "still inside the stack's budget");
+}
+
+#[test]
 fn a_message_steps_past_an_open_find_bar_in_its_corner() {
     let mut message = inside("message", WINDOW_TARGET, Position::TopRight, 1);
     message.layer = Layer::Messages;

@@ -198,30 +198,24 @@ struct OverlayCardContent: View {
   var reply = OverlayReplyActions()
   /// The send chord as drawn on a keycap.
   var chord = ""
+  /// The height the card has to keep to when it was given less than it needs, or nil.
+  var heightPt: CGFloat?
+
+  /// The least of a body worth scrolling by itself, about two lines.
+  private static let leastBodyPt: CGFloat = 40
 
   @Environment(\.paneLook) private var look
 
   var body: some View {
-    VStack(alignment: .leading, spacing: model.size.spacingPt) {
-      heading
-      if !model.body.isEmpty {
-        MarkdownBlocksView(blocks: model.body)
-          .font(model.size.body)
-      }
-      if !model.status.isEmpty {
-        Text(model.status).font(model.size.status).foregroundStyle(look.dimText)
-      }
-      if model.asks, let draft {
-        OverlayReplyArea(
-          choices: model.choices, composer: model.composer, draft: draft,
-          answerable: model.answerable, chord: chord, actions: reply)
-      }
-      buttons
-      if !model.provenance.isEmpty {
-        Text(model.provenance)
-          .font(model.size.footer)
-          .foregroundStyle(look.dimText)
-          .accessibilityLabel("From \(model.provenance)")
+    Group {
+      if let heightPt {
+        cut.frame(height: max(heightPt - 2 * model.size.paddingPt, 0), alignment: .top)
+      } else {
+        column {
+          heading
+          text
+          below
+        }
       }
     }
     .padding(model.size.paddingPt)
@@ -238,6 +232,66 @@ struct OverlayCardContent: View {
       })
   }
 
+  private func column(@ViewBuilder _ parts: () -> some View) -> some View {
+    VStack(alignment: .leading, spacing: model.size.spacingPt, content: parts)
+  }
+
+  /// The card in less height than it needs. The title and the close button stay put. The body
+  /// scrolls, or everything under the title does when the rest leaves the body no room.
+  private var cut: some View {
+    ViewThatFits(in: .vertical) {
+      if !model.body.isEmpty {
+        column {
+          heading
+          scrolling { text }
+            .frame(minHeight: Self.leastBodyPt, idealHeight: Self.leastBodyPt, maxHeight: .infinity)
+          below
+        }
+      }
+      column {
+        heading
+        scrolling {
+          column {
+            text
+            below
+          }
+        }
+      }
+    }
+  }
+
+  private func scrolling(@ViewBuilder _ content: () -> some View) -> some View {
+    ScrollView(.vertical) {
+      content().frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .scrollIndicatorsFlash(onAppear: true)
+  }
+
+  @ViewBuilder private var text: some View {
+    if !model.body.isEmpty {
+      MarkdownBlocksView(blocks: model.body)
+        .font(model.size.body)
+    }
+  }
+
+  @ViewBuilder private var below: some View {
+    if !model.status.isEmpty {
+      Text(model.status).font(model.size.status).foregroundStyle(look.dimText)
+    }
+    if model.asks, let draft {
+      OverlayReplyArea(
+        choices: model.choices, composer: model.composer, draft: draft,
+        answerable: model.answerable, chord: chord, actions: reply)
+    }
+    buttons
+    if !model.provenance.isEmpty {
+      Text(model.provenance)
+        .font(model.size.footer)
+        .foregroundStyle(look.dimText)
+        .accessibilityLabel("From \(model.provenance)")
+    }
+  }
+
   private var tone: OverlayTone { OverlayTone(model.tone) }
 
   private var toneColor: Color { Color(nsColor: tone.text(on: look.surface).color) }
@@ -251,6 +305,7 @@ struct OverlayCardContent: View {
       }
       if !model.title.isEmpty {
         Text(model.title).font(model.size.title).foregroundStyle(look.text)
+          .lineLimit(heightPt == nil ? nil : 2)
           .fixedSize(horizontal: false, vertical: true)
       }
       Spacer(minLength: 4)

@@ -174,6 +174,10 @@ final class OverlayHost {
     let chrome: OverlayCardChrome
     let hosting: OverlayHostingView<AnyView>
     var model: OverlayCardModel
+    /// What the card needs to show all of itself.
+    var wholePt: CGSize?
+    /// The height it is drawn at while it was given less than that.
+    var cutPt: CGFloat?
   }
 
   init() {
@@ -405,11 +409,10 @@ final class OverlayHost {
       let (place, covers) = targets.overlayPlace(of: target, in: view)
       return OverlayGeometry.geometry(id: target.id, of: place, in: view, covers: covers)
     }
-    let hostings =
-      cards.compactMap { card in drawn[card.id].map { (card.id, $0.hosting) } }
-      + messageOrder.compactMap { id in drawnMessages[id].map { (id, $0.hosting) } }
-    request.measured = hostings.map { id, hosting in
-      let size = hosting.fittingSize
+    let sizes =
+      cards.compactMap { card in wholeSize(of: card.id).map { (card.id, $0) } }
+      + messageOrder.compactMap { id in drawnMessages[id].map { (id, $0.hosting.fittingSize) } }
+    request.measured = sizes.map { id, size in
       var measured = Zeno_OverlayMeasuredCard()
       measured.id = id
       measured.widthPt = Double(size.width)
@@ -421,6 +424,16 @@ final class OverlayHost {
     if let focused = focusedCard { request.focusedCard = focused }
     request.expandedStacks = expandedStacks.sorted()
     return request
+  }
+
+  /// What a card needs to show all of itself. One drawn cut keeps the size it had before that, or
+  /// it would never be given more room again.
+  private func wholeSize(of id: String) -> CGSize? {
+    guard let card = drawn[id] else { return nil }
+    if card.cutPt != nil, let whole = card.wholePt { return whole }
+    let whole = card.hosting.fittingSize
+    drawn[id]?.wholePt = whole
+    return whole
   }
 
   private func ask(_ request: Zeno_LayoutOverlays) -> Zeno_OverlayLayout? {
@@ -481,6 +494,7 @@ final class OverlayHost {
       if shown, placement.hasRing { rings.append(OverlayGeometry.rect(placement.ring)) }
       if let drawn = drawn[card.id] {
         if shown, placement.hasRect {
+          cut(card, to: placement.rect.heightPt)
           place(drawn, at: placement)
           pinned = pinned || drawn.model.hostAction != nil
         } else {
@@ -517,6 +531,7 @@ final class OverlayHost {
       if var existing = drawn[card.id] {
         if existing.model != model || rechorded {
           existing.model = model
+          existing.cutPt = nil
           existing.hosting.rootView = content(model, card: card)
           existing.chrome.setAccessibilityLabel(Self.label(model))
           drawn[card.id] = existing
@@ -552,7 +567,9 @@ final class OverlayHost {
     model.title.isEmpty ? "Overlay" : model.title
   }
 
-  private func content(_ model: OverlayCardModel, card: Zeno_OverlayCardView) -> AnyView {
+  private func content(
+    _ model: OverlayCardModel, card: Zeno_OverlayCardView, heightPt: CGFloat? = nil
+  ) -> AnyView {
     let id = card.id
     let actions = OverlayCardActions(
       button: { [weak self] button in self?.pressed(button, on: id) },
@@ -563,7 +580,7 @@ final class OverlayHost {
       OverlayCardContent(
         model: model, actions: actions, draft: model.asks ? draft(for: id, model) : nil,
         reply: replyActions(for: id, choices: model.choices),
-        chord: BannerReplyField.chord(sendChord())
+        chord: BannerReplyField.chord(sendChord()), heightPt: heightPt
       ).inPaneLook())
   }
 
@@ -674,6 +691,15 @@ final class OverlayHost {
     guard messageShown[id] != shown else { return }
     messageShown[id] = shown
     messages?.messageCard(id, shown: shown)
+  }
+
+  /// Has a card keep its title and buttons inside `heightPt` when it needs more than that.
+  private func cut(_ card: Zeno_OverlayCardView, to heightPt: CGFloat) {
+    guard let existing = drawn[card.id], let whole = existing.wholePt else { return }
+    let wanted = heightPt < whole.height - 1 ? heightPt : nil
+    guard wanted != existing.cutPt else { return }
+    drawn[card.id]?.cutPt = wanted
+    existing.hosting.rootView = content(existing.model, card: card, heightPt: wanted)
   }
 
   private func place(_ drawn: DrawnCard, at placement: Zeno_OverlayPlacement) {

@@ -384,6 +384,55 @@ struct OverlayHostTests {
     #expect(shared.host.chrome(for: "c2")?.isHidden == false)
   }
 
+  @Test("a card given less height than it needs stays inside it, and is whole again with room")
+  func aCutCardStaysInItsBox() throws {
+    let fixture = Fixture()
+    var tall = card()
+    tall.content.body = (1...6).map { line in
+      var block = Zeno_MarkdownBlock()
+      var run = Zeno_MarkdownRun()
+      run.text = "Line \(line) of the tide report."
+      block.paragraph.runs = [run]
+      return block
+    }
+    tall.content.actions = (0..<4).map { index in
+      var button = Zeno_OverlayCardButton()
+      button.id = String(index)
+      button.label = "Sail on the evening tide \(index)"
+      return button
+    }
+    var givenPt = 210.0
+    fixture.answer = { request in
+      var layout = self.roomy(request)
+      layout.placements[0].rect.heightPt = min(givenPt, request.measured[0].heightPt)
+      return layout
+    }
+    fixture.host.apply(changed(targets: [target()], cards: [tall]))
+    fixture.host.layoutNow()
+    let whole = try #require(fixture.asked.last?.measured.first?.heightPt)
+    #expect(whole > givenPt)
+    let chrome = try #require(fixture.host.chrome(for: "c1"))
+    #expect(Double(chrome.cardRect.height) == givenPt)
+    #expect(Double(chrome.content.fittingSize.height) == givenPt)
+    #expect(scrolls(in: chrome.content))
+
+    givenPt = 90
+    fixture.host.layoutNow()
+    #expect(
+      Double(chrome.content.fittingSize.height) == givenPt, "too short for the buttons as well")
+
+    givenPt = 1000
+    fixture.host.layoutNow()
+    #expect(fixture.asked.last?.measured.first?.heightPt == whole, "it still asks for all it needs")
+    #expect(Double(chrome.content.fittingSize.height) == whole)
+    #expect(!scrolls(in: chrome.content))
+  }
+
+  private func scrolls(in view: NSView) -> Bool {
+    view.layoutSubtreeIfNeeded()
+    return view is NSScrollView || view.subviews.contains(where: scrolls)
+  }
+
   /// Every card shown at the size it was measured.
   private func roomy(_ request: Zeno_LayoutOverlays) -> Zeno_OverlayLayout {
     var layout = shown(request, ids: request.measured.map(\.id))
