@@ -6,11 +6,13 @@ local M = {}
 
 -- Plays the scene the tour last wrote to `$1/cue`: a sequence number, a scene and up to three
 -- arguments, one per line. The pane's shell waits for the background reporter. The OSC 133
--- prompt mark tells Zeno to let the reporter's states drive the pane while the shell waits.
+-- prompt mark tells Zeno to let the reporter's states drive the pane while the shell waits. A
+-- terminal clears a prompt when it is resized, for the shell to draw again, and redraw=0 says
+-- that nothing will.
 M.agent = [=[
 dir=$1
 if [ "$#" -eq 1 ]; then
-  printf '\033[H\033[2J\033[3J\033]133;A\007'
+  printf '\033[H\033[2J\033[3J\033]133;A;redraw=0\007'
   /bin/sh "$0" "$dir" report &
   wait "$!"
   exit "$?"
