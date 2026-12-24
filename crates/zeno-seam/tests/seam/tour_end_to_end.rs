@@ -25,7 +25,9 @@ use zeno_daemon_proto as daemon_proto;
 use zeno_harness::requests::until_text;
 use zeno_harness::{Control, Daemon, PATIENCE, until};
 
-use crate::workspace::{answer, in_window, quiet_session, until_open_window, until_workspace};
+use crate::workspace::{
+    answer, display, in_window, quiet_session, report_displays, until_open_window, until_workspace,
+};
 
 #[test]
 fn the_tour_runs_from_absent_config_through_skip_replay_and_cleanup() {
@@ -348,9 +350,20 @@ fn keep_ttl_banner(after_seq: u64) -> Option<Banner> {
 fn the_tour_credits_keyboard_gestures_and_leaves_with_its_window() {
     let _turn = quiet_session();
     let daemon = Daemon::start_built();
+    let desk = WindowRect { x: 0.0, y: 0.0, width: 2560.0, height: 1440.0 };
+    report_displays(&[display("desk", desk, true)]);
     open_first_window(&daemon);
 
     let (practice, pane) = start_practice(&daemon);
+    until_workspace(&mut daemon.connect(), "the large, centered practice window", |workspace| {
+        workspace.windows.iter().any(|entry| {
+            entry.window_id == practice
+                && entry.presentation.as_ref().and_then(|p| p.frame.as_ref()).is_some_and(|r| {
+                    (r.x_points, r.y_points, r.width_points, r.height_points)
+                        == (480.0, 220.0, 1600.0, 1000.0)
+                })
+        })
+    });
 
     let welcome = until_cards(&practice, |cards| has(cards, "Welcome to Zeno"));
     show(&practice, &welcome);

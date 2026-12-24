@@ -6,6 +6,7 @@
 
 local demo = require("lib.demo")
 local canvas_page = require("lib.canvas")
+local practice_frame = require("lib.frame")
 
 local FINISH = 11
 local STEP_COUNT = 10
@@ -950,6 +951,7 @@ local function start_new_tour()
   if starting then return failure("A tour is already starting.") end
   starting = true
   local epoch = pause_epoch
+  local frame, display = practice_frame.practice(zeno.displays(), zeno.window.focused())
   local made = zeno.window.new {
     machine = zeno.machine.daemon,
     operation = operation_id("start"),
@@ -958,6 +960,9 @@ local function start_new_tour()
   starting = false
   if made.outcome ~= "done" or not made.window then
     return failure(made.reason or "Could not open the practice window.")
+  end
+  if frame then
+    zeno.window.set_frame(made.window, frame, { operation = operation_id("size"), display = display })
   end
   local s = { window = made.window, step = 0, spotlight = false }
   refused_window = nil

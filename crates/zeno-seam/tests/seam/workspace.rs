@@ -1098,7 +1098,7 @@ fn report_opening(window: &str, at: WindowRect) {
     )));
 }
 
-fn display(id: &str, frame: WindowRect, primary: bool) -> report_displays::Display {
+pub(crate) fn display(id: &str, frame: WindowRect, primary: bool) -> report_displays::Display {
     report_displays::Display {
         id: id.to_string(),
         name: id.to_string(),
@@ -1109,7 +1109,7 @@ fn display(id: &str, frame: WindowRect, primary: bool) -> report_displays::Displ
     }
 }
 
-fn report_displays(displays: &[report_displays::Display]) {
+pub(crate) fn report_displays(displays: &[report_displays::Display]) {
     report_displays_and_frames(displays, &[]);
 }
 
