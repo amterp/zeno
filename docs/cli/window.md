@@ -62,7 +62,8 @@ than one - so a pane's row says which machine it is on, and only while more than
 Beside each state is how long the pane has been in it, in the largest whole unit: `45s`, `12m`,
 `3h`, `2d`. `▸` marks the pane the window's keyboard is on. `(off screen)` means the pane exists and the window
 is not showing it, which is ordinary: a tab that is not on screen still holds its panes, and they
-are still running.
+are still running. `(not in the sidebar)` marks a pane made with `--no-sidebar`, which this command
+lists though the sidebar does not.
 
 Hidden panes follow the window's own tabs, under `hidden`: panes somebody took out of every window
 with `zeno pane hide` or made with `pane new --hidden` (`zeno docs agents`, "Out of sight").

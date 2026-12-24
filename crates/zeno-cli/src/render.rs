@@ -1431,6 +1431,9 @@ impl Rows<'_> {
         if drawn && !hidden && !pane.on_screen {
             line.push_str(&styled("  (off screen)", QUIET));
         }
+        if pane.show_in_sidebar == Some(false) {
+            line.push_str(&styled("  (not in the sidebar)", QUIET));
+        }
         // A helper not listed under its parent - in a tab of the window's, or with its parent gone
         // or out of sight - still says whose it is.
         if depth == 0 && !pane.parent.is_empty() {
@@ -3807,6 +3810,41 @@ mod tests {
 
     /// A hidden pane's row in `--json` says what its agent is doing in the same fields a row in
     /// the window does, so one filter reads both.
+    #[test]
+    fn a_pane_left_out_of_the_sidebar_says_so_on_its_row() {
+        use zeno_proto::{RosterChanged, RosterPane, RosterTab, Window};
+        let pane = |name: &str, show_in_sidebar| RosterPane {
+            pane_id: name.to_string(),
+            callsign: name.to_string(),
+            on_screen: true,
+            show_in_sidebar,
+            ..RosterPane::default()
+        };
+        let window = Window {
+            roster: Some(RosterChanged {
+                tabs: vec![RosterTab {
+                    tab_id: "t1".to_string(),
+                    on_screen: true,
+                    panes: vec![
+                        pane("otter", None),
+                        pane("cobalt", Some(true)),
+                        pane("maple", Some(false)),
+                    ],
+                    ..RosterTab::default()
+                }],
+                ..RosterChanged::default()
+            }),
+            ..Window::default()
+        };
+
+        let text = unstyled(&window_text(&window, 0, Others::All, false, &Local::default()));
+
+        let marked: Vec<&str> =
+            text.lines().filter(|line| line.contains("(not in the sidebar)")).collect();
+        assert_eq!(marked.len(), 1, "{text}");
+        assert!(marked[0].contains("maple"), "{text}");
+    }
+
     #[test]
     fn a_hidden_pane_carries_what_its_agent_is_doing() {
         use zeno_proto::{
