@@ -1,5 +1,8 @@
-# The release script uses this file to resume an interrupted release and record
-# the verified ZIP checksum. The public tap stays frozen while releases are private.
+# Zeno's Homebrew cask, kept in github.com/amterp/zeno as packaging/homebrew/zeno.rb
+# and copied to amterp/homebrew-tap by ./release, so change it there.
+#
+# It is kept with the app because a new bundle layout moves the `binary` path. The
+# release script also reads it to tell which release is under way.
 #
 # One cask rather than a cask and a formula, because the app and the CLI are one
 # artifact: `zeno-cli` is a file inside the bundle, built from the same commit
@@ -19,6 +22,10 @@ cask "zeno" do
     url :url
     strategy :github_latest
   end
+
+  # Zeno upgrades itself from its app menu. With this, Homebrew goes by the version
+  # of the app rather than of its own record, and leaves a newer one alone.
+  auto_updates true
 
   # The version dependency checks the major release. Refuse older Tahoe versions
   # before Homebrew replaces an installed app.
@@ -46,20 +53,23 @@ cask "zeno" do
   # because once the bundle is gone it points at nothing and the only thing that
   # would have repaired it is the app that just left. Trashed rather than
   # deleted, because brew runs every `delete:` through sudo, existing file or
-  # not, and an upgrade is an uninstall: each one asked for a password, and
-  # under `zeno upgrade` it asked in a tab whose window had already quit.
-  # Brew reads this stanza from the version being replaced, so the first
-  # upgrade off a release that still says `delete:` asks once more.
+  # not, and an upgrade is an uninstall: each one would ask for a password,
+  # after the window it asks in has quit.
   uninstall quit:  "dev.amterp.zeno",
             trash: "~/.zeno/bin/zeno"
 
   zap trash: [
     "~/.zeno",
+    "~/Library/Application Support/Zeno",
     "~/Library/Preferences/dev.amterp.zeno.plist",
     "~/Library/Saved Application State/dev.amterp.zeno.savedState",
   ]
 
   caveats <<~EOS
+    To upgrade, choose Upgrade zeno in the app menu or run `zeno upgrade`, which
+    keep the old app so that you can go back to it. `brew upgrade` works too, and
+    deletes the old app.
+
     `zeno` is now on your PATH and drives the running window:
 
       zeno window
@@ -70,8 +80,11 @@ cask "zeno" do
     your shell finds first only decides which build answers.
 
     Zeno starts a session daemon that outlives the app on purpose, so quitting
-    costs you nothing and your agents keep working. `brew uninstall --zap zeno`
-    is what stops them.
+    costs you nothing and your agents keep working. Uninstalling does not stop
+    them either, with --zap or without. To stop them, quit Zeno and run this
+    before you uninstall:
+
+      kill $(lsof -t ~/.zeno/daemon/release.sock.lock)
 
     The first launch may ask for permissions. They say Zeno, and the request came
     from a program running in one of your panes. Answering once covers the panes you
