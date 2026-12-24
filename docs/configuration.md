@@ -1473,6 +1473,8 @@ Removing or changing an attached local daemon takes effect when Zeno is relaunch
 at the foot of the agent list names the blocks still waiting. Correcting a local block whose
 daemon has never attached takes effect on save. A file that will not parse changes nothing at all,
 which means an editor that saves halfway through a thought cannot leave you running half a config.
+At launch, Zeno opens on this machine's daemon with its default settings, and says at the foot of
+the agent list what is wrong with the file until you fix it.
 
 **In a standalone config, either `[keymap]` or `[text]` can be refused alone.** A line Zeno
 cannot use refuses that block and the rest of the file still applies, including `[[daemon]]`.

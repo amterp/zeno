@@ -71,6 +71,7 @@ mod text_size;
 mod tour_end_to_end;
 mod unanswered;
 mod unreachable;
+mod unread_config;
 mod untypeable;
 mod upgrading;
 mod view;

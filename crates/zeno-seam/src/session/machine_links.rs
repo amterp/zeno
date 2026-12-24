@@ -119,6 +119,15 @@ pub(super) fn configure(daemons: &[Daemon], sync_harnesses: bool, retry_refused:
     }
 }
 
+/// Makes the local daemon own the workspace when the config file could not be read, as an empty
+/// configuration does. A daemon already told of SSH machines is left alone, since it keeps a
+/// workspace and an empty list would delete them.
+pub(crate) fn configure_without_config() {
+    if poison::lock(&CURRENT, "machine link configuration").owner.is_none() {
+        configure(&[], false, false);
+    }
+}
+
 pub(super) fn reset() {
     let _ = take_coordinator();
     remember_in(None);
@@ -809,6 +818,20 @@ mod tests {
         remember_in(Some(&directory));
         configure(&[second, first], false, true);
         assert_eq!(take_coordinator(), Some(original));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_config_that_did_not_read_leaves_the_saved_ssh_machines_alone() {
+        let _turn = crate::testing::fresh_session();
+        let directory =
+            std::env::temp_dir().join(format!("zeno-unread-config-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let socket = directory.join("nobody.sock");
+        write_owner(&directory.join("ssh-coordinator"), &socket).unwrap();
+        remember_in(Some(&directory));
+        configure_without_config();
+        assert_eq!(take_coordinator(), None, "an empty list would delete them");
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

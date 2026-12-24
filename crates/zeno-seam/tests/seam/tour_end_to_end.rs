@@ -95,7 +95,7 @@ fn the_tour_runs_from_absent_config_through_skip_replay_and_cleanup() {
     assert!(!config.exists());
 }
 
-struct DetachSession<'a>(&'a zeno::testing::Turn);
+pub(crate) struct DetachSession<'a>(pub(crate) &'a zeno::testing::Turn);
 
 impl Drop for DetachSession<'_> {
     fn drop(&mut self) {
@@ -103,7 +103,7 @@ impl Drop for DetachSession<'_> {
     }
 }
 
-struct SocketLink(PathBuf);
+pub(crate) struct SocketLink(pub(crate) PathBuf);
 
 impl Drop for SocketLink {
     fn drop(&mut self) {

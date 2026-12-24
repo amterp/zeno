@@ -5404,6 +5404,7 @@ fn apply_config(path: &str, may_be_absent: bool) {
         // Nobody can say what a file that did not read asked for, and it may have asked for a
         // page that runs nothing, so until it reads a canvas gets the row that allows nothing.
         session::set_canvas_policy(canvas::CanvasPolicyMode::NoScripts);
+        session::machine_links::configure_without_config();
         return;
     };
     session::startup::set_config_path(path, false);

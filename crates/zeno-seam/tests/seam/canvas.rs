@@ -179,8 +179,8 @@ fn a_config_refused_at_launch_leaves_an_html_canvas_nothing() {
     let html = made(answer(open_html(&opener, b"<p>Static</p>"), &opener)).pane_id;
     assert!(page(&html).allow_network, "the file that read asked for the default");
 
-    // Launching again in the same session, because a window whose file is refused follows no
-    // daemon and so has no pane to open a canvas beside.
+    // Launching again in the same session, because a window whose file is refused follows
+    // none of the daemons it names and so has no pane there to open a canvas beside.
     std::fs::write(&config, format!("canvas_scripts = false\n{base}")).unwrap();
     let launched = answer(
         request::Payload::Startup(Startup {
