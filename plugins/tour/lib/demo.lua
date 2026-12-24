@@ -167,6 +167,10 @@ play() {
   case $scene in
     audit)
       log=
+      rest
+      report idle
+      nap 4 || return
+      box=
       began=$ticks
       add you "Audit the auth token refresh path and flag any risks"
       work "Reading src/auth/refresh.rs" || return
