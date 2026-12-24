@@ -499,6 +499,99 @@ enum BannerFocus: Hashable {
   case answer(Int)
 }
 
+/// A banner's parts from the top, within a height: the message and its answers scroll in the room
+/// the other parts leave, and the line saying the message goes on is there while any of it is cut.
+///
+/// The height is the smaller of `limitPt` and what the card is given, which the core cuts to the
+/// window.
+struct BannerColumn: Layout {
+  enum Part: LayoutValueKey {
+    case fixed, message, goesOn, answers
+    static let defaultValue = Part.fixed
+  }
+
+  var limitPt: CGFloat = .infinity
+  /// The message goes on in the conversation, however much of it is drawn here.
+  var continues = false
+
+  static let spacingPt: CGFloat = 6
+  static let leastMessagePt: CGFloat = 40
+  static let leastAnswersPt: CGFloat = 28
+
+  struct Share: Equatable {
+    var messagePt: CGFloat
+    var answersPt: CGFloat
+    /// Whether the line saying that the message goes on is drawn.
+    var saysItGoesOn: Bool
+  }
+
+  /// What the message and the answers get of `roomPt`, which the line that the message goes on,
+  /// `linePt` with its gap, comes out of when it is drawn. The message gives way first, down to a
+  /// couple of lines, since the answers are what the person has to reach.
+  static func share(
+    messagePt: CGFloat, answersPt: CGFloat, linePt: CGFloat, roomPt: CGFloat, continues: Bool
+  ) -> Share {
+    func share(roomPt: CGFloat, saysItGoesOn: Bool) -> Share {
+      let answers = min(answersPt, max(leastAnswersPt, roomPt - min(messagePt, leastMessagePt)))
+      return Share(
+        messagePt: max(0, min(messagePt, roomPt - answers)), answersPt: answers,
+        saysItGoesOn: saysItGoesOn)
+    }
+    let whole = share(roomPt: roomPt, saysItGoesOn: false)
+    guard continues || whole.messagePt < messagePt else { return whole }
+    return share(roomPt: roomPt - linePt, saysItGoesOn: true)
+  }
+
+  /// Each part's height at `width`; nil for a line that is not drawn.
+  private func heights(_ parts: Subviews, width: CGFloat?, within givenPt: CGFloat?) -> [CGFloat?] {
+    let whole = parts.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+    let kinds = parts.map { $0[Part.self] }
+    func total(_ part: Part) -> CGFloat {
+      zip(kinds, whole).reduce(0) { $1.0 == part ? $0 + $1.1 : $0 }
+    }
+    let alwaysDrawn = kinds.filter { $0 != .goesOn }.count
+    let taken = total(.fixed) + Self.spacingPt * CGFloat(max(0, alwaysDrawn - 1))
+    let share = Self.share(
+      messagePt: total(.message), answersPt: total(.answers),
+      linePt: total(.goesOn) + Self.spacingPt, roomPt: min(limitPt, givenPt ?? .infinity) - taken,
+      continues: continues)
+    return zip(kinds, whole).map { kind, height -> CGFloat? in
+      switch kind {
+      case .fixed: return height
+      case .message: return share.messagePt
+      case .answers: return share.answersPt
+      case .goesOn: return share.saysItGoesOn ? height : nil
+      }
+    }
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let drawn = heights(subviews, width: proposal.width, within: proposal.height).compactMap { $0 }
+    let width =
+      proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+    return CGSize(
+      width: width, height: drawn.reduce(0, +) + Self.spacingPt * CGFloat(max(0, drawn.count - 1)))
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    var y = bounds.minY
+    let heights = heights(subviews, width: bounds.width, within: proposal.height)
+    for (part, height) in zip(subviews, heights) {
+      guard let height else {
+        // A layout has to place every part, and the card clips what is past its edge.
+        part.place(at: CGPoint(x: bounds.maxX + 10_000, y: bounds.minY), proposal: .zero)
+        continue
+      }
+      part.place(
+        at: CGPoint(x: bounds.minX, y: y),
+        proposal: ProposedViewSize(width: bounds.width, height: height))
+      y += height + Self.spacingPt
+    }
+  }
+}
+
 struct BannerCard: View {
   let banner: Zeno_Banner
   @ObservedObject var board: BannerBoard
@@ -508,11 +601,13 @@ struct BannerCard: View {
   var conversation: String?
   let onLeave: () -> Void
   let endComposition: () -> Bool
-  /// How tall the message may draw before it scrolls, so that every banner in the stack fits
+  /// How tall the card may be before its message scrolls, so that every banner in the stack fits
   /// the window.
-  var bodyLimit: CGFloat = .infinity
+  var limitPt: CGFloat = .infinity
   @FocusState private var focus: BannerFocus?
   @Environment(\.paneLook) private var look
+
+  static let paddingPt: CGFloat = 10
 
   var body: some View {
     HStack(alignment: .top, spacing: 8) {
@@ -524,7 +619,7 @@ struct BannerCard: View {
         state: author?.state)
       content
     }
-    .padding(10)
+    .padding(Self.paddingPt)
     .frame(width: BannerHost.width, alignment: .leading)
     .background(look.background)
     .overlay(alignment: .leading) {
@@ -541,28 +636,35 @@ struct BannerCard: View {
   private var shownAuthor: String { caption.title }
 
   private var content: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    BannerColumn(limitPt: limitPt - 2 * Self.paddingPt, continues: banner.more) {
       header
       ScrollView(.vertical) {
-        VStack(alignment: .leading, spacing: 6) { messageBody }
-          .frame(maxWidth: .infinity, alignment: .leading)
+        messageBody.frame(maxWidth: .infinity, alignment: .leading)
       }
-      .frame(maxHeight: bodyLimit)
-      .fixedSize(horizontal: false, vertical: true)
+      .layoutValue(key: BannerColumn.Part.self, value: .message)
+      Text("More in the conversation")
+        .font(.caption)
+        .foregroundStyle(look.dimText)
+        // A reader hears all of a message that is only cut.
+        .accessibilityHidden(!banner.more)
+        .layoutValue(key: BannerColumn.Part.self, value: .goesOn)
       if !banner.answers.isEmpty {
-        AnswerButtons(
-          answers: banner.answers, picked: banner.hasPicked ? Int(banner.picked) : nil,
-          recommended: banner.hasRecommended ? Int(banner.recommended) : nil,
-          enabled: banner.replyable && !board.pending(banner), focus: $focus,
-          focusing: { .answer($0) },
-          onPick: { board.pick($0, in: banner) }, onTabOut: { _ in focus = .reply }
-        )
+        ScrollView(.vertical) {
+          AnswerButtons(
+            answers: banner.answers, picked: banner.hasPicked ? Int(banner.picked) : nil,
+            recommended: banner.hasRecommended ? Int(banner.recommended) : nil,
+            enabled: banner.replyable && !board.pending(banner), focus: $focus,
+            focusing: { .answer($0) },
+            onPick: { board.pick($0, in: banner) }, onTabOut: { _ in focus = .reply }
+          )
+        }
         .onKeyPress(phases: .down) { press in
           guard board.sends(press) else { return .ignored }
           board.send(banner)
           return .handled
         }
         .onExitCommand { onLeave() }
+        .layoutValue(key: BannerColumn.Part.self, value: .answers)
       }
       if !banner.waitingAuthor.isEmpty {
         Text("\(banner.waitingAuthor) wrote since")
@@ -631,9 +733,6 @@ struct BannerCard: View {
         .fixedSize(horizontal: false, vertical: true)
     } else {
       MarkdownBlocksView(blocks: banner.body)
-      if banner.more {
-        Text("More in the conversation").font(.caption).foregroundStyle(look.dimText)
-      }
     }
   }
 
@@ -838,19 +937,16 @@ public final class BannerHost: MessageCards {
     }
   }
 
-  /// How tall each banner's message may draw, so that `full` banners and the summary line fit a
-  /// window `roomPt` tall: the core folds a message card that does not fit, and the one folded
-  /// would be one the person cannot reach. The rest of a banner (header, answers, reply field)
-  /// is reckoned from what it takes with a question's answers on one row.
-  static func bodyLimit(roomPt: CGFloat, full: Int, summary: Bool) -> CGFloat {
+  /// How tall each banner may be, so that `full` banners and the summary line fit in `roomPt`:
+  /// the core folds a message card that does not fit, and the one folded would be one the person
+  /// cannot reach.
+  static func cardLimit(roomPt: CGFloat, full: Int, summary: Bool) -> CGFloat {
     guard full > 0, roomPt > 0 else { return .infinity }
     let marginsPt: CGFloat = 2 * 16
     let gapPt: CGFloat = 8
     let summaryPt: CGFloat = summary ? 36 + gapPt : 0
-    let restOfBannerPt: CGFloat = 130
     let cards = CGFloat(full)
-    let each = (roomPt - marginsPt - summaryPt - gapPt * (cards - 1)) / cards
-    return max(40, (each - restOfBannerPt).rounded(.down))
+    return ((roomPt - marginsPt - summaryPt - gapPt * (cards - 1)) / cards).rounded(.down)
   }
 
   /// Draws the board's banners again now.
@@ -865,8 +961,8 @@ public final class BannerHost: MessageCards {
   var messageCards: [MessageCard] {
     let layout = BannerStackModel.layout(
       banners: board.banners, others: board.folded, keeps: board.keeps, expanded: expanded)
-    let bodyLimit = Self.bodyLimit(
-      roomPt: overlays?.view.bounds.height ?? 0, full: layout.full.count,
+    let limitPt = Self.cardLimit(
+      roomPt: overlays?.messageRoomPt ?? 0, full: layout.full.count,
       summary: layout.summary != nil)
     var cards = layout.full.map { banner in
       MessageCard(
@@ -878,7 +974,7 @@ public final class BannerHost: MessageCards {
             conversation: conversationName(banner.daemonID, banner.group),
             onLeave: { [weak self] in self?.onLeave?() },
             endComposition: { [weak self] in self?.endComposition() ?? false },
-            bodyLimit: bodyLimit
+            limitPt: limitPt
           )
           .environment(
             \.openURL,

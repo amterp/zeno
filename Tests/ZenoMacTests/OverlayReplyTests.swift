@@ -571,6 +571,54 @@ struct MessageCardTests {
     #expect(stacked <= 480 - 2 * 16, "the stack is \(stacked) points tall")
   }
 
+  @Test("a long paragraph under six answers fits its window, again after the window shrinks")
+  func aLongQuestionFitsAfterAResize() throws {
+    var banner = aBanner("a", seq: 1)
+    var paragraph = Zeno_MarkdownBlock()
+    var run = Zeno_MarkdownRun()
+    run.text = String(repeating: "abcdefghij ", count: 400)
+    paragraph.paragraph.runs = [run]
+    banner.body = [paragraph]
+    banner.replyable = true
+    banner.answers = (1...6).map { "Answer number \($0)" }
+    let (fixture, banners, _) = messageWindow(banner)
+    defer { withExtendedLifetime(banners) {} }
+    for heightPt in [600.0, 340.0] {
+      fixture.host.view.setFrameSize(NSSize(width: 900, height: heightPt))
+      fixture.host.setNeedsLayout()
+      fixture.host.layoutNow()
+      let measured = try #require(fixture.asked.last?.measured.first)
+      #expect(measured.heightPt <= heightPt - 2 * 16, "in a window \(heightPt) points tall")
+      #expect(measured.heightPt > heightPt - 2 * 16 - 20, "the message has the room there is")
+    }
+  }
+
+  @Test("a banner says that its message goes on whenever any of it is out of sight")
+  func aCutMessageSaysSo() {
+    func share(message: CGFloat, answers: CGFloat = 0, room: CGFloat, continues: Bool = false)
+      -> BannerColumn.Share
+    {
+      BannerColumn.share(
+        messagePt: message, answersPt: answers, linePt: 20, roomPt: room, continues: continues)
+    }
+    #expect(
+      share(message: 100, room: 100)
+        == .init(messagePt: 100, answersPt: 0, saysItGoesOn: false))
+    #expect(
+      share(message: 101, room: 100) == .init(messagePt: 80, answersPt: 0, saysItGoesOn: true))
+    #expect(
+      share(message: 50, room: 100, continues: true)
+        == .init(messagePt: 50, answersPt: 0, saysItGoesOn: true),
+      "the core cut it before the window did")
+    #expect(
+      share(message: 900, answers: 170, room: 300)
+        == .init(messagePt: 110, answersPt: 170, saysItGoesOn: true))
+    #expect(
+      share(message: 900, answers: 400, room: 300)
+        == .init(messagePt: 40, answersPt: 240, saysItGoesOn: true),
+      "answers taller than the window scroll, under a couple of lines of the message")
+  }
+
   @Test("Escape while typing a reply in a banner gives the keyboard back to the pane")
   func escapeLeavesTheReply() throws {
     let (fixture, banners, _) = messageWindow(aBanner("a", seq: 1))

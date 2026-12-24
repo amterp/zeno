@@ -120,6 +120,11 @@ final class OverlayHost {
   private var drawnMessages:
     [String: (chrome: OverlayCardChrome, hosting: OverlayHostingView<AnyView>)] = [:]
   private var messageShown: [String: Bool] = [:]
+  /// The room the message cards were last drawn for.
+  private var drawnMessageRoomPt: CGFloat = 0
+
+  /// How tall a stack of message cards may be, its margins included.
+  var messageRoomPt: CGFloat { targets?.overlaySafeRect(in: view).height ?? 0 }
   private var folds: [String: OverlayHostingView<AnyView>] = [:]
   private var passQueued = false
   /// The send chord the cards' keycaps were drawn with.
@@ -225,6 +230,7 @@ final class OverlayHost {
       drawnMessages[id] = nil
       if messageShown.removeValue(forKey: id) == true { messages?.messageCard(id, shown: false) }
     }
+    drawnMessageRoomPt = messageRoomPt
     let look = look()
     let contrast = increaseContrast()
     for card in wanted {
@@ -291,6 +297,12 @@ final class OverlayHost {
     if let enteredFold, let fold = folds[enteredFold], view.window?.firstResponder !== fold {
       fold.takesKeyboard = false
       self.enteredFold = nil
+    }
+    if messageRoomPt != drawnMessageRoomPt {
+      drawnMessageRoomPt = messageRoomPt
+      for card in messages?.messageCards ?? [] {
+        drawnMessages[card.id]?.hosting.rootView = card.view
+      }
     }
     epoch &+= 1
     var request = Zeno_LayoutOverlays()
