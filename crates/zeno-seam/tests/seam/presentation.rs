@@ -174,8 +174,8 @@ fn folding_the_hidden_caption_is_remembered() {
         || "no PresentationChanged arrived at all".to_string(),
     );
     assert!(
-        !latest().expect("just waited for it").hidden_collapsed,
-        "a first launch opened with the Hidden caption folded"
+        latest().expect("just waited for it").hidden_collapsed,
+        "a first launch opened with the Hidden caption open"
     );
 
     let fold = |collapsed| {

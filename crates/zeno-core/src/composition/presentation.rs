@@ -194,7 +194,8 @@ pub struct Presentation {
 
 impl Default for Presentation {
     /// Sidebar open, because the list is how a pane nobody is showing gets found at all - and
-    /// on a first launch nobody has decided otherwise. And no frame at all, which is a window
+    /// on a first launch nobody has decided otherwise. The Hidden caption folded, because hidden
+    /// panes are ones put away, and folded it still shows the most urgent state among them. And no frame at all, which is a window
     /// that has never been anywhere to come back to.
     fn default() -> Presentation {
         Presentation {
@@ -202,7 +203,7 @@ impl Default for Presentation {
             sidebar_width: Presentation::SIDEBAR_WIDTH,
             frame: None,
             full_screen: false,
-            hidden_collapsed: false,
+            hidden_collapsed: true,
             folded_tabs: BTreeSet::new(),
             needs_you_folded: false,
         }

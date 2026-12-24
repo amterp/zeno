@@ -733,7 +733,7 @@ fn read_presentation(window: Option<&toml::Table>) -> Presentation {
             window
                 .and_then(|window| window.get("hidden_collapsed"))
                 .and_then(toml::Value::as_bool)
-                .unwrap_or(Presentation::default().hidden_collapsed),
+                .unwrap_or(false),
         )
         .with_needs_you_folded(
             window

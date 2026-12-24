@@ -229,7 +229,7 @@ fn what_is_written_is_what_comes_back() {
         Presentation::default()
             .with_sidebar(false)
             .with_sidebar_width(262.5)
-            .with_hidden_collapsed(true)
+            .with_hidden_collapsed(false)
             .with_frame(Some(Frame { x: -120.5, y: 240.0, width: 1400.0, height: 902.5 }), true),
         &sizes,
     );
