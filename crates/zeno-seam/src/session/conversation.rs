@@ -220,14 +220,14 @@ impl Boxes {
             .iter()
             .enumerate()
             .filter_map(|(at, box_)| {
-                // An empty box that last showed its group is written too, even one whose pane is
-                // gone, when an older one has a draft, which would otherwise read back as the
-                // group's latest.
+                // The group's latest box is written even with no words that may be, being empty or
+                // its pane gone, when an older one has some. Those would otherwise read back as the
+                // latest, and may have been sent since from a pane nothing remembers.
                 let same_group = |other: &&&MessageBox| other.group == box_.group;
                 let is_last = !boxes[at + 1..].iter().any(|later| same_group(&later));
                 let outdates_a_draft = || {
                     let mut older = boxes[..at].iter().filter(same_group);
-                    is_last && box_.unsent().is_none() && older.any(|box_| writable(box_).is_some())
+                    is_last && older.any(|box_| writable(box_).is_some())
                 };
                 let draft = writable(box_).or_else(|| outdates_a_draft().then(Draft::default))?;
                 Some(SavedDraft {
@@ -1735,12 +1735,23 @@ mod tests {
     /// when they are on two machines and one of those is out of reach.
     #[test]
     fn a_sent_draft_stays_gone_after_its_pane_expires_before_an_older_one() {
-        let base = std::env::temp_dir().join(format!("zeno-drafts-{}", std::process::id()));
+        half_a_reply_stays_gone_behind(None, "sent");
+    }
+
+    /// Which of the panes between them sent the older one's words is forgotten with those panes.
+    #[test]
+    fn an_older_draft_stays_behind_a_later_one_whose_pane_expired() {
+        let later = Draft { text: "a new thought".to_string(), ..Draft::default() };
+        half_a_reply_stays_gone_behind(Some(later), "later");
+    }
+
+    fn half_a_reply_stays_gone_behind(latest: Option<Draft>, name: &str) {
+        let base = std::env::temp_dir().join(format!("zeno-drafts-{name}-{}", std::process::id()));
         let base = base.to_str().unwrap();
         let group = GroupKey { daemon: DaemonId::new("local"), group: "g".to_string() };
         let half = Draft { text: "half a reply".to_string(), ..Draft::default() };
         let mut boxes = Boxes::restore(base, "");
-        for (shown, pane, draft) in [(1, "older", Some(half)), (2, "sender", None)] {
+        for (shown, pane, draft) in [(1, "older", Some(half)), (2, "latest", latest)] {
             let mut made = MessageBox::new(key(pane), group.clone(), draft);
             made.shown = shown;
             boxes.panes.insert(PaneId::new(pane), made);
