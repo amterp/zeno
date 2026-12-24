@@ -806,6 +806,32 @@ struct SidebarTests {
     #expect(SidebarModel.summary(of: open[2]) == nil)
   }
 
+  @Test("a folded Hidden caption counts the helpers of its panes, and says when one is blocked")
+  func aFoldedHiddenCaptionCountsHelpers() {
+    let helper = { (id: String, parent: String) in
+      Roster.Pane(
+        key: PaneKey(daemon: "local", pane: id), label: id, onScreen: false, parent: parent,
+        under: parent)
+    }
+    let base = roster([tab("local", panes: [pane("local", "w1:p1")])])
+    let roster = Roster(
+      tabs: base.tabs, machines: base.machines, numbering: base.numbering,
+      hidden: [
+        tab("local", "w1:t8", place: 0, panes: [pane("local", "w1:p8", place: 0, press: 0)]),
+        tab(
+          "local", "w1:t9", place: 0, panes: [helper("w1:h1", "w1:p8"), helper("w1:g1", "w1:h1")]),
+      ])
+    let key = { PaneKey(daemon: "local", pane: $0) }
+    let agents: [PaneKey: PaneAgent] = [
+      key("w1:p8"): "idle", key("w1:h1"): "working", key("w1:g1"): "blocked",
+    ]
+
+    let caption = SidebarModel.rows(roster: roster, agents: agents, hiddenCollapsed: true).last
+
+    #expect(caption?.kind == .hidden(panes: 3, tally: "1 blocked · 1 working", collapsed: true))
+    #expect(caption?.state == "blocked")
+  }
+
   /// The panes and hidden helpers the helper cases share: `w1:p1` made `w1:h1` and `w1:h2`, and
   /// `w1:h1` made `w1:g1`, which the roster lists last.
   private func rosterWithHelpers() -> (roster: Roster, base: Roster, helpersTab: Roster.Tab) {

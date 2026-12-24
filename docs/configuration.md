@@ -1526,10 +1526,11 @@ The width is the window's, written down with the rest of `[window]`, so it comes
 launch and a new window starts at 200. A window too small to give the list its width gives it half
 the window instead, and a window narrower than 400 points still puts the list away altogether.
 
-**The agent list's Hidden caption starts folded over the hidden panes.** Click it to open it, and
-again to fold it. Folded, it shows how many panes are under it and a dot in the most urgent state among them -
-blocked, then stuck, then done, then working - so a hidden agent waiting on you still shows. The
-fold is the window's, kept under `[window]` with the width.
+**The agent list's Hidden caption starts folded over the hidden panes.** Click it to open it,
+and again to fold it. Folded, it shows how many panes are under it, their helpers included, and
+a dot in the most urgent state among them - blocked, then stuck, then done, then working - so a
+hidden agent waiting on you still shows. The fold is the window's, kept under `[window]` with
+the width.
 
 **A strip under the agent list says who wants you.** One card for each agent that is
 blocked, stuck, or finished and not yet looked at, for a program's notification, and for each group

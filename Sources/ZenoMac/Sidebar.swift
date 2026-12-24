@@ -900,9 +900,10 @@ public enum SidebarModel {
     }
     let hiddenRows = roster.hiddenPanes.filter { $0.showInSidebar && $0.under.isEmpty }
     if !hiddenRows.isEmpty {
-      let states = hiddenRows.map {
-        $0.holdsAgent ? (agents[$0.key] ?? "unknown").displayState : ""
-      }
+      let states =
+        hiddenRows
+        .flatMap { [$0] + everyHelper(of: $0).map { $0.helper.pane } }
+        .map { foldedPane($0).state }
       let urgent = hiddenCollapsed ? mostUrgent(states) : nil
       rows.append(
         Row(
