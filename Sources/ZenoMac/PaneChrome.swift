@@ -255,13 +255,19 @@ public final class PaneChrome: NSView {
   var isFloating = false {
     didSet {
       guard isFloating != oldValue else { return }
-      layer?.shadowOpacity = isFloating ? 0.45 : 0
-      layer?.shadowRadius = isFloating ? 9 : 0
-      layer?.shadowOffset = CGSize(width: 0, height: -3)
-      layer?.shadowColor = NSColor.black.cgColor
+      // The view's shadow and not its layer's, which AppKit clears when light turns to dark or back.
+      shadow = isFloating ? Self.floatingShadow : nil
       updateTrackingAreas()
       applyAppearance()
     }
+  }
+
+  private static var floatingShadow: NSShadow {
+    let shadow = NSShadow()
+    shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
+    shadow.shadowBlurRadius = 9
+    shadow.shadowOffset = NSSize(width: 0, height: -3)
+    return shadow
   }
 
   /// What lights the side a dragged pane would land on.
@@ -614,10 +620,17 @@ public final class PaneChrome: NSView {
 
   private func applyAppearance() {
     layer?.borderWidth = isFocused ? PaneAppearance.focusWidth : (isFloating ? 1 : 0)
-    layer?.borderColor =
-      isFocused
-      ? PaneAppearance.focusColor.cgColor : NSColor.separatorColor.cgColor
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.borderColor =
+        isFocused
+        ? PaneAppearance.focusColor.cgColor : NSColor.separatorColor.cgColor
+    }
     needsLayout = true
+  }
+
+  public override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    applyAppearance()
   }
 }
 

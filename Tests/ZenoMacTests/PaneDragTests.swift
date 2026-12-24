@@ -282,3 +282,30 @@ private func mouse() -> NSEvent {
     with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
     context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
 }
+
+@Test("a floating pane keeps its shadow and outline when the window turns light")
+@MainActor func aFloatKeepsItsEdgeAcrossAppearances() throws {
+  let chrome = PaneChrome(
+    frame: CGRect(x: 0, y: 0, width: 300, height: 200),
+    content: SurfaceView(frame: .zero))
+  let window = NSWindow(
+    contentRect: chrome.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+  window.appearance = NSAppearance(named: .darkAqua)
+  window.contentView = NSView(frame: chrome.frame)
+  window.contentView?.wantsLayer = true
+  window.contentView?.addSubview(chrome)
+  chrome.isFloating = true
+  window.displayIfNeeded()
+  let layer = try #require(chrome.layer)
+  #expect(layer.shadowOpacity > 0)
+
+  window.appearance = NSAppearance(named: .aqua)
+  window.displayIfNeeded()
+
+  #expect(layer.shadowOpacity > 0)
+  #expect(layer.shadowRadius > 0)
+  #expect(layer.borderWidth > 0)
+  let edge = try #require(
+    layer.borderColor.flatMap(NSColor.init(cgColor:))?.usingColorSpace(NSColorSpace.sRGB))
+  #expect(edge.brightnessComponent < 0.5, "a light window's outline is dark")
+}
