@@ -51,6 +51,7 @@ TESTS = {
         "tools/test_environment.py"),
     "tools/mock-test.py": ("tools/mock",),
     "tools/launch-time-test.py": ("tools/launch-time.py",),
+    "tools/install-from-source-test.py": ("tools/install-from-source", "tools/rad"),
     "tools/install-release-test.py": (
         "tools/install-release", "tools/install-bundle", "tools/install-bundle-test.py"),
     "tools/install-bundle-test.py": ("tools/install-bundle",),

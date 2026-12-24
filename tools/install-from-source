@@ -1,0 +1,66 @@
+#!/bin/sh
+# Builds the Zeno in this directory and installs it at /Applications/Zeno.app.
+#
+#   tools/install-from-source            build, then ask before installing
+#   tools/install-from-source --dry-run  check this Mac and say what would happen
+#
+# Run it again on newer source to update; agents keep running. Other arguments go to
+# tools/install-main, which does the work.
+set -eu
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+cd "$repo"
+
+# A shell opened before rustup was installed does not have it on PATH.
+PATH="$PATH:$HOME/.cargo/bin"
+
+missing=0
+need() {
+    [ "$missing" = 1 ] || echo "This Mac cannot build Zeno yet:" >&2
+    missing=1
+    echo "  - $1" >&2
+}
+
+# Whether version $1 is at least $2.
+at_least() {
+    [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]
+}
+
+[ "$(uname -sm)" = "Darwin arm64" ] || need "Zeno needs a Mac with Apple Silicon, in a native shell."
+at_least "$(sw_vers -productVersion)" 26.4 || need "Zeno needs macOS 26.4 or newer."
+if ! xcodebuild -version >/dev/null 2>&1; then
+    need "Install Xcode from the App Store and open it once, then: sudo xcode-select -s /Applications/Xcode.app"
+else
+    swift=$(swift --version 2>/dev/null | sed -n 's/.*Swift version \([0-9][0-9.]*\).*/\1/p' | head -1)
+    at_least "${swift:-0}" 6.2 || need "Update Xcode. Zeno needs Swift 6.2 or newer, and this has ${swift:-none}."
+    xcrun metal --version >/dev/null 2>&1 ||
+        need "Install Xcode's Metal compiler: xcodebuild -downloadComponent MetalToolchain"
+fi
+# rustup rather than any cargo, because rust-toolchain.toml picks the compiler through it.
+command -v rustup >/dev/null 2>&1 || need "Install Rust with rustup: https://rustup.rs"
+if [ "$missing" = 1 ]; then
+    echo "Then run this again." >&2
+    exit 1
+fi
+
+# The build reads the source through git, and a ZIP of it arrives without a repository. Newer source
+# unzipped over an older copy finds the repository made for that one, and is committed on top.
+if [ ! -e .git ]; then
+    echo "This source has no git repository, so making one here for the build to read."
+    git init -q
+    git config zeno.madeForUnzippedSource true
+fi
+if [ "$(git config --local zeno.madeForUnzippedSource)" = true ]; then
+    # Without the person's own ignored files, which may name some of Zeno's.
+    git -c core.excludesFile=/dev/null add -A
+    git diff --cached --quiet 2>/dev/null ||
+        git -c user.name=zeno -c user.email=zeno@localhost -c commit.gpgsign=false -c core.hooksPath=/dev/null \
+            commit -q -m "Zeno source"
+elif [ -n "$(git status --porcelain)" ]; then
+    echo "Changes that are not committed are left out: this builds the last commit."
+fi
+
+rad_dir=$(tools/rad --dir)
+PATH="$rad_dir:$PATH"
+export PATH
+exec tools/install-main --rev HEAD "$@"

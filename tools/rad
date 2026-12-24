@@ -1,0 +1,55 @@
+#!/bin/sh
+# Runs the Rad deps/rad.pin names, fetching it first if this machine has none.
+#
+# For building Zeno on a machine without Rad. It lands in
+# ${XDG_CACHE_HOME:-~/.cache}/zeno-rad/<version>/. `tools/rad --dir` prints that directory, which
+# goes on the PATH of a script that starts others written in Rad.
+set -eu
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+pin="$repo/deps/rad.pin"
+
+case "$(uname -sm)" in
+    "Darwin arm64") asset=rad_darwin_arm64.tar.gz ;;
+    "Darwin x86_64") asset=rad_darwin_amd64.tar.gz ;;
+    *)
+        echo "tools/rad: no Rad for this machine ($(uname -sm)). Only macOS builds Zeno." >&2
+        exit 1 ;;
+esac
+
+read_pin() {
+    python3 -c 'import json, sys; pin = json.load(open(sys.argv[1])); print(pin["version"] if sys.argv[2] == "version" else pin["checksums"][sys.argv[2]])' "$pin" "$1"
+}
+
+version=$(read_pin version)
+want=$(read_pin "$asset")
+home="${XDG_CACHE_HOME:-$HOME/.cache}/zeno-rad/$version"
+
+if [ ! -x "$home/rad" ]; then
+    mkdir -p "$home"
+    staged=$(mktemp -d "$home/fetch.XXXXXX")
+    trap 'rm -rf "$staged"' EXIT
+    echo "tools/rad: fetching Rad $version (once per machine)" >&2
+    if ! curl -fsSL -o "$staged/$asset" "https://github.com/amterp/rad/releases/download/v$version/$asset"; then
+        echo "tools/rad: could not download $asset from github.com/amterp/rad." >&2
+        echo "Impact: Zeno's build scripts cannot run. Check the network and run this again." >&2
+        exit 1
+    fi
+    got=$(shasum -a 256 "$staged/$asset" | cut -d' ' -f1)
+    if [ "$got" != "$want" ]; then
+        echo "tools/rad: $asset has sha256 $got; deps/rad.pin expects $want." >&2
+        echo "Impact: it is not used. A truncated download is the usual cause; run this again." >&2
+        exit 1
+    fi
+    tar -xzf "$staged/$asset" -C "$staged" rad
+    # Renamed into place whole, so a run starting meanwhile never sees half a file.
+    mv -f "$staged/rad" "$home/rad"
+    rm -rf "$staged"
+    trap - EXIT
+fi
+
+if [ "${1:-}" = --dir ]; then
+    echo "$home"
+    exit 0
+fi
+exec "$home/rad" "$@"
