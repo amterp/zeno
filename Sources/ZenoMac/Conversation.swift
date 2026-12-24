@@ -250,6 +250,8 @@ final class MessageBox: ObservableObject {
       changed.group.isEmpty
       ? nil : ConversationGroup(daemon: changed.daemonID, group: changed.group)
     sent = changed.hasSent ? changed.sent : Zeno_PostOutcome()
+    // An event waits its turn on the main thread, and letters typed meanwhile are in a newer draft.
+    if changed.hasDraft, changed.draft.revision < draft.revision { return }
     take(changed.hasDraft ? changed.draft : Zeno_MessageBoxDraft(), fromField: false)
   }
 

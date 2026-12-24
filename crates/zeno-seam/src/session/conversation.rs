@@ -86,7 +86,43 @@ struct MessageBox {
     pane: PaneKey,
     group: GroupKey,
     draft: Option<Draft>,
+    /// Which change to the draft this is, for the shell to tell an event's draft from a newer one.
+    revision: u64,
     sending: Option<Sending>,
+}
+
+impl MessageBox {
+    fn new(pane: PaneKey, group: GroupKey, draft: Option<Draft>) -> Self {
+        let mut made = Self { pane, group, draft: None, revision: 0, sending: None };
+        if let Some(draft) = draft {
+            made.write(draft);
+        }
+        made
+    }
+
+    /// Puts `draft` in the box. Revisions rise across every box, so that a pane whose box was
+    /// dropped and made again never repeats one its view has seen.
+    fn write(&mut self, draft: Draft) {
+        static REVISIONS: AtomicU64 = AtomicU64::new(1);
+        if self.draft.as_ref() != Some(&draft) {
+            self.draft = Some(draft);
+            self.revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Puts the opening draft in place of the one a kept post was sent from, unless the human has
+    /// written something else in the box since: that is theirs, and was never sent.
+    fn clear_if_unchanged(&mut self, sent: &Draft, opening: Draft) {
+        let unchanged = self.draft.as_ref().is_none_or(|held| {
+            held.text == sent.text
+                && held.to == sent.to
+                && held.against_delivery == sent.against_delivery
+                && held.picked == sent.picked
+        });
+        if unchanged {
+            self.write(opening);
+        }
+    }
 }
 
 impl Boxes {
@@ -189,7 +225,7 @@ fn restored_draft(kept: SavedDraft) -> (PaneId, MessageBox) {
         picked: kept.picked,
     };
     let id = kept.pane.pane.clone();
-    (id, MessageBox { pane: kept.pane, group: key, draft: Some(draft), sending: None })
+    (id, MessageBox::new(kept.pane, key, Some(draft)))
 }
 
 /// What the app holds about a group some window shows.
@@ -272,7 +308,7 @@ impl Session {
             let Some(shown) = self.windows[id].conversations.get(group) else { continue };
             let Some(box_) = self.boxes.panes.get_mut(&shown.pane.pane) else { continue };
             if box_.draft.as_ref().is_none_or(Draft::untouched) {
-                box_.draft = Some(draft::opening(&shared.group));
+                box_.write(draft::opening(&shared.group));
             }
         }
     }
@@ -567,12 +603,7 @@ fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
             box_.pane.clone_from(pane);
             box_.group.clone_from(group);
         })
-        .or_insert_with(|| MessageBox {
-            pane: pane.clone(),
-            group: group.clone(),
-            draft: None,
-            sending: None,
-        });
+        .or_insert_with(|| MessageBox::new(pane.clone(), group.clone(), None));
 }
 
 /// Gives a window's keyboard back once the conversation it was on has closed, to the pane it was
@@ -999,7 +1030,8 @@ fn settle(session: &mut Session, group: &GroupKey) -> bool {
         let said = posting::KEPT_UNANSWERED;
         sending.sent = Sent::Posted { seq, said: said.to_string(), heard: true };
         sending.after = seq;
-        clear_if_unchanged(&mut box_.draft, &sending.draft, draft::opening(&shared.group));
+        let sent = sending.draft.clone();
+        box_.clear_if_unchanged(&sent, draft::opening(&shared.group));
         note_posted(&mut session.windows, group, pane, seq, said);
         changed = true;
     }
@@ -1019,20 +1051,6 @@ fn note_posted(
         {
             shown.posted = Some((seq, said.to_string()));
         }
-    }
-}
-
-/// Puts the opening draft in place of the one a kept post was sent from, unless the human has
-/// written something else in the box since: that is theirs, and was never sent.
-fn clear_if_unchanged(draft: &mut Option<Draft>, sent: &Draft, opening: Draft) {
-    let unchanged = draft.as_ref().is_none_or(|held| {
-        held.text == sent.text
-            && held.to == sent.to
-            && held.against_delivery == sent.against_delivery
-            && held.picked == sent.picked
-    });
-    if unchanged {
-        *draft = Some(opening);
     }
 }
 
@@ -1252,8 +1270,8 @@ fn viewing(
 
 /// Takes the message box as the shell holds it after the person changed it, and answers with the
 /// draft as the core keeps it. Announced only when the edit takes the last post's outcome away
-/// (`shown_box`): the shell already holds what it sent, and an event carrying it back could land
-/// after the next keystroke and undo it.
+/// (`shown_box`): the shell already holds what it sent. The event can land after later keystrokes,
+/// and its draft's revision is how the shell knows not to put that draft back.
 pub(crate) fn save_draft(window: WindowId, daemon: &str, group: &str, edit: Edit) -> Response {
     let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
     let (answer, told) = {
@@ -1267,11 +1285,16 @@ pub(crate) fn save_draft(window: WindowId, daemon: &str, group: &str, edit: Edit
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
         let before = box_.draft.clone().unwrap_or_else(|| draft::opening(group));
         let edited = draft::edited(&before, edit, group);
-        let answer =
-            convert::message_box_draft(&edited.draft, edited.cursor, &edited.completions, group);
         let held = &mut windows[window];
         let cleared = edited_past_outcome(box_, &before, &edited.draft);
-        box_.draft = Some(edited.draft);
+        box_.write(edited.draft.clone());
+        let answer = convert::message_box_draft(
+            &edited.draft,
+            box_.revision,
+            edited.cursor,
+            &edited.completions,
+            group,
+        );
         let told = shown_box(held, box_, &key, group, cleared, &answer);
         (answer, told)
     };
@@ -1358,10 +1381,10 @@ pub(crate) fn pick(
             Err(why) => return Response::failure(why),
         };
         let cursor = picked.text.chars().count();
-        let answered = convert::message_box_draft(&picked, cursor, &[], group);
         let held = &mut windows[window];
         let cleared = edited_past_outcome(box_, &before, &picked);
-        box_.draft = Some(picked);
+        box_.write(picked.clone());
+        let answered = convert::message_box_draft(&picked, box_.revision, cursor, &[], group);
         let told = shown_box(held, box_, &key, group, cleared, &answered);
         (answered, told)
     };
@@ -1428,7 +1451,7 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
         let unheard = Group::default();
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
         if let Sent::Posted { seq, said, .. } = &sent {
-            clear_if_unchanged(&mut held.draft, &draft, draft::opening(group));
+            held.clear_if_unchanged(&draft, draft::opening(group));
             note_posted(windows, &key, &pane, *seq, said);
         }
         held.sending = Some(Sending { sent, draft, after });
@@ -1613,9 +1636,11 @@ fn message_box(
     proto::MessageBoxChanged {
         daemon_id: key.daemon.to_string(),
         group: key.group.clone(),
-        draft: box_.and_then(|box_| box_.draft.as_ref()).map(|held: &Draft| {
-            convert::message_box_draft(held, held.text.chars().count(), &[], group)
-        }),
+        draft: box_.and_then(|box_| Some((box_.draft.as_ref()?, box_.revision))).map(
+            |(held, revision)| {
+                convert::message_box_draft(held, revision, held.text.chars().count(), &[], group)
+            },
+        ),
         sent: box_
             .and_then(|box_| box_.sending.as_ref())
             .map(|sending| convert::sent(&sending.sent)),

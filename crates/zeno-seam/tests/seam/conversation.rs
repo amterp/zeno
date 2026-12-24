@@ -670,6 +670,29 @@ fn the_box_says_where_its_last_post_stands_until_the_next_is_written() {
     );
 }
 
+/// The event taking "Sent" away can reach the shell after the answers to later letters, so its
+/// draft has to say it is older than theirs.
+#[test]
+fn an_event_about_the_box_carries_an_older_revision_than_the_letters_typed_after_it() {
+    let _open = Open::built();
+    show("window-1");
+    until_loaded("window-1");
+    answer(save_draft("ship it", 7, &["a"]));
+    answer(post_draft());
+    until_sent("window-1", post_outcome::State::Posted);
+
+    let typed = |text: &str| match answer(save_draft(text, 1, &["a"])).payload {
+        Some(response::Payload::Draft(draft)) => draft.revision,
+        other => panic!("typing answered {other:?}"),
+    };
+    let first = typed("a");
+    let second = typed("ab");
+    assert!(first < second, "revision {first}, then {second}");
+    let told = message_box("window-1");
+    assert_eq!(told.sent, None, "the outcome went with the first letter");
+    assert_eq!(told.draft.map(|draft| draft.revision), Some(first));
+}
+
 /// A question's answers are drawn under it; picking one fills the message box, addressed to the
 /// question's author, and the post is the answer with the note under it, carrying `answering`,
 /// after which the question says the human answered it and offers nothing more.

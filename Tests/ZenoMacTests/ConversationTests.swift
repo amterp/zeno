@@ -150,6 +150,31 @@ struct ConversationTests {
     #expect(box.revision == revision, "the field applies an answer to its own edit itself")
   }
 
+  @Test("letters typed before an event about an earlier one lands stay in the box")
+  func aLateEventKeepsNewerLetters() {
+    let (box, recorder) = openBox(to: ["otter"], sent: .posted)
+    var revision: UInt64 = 0
+    let echo = recorder.answer
+    recorder.answer = { edit in
+      revision += 1
+      var draft = echo(edit)
+      draft?.revision = revision
+      return draft
+    }
+    var outcomeGone = Zeno_MessageBoxChanged()
+    outcomeGone.daemonID = "local"
+    outcomeGone.group = "review"
+    outcomeGone.draft = box.edited(text: "a", cursor: 1) ?? Zeno_MessageBoxDraft()
+    box.edited(text: "ab", cursor: 2)
+    let shown = box.revision
+
+    box.apply(outcomeGone)
+
+    #expect(box.draft.text == "ab")
+    #expect(box.revision == shown, "the field is not told to show the older draft")
+    #expect(box.sent.state == .none, "what the event says of the last post still holds")
+  }
+
   @Test("Reply addresses the author and keeps what is written")
   func replyAddressesTheAuthor() {
     let (box, recorder) = openBox(text: "on it", to: ["otter"])

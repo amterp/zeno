@@ -826,6 +826,7 @@ fn conversation_member(member: &MemberRow) -> proto::ConversationMember {
 /// A message box's draft, with where its cursor goes and what the name at it may complete to.
 pub(crate) fn message_box_draft(
     draft: &Draft,
+    revision: u64,
     cursor: usize,
     completions: &[Completion],
     group: &Group,
@@ -849,6 +850,7 @@ pub(crate) fn message_box_draft(
         picked_question: draft.picked.as_ref().map_or(0, |picked| picked.question),
         picked_answer: draft.picked.as_ref().map(|p| p.answer.clone()).unwrap_or_default(),
         sendable: draft.sends(),
+        revision,
     }
 }
 

@@ -3098,6 +3098,10 @@ message MessageBoxDraft {
   bool sendable = 8;
   // Whether it is posted the other way from how the group delivers: the toggle the header names.
   bool against_delivery = 9;
+  // Rises with every change to the draft. An event travels apart from the answers to SaveDraft and
+  // PickConversationAnswer, and can arrive after newer ones: the shell keeps the draft it holds
+  // over one with a lower revision.
+  uint64 revision = 10;
 }
 
 message Recipient {
