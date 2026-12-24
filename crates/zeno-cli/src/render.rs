@@ -3808,8 +3808,6 @@ mod tests {
         assert!(row("p2").ends_with("· exit 3"), "{text}");
     }
 
-    /// A hidden pane's row in `--json` says what its agent is doing in the same fields a row in
-    /// the window does, so one filter reads both.
     #[test]
     fn a_pane_left_out_of_the_sidebar_says_so_on_its_row() {
         use zeno_proto::{RosterChanged, RosterPane, RosterTab, Window};
@@ -3845,6 +3843,8 @@ mod tests {
         assert!(marked[0].contains("maple"), "{text}");
     }
 
+    /// A hidden pane's row in `--json` says what its agent is doing in the same fields a row in
+    /// the window does, so one filter reads both.
     #[test]
     fn a_hidden_pane_carries_what_its_agent_is_doing() {
         use zeno_proto::{
