@@ -232,7 +232,10 @@ fn a_handler_that_waited_may_ask_the_person_at_its_window() {
     let (finished_run, ran) = finished.remove(0);
     assert_eq!(finished_run, run);
     let Ran::Asks(prompt) = ran else { panic!("the handler did not ask: {ran:?}") };
-    let answered = done(bench.runtime.answer_prompt(prompt.id, Some("yes".to_string())));
+    let answered = done(bench.runtime.answer_prompt(
+        prompt.id,
+        Some(zeno_core::plugin_prompt::PluginReply::Text("yes".to_string())),
+    ));
     assert_eq!(said(&answered), (0, "said yes"));
 }
 

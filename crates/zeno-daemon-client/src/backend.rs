@@ -18,14 +18,15 @@ use zeno_core::intent::{
     ActionCaller, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards, Directory,
     ExpectedSession, Grid, InTree, LuaRan, LuaScript, LuaWatch, LuaWatched, MoveDestination,
     NewPane, NewPaneBody, Outcome, PanePlacement, PluginActionOutcome, PluginActionStep,
-    PluginAnswer, PluginAsks, PluginLinkClick, PluginPrompt, Refusal, Reopened, Restarted, Side,
+    PluginAnswer, PluginLinkClick, PluginPrompt, Refusal, Reopened, Restarted, Side,
 };
 use zeno_core::mirror::Mirror;
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::names::Minter;
-use zeno_core::overlay::{self, Card, Limits};
+use zeno_core::overlay::{self, Card, Limits, Tone};
 use zeno_core::pane_text::{PaneMatches, PaneText, Scope};
 use zeno_core::plugin_action::ActionTab;
+use zeno_core::plugin_prompt::{Confirm, PluginAsks, PluginReply};
 use zeno_daemon_proto::{
     self as proto, answer, pane_request, placement, plugin_prompt, request::Service,
     session_request, tab_request,
@@ -131,6 +132,13 @@ impl DaemonBackend {
                     Some(plugin_prompt::Asks::Input(input)) => {
                         PluginAsks::Input { placeholder: input.placeholder }
                     }
+                    Some(plugin_prompt::Asks::Confirm(confirm)) => PluginAsks::Confirm(Confirm {
+                        // A tone this version does not know still asks its question.
+                        tone: proto::overlay::tone_of(confirm.tone()).unwrap_or(Tone::Warning),
+                        markdown: confirm.markdown,
+                        label: confirm.label,
+                        type_to_confirm: confirm.type_to_confirm,
+                    }),
                     None => {
                         return Err(unreadable(
                             "the action asked a question this version of Zeno cannot show",
@@ -1033,12 +1041,13 @@ impl BackendChannel for DaemonBackend {
         answer: PluginAnswer,
     ) -> Result<PluginActionStep, Refusal> {
         let window_closed = answer == PluginAnswer::WindowClosed;
-        let answer = match answer {
-            PluginAnswer::Given(answer) => Some(answer),
-            PluginAnswer::Dismissed | PluginAnswer::WindowClosed => None,
+        let (answer, confirmed) = match answer {
+            PluginAnswer::Given(PluginReply::Text(text)) => (Some(text), false),
+            PluginAnswer::Given(PluginReply::Confirmed { typed }) => (Some(typed), true),
+            PluginAnswer::Dismissed | PluginAnswer::WindowClosed => (None, false),
         };
         self.step_plugin_action(session_request::Request::AnswerPluginPrompt(
-            proto::AnswerPluginPrompt { id, answer, window_closed },
+            proto::AnswerPluginPrompt { id, answer, confirmed, window_closed },
         ))
     }
 

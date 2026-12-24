@@ -197,7 +197,7 @@ fn answer(prompt: &PluginPrompt, answer: &str) -> Response {
         daemon_id: prompt.daemon_id.clone(),
         id: prompt.id,
         answer: Some(answer.into()),
-        window_closed: false,
+        ..AnswerPluginPrompt::default()
     }))
 }
 

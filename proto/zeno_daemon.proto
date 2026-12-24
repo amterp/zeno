@@ -2973,9 +2973,10 @@ message PluginParam {
   bool variadic = 8;
 }
 
-// A question an action's handler asks the person who ran it, with `ui.pick` or `ui.input`. The
-// handler is suspended until the connection that ran the action answers, and is answered with
-// nothing if that connection closes first.
+// A question an action's handler asks the person who ran it, with `ui.pick`, `ui.input` or
+// `ui.confirm`. The handler is suspended until the connection that ran the action answers, and is
+// answered with nothing if that connection closes first. A connection too old to show a question
+// is refused the action instead.
 message PluginPrompt {
   // Names the question in AnswerPluginPrompt. Never used for another, even by a daemon started
   // after this one, since a window may still show a question from before a restart.
@@ -2986,6 +2987,8 @@ message PluginPrompt {
   oneof asks {
     PluginPick pick = 4;
     PluginInput input = 5;
+    // Since 1.30.
+    PluginConfirm confirm = 6;
   }
 }
 
@@ -2997,12 +3000,26 @@ message PluginInput {
   string placeholder = 1;
 }
 
+// Since 1.30. A question answered with yes or dismissed.
+message PluginConfirm {
+  // Shown under the title.
+  optional string markdown = 1;
+  // The words on the button that confirms.
+  string label = 2;
+  OverlayTone tone = 3;
+  // What has to be typed exactly before the button works.
+  optional string type_to_confirm = 4;
+}
+
 // The person's answer to a PluginPrompt. Answered as RunPluginAction is: with the action's
 // outcome, or with the next PluginPrompt its handler asks.
 message AnswerPluginPrompt {
   uint64 id = 1;
   // The option picked or the text typed. Absent when the person dismissed the question.
   optional string answer = 2;
+  // Since 1.30. Yes to a PluginConfirm, with what was typed in its field in `answer`. The daemon
+  // checks that text against `type_to_confirm` again.
+  bool confirmed = 23;
   // Since 1.20. The window that showed the question has closed. The handler is given nothing, as
   // when the question is dismissed, and asking again raises in it, so the answer is always an
   // outcome.

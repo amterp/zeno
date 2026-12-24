@@ -761,10 +761,11 @@ A pane's `last_input_at_ms` is the time it last accepted input, including a door
 the current value for a pane on its own daemon and the last published value for a linked pane.
 Typing alone does not send a pane event.
 
-`ui.pick` and `ui.input` suspend an action's handler on a question for the person who ran it, shown
-over the window they ran it from. They return the option picked or the text typed, or nil when the
-person presses Escape or closes the window. Once the window has closed, asking again raises an
-error. Only an action run from the omni bar or a key can ask; in any other, both calls raise.
+`ui.pick`, `ui.input` and `ui.confirm` suspend an action's handler on a question for the person who
+ran it, shown over the window they ran it from. They return the option picked, the text typed or
+`true`, or nil when the person presses Escape or closes the window. Once the window has closed,
+asking again raises an error. Only an action a person ran from a window, with the omni bar, a key or
+a menu, can ask. In any other, each call raises.
 
     zeno.action("rename", { title = "Rename", pane = "required", interactive = true },
       function(ctx)
@@ -774,8 +775,28 @@ error. Only an action run from the omni bar or a key can ask; in any other, both
         if name and pane then pane:store():set("name", name) end
       end)
 
+`ui.confirm` is for something the person should read before it happens:
+
+    zeno.action("drop", { title = "Drop the database", interactive = true }, function()
+      local yes = ui.confirm{
+        title = "Drop the production database?",
+        body = { markdown = "Customers are **using** it now." },
+        confirm = "Drop it",
+        tone = "error",
+        type_to_confirm = "production",
+      }
+      if not yes then return end
+      -- ...
+    end)
+
+Only `title` is required. `tone` is `neutral`, `info`, `success`, `warning` or `error`. With
+`type_to_confirm`, the button works once the person has typed that text exactly. Return presses the
+button, except when `tone` is `error` and there is nothing to type: that takes a click or
+Command-Return.
+
 A test runs one with `t.run_action(name, args, { interactive = true })`, and answers it with
-`t.answer_prompt` or `t.dismiss_prompt`.
+`t.answer_prompt` or `t.dismiss_prompt`. `t.answer_prompt(true)` confirms a `ui.confirm`, and
+`t.answer_prompt("production")` types that text and confirms.
 
 A verb called with `await = true` suspends an action's or a command's handler until the try ends,
 and returns the intent as it ended. Anywhere else the call raises: a listener hears

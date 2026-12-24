@@ -15,6 +15,7 @@ use crate::prompt::{MOST_WAITING, Prompt};
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::intent::PluginLinkClick;
 use zeno_core::plugin_action::{ActionRunOn, ActionTab, ActionWindow};
+use zeno_core::plugin_prompt::PluginReply;
 use zeno_msg::GroupDefaults;
 
 use crate::breaker::{self, Breaker};
@@ -4052,8 +4053,8 @@ impl Runtime {
         wanted
     }
 
-    /// Runs an action for a caller that cannot show the person a question: `ui.pick` and
-    /// `ui.input` raise in its handler.
+    /// Runs an action for a caller that cannot show the person a question, so asking one raises
+    /// in its handler.
     pub fn run_action(&mut self, action: &str, call: &Call) -> Outcome {
         match self.begin_action(action, call, false) {
             Ran::Done(outcome) => outcome,
@@ -4141,7 +4142,7 @@ impl Runtime {
     }
 
     /// Runs an action until it finishes or waits on an intent, for a caller with no window to
-    /// show a question at: `ui.pick` and `ui.input` raise in its handler.
+    /// show a question at, so asking one raises in its handler.
     pub fn start_action_without_window(&mut self, action: &str, call: &Call) -> Ran {
         self.begin_action(action, call, false)
     }
@@ -4277,11 +4278,11 @@ impl Runtime {
         prompts
     }
 
-    /// Resumes the handler suspended on prompt `id` with the person's answer: the option they
-    /// picked or the text they typed, or none when they dismissed it. A prompt that is gone,
-    /// because its plugin was reloaded since, answers as a failed action.
-    pub fn answer_prompt(&mut self, id: u64, answer: Option<String>) -> Ran {
-        self.resume_prompt(id, answer, true)
+    /// Resumes the handler suspended on prompt `id` with the person's reply, or none when they
+    /// dismissed it. A prompt that is gone, because its plugin was reloaded since, answers as a
+    /// failed action.
+    pub fn answer_prompt(&mut self, id: u64, reply: Option<PluginReply>) -> Ran {
+        self.resume_prompt(id, reply, true)
     }
 
     /// Resumes the handler suspended on prompt `id` with no answer, when nobody is left to show
@@ -4299,7 +4300,7 @@ impl Runtime {
         }
     }
 
-    fn resume_prompt(&mut self, id: u64, answer: Option<String>, may_ask: bool) -> Ran {
+    fn resume_prompt(&mut self, id: u64, reply: Option<PluginReply>, may_ask: bool) -> Ran {
         if self.quiesced {
             return Ran::failed(75, HANDING_OVER);
         }
@@ -4312,7 +4313,7 @@ impl Runtime {
         if self.slots[index].loaded.as_ref().is_none_or(|loaded| loaded.stopped.is_some()) {
             return Ran::failed(1, "The plugin that asked has stopped.");
         }
-        let answer = prompt.asks.accepts(answer);
+        let answer = prompt.asks.accepts(reply);
         let ran = self.step(index, running, answer, may_ask);
         self.settle();
         ran
