@@ -82,6 +82,17 @@ local function through_act_one(pane)
   return birch
 end
 
+-- The demo agent's own report of its state.
+local function reports(pane, state, title)
+  t.update_pane(pane, { program_status = {
+    { id = "tour/demo", app = "demo-agent", state = state, title = title or "", since_ms = 1 },
+  } })
+end
+
+local READ = { "back", "run", "pause", "skip" }
+local RUN = { "back", "pause", "skip" }
+local RECAP = { "back", "continue", "replay", "pause" }
+
 -- Finishes the demo agent's pane, which takes the second pane's place.
 local function agent_started(birch)
   local made = t.expect_intent { intent = "new" }
@@ -172,9 +183,13 @@ t.case("Step 5 opens a tiled demo when the only practice pane is floating", func
   local made = t.expect_intent { intent = "new" }
   t.eq(made.placement, { tab = tab })
   t.finish(made, "refused", { reason = "cannot" })
-  has(card().status, "Continue")
-  assert(not card().status:find("Skip", 1, true), card().status)
-  assert(not markdown():find("is running", 1, true), markdown())
+  has(card().status, "Try again, or Skip")
+  -- The step's button tries the start again, and goes on to run the demo.
+  t.overlay_action("guide", "run")
+  t.eq(button_ids(), { "back", "pause", "skip" })
+  local again = t.expect_intent { intent = "new" }
+  local maple = t.pane { callsign = "maple" }
+  t.finish(again, "done", { pane = maple.id, callsign = "maple" })
 end)
 
 t.case("a tour paused beside its demo agent resumes on a pane that is still open", function()
@@ -211,23 +226,45 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   -- cues, and takes the second pane's place; the floating first pane goes back into the split.
   t.eq(card().title, "5/10  Watch agents at a glance")
   t.eq(card().status, "Starting an offline demo agent...")
-  t.eq(button_ids(), { "back", "continue", "replay", "pause" })
+  t.eq(button_ids(), READ)
   local maple = agent_started(birch)
   local tiled = t.expect_intent { intent = "pane.move", floating = false }
   t.eq(tiled.pane, otter.id)
   t.eq(tiled.tab, nil)
   t.eq(tiled.split, nil)
   t.eq(card().status, t.null)
-  has(markdown(), "running in `maple`")
+  has(markdown(), "`maple` is an offline demo agent")
   t.eq(t.overlays()[1].spec.at.role, "sidebar.row")
   t.eq(t.overlays()[1].spec.at.pane, maple.id)
+  -- Nothing runs until its button is pressed, and the recap follows the agent's own report.
+  reports(maple, "idle")
+  t.eq(button_ids(), READ)
+  t.overlay_action("guide", "run")
+  t.eq(button_ids(), RUN)
+  reports(maple, "working")
+  t.eq(button_ids(), RUN)
+  reports(maple, "done")
+  t.eq(button_ids(), RECAP)
+  has(markdown(), "`maple` worked for a few seconds")
+  -- On a replay, the "done" left from the first run does not end the second.
   t.overlay_action("guide", "replay")
+  t.eq(button_ids(), RUN)
+  reports(maple, "done", "still the first run")
+  t.eq(button_ids(), RUN)
+  reports(maple, "working")
+  -- A report that never comes does not strand the step.
+  t.advance("16s")
+  t.eq(button_ids(), RECAP)
   t.expect_no_intent()
 
   -- Step 6: a hidden, quiet helper of the demo agent, briefed by a real post, whose reply wakes
   -- the agent in the story and then closes it.
   t.overlay_action("guide", "continue")
   t.eq(card().title, "6/10  Helpers and agent messaging")
+  t.eq(button_ids(), READ)
+  t.expect_no_intent()
+  t.overlay_action("guide", "run")
+  t.eq(button_ids(), RUN)
   local helper = t.expect_intent { intent = "new" }
   t.eq(helper.helper_of, maple.id)
   t.eq(helper.hidden, true)
@@ -251,6 +288,7 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
     body = "All 3 integration tests cover the 12h TTL cleanly.",
   }
   t.eq(card().status, "ember replied and woke maple, then closed.")
+  t.eq(button_ids(), RECAP)
   t.advance("2s")
   local gone = t.expect_intent { intent = "close" }
   t.eq(gone.pane, ember.id)
@@ -258,7 +296,10 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   -- Step 7: an HTML canvas beside the agent, whose reply runs the tour's hidden action.
   t.overlay_action("guide", "continue")
   t.eq(card().title, "7/10  Interactive canvases")
-  t.eq(button_ids(), { "back", "pause", "skip" })
+  t.eq(button_ids(), READ)
+  t.expect_no_intent()
+  t.overlay_action("guide", "run")
+  t.eq(button_ids(), RUN)
   local opened = t.expect_intent { intent = "canvas_open" }
   t.eq(opened.beside, { pane = maple.id, side = "right", ratio_percent = 40 })
   t.eq(opened.document.kind, "html")
@@ -270,7 +311,7 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   t.finish(opened, "done", { pane = cedar.id, callsign = "cedar" })
   t.eq(t.overlays()[1].spec.at.role, "pane.header")
   t.eq(t.overlays()[1].spec.at.pane, cedar.id)
-  has(markdown(), "slider inside `cedar`")
+  has(markdown(), "slider in `cedar`")
 
   -- The canvas's Widen buttons move the divider between the two panes, and the canvas's own
   -- divider by what keeps the canvas as wide as it was.
@@ -414,20 +455,32 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   t.eq(canvas_closed.pane, cedar.id)
   t.eq(card().title, "8/10  Answer from anywhere")
   t.eq(t.overlays()[1].spec.at.role, "window.chrome")
+  t.eq(button_ids(), READ)
+  t.expect_no_intent()
+  t.overlay_action("guide", "run")
+  t.eq(button_ids(), RUN)
   local question = t.expect_intent { intent = "post" }
   t.eq(question.to, { "@human" })
   t.eq(question.options, { "Approve", "Keep 24h", "Ask later" })
   t.eq(question.track_reply, true)
   has(question.body, "Rotate token TTL from 24h to 12h?")
   t.eq(t.run_action("canvas_reply", { ttl_hours = 12 }).exit, 1)
+  -- A question still open cannot be asked afresh, so its step goes on from there.
+  t.overlay_action("guide", "skip")
+  t.overlay_action("guide", "back")
+  t.eq(button_ids(), RUN)
+  t.expect_no_intent()
   t.answer_post(question.operation, { answer = "Approve" })
+  t.eq(card().title, "8/10  Answer from anywhere")
+  t.eq(button_ids(), RECAP)
+  t.overlay_action("guide", "continue")
   t.eq(card().title, "9/10  Built to be programmable")
 end)
 
 t.case("Act 3 toggles the spotlight live, runs the optional snippet, and finishes", function()
   local otter = start_practice_window()
   t.overlay_action("guide", "begin")
-  for _, button in ipairs({ "skip", "skip", "skip", "skip", "continue", "continue", "skip", "skip" }) do
+  for _, button in ipairs({ "skip", "skip", "skip", "skip", "skip", "skip", "skip", "skip" }) do
     t.overlay_action("guide", button)
   end
   -- Skipping through Act 2 starts its agent and leaves nothing behind once past it.

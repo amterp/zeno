@@ -189,20 +189,17 @@ fn reach_replayed_canvas(window: &str, first: &str) -> (String, OverlaysChanged)
         },
         || format!("{:?}", read_window(window).view),
     );
-    let replay = card(&ready, "5/10  Watch agents at a glance");
+    wait_for_demo_state(&agent, program_status::State::Idle);
+    run_demo(window, "5/10  Watch agents at a glance");
     wait_for_demo_state(&agent, program_status::State::Done);
+    let recap = until_offered(window, "5/10  Watch agents at a glance", "replay");
     let before_replay = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len();
-    show(window, &ready);
-    assert_ok(&press(window, &ready, replay, "replay"));
+    press_shown(window, &recap, "5/10  Watch agents at a glance", "replay");
     wait_for_demo_state_after(&agent, program_status::State::Working, before_replay);
-    let replayed = until_cards(window, |cards| {
-        cards.iter().any(|card| {
-            title(card) == "5/10  Watch agents at a glance" && card.generation != replay.generation
-        })
-    });
+    let replayed = until_offered(window, "5/10  Watch agents at a glance", "continue");
     press_shown(window, &replayed, "5/10  Watch agents at a glance", "continue");
     leave_helper_step(window);
-    let canvas = until_ready(window, "7/10  Interactive canvases");
+    let canvas = open_canvas(window);
     assert!(read_window(window).places.iter().any(|place| place.pane_id == extra.pane_id));
     (agent, canvas)
 }
@@ -254,6 +251,7 @@ fn keep_default_ttl(
             ..RunAction::default()
         }),
     )));
+    run_demo(window, "8/10  Answer from anywhere");
     let _ = until_text(control, agent, "Keep token TTL at 24h?");
     let banner = until_some("the 24-hour question in a native banner", || keep_ttl_banner(0));
     assert!(banner.replyable, "{banner:?}");
@@ -272,11 +270,14 @@ fn keep_default_ttl(
         || practice_question_count(&banner.group) == 0,
         || format!("{:?}", read_window(window).asking),
     );
+    let answered = until_offered(window, "8/10  Answer from anywhere", "continue");
+    press_shown(window, &answered, "8/10  Answer from anywhere", "continue");
     banner
 }
 
 fn finish_with_an_unanswered_question(window: &str, answered: &Banner) -> Banner {
     advance(window, "9/10  Built to be programmable", "back");
+    run_demo(window, "8/10  Answer from anywhere");
     let pending = until_some("the second 24-hour question", || keep_ttl_banner(answered.seq));
     advance(window, "8/10  Answer from anywhere", "skip");
     advance(window, "9/10  Built to be programmable", "next");
@@ -480,22 +481,17 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
     assert!(!screen.contains("profile startup marker"), "{screen}");
     assert!(!screen.contains("demo shell prompt>"), "{screen}");
     wait_for_demo_state(&agent, program_status::State::Idle);
+    assert!(
+        !demo_showed(&agent, program_status::State::Working, 0),
+        "the agent worked before the person started it"
+    );
+    run_demo(&practice, "5/10  Watch agents at a glance");
     wait_for_demo_state(&agent, program_status::State::Working);
     wait_for_demo_state(&agent, program_status::State::Done);
-    show(&practice, &ready);
-    assert_ok(&press(
-        &practice,
-        &ready,
-        card(&ready, "5/10  Watch agents at a glance"),
-        "continue",
-    ));
+    let recap = until_offered(&practice, "5/10  Watch agents at a glance", "continue");
+    press_shown(&practice, &recap, "5/10  Watch agents at a glance", "continue");
     leave_helper_step(&practice);
-    let canvas = until_cards(&practice, |cards| {
-        cards.iter().any(|card| {
-            title(card) == "7/10  Interactive canvases"
-                && card.content.as_ref().is_some_and(|content| content.status.is_empty())
-        })
-    });
+    let canvas = open_canvas(&practice);
     let placed = lay_out(&practice, &canvas, None);
     let guide = placed.placements.first().expect("the canvas guide was placed");
     let card_rect = guide.rect.as_ref().expect("the guide has a body");
@@ -513,6 +509,7 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
             ..Default::default()
         }),
     )));
+    run_demo(&practice, "8/10  Answer from anywhere");
     until_text(&mut control, &agent, "Asked @human");
     wait_for_demo_state(&agent, program_status::State::Blocked);
 
@@ -542,6 +539,8 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
     );
     choose_first_banner_answer(&practice, &banner);
     until_text(&mut control, &agent, "TTL set to 10h");
+    let answered = until_offered(&practice, "8/10  Answer from anywhere", "continue");
+    press_shown(&practice, &answered, "8/10  Answer from anywhere", "continue");
     let programmable = until_cards(&practice, |cards| has(cards, "9/10  Built to be programmable"));
     show(&practice, &programmable);
     assert_ok(&press(
@@ -619,20 +618,23 @@ fn wait_for_demo_state(agent: &str, expected: program_status::State) {
 fn wait_for_demo_state_after(agent: &str, expected: program_status::State, after: usize) {
     until(
         &format!("the demo agent to display {}", expected.as_str_name()),
-        || {
-            events().iter().skip(after).any(|event| {
-                matches!(&event.payload, Some(event::Payload::PaneStateChanged(state))
-                if state.pane_id == agent
-                    && state.program_status.as_ref().is_some_and(|status| {
-                        status.display_id.as_deref() == Some("tour/demo")
-                            && status.records.iter().any(|record| {
-                                record.id == "tour/demo" && record.state() == expected
-                            })
-                    }))
-            })
-        },
+        || demo_showed(agent, expected, after),
         String::new,
     );
+}
+
+fn demo_showed(agent: &str, expected: program_status::State, after: usize) -> bool {
+    events().iter().skip(after).any(|event| {
+        matches!(&event.payload, Some(event::Payload::PaneStateChanged(state))
+        if state.pane_id == agent
+            && state.program_status.as_ref().is_some_and(|status| {
+                status.display_id.as_deref() == Some("tour/demo")
+                    && status
+                        .records
+                        .iter()
+                        .any(|record| record.id == "tour/demo" && record.state() == expected)
+            }))
+    })
 }
 
 // --- the window and its daemon --------------------------------------------------------------
@@ -794,7 +796,40 @@ fn advance(window: &str, step: &str, button: &str) {
     press_shown(window, &changed, step, button);
 }
 
+/// The card of `step` once it offers `button` and has nothing left to say about its progress.
+fn until_offered(window: &str, step: &str, button: &str) -> OverlaysChanged {
+    until_cards(window, |cards| {
+        cards.iter().any(|card| {
+            title(card) == step
+                && card.content.as_ref().is_some_and(|content| {
+                    content.status.is_empty()
+                        && content.actions.iter().any(|action| action.id == button)
+                })
+        })
+    })
+}
+
+/// Presses the button that starts the demo of `step`, which waits for the person.
+fn run_demo(window: &str, step: &str) {
+    let read = until_offered(window, step, "run");
+    press_shown(window, &read, step, "run");
+}
+
+fn open_canvas(window: &str) -> OverlaysChanged {
+    run_demo(window, "7/10  Interactive canvases");
+    until_cards(window, |cards| {
+        cards.iter().any(|card| {
+            title(card) == "7/10  Interactive canvases"
+                && card.content.as_ref().is_some_and(|content| {
+                    content.status.is_empty()
+                        && content.actions.iter().all(|action| action.id != "run")
+                })
+        })
+    })
+}
+
 fn leave_helper_step(window: &str) {
+    run_demo(window, "6/10  Helpers and agent messaging");
     // The tour draws this card again at each stage of the helper's work, and a press on a card
     // that was just replaced reaches nobody, so the press waits for the last one.
     let helped = until_cards(window, |cards| {

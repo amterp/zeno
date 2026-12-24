@@ -2,7 +2,9 @@
 -- Zeno built for AI agents, and Zeno built to be programmed. The second act runs an offline demo
 -- agent, a hidden helper of it, an HTML canvas and a question for the person, all through the
 -- same primitives an agent uses, and takes every one of them down again when the tour leaves the
--- step that made it.
+-- step that made it. Each of those steps has three moments, kept in `moment`: "read" says what is
+-- about to happen while the agent sits idle, "run" begins when the person presses the step's
+-- button, and "recap" says what they saw.
 
 local demo = require("lib.demo")
 local canvas_page = require("lib.canvas")
@@ -42,6 +44,10 @@ local agent_job
 local helper_job
 local canvas_job
 local helper_fallback
+local audit_fallback
+-- Whether the agent has reported work since the audit was last started: until then, a "done" is
+-- the one it left before.
+local audit_working = false
 local closing_window
 local refused_window
 
@@ -126,6 +132,11 @@ local function discard()
   zeno.store:delete("tour")
 end
 
+local function cancel_audit_fallback()
+  if audit_fallback then audit_fallback:cancel() end
+  audit_fallback = nil
+end
+
 local function agent_ready(s)
   return s.agent_live and is_open(s.agent)
 end
@@ -133,6 +144,7 @@ end
 -- Takes down whatever the tour made that the step `to` does not show. `to` of 0 takes down
 -- everything, as a pause does.
 local function teardown(s, to)
+  cancel_audit_fallback()
   if to ~= 6 then
     if s.helper then close_pane(s.helper) end
     s.helper = nil
@@ -267,6 +279,15 @@ local function first(s) return chip(callsign(s.pane, "the first pane")) end
 local function second(s) return chip(callsign(s.pane2, "the second pane")) end
 local function agent(s) return chip(s.agent_cs or callsign(s.agent, "the demo agent")) end
 
+-- The buttons of a step with a demo, whose own button is there only until it is pressed.
+local function demo_actions(label)
+  return function(s)
+    if s.moment == "run" then return { BACK, PAUSE, SKIP } end
+    if s.moment == "recap" then return { BACK, CONTINUE, REPLAY, PAUSE } end
+    return { BACK, { id = "run", label = label }, PAUSE, SKIP }
+  end
+end
+
 local steps = {
   {
     title = "Split your workspace",
@@ -317,26 +338,40 @@ local steps = {
   {
     title = "Watch agents at a glance",
     at = function(s) return "sidebar.row", s.agent or s.pane end,
-    actions = { BACK, CONTINUE, REPLAY, PAUSE },
+    actions = demo_actions("Start the agent"),
     body = function(s)
-      if not agent_ready(s) then
-        return "The header and sidebar show each agent's status."
+      if s.moment == "run" then
+        return "The dot and the text in this row follow what " .. agent(s) .. " is doing. The "
+          .. "header of its pane shows the same."
       end
-      return "An offline demo agent is running in " .. agent(s) .. ". Watch its status move "
-        .. "from idle to working to done in the header and sidebar."
+      if s.moment == "recap" then
+        return agent(s) .. " worked for a few seconds and is done. You could tell from this row, "
+          .. "without reading its pane. With several agents running, this is where you see which "
+          .. "one needs you."
+      end
+      return "This row shows what an agent is doing. " .. agent(s) .. " is an offline demo agent, "
+        .. "idle for now. Press Start the agent, then watch this row go from idle to working to "
+        .. "done."
     end,
   },
   {
     title = "Helpers and agent messaging",
     at = function(s) return "sidebar.row", s.agent or s.pane end,
-    actions = { BACK, CONTINUE, REPLAY, PAUSE },
-    body = function()
-      return "Agents can spin up quiet helper agents that stay tucked under them in the "
-        .. "sidebar, send each other messages, and wake up automatically when a reply lands - "
-        .. "no polling and no tab clutter."
+    actions = demo_actions("Start a helper"),
+    body = function(s)
+      if s.moment == "run" then
+        return agent(s) .. " asks a helper to check its work. The helper is hidden and quiet, so "
+          .. "it opens no tab. " .. agent(s) .. " waits idle until the reply arrives."
+      end
+      if s.moment == "recap" then
+        return "The helper's message wakes " .. agent(s) .. ", so it never has to keep checking "
+          .. "for one. Any agent can message another this way."
+      end
+      return "An agent can start helper agents, message them, and be woken by the reply. Press "
+        .. "Start a helper, then watch the pane of " .. agent(s) .. "."
     end,
     status = function(s)
-      if not s.helper_cs then return nil end
+      if not s.helper_cs or s.moment == "read" then return nil end
       if s.helper_replied then
         return s.helper_cs .. " replied and woke " .. (s.agent_cs or "the demo agent")
           .. ", then closed."
@@ -354,24 +389,31 @@ local steps = {
       if s.canvas then return "pane.header", s.canvas end
       return "sidebar.row", s.agent or s.pane
     end,
-    actions = { BACK, PAUSE, SKIP },
+    actions = demo_actions("Open the canvas"),
     body = function(s)
-      local canvas = chip(s.canvas_cs or "the canvas")
-      return "Agents can create and open live web pages right beside their terminal. Try the "
-        .. "interactive slider inside " .. canvas .. ", then send your choice back to "
-        .. agent(s) .. "."
+      if s.moment == "run" then
+        local canvas = s.canvas and chip(s.canvas_cs or "the canvas") or "the canvas"
+        return "Move the slider in " .. canvas .. ", then press its Reply button to send your "
+          .. "choice to " .. agent(s) .. "."
+      end
+      return "An agent can open a web page beside its terminal, and the page can answer it. Press "
+        .. "Open the canvas to see what " .. agent(s) .. " found."
     end,
   },
   {
     title = "Answer from anywhere",
     at = function(s) return "window.chrome", s.pane end,
-    actions = { BACK, PAUSE, SKIP },
+    actions = demo_actions("Ask me"),
     body = function(s)
-      if not s.question then
-        return "Agents can ask for a decision in a message banner."
+      if s.moment == "run" then
+        return agent(s) .. " is blocked until you answer. Pick an answer in the message banner."
       end
-      return agent(s) .. " is asking about the TTL. Pick an answer in the message banner "
-        .. "to reply from any pane."
+      if s.moment == "recap" then
+        return "Your answer reached " .. agent(s) .. " and it went on. The banner shows "
+          .. "whichever pane you are in, so you never have to go and find the agent."
+      end
+      return "When an agent needs a decision, it asks you in a message banner. Press Ask me, and "
+        .. agent(s) .. " asks about the token TTL it found."
     end,
   },
   {
@@ -584,9 +626,10 @@ end
 
 -- The demo agent ---------------------------------------------------------------------------
 
-local function agent_start_failed(s, detail)
-  local action = s.step <= 6 and "Continue" or "Skip"
-  s.status = detail .. " Choose " .. action .. " to go on."
+-- A demo that could not start goes back to its button, which tries again.
+local function demo_failed(s, detail)
+  s.moment = "read"
+  s.status = detail .. " Try again, or Skip to go on."
 end
 
 local function agent_made(e)
@@ -595,7 +638,7 @@ local function agent_made(e)
   local s = zeno.store:get("tour")
   if e.outcome ~= "done" or not e.pane then
     if s and generation and not s.recover then
-      agent_start_failed(s, "Could not start the demo agent.")
+      demo_failed(s, "Could not start the demo agent.")
       present_logged(s)
     end
     return
@@ -634,7 +677,7 @@ local function with_agent(s, step, fn)
   end
   local wrote, why = write_scripts()
   if not wrote then
-    agent_start_failed(s, "Could not write the demo agent (" .. why .. ").")
+    demo_failed(s, "Could not write the demo agent (" .. why .. ").")
     return
   end
   cue("idle")
@@ -664,14 +707,33 @@ local function with_agent(s, step, fn)
   local began, reason = when_ended(asked, op, agent_made)
   if not began then
     agent_job = nil
-    agent_start_failed(s, "Could not start the demo agent (" .. reason .. ").")
+    demo_failed(s, "Could not start the demo agent (" .. reason .. ").")
   end
+end
+
+-- Step 5: the demo agent works through a task -------------------------------------------------
+
+local function audited()
+  cancel_audit_fallback()
+  local s = showing(5)
+  if not s or s.moment ~= "run" then return end
+  s.moment = "recap"
+  present_logged(s)
+end
+
+local function audit()
+  cancel_audit_fallback()
+  audit_working = false
+  cue("audit")
+  -- The recap follows the agent's own report. This is for a report that never comes.
+  audit_fallback = zeno.after("15s", audited)
 end
 
 -- Step 6: a hidden, quiet helper of the demo agent --------------------------------------------
 
 local function helper_replied(s, body)
   s.helper_replied = true
+  s.moment = "recap"
   if helper_fallback then
     helper_fallback:cancel()
     helper_fallback = nil
@@ -692,7 +754,7 @@ local function helper_made(e)
   local s = showing(6)
   if e.outcome ~= "done" or not e.pane then
     if s then
-      s.status = "Could not start the helper. Continue to go on."
+      demo_failed(s, "Could not start the helper.")
       present_logged(s)
     end
     return
@@ -714,6 +776,7 @@ local function helper_made(e)
     local now = showing(6)
     if now and now.helper == e.pane and not now.helper_replied then
       now.helper_overdue = true
+      now.moment = "recap"
       present_logged(now)
     end
   end)
@@ -738,7 +801,7 @@ local function start_helper(s)
   local began, reason = when_ended(asked, op, helper_made)
   if not began then
     helper_job = nil
-    s.status = "Could not start the helper (" .. reason .. "). Continue to go on."
+    demo_failed(s, "Could not start the helper (" .. reason .. ").")
   end
 end
 
@@ -789,7 +852,7 @@ local function canvas_made(e)
   local s = showing(7)
   if e.outcome ~= "done" or not e.pane then
     if s then
-      s.status = "Could not open the canvas. Skip to go on."
+      demo_failed(s, "Could not open the canvas.")
       present_logged(s)
     end
     return
@@ -808,7 +871,7 @@ local function open_canvas(s)
     (s.question and s.asked_ttl) or s.ttl_hours or DEFAULT_TTL_HOURS
   )
   if not page then
-    s.status = "Could not build the canvas. Skip to go on."
+    demo_failed(s, "Could not build the canvas.")
     return
   end
   local op = operation_id("canvas")
@@ -828,7 +891,7 @@ local function open_canvas(s)
   local began, reason = when_ended(asked, op, canvas_made)
   if not began then
     canvas_job = nil
-    s.status = "Could not open the canvas (" .. reason .. "). Skip to go on."
+    demo_failed(s, "Could not open the canvas (" .. reason .. ").")
   end
 end
 
@@ -840,7 +903,7 @@ local function question_failed(e)
   if not s or s.question ~= e.operation then return end
   s.question = nil
   if s.step == 8 and generation and not s.recover then
-    s.status = "Could not post the question. Skip to go on."
+    demo_failed(s, "Could not post the question.")
     present_logged(s)
   else
     zeno.store:set("tour", s)
@@ -870,44 +933,45 @@ local function ask(s)
   }
   local began, reason = when_ended(asked, op, question_failed)
   if not began then
-    s.status = "Could not post the question (" .. reason .. "). Skip to go on."
+    demo_failed(s, "Could not post the question (" .. reason .. ").")
     return
   end
   s.question, s.asked_ttl = op, target
   cue("ask", from, tostring(target), prompt)
 end
 
--- Starts what step `s.step` shows that is not running yet.
+local demos = { [5] = audit, [6] = start_helper, [7] = open_canvas, [8] = ask }
+
+local function run_demo(s)
+  s.moment = "run"
+  s.status = nil
+  with_agent(s, s.step, demos[s.step])
+end
+
+-- Opens a step at its first moment, with the demo agent there and idle, so that the step's button
+-- answers at once. A question still open cannot be asked afresh, so its step goes on from there.
 local function enter(s)
-  if s.recover then return end
-  if s.step == 5 then
-    with_agent(s, 5, function() cue("audit") end)
-  elseif s.step == 6 then
-    with_agent(s, 6, start_helper)
-  elseif s.step == 7 then
-    with_agent(s, 7, open_canvas)
-  elseif s.step == 8 then
-    with_agent(s, 8, ask)
-  end
+  if s.recover or not demos[s.step] then return end
+  if s.step == 8 and s.question then return run_demo(s) end
+  s.moment = "read"
+  with_agent(s, s.step, function() cue("idle") end)
 end
 
 local function go(s, to)
   teardown(s, to)
   s.step = to
   s.zoomed = nil
+  s.moment = nil
   s.status = nil
   enter(s)
 end
 
 local function replay(s)
-  if s.step == 5 then
-    s.status = nil
-    with_agent(s, 5, function() cue("audit") end)
-  elseif s.step == 6 and not helper_job then
+  if s.step == 6 then
+    if helper_job then return end
     teardown(s, 5)
-    s.status = nil
-    with_agent(s, 6, start_helper)
   end
+  run_demo(s)
 end
 
 local function close_practice_tabs(s)
@@ -1284,7 +1348,9 @@ local function on_step_signal(s, e)
   if not steps[s.step] then return false end
   if button == "skip" or button == "continue" or button == "next" then
     go(s, s.step + 1)
-  elseif button == "replay" then
+  elseif button == "run" and demos[s.step] then
+    run_demo(s)
+  elseif button == "replay" and demos[s.step] then
     replay(s)
   elseif button == "spotlight" and s.step == 9 then
     s.spotlight = not s.spotlight
@@ -1410,6 +1476,24 @@ zeno.on("msg.posted", function(e)
   present_logged(s)
 end)
 
+-- The demo agent's own report that it is done, which finishes step 5.
+zeno.on("pane.changed", function(e)
+  local s = showing(5)
+  if not s or s.moment ~= "run" or e.pane ~= s.agent then return end
+  local pane = zeno.pane(s.agent)
+  if not pane then return end
+  local state
+  for _, report in ipairs(pane.program_status or {}) do
+    if report.id == "tour/demo" then state = report.state end
+  end
+  if state == "working" then
+    audit_working = true
+  elseif audit_working and (state == "done" or not state) then
+    -- A "done" is cleared at once when the person is already in the agent's pane.
+    audited()
+  end
+end)
+
 -- The person's answer on the banner, which finishes step 8.
 zeno.on("msg.answered", function(e)
   local s = zeno.store:get("tour")
@@ -1419,7 +1503,8 @@ zeno.on("msg.answered", function(e)
   if s.step ~= 8 or not generation or s.recover then
     return zeno.store:set("tour", s)
   end
-  go(s, 9)
+  s.moment = "recap"
+  s.status = nil
   present_logged(s)
 end)
 
@@ -1488,3 +1573,11 @@ zeno.on("window.closed", function(e)
 end)
 
 zeno.on("resync", function() pause() end)
+
+-- A daemon that restarts brings the demo agent's pane back with a plain shell in it.
+zeno.on("daemon.started", function(e)
+  local s = zeno.store:get("tour")
+  if e.how == "handoff" or not s or not s.agent_live then return end
+  s.agent_live = nil
+  zeno.store:set("tour", s)
+end)

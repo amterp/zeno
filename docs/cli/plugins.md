@@ -19,8 +19,8 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   `Resume Zeno Tour`, and `Toggle Tour Spotlight` in the omni bar, plus `Start Zeno Tour` in the
   Help menu). Its second act runs an offline demo agent, a hidden helper of it, an HTML canvas and a
   question for you, with no network or API key: the agent and helper are shell scripts it writes to
-  `~/.zeno/tour/`, and it closes the agent, helper and canvas when you leave their step, pause, or
-  close the window.
+  `~/.zeno/tour/`. Each demo waits for you to press its button on the card. The tour closes the
+  agent, helper and canvas when you leave their step, pause, or close the window.
 
 Your own plugins are the `init.lua` beside `config.toml`, which is the plugin named `user` and can
 `require` any other `.lua` file beside it by its name (`require("helpers")` for `helpers.lua`), and

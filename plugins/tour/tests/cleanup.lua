@@ -58,7 +58,9 @@ local function at_act_two()
 end
 
 local function to_helper(maple)
-  t.overlay_action("guide", "continue")
+  t.overlay_action("guide", "skip")
+  t.expect_no_intent()
+  t.overlay_action("guide", "run")
   local helper = t.expect_intent { intent = "new" }
   local ember = t.pane { callsign = "ember", parent = maple.id, hidden = true, quiet = true }
   t.finish(helper, "done", { pane = ember.id, callsign = "ember" })
@@ -67,8 +69,10 @@ local function to_helper(maple)
 end
 
 local function to_canvas(helper)
-  t.overlay_action("guide", "continue")
+  t.overlay_action("guide", "skip")
   t.eq(t.expect_intent { intent = "close" }.pane, helper.id)
+  t.expect_no_intent()
+  t.overlay_action("guide", "run")
   local opened = t.expect_intent { intent = "canvas_open" }
   local cedar = t.pane { callsign = "cedar", canvas = { kind = "html" } }
   t.finish(opened, "done", { pane = cedar.id, callsign = "cedar" })
@@ -91,18 +95,20 @@ local function resume_ok()
   t.eq(t.resumed().exit, 0)
 end
 
-t.case("Back from the helper step closes the helper and replays the agent", function()
+t.case("Back from the helper step closes the helper and offers the agent's run again", function()
   local _, maple = at_act_two()
   local ember = to_helper(maple)
   t.overlay_action("guide", "back")
   t.eq(title(), "5/10  Watch agents at a glance")
   t.eq(t.expect_intent { intent = "close" }.pane, ember.id)
+  t.eq(t.overlays()[1].spec.card.actions[2].label, "Start the agent")
   t.expect_no_intent()
 end)
 
 t.case("Replay on the helper step closes the first helper before starting another", function()
   local _, maple = at_act_two()
   local ember = to_helper(maple)
+  t.advance("16s")
   t.overlay_action("guide", "replay")
   t.eq(t.expect_intent { intent = "close" }.pane, ember.id)
   local again = t.expect_intent { intent = "new" }
@@ -111,7 +117,8 @@ end)
 
 t.case("a helper that starts after the tour moved on is closed at once", function()
   local _, maple = at_act_two()
-  t.overlay_action("guide", "continue")
+  t.overlay_action("guide", "skip")
+  t.overlay_action("guide", "run")
   local helper = t.expect_intent { intent = "new" }
   t.overlay_action("guide", "back")
   local late = t.pane { callsign = "ember", parent = maple.id }
@@ -120,7 +127,7 @@ t.case("a helper that starts after the tour moved on is closed at once", functio
   t.expect_no_intent()
 end)
 
-t.case("Pause takes down the canvas and the demo agent, and Resume starts both again", function()
+t.case("Pause takes down the canvas and the demo agent, and Resume offers the canvas again", function()
   local _, maple = at_act_two()
   local cedar = to_canvas(to_helper(maple))
   t.eq(title(), "7/10  Interactive canvases")
@@ -139,22 +146,25 @@ t.case("Pause takes down the canvas and the demo agent, and Resume starts both a
   local rowan = t.pane { callsign = "rowan" }
   t.finish(agent, "done", { pane = rowan.id, callsign = "rowan" })
   t.eq(t.expect_intent { intent = "close" }.pane, maple.id)
+  t.expect_no_intent()
+  t.overlay_action("guide", "run")
   local reopened = t.expect_intent { intent = "canvas_open" }
   t.eq(reopened.beside.pane, rowan.id)
 end)
 
-t.case("a canvas the person closes is opened again rather than ending the tour", function()
+t.case("a canvas the person closes can be opened again and does not end the tour", function()
   local _, maple = at_act_two()
   local cedar = to_canvas(to_helper(maple))
   t.close(cedar)
   t.overlay_feedback("guide", { signal = "ended", reason = "target_gone" })
   t.eq(title(), "7/10  Interactive canvases")
+  t.expect_no_intent()
+  t.overlay_action("guide", "run")
   t.eq(t.expect_intent { intent = "canvas_open" }.beside.pane, maple.id)
 end)
 
-t.case("the canvas takes room from the wider practice pane after Replay", function()
+t.case("the canvas takes room from the wider practice pane", function()
   local first, maple = at_act_two()
-  t.overlay_action("guide", "replay")
   local helper = to_helper(maple)
   local other = t.pane { callsign = "other" }
   local function leaf(pane) return { pane = pane.id, daemon = "local" } end
@@ -167,8 +177,9 @@ t.case("the canvas takes room from the wider practice pane after Replay", functi
       } } } },
     },
   }
-  t.overlay_action("guide", "continue")
+  t.overlay_action("guide", "skip")
   t.eq(t.expect_intent { intent = "close" }.pane, helper.id)
+  t.overlay_action("guide", "run")
   local canvas = t.expect_intent { intent = "canvas_open" }
   t.eq(canvas.beside, { pane = first.id, side = "left", ratio_percent = 40 })
   t.expect_no_intent()
@@ -180,6 +191,7 @@ t.case("a question skipped stays the one question, and only ending the tour forg
   t.eq(t.run_action("canvas_reply", { ttl_hours = 40 }).exit, 0)
   t.eq(title(), "8/10  Answer from anywhere")
   t.eq(t.expect_intent { intent = "close" }.pane, cedar.id)
+  t.overlay_action("guide", "run")
   local asked = t.expect_intent { intent = "post" }
   t.eq(asked.to, { "@human" })
   has(asked.body, "Rotate token TTL from 24h to 40h?")
@@ -197,8 +209,11 @@ t.case("a question skipped stays the one question, and only ending the tour forg
   t.answer_post(asked.operation, { answer = "Approve" })
   t.eq(title(), "9/10  Built to be programmable")
 
+  -- A plugin may only change its cards so often, and this case has pressed a lot at once.
+  t.advance("1m")
   -- Leaving the tour forgets an unanswered question.
   t.overlay_action("guide", "back")
+  t.overlay_action("guide", "run")
   local again = t.expect_intent { intent = "post" }
   for _, button in ipairs({ "skip", "next", "skip_finish", "close_window" }) do
     t.overlay_action("guide", button)
@@ -223,11 +238,13 @@ for _, example in ipairs({
       t.overlay_action("guide", "skip")
     end
     t.eq(t.expect_intent { intent = "close" }.pane, canvas.id)
+    t.overlay_action("guide", "run")
     local ask = t.expect_intent { intent = "post" }
     has(ask.body, example.question)
     t.eq(ask.options, example.options)
     if example.hours == 24 then
       t.overlay_action("guide", "back")
+      t.overlay_action("guide", "run")
       local reopened = t.expect_intent { intent = "canvas_open" }
       t.finish(reopened, "done", { pane = canvas.id, callsign = "cedar" })
       t.eq(t.run_action("canvas_reply", { ttl_hours = 12 }).exit, 1)
@@ -240,10 +257,13 @@ end
 t.case("a question refused before it was posted says so on the card", function()
   local _, maple = at_act_two()
   to_canvas(to_helper(maple))
-  t.refuse("rate_limited")
   t.overlay_action("guide", "skip")
+  t.refuse("rate_limited")
+  t.overlay_action("guide", "run")
   t.eq(title(), "8/10  Answer from anywhere")
-  t.eq(t.overlays()[1].spec.card.status, "Could not post the question (rate_limited). Skip to go on.")
+  t.eq(t.overlays()[1].spec.card.status,
+    "Could not post the question (rate_limited). Try again, or Skip to go on.")
+  t.eq(t.overlays()[1].spec.card.actions[2].label, "Ask me")
   t.refuse()
   t.overlay_action("guide", "skip")
   t.eq(title(), "9/10  Built to be programmable")
@@ -266,7 +286,7 @@ t.case("a demo agent refused at once says why instead of starting forever", func
   t.overlay_action("guide", "skip")
   t.eq(title(), "5/10  Watch agents at a glance")
   t.eq(t.overlays()[1].spec.card.status,
-    "Could not start the demo agent (rate_limited). Choose Continue to go on.")
+    "Could not start the demo agent (rate_limited). Try again, or Skip to go on.")
 end)
 
 t.case("a demo agent that starts after Back closes only its own pane", function()
@@ -327,7 +347,7 @@ end)
 
 t.case("Restart closes the demo agent, so the practice tab holds the first pane alone", function()
   local _, maple = at_act_two()
-  for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do
+  for _, button in ipairs({ "skip", "skip", "skip", "skip", "next", "skip_finish" }) do
     t.overlay_action("guide", button)
   end
   t.intents()
@@ -370,7 +390,7 @@ end)
 
 t.case("Restart from the finish removes the badge and starts again in the same window", function()
   local otter = at_act_two()
-  for _, button in ipairs({ "continue", "continue", "skip", "skip", "next" }) do
+  for _, button in ipairs({ "skip", "skip", "skip", "skip", "next" }) do
     t.overlay_action("guide", button)
   end
   t.eq(title(), "10/10  Try a live tweak (optional)")
@@ -388,7 +408,7 @@ end)
 
 t.case("Close practice window waits before closing the practice tabs", function()
   at_act_two()
-  for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do
+  for _, button in ipairs({ "skip", "skip", "skip", "run", "skip", "next", "skip_finish" }) do
     t.overlay_action("guide", button)
   end
   t.intents()
@@ -406,7 +426,7 @@ end)
 
 t.case("a refused window close offers to close only the practice tabs", function()
   at_act_two()
-  for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do
+  for _, button in ipairs({ "skip", "skip", "skip", "skip", "next", "skip_finish" }) do
     t.overlay_action("guide", button)
   end
   t.intents()
@@ -422,7 +442,7 @@ end)
 t.case("the last open window offers to close only the practice tabs", function()
   at_act_two()
   t.window_closed("window-1")
-  for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do
+  for _, button in ipairs({ "skip", "skip", "skip", "run", "skip", "next", "skip_finish" }) do
     t.overlay_action("guide", button)
   end
   t.intents()
@@ -445,7 +465,7 @@ t.case("Close practice tabs leaves tabs moved into the window", function()
     },
   }
   t.tab_reordered("window-2", { "tab-practice", "tab-new", "tab-imported" })
-  for _, button in ipairs({ "continue", "continue", "skip", "skip", "next", "skip_finish" }) do
+  for _, button in ipairs({ "skip", "skip", "skip", "skip", "next", "skip_finish" }) do
     t.overlay_action("guide", button)
   end
   t.intents()
@@ -458,4 +478,29 @@ t.case("Close practice tabs leaves tabs moved into the window", function()
   end
   t.eq(closed, { "tab-practice" })
   t.eq(t.run_action("resume", {}, { interactive = true }).exit, 1)
+end)
+
+t.case("a daemon that restarts under the demo agent gets it a new pane", function()
+  local _, maple = at_act_two()
+  t.restart("1m")
+  t.run_action("resume", {}, { interactive = true })
+  t.finish(t.expect_intent { intent = "window.focus" }, "done")
+  t.eq(t.resumed().exit, 0)
+  t.eq(title(), "5/10  Watch agents at a glance")
+  local made = t.expect_intent { intent = "new" }
+  local rowan = t.pane { callsign = "rowan" }
+  t.finish(made, "done", { pane = rowan.id, callsign = "rowan" })
+  t.eq(t.expect_intent { intent = "close" }.pane, maple.id)
+end)
+
+t.case("the audit's recap comes when the agent's done is cleared as seen", function()
+  local _, maple = at_act_two()
+  local function shows(status)
+    t.update_pane(maple, { program_status = status })
+  end
+  t.overlay_action("guide", "run")
+  shows { { id = "tour/demo", app = "demo-agent", state = "working", title = "", since_ms = 1 } }
+  t.eq(t.overlays()[1].spec.card.actions[2].id, "pause")
+  shows {}
+  t.eq(t.overlays()[1].spec.card.actions[2].id, "continue")
 end)
