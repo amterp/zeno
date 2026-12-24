@@ -34,8 +34,8 @@ public enum Upgrading {
     guard running == installedApp else {
       return .refused(
         "Zeno was not upgraded: this one runs from \(running), not \(installedApp), so the "
-          + "release installer would not upgrade it in place. Upgrade from \(installedApp), or "
-          + "rebuild a checkout.")
+          + "release installer would not upgrade it in place. Upgrade from \(installedApp), rebuild a "
+          + "checkout, or run brew upgrade --cask zeno if Homebrew put it there.")
     }
     let resources = URL(fileURLWithPath: installedApp).appendingPathComponent("Contents/Resources")
     for script in ["install-release", "install-bundle"] {

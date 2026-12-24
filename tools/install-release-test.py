@@ -1,101 +1,112 @@
-"""Drive the installer and install-bundle against scratch applications and an offline release."""
+#!/usr/bin/env python3
+"""Drive install-release and the install-bundle beside it against a scratch app and a GitHub on this machine.
 
-import hashlib
-import os
-import plistlib
-import shutil
+Its curl is the real one, so that a download cut short and a network that is down fail as they do for a person.
+"""
+
 import subprocess
-import tempfile
+import threading
 import unittest
 import zipfile
-from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TOOLS = Path(__file__).resolve().parent
-CLI = "Contents/MacOS/zeno-cli"
-DAEMON = "Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon"
-
-
-def executable(path, body):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/bin/bash\nset -eu\n" + body + "\n")
-    path.chmod(0o755)
+fixtures = __import__("install-bundle-test")
+CLI, TOOLS = fixtures.CLI, fixtures.TOOLS
+GITHUB = "https://github.com"
+ASSET = "/amterp/zeno/releases/download/v2.0.0/Zeno-2.0.0-arm64.zip"
 
 
-def damage(app):
-    """What a daemon says when the app's second one does not run: which it is, and that it failed."""
-    with (app / DAEMON).open("a") as daemon:
-        daemon.write("echo 'zeno-daemon-main is not the daemon this one is to become' >&2\nexit 1\n")
+class GitHub(BaseHTTPRequestHandler):
+    """What github.com answers somebody with no account. The server's `fails` says what goes wrong."""
+
+    def do_HEAD(self):
+        self.answer()
+
+    def do_GET(self):
+        self.answer()
+
+    def answer(self):
+        self.server.asked.append(self.path)
+        fails = self.server.fails
+        if fails == "private":
+            return self.send_error(404)
+        if self.path == "/amterp/zeno/releases/latest":
+            return self.redirect("/amterp/zeno/releases" + ("" if fails == "no release" else "/tag/v2.0.0"))
+        if self.path == ASSET and fails == "no zip":
+            return self.send_error(404)
+        if self.path == ASSET:
+            return self.redirect("/storage")
+        body = self.server.archive if self.path == "/storage" else b"a page"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command == "GET":
+            self.wfile.write(body[: len(body) // 2] if fails == "cut short" else body)
+
+    def redirect(self, path):
+        self.send_response(302)
+        self.send_header("Location", path)
+        self.end_headers()
+
+    def log_message(self, *_):
+        pass
 
 
-def make_app(app, version):
-    executable(app / CLI, f"""
-if [[ $1 == --version ]]; then
-    echo ran >> "$HOME/cli"
-    echo "zeno {version}"
-else
-    printf '%s\\n' "$SHELL" "${{ZENO_HOME:-}}" > "$HOME/checked-env"
-    echo '{{"daemons":[]}}'
-fi""")
-    executable(app / DAEMON, f'echo "zeno-daemon {version} (release)"')
-    with (app / "Contents/Info.plist").open("wb") as plist:
-        plistlib.dump({"CFBundleShortVersionString": version}, plist)
-
-
-class Release(unittest.TestCase):
+class Release(fixtures.Scratch):
     def setUp(self):
-        scratch = tempfile.TemporaryDirectory(prefix="install release ")
-        self.addCleanup(scratch.cleanup)
-        self.root = Path(scratch.name)
-        self.app = self.root / "Applications/Zeno.app"
-        self.app.parent.mkdir()
-        self.installer = self.root / "install-release"
-        # Redirect just the install destination. No test can target the Mac's own app.
-        script = (TOOLS / "install-release").read_text()
-        self.assertEqual(script.count("/Applications/Zeno.app"), 1)
-        self.installer.write_text(script.replace("/Applications/Zeno.app", f'"{self.app}"'))
-        self.installer.chmod(0o755)
-        shutil.copy(TOOLS / "install-bundle", self.root)
-        self.bin = self.root / "bin"
-        executable(self.bin / "uname", "echo 'Darwin arm64'")
-        executable(self.bin / "sw_vers", "echo 26.4")
-        executable(self.bin / "codesign", """
-[[ "$*" == *dev.amterp.zeno* && "$*" == *CV4835A2BN* && $FAIL != signature ]]""")
-        executable(self.bin / "spctl", """
-[[ $FAIL != notarization ]] || exit 1
+        super().setUp()
+        self.github = ThreadingHTTPServer(("127.0.0.1", 0), GitHub)
+        self.github.asked, self.github.fails = [], ""
+        threading.Thread(target=self.github.serve_forever, daemon=True).start()
+        self.addCleanup(self.github.server_close)
+        self.addCleanup(self.github.shutdown)
+
+        self.release = self.root / "install-release"
+        script = fixtures.redirected(TOOLS / "install-release", self.app, self.root / "open")
+        for real, here in ((f"{GITHUB}/", f"http://127.0.0.1:{self.github.server_port}/"), ("'=https'", "'=http'")):
+            self.assertEqual(script.count(real), 1)
+            script = script.replace(real, here)
+        self.release.write_text(script)
+        self.release.chmod(0o755)
+        fixtures.executable(self.bin / "uname", "echo 'Darwin arm64'")
+        fixtures.executable(self.bin / "sw_vers", "echo 26.4")
+        fixtures.executable(self.bin / "codesign", """
+[[ "$*" == *dev.amterp.zeno* && "$*" == *CV4835A2BN* && ${FAIL:-} != signature ]]""")
+        fixtures.executable(self.bin / "spctl", """
+[[ ${FAIL:-} != notarization ]] || exit 1
 echo 'source=Notarized Developer ID' >&2""")
-        executable(self.bin / "pgrep", "exit 1")
-        executable(self.bin / "zeno", "exit 1")
-        executable(self.bin / "gh", """
-[[ "$*" == *github.com/amterp/zeno* ]] || exit 2
-case "$2" in
-  view)
-    [[ $FAIL != auth ]] || exit 1
-    printf 'v2.0.0\\tsha256:%s\\n' "$DIGEST" ;;
-  download)
-    [[ $3 == v2.0.0 && "$*" == *Zeno-2.0.0-arm64.zip* ]] || exit 2
-    touch "$HOME/download"
-    cp "$HOME/asset.zip" "${!#}/Zeno-2.0.0-arm64.zip" ;;
-  *) exit 2 ;;
-esac""")
-        self.archive = self.root / "asset.zip"
-        source = self.root / "Zeno.app"
-        make_app(source, "2.0.0")
-        with zipfile.ZipFile(self.archive, "w") as asset:
+        self.publish("2.0.0")
+
+    def publish(self, version):
+        """Puts an app of this version in the ZIP of release 2.0.0."""
+        source = self.root / "Published/Zeno.app"
+        fixtures.make_app(source, version)
+        self.pack(source)
+
+    def pack(self, source):
+        archive = self.root / "asset.zip"
+        with zipfile.ZipFile(archive, "w") as asset:
             for file in source.rglob("*"):
                 if file.is_file():
-                    asset.write(file, file.relative_to(self.root))
+                    asset.write(file, file.relative_to(source.parent))
+        self.github.archive = archive.read_bytes()
 
-    def install(self, *args, fail="", ok=True):
-        digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
-        env = dict(HOME=str(self.root), TMPDIR=str(self.root), SHELL="/bin/zsh",
-                   ZENO_DAEMON_SOCKET=str(self.root / "custom/daemon/release.sock"),
-                   PATH=f"{self.bin}:{os.environ['PATH']}", FAIL=fail,
-                   DIGEST="0" * 64 if fail == "checksum" else digest)
-        run = subprocess.run([self.installer, *args], env=env, cwd=self.root,
-                             text=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=180)
-        self.assertEqual(run.returncode == 0, ok, run.stdout + run.stderr)
+    def install(self, *args, ok=True, **environment):
+        environment = self.environment(ZENO_DAEMON_SOCKET=f"{self.root}/custom/daemon/release.sock", **environment)
+        run = subprocess.run([self.release, *args], env=environment, cwd=self.root, text=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
+        self.assertEqual(run.returncode == 0, ok, run.stdout)
         self.assertFalse(list(self.root.glob("zeno-release.*")))
-        return run.stdout + run.stderr
+        return run.stdout
+
+    def downloads(self):
+        return self.github.asked.count("/storage")
+
+    def test_only_what_macos_ships_is_needed(self):
+        self.assertEqual(self.environment()["PATH"], f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin")
+        self.assertFalse({"gh", "rad", "brew"} & {tool.name for tool in self.bin.iterdir()})
+        self.install("--yes")
+        self.assertEqual(self.version_of(self.app), "2.0.0")
 
     def test_first_install_and_no_downgrade(self):
         self.install("--dry-run")
@@ -104,64 +115,98 @@ esac""")
         self.assertFalse(self.app.exists())
         self.install("--yes")
         self.assertTrue((self.app / CLI).is_file())
-        (self.root / "download").unlink()
+        downloads = self.downloads()
         self.install("--yes")
-        make_app(self.app, "2.0.1-dev")
-        self.install("--yes")
-        self.assertFalse((self.root / "download").exists())
+        fixtures.make_app(self.app, "2.0.1-dev")
+        self.assertIn("already at or ahead", self.install("--yes"))
+        self.assertEqual(self.downloads(), downloads)
 
     def test_upgrade_keeps_previous_bundle(self):
-        make_app(self.app, "1.9.9")
-        backups = self.root / "Library/Application Support/Zeno/backups"
+        fixtures.make_app(self.app, "1.9.9")
         self.install("--dry-run")
-        self.assertFalse(backups.exists())
+        self.assertFalse(self.backups.exists())
         output = self.install("--yes")
         self.assertEqual((self.root / "checked-env").read_text().splitlines(),
                          ["/bin/zsh", str(self.root / "custom")])
-        self.assertIn("2.0.0", (self.app / CLI).read_text())
-        backup = backups / "Zeno-1.9.9.app"
-        self.assertIn("1.9.9", (backup / CLI).read_text())
+        self.assertEqual(self.version_of(self.app), "2.0.0")
+        backup = self.backups / "Zeno-1.9.9.app"
+        self.assertEqual(self.version_of(backup), "1.9.9")
         self.assertIn(str(backup), output)
-        self.assertEqual(list(self.app.parent.iterdir()), [self.app])
+        self.only_the_app_is_left()
 
         rollback = next(line.strip() for line in output.splitlines() if "/bin/mv " in line)
         self.app.rename(self.app.with_name("Replacement.app"))
         subprocess.run(["/bin/sh", "-c", rollback], check=True)
-        self.assertIn("1.9.9", (self.app / CLI).read_text())
+        self.assertEqual(self.version_of(self.app), "1.9.9")
+
+    def test_an_upgrade_run_from_the_app_it_replaces_finishes(self):
+        fixtures.make_app(self.app, "1.9.9")
+        resources = self.app / "Contents/Resources"
+        resources.mkdir()
+        for script in (self.release, self.installer):
+            script.rename(resources / script.name)
+        self.release = resources / "install-release"
+        process = self.start()
+        (self.root / "panes").write_text("3")
+        self.assertIn("holds all 3 pane(s)", self.install("--yes"))
+        self.assertIsNotNone(process.wait(5))
+        self.assertEqual(self.version_of(self.app), "2.0.0")
+        self.assertIn(f"ZENO_HOME={self.root}/custom\n", (self.root / "opened-env").read_text())
 
     def test_a_damaged_installed_app_is_replaced(self):
-        make_app(self.app, "1.9.9")
-        damage(self.app)
+        fixtures.make_app(self.app, "1.9.9")
+        fixtures.damage(self.app)
         self.install("--yes")
-        self.assertIn("2.0.0", (self.app / CLI).read_text())
+        self.assertEqual(self.version_of(self.app), "2.0.0")
 
     def test_a_damaged_new_app_replaces_nothing(self):
-        make_app(self.app, "1.9.9")
-        damage(self.root / "Zeno.app")
-        with zipfile.ZipFile(self.archive, "w") as asset:
-            for file in (self.root / "Zeno.app").rglob("*"):
-                if file.is_file():
-                    asset.write(file, file.relative_to(self.root))
+        fixtures.make_app(self.app, "1.9.9")
+        fixtures.damage(self.root / "Published/Zeno.app")
+        self.pack(self.root / "Published/Zeno.app")
         self.install("--yes", ok=False)
-        self.assertIn("1.9.9", (self.app / CLI).read_text())
+        self.assertEqual(self.version_of(self.app), "1.9.9")
 
     def test_an_existing_backup_gets_a_distinct_bundle(self):
-        make_app(self.app, "1.9.9")
-        backups = self.root / "Library/Application Support/Zeno/backups"
-        earlier = backups / "Zeno-1.9.9.app"
+        fixtures.make_app(self.app, "1.9.9")
+        earlier = self.backups / "Zeno-1.9.9.app"
         earlier.mkdir(parents=True)
         output = self.install("--yes")
         self.assertEqual(list(earlier.iterdir()), [])
-        backup = backups / "Zeno-1.9.9-2.app"
-        self.assertIn("1.9.9", (backup / CLI).read_text())
+        backup = self.backups / "Zeno-1.9.9-2.app"
+        self.assertEqual(self.version_of(backup), "1.9.9")
         self.assertIn(str(backup), output)
 
-    def test_failed_checks_do_not_run_the_download(self):
-        for fail in ("auth", "checksum", "signature", "notarization"):
+    def test_a_download_that_cannot_be_had_leaves_the_running_zeno_alone(self):
+        fixtures.make_app(self.app, "1.9.9")
+        process = self.start()
+        for fails, said in (("cut short", "Could not download"), ("no zip", "Could not download"),
+                            ("no release", "names no release"), ("private", "Could not ask GitHub")):
+            with self.subTest(fails=fails):
+                self.github.fails = fails
+                self.assertIn(said, self.install("--yes", ok=False))
+                self.was_left_alone(process)
+        self.github.shutdown()
+        self.github.server_close()
+        self.assertIn("Check the network", self.install("--yes", ok=False))
+        self.was_left_alone(process)
+
+    def test_an_app_that_fails_a_check_is_neither_run_nor_installed(self):
+        fixtures.make_app(self.app, "1.9.9")
+        process = self.start()
+        for fail in ("signature", "notarization"):
             with self.subTest(fail=fail):
-                self.install("--yes", fail=fail, ok=False)
-                self.assertFalse((self.root / "cli").exists())
-                self.assertFalse(self.app.exists())
+                self.install("--yes", ok=False, FAIL=fail)
+                self.was_left_alone(process)
+        self.publish("2.0.1")
+        self.assertIn("does not match release 2.0.0", self.install("--yes", ok=False))
+        self.was_left_alone(process)
+
+    def was_left_alone(self, process):
+        self.assertIsNone(process.poll(), "Zeno was quit")
+        self.assertFalse((self.root / "cli").exists(), "a CLI was run")
+        self.assertFalse((self.root / "opened").exists())
+        self.assertEqual(self.version_of(self.app), "1.9.9")
+        self.only_the_app_is_left()
 
 
 if __name__ == "__main__":
