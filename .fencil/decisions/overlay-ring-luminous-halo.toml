@@ -1,7 +1,7 @@
 id = "overlay-ring-luminous-halo"
 question = "How does the window draw a card's ring emphasis around its target?"
 tags = ["ui", "overlays"]
-paths = ["Sources/ZenoMac/Overlays/OverlayHost.swift"]
+paths = ["Sources/ZenoMac/Overlays/OverlayHost.swift", "Sources/ZenoMac/Overlays/OverlayHalo.swift"]
 
 [[revisions]]
 id = "pv81een9"

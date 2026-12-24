@@ -29,8 +29,7 @@ pub const WINDOW_TARGET: &str = "window";
 pub const ARROW_CORNER_PT: f64 = 10.0;
 
 /// How far a spotlight's cutout stands off the target's visible part. A ring is the visible
-/// part itself: the shell knows whether its target is chrome a ring belongs inside or a window
-/// over this one it has to go around, and draws it on that side.
+/// part itself, and the shell draws around it.
 pub const SPOTLIGHT_OUTSET_PT: f64 = 3.0;
 
 /// The height of a fold's count and Show button.

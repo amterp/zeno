@@ -890,11 +890,36 @@ struct OverlayHostTests {
     #expect(backdrop.halos[0] === halo, "the same ring keeps its layer")
     #expect(halo.light.allSatisfy { $0.animationKeys() == [OverlayHaloLayer.travelKey] })
     #expect(try travel(of: halo).beginTime == before.beginTime, "the light was not sent back")
+  }
 
-    backdrop.draw(
-      rings: [Self.ringed.insetBy(dx: -20, dy: 0)], spotlight: nil, look: .standard,
-      increasedContrast: false, reduceMotion: false)
-    #expect(try travel(of: halo).toValue as? CGFloat != before.toValue as? CGFloat, "a new lap")
+  @Test("a light keeps its place on its lap while its target moves or changes size")
+  func lightFollowsItsTarget() throws {
+    let halo = OverlayHaloLayer()
+    var clockSeconds: CFTimeInterval = 1000
+    halo.now = { clockSeconds }
+    func draw(_ target: CGRect) {
+      halo.draw(
+        target, within: CGRect(x: 0, y: 0, width: 800, height: 600), look: .standard,
+        colors: [.black, .white], increasedContrast: false, traveling: true)
+    }
+    draw(Self.ringed)
+    let first = try travel(of: halo)
+    #expect(first.timeOffset == 0)
+
+    clockSeconds += first.duration * 1.25
+    draw(Self.ringed.offsetBy(dx: 7.3, dy: -31))
+    #expect(try travel(of: halo).beginTime == first.beginTime)
+    #expect(try travel(of: halo).timeOffset == 0, "moving alone starts nothing again")
+
+    draw(Self.ringed.insetBy(dx: -150, dy: 0))
+    let second = try travel(of: halo)
+    #expect(second.duration > first.duration)
+    #expect(abs(second.timeOffset / second.duration - 0.25) < 0.001, "a quarter of the way round")
+
+    clockSeconds += second.duration * 0.5
+    draw(Self.ringed)
+    let third = try travel(of: halo)
+    #expect(abs(third.timeOffset / third.duration - 0.75) < 0.001)
   }
 
   @Test(

@@ -44,8 +44,10 @@ final class OverlayHaloLayer: CALayer {
   /// How far from the target its glow can still be seen, which is as far as the layers reach.
   private static let reachPt: CGFloat = 26
 
-  /// What the light's animation was made for, so that drawing the same ring again leaves it be.
-  private var traveled: CGRect?
+  /// The lap the light is on: how long it is, and when a light that kept this lap's speed would
+  /// have set off from the top left corner.
+  private var lap: (lengthPt: CGFloat, seconds: CFTimeInterval, setOff: CFTimeInterval)?
+  var now: () -> CFTimeInterval = CACurrentMediaTime
 
   override init() {
     super.init()
@@ -71,8 +73,8 @@ final class OverlayHaloLayer: CALayer {
 
   var isTraveling: Bool { light.allSatisfy { $0.animation(forKey: Self.travelKey) != nil } }
 
-  /// Draws a ring around `ring`, a rect in a window of `bounds`. Drawing it again with nothing
-  /// changed leaves the light where it is on its lap.
+  /// Draws a ring around `ring`, a rect in a window of `bounds`. The light keeps its place on its
+  /// lap when the ring is drawn again, moved or resized.
   func draw(
     _ ring: CGRect, within bounds: CGRect, look: PaneLook, colors: [RGB], increasedContrast: Bool,
     traveling: Bool
@@ -117,8 +119,16 @@ final class OverlayHaloLayer: CALayer {
     let length = min(lap * Self.lightOfLap, Self.longestLightPt)
     let seconds = min(
       max(lap / Self.speedPtPerSecond, Self.lapSeconds.lowerBound), Self.lapSeconds.upperBound)
-    let restarts = traveled != path.boundingBoxOfPath || !isTraveling
-    traveled = path.boundingBoxOfPath
+    let setsOff = !isTraveling || abs((self.lap?.lengthPt ?? 0) - lap) > 0.01
+    var doneSeconds: CFTimeInterval = 0
+    if setsOff {
+      let now = now()
+      if isTraveling, let before = self.lap {
+        let laps = (now - before.setOff) / before.seconds
+        doneSeconds = (laps - laps.rounded(.down)) * seconds
+      }
+      self.lap = (lap, Double(seconds), now - doneSeconds)
+    }
     for (index, group) in lightGlows.enumerated() {
       let middle = (CGFloat(index) + 0.5) / CGFloat(Self.glowGroups)
       let glowing = CGFloat(Self.glowingDashes) / CGFloat(Self.dashCount)
@@ -134,11 +144,12 @@ final class OverlayHaloLayer: CALayer {
       dash.strokeColor = color.withAlphaComponent(Self.dashAlpha).cgColor
       dash.lineDashPattern = [end - start, lap - (end - start)].map { NSNumber(value: $0) }
       dash.lineDashPhase = -start
-      guard restarts else { continue }
+      guard setsOff else { continue }
       let travel = CABasicAnimation(keyPath: "lineDashPhase")
       travel.fromValue = -start
       travel.toValue = -start - lap
       travel.duration = seconds
+      travel.timeOffset = doneSeconds
       travel.repeatCount = .infinity
       // A window that leaves the screen and comes back finds the light still traveling.
       travel.isRemovedOnCompletion = false
@@ -147,7 +158,7 @@ final class OverlayHaloLayer: CALayer {
   }
 
   private func stopTraveling() {
-    traveled = nil
+    lap = nil
     for dash in light { dash.removeAnimation(forKey: Self.travelKey) }
   }
 
