@@ -21,7 +21,7 @@ use zeno_core::diagnostics::poison;
 use zeno_core::floating::{Bounds, Change};
 use zeno_core::intent::{BackendChannel, BackendIntent, Outcome, Refusal, Side};
 use zeno_core::mirror::Mirror;
-use zeno_core::mirror::backend::Health;
+use zeno_core::mirror::backend::{Health, Pane};
 use zeno_core::window_float::{Claim, Entry, Owner, OwnerAsk, Verdict, reconcile};
 
 use super::intents::submit_on;
@@ -50,15 +50,58 @@ impl Session {
             .filter(|float| {
                 mirrors
                     .get(&float.pane.daemon)
-                    .and_then(|mirror| mirror.pane(&float.pane.pane))
-                    .and_then(|pane| pane.window_float.as_ref())
-                    .is_some_and(|over| {
-                        over.workstation == workstation && over.window == held.name.as_str()
+                    .and_then(|mirror| Some((mirror, mirror.pane(&float.pane.pane)?)))
+                    .is_some_and(|(mirror, pane)| {
+                        says_it_floats_over(pane, &workstation, &held.name)
+                            && !still_in_a_shown_tab(mirror, pane)
                     })
             })
             .cloned()
             .collect()
     }
+
+    /// The panes a window lists as floating over it: every one it draws, and as minimized, each
+    /// one whose own daemon says it floats here before its place in the window has been heard.
+    ///
+    /// The two are said by separate messages, in no order. The shell takes a pane left out of the
+    /// list for closed and ends its bridge, and the one it starts when the place arrives can find
+    /// the first still attached and be refused.
+    pub(super) fn window_floats_listed(
+        &self,
+        window: WindowId,
+        mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+    ) -> Vec<WindowFloat> {
+        let held = &self.windows[window];
+        let Some(workstation) = workspace_sync::identity(self) else { return Vec::new() };
+        let unplaced = mirrors.iter().flat_map(|(daemon, mirror)| {
+            mirror
+                .panes()
+                .filter(|pane| {
+                    says_it_floats_over(pane, &workstation, &held.name)
+                        && !still_in_a_shown_tab(mirror, pane)
+                })
+                .map(|pane| WindowFloat {
+                    pane: PaneKey::new(daemon, &pane.id),
+                    bounds: Bounds::CENTERED,
+                    minimized: true,
+                    rev: pane.window_float_rev,
+                })
+                .filter(|float| held.window_float(&float.pane).is_none())
+        });
+        unplaced.chain(self.window_floats_drawn(window, mirrors)).collect()
+    }
+}
+
+fn says_it_floats_over(pane: &Pane, workstation: &str, window: &WindowName) -> bool {
+    pane.window_float
+        .as_ref()
+        .is_some_and(|over| over.workstation == workstation && over.window == window.as_str())
+}
+
+/// Whether a pane's tab, one a window can show, still draws it. A daemon says that a pane floats
+/// before it takes the pane out of its tab, and until it has, the pane is a tile there.
+fn still_in_a_shown_tab(mirror: &Mirror, pane: &Pane) -> bool {
+    mirror.tab(&pane.tab).is_some_and(|tab| !tab.hidden && tab.local_members().contains(&&pane.id))
 }
 
 /// Whether a pane floats over a window open here.
@@ -235,8 +278,10 @@ fn verdicts(session: &Session) -> Vec<(PaneKey, Verdict)> {
     };
     let Some(workspace) = workspace_sync::settled(session) else { return Vec::new() };
     let identity = workspace.daemon_identity.as_str();
-    if identity.is_empty() || !workspace_sync::workstation(session).is_some_and(|it| connected(&it))
-    {
+    let Some(workstation) = workspace_sync::workstation(session).filter(&connected) else {
+        return Vec::new();
+    };
+    if identity.is_empty() {
         return Vec::new();
     }
     let mut found = Vec::new();
@@ -262,6 +307,11 @@ fn verdicts(session: &Session) -> Vec<(PaneKey, Verdict)> {
         }
     }
     for (daemon, backend) in &session.backends {
+        // The workstation's daemon holds both accounts of its own panes and hides one with no place
+        // itself. Here the mark can arrive before the place it already has.
+        if daemon == &workstation {
+            continue;
+        }
         let listed = workspace.shared.daemons.iter().any(|listed| &listed.id == daemon);
         if !listed || !connected(daemon) {
             continue;

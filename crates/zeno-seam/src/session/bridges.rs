@@ -215,7 +215,7 @@ fn replace_bridge(pane: &PaneKey, ending: Ending) {
         }
         let gone = if !session.holds(pane) {
             Some("the daemon no longer holds this pane")
-        } else if !session.in_a_held_tab(pane) && !session.quick_terminal.owns_bridge(pane) {
+        } else if !session.draws(pane) {
             // Its tab went to another window, and letting go of the pane is what this bridge
             // ending was. Another would take the pane back from the window that has the tab
             // now.
@@ -375,10 +375,7 @@ pub(super) fn ask_for_bridges_again(daemon: &DaemonId) {
         let now = clock::monotonic_now();
         let shown: Vec<PaneKey> = unstarted
             .into_iter()
-            .filter(|pane| {
-                session.holds(pane)
-                    && (session.in_a_held_tab(pane) || session.quick_terminal.owns_bridge(pane))
-            })
+            .filter(|pane| session.holds(pane) && session.draws(pane))
             .collect();
         shown.into_iter().filter(|pane| session.respawns.reconnected(pane, now).is_some()).collect()
     };

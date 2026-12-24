@@ -733,6 +733,14 @@ impl Session {
         })
     }
 
+    /// Whether a window here has a place for this pane, so that a bridge for it is this
+    /// process's to start.
+    fn draws(&self, pane: &PaneKey) -> bool {
+        self.in_a_held_tab(pane)
+            || self.window_floating(pane).is_some()
+            || self.quick_terminal.owns_bridge(pane)
+    }
+
     /// Whether this pane is in a tab no window shows.
     fn hidden(&self, daemon: &DaemonId, pane: &PaneId) -> bool {
         self.backends.get(daemon).is_some_and(|backend| {

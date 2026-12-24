@@ -266,7 +266,7 @@ impl Session {
             &self.windows[window].composition,
             |daemon| mirrors.get(daemon).map(|held| &**held),
             view.showing(),
-            &self.window_floats_drawn(window, mirrors),
+            &self.window_floats_listed(window, mirrors),
         );
         let held = &self.windows[window];
         for tab in &mut roster.tabs {

@@ -84,6 +84,27 @@ fn a_pane_floating_over_a_window_is_alone_in_a_hidden_tab_and_is_not_a_hidden_pa
     expect(&mut control, crowding, proto::Outcome::Refused);
 }
 
+/// A window that heard first of the tab losing the pane would take it for closed.
+#[test]
+fn a_pane_is_said_to_float_before_its_tab_is_said_to_lose_it() {
+    let (daemon, mut control) = a_split();
+    let mut listener = daemon.connect();
+    expect(&mut listener, subscribe_request(), proto::Outcome::Done);
+    expect(&mut control, float("b", "window-1", 1), proto::Outcome::Done);
+
+    let floats = |event: &proto::Event| {
+        matches!(&event.event, Some(proto::event::Event::PaneChanged(proto::PaneChanged { pane: Some(record) }))
+            if record.pane == "b" && record.window_float.is_some())
+    };
+    let left = |event: &proto::Event| {
+        matches!(&event.event, Some(proto::event::Event::TabChanged(proto::TabChanged { tab: Some(tab) }))
+            if tab.tab == "work")
+    };
+    let events =
+        events_until(&mut listener, "the tab to lose the pane", |events| events.iter().any(left));
+    assert!(events.iter().any(floats), "the tab lost the pane first: {events:?}");
+}
+
 #[test]
 fn a_request_made_before_the_pane_was_last_placed_is_refused() {
     let (_daemon, mut control) = a_split();

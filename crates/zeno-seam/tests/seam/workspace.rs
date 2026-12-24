@@ -1170,6 +1170,19 @@ pub(crate) fn last_view(window: &str) -> Option<zeno::proto::ViewChanged> {
     })
 }
 
+/// Every roster a window has been sent, oldest first.
+pub(crate) fn rosters(window: &str) -> Vec<zeno::proto::RosterChanged> {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    events
+        .iter()
+        .filter(|event| event.window == window)
+        .filter_map(|event| match &event.payload {
+            Some(event::Payload::RosterChanged(roster)) => Some(roster.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The tab a window was last told it shows.
 pub(crate) fn showing_in(window: &str) -> Option<String> {
     let view = last_view(window)?;

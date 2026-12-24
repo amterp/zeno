@@ -76,9 +76,11 @@ impl Session {
             ));
         }
         let was = record.window_float.clone();
-        // Marked before it moves, so that nothing is told of a hidden pane in between.
+        // Marked, and told, before it moves: a window that heard of the pane leaving its tab first
+        // would take it for closed or hidden and end its bridge.
         self.mark_window_float(index, Some(asked.clone()), asked.rev);
         if !self.holds_only_a_float(tab, &float.pane) {
+            self.tell_window_float(&float.pane);
             let moved = self.relocate(
                 pane_request::Move {
                     pane: float.pane.clone(),
@@ -90,6 +92,7 @@ impl Session {
                 let rev =
                     was.as_ref().map_or(self.panes[index].record.window_float_rev, |was| was.rev);
                 self.mark_window_float(index, was, rev);
+                self.tell_window_float(&float.pane);
                 return moved;
             }
         }

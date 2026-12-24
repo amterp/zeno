@@ -6,11 +6,11 @@
 
 use zeno::proto::set_window_float::{Change, Tile};
 use zeno::proto::{
-    ClosePane, CloseWindow, CopyGridInfo, CopyModeStep, CreateTab, FloatPlacement, FloatingBounds,
-    FocusPane, OpenWindow, ReadPane, Request, ResizePane, Response, RunAction, SearchOmniBar,
-    SendText, SetFloatingPane, SetTabColor, SetWindowFloat, ShowHelpers, SplitPane,
-    TerminalLinkClick, copy_mode_result, copy_mode_step, request, response, set_floating_pane,
-    terminal_link_click, view_tree,
+    BridgeExited, ClosePane, CloseWindow, CopyGridInfo, CopyModeStep, CreateTab, FloatPlacement,
+    FloatingBounds, FocusPane, OpenWindow, ReadPane, Request, ResizePane, Response, RosterChanged,
+    RunAction, SearchOmniBar, SendText, SetFloatingPane, SetTabColor, SetWindowFloat, ShowHelpers,
+    SplitPane, TerminalLinkClick, copy_mode_result, copy_mode_step, request, response,
+    set_floating_pane, terminal_link_click, view_tree,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -20,7 +20,7 @@ use zeno_harness::{Control, Daemon, until};
 
 use crate::workspace::{
     answer, bare, change, configured, focus_tab, get, in_window, keyboard_in, last_view, listed,
-    one_window, quiet, quiet_session, read_window, showing_in, start, two_windows,
+    one_window, quiet, quiet_session, read_window, rosters, showing_in, start, two_windows,
     until_open_window, until_workspace, window,
 };
 
@@ -576,6 +576,21 @@ fn reopening_before_the_close_is_sent_still_hides_the_windows_float() {
     );
 }
 
+/// Floats a pane over `window-1` by asking the daemon, as a plugin does.
+fn put_float(control: &mut Control, pane: &str) {
+    change(
+        control,
+        Ask::PutFloat(ask::PutFloat {
+            window_id: "window-1".to_string(),
+            daemon: "local".to_string(),
+            pane_id: pane.to_string(),
+            bounds: Some(daemon_bounds(0.2)),
+            minimized: false,
+            above_rev: 0,
+        }),
+    );
+}
+
 #[test]
 fn a_place_made_at_the_daemon_is_drawn_here_and_not_erased() {
     let _turn = quiet_session();
@@ -586,17 +601,7 @@ fn a_place_made_at_the_daemon_is_drawn_here_and_not_erased() {
     until_open_window(&mut control, "window-1", &first);
     quiet(&mut control);
 
-    change(
-        &mut control,
-        Ask::PutFloat(ask::PutFloat {
-            window_id: "window-1".to_string(),
-            daemon: "local".to_string(),
-            pane_id: pane.clone(),
-            bounds: Some(daemon_bounds(0.2)),
-            minimized: false,
-            above_rev: 0,
-        }),
-    );
+    put_float(&mut control, &pane);
 
     until(
         "the window to draw the pane floating",
@@ -606,6 +611,64 @@ fn a_place_made_at_the_daemon_is_drawn_here_and_not_erased() {
     let settled = quiet(&mut control);
     assert_eq!(kept(&settled, "window-1"), [pane.as_str()], "the window erased a place");
     assert_eq!(floating("window-1")[0].1.bounds, Some(bounds_of(0.2)));
+}
+
+/// A pane's own daemon says it floats and the workspace says where, in two messages. A shell ends
+/// the bridge of a pane a roster leaves out, and a second bridge started a moment later is refused
+/// while the first is still attached (kan a_3MIii7HZl).
+#[test]
+fn a_pane_being_floated_is_in_every_roster_on_the_way() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let first = one_window(&daemon, &daemon.zeno_config());
+    let mut control = daemon.connect();
+    let pane = a_second_pane("window-1");
+    until_open_window(&mut control, "window-1", &first);
+    quiet(&mut control);
+    let lists = |roster: &RosterChanged| {
+        let tiled = roster.tabs.iter().flat_map(|tab| &tab.panes);
+        tiled.chain(&roster.window_floating).any(|row| row.pane_id == pane)
+    };
+    let before = rosters("window-1").len();
+
+    put_float(&mut control, &pane);
+
+    until(
+        "the window to draw the pane floating",
+        || floats("window-1") == [pane.clone()],
+        || format!("{:?}", floats("window-1")),
+    );
+    let sent = rosters("window-1").split_off(before);
+    assert!(!sent.is_empty(), "floating the pane sent no roster");
+    let missing = sent.iter().filter(|roster| !lists(roster)).count();
+    assert_eq!(missing, 0, "{missing} of {} rosters left the pane out", sent.len());
+}
+
+/// It is in no tab, which is how a pane whose tab went to another window is told apart.
+#[test]
+fn a_floating_pane_whose_bridge_is_lost_gets_another() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.zeno_config());
+    let pane = a_floating_pane("window-1");
+    let restarts = || {
+        let view = last_view("window-1")?;
+        let leaf = view.window_floating.first()?.leaf.clone()?;
+        crate::view::leaf_panes(&leaf).first().map(|(_, pane)| pane.bridge_restarts)
+    };
+    assert_eq!(restarts(), Some(0));
+
+    assert_ok(&answer(&Request::new(request::Payload::BridgeExited(BridgeExited {
+        daemon_id: "local".to_string(),
+        pane_id: pane,
+        process_alive: false,
+    }))));
+
+    until(
+        "the window to ask for another bridge",
+        || restarts() == Some(1),
+        || format!("the pane is on bridge {:?}", restarts()),
+    );
 }
 
 #[test]
