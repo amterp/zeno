@@ -219,6 +219,26 @@ impl Input {
         }
     }
 
+    /// Whether a healthy pane paints something once this is written: text, a paste, a Return or a
+    /// reset. Any other key may rightly change nothing on screen, as an Esc with nothing to close.
+    pub(crate) fn should_paint(&self) -> bool {
+        const CHORD: u16 = Modifiers::CONTROL.0 | Modifiers::ALT.0 | Modifiers::SUPER.0;
+        match self {
+            Input::Key(key) if key.modifiers & CHORD != 0 || key.action == KeyAction::Release => {
+                false
+            }
+            Input::Key(key)
+                if [Key::Enter, Key::NumpadEnter].map(zeno_vt::key_code).contains(&key.code) =>
+            {
+                true
+            }
+            Input::Key(_) | Input::Paste { .. } => self.has_prompt_text(),
+            Input::Bound(bytes) => bytes == b"\r" || self.has_prompt_text(),
+            Input::Reset => true,
+            _ => false,
+        }
+    }
+
     /// Whether accepting bytes from this input updates `Pane.last_input_at_ms`: interactive or
     /// programmatic input (keyboard, bound text/IME, paste, `pane send`, doorbell wake),
     /// excluding terminal query replies, focus events, resets, pointer motion/clicks, and

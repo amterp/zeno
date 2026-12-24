@@ -9,8 +9,9 @@
 //! **Absolute silence is not the condition.** An idle agent paints nothing all afternoon and is
 //! perfectly healthy, so a watch on quiet alone would accuse most of a window most of the time.
 //! What makes silence wrong is that something was asked of the pane: an intent that actually
-//! reached it - a keystroke or a paste - and nothing painted afterwards. The daemon confirms
-//! that it wrote input and the bridge reports when it forwarded output to the surface. Either
+//! reached it - text, a Return or a paste - and nothing painted afterwards. Esc, an arrow or a
+//! chord can rightly change nothing, so the daemon confirms only input that should paint. It
+//! confirms that it wrote the input and the bridge reports when it forwarded output to the surface. Either
 //! report can arrive first.
 //!
 //! Two guards, each because the sentence would be false without it.

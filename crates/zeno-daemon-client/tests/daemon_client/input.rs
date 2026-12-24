@@ -67,7 +67,7 @@ fn a_send_and_a_key_reach_the_program() {
 }
 
 #[test]
-fn only_written_input_arms_the_painting_watchdog() {
+fn only_input_that_should_paint_arms_the_painting_watchdog() {
     let daemon = Daemon::start_built();
     let mut control = daemon.connect();
     let (written, receipts) = mpsc::channel();
@@ -113,6 +113,23 @@ fn only_written_input_arms_the_painting_watchdog() {
     #[cfg(target_os = "macos")]
     assert!(terminal.send(&comma));
     assert!(terminal.send(&KeyEvent::press(Key::ShiftLeft)));
+    // Written, though a program may rightly paint nothing for them: `expect_write` below would see
+    // their receipts first.
+    let ctrl_a = KeyEvent {
+        modifiers: Modifiers::CONTROL,
+        text: "a".into(),
+        unshifted_codepoint: Some('a'),
+        ..KeyEvent::press(Key::KeyA)
+    };
+    let alt_b = KeyEvent {
+        modifiers: Modifiers::ALT,
+        text: "b".into(),
+        unshifted_codepoint: Some('b'),
+        ..KeyEvent::press(Key::KeyB)
+    };
+    for silent in [KeyEvent::press(Key::Escape), KeyEvent::press(Key::ArrowUp), ctrl_a, alt_b] {
+        assert!(terminal.send(&silent), "{silent:?}");
+    }
     terminal.send_text("");
     terminal.paste("unconfirmed\nmultiline", false);
 
@@ -133,6 +150,10 @@ fn only_written_input_arms_the_painting_watchdog() {
     let raised = painting.reconcile(confirmed_at_ns + deadline_ns, deadline_ns).raise;
     assert_eq!(raised[0].0, painting::key(&plain_key));
 
+    let before_return_ns = monotonic_now();
+    assert!(terminal.send(&KeyEvent::press(Key::Enter)));
+    expect_write(&plain, before_return_ns);
+
     let before_text_ns = monotonic_now();
     terminal.send_text("typed");
     expect_write(&plain, before_text_ns);
@@ -142,8 +163,10 @@ fn only_written_input_arms_the_painting_watchdog() {
 
     let terminal = PaneInput::new(kitty.clone(), sink, &settings);
     assert!(terminal.send(&KeyEvent { action: KeyAction::Release, ..comma.clone() }));
-    let before_kitty_ns = monotonic_now();
+    // A program that asked for kitty keys is sent this, and may have nothing bound to it.
     assert!(terminal.send(&comma));
+    let before_kitty_ns = monotonic_now();
+    assert!(terminal.send(&KeyEvent { text: "b".into(), ..KeyEvent::press(Key::KeyB) }));
     let sent_at_ns = expect_write(&kitty, before_kitty_ns);
     let confirmed_at_ns = monotonic_now();
     let kitty_key = PaneKey::new(&daemon_id, &kitty);

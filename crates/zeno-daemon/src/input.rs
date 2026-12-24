@@ -72,8 +72,9 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
         let Some(input) = event.input.and_then(input_of) else {
             continue;
         };
+        // The app takes a receipt as the promise of a paint, and warns when none follows.
         let receipt = if let Some(sent_at_ns) = event.sent_at_ns
-            && matches!(input, Input::Key(_) | Input::Bound(_) | Input::Paste { .. } | Input::Reset)
+            && input.should_paint()
         {
             let sender = receipts.get_or_insert_with(|| input_answers(&stream));
             sender.as_ref().map(|sender| Receipt { sender: Arc::downgrade(sender), sent_at_ns })

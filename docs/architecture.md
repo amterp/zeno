@@ -1838,7 +1838,8 @@ keeps losing its stream.
 painted nothing.** A wedged bridge, a transport that dropped without closing, a daemon still answering requests while
 one of its terminals went quiet - each leaves the same picture and nothing to read it by (kan a_2LMRCug0P). The
 trigger is an intent that actually reached the pane rather than silence itself, because an idle agent paints nothing
-all afternoon and is perfectly healthy: what makes quiet wrong is that somebody typed. Neither process knows both
+all afternoon and is perfectly healthy: what makes quiet wrong is that somebody typed text, pressed Return or pasted.
+Esc, an arrow or a chord can rightly change nothing on screen, so none of those counts. Neither process knows both
 halves, which is why this is joined above the seam - the app is the sender, and the bridge is the only thing that sees
 output reach its surface, so it says it painted on the control socket it already holds, at most four times a second
 and not at all while nothing is arriving. Output inside that quarter second is reported when it ends rather than by
