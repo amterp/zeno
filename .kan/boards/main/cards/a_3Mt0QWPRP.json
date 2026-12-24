@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "a-blocked-agent",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3Mt0Y8e1E",
+      "body": "2026-12-23: stays ai-proposed. It changes the recorded rule in needs-you-strip-source, which the owner proposed, so it fails the test that no decision is overturned. Recommended: keep blocked and stuck agents listed until they no longer are.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798091480444
+    }
+  ],
+  "created_at_millis": 1798091475889,
+  "creator": "Alexander Terp",
+  "description": "An agent waiting on a dialog leaves Needs you as soon as its pane has been on screen in the focused window, whether or not the dialog was answered. After that Cmd+Shift+A passes over it, or does nothing if it was the only one, and `zeno focus --asking` prints nothing. Its row in the agent list still says Blocked.\n\nSo somebody with several blocked agents who looks at one and leaves it for later can only find it again by eye. Five QA testers over two nights reported this as wrong (2026-12-21/f009, 2026-12-23/f036), and the configuration docs say the strip has one card for each agent that is blocked.\n\nIt is the recorded rule rather than a slip: `needs-you-strip-source` says a focused window showing a pane clears its blocked, stuck or program alert. Its reason is that a blocked split already shows its prompt when it comes on screen.\n\nQuestion: should a blocked agent stay in Needs you until its dialog is answered?\n\nRecommendation: yes, for blocked and stuck. Both are still true after a look, while a finish or a program's alert is news that a look uses up. Cmd+Shift+A would go to the ones not yet looked at first, so that it still steps forward.",
+  "id": "a_3Mt0QWPRP",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b4U",
+  "provenance": "ai-proposed",
+  "title": "A blocked agent leaves Needs you once looked at, though it still waits",
+  "type": "enhancement",
+  "updated_at_millis": 1798091480444,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798091475889}
+  ]
+}
