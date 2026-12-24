@@ -117,6 +117,48 @@ fn close_conversation_finds_a_pane_on_an_inactive_tab() {
     );
 }
 
+/// Closing or hiding a tab ends or puts away every agent in it, so the tab is the one that holds
+/// the pane named, and never the one on screen in its place.
+#[test]
+fn closing_or_hiding_a_tab_about_a_pane_leaves_the_tab_on_screen_alone() {
+    let _turn = zeno::testing::fresh_session();
+    zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    make(&mut control, create("p3", in_new_tab("t3")));
+    assert_ok(&dispatch(request::Payload::Startup(Startup {
+        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
+    until(
+        "the window to show p1 with the keyboard on it",
+        || keyboard_and_panes().is_some_and(|(keyboard, panes)| keyboard == "p1" && panes == 1),
+        || format!("it shows {:?}", keyboard_and_panes()),
+    );
+    let tabs = || -> Vec<(String, bool)> {
+        let tabs = snapshot(&daemon).expect("a snapshot").tabs;
+        tabs.into_iter().map(|tab| (tab.tab, tab.hidden)).collect()
+    };
+
+    for action in ["core.close_tab", "core.hide_tab"] {
+        let refused = run(&daemon, action, "nobody");
+        assert_ne!(refused.outcome(), zeno_api::Outcome::Done, "{action}: {:?}", refused.answer);
+    }
+    assert_eq!(tabs().len(), 3, "a pane nobody holds closed a tab");
+
+    let named = callsign(&daemon, "p2").expect("p2's callsign");
+    let closed = run(&daemon, "core.close_tab", &named);
+    assert_eq!(closed.outcome(), zeno_api::Outcome::Done, "{:?}", closed.answer);
+    until("a tab to close", || tabs().len() == 2, || format!("{:?}", tabs()));
+    let hidden = run(&daemon, "core.hide_tab", "p3");
+    assert_eq!(hidden.outcome(), zeno_api::Outcome::Done, "{:?}", hidden.answer);
+    let left = [("t1".to_string(), false), ("t3".to_string(), true)];
+    until("the other tab to be hidden", || tabs() == left, || format!("{:?}", tabs()));
+}
+
 fn daemon_zoomed(daemon: &Daemon) -> Option<String> {
     snapshot(daemon)?.tabs.into_iter().find_map(|tab| tab.zoomed)
 }

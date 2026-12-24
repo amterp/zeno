@@ -3450,6 +3450,23 @@ fn run_action(window: WindowId, asked: &proto::RunAction) -> Response {
     run_plugin_action(window, asked, false, None)
 }
 
+/// The tab holding the pane an action was run about, or empty, which means the one the keyboard is
+/// in, when it named none. A pane nobody holds is refused rather than read as none, since that
+/// would act on a tab nobody named.
+fn tab_acted_on(typed: &str) -> Result<String, String> {
+    if typed.is_empty() {
+        return Ok(String::new());
+    }
+    let mut pane = typed.to_string();
+    session::address(&mut [&mut pane])?;
+    session::tab_of_pane(&PaneId::new(&pane)).map(|tab| tab.to_string()).ok_or_else(|| {
+        format!(
+            "no machine this window is attached to holds a pane called {typed}, so there is no \
+             tab to act on and nothing was changed. `zeno window` lists the panes there are."
+        )
+    })
+}
+
 // One match arm per core action: splitting into helpers would keep the same length with the
 // correspondence broken up.
 #[allow(clippy::too_many_lines)]
@@ -3506,8 +3523,17 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
         Action::PreviousTab => request::Payload::FocusTabRelative(proto::FocusTabRelative {
             direction: "previous".to_string(),
         }),
-        Action::CloseTab => request::Payload::CloseTab(proto::CloseTab::default()),
-        Action::HideTab => request::Payload::HideTab(proto::HideTab::default()),
+        Action::CloseTab | Action::HideTab => {
+            let tab_id = match tab_acted_on(&pane_id) {
+                Ok(tab) => tab,
+                Err(refusal) => return Response::failure(refusal),
+            };
+            if action == Action::HideTab {
+                request::Payload::HideTab(proto::HideTab { tab_id })
+            } else {
+                request::Payload::CloseTab(proto::CloseTab { tab_id, ..Default::default() })
+            }
+        }
         Action::SplitRight => split("right"),
         Action::SplitDown => split("down"),
         Action::SplitLeft => split("left"),

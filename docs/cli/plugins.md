@@ -199,6 +199,9 @@ daemon, and arguments in `name=value` form:
     zeno action run core.split_right --pane otter
     zeno action run standup.snooze --pane otter minutes=20
 
+`core.close_tab` and `core.hide_tab` act on the tab that holds the pane `--pane` names, and on the
+tab the keyboard is in when it names none.
+
 An action registered on just one attached daemon runs there, even from a pane on another
 machine. When several daemons register the same ID, use `--daemon <name>` to choose one. If
 all copies declare `run_on = "workstation"` and exactly one is on the workstation, Zeno
