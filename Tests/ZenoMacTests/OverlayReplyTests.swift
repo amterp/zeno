@@ -114,6 +114,7 @@ func aQuestionCard(_ id: String = "7.3@local", generation: UInt64 = 3, answerabl
   card.id = id
   card.target = "window"
   card.generation = generation
+  card.sequence = 4
   card.answerable = answerable
   card.provenance = "cache on local"
   var content = Zeno_OverlayCardContent()

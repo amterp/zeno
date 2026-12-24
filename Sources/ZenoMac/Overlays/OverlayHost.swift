@@ -201,10 +201,12 @@ final class OverlayHost {
 
   /// Takes a window's overlays and lays them out on the next pass.
   func apply(_ changed: Zeno_OverlaysChanged) {
+    let before = (cards: cards, targets: wanted)
     revision = changed.revision
     cards = changed.cards
     wanted = changed.targets
     compact = nil
+    handOver(from: before.cards, before.targets)
     let ids = Set(cards.map(\.id))
     // A card gone from this window but not ended is shown in another tab or window, and its
     // draft waits for it there.
@@ -236,6 +238,26 @@ final class OverlayHost {
     }
     refreshCards()
     setNeedsLayout()
+  }
+
+  /// Gives each card that was published again, which has a new id, the view its last version is
+  /// drawn in, so that it changes in place. One that now points at something else is hidden, to
+  /// fade in where it goes. A card that asks is never handed over: its view holds the person's
+  /// words, which belong to the version they were written for.
+  private func handOver(from before: [Zeno_OverlayCardView], _ targets: [Zeno_OverlayTarget]) {
+    let ids = Set(cards.map(\.id))
+    for card in cards where card.hasContent && drawn[card.id] == nil {
+      guard
+        let last = before.first(where: { $0.isEarlierVersion(of: card) && !ids.contains($0.id) }),
+        let view = drawn[last.id], !view.model.asks
+      else { continue }
+      returnKeyboard(from: view.chrome)
+      view.hosting.takesKeyboard = false
+      drawn[last.id] = nil
+      drawn[card.id] = view
+      let moved = targets.first { $0.id == last.target } != wanted.first { $0.id == card.target }
+      if moved { view.chrome.isHidden = true }
+    }
   }
 
   /// What became of a submission this window sent.
@@ -476,6 +498,7 @@ final class OverlayHost {
         if existing.model != model || rechorded {
           existing.model = model
           existing.hosting.rootView = content(model, card: card)
+          existing.chrome.setAccessibilityLabel(Self.label(model))
           drawn[card.id] = existing
         }
         existing.chrome.look = look
@@ -500,9 +523,13 @@ final class OverlayHost {
     chrome.isHidden = true
     chrome.setAccessibilityElement(true)
     chrome.setAccessibilityRole(.group)
-    chrome.setAccessibilityLabel(model.title.isEmpty ? "Overlay" : model.title)
+    chrome.setAccessibilityLabel(Self.label(model))
     view.addSubview(chrome)
     return DrawnCard(chrome: chrome, hosting: hosting, model: model)
+  }
+
+  private static func label(_ model: OverlayCardModel) -> String {
+    model.title.isEmpty ? "Overlay" : model.title
   }
 
   private func content(_ model: OverlayCardModel, card: Zeno_OverlayCardView) -> AnyView {
@@ -1326,6 +1353,15 @@ final class OverlayHaloLayer: CALayer, OverlayHalo {
     // A window that leaves the screen and comes back finds the halo still breathing.
     breath.isRemovedOnCompletion = false
     return breath
+  }
+}
+
+extension Zeno_OverlayCardView {
+  /// Whether `card` replaced this one: an update keeps its slot's number and is given a new id.
+  /// A link's card has no generation and is never updated this way.
+  fileprivate func isEarlierVersion(of card: Zeno_OverlayCardView) -> Bool {
+    generation > 0 && card.generation > 0 && daemonID == card.daemonID
+      && sequence > 0 && sequence == card.sequence
   }
 }
 

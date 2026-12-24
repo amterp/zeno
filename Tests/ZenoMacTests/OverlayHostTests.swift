@@ -661,6 +661,45 @@ struct OverlayHostTests {
     #expect(height(at: 260) == below)
   }
 
+  @Test("a card published again changes in place, and fades in only where it points elsewhere")
+  func republishedInPlace() throws {
+    func version(_ id: String, title: String, target: String = "t1") -> Zeno_OverlayCardView {
+      var made = card(id, target: target, title: title)
+      made.sequence = 4
+      return made
+    }
+    let targets = [target(), target("t2", role: .sidebarRow)]
+    let fixture = Fixture()
+    fixture.answer = { self.shown($0, ids: $0.measured.map(\.id)) }
+    fixture.host.apply(changed(targets: targets, cards: [version("c1", title: "One")]))
+    fixture.host.layoutNow()
+    let chrome = try #require(fixture.host.chrome(for: "c1"))
+    chrome.alphaValue = 1
+
+    fixture.host.apply(
+      changed(revision: 2, targets: targets, cards: [version("c2", title: "Two")]))
+    #expect(fixture.host.chrome(for: "c2") === chrome)
+    #expect(!chrome.isHidden, "it is never taken down between the two")
+    fixture.host.layoutNow()
+    #expect(chrome.alphaValue == 1, "nor faded in again")
+    #expect(chrome.accessibilityLabel() == "Two")
+    #expect(fixture.host.chrome(for: "c1") == nil)
+    fixture.host.press("retry", on: "c2")
+    #expect(fixture.responses.last?.0.card == "c2", "its buttons answer the new version")
+
+    fixture.host.apply(
+      changed(revision: 3, targets: targets, cards: [version("c3", title: "Three", target: "t2")]))
+    #expect(chrome.isHidden, "it goes somewhere else, so it appears there afresh")
+    fixture.host.layoutNow()
+    #expect(!chrome.isHidden)
+
+    var other = version("c4", title: "Four", target: "t2")
+    other.sequence = 5
+    fixture.host.apply(changed(revision: 4, targets: targets, cards: [other]))
+    #expect(fixture.host.chrome(for: "c4") !== chrome, "another card gets a view of its own")
+    #expect(chrome.superview == nil)
+  }
+
   @Test("a card or fold pill that goes while it holds the keyboard gives the keyboard back")
   func keyboardBackWhenWithdrawn() throws {
     let fixture = Fixture()
