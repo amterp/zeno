@@ -138,9 +138,11 @@ final class ConversationThread: ObservableObject {
 
   func apply(_ changed: Zeno_ConversationChanged) {
     let before = group
+    // The core lets go of a log no window shows, so one coming back on screen loads again.
+    let loadsAgain = changed.loading && !shown.rows.isEmpty
     applied += 1
     shown = changed
-    if let group, group != before { opening += 1 }
+    if let group, group != before || loadsAgain { opening += 1 }
   }
 
   func startSeen(of seq: UInt64) {

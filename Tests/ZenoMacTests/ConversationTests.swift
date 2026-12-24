@@ -690,6 +690,64 @@ struct ConversationTests {
     }
   }
 
+  @Test("a conversation left and shown again opens on its unread line, or at its end")
+  func aConversationShownAgainOpensAfresh() async throws {
+    let recorder = ConversationRecorder()
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "g"), requests: recorder.requests)
+    pane.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    let window = NSWindow(
+      contentRect: pane.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = pane
+    let thread = pane.host.thread
+    func tell(_ rows: [Zeno_ConversationRow], loading: Bool = false) {
+      var changed = Zeno_ConversationChanged()
+      changed.daemonID = "local"
+      changed.group = "g"
+      changed.rows = rows
+      changed.loading = loading
+      thread.apply(changed)
+    }
+    func untilAtEnd(_ what: String) async {
+      await until(what) {
+        pane.layoutSubtreeIfNeeded()
+        return thread.atEnd && !thread.shown.rows.isEmpty
+      }
+    }
+    /// The core lets go of the log of a conversation nobody is shown, and fetches it again.
+    func leaveAndReturn() async throws {
+      tell([], loading: true)
+      pane.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(100))
+    }
+
+    var rows = (1...12).map { tallRow(UInt64($0)) }
+    tell(rows)
+    await untilAtEnd("the thread to open at its end")
+
+    try await leaveAndReturn()
+    tell(rows)
+    await untilAtEnd("the thread to open at its end again")
+
+    try await leaveAndReturn()
+    var unread = Zeno_ConversationRow()
+    unread.unread = true
+    rows += [unread] + (13...20).map { tallRow(UInt64($0)) }
+    tell(rows)
+    await until("the thread to open on its unread line") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.seenThrough >= 13
+    }
+    #expect(thread.seenThrough < 16)
+    #expect(!thread.atEnd)
+
+    rows.append(tallRow(21, byYou: true))
+    tell(rows)
+    await untilAtEnd("a sent message to bring the end on screen")
+    #expect(thread.seenThrough == 21)
+  }
+
   @Test("the window's view says which conversation it shows")
   func theViewNamesTheConversation() {
     var changed = Zeno_ViewChanged()
