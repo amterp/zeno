@@ -783,6 +783,7 @@ fn a_pane_typed_into_is_rung_only_once_it_has_been_quiet() {
 #[test]
 fn a_pane_the_pointer_moved_over_is_rung_at_once() {
     let mut agent = Agent::to_come();
+    agent.until_shows("$");
     agent.type_in(r"printf '\033[?1003h\033[?1006hpointed\n'", true);
     agent.until_shows("\npointed");
     let mut agent = agent.running();
@@ -823,6 +824,7 @@ fn a_pane_the_pointer_moved_over_is_rung_at_once() {
 #[test]
 fn a_wheel_turn_sent_as_arrow_keys_holds_a_ring_as_typing_does() {
     let mut agent = Agent::to_come();
+    agent.until_shows("$");
     agent.type_in(r"printf '\033[?1049h\033[?1007hfull screen\n'", true);
     agent.until_shows("\nfull screen");
     let mut agent = agent.running();
