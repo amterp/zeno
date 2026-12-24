@@ -69,7 +69,9 @@ public final class ConfigWatcher {
 
   private func watchFiles() {
     var paths = configPaths
-    for config in configPaths.union([path]) { paths.formUnion(directoriesOfTargets(of: config)) }
+    for config in configPaths.union([path]) {
+      paths.formUnion(Self.directoriesOfTargets(of: config))
+    }
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
     let plugins = directory.appendingPathComponent("plugins")
     paths.formUnion([path, directory.path, plugins.path])
@@ -117,7 +119,7 @@ public final class ConfigWatcher {
 
   /// The directory of each file a link leads to, where a target that went away comes back. When
   /// that directory went too, the nearest one above it that is still there.
-  private func directoriesOfTargets(of path: String) -> Set<String> {
+  nonisolated static func directoriesOfTargets(of path: String) -> Set<String> {
     let files = FileManager.default
     var directories: Set<String> = []
     var file = URL(fileURLWithPath: path)
@@ -128,8 +130,12 @@ public final class ConfigWatcher {
         URL(fileURLWithPath: target, relativeTo: file.deletingLastPathComponent())
         .absoluteURL
       var directory = file.deletingLastPathComponent()
-      while directory.path != "/", !files.fileExists(atPath: directory.path) {
-        directory.deleteLastPathComponent()
+      if !files.fileExists(atPath: directory.path) {
+        // Taking the last component off a path that ends in `..` makes it longer.
+        directory = directory.standardizedFileURL
+        for _ in directory.pathComponents where !files.fileExists(atPath: directory.path) {
+          directory.deleteLastPathComponent()
+        }
       }
       directories.insert(directory.path)
     }

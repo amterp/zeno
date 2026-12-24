@@ -124,6 +124,33 @@ func aLinkedConfigIsReadAgainOnceItsTargetComesBack(withItsDirectory: Bool) asyn
 }
 
 @MainActor
+@Test func aLinkThroughADirectoryThatIsGoneEndsAtOneThatExists() async throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  let config = scratch.config.path
+  let root = scratch.directory.path
+  try FileManager.default.removeItem(atPath: config)
+  try FileManager.default.createSymbolicLink(
+    atPath: config, withDestinationPath: "\(root)/gone/../missing/../config.toml.real")
+  // On a thread of its own, so that a search that never ends fails here instead of hanging.
+  let ended = DispatchSemaphore(value: 0)
+  Thread.detachNewThread {
+    _ = ConfigWatcher.directoriesOfTargets(of: config)
+    ended.signal()
+  }
+  var hasEnded = false
+  await until("the search to end", within: 5) {
+    hasEnded = ended.wait(timeout: .now()) == .success
+    return hasEnded
+  }
+  try #require(hasEnded)
+  let directories = ConfigWatcher.directoriesOfTargets(of: config)
+  #expect(
+    directories.map { URL(fileURLWithPath: $0).lastPathComponent }
+      == [scratch.directory.lastPathComponent])
+}
+
+@MainActor
 @Test func aThemeSavedInThemesDirectoryTriggersReload() async throws {
   let scratch = try Scratch()
   defer { scratch.remove() }
