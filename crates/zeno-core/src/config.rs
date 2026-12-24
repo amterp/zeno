@@ -2569,8 +2569,11 @@ fn known_keys<'a>(
 ) -> Result<(), String> {
     for key in found {
         if !known.contains(&key.as_str()) {
+            // Before the list, which a narrow window cuts short.
+            let meant = closest(key, known)
+                .map_or_else(String::new, |meant| format!(" Did you mean `{meant}`?"));
             return Err(format!(
-                "{where_} has a key called {key:?}, which Zeno does not read. None of the \
+                "{where_} has a key called {key:?}, which Zeno does not read.{meant} None of the \
                  file was applied, because a key nobody reads is usually a misspelling of one \
                  somebody meant. Known keys here: {}.",
                 known.join(", ")
@@ -2578,6 +2581,35 @@ fn known_keys<'a>(
         }
     }
     Ok(())
+}
+
+/// The known key `typed` most likely misspells, when one is close enough to be worth naming.
+fn closest<'a>(typed: &str, known: &[&'a str]) -> Option<&'a str> {
+    let typed = typed.to_lowercase();
+    let (edits, key) = known
+        .iter()
+        .map(|key| (edits_between(&typed, key), *key))
+        .min_by_key(|(edits, _)| *edits)?;
+    (edits <= (typed.chars().count() / 3).max(1)).then_some(key)
+}
+
+/// How many letters to add, drop, change or swap with their neighbor to turn `a` into `b`.
+fn edits_between(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut rows: Vec<Vec<usize>> = vec![(0..=b.len()).collect()];
+    for i in 1..=a.len() {
+        let mut row = vec![i];
+        for j in 1..=b.len() {
+            let changed = rows[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]);
+            let mut edits = changed.min(rows[i - 1][j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                edits = edits.min(rows[i - 2][j - 2] + 1);
+            }
+            row.push(edits);
+        }
+        rows.push(row);
+    }
+    rows[a.len()][b.len()]
 }
 
 fn string(block: &toml::Table, key: &str, where_: &str) -> Result<Option<String>, String> {

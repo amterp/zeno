@@ -166,7 +166,7 @@
         ]
       },
       "expect": {
-        "refused": "the first `[[daemon]]` block has a key called \"hosts\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: id, socket, host, ssh_options, color."
+        "refused": "the first `[[daemon]]` block has a key called \"hosts\", which Zeno does not read. Did you mean `host`? None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: id, socket, host, ssh_options, color."
       }
     },
     {
@@ -1218,7 +1218,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [colors] has a key called \"backgrnd\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: background, foreground, cursor, cursor_text, selection_background, selection_foreground, bold, divider, focus_ring, agent_working, agent_blocked, agent_stuck, agent_waiting, agent_done, agent_idle, agent_unknown, context_empty, context_full, palette."
+        "refused": "the config file's [colors] has a key called \"backgrnd\", which Zeno does not read. Did you mean `background`? None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: background, foreground, cursor, cursor_text, selection_background, selection_foreground, bold, divider, focus_ring, agent_working, agent_blocked, agent_stuck, agent_waiting, agent_done, agent_idle, agent_unknown, context_empty, context_full, palette."
       }
     },
     {
@@ -2269,7 +2269,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [notifications] has a key called \"mute\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: blocked, stuck, programs, messages, done, muted."
+        "refused": "the config file's [notifications] has a key called \"mute\", which Zeno does not read. Did you mean `muted`? None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: blocked, stuck, programs, messages, done, muted."
       }
     },
     {
@@ -2565,7 +2565,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [telemetry] has a key called \"retain_weeks\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: enabled, retain_days, max_disk_mb."
+        "refused": "the config file's [telemetry] has a key called \"retain_weeks\", which Zeno does not read. Did you mean `retain_days`? None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: enabled, retain_days, max_disk_mb."
       }
     },
     {
