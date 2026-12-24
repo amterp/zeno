@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "config-check-passes",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Mt6qojym",
+      "body": "2026-12-23: agent-approved. It fixes a defect. No interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798091722669
+    }
+  ],
+  "created_at_millis": 1798091722475,
+  "creator": "Alexander Terp",
+  "description": "`zeno config check` prints \"every setting applies.\" and exits 0 for a `[font] family` this machine does not have, while the window says the family is missing and paints with the default. The core cannot know which fonts a Mac has, so the check could say that font names are judged by the window rather than claim that every setting applies.\n\nFound by QA on 2026-12-23 (f025) and seen again by a second agent.",
+  "id": "a_3Mt6qIBhL",
+  "position": "b85",
+  "provenance": "agent-approved",
+  "title": "config check passes a font family the window then reports as missing",
+  "type": "bug",
+  "updated_at_millis": 1798091722669,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798091722475}
+  ]
+}

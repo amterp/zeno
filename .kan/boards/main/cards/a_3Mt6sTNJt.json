@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-markdown-canvas",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Mt6t3EXX",
+      "body": "2026-12-23: agent-approved. It fixes a defect. No interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798091724053
+    }
+  ],
+  "created_at_millis": 1798091723845,
+  "creator": "Alexander Terp",
+  "description": "A Markdown canvas drops text in angle brackets: \"Returns Vec\u003cString\u003e and Option\u003ci32\u003e.\" is drawn as \"Returns Vec and Option.\" Agents write generic types this way often, and nothing says that text is missing. A conversation draws the same text whole.\n\nThe canvas passes raw HTML through (`html::push_html` in `crates/zeno-core/src/canvas.rs`), and a page drops a tag it does not know. Tags that HTML has, such as `\u003cdetails\u003e`, should go on working. A tag that HTML does not have could be drawn as text.\n\nFound by QA on 2026-12-23 (f035) and seen again by a second agent.",
+  "id": "a_3Mt6sTNJt",
+  "position": "b87",
+  "provenance": "agent-approved",
+  "title": "A Markdown canvas drops generic types such as Vec\u003cString\u003e",
+  "type": "bug",
+  "updated_at_millis": 1798091724053,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798091723845}
+  ]
+}

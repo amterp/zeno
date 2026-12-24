@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "the-message-for-a",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Mt6pkTkQ",
+      "body": "2026-12-23: agent-approved. It fixes a defect. No interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798091722007
+    }
+  ],
+  "created_at_millis": 1798091721804,
+  "creator": "Alexander Terp",
+  "description": "A misspelled key in `config.toml` gets a message that lists every known key, and the box at the foot of the agent list shows only the first 14 lines of it. The list is cut at \"num...\", so `font`, `colors`, `cursor`, `shell` and `notifications` are never shown there, and a misspelling of one of them shows no correct spelling. Hovering shows the rest, which nothing says.\n\nBetter: name the closest known key first (\"Did you mean `theme`?\"), so the useful part is always drawn.\n\nFound by QA on 2026-12-23 (f041, f023) and seen again by a second agent.",
+  "id": "a_3Mt6pCzYV",
+  "position": "b84",
+  "provenance": "agent-approved",
+  "title": "The message for a misspelled config key is cut off before the key you meant",
+  "type": "bug",
+  "updated_at_millis": 1798091722007,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798091721804}
+  ]
+}
