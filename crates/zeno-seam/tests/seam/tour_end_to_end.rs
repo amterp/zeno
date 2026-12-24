@@ -473,7 +473,7 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
     let (practice, ready) = demo_after_floating_the_practice_pane(&daemon);
     let agent = ready.targets.first().expect("the card is on the demo agent's row").pane_id.clone();
     let mut control = daemon.connect();
-    let screen = until_text(&mut control, &agent, "demo-agent (offline");
+    let screen = until_text(&mut control, &agent, "demo, runs offline");
     let profile_panes = std::fs::read_to_string(daemon.root().join("home/profile-panes"))
         .expect("the regular panes read the profile");
     assert!(!profile_panes.lines().any(|pane| pane == agent), "{profile_panes}");
