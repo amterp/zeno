@@ -2000,7 +2000,7 @@ Use a pane, sidebar, tab or window control role with `at.side` to attach a card 
 `at.side = "auto"`, a card attached to a pane or its header uses space outside the pane's body when
 there is room. A pane target takes its daemon and pane ID or callsign. A remote daemon accepts
 only its own pane and row targets. `ttl_ms` sets an expiry. Card bodies take either `text` or
-`markdown` and can carry up to two immediate `actions`. A card can also ask: `choices` offers up to six answers,
+`markdown` and can carry up to four immediate `actions`. A card can also ask: `choices` offers up to six answers,
 each `{ id, label, recommended }` with at most one recommended, and `composer = { placeholder,
 submit }` adds a field for a note and a button labeled `submit` (default "Send"). Observed workspace
 effects require a later overlay feature.
