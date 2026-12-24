@@ -272,19 +272,9 @@ struct OverlayCardContent: View {
   @ViewBuilder private var buttons: some View {
     let shown = model.answerable ? model.actions : []
     if !shown.isEmpty || model.hostAction != nil {
-      // A card holds up to four buttons, whose labels can be wider together than the card: they
-      // stack, right-aligned, rather than being cut short.
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 6) {
-          Spacer(minLength: 0)
-          buttonList(shown)
-        }
-        VStack(alignment: .trailing, spacing: 4) {
-          buttonList(shown)
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-      }
-      .controlSize(model.size.buttons)
+      // A card holds up to four buttons, whose labels can be wider together than the card.
+      TrailingRows(spacingPt: 6) { buttonList(shown) }
+        .controlSize(model.size.buttons)
     }
   }
 
@@ -297,6 +287,57 @@ struct OverlayCardContent: View {
       Button(host, action: actions.host)
         .pressable(fromKeyboard: model.entered, action: actions.host)
     }
+  }
+}
+
+/// Its views in rows from the trailing edge, each row holding as many as fit.
+struct TrailingRows: Layout {
+  let spacingPt: CGFloat
+
+  private struct Row {
+    var views: [(index: Int, size: CGSize)] = []
+    var size = CGSize.zero
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+    let rows = rows(of: subviews, widthPt: proposal.width ?? .infinity)
+    let widest = rows.map(\.size.width).max() ?? 0
+    let height =
+      rows.map(\.size.height).reduce(0, +) + spacingPt * CGFloat(max(0, rows.count - 1))
+    return CGSize(width: proposal.width ?? widest, height: height)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void
+  ) {
+    var y = bounds.minY
+    for row in rows(of: subviews, widthPt: bounds.width) {
+      var x = bounds.maxX - row.size.width
+      for (index, size) in row.views {
+        subviews[index].place(
+          at: CGPoint(x: x, y: y + (row.size.height - size.height) / 2),
+          proposal: ProposedViewSize(size))
+        x += size.width + spacingPt
+      }
+      y += row.size.height + spacingPt
+    }
+  }
+
+  private func rows(of subviews: Subviews, widthPt: CGFloat) -> [Row] {
+    var rows: [Row] = []
+    for index in subviews.indices {
+      var size = subviews[index].sizeThatFits(.unspecified)
+      size.width = min(size.width, widthPt)
+      let widened = (rows.last?.size.width ?? 0) + spacingPt + size.width
+      if rows.isEmpty || widened > widthPt {
+        rows.append(Row(views: [(index, size)], size: size))
+      } else {
+        rows[rows.count - 1].views.append((index, size))
+        rows[rows.count - 1].size.width = widened
+        rows[rows.count - 1].size.height = max(rows[rows.count - 1].size.height, size.height)
+      }
+    }
+    return rows
   }
 }
 

@@ -339,26 +339,38 @@ struct OverlayHostTests {
       "a window that changed may have room")
   }
 
-  @Test("buttons too wide for one row stack inside the card rather than widening it")
-  func wideButtonsStack() throws {
+  @Test("buttons too wide for one row wrap onto as few rows as hold them, inside the card")
+  func wideButtonsWrap() throws {
     let fixture = Fixture()
     fixture.host.apply(changed(revision: 1, targets: [target()], cards: [card()]))
     fixture.host.layoutNow()
     let one = try #require(fixture.asked.last?.measured.first)
 
-    var wide = card()
-    wide.content.actions = ["Close practice window", "Keep practice panes", "Restart"].map {
-      var button = Zeno_OverlayCardButton()
-      button.id = $0.lowercased().replacingOccurrences(of: " ", with: "_")
-      button.label = $0
-      return button
+    func measured(_ labels: [String]) throws -> Zeno_OverlayMeasuredCard {
+      var wide = card()
+      wide.content.actions = labels.map {
+        var button = Zeno_OverlayCardButton()
+        button.id = $0.lowercased().replacingOccurrences(of: " ", with: "_")
+        button.label = $0
+        return button
+      }
+      fixture.host.apply(changed(revision: 2, targets: [target()], cards: [wide]))
+      fixture.host.layoutNow()
+      return try #require(fixture.asked.last?.measured.first)
     }
-    fixture.host.apply(changed(revision: 2, targets: [target()], cards: [wide]))
-    fixture.host.layoutNow()
-    let three = try #require(fixture.asked.last?.measured.first)
+    let two = try measured(["Close practice window", "Keep practice panes"])
+    let three = try measured(["Close practice window", "Keep practice panes", "Restart"])
+    let long = try measured(Array(repeating: "Close the practice window", count: 3))
 
     #expect(three.widthPt == Double(OverlayCardSize.standard.widthPt))
-    #expect(three.heightPt > one.heightPt + 20, "the three buttons did not stack")
+    let row = two.heightPt - one.heightPt
+    #expect(row == 0, "two of them fit on one row")
+    let added = three.heightPt - one.heightPt
+    #expect(added > 10, "the third wraps")
+    #expect(long.heightPt - one.heightPt == 2 * added, "each on a row of its own when none fit")
+    #expect(
+      try measured(["Retry"]).heightPt == one.heightPt,
+      "a card keeps no height from what it showed before")
   }
 
   @Test("a card beside its target is drawn where the core put it, its arrow on the near edge")
