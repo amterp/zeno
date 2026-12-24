@@ -179,6 +179,7 @@ fn message_requests(ids: &[String], messages: MessageBanners) -> Vec<CardRequest
             publisher: MESSAGES_PUBLISHER.to_string(),
             emphasis: Emphasis::None,
             has_content: true,
+            asks: false,
         })
         .collect()
 }
@@ -652,6 +653,7 @@ fn drawn_from_board(view: &CardView) -> Drawn {
             publisher: format!("{}/{}", view.id.daemon, view.publisher.name()),
             emphasis: view.emphasis,
             has_content: view.card.is_some(),
+            asks: view.card.as_ref().is_some_and(Card::is_interactive),
         },
         id,
         card: Some(view.id.clone()),
@@ -675,6 +677,7 @@ fn drawn_from_link(handle: &str, link: &LinkCard) -> Drawn {
             publisher: "links".to_string(),
             emphasis: Emphasis::None,
             has_content: true,
+            asks: false,
         },
         id,
         card: None,

@@ -428,6 +428,28 @@ struct OverlayHostTests {
     #expect(!scrolls(in: chrome.content))
   }
 
+  @Test("a card that asks keeps its one layout in less height than it needs")
+  func anAskingCardIsNeverCut() throws {
+    let fixture = Fixture()
+    var cutByPt = 0.0
+    fixture.answer = { request in
+      var layout = self.roomy(request)
+      layout.placements[0].rect.heightPt -= cutByPt
+      return layout
+    }
+    let question = aQuestionCard()
+    fixture.host.apply(changed(targets: [target("window", role: .window)], cards: [question]))
+    fixture.host.layoutNow()
+    let content = try #require(fixture.host.chrome(for: question.id)).content
+    let whole = content.fittingSize.height
+
+    for given in [30.0, 60, 0] {
+      cutByPt = given
+      fixture.host.layoutNow()
+      #expect(content.fittingSize.height == whole, "\(given) pt short")
+    }
+  }
+
   private func scrolls(in view: NSView) -> Bool {
     view.layoutSubtreeIfNeeded()
     return view is NSScrollView || view.subviews.contains(where: scrolls)

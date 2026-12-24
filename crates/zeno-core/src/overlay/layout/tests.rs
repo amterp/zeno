@@ -24,6 +24,7 @@ fn beside(id: &str, at: &str, side: Side) -> CardRequest {
         publisher: "tour".into(),
         emphasis: Emphasis::None,
         has_content: true,
+        asks: false,
     }
 }
 
@@ -37,6 +38,7 @@ fn inside(id: &str, at: &str, position: Position, sequence: u64) -> CardRequest 
         publisher: "build".into(),
         emphasis: Emphasis::None,
         has_content: true,
+        asks: false,
     }
 }
 
@@ -573,9 +575,16 @@ fn a_card_too_tall_for_its_stack_is_cut_to_what_an_obstacle_leaves() {
 
     let bar = Rect::new(700.0, 8.0, 292.0, 60.0);
     measured.reserved.push(Reserved { rect: bar, layer: Layer::Messages });
-    let below = rect(&place(&measured, &[card]), "tall");
+    let below = rect(&place(&measured, std::slice::from_ref(&card)), "tall");
     assert!(!below.overlaps(&bar));
     assert_eq!(below.bottom(), whole.bottom(), "still inside the stack's budget");
+
+    let asking = CardRequest { asks: true, ..card };
+    assert_eq!(
+        placement(&place(&measured, &[asking]), "tall").presentation,
+        Presentation::Folded,
+        "drawn whole, it would spill out of what is left"
+    );
 }
 
 #[test]
@@ -751,6 +760,7 @@ fn message(id: &str, sequence: u64) -> CardRequest {
         publisher: "zeno/messages".into(),
         emphasis: Emphasis::None,
         has_content: true,
+        asks: false,
     }
 }
 
