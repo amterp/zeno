@@ -785,6 +785,11 @@ impl PaneIo {
         poison::lock(&self.typed, "daemon.pane.typed").input
     }
 
+    /// When input that could be a prompt was last typed or sent: any but the pointer's.
+    pub(crate) fn prompted_at(&self) -> Option<Moment> {
+        poison::lock(&self.typed, "daemon.pane.typed").prompted
+    }
+
     /// When the program last wrote output.
     pub(crate) fn drawn_at(&self) -> Option<Moment> {
         marked(&self.begun.drawn).map(|since| self.begun.at.daemon + since)

@@ -60,9 +60,10 @@ pub(crate) struct Rename {
 }
 
 impl Seen {
-    /// When anything was last typed or sent into the pane.
-    pub(crate) fn input_at(&self) -> Option<Moment> {
-        self.io.input_at()
+    /// When anything was last typed or sent into the pane, which moving the pointer over it,
+    /// clicking and scrolling are not.
+    pub(crate) fn typed_at(&self) -> Option<Moment> {
+        self.io.prompted_at()
     }
 
     /// When the pane's program last drew anything.

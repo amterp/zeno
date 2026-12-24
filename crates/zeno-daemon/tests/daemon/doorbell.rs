@@ -761,6 +761,55 @@ fn a_pane_typed_into_is_rung_only_once_it_has_been_quiet() {
     assert_eq!(agent.rings(quiet), 1);
     agent.until_rung(1);
     assert_eq!(agent.heard_to_here(), ["a person typing", RING]);
+    let held = agent.logged_once(quiet, r#""event":"msg.ring.settled""#);
+    assert!(held.contains("something was typed into its pane"), "{held}");
+    assert!(held.contains(r#""held_ms":"3000""#), "{held}");
+}
+
+/// A pointer crossing the pane, a click and the wheel type nothing, so they do not start the quiet
+/// period, though the agent asked for them and is sent them.
+#[test]
+fn a_pane_the_pointer_moved_over_is_rung_at_once() {
+    let mut agent = Agent::to_come();
+    agent.type_in(r"printf '\033[?1003h\033[?1006hpointed\n'", true);
+    agent.until_shows("\npointed");
+    let mut agent = agent.running();
+    // The terminal's echo would put the pointer's reports in the prompt, as a harness does not.
+    agent.type_in("unechoed", true);
+    agent.until_heard("unechoed");
+    agent.daemon.advance(QUIET);
+
+    let mut pointer = Input::connect(agent.daemon.socket_path());
+    let at = |action: proto::MouseAction, button: proto::MouseButton| {
+        proto::input_event::Input::Mouse(proto::input_event::Mouse {
+            action: action.into(),
+            button: button.into(),
+            x: 15.0,
+            y: 25.0,
+            ..Default::default()
+        })
+    };
+    let wheel = proto::input_event::Wheel { dy: 1.0, x: 15.0, y: 25.0, ..Default::default() };
+    pointer.send("p1", at(proto::MouseAction::Press, proto::MouseButton::Left));
+    pointer.send("p1", at(proto::MouseAction::Release, proto::MouseButton::Left));
+    pointer.send("p1", proto::input_event::Input::Wheel(wheel));
+    let closed = r#""event":"daemon.input.closed""#;
+    let before = agent.logged(agent.daemon.settle(), &[closed]);
+    drop(pointer);
+    let sent = until_some("the daemon to take the pointer's input", || {
+        let last = agent.daemon.settle();
+        (agent.logged(last, &[closed]) > before).then_some(last)
+    });
+    assert_eq!(agent.rings(sent), 0);
+
+    agent.post("p1", "a brief");
+    let posted = agent.daemon.settle();
+    assert_eq!(agent.rings(posted), 1, "the pointer held the ring");
+    until_some("the agent to read the pointer's reports and the ring", || {
+        let line = agent.heard().into_iter().find(|line| line.contains("[zeno] "))?;
+        assert!(line.starts_with("\u{1b}[<0;"), "the pointer never reached the pane: {line:?}");
+        Some(())
+    });
 }
 
 /// An agent that finishes its turn with the message still unread is woken once more, saying

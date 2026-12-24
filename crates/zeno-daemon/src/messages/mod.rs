@@ -260,6 +260,8 @@ pub(crate) struct Messages {
     /// Why the doorbell's last look held a wake in each pane where one still waits, which a
     /// stall notice says.
     held: HashMap<String, doorbell::Held>,
+    /// The wakes the doorbell's last look left for their pane to settle, for its log.
+    settling: doorbell::Settling,
     /// What waits for the human, changed by the request being handled, for the windows to be
     /// told once this lock is let go.
     told: Vec<msg_answer::Notice>,
@@ -358,6 +360,7 @@ impl Messages {
             carried: HashMap::new(),
             hook_leases: Vec::new(),
             held: HashMap::new(),
+            settling: doorbell::Settling::new(),
             ringable: HashMap::new(),
             before: HashMap::new(),
             service,
@@ -1960,7 +1963,7 @@ impl Messages {
                 Some(Now::AtIdle) => msg_answer::Until::Idle,
                 Some(Now::Unblocked) => msg_answer::Until::Unblocked,
                 Some(Now::Reading) => msg_answer::Until::Reading,
-                Some(Now::At(_)) => msg_answer::Until::Prompt,
+                Some(Now::At(..)) => msg_answer::Until::Prompt,
                 None => msg_answer::Until::Agent,
             };
             holding.deferred.push(Deferral::until(&wake.name, until));

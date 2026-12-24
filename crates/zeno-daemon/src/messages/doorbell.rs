@@ -383,11 +383,40 @@ pub(crate) enum Now {
     /// Not until its agent is out of the dialog it is at: an urgent wake, which may ring an
     /// agent at work.
     Unblocked,
-    /// Not until this moment, when nothing will have been typed into it for [`QUIET`].
-    At(Moment),
+    /// Not until this moment, when the pane will have settled by the rule named.
+    At(Moment, Settle),
     /// Not until its program reads its input again: anything typed now would wait in the
     /// terminal unread, urgent or not.
     Reading,
+}
+
+/// What a pane that is otherwise ready still has to do before it is rung.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Settle {
+    /// Go without anything typed into it for [`QUIET`].
+    Typing,
+    /// Go without drawing for [`STILL`], or keep drawing for [`MOVING`].
+    Drawing,
+}
+
+impl Settle {
+    /// What held a wake, for a log line.
+    fn why(self) -> &'static str {
+        match self {
+            Settle::Typing => "something was typed into its pane a moment ago",
+            Settle::Drawing => "its pane's screen was still being redrawn",
+        }
+    }
+}
+
+/// Wakes held only until their pane settles, by participant and group.
+pub(crate) type Settling = HashMap<(String, String), Hold>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Hold {
+    pane: String,
+    rule: Settle,
+    since: Moment,
 }
 
 /// Whether a pane may be rung now; `urgent` for a wake that may ring its agent at work, and
@@ -396,13 +425,13 @@ pub(crate) fn may_ring(seen: &Seen, now: Moment, urgent: bool, moving: Option<Mo
     if let Some(until) = waits_for(seen.activity, urgent) {
         return until;
     }
-    let typed = seen.input_at().map(|at| at + QUIET);
+    let typed = seen.typed_at().map(|at| (at + QUIET, Settle::Typing));
     let restless = moving.is_some_and(|since| now >= since + MOVING);
     let drawn = (seen.activity != Some(Activity::Working) && !restless)
-        .then(|| seen.drawn_at().map(|at| at + STILL))
+        .then(|| seen.drawn_at().map(|at| (at + STILL, Settle::Drawing)))
         .flatten();
-    match typed.into_iter().chain(drawn).max() {
-        Some(settled) if settled > now => Now::At(settled),
+    match typed.into_iter().chain(drawn).max_by_key(|(settled, _)| *settled) {
+        Some((settled, rule)) if settled > now => Now::At(settled, rule),
         _ => Now::Ring,
     }
 }
@@ -737,7 +766,7 @@ fn settle_left(
         }
         match may_ring(seen, now, at_work, moving_since(moving, &pane, seen, now)) {
             Now::Ring => {}
-            Now::At(at) => {
+            Now::At(at, _) => {
                 sooner(next, at);
                 continue;
             }
@@ -1202,6 +1231,20 @@ fn left_unsent_at_work(pane: &str, left: &Left) {
     );
 }
 
+/// Says how long a pane that had yet to settle held a wake, once the rule that did no longer does.
+fn settled(name: &str, group: &str, hold: &Hold, now: Moment) {
+    log::info(
+        "msg.ring.settled",
+        fields! {
+            "name" => name,
+            "pane" => hold.pane,
+            "group" => group,
+            "why" => hold.rule.why(),
+            "held_ms" => now.saturating_duration_since(hold.since).as_millis(),
+        },
+    );
+}
+
 fn waits(wake: &Wake, why: &str) {
     // Debug: a draft left in a prompt is looked at again every few seconds.
     log::debug("msg.ring.waits", fields! { "name" => wake.name, "why" => why });
@@ -1484,6 +1527,7 @@ fn ready_wakes(
     let mut ringing = Reaching::new();
     let mut behind = Vec::new();
     let mut unfound = false;
+    let mut held_before = std::mem::take(&mut messages.settling);
     for mut wake in std::mem::take(&mut messages.pending) {
         let Via::Pane(pane) = &wake.via else { continue };
         // Forgotten since: its group was paused, or it read. Resuming wakes it afresh.
@@ -1525,7 +1569,13 @@ fn ready_wakes(
                 let since = moving_since(moving, pane, seen, now);
                 match may_ring(seen, now, is_urgent(&wake), since) {
                     Now::Ring => ringing.push((wake, seen.clone())),
-                    Now::At(at) => {
+                    Now::At(at, rule) => {
+                        let key = (wake.name.clone(), wake.notice.group.clone());
+                        let hold = held_before
+                            .remove(&key)
+                            .filter(|before| before.rule == rule)
+                            .unwrap_or_else(|| Hold { pane: pane.clone(), rule, since: now });
+                        messages.settling.insert(key, hold);
                         sooner(next, at);
                         messages.pending.push(wake);
                     }
@@ -1547,6 +1597,9 @@ fn ready_wakes(
             _ => "the pane closed",
         };
         ring_dropped(&wake, pane, dropped);
+    }
+    for ((name, group), hold) in held_before {
+        settled(&name, &group, &hold, now);
     }
     (ringing, behind, unfound)
 }
@@ -1928,7 +1981,7 @@ fn unanswered_rings(
         };
         let at = if due > now {
             due
-        } else if let Now::At(quiet) = settled {
+        } else if let Now::At(quiet, _) = settled {
             quiet
         } else {
             pressing.push(Pressing { rung, seen: seen.clone(), unneeded: read });

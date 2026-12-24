@@ -259,7 +259,8 @@ Antigravity and Claude Code wake sockets use wakes that name the read command.
 a Return, and only into a prompt the daemon has just read as empty. Just before it types, the
 agent has to be idle or waiting, nothing may have been typed into the pane for three seconds
 nor drawn there for half a second, the agent must still be running there, and its screen must be
-its prompt with nothing typed in it. A screen that never stops moving, such as an animated
+its prompt with nothing typed in it. Moving the pointer over the pane, clicking and scrolling are
+not typing. A screen that never stops moving, such as an animated
 statusline, is rung five seconds after the pane was first found otherwise ready. So a dialog, a menu, a prompt holding a draft, or a screen detection does not recognize is
 never rung. Until then the wake waits in the daemon, and is rung as soon as the pane
 allows. A pane is rung one wake at a time: while it holds a ring its agent has not yet taken, a

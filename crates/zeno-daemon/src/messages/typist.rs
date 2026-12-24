@@ -168,7 +168,7 @@ pub(crate) fn look<L: Line>(
             let since = doorbell::moving_since(moving, pane, seen, now);
             match doorbell::may_ring(seen, now, false, since) {
                 Now::Ring => {}
-                Now::At(at) => {
+                Now::At(at, _) => {
                     doorbell::sooner(next, at);
                     continue;
                 }
