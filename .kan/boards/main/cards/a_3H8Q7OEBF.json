@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-swift-suite-passes",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3H9t9XK8O",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "A canvas logged each script error report with a field named truncated, a key every run log line carries, so the core panicked on every report. Two changed-files checks passed with twelve such panics each in their output, because the shell's tests go on when a request goes unanswered. Fixed for that field in bed8517b3; the gap is that nothing fails a Swift test run in which the core panicked. Upkeep that changes nothing a user sees: have the Swift test runner fail a run whose output holds 'the core panicked answering a request', or have the test build's panic hook record an issue.",
   "id": "a_3H8Q7OEBF",
-  "position": "Z2",
+  "position": "Yks",
   "provenance": "agent-approved",
   "title": "The Swift suite passes while the core panics answering a request",
   "type": "chore",
-  "updated_at_millis": 1797245132757,
+  "updated_at_millis": 1798154240604,
   "history": [
     {"field":"column","value":"next","at":1797241632588},
     {"field":"column","value":"in-progress","at":1797243135720},
-    {"field":"column","value":"review","at":1797245132757}
+    {"field":"column","value":"review","at":1797245132757},
+    {"field":"column","value":"done","at":1798154240604}
   ]
 }

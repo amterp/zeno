@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I4InUep0",
@@ -30,7 +30,7 @@
   "creator": "Alexander Terp",
   "description": "2026-12-15, found diagnosing a_3I3pT2m8O (a seam publish-order test that ran past the gate's 180 s at load 44, and passes alone in 3 s). Stack samples under load show request workers queued at PUBLISHING while the publisher opens, writes and renames the saved arrangement under SESSION and PUBLISHING. One sampled save held both locks for 212 ms of wall time on 1.1 ms of thread CPU. Matched runs of the full 9,600-request test: 46 s and 15 s as is, 38 s and 9 s with only the arrangement file operations skipped; sending the run log to /dev/null changed little. So one slow save stalls every publish queued behind it, and background scheduling makes a slow save common. Moving the save out from under the locks changes when the arrangement on disk catches up with what was published, which touches the durability guarantee (docs/architecture.md, durability); related to a_3HyPixIKt, whose journal-append latency waits on the same kind of decision. Recommendation: save from a copy taken under the lock, written after releasing it, with a test that a crash right after publish still restores the published arrangement; owner to confirm that ordering is acceptable.",
   "id": "a_3I4If2UAh",
-  "position": "Yxl",
+  "position": "YgK",
   "provenance": "approved",
   "related": [
     "a_3HyPixIKt",
@@ -38,10 +38,11 @@
   ],
   "title": "Publishing holds SESSION and PUBLISHING through a synchronous arrangement save",
   "type": "bug",
-  "updated_at_millis": 1797405056199,
+  "updated_at_millis": 1798154347299,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797379576047},
     {"field":"column","value":"next","at":1797395082049},
-    {"field":"column","value":"review","at":1797405056199}
+    {"field":"column","value":"review","at":1797405056199},
+    {"field":"column","value":"done","at":1798154347299}
   ]
 }

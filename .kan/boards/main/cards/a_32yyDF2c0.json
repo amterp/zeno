@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IiqN2BXG",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "Seen with a_32xp8grzh: a devenv's daemon directory held about 30 window-release-*.sock files from windows long gone. Remove a window's socket path when the window leaves, or sweep paths nothing listens on at daemon start, keeping any that belong to a current window. Raised by factory run zeno-1119-iris while building a_32xp8grzh.",
   "id": "a_32yyDF2c0",
-  "position": "Yw3",
+  "position": "YjT",
   "provenance": "agent-approved",
   "title": "Stale window-release-*.sock paths pile up in an SSH machine's daemon directory",
   "type": "bug",
-  "updated_at_millis": 1797478709760,
+  "updated_at_millis": 1798154276785,
   "history": [
     {"field":"column","value":"uncommitted","at":1795150423186},
     {"field":"column","value":"next","at":1797476202763},
-    {"field":"column","value":"review","at":1797478709760}
+    {"field":"column","value":"review","at":1797478709760},
+    {"field":"column","value":"done","at":1798154276785}
   ]
 }

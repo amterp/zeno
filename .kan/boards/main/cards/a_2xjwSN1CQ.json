@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IiqIyBS5",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "Raised 2026-11-10 from the linked-pair notice fix (8f4a5f4b). A maker on another machine counts as busy whatever its hooks do, because the peer Member does not say whether its hooks fetch messages mid-turn, so a hooked maker elsewhere is told at its turn's end where a local one is told mid-turn. Needs a daemon protocol addition.",
   "id": "a_2xjwSN1CQ",
-  "position": "Yw9",
+  "position": "YfX",
   "provenance": "approved",
   "title": "Say over the peer link whether a member's hooks fetch messages mid-turn",
   "type": "enhancement",
-  "updated_at_millis": 1797478123570,
+  "updated_at_millis": 1798154363768,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794375789661},
     {"field":"column","value":"backlog-hi","at":1797476200247},
-    {"field":"column","value":"review","at":1797478123570}
+    {"field":"column","value":"review","at":1797478123570},
+    {"field":"column","value":"done","at":1798154363768}
   ]
 }

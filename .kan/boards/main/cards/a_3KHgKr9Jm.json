@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3KHgLUNji",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "In Zeno Tour step 8/10 (`Answer from anywhere`), the offline demo agent pane looks broken in multiple ways:\n1. It is launched in the user's interactive login shell via `sh agent.sh \u0026`, printing ~15 lines of `Loading ~/.zshrc...` / dotfiles output twice along with `[2] \u003cpid\u003e` and a live shell prompt at the bottom.\n2. The script stops after `Got it. Checking with you before I change it.` without printing `Asked @human` or calling `report blocked` (pane header stays on the generic `unknown` spinner).\n3. No `@human` banner appears above the card even though step 8 tells the user \"Pick an answer on the banner above\".\n\nNote from Fencil `builtin-tour-shape@r3`: the demo agent was originally started as a background job of the pane's shell because a foreground command reads as `working` and hides OSC 7501 `idle`/`done` states. Suppress user login-shell rc noise and competing prompt clutter (e.g. clean non-rc shell / silent startup) without breaking OSC 7501 `idle`/`done`/`blocked` state reporting, and fix why step 8's `ask` cue stalled and failed to raise the `@human` banner.\n\nWhere: `plugins/tour/init.lua`, `plugins/tour/lib/demo.lua`.\nRaised from tooling feedback a_3JbIreeoY (2026-12-19).",
   "id": "a_3KHgKr9Jm",
-  "position": "Yut",
+  "position": "Yig",
   "provenance": "agent-approved",
   "title": "Tour demo agent prints user .zshrc noise and step 8 misses blocked state and @human banner",
   "type": "bug",
-  "updated_at_millis": 1797803648779,
+  "updated_at_millis": 1798154296453,
   "history": [
     {"field":"column","value":"next","at":1797706995477},
     {"field":"column","value":"in-progress","at":1797797799901},
-    {"field":"column","value":"review","at":1797803648779}
+    {"field":"column","value":"review","at":1797803648779},
+    {"field":"column","value":"done","at":1798154296453}
   ]
 }

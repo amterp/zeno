@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "an-unsent-ring-is",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IiqFbnUK",
@@ -21,14 +21,15 @@
   "creator": "Alexander Terp",
   "description": "Found building a_3EixgjUsg. Rings not yet taken, lines left in prompts and the last ring per pane live in memory only, so after a handoff or restart nothing presses Return for a wake sitting in a prompt, and later wakes are held as a draft.",
   "id": "a_3GoWG3CH5",
-  "position": "Yvi",
+  "position": "Yf8",
   "provenance": "approved",
   "title": "An unsent ring is orphaned by a daemon handoff or restart",
   "type": "bug",
-  "updated_at_millis": 1797488890684,
+  "updated_at_millis": 1798154371687,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797194202918},
     {"field":"column","value":"backlog-hi","at":1797476198148},
-    {"field":"column","value":"review","at":1797488890684}
+    {"field":"column","value":"review","at":1797488890684},
+    {"field":"column","value":"done","at":1798154371687}
   ]
 }

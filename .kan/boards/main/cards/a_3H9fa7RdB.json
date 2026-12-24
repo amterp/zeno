@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "forward-localhost",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HDuTLUI0",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "Clicking an `http://localhost:\u003cport\u003e` link in a Markdown or HTML canvas owned by an SSH daemon, or Cmd-clicking a link to a second loopback port in an SSH URL canvas, opens the Mac's loopback port instead of forwarding from the remote machine. Accept canvas panes in the link-forward handler and wire `CanvasView`'s `openLink` closure through `forward_link_port`. From the remote pane parity spike (a_3E2PJ4jwf, gap card 5; /Users/amterp/Documents/zeno-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface.",
   "id": "a_3H9fa7RdB",
-  "position": "Yzo",
+  "position": "YiF",
   "provenance": "agent-approved",
   "title": "Forward `localhost` links clicked in remote Markdown, HTML, and URL canvases",
   "type": "enhancement",
-  "updated_at_millis": 1797254716202,
+  "updated_at_millis": 1798154305741,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797244610170},
     {"field":"column","value":"in-progress","at":1797246926436},
-    {"field":"column","value":"review","at":1797254716202}
+    {"field":"column","value":"review","at":1797254716202},
+    {"field":"column","value":"done","at":1798154305741}
   ]
 }

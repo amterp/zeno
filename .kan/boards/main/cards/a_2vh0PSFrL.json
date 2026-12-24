@@ -8,7 +8,7 @@
   "blocked_by": [
     "a_2vgzMmJ4x"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IiqKKn9b",
@@ -27,7 +27,7 @@
   "creator": "Alexander Terp",
   "description": "An agent looking for \"FAIL\" in another pane's history pages through `zeno pane read` in 4 MiB pages. vt-1.0.0 adds `ghostty_search_*`: active area and scrollback of both screens, correct through reflow and pruning, byte-exact with ASCII case-insensitive matching, no regex.\n\nA verb such as `zeno pane read --find \u003ctext\u003e` returning stable row numbers would be about 150 lines across daemon, proto, CLI and API. Run `feed` under the pane's lock and `tick` outside it so output does not stall. Search keeps compressed pages compressed (0d015b2fc), so it suits a_2vgzgocbC. The alternative, formatting plain text under the lock and searching in Rust, gives regex and works at the pin, but stalls output and decompresses history.\n\nCloses the daemon-side search a_29Ayr1P8F asked for.",
   "id": "a_2vh0PSFrL",
-  "position": "Yvc",
+  "position": "Yhz",
   "provenance": "approved",
   "related": [
     "a_2vgzgocbC",
@@ -35,10 +35,11 @@
   ],
   "title": "Search a pane's history without paging all of it",
   "type": "feature",
-  "updated_at_millis": 1797490615219,
+  "updated_at_millis": 1798154311004,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794073265050},
     {"field":"column","value":"next","at":1797476201088},
-    {"field":"column","value":"review","at":1797490615219}
+    {"field":"column","value":"review","at":1797490615219},
+    {"field":"column","value":"done","at":1798154311004}
   ]
 }

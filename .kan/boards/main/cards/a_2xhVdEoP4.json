@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "migrate-mip-9-group",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HV1tLX6e",
@@ -25,13 +25,14 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "YyK",
+  "position": "Yhe",
   "provenance": "agent-approved",
   "title": "Migrate MIP-9 (group conversation and banner) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797298607241,
+  "updated_at_millis": 1798154318951,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369991941},
-    {"field":"column","value":"review","at":1797298606944}
+    {"field":"column","value":"review","at":1797298606944},
+    {"field":"column","value":"done","at":1798154318951}
   ]
 }

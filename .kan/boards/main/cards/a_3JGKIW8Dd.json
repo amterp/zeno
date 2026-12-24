@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JGKIxwGn",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "Several built-in callsigns collide with AI models or generic UI/tech nouns (sonnet, llama, tabby, engine, button, field, bell, mirror) or transcribe poorly via speech-to-text (wren), and the 289-word pool repeats noticeably in daily use.\n\nFix: remove those words, sweep for STT-hostile words, and expand the pool to ~430-580 words (deciding whether to keep or relax the unique-3-letter-prefix constraint).\n\nRaised from tooling feedback a_3J85zY4hc (2026-12-17).",
   "id": "a_3JGKIW8Dd",
-  "position": "YvC",
+  "position": "YkD",
   "provenance": "approved",
   "title": "Prune confusing and STT-unfriendly callsigns and grow the built-in pool 1.5-2x",
   "type": "enhancement",
-  "updated_at_millis": 1797572104756,
+  "updated_at_millis": 1798154254061,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797556001677},
     {"field":"column","value":"next","at":1797567645676},
-    {"field":"column","value":"review","at":1797572095963}
+    {"field":"column","value":"review","at":1797572095963},
+    {"field":"column","value":"done","at":1798154254061}
   ]
 }

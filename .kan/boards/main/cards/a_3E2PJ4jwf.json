@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3GmcHWMUk",
@@ -25,7 +25,7 @@
   "creator": "Alexander Terp",
   "description": "Owner note (WGBqjrXH9Ex): umbrella idea for identifying and closing UX gaps between local panes and remote SSH panes (alongside Cmd-click localhost auto-forwarding and Finder drag-and-drop file copy).",
   "id": "a_3E2PJ4jwf",
-  "position": "Z3",
+  "position": "Ym5",
   "provenance": "approved",
   "related": [
     "a_3E2PG5GH3",
@@ -33,11 +33,12 @@
   ],
   "title": "Explore remaining local-vs-remote pane parity gaps so remote panes feel local",
   "type": "enhancement",
-  "updated_at_millis": 1797244617368,
+  "updated_at_millis": 1798154215641,
   "history": [
     {"field":"column","value":"uncommitted","at":1796784011507},
     {"field":"column","value":"backlog-hi","at":1797189667578},
     {"field":"column","value":"in-progress","at":1797243221605},
-    {"field":"column","value":"review","at":1797244617368}
+    {"field":"column","value":"review","at":1797244617368},
+    {"field":"column","value":"done","at":1798154215641}
   ]
 }

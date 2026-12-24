@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBpUl00Q",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "A message that reaches a working Claude Code agent is printed in red as \"PostToolUse:Bash hook reported a problem\", followed by the hook's whole shell command. The model sees a \"hook blocking error\". The owner keeps seeing it and read it as a failure.\n\n`PostToolUse` and `PostToolUseFailure` in `extras/harnesses/claude/plugin/hooks/hooks.json` print the messages to stderr and exit 2, which Claude Code treats as a hook failure. Codex's hook already does it without an error: `report ... --read-messages at-work --print-as context:PostToolUse` prints JSON `additionalContext` and exits 0.\n\nTo check while building:\n- Whether Claude Code accepts `additionalContext` on `PostToolUseFailure`.\n- Claude Code caps `additionalContext` at 10,000 characters, so a longer batch of messages must not be cut or lost.\n- That text may leave no visible transcript entry. A one-line `systemMessage` could still say that a message arrived.\n\nThe test `what_a_post_tool_use_hook_says_reaches_the_model` in `crates/zeno-daemon/tests/daemon/claude_code_hooks.rs` already tries both forms against the real Claude Code. Fencil `message-hook-delivery-design` records exit 2 and needs a revision, and so does `extras/harnesses/claude/README.md`.\n\nRaised from tooling feedback a_3LVl2QYcq (2026-12-22).",
   "id": "a_3MBpUJ3YX",
-  "position": "YuH",
+  "position": "Yh8",
   "provenance": "agent-approved",
   "title": "Claude Code shows each message delivered at work as a red hook error",
   "type": "bug",
-  "updated_at_millis": 1798094422588,
+  "updated_at_millis": 1798154330464,
   "history": [
     {"field":"column","value":"next","at":1797988574311},
     {"field":"column","value":"in-progress","at":1798089248612},
-    {"field":"column","value":"review","at":1798094422588}
+    {"field":"column","value":"review","at":1798094422588},
+    {"field":"column","value":"done","at":1798154330464}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JGKAMTID",
@@ -30,14 +30,15 @@
   "creator": "Alexander Terp",
   "description": "Zeno's macOS app icon shows a thick white/light outer frame around a smaller dark inner square (noticeable in window switchers and app badges), leaving the Z mark small and boxed in.\n\nFix: remove the white outer border so the dark background fills full-bleed to the icon edges and scale the Z glyph up to match.\n\nRaised from tooling feedback a_3J6qH39g3 (2026-12-17).",
   "id": "a_3JGK9wpGc",
-  "position": "YvO",
+  "position": "YhN",
   "provenance": "approved",
   "title": "App icon has white outer border; extend dark fill and enlarge Z",
   "type": "enhancement",
-  "updated_at_millis": 1797564541567,
+  "updated_at_millis": 1798154325210,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797555996351},
     {"field":"column","value":"next","at":1797559447627},
-    {"field":"column","value":"review","at":1797564541567}
+    {"field":"column","value":"review","at":1797564541567},
+    {"field":"column","value":"done","at":1798154325210}
   ]
 }

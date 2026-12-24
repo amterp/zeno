@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JGKK6ty4",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "Let users exclude built-in callsigns that collide with their company, project, or internal tool names, and add custom callsigns to the pool via config.toml.\n\nRaised from tooling feedback a_3J85zGBVh (2026-12-17).",
   "id": "a_3JGKJgkjT",
-  "position": "YvB",
+  "position": "YgR",
   "provenance": "approved",
   "title": "Allow user-configured callsign additions and exclusions in config.toml",
   "type": "feature",
-  "updated_at_millis": 1797572104996,
+  "updated_at_millis": 1798154344938,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797556002395},
     {"field":"column","value":"next","at":1797567645990},
-    {"field":"column","value":"review","at":1797572096339}
+    {"field":"column","value":"review","at":1797572096339},
+    {"field":"column","value":"done","at":1798154344938}
   ]
 }

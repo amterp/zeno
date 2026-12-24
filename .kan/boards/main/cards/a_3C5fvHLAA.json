@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C5g80yPM",
@@ -18,17 +18,18 @@
   "creator": "Alexander Terp",
   "description": "After an in-place upgrade to Zeno `0.30.2-dev`, a Claude Code session that started before\nthe upgrade tried to load `zeno@zeno` from the removed `Contents/Resources/extras/claude-code`\ndirectory. Claude Code printed `SessionStart:compact hook failed` and `Plugin directory does not\nexist` twice after idle compaction. Compaction itself completed.\n\n`b94fd8ed5` moved the marketplace to `extras/harnesses/claude` and its plugin to `plugin/`.\nThe marketplace registration already pointed to the new directory and the plugin was enabled when\nthe old session printed the error. Updating the registration alone leaves running sessions with\nthe path they loaded before the upgrade.\n\nTell users upgrading from the old layout that they need to resume affected Claude Code sessions in\nfresh processes. Cover the recovery steps for both a marketplace still registered at the old path\nand one already reinstalled from the current bundle. Verify the guidance against a live session\nthat spans the upgrade.",
   "id": "a_3C5fvHLAA",
-  "position": "Yz2",
+  "position": "Ylq",
   "provenance": "agent-approved",
   "tags": [
     "tool=zeno"
   ],
   "title": "Warn when a Zeno upgrade breaks live Claude Code hooks",
   "type": "bug",
-  "updated_at_millis": 1797281527564,
+  "updated_at_millis": 1798154220624,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796496273308},
     {"field":"column","value":"in-progress","at":1797280704821},
-    {"field":"column","value":"review","at":1797281527564}
+    {"field":"column","value":"review","at":1797281527564},
+    {"field":"column","value":"done","at":1798154220624}
   ]
 }

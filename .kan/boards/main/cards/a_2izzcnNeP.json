@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I9rrtkZY",
@@ -30,14 +30,15 @@
   "creator": "Alexander Terp",
   "description": "From tooling feedback, 2026-10-16, the 0.16 cask on the laptop. An agent asked to check whether Zeno renders Kitty graphics, iterating on screenshots, could not capture anything from its pane: `screencapture -x out.png` and `screencapture -l\u003cwindow id\u003e` both failed with \"could not create image from display/window\". The responsible process for its pane was `Zeno.app/Contents/Library/ZenoSessions.app/.../zeno-daemon` (`dev.amterp.zeno.sessions`). The person granted Screen Recording to that app and capture still failed, perhaps because a grant applies only once the daemon restarts, which ends every pane. docs/observations/macos-26.4.1.md sections 8 and 9 say pane requests are judged against Zeno.app's grant, so which grant was missing is not established. The person took the screenshot by hand.\n\nA `zeno pane screenshot [--pane REF] [--out PATH]`, or a window-level one, answered by the app would let an agent check what `pane read` text cannot show: images, colors, layout. The app draws those pixels and needs no Screen Recording permission to read its own views. Failing that, once it is measured, `zeno docs limits` could say which app a pane's capture needs granted and when the grant takes effect.",
   "id": "a_2izzcnNeP",
-  "position": "Yvb",
+  "position": "Ygr",
   "provenance": "approved",
   "title": "An agent cannot screenshot its own window",
   "type": "feature",
-  "updated_at_millis": 1797493621777,
+  "updated_at_millis": 1798154336049,
   "history": [
     {"field":"column","value":"backlog-lo","at":1792197593617},
     {"field":"column","value":"backlog-hi","at":1797476195988},
-    {"field":"column","value":"review","at":1797493621777}
+    {"field":"column","value":"review","at":1797493621777},
+    {"field":"column","value":"done","at":1798154336049}
   ]
 }

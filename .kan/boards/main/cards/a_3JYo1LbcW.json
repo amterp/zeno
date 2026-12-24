@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Jbxy2n7M",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "Expose remaining tab and pane lifecycle CLI verbs in Lua: zeno.tab.hide (hide a whole tab keeping its panes running), zeno.pane.reopen + zeno.pane.reopenable (wiring existing ReopenPane/ReopenablePanes daemon API), zeno.pane.adopt (hand helpers to another parent pane), and pane font size read/set (matching zeno font bigger/smaller/reset and WorkspaceSnapshot.FontSize).",
   "id": "a_3JYo1LbcW",
-  "position": "Yv6",
+  "position": "Yk6",
   "provenance": "approved",
   "title": "Lua parity for tab.hide, pane.reopen, pane.adopt, and pane font size",
   "type": "enhancement",
-  "updated_at_millis": 1797607575344,
+  "updated_at_millis": 1798154256620,
   "history": [
     {"field":"column","value":"in-progress","at":1797600043277},
-    {"field":"column","value":"review","at":1797607575182}
+    {"field":"column","value":"review","at":1797607575182},
+    {"field":"column","value":"done","at":1798154256620}
   ]
 }

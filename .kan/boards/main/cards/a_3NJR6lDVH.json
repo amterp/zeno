@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "animate-rearranging",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3NJSBB1mR",
+      "body": "2026-12-24: approved. The owner asked for it, saw it played in a mock and chose to build it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154507819
+    }
+  ],
+  "created_at_millis": 1798154467097,
+  "creator": "Alexander Terp",
+  "description": "Moving a pane to another place in the layout jumps straight to the result, so the eye has to work out which pane went where.\n\n- `push`: every pane slides from its old frame to its new one, and the moved pane stays on top.\n- `bloom`: the moved pane fades in at its new place.\n- `instant` and Reduce Motion stay instant. Resize each terminal once, not on every frame.\n\nCover dragging a pane and moving it with a command or a key.\n\nRaised from tooling feedback a_3MfaKZkO4 (2026-12-24).",
+  "id": "a_3NJR6lDVH",
+  "position": "a6",
+  "provenance": "approved",
+  "title": "Animate rearranging panes, like splits and resizes",
+  "type": "enhancement",
+  "updated_at_millis": 1798154507819,
+  "history": [
+    {"field":"column","value":"next","at":1798154467097}
+  ]
+}

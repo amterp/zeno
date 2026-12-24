@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IiqAk5oz",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "Found 2026-11-19 while settling a sidebar width test. With a mouse attached, macOS prefers legacy scrollers, and the agent list's scroll view (Sources/ZenoMac/Sidebar.swift, hasVerticalScroller = true) then always shows a 17-point scroller, so rows are 183 wide in a 200-point list even when the list does not overflow. autohidesScrollers = true would give the room back until the list overflows. Not changed: it is a visible change to how the list looks, so it is the owner's call.",
   "id": "a_32m9oopCQ",
-  "position": "Yvk",
+  "position": "YlR",
   "provenance": "approved",
   "title": "With a mouse attached, the agent list loses 17 points to a scrollbar that shows even when nothing scrolls",
   "type": "enhancement",
-  "updated_at_millis": 1797485314191,
+  "updated_at_millis": 1798154228856,
   "history": [
     {"field":"column","value":"uncommitted","at":1795119886651},
     {"field":"column","value":"backlog-hi","at":1797476195151},
-    {"field":"column","value":"review","at":1797485314191}
+    {"field":"column","value":"review","at":1797485314191},
+    {"field":"column","value":"done","at":1798154228856}
   ]
 }

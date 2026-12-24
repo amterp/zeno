@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3B66xwLm4",
@@ -18,14 +18,15 @@
   "creator": "Alexander Terp",
   "description": "An agent on Zeno 0.27.0 was told by the installed Zeno skill that `zeno canvas` exists; that binary had no canvas. `extras/skill/SKILL.md` is 118 lines of its own guidance, installed separately from the app, so it describes whichever version it was copied from.\n\n## Fix\n\nMake the skill a stub that tells the agent to read the guidance out of the binary it is running (`zeno docs agents`, or a `zeno docs skill` holding what the stub held), so the text an agent follows always matches the installed Zeno. `zeno docs` already ships inside the binary for this reason.\n\nPrior art: Rex 1.0.1's `rex skill setup` installs about ten lines that run a command in the installed binary.\n\nCheck before building: who installs the skill today (the harness plugins, a person's own config tool) and whether each would pick up a stub.\n\nagent-approved: it fixes a defect reported in tooling feedback, overturns no decision, adds no public interface or dependency, and changes nothing outside this repo. From tooling feedback a_33sTkgwhd, a_3AzqdVEoC.",
   "id": "a_3B65QBn5r",
-  "position": "Yz3",
+  "position": "Yln",
   "provenance": "agent-approved",
   "title": "The Zeno skill describes verbs the installed binary may not have",
   "type": "bug",
-  "updated_at_millis": 1797281527289,
+  "updated_at_millis": 1798154221609,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796349490101},
     {"field":"column","value":"in-progress","at":1797280704524},
-    {"field":"column","value":"review","at":1797281527289}
+    {"field":"column","value":"review","at":1797281527289},
+    {"field":"column","value":"done","at":1798154221609}
   ]
 }

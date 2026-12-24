@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "splitting-onto",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3NJSLPLgz",
+      "body": "2026-12-24: ai-proposed. It adds to the keymap format, so it fails test 3. Recommended: arguments on a keymap line.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154514154
+    }
+  ],
+  "created_at_millis": 1798154479752,
+  "creator": "Alexander Terp",
+  "description": "The omni bar and the pane menu offer \"Split Down on \u003cmachine\u003e\", but neither is an action, so `[keymap]` cannot name it. The workaround was a plugin of about 45 lines.\n\nQuestion: which form should Zeno add?\n\n1. Actions for \"the machine this pane is not on\", such as `core.split_down_other_machine`.\n2. Arguments on a `[keymap]` line, such as `core.split_down` with `machine = \"devenv\"`. That also serves plugin actions and three or more machines.\n\nRecommendation: 2, plus a test that every omni bar and menu item has an action ID.\n\nRaised from tooling feedback a_3Mazxp63L (2026-12-24).",
+  "id": "a_3NJRRZYsJ",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b1E",
+  "provenance": "ai-proposed",
+  "title": "Splitting onto another machine has no action ID, so no key can be bound to it",
+  "type": "feature",
+  "updated_at_millis": 1798154514154,
+  "history": [
+    {"field":"column","value":"ideas","at":1798154479752}
+  ]
+}

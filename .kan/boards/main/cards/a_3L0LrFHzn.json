@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3LeWeTs70",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "Observed repeatedly during high-load gates on 2026-12-20 (passing twice alone on retry): doorbell::a_handoff_never_submits_a_ring_after_someone_typed_into_its_prompt (doorbell.rs:1080, expected 1 msg.ring.ended, saw 0) and doorbell::a_daemon_handoff_does_not_rering_an_urgent_wake_while_its_agent_stays_working (saw an extra urgent ring after takeover).",
   "id": "a_3L0LrFHzn",
-  "position": "YuW",
+  "position": "YgP",
   "provenance": "ai-proposed",
   "title": "Doorbell handoff tests flake under load (missing msg.ring.ended / extra urgent ring)",
   "type": "bug",
-  "updated_at_millis": 1797909201891,
+  "updated_at_millis": 1798154345658,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797813455967},
-    {"field":"column","value":"review","at":1797909201299}
+    {"field":"column","value":"review","at":1797909201299},
+    {"field":"column","value":"done","at":1798154345658}
   ]
 }

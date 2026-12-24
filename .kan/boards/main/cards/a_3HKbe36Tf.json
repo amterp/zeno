@@ -2,19 +2,20 @@
   "_v": 4,
   "alias": "the-scratchpad",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1797270674900,
   "creator": "Alexander Terp",
   "description": "The example in docs/cli/plugins.md ignores the outcome of zeno.pane.focus. Minor. The test window_floats::scratchpad_docs_example_toggles_from_local_and_remote_panes_across_tabs_and_close runs the example verbatim.",
   "id": "a_3HKbe36Tf",
-  "position": "YzL",
+  "position": "Ygc",
   "provenance": "agent-approved",
   "title": "The scratchpad example in the plugin docs says shown when the focus was refused",
   "type": "docs",
-  "updated_at_millis": 1797274436186,
+  "updated_at_millis": 1798154340852,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797270674900},
     {"field":"column","value":"in-progress","at":1797272163937},
-    {"field":"column","value":"review","at":1797274436186}
+    {"field":"column","value":"review","at":1797274436186},
+    {"field":"column","value":"done","at":1798154340852}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JYo0FeBC",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "Tiled splits can currently only be resized interactively via core.resize_* actions, which Lua plugins and HTML canvases (via window.zeno.action) cannot invoke. Adding a workspace/pane split-resize primitive would let plugins and canvases (including Tour Step 7's interactive canvas) adjust split ratios cleanly.",
   "id": "a_3JNbiVfm5",
-  "position": "Yv8",
+  "position": "Yhw",
   "provenance": "approved",
   "title": "Add a Lua/API primitive to resize tiled splits programmatically",
   "type": "enhancement",
-  "updated_at_millis": 1797605778025,
+  "updated_at_millis": 1798154312008,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797573354236},
     {"field":"column","value":"in-progress","at":1797600042313},
-    {"field":"column","value":"review","at":1797605777762}
+    {"field":"column","value":"review","at":1797605777762},
+    {"field":"column","value":"done","at":1798154312008}
   ]
 }

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-linked-pane-s-pane",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CPvxF93B",
@@ -27,14 +27,15 @@
   "creator": "Alexander Terp",
   "description": "`pane.closed` in the Lua API carries `reason` (`exited` or `requested`), `by` when the closer said who, and `last` (contracts 5.2). For a pane on a linked machine the near daemon learns of the close from the feed, whose `PaneClosed` carries the pane's id alone (section 7 keeps it that way for programs), so a plugin on the near daemon gets `last` and neither `reason` nor `by`. The same holds after a catch-up following a dropped link.\nCarrying them needs a field on a contract: either two optional fields on the API's `PaneClosed`, which programs would then see too, or a daemon-protocol frame beside the feed.\nRaised on 2026-12-06 by the worker building the Lua events (a_3C3IiwLvF), which leaves the fields absent and documents it.",
   "id": "a_3CPvwsbK2",
-  "position": "Yvd",
+  "position": "YkH",
   "provenance": "approved",
   "title": "A linked pane's pane.closed has no reason and no by",
   "type": "enhancement",
-  "updated_at_millis": 1797490614735,
+  "updated_at_millis": 1798154252589,
   "history": [
     {"field":"column","value":"uncommitted","at":1796544554950},
     {"field":"column","value":"backlog-hi","at":1797476196839},
-    {"field":"column","value":"review","at":1797490614735}
+    {"field":"column","value":"review","at":1797490614735},
+    {"field":"column","value":"done","at":1798154252589}
   ]
 }

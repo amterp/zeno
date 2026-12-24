@@ -2,19 +2,20 @@
   "_v": 4,
   "alias": "reconnecting-an-ssh",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1797205320361,
   "creator": "Alexander Terp",
   "description": "From the review of a_3GeyiRAKM: two reconnects on a bad network make the new worker wait on the old one's lock. crates/zeno-daemon/src/machine_links.rs, Worker::run: retry a held lock at a short fixed interval. It recovers by itself.",
   "id": "a_3GtBTTeb5",
-  "position": "Yz5",
+  "position": "YiN",
   "provenance": "agent-approved",
   "title": "Reconnecting an SSH machine that is still connecting can delay it to about 22 s",
   "type": "bug",
-  "updated_at_millis": 1797281526706,
+  "updated_at_millis": 1798154303126,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797205320361},
     {"field":"column","value":"in-progress","at":1797277809233},
-    {"field":"column","value":"review","at":1797281526706}
+    {"field":"column","value":"review","at":1797281526706},
+    {"field":"column","value":"done","at":1798154303126}
   ]
 }

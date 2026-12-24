@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-handover-waits-for",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3ISYX51TM",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "A handover between a nudge's post and its bookkeeping can send the agent the nudge twice.",
   "id": "a_2xA53m40g",
-  "position": "Yx4",
+  "position": "Ygy",
   "provenance": "agent-approved",
   "title": "A handover waits for an in-flight compaction nudge",
   "type": "enhancement",
-  "updated_at_millis": 1797437385101,
+  "updated_at_millis": 1798154333754,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794290322291},
     {"field":"column","value":"in-progress","at":1797432505847},
-    {"field":"column","value":"review","at":1797437385101}
+    {"field":"column","value":"review","at":1797437385101},
+    {"field":"column","value":"done","at":1798154333754}
   ]
 }

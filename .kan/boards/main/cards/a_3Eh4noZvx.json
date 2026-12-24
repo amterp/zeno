@@ -5,19 +5,20 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796880937828,
   "creator": "Alexander Terp",
   "description": "Observed at machine load ~25: failed once in ./dev --changed, then passed twice alone on untouched code. Needs investigation so high-load runs do not flake.",
   "id": "a_3Eh4noZvx",
-  "position": "Yyw",
+  "position": "Yil",
   "provenance": "agent-approved",
   "title": "streams::a_slow_bridge_crediting_in_batches_is_not_thrashed is flaky under load",
   "type": "bug",
-  "updated_at_millis": 1797282170025,
+  "updated_at_millis": 1798154294754,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796880937828},
     {"field":"column","value":"in-progress","at":1797275945090},
-    {"field":"column","value":"review","at":1797282170025}
+    {"field":"column","value":"review","at":1797282170025},
+    {"field":"column","value":"done","at":1798154294754}
   ]
 }

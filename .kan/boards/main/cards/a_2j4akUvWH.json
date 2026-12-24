@@ -6,7 +6,7 @@
     "shell",
     "renderer"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2vh1UIXSr",
@@ -31,14 +31,15 @@
   "creator": "Alexander Terp",
   "description": "Raised 2026-10-16 while fixing a surface's scale across displays (a_2ZMgETdtq). Ghostty calls ghostty_surface_set_display_id whenever its window changes screen, and libghostty uses it to drive redraws from that display's refresh. Zeno never sends it, so with displays of different refresh rates its redraw timing may follow the wrong one. A fix has to send it when a surface is made, not only on a screen change. Not measured.",
   "id": "a_2j4akUvWH",
-  "position": "YxZ",
+  "position": "YiR",
   "provenance": "agent-approved",
   "title": "Zeno never tells a surface which display it is on",
   "type": "bug",
-  "updated_at_millis": 1797430761335,
+  "updated_at_millis": 1798154301754,
   "history": [
     {"field":"column","value":"backlog-lo","at":1792208553664},
     {"field":"column","value":"in-progress","at":1797429985746},
-    {"field":"column","value":"review","at":1797430761335}
+    {"field":"column","value":"review","at":1797430761335},
+    {"field":"column","value":"done","at":1798154301754}
   ]
 }

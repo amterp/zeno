@@ -6,7 +6,7 @@
     "backend",
     "devenv"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IPbqb8H3",
@@ -25,14 +25,15 @@
   "creator": "Alexander Terp",
   "description": "crates/zeno-daemon/src/ssh.rs is a port of `ghostty +ssh` from before these upstream fixes. The pin move does not bring them.\n\nWorth doing:\n- #14472: the cache key is `user@hostname`. Each checkout's devenv has its own port, so if they share an address, the first install makes the others skip theirs.\n- #14854: ssh.rs:77 passes `-o SetEnv=TERM=...`. ssh takes the first `SetEnv`, so this replaces every `SetEnv` in the user's ssh config.\n\nMinor: #15112 runs the install under `sh -c`, since `INSTALL` fails in tcsh, nushell and elvish login shells. #15061 uses `tic -o ~/.terminfo`, since plain `tic -x -` could write the system directory as root. #13844 versions the cache, so a stale entry does not stay accepted.",
   "id": "a_2vgzhlyS8",
-  "position": "YxS",
+  "position": "YiU",
   "provenance": "agent-approved",
   "title": "zeno-daemon's ssh wrapper has fallen behind ghostty +ssh, and its terminfo cache ignores the port",
   "type": "bug",
-  "updated_at_millis": 1797432501259,
+  "updated_at_millis": 1798154300748,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794073237947},
     {"field":"column","value":"in-progress","at":1797430362788},
-    {"field":"column","value":"review","at":1797432501259}
+    {"field":"column","value":"review","at":1797432501259},
+    {"field":"column","value":"done","at":1798154300748}
   ]
 }

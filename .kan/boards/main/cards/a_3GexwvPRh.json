@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3GexxUUSz",
@@ -24,7 +24,7 @@
   "creator": "Alexander Terp",
   "description": "Observed twice on Linux devenv with Antigravity CLI 1.5.28 and 1.5.29:\n- Launching 5 agy helper panes with `zeno pane new --helper --name ... --cwd ... --run \u003clauncher\u003e --prompt-file \u003cfile\u003e`: all 5 stopped at agy's folder-trust dialog. After dismissing with `pane send --key enter`, Zeno ran `/rename` in all 5, delivered `--prompt-file` to 2, and silently dropped it on the other 3 (leaving them idle at an empty prompt until idle-without-posting fired 2m later).\n- Same with inline `--prompt` on `zeno pane new --helper --run 'aca -m 2' --prompt \"...\"`: trust dialog answered with Enter, prompt was never typed, pane went done.\n\nInvestigate the race between held first-prompt delivery, `/rename`, and folder-trust dismissal on agy panes. From tooling feedback a_3F5S2u33H.",
   "id": "a_3GexwvPRh",
-  "position": "Zv",
+  "position": "Yl1",
   "provenance": "agent-approved",
   "related": [
     "a_3Ef8BP7z4",
@@ -32,11 +32,12 @@
   ],
   "title": "Initial --prompt and --prompt-file silently drop on Antigravity helpers after dismissing the folder-trust dialog",
   "type": "bug",
-  "updated_at_millis": 1797194193895,
+  "updated_at_millis": 1798154237704,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171434532},
     {"field":"column","value":"next","at":1797171513960},
     {"field":"column","value":"in-progress","at":1797192652922},
-    {"field":"column","value":"review","at":1797194193579}
+    {"field":"column","value":"review","at":1797194193579},
+    {"field":"column","value":"done","at":1798154237704}
   ]
 }

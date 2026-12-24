@@ -39,16 +39,9 @@ default_column = "backlog-lo"
   category = "active"
 
 [[columns]]
-  name = "review"
-  color = "#ec4899"
-  description = "Built and waiting for the owner's sign-off, including work a factory run built. The last comment says what was built and what to check. Agents put cards here and wait; the owner moves them to done."
-  limit = 0
-  category = "review"
-
-[[columns]]
   name = "done"
   color = "#9333ea"
-  description = "Finished and verified: code merged, tests green, docs updated where the change needed them."
+  description = "Built, reviewed by a fresh agent and landed: tests green, docs updated where the change needed them. Anything only a person can check goes in the pull request that lands it, not here."
   limit = 0
   category = "done"
 

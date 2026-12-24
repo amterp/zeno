@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IiqMLY3x",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "**Wanted:** `Pane.name_from_session` stays false for a name a person chose. Today a person's `/rename` in Claude Code is marked as taken from the session, so a client that hides those names, as the phone client does, hides the person's. A rename in Zeno is not affected.\n\nClaude Code's transcript tells the two apart: `custom-title` for a person's rename and `ai-title` for its own. Nothing reads them yet.",
   "id": "a_2vP13sLsc",
-  "position": "Yw2",
+  "position": "Yj3",
   "provenance": "agent-approved",
   "title": "Tell a person's /rename from Claude Code's own title",
   "type": "enhancement",
-  "updated_at_millis": 1797478710259,
+  "updated_at_millis": 1798154287983,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794030391058},
     {"field":"column","value":"next","at":1797476202341},
-    {"field":"column","value":"review","at":1797478710259}
+    {"field":"column","value":"review","at":1797478710259},
+    {"field":"column","value":"done","at":1798154287983}
   ]
 }

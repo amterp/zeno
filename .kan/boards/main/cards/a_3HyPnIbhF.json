@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I1BFnBxw",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "Cmd+F opens the find bar in a terminal pane and does nothing in a canvas pane, so text in a Markdown, HTML or URL canvas cannot be searched. Open a find bar there too that searches and highlights matches in the `WKWebView`.\n\nAgent-approved as a defect: the find chord should work in every pane.\n\nRaised from tooling feedback a_3Hy00ze2s (2026-12-15).",
   "id": "a_3HyPnIbhF",
-  "position": "Yy7",
+  "position": "Yll",
   "provenance": "agent-approved",
   "title": "Cmd+F does not search a canvas",
   "type": "feature",
-  "updated_at_millis": 1797372141351,
+  "updated_at_millis": 1798154222252,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797365550551},
-    {"field":"column","value":"review","at":1797372141121}
+    {"field":"column","value":"review","at":1797372141121},
+    {"field":"column","value":"done","at":1798154222252}
   ]
 }

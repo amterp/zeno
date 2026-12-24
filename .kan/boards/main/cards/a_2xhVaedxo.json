@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "migrate-mip-2-the",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2zxbGuZys",
@@ -25,14 +25,15 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "Yyf",
+  "position": "Yk3",
   "provenance": "agent-approved",
   "title": "Migrate MIP-2 (the window, the tab and the pane) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797291631204,
+  "updated_at_millis": 1798154257675,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369990347},
     {"field":"column","value":"in-progress","at":1797290417723},
-    {"field":"column","value":"review","at":1797291630518}
+    {"field":"column","value":"review","at":1797291630518},
+    {"field":"column","value":"done","at":1798154257675}
   ]
 }

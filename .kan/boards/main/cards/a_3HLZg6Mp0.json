@@ -2,19 +2,20 @@
   "_v": 4,
   "alias": "a-stopped-stress-run",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1797272982586,
   "creator": "Alexander Terp",
   "description": "tools/stress-test.py, a_run_told_to_stop_leaves_no_test_running, failed once in ./dev --changed on 2026-12-14 at load 99: 60 seconds after the run was terminated, its hanging test still held the lock. It passed 4 of 4 alone straight after. The wait is long enough that this may be a real process left behind when the stop arrives at a bad moment, not only slowness. Look at how tools/stress.py and tools/run-tests.py pass a TERM on to their children. First test: it fixes a defect in our own tooling.",
   "id": "a_3HLZg6Mp0",
-  "position": "Yyx",
+  "position": "Yis",
   "provenance": "agent-approved",
   "title": "A stopped stress run once left a test running for over a minute",
   "type": "bug",
-  "updated_at_millis": 1797282169723,
+  "updated_at_millis": 1798154292137,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797272982586},
     {"field":"column","value":"in-progress","at":1797275946033},
-    {"field":"column","value":"review","at":1797282169723}
+    {"field":"column","value":"review","at":1797282169723},
+    {"field":"column","value":"done","at":1798154292137}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3JGK3jcsS",
@@ -24,16 +24,17 @@
   "creator": "Alexander Terp",
   "description": "Upgrading Zeno (e.g. 0.35.0 -\u003e 0.36.0) with a multi-tab window spanning local and SSH daemons scrambles sidebar tab order after both daemons hand over. Observed: tabs 1-6 (SSH-only), 7 (local+SSH), 8-9 (SSH-only) came back as [7, 8, 9, 1, 2, 3, 4, 5, 6].\n\nFix: preserve the exact persisted sidebar tab order across local, SSH, and spanning tabs through daemon handover/reconnect, and add a multi-daemon handover regression test.\n\nRaised from tooling feedback a_3J0WWIdX5 (2026-12-17).",
   "id": "a_3JGK3Ju5e",
-  "position": "YvS",
+  "position": "YhI",
   "provenance": "agent-approved",
   "related": [
     "a_32xp8JJJS"
   ],
   "title": "Sidebar tab order scrambles after an upgrade across local and SSH daemons",
   "type": "bug",
-  "updated_at_millis": 1797560659320,
+  "updated_at_millis": 1798154326905,
   "history": [
     {"field":"column","value":"next","at":1797555992240},
-    {"field":"column","value":"review","at":1797560659320}
+    {"field":"column","value":"review","at":1797560659320},
+    {"field":"column","value":"done","at":1798154326905}
   ]
 }

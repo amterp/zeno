@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "zeno-skill-mention",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2xeuZwehz",
@@ -21,14 +21,15 @@
   "creator": "Alexander Terp",
   "description": "extras/skill/SKILL.md says nothing about compact_nudge_at or zeno pane compaction (65cf8a80).",
   "id": "a_2xA54AFYT",
-  "position": "Ywu",
+  "position": "Yg7",
   "provenance": "agent-approved",
   "title": "Zeno skill: mention the compaction nudge and zeno pane compaction",
   "type": "enhancement",
-  "updated_at_millis": 1797438650338,
+  "updated_at_millis": 1798154351903,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794290322532},
     {"field":"column","value":"in-progress","at":1797437432021},
-    {"field":"column","value":"review","at":1797438650338}
+    {"field":"column","value":"review","at":1797438650338},
+    {"field":"column","value":"done","at":1798154351903}
   ]
 }

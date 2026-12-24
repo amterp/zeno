@@ -1,11 +1,19 @@
 {
   "_v": 4,
-  "alias": "zeno-has-no-settings",
+  "alias": "a-settings-window-on",
   "alias_explicit": false,
   "area": [
     "shell"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3NJRm1X1e",
+      "body": "2026-12-24: the owner would rather have a proper settings window than an item that opens config.toml, so that version is not to be built. Mock a window first, then ask him.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154492211
+    }
+  ],
   "created_at_millis": 1798090523933,
   "creator": "Alexander Terp",
   "description": "Somebody new to Zeno looks for its settings where other Mac apps keep them: Settings… in the app menu, on cmd+,. Zeno has neither, and the omni bar finds nothing for \"settings\", \"preferences\" or \"theme\". The only clue in the app is the Appearance page of Help \u003e Set Up Zeno, which names the path of `config.toml`.\n\nSmallest useful version: a Settings… item on cmd+, that opens `config.toml` in the person's editor, writing a commented one first if there is none, and the same action in the omni bar.\n\nThis is a new action and a new default key, so it needs the owner's approval. Recommendation: build it. Found by QA on 2026-12-23 (f004).",
@@ -14,10 +22,10 @@
     "blocked"
   ],
   "position": "b4S",
-  "provenance": "ai-proposed",
-  "title": "Zeno has no Settings menu item, and cmd+, does nothing",
+  "provenance": "human-raised",
+  "title": "A settings window, on cmd+, and in the app menu",
   "type": "feature",
-  "updated_at_millis": 1798090523933,
+  "updated_at_millis": 1798154492211,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798090523933}
   ]

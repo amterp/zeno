@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2x2zyJvGs",
@@ -36,19 +36,20 @@
   "creator": "Alexander Terp",
   "description": "Since 7def06ab, `report --waiting ... --until-message-from \u003cpane\u003e` ends quietly when that pane closes, but only for a sender on the waiting pane's own daemon. A sender pane on a linked machine (a laptop worker waiting on a devenv reviewer, or the reverse) closing is not seen by the daemon holding the wait, so the wait stands until the 10-minute carry runs out, with the same false 'still waiting' notice to the maker that a_2x1XwUfGo fixed locally. Worth doing if cross-machine reviewers become common.",
   "id": "a_2x2j6oIHf",
-  "position": "Yw7",
+  "position": "Ykf",
   "provenance": "approved",
   "related": [
     "a_2x1XwUfGo"
   ],
   "title": "A wait on a message from a pane on a linked machine does not end when that pane closes",
   "type": "bug",
-  "updated_at_millis": 1797478125159,
+  "updated_at_millis": 1798154244776,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794272795532},
     {"field":"column","value":"uncommitted","at":1794273443989},
     {"field":"column","value":"backlog-lo","at":1794368030932},
     {"field":"column","value":"backlog-hi","at":1797476199832},
-    {"field":"column","value":"review","at":1797478125159}
+    {"field":"column","value":"review","at":1797478125159},
+    {"field":"column","value":"done","at":1798154244776}
   ]
 }

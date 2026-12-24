@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBpghIEz",
@@ -56,7 +56,7 @@
   "creator": "Alexander Terp",
   "description": "Make the look the owner picked in `./dev --mock halo` the one Zeno draws wherever a card asks for `emphasis = \"ring\"` or `\"spotlight\"`: look 3, \"Glint, more color\", with one light.\n\n**What it looks like**\n- One light travels clockwise around the target at a steady pace, the same speed on the long sides as on the short ones.\n- The light runs from the theme's magenta through its accent to its cyan, ending in a near-white tip. A person changes the colors by changing their theme; there is no new setting.\n- Under the light, a faint accent rim and a soft glow sit just outside the target. Only the light's own glow reaches inside it, fading out within about 4 pt of the edge. That is part of the approved look, so do not mask it off.\n- With Reduce Motion there is no light. The rim and glow become the Luminous Halo, held still.\n- The numbers he approved are in `HaloGlintLayer` in `Sources/ZenoMac/Mocks/HaloMocks.swift`: 180 pt/s with a lap kept between 2.6 and 6 s, and a light 24% of the lap long, up to 220 pt.\n\n**What stays the same**\n- A card that asks for no emphasis gets none. `spotlight` still dims the rest of the window, with this ring around the target.\n- Plugins ask for emphasis as they do now. No API changes.\n- The focused pane keeps its focus border while a ring shows on it, as in the mock he picked from.\n\n**To build**\n1. Move the chosen look and its Reduce Motion version out of `Sources/ZenoMac/Mocks/` in place of `OverlayHaloLayer`, and delete the other halo looks and the lights counter.\n2. Handle Increase Contrast: keep today's 2.5 pt rim over a wider stroke in the background color. The mock ignores that setting.\n3. Fix the tip in light themes, where it is drawn in the text color and looks like a dark smudge.\n4. Measure what the animation costs to draw against today's halo, at one ring and at several. It stacks 36 animated layers per ring, and single readings so far were inconclusive. Make it cheaper if it costs more, without changing how it looks.\n5. Update the halo tests, `./dev --ui-sheet` (its dim and bright halo frames no longer exist) and `docs/testing.md`.\n\n**Done when** a tour step on a pane header, a sidebar row and the title bar matches the approved recording in `~/inbox/zeno-mocks/approved-halo/` on the Mac Mini, in a dark and a light theme, with Reduce Motion on and off.\n\nDecision: Fencil `overlay-ring-luminous-halo`. Raised from tooling feedback a_3M4xUWzVt: in 0.39.0 the halo read as a second border with no glow.",
   "id": "a_3MBpgFM0Q",
-  "position": "Yty",
+  "position": "Ylw",
   "provenance": "approved",
   "related": [
     "a_3KHgNVJIU",
@@ -64,10 +64,11 @@
   ],
   "title": "Ring emphasis: one light in the theme's colors travels around the target",
   "type": "enhancement",
-  "updated_at_millis": 1798098987767,
+  "updated_at_millis": 1798154218571,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988581713},
     {"field":"column","value":"next","at":1797999047856},
-    {"field":"column","value":"review","at":1798098987767}
+    {"field":"column","value":"review","at":1798098987767},
+    {"field":"column","value":"done","at":1798154218571}
   ]
 }

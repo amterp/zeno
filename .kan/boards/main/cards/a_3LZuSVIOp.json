@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "zeno-crashes-when",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3LcfSXycI",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "Zeno.app 0.38.1-dev ended with an uncaught `NSGenericException` on 2026-12-21 at 18:07:16 (macOS 27.2.1). The daemon and every agent kept running.\n\n**What led to it.** From 18:06:53 the owner opened about a dozen conversation panes side by side in one tab, each a split to the right, then closed most of them one at a time. The last view the app drew was at 18:07:10, with 8 panes. It then stopped answering, and died six seconds later.\n\n**What the evidence says.**\n- The last log lines before the exception: \"Marking window as needing Update Constraints in Window (limit: 961, count: 956)\". AppKit throws once one display cycle passes that limit, so something asked for another layout on every pass.\n- Each pass came from a SwiftUI hosting view: `LazyLayoutViewCache.invalidateSize` to `NSHostingView.setNeedsUpdate`, inside AppKit's own walk of the title-bar drag region (`_regionForOpaqueDescendants`).\n- The exception was thrown under `HostingScrollView.updateContext` to `-[NSView setFrameSize:]`. So the loop is a SwiftUI `ScrollView` over a lazy stack whose size keeps changing. `ConversationThreadView` is the only one in the shell (`ScrollView` with `LazyVStack`).\n\n**Not known.** Which pane it was, and what alternates: a scroll bar that takes width and rewraps the text, the lazy stack's height estimate at narrow widths, or the row that sets `atEnd` as it appears and disappears. It has not been reproduced.\n\n**Where the evidence is, on the owner's Mac.** Crash report `~/.local/state/ghostty/crash/ae4a54dd-*.ghosttycrash` (it holds terminal text, so do not share it), run log `~/Library/Logs/zeno/zeno-2026-12-21_16-47-55-27721.jsonl`, and macOS's own log for pid 27721.\n\n**Done when** a test reproduces the loop with narrow conversation panes and passes with the fix.\n\nAlso worth a look: macOS kept no crash report, because Ghostty's crash handler takes the signal first. The run log does not say that the app crashed, either.",
   "id": "a_3LZuSVIOp",
-  "position": "YuY",
+  "position": "Yli",
   "provenance": "agent-approved",
   "title": "Zeno crashes when many conversation panes sit side by side",
   "type": "bug",
-  "updated_at_millis": 1797904773897,
+  "updated_at_millis": 1798154223263,
   "history": [
     {"field":"column","value":"in-progress","at":1797898200784},
-    {"field":"column","value":"review","at":1797904773688}
+    {"field":"column","value":"review","at":1797904773688},
+    {"field":"column","value":"done","at":1798154223263}
   ]
 }

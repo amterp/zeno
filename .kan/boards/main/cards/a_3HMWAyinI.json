@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-canvas-document",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HyQoNgdP",
@@ -27,14 +27,15 @@
   "creator": "Alexander Terp",
   "description": "A self-contained HTML page can pass the 4 MiB limit on a canvas document: a 3D G-code preview the owner wanted beside an agent was 5.3 MB. A URL canvas has no such limit, so serving the page from localhost and opening its address works, but that takes a server kept running and the canvas does not survive it.\n\nDecide between a higher limit and leaving it. The limit protects the daemon, which keeps each document in memory and on disk, and the links between daemons, which carry a canvas in one message of at most 16 MiB. A limit of 12 MiB would fit that, if a page per pane at that size is acceptable in memory and at each save.\n\nRaised from a question asked for the owner on 2026-12-14.",
   "id": "a_3HMWAyinI",
-  "position": "Yvx",
+  "position": "YkS",
   "provenance": "approved",
   "title": "A canvas document over 4 MiB is refused",
   "type": "enhancement",
-  "updated_at_millis": 1797481139706,
+  "updated_at_millis": 1798154248987,
   "history": [
     {"field":"column","value":"ideas","at":1797275231254},
     {"field":"column","value":"next","at":1797476204478},
-    {"field":"column","value":"review","at":1797481139706}
+    {"field":"column","value":"review","at":1797481139706},
+    {"field":"column","value":"done","at":1798154248987}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3KmcVDWoN",
@@ -36,15 +36,16 @@
   "creator": "Alexander Terp",
   "description": "Claude Code 2.1.353 running with `\"tui\": \"fullscreen\"` in `~/.claude/settings.json` renders its prompt (`❯`) without horizontal `─` border rules above or below it. Because `extras/harnesses/claude/manifest.toml` defines `[regions.composer]` between `box_top` and `box_bottom` (`^─+\\s*$`), the `composer` region is empty and `prompt::look` returns `AtPrompt::Not(Unseen::NoPrompt)`.\n\nObserved on Mac Mini on pane `bobcat` (`claude 2.1.353`, `--dangerously-skip-permissions --model fable --effort high`):\n- `zeno pane detect --pane bobcat` while idle reports `screen: idle, by rule osc_progress_idle`, `composer: (empty)`, and `prompt: not read: no rule finds it on this screen`.\n- `live_prompt_box` fails to match, and the doorbell cannot read or type into the prompt once idle.\n\nThe manifest needs to detect Claude Code's borderless fullscreen composer. A captured idle screen is saved at `/Users/amterp/.gemini/antigravity-cli/brain/e9a2a055-7fe6-499a-926a-c90f72952503/scratch/bobcat-screen.txt`.",
   "id": "a_3KVci8MEh",
-  "position": "Yv3",
+  "position": "Yhx",
   "provenance": "agent-approved",
   "title": "Claude Code fullscreen TUI omits composer borders, breaking prompt detection",
   "type": "bug",
-  "updated_at_millis": 1797803645648,
+  "updated_at_millis": 1798154311676,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797740222174},
     {"field":"column","value":"next","at":1797796815948},
     {"field":"column","value":"in-progress","at":1797797758789},
-    {"field":"column","value":"review","at":1797803645648}
+    {"field":"column","value":"review","at":1797803645648},
+    {"field":"column","value":"done","at":1798154311676}
   ]
 }

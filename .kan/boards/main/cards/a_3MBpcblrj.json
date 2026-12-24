@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBpd3Nlw",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "The practice window opens at a new window's default 960 x 600 pt. Two terminals, a guide card, a canvas and a banner have to share what the agent list leaves of that, so text wraps and the card covers what it explains. The owner: \"the default window size when the guide starts is far too small\".\n\nOpen it at about 80% of the usable area of the display the person started from, with a sensible maximum, centered. On a small laptop screen, fill the usable area. If a Zeno window was open, use at least its size.\n\n`zeno.window.set_frame` and `zeno.displays()` already exist, so this needs no new API. Watch for a visible jump, since `zeno.window.new` takes no size and the frame is set after the window opens. The tour still has to work at 960 x 600, which its end-to-end test uses.\n\nRaised from tooling feedback a_3M5CpDMv9 (2026-12-22).",
   "id": "a_3MBpcblrj",
-  "position": "Yu2",
+  "position": "YiY",
   "provenance": "approved",
   "title": "Tour: open the practice window large enough for its panes, card and canvas",
   "type": "enhancement",
-  "updated_at_millis": 1798096419638,
+  "updated_at_millis": 1798154299444,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988579453},
     {"field":"column","value":"in-progress","at":1798089255526},
-    {"field":"column","value":"review","at":1798096419638}
+    {"field":"column","value":"review","at":1798096419638},
+    {"field":"column","value":"done","at":1798154299444}
   ]
 }

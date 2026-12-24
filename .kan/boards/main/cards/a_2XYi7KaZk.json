@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-devenv-test-that",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IVAvFmSM",
@@ -16,13 +16,14 @@
   "description": "The cut-over deleted herdr's two seam-level devenv tests with its crate. The client's devenv test proves only that the far daemon starts, is adopted and serves a pane. Nothing checks that a devenv pane gets the settings from Zeno's config (palette, cursor, environment) through the seam, over the tunnel. Found at the cut-over (round 6).",
   "id": "a_2XYi7KaZk",
   "parent": "a_2XJ1fUIyr",
-  "position": "YwV",
+  "position": "Yl2",
   "provenance": "agent-approved",
   "title": "A devenv test that Zeno's settings reach a remote pane end to end",
   "type": "chore",
-  "updated_at_millis": 1797443627442,
+  "updated_at_millis": 1798154237388,
   "history": [
     {"field":"column","value":"backlog-hi","at":1790507174983},
-    {"field":"column","value":"review","at":1797443627442}
+    {"field":"column","value":"review","at":1797443627442},
+    {"field":"column","value":"done","at":1798154237388}
   ]
 }

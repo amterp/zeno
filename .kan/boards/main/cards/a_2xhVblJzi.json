@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "migrate-mip-5",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2zxbITrlT",
@@ -25,13 +25,14 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "YyQ",
+  "position": "YhO",
   "provenance": "agent-approved",
   "title": "Migrate MIP-5 (harnesses and adapters) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797295851665,
+  "updated_at_millis": 1798154324853,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369991037},
-    {"field":"column","value":"review","at":1797295851155}
+    {"field":"column","value":"review","at":1797295851155},
+    {"field":"column","value":"done","at":1798154324853}
   ]
 }

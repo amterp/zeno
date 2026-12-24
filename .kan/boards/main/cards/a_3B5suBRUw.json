@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3B5svPqFO",
@@ -48,7 +48,7 @@
   "creator": "Alexander Terp",
   "description": "Seen 2026-11-27 on a laptop, Zeno 0.29.2-dev, Claude Code worker in a 54-minute turn. An `--urgent` post at about 11:10 was typed into the worker's prompt and not submitted. 30 minutes later @zeno told the sender the worker \"has read as working for 30 minutes without a break, so it is rung only once it stops; an urgent post reaches it at work\". `zeno pane read` showed the notice text still in the prompt, under a Claude Code \"✦ Heads up\" suggestion card (\"1: Learn more  2: Knew this already  0: Dismiss\"). Clearing the prompt, dismissing the card with `--key 0` and reposting got the post queued (\"Press up to edit queued messages\"), and it surfaced in the running turn at its next tool result.\n\nA second pane the same day had an urgent post sitting under the same card. After the prompt was cleared and the card dismissed, Zeno retyped a ring at once but again did not press Return; `zeno pane send --enter` submitted it. So the missing step is the Return, while a suggestion card shows or has just been dismissed.\n\nan-urgent-post-typed (done, 0.26.0) fixed this symptom, so this is a regression or a case its fix misses. put-a-claude-code is about the same Heads up notice, which Zeno has not detected since dismiss-a-claude. Expected: after typing an urgent notice, Zeno checks that the prompt emptied and retries Return, and the 30-minute notice says when the text is still in the prompt. Minor: `pane send` caps a send at 32 keys, so clearing the prompt took five sends.\n\nFrom tooling feedback a_37O4yWCyP.",
   "id": "a_3B5suBRUw",
-  "position": "Yy3",
+  "position": "YjK",
   "provenance": "agent-approved",
   "related": [
     "a_2xf7BCQW3",
@@ -56,13 +56,14 @@
   ],
   "title": "An urgent post is left unsubmitted in a Claude Code prompt while a Heads up notice shows",
   "type": "bug",
-  "updated_at_millis": 1797376950792,
+  "updated_at_millis": 1798154281559,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796349008987},
     {"field":"column","value":"in-progress","at":1796803002642},
     {"field":"column","value":"backlog-hi","at":1796805862890},
     {"field":"column","value":"in-progress","at":1797267514172},
     {"field":"column","value":"backlog-lo","at":1797268253581},
-    {"field":"column","value":"review","at":1797376950608}
+    {"field":"column","value":"review","at":1797376950608},
+    {"field":"column","value":"done","at":1798154281559}
   ]
 }

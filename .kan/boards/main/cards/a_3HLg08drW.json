@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-wait-on-a-process-that",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HLgDZg8m",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "A Codex agent waiting with `report --waiting ... --until-exits \u003cpid\u003e --until-time 45m` received the notice that the process had exited twice, in consecutive turns, with the same group, number and body. `zeno msg log` held one entry with that number, so it was one post delivered twice.\n\nLook at whether the post is handed over once as the end of the wait and again as an unread message, before the accepted prompt moves the read cursor. a_3B5soO3xa (an urgent post ringing a working Codex pane twice) may have the same cause.",
   "id": "a_3HLg08drW",
-  "position": "YzD",
+  "position": "Yeu",
   "provenance": "agent-approved",
   "title": "A wait on a process that ended was delivered twice to a Codex agent",
   "type": "bug",
-  "updated_at_millis": 1797280702637,
+  "updated_at_millis": 1798154376155,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797273225778},
     {"field":"column","value":"in-progress","at":1797276624036},
-    {"field":"column","value":"review","at":1797280702637}
+    {"field":"column","value":"review","at":1797280702637},
+    {"field":"column","value":"done","at":1798154376155}
   ]
 }

@@ -9,7 +9,7 @@
   "blocked_by": [
     "a_3GnaVMjvx"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3H0DyvLQr",
@@ -23,14 +23,15 @@
   "description": "Implement `zeno lua` (one-shot live eval + ephemeral `--watch` plugins), `zeno plugin stop`, headless `plugin reload --from-disk`, and window load-error banners (`ephemeral-lua-scripts@r2` / `54pzj03r`).\n\n## Scope\n- Reserve `lua` in `CORE_CLI_COMMANDS`.\n- **Mode A - One-shot live evaluation:** `zeno lua [-e code | file | -] [--json] [--pane ref] [--daemon name | --here] [--timeout dur]`\n  - Defaults to the workstation local daemon (holding the cross-machine mirror) even from an SSH pane; `--here` targets `$ZENO_PANE`'s owning daemon and `--daemon \u003cname\u003e` targets any attached daemon. `zeno.exec`/`zeno.fs` run on whichever daemon runs the script.\n  - Executes in an isolated single-use Lua state supporting coroutine yielding up to `--timeout` (default 30s), returns captured `print()` logs and JSON/text return value, and tears down cleanly on completion or CLI disconnect (killing in-flight execs).\n- **Mode B - Ephemeral watchers:** `zeno lua --watch [-e code | file | -] [--name id] [--detached] [--ttl dur] [--until-pane-closed [pane]] [--no-ttl]`\n  - Loads into dedicated `Layer::Ephemeral` (cap: 16 ephemeral plugins; cannot shadow built-in/package/user plugins; completely untouched by app `SetPlugins` pushes; never persisted to disk or carried across daemon handoff/restart).\n  - **Least-surprise lifetime (`ephemeral-lua-scripts@r2`):**\n    - Created inside a pane (`$ZENO_PANE` set, no `--detached`): ties to `$ZENO_PANE` by default (unloads when the pane closes for good) with **no silent 4h TTL**; `--ttl \u003cdur\u003e` is opt-in.\n    - Created with `--detached` or outside any pane: requires explicit `--ttl \u003cdur\u003e` or `--no-ttl` (refuses with a clear actionable error otherwise).\n    - Prints assigned ID, exact lifecycle (pane binding or TTL), and `zeno plugin stop \u003cid\u003e`.\n  - Visible in `zeno plugin list`/`status` with `source = \"ephemeral\"`, `owner_pane`, `expires_at_ms`. Add `zeno plugin stop \u003cname\u003e` and `zeno plugin stop --all-ephemeral`. Emit `plugin.ephemeral.loaded/expired/stopped` run-log events.\n- **Hot reload delta (building on existing `zeno plugin reload` and `ConfigWatcher`):**\n  - Add `zeno plugin reload --from-disk [name]` (pushing local `init.lua` and `~/.zeno/plugins/` to attached daemons without an open `Zeno.app` window), printing `file:line: message` errors to stderr with non-zero exit on failure.\n  - Surface a throttled error banner in the window when a saved `init.lua` or local plugin fails to load (throttled per error text so rapid saves do not spam banners).\n\n## Verification \u0026 Docs\n- Unit tests in `crates/zeno-lua` (`Layer::Ephemeral` isolation, pane-tied unload with no silent TTL, explicit detached `--ttl`/`--no-ttl` enforcement, `SetPlugins` immunity) and daemon + CLI integration tests for one-shot eval (including yielding on `zeno.exec`), `--watch`, `plugin stop`, and headless `--from-disk` reload.\n- Update `docs/lua-plugins.md`, `docs/contracts.md`, and `zeno docs plugins`.\nParent: a_3GeyQDRsK",
   "id": "a_3GnaWGYct",
   "parent": "a_3GeyQDRsK",
-  "position": "ZQ",
+  "position": "Yf7",
   "provenance": "approved",
   "title": "M1.4: zeno lua one-shot and ephemeral watchers plus headless reload push",
   "type": "feature",
-  "updated_at_millis": 1797222099934,
+  "updated_at_millis": 1798154372003,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797191983425},
     {"field":"column","value":"in-progress","at":1797217235969},
-    {"field":"column","value":"review","at":1797222099934}
+    {"field":"column","value":"review","at":1797222099934},
+    {"field":"column","value":"done","at":1798154372003}
   ]
 }

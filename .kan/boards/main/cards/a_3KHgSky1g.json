@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3KHgTmAAy",
@@ -25,14 +25,15 @@
   "creator": "Alexander Terp",
   "description": "In Zeno Tour step 7/10 (`Interactive canvases`), the overlay card anchored to `pane.header` of the canvas pane hangs straight down from the center of the canvas header, directly covering the canvas's title, subtitle, and summary stats right when the user is meant to view and interact with that canvas.\n\nFix: improve default overlay placement so cards anchored to a pane or canvas prefer non-occluding positions when space exists (for example, beside the target pane in a neighboring pane or along a quieter edge/corner) instead of dropping into the top-center of the target pane's content. Keep within default placement heuristics without adding new public Lua spec fields (escalate if a new public placement option is needed).\n\nWhere: `crates/zeno-core/src/overlay/`, `plugins/tour/init.lua`.\nRaised from tooling feedback a_3JbHPu9mh (2026-12-19).",
   "id": "a_3KHgSky1g",
-  "position": "Yuq",
+  "position": "Yes",
   "provenance": "agent-approved",
   "title": "Overlay cards anchored to pane.header drop over and cover the target pane's contents",
   "type": "bug",
-  "updated_at_millis": 1797804664517,
+  "updated_at_millis": 1798154376780,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797707000440},
     {"field":"column","value":"in-progress","at":1797800893909},
-    {"field":"column","value":"review","at":1797804664517}
+    {"field":"column","value":"review","at":1797804664517},
+    {"field":"column","value":"done","at":1798154376780}
   ]
 }

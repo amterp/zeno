@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Mt6nUuDa",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "With three panes side by side in a window of the default size, the headers along the top cut the callsign (\"guav...\", \"yode...\") while an empty stretch wider than the missing letters lies between it and the state word.\n\nCause: on the top row `PaneHeaderView` stops the identity at half the line, or `windowGrabWidth` short of the right side, to leave the window something to be grabbed by. The callsign is cut to make that room, though the header's own rule is that the icon and the callsign never go.\n\nFix: let the callsign keep its whole width whenever it fits before the state word, and take the room to grab from the name beside it. What is empty after the callsign still moves the window.\n\nFound by QA on 2026-12-23 (f039) and seen again by a second agent.",
   "id": "a_3Mt6mtfd0",
-  "position": "Ytc",
+  "position": "YhT",
   "provenance": "agent-approved",
   "title": "Three panes side by side cut their callsigns beside empty room",
   "type": "bug",
-  "updated_at_millis": 1798100490725,
+  "updated_at_millis": 1798154323096,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798091720375},
-    {"field":"column","value":"review","at":1798100490725}
+    {"field":"column","value":"review","at":1798100490725},
+    {"field":"column","value":"done","at":1798154323096}
   ]
 }

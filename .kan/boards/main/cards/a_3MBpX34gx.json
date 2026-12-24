@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBpXVhxF",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "`zeno harness refresh codex` failed twice on the Mac Mini: \"`codex plugin list --json` failed (it timed out after 10 seconds and was stopped)\". Run by hand with Codex 0.179.0, that command printed nothing in 40 s, with one HTTPS connection open, while `codex --version` returned at once. The error says to run the refresh from a terminal to see why, which only repeats the timeout. `zeno window` on that machine still reports Codex's copy of the adapter as out of date.\n\nFix: find the installed copy on disk without `codex plugin list`. If that is not reliable, say in the error that Codex itself is waiting, probably on the network, and to try again later.\n\nWhere: `extras/harnesses/codex/helpers/refresh`.\n\nRaised from tooling feedback a_3LW9aIaV5 (2026-12-22).",
   "id": "a_3MBpX34gx",
-  "position": "Ytl",
+  "position": "Yj4",
   "provenance": "agent-approved",
   "title": "Refreshing Codex's adapter fails when `codex plugin list` waits on the network",
   "type": "bug",
-  "updated_at_millis": 1798100486385,
+  "updated_at_millis": 1798154287591,
   "history": [
     {"field":"column","value":"next","at":1797988576014},
     {"field":"column","value":"in-progress","at":1798089250478},
-    {"field":"column","value":"review","at":1798100486385}
+    {"field":"column","value":"review","at":1798100486385},
+    {"field":"column","value":"done","at":1798154287591}
   ]
 }

@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "closed-windows-pile",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3NJSFRJh4",
+      "body": "2026-12-24: agent-approved for parts 1 and 2 only. They fix a defect and add no interface. Part 3 is a new verb, so it fails test 3 and waits for the owner. Recommended: build 1 and 2, then see whether anybody still needs 3.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154510456
+    }
+  ],
+  "created_at_millis": 1798154472013,
+  "creator": "Alexander Terp",
+  "description": "`zeno window` listed 17 closed windows, most of them one idle shell from days before and three with no tabs at all. Closing every pane in one leaves it listed as `window-10 (closed)`, and an agent reading `zeno window` reads them all each time.\n\n1. Drop a closed window once it holds no tabs. The daemon already has `RemoveWindow`, and nothing sends it.\n2. In plain `zeno window`, show closed windows as a one-line count.\n3. Needs the owner: a verb such as `zeno window forget \u003cname\u003e`, which also closes its idle shells.\n\nRaised from tooling feedback a_3MYZh9e7R (2026-12-24).",
+  "id": "a_3NJRF9D1n",
+  "position": "b4g",
+  "provenance": "agent-approved",
+  "title": "Closed windows pile up, and nothing forgets one",
+  "type": "bug",
+  "updated_at_millis": 1798154510456,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798154472013}
+  ]
+}

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3GeyXkCt0",
@@ -30,14 +30,15 @@
   "creator": "Alexander Terp",
   "description": "Observed multiple times on Linux devenv and macOS with Antigravity CLI 1.5.29 in accept-edits mode: an empty prompt shows dimmed placeholder text `\u003e Accept-edits mode: file edits auto-approved (shift+tab to cycle)`. `zeno msg post` holds wakes indefinitely (`its prompt holds something typed and not sent`), and `zeno pane send --enter` refuses with `the prompt in pane ... already holds \"Accept-edits mode: ...\"`.\n\nRoot cause in `extras/harnesses/agy/manifest.toml` line 164: the `composer` rule's `prompt_placeholder` regex only matches `^Auto mode: edits \u0026 safe commands auto-approved \\(shift\\+(?:tab to cycle\\)|\\.\\.\\.)$`, so `Accept-edits mode: ...` (and any other mode placeholder) is treated as user-typed text.\n\nFix: broaden `prompt_placeholder` (and/or check dim/placeholder styling) in `extras/harnesses/agy/manifest.toml` to match all Antigravity CLI mode placeholders, and cover with a screen test. From tooling feedback a_3FZ8lncxe.",
   "id": "a_3GeyXIFyF",
-  "position": "a1",
+  "position": "Yhu",
   "provenance": "agent-approved",
   "title": "Antigravity prompt placeholder in non-Auto modes (e.g. Accept-edits) is read as typed input, holding wakes",
   "type": "bug",
-  "updated_at_millis": 1797372171552,
+  "updated_at_millis": 1798154312781,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171457079},
     {"field":"column","value":"next","at":1797171511221},
-    {"field":"column","value":"review","at":1797192643598}
+    {"field":"column","value":"review","at":1797192643598},
+    {"field":"column","value":"done","at":1798154312781}
   ]
 }

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "small-messaging-gaps",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HDHMLXiv",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "Three small defects found while building C1 (a_3GonKH4fD): (1) zeno msg post --to name@machine for a canvas on another machine is refused as no such participant, not as a canvas, because the other machine's AddressedCanvas refusal is dropped; (2) a canvas's participant shows in zeno msg who; (3) older than this work: the between request takes a participant's name or a pane's id and not a callsign, so a callsign there makes a participant of that name with no pane behind it.",
   "id": "a_3H1GZj6zU",
-  "position": "Yzr",
+  "position": "YjR",
   "provenance": "agent-approved",
   "title": "Small messaging gaps found with the canvas bridge",
   "type": "bug",
-  "updated_at_millis": 1797253213007,
+  "updated_at_millis": 1798154277823,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797224582677},
     {"field":"column","value":"in-progress","at":1797247674797},
-    {"field":"column","value":"review","at":1797253213007}
+    {"field":"column","value":"review","at":1797253213007},
+    {"field":"column","value":"done","at":1798154277823}
   ]
 }

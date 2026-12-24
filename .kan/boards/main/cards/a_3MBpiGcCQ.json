@@ -12,6 +12,12 @@
       "body": "2026-12-22 re-triage: approved - the owner asked for this in his own words. How bloom treats a zoom is an agent's choice that is easy to change.",
       "author": "Alexander Terp",
       "created_at_millis": 1797988583125
+    },
+    {
+      "id": "c_3NJRrCBkc",
+      "body": "2026-12-24: the owner saw it played in a mock and chose to build it as shown.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154495420
     }
   ],
   "created_at_millis": 1797988582964,
@@ -26,7 +32,7 @@
   ],
   "title": "Animate zooming and unzooming a pane, like splits and resizes",
   "type": "enhancement",
-  "updated_at_millis": 1797988619485,
+  "updated_at_millis": 1798154495420,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988582964}
   ]

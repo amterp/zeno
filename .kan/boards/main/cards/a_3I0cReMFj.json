@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I0cS7QTM",
@@ -24,7 +24,7 @@
   "creator": "Alexander Terp",
   "description": "A fake agent started under an interactive shell can paint its first frame and read before it owns the terminal's foreground, then exit, leaving the shell as the only foreground process. verbs::a_line_done_before_a_restart_is_done_already_after_it_and_typed_once failed this way (fixed in 8d7a0550e by launching the agent with exec and waiting for the line to be read), and 8204074436 worked around the same startup race in other fixtures. The fixes are per test; the harness could have the fake agent wait for foreground ownership before its first read, so a fixture that needs job control does not have to know about the race.\n\nRaised during the fix of a_3HYHGvvcH. a_3GoWIoMgL's two shell-command tests may share this cause.",
   "id": "a_3I0cReMFj",
-  "position": "Yy2",
+  "position": "Yl4",
   "provenance": "agent-approved",
   "related": [
     "a_3GoWIoMgL",
@@ -32,9 +32,10 @@
   ],
   "title": "The fake agent can read before its shell gives it the terminal, so fixtures using job control race at startup",
   "type": "chore",
-  "updated_at_millis": 1797376951285,
+  "updated_at_millis": 1798154236749,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797370803418},
-    {"field":"column","value":"review","at":1797376951092}
+    {"field":"column","value":"review","at":1797376951092},
+    {"field":"column","value":"done","at":1798154236749}
   ]
 }

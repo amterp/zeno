@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-wake-that-quotes",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3NJST9BIr",
+      "body": "2026-12-24: agent-approved. It extends a rule that quoted messages from agents already follow. It overturns no owner decision and adds no interface.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154518950
+    }
+  ],
+  "created_at_millis": 1798154488025,
+  "creator": "Alexander Terp",
+  "description": "The wake for a person's answer can carry all of it, yet the agent has to run `zeno msg read` to mark it read, and gets the same text again. Nothing in the wake says so.\n\nWhen the wake shows the whole answer and there is no note, let accepting the prompt mark the answer and its question read, as a short quoted message from an agent already does, and drop the `Read:` part. Keep it when the adapter cannot confirm that the prompt was accepted.\n\nRaised from tooling feedback a_3MfdyPcJU (2026-12-24).",
+  "id": "a_3NJRezBNv",
+  "position": "b8S",
+  "provenance": "agent-approved",
+  "title": "A wake that quotes the whole answer still needs a read",
+  "type": "enhancement",
+  "updated_at_millis": 1798154518950,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798154488025}
+  ]
+}

@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3GeyNYyAz",
@@ -31,7 +31,7 @@
   "creator": "Alexander Terp",
   "description": "After upgrading Zeno to 0.33.0 (which renamed `ZenoSessions.app` to `ZenoDaemon.app`), local panes hit macOS 'Data Access Blocked' auto-denials (`kTCCServiceSystemPolicyAppDataDetailed`) with no prompt. `tccd` logged `Failed to fetch responsible file descriptor: [2: No such file or directory]` because the handed-off `zeno-daemon` (`--handoff 3`) still carried the old Launch Services responsible identity `dev.amterp.zeno.sessions` (`ZenoSessions.app`), which no longer existed on disk. `tccd` fell back to attributing every child process (`claude`, `gh`, `rg`, `sh`) to its bare binary path (`identifier_type=Path`), which TCC refuses to prompt.\n\nFix: detect when the running daemon's responsible bundle path/identifier no longer matches the new app's helper bundle (or no longer exists on disk) and warn/schedule a fresh Launch Services launch of `ZenoDaemon.app` instead of silently carrying a broken responsible identity through handoff. Where: docs/observations/macos-26.4.1.md section 9, daemon handoff/startup. From tooling feedback a_3FXvzmMH1.",
   "id": "a_3GeyN15km",
-  "position": "Yzf",
+  "position": "YjS",
   "provenance": "agent-approved",
   "related": [
     "a_3B9uCEcFn",
@@ -39,10 +39,11 @@
   ],
   "title": "Daemon handoff across a helper bundle rename breaks macOS TCC attribution",
   "type": "bug",
-  "updated_at_millis": 1797272981247,
+  "updated_at_millis": 1798154277358,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171450720},
     {"field":"column","value":"in-progress","at":1797267510644},
-    {"field":"column","value":"review","at":1797272981247}
+    {"field":"column","value":"review","at":1797272981247},
+    {"field":"column","value":"done","at":1798154277358}
   ]
 }

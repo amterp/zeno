@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I9rn0Whv",
@@ -24,7 +24,7 @@
   "creator": "Alexander Terp",
   "description": "Running `zeno plugin reload --from-disk --all` from SSH on the workstation sends `SetPlugins` with `link_rules_generation: String::new()` (`crates/zeno-daemon-launch/src/config.rs:64`). In `crates/zeno-daemon/src/plugins/worker.rs:514-516`, `self.runtime.set_workstation(!push.link_rules_generation.is_empty())` then flips `workstation` to `false`, failing every `zeno.link_rule` plugin on the workstation daemon (including pre-existing ones) with `custom link rules come from the workstation daemon`.\n\nA subsequent `zeno reload` or `core.reload_config` does not heal it because the app's cached `SETTINGS` still matches the on-disk plugin bytes, so no fresh `SetPlugins` is pushed until a byte in a plugin file changes.\n\nPreserve the workstation flag/generation on `--from-disk` reload (or avoid inferring `workstation` solely from `!link_rules_generation.is_empty()`), and ensure `zeno reload` can recover failed plugins.\n\nRaised from tooling feedback a_3I29Nfirh (2026-12-15).",
   "id": "a_3I9rPxUlH",
-  "position": "Yxs",
+  "position": "Yi7",
   "provenance": "agent-approved",
   "related": [
     "a_3GnablVJG",
@@ -32,9 +32,10 @@
   ],
   "title": "plugin reload --from-disk breaks link_rule plugins on the workstation daemon",
   "type": "bug",
-  "updated_at_millis": 1797404140263,
+  "updated_at_millis": 1798154308348,
   "history": [
     {"field":"column","value":"next","at":1797392828507},
-    {"field":"column","value":"review","at":1797404140263}
+    {"field":"column","value":"review","at":1797404140263},
+    {"field":"column","value":"done","at":1798154308348}
   ]
 }

@@ -6,7 +6,7 @@
     "devenv",
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3ISL0HSfT",
@@ -19,17 +19,18 @@
   "creator": "Alexander Terp",
   "description": "The SSH tier uses the entire checkout as the Docker build context. With Docker's legacy builder, an SSH test spent about three minutes preparing the image before the scratch container started. That checkout held 9.1 GiB under target, 1.3 GiB under .build, and 1.7 GiB under deps. The Dockerfile copies only devenv/entrypoint.\n\nKeep large generated files out of the context. Verify that a built checkout starts its own container with the legacy builder and that both devenv build and devenv up still use the checkout's SSH key and entrypoint.",
   "id": "a_3AHiHWO2T",
-  "position": "YxC",
+  "position": "Yhg",
   "provenance": "agent-approved",
   "tags": [
     "docker"
   ],
   "title": "Keep build outputs out of the devenv Docker context",
   "type": "chore",
-  "updated_at_millis": 1797436865132,
+  "updated_at_millis": 1798154318071,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796229436614},
     {"field":"column","value":"in-progress","at":1797434163875},
-    {"field":"column","value":"review","at":1797436865132}
+    {"field":"column","value":"review","at":1797436865132},
+    {"field":"column","value":"done","at":1798154318071}
   ]
 }

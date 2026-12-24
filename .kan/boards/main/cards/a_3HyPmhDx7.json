@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3I0cQv53Z",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "With two of a tab's three panes zoomed, `view.published` in the run log carried `\"zoomed\": \"\"` while its `tree` held only the two zoomed panes. `zoomed` is filled only for a one-pane zoom: `crates/zeno-seam/src/session/publish.rs` logs `view.zoomed`, a single pane key. Log every zoomed pane.\n\nRaised from tooling feedback a_3Hx42rdGn (2026-12-15).",
   "id": "a_3HyPmhDx7",
-  "position": "YyD",
+  "position": "YlC",
   "provenance": "agent-approved",
   "title": "view.published logs an empty zoomed during a multi-pane zoom",
   "type": "bug",
-  "updated_at_millis": 1797370802850,
+  "updated_at_millis": 1798154233879,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797365550178},
-    {"field":"column","value":"review","at":1797370802670}
+    {"field":"column","value":"review","at":1797370802670},
+    {"field":"column","value":"done","at":1798154233879}
   ]
 }

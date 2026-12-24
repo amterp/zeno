@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-canvas-whose",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HDHM3L40",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "The window.zeno bridge (C1, a_3GonKH4fD) refuses when the opening pane is not on the canvas's own daemon: it reads as closed. A window normally places a canvas on its opener's daemon, so this is the rare case; reaching another daemon needs the carried-post path. Follows from work the owner asked for.",
   "id": "a_3H1GYQZHZ",
-  "position": "Yzs",
+  "position": "YjW",
   "provenance": "agent-approved",
   "title": "A canvas whose opener is on another machine cannot post to it or act on it",
   "type": "bug",
-  "updated_at_millis": 1797253212748,
+  "updated_at_millis": 1798154275346,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797224581858},
     {"field":"column","value":"in-progress","at":1797247675193},
-    {"field":"column","value":"review","at":1797253212748}
+    {"field":"column","value":"review","at":1797253212748},
+    {"field":"column","value":"done","at":1798154275346}
   ]
 }

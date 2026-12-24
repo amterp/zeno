@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Mt6ocwoD",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "A floating pane that is open while the theme changes from dark to light loses its visible edge: no shadow and no outline, on a background the same as the pane under it. A floating pane made after the change has a shadow. The change can come from saving `theme` in `config.toml`.\n\nSteps: open a floating pane in the default theme, then save `theme = \"catppuccin-latte\"`.\n\nWhere: `PaneChromeView.isFloating` and `applyAppearance` in `Sources/ZenoMac/PaneChrome.swift`. The cause is not known.\n\nFound by QA on 2026-12-23 (f040) and seen again by a second agent.",
   "id": "a_3Mt6o3RZ1",
-  "position": "Ytd",
+  "position": "YlD",
   "provenance": "agent-approved",
   "title": "A floating pane loses its edge when the theme changes to a light one",
   "type": "bug",
-  "updated_at_millis": 1798100490244,
+  "updated_at_millis": 1798154233548,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798091721094},
-    {"field":"column","value":"review","at":1798100490244}
+    {"field":"column","value":"review","at":1798100490244},
+    {"field":"column","value":"done","at":1798154233548}
   ]
 }

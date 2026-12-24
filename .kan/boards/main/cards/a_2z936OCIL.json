@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3ISL3dPLV",
@@ -18,14 +18,15 @@
   "creator": "Alexander Terp",
   "description": "Minor. Found while moving a window's own pane send onto the answered control request (2026-11-13): a send that queues behind an image paste is answered client-side, so the exit 1 the daemon gives when nothing could be typed cannot reach it.",
   "id": "a_2z936OCIL",
-  "position": "Yx9",
+  "position": "YhX",
   "provenance": "agent-approved",
   "title": "A send queued behind an image paste is answered without the daemon, so it cannot be refused",
   "type": "bug",
-  "updated_at_millis": 1797436867218,
+  "updated_at_millis": 1798154321711,
   "history": [
     {"field":"column","value":"backlog-lo","at":1794583390462},
     {"field":"column","value":"in-progress","at":1797434163310},
-    {"field":"column","value":"review","at":1797436867218}
+    {"field":"column","value":"review","at":1797436867218},
+    {"field":"column","value":"done","at":1798154321711}
   ]
 }

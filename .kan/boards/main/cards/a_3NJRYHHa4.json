@@ -1,0 +1,30 @@
+{
+  "_v": 4,
+  "alias": "a-canvas-page-can",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3NJSPX9NI",
+      "body": "2026-12-24: human-raised. The owner suggested it loosely. Recommended: decide it with the pane types design, which gives panes a declared state.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798154516712
+    }
+  ],
+  "created_at_millis": 1798154483857,
+  "creator": "Alexander Terp",
+  "description": "A person was typing replies into an HTML canvas, and the agent could not see them until they were sent. `zeno canvas read` gives the document as written, and `window.zeno.post` wakes the agent each time.\n\nOne shape: `window.zeno.setState(json)`, kept by the daemon without waking anyone, and `zeno canvas state --pane \u003cref\u003e` to read it. If the state survives a `write`, an agent can update a page without losing what was typed. The owner said panes, not only canvases.\n\nRaised from tooling feedback a_3MeQJ7yPR (2026-12-24).",
+  "id": "a_3NJRYHHa4",
+  "position": "b1G",
+  "provenance": "human-raised",
+  "title": "A canvas page can publish state that the CLI reads",
+  "type": "feature",
+  "updated_at_millis": 1798154516712,
+  "history": [
+    {"field":"column","value":"ideas","at":1798154483857}
+  ]
+}

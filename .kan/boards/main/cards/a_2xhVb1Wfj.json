@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "migrate-mip-3-zeno",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_2zxbHQER6",
@@ -25,14 +25,15 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "YyX",
+  "position": "YkX",
   "provenance": "agent-approved",
   "title": "Migrate MIP-3 (Zeno's own daemon) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797293120353,
+  "updated_at_millis": 1798154247375,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369990578},
     {"field":"column","value":"in-progress","at":1797291663426},
-    {"field":"column","value":"review","at":1797293120034}
+    {"field":"column","value":"review","at":1797293120034},
+    {"field":"column","value":"done","at":1798154247375}
   ]
 }

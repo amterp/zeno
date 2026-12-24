@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Gey3lhXf",
@@ -24,18 +24,19 @@
   "creator": "Alexander Terp",
   "description": "An agent asked for approval via `zeno msg post --to @human` and declared `$ZENO_DAEMON report --waiting \"...\" --until-message-from @human`. The user answered directly in the terminal pane instead of in the Zeno chat group. Even after the agent ran several turns and went idle, the declared wait never cleared (still shown in the sidebar) and 120 minutes later Zeno posted a stale wait reminder.\n\nFix: clear an `--until-message-from @human` wait when direct user input starts a new turn in that pane (a non-Zeno-wake prompt submission or turn completion after direct user input). From tooling feedback a_3F8SvUs4K.",
   "id": "a_3Gey3GLVI",
-  "position": "Zs",
+  "position": "YkF",
   "provenance": "agent-approved",
   "related": [
     "a_32xp6hrfC"
   ],
   "title": "An --until-message-from @human wait stays stuck when the human replies directly in the pane",
   "type": "bug",
-  "updated_at_millis": 1797194196090,
+  "updated_at_millis": 1798154253306,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171438460},
     {"field":"column","value":"next","at":1797171513287},
     {"field":"column","value":"in-progress","at":1797192654081},
-    {"field":"column","value":"review","at":1797194195814}
+    {"field":"column","value":"review","at":1797194195814},
+    {"field":"column","value":"done","at":1798154253306}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Iiq8fZDB",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "With `sync_harnesses = true`, an edit to `~/.zeno/harnesses/` reaches SSH machines on the next connect or config save. The local daemon already watches that directory for its own reloads, so it could start the sync itself. Raised by the worker that built harness sync (a_3B65Fe4vO).\n\nai-proposed: a behavior change beyond what the sync card asked for; the owner decides.",
   "id": "a_3BIiXVkHj",
-  "position": "Yvp",
+  "position": "Yex",
   "provenance": "approved",
   "title": "Sync harness directories to SSH machines when ~/.zeno/harnesses/ changes, not only on connect or config save",
   "type": "feature",
-  "updated_at_millis": 1797481814684,
+  "updated_at_millis": 1798154375196,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796379593169},
     {"field":"column","value":"backlog-hi","at":1797476193852},
-    {"field":"column","value":"review","at":1797481814684}
+    {"field":"column","value":"review","at":1797481814684},
+    {"field":"column","value":"done","at":1798154375196}
   ]
 }

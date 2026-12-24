@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3KIlquKcY",
@@ -24,17 +24,18 @@
   "creator": "Alexander Terp",
   "description": "Use a 960 × 600 window. Split in step 1, Skip past the stalled steps, float the first pane, return it to splits and Replay step 5. By step 7 the extra split still took half the space. The canvas screenshot was 106 × 572. Only one statistic fit, the slider value ran into its label and Reply fell below the fold. Even a 1380 × 820 window gave the canvas 169 px and clipped the third statistic.\n\nCheck normal and recovery layouts. Give the canvas room in the practice tab without closing unrelated work. Stack or wrap statistics and resize buttons at narrow widths in plugins/tour/lib/canvas.lua. Keep the slider, its value and Reply readable without horizontal scrolling, and check that the overlay leaves the controls usable.",
   "id": "a_3KIlq7o87",
-  "position": "Yuk",
+  "position": "YfG",
   "provenance": "agent-approved",
   "tags": [
     "first-use-audit"
   ],
   "title": "Keep the tour canvas readable after Skip and Replay",
   "type": "bug",
-  "updated_at_millis": 1797813453647,
+  "updated_at_millis": 1798154369187,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797709590347},
     {"field":"column","value":"in-progress","at":1797803360777},
-    {"field":"column","value":"review","at":1797813453647}
+    {"field":"column","value":"review","at":1797813453647},
+    {"field":"column","value":"done","at":1798154369187}
   ]
 }

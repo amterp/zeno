@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3IgbYSNXQ",
@@ -18,13 +18,14 @@
   "creator": "Alexander Terp",
   "description": "When a Lua plugin calls `ui.banner{ operation=..., about=\"\u003cworking pane\u003e\", options={...} }` while the `about` pane's agent is working, the plugin log records `plugin.intent intent=post ...` and then nothing: no `msg.plugin.posted`, no refusal, no banner, and nothing in `zeno msg log`.\n\nMake held posts observable: log a clear `plugin.intent.held` event with the reason, document in `ui.banner` / `zeno.post` docs when an `about`-targeted post waits, and show pending/held intents in `zeno plugin status`.\n\nRaised from tooling feedback a_3IRfGBZZM (2026-12-16); approved by owner for overnight sprint.",
   "id": "a_3IfYyxeEa",
-  "position": "YwJ",
+  "position": "Yem",
   "provenance": "approved",
   "title": "Log, document, and surface held ui.banner posts tied to a working pane",
   "type": "enhancement",
-  "updated_at_millis": 1797470867200,
+  "updated_at_millis": 1798154378814,
   "history": [
     {"field":"column","value":"next","at":1797468384790},
-    {"field":"column","value":"review","at":1797470867200}
+    {"field":"column","value":"review","at":1797470867200},
+    {"field":"column","value":"done","at":1798154378814}
   ]
 }

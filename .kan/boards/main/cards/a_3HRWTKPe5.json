@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "dev-changed-does-not",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HRWg11rM",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "`./dev` fails when the number of `#[ignore]` Rust tests differs from `SKIPPED_SUITES` in `dev`. `./dev --changed` skips that check, because it lists only the packages it chose. So a change that adds a live or contract test passes `--changed` and fails CI.\n\nSeen 2026-12-14: two such tests were pushed to main without their counts, and CI's `build` job failed 15 minutes in, which also kept its macOS Rust tests from running.\n\nA cheap check would be enough: when a changed file adds or removes an `#[ignore]`, compare the count for the whole workspace, or fail unless `SKIPPED_SUITES` changed too. Listing the tests compiles the whole workspace, so doing it on every `--changed` run costs too much.",
   "id": "a_3HRWTKPe5",
-  "position": "Yya",
+  "position": "Yjd",
   "provenance": "agent-approved",
   "title": "./dev --changed does not notice when the number of skipped tests changes",
   "type": "enhancement",
-  "updated_at_millis": 1797292085513,
+  "updated_at_millis": 1798154270747,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797287159016},
     {"field":"column","value":"in-progress","at":1797288386038},
-    {"field":"column","value":"review","at":1797292085513}
+    {"field":"column","value":"review","at":1797292085513},
+    {"field":"column","value":"done","at":1798154270747}
   ]
 }

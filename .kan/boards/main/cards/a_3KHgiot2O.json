@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3KHgjVKhW",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "Built-in Zeno Tour cards (e.g. step 1/10 `Split your workspace`) say \"Open a second terminal beside `\u003cpane\u003e`\" while the shortcut sits only in a small top-right badge, so it is not immediately clear to the reader what exact key or action they need to perform to advance.\n\nFix: include the concrete action and configured keybinding in the card prose in `plugins/tour/init.lua` so each step reads clearly on its own.\n\nRaised from tooling feedback a_3JaLmPbxD (2026-12-19).",
   "id": "a_3KHgiot2O",
-  "position": "Yto",
+  "position": "Yhp",
   "provenance": "agent-approved",
   "title": "Include the configured shortcut and action instruction in tour card prose",
   "type": "enhancement",
-  "updated_at_millis": 1798098992886,
+  "updated_at_millis": 1798154314694,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797707010350},
-    {"field":"column","value":"review","at":1798098992886}
+    {"field":"column","value":"review","at":1798098992886},
+    {"field":"column","value":"done","at":1798154314694}
   ]
 }

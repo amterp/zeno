@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3GewnLgev",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "On a Linux devenv with Codex 0.175.0, Codex aborted a turn with 'This content can't be shown / We take extra care with some cybersecurity requests' and returned to an empty idle prompt ('Ask Codex to do anything'). Because no Stop/turn-end hook fired, `zeno window` kept reporting the helper as `working` for 12+ hours, so Zeno never fired the idle-without-reporting notice and the waiting parent stayed stranded.\n\nFix: detect when Codex aborts a turn on a content-filter refusal and returns to an empty idle prompt (via an additional hook/event or idle-prompt screen detection reconciling a stale working hook report). From tooling feedback a_3Eu55DMCX.",
   "id": "a_3GewmsyF9",
-  "position": "Zx",
+  "position": "Yh2",
   "provenance": "agent-approved",
   "title": "Codex content-filter abort leaves the pane reading working forever",
   "type": "bug",
-  "updated_at_millis": 1797194192413,
+  "updated_at_millis": 1798154332483,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171389857},
     {"field":"column","value":"in-progress","at":1797192659575},
-    {"field":"column","value":"review","at":1797194192152}
+    {"field":"column","value":"review","at":1797194192152},
+    {"field":"column","value":"done","at":1798154332483}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MGb1y39p",
@@ -24,13 +24,14 @@
   "creator": "Alexander Terp",
   "description": "The find bar keeps its width in a pane narrower than itself. The count is cut, and the next, previous and close buttons lie outside the pane.\n\nSeen while drawing the UI map; `tools/ui-map/ui-map serve` shows it as `panes.find-narrow`.",
   "id": "a_3MGafCAEi",
-  "position": "Yta",
+  "position": "YhZ",
   "provenance": "agent-approved",
   "title": "The find bar runs off a narrow pane, with its arrows and close button out of reach",
   "type": "bug",
-  "updated_at_millis": 1798100491696,
+  "updated_at_millis": 1798154320910,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797999920989},
-    {"field":"column","value":"review","at":1798100491696}
+    {"field":"column","value":"review","at":1798100491696},
+    {"field":"column","value":"done","at":1798154320910}
   ]
 }

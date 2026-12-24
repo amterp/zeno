@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBpmMeLY",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "A helper running Claude Code from an empty HOME showed the theme picker as `blocked`, correctly. On the next screen, the OAuth login (\"Browser didn't open? Use the URL below to sign in\", \"Paste code here if prompted\"), `zeno window` showed `done` and the parent was woken with \"went idle without posting ... its turn may have ended on an error\". No turn had run: the pane was waiting for a person.\n\nThe manifest's `login_method` rule covers the method picker. Nothing matches the paste-code screen. Read it as `blocked`, and record it in the corpus.\n\nReproduce with Claude Code 2.1.356: `zeno pane new --helper --run 'env -i HOME=\u003cempty dir\u003e TERM=$TERM PATH=$PATH claude'`, pick a theme, then the subscription login.\n\nWhere: `extras/harnesses/claude/manifest.toml`.\n\nRaised from tooling feedback a_3M8beOh67 (2026-12-22).",
   "id": "a_3MBpludGq",
-  "position": "Ytn",
+  "position": "Yi4",
   "provenance": "agent-approved",
   "title": "Claude Code's login screen reads as done, and its parent is told the turn ended",
   "type": "bug",
-  "updated_at_millis": 1798098993402,
+  "updated_at_millis": 1798154309321,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797988585227},
     {"field":"column","value":"in-progress","at":1798089249819},
-    {"field":"column","value":"review","at":1798098993402}
+    {"field":"column","value":"review","at":1798098993402},
+    {"field":"column","value":"done","at":1798154309321}
   ]
 }

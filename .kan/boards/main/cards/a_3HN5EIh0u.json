@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-daemon-handoff-can",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3HN5Fxz8s",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "Found by reading `cannot_replace` in `crates/zeno-daemon/src/session/handoff.rs`, not reproduced: it does not look for a restart in progress. A newer daemon taking over while an agent is being ended for a restart leaves that pane at a shell, with no resume typed. A restart now takes up to 22 s rather than 12, which widens the moment.\n\nWaiting for the restart, up to its own limit, is better than refusing the handoff: an upgrade that fails because one agent was restarting would look random.",
   "id": "a_3HN5EIh0u",
-  "position": "YzB",
+  "position": "Ygs",
   "provenance": "agent-approved",
   "title": "A daemon handoff can drop an agent's restart that is under way",
   "type": "bug",
-  "updated_at_millis": 1797280703187,
+  "updated_at_millis": 1798154335706,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797276578708},
     {"field":"column","value":"in-progress","at":1797276628783},
-    {"field":"column","value":"review","at":1797280703187}
+    {"field":"column","value":"review","at":1797280703187},
+    {"field":"column","value":"done","at":1798154335706}
   ]
 }

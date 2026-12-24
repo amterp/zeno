@@ -8,7 +8,7 @@
   "blocked_by": [
     "a_3MCtQZ0H1"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBphoY8R",
@@ -39,13 +39,14 @@
   "creator": "Alexander Terp",
   "description": "Draw an agent row's progress as a wash that fills the row's card, in place of the bar on its bottom edge. The owner chose this look, \"Filling the card\", from the mocks on 2026-12-23: \"re: progress mocks, let's do 'filling the card'\".\n\nThe bar's color fills the card from the left at 22% opacity, over the card's full height, clipped to its rounded corners, with no track. The row keeps its height. The look is `.cardWash` in `Sources/ZenoMac/Mocks/RowProgressMocks.swift`.\n\nTo build:\n- Move the look out of `Mocks/` in place of the bar in `Sources/ZenoMac/SidebarRow.swift`, and delete the other progress looks.\n- Revise Fencil `progress-bar-bottom-edge` with the owner's words. The choice covers the agent list's rows. The pane header keeps its 2 pt hairline.\n- Check that the fill reads clearly on a selected row, a colored tab, a failure (red) and a light theme, and that the row's text keeps its contrast.\n\nBefore this, the bar lay on a selected row's border in the same accent color and left about 2 pt under the text. Raised from tooling feedback a_3M5b3W5zm.",
   "id": "a_3MBph9Rlx",
-  "position": "Ytz",
+  "position": "Yk5",
   "provenance": "approved",
   "title": "The agent list's progress bar covers the row's border and crowds its text",
   "type": "enhancement",
-  "updated_at_millis": 1798098987245,
+  "updated_at_millis": 1798154256965,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988582396},
-    {"field":"column","value":"review","at":1798098987245}
+    {"field":"column","value":"review","at":1798098987245},
+    {"field":"column","value":"done","at":1798154256965}
   ]
 }
