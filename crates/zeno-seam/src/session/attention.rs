@@ -477,10 +477,14 @@ impl Session {
 }
 
 /// What `focus_asking` goes to: the most urgent of what asks for somebody - a pane, or a group
-/// where a message waits for the human - in whichever window it is.
+/// where a message waits for the human - in whichever window it is. From a conversation with
+/// messages still below what has been on screen, it is the next thing that asks.
 pub(crate) fn most_urgent_asking() -> Option<Asker> {
     let session = poison::lock(&SESSION, "session");
-    session.attention.asking().into_iter().map(|(asker, _)| asker).next()
+    session.attention.next_asking(|asker| match asker {
+        Asker::Group(group) => session.looking_at_conversation(group).is_some(),
+        Asker::Pane(_) => false,
+    })
 }
 
 /// How long a daemon has to answer a request the window makes of its messaging as the human. A
@@ -957,7 +961,8 @@ pub(super) fn read_what_is_looked_at() {
         let mut withdrawn = Vec::new();
         for key in asking {
             let Some(sight) = session.looking_at_conversation(&key) else { continue };
-            session.banners.noticed(&key, None, true);
+            let notice = session.attention.human_notice(&key).cloned();
+            session.banners.noticed(&key, notice.as_ref(), true);
             let read = session
                 .attention
                 .human_notice(&key)

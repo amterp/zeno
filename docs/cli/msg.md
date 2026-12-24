@@ -692,8 +692,9 @@ over the panes: the group, who wrote, the message's first lines, and a field the
 with ⌘↩, which posts to that message's author as `@human`. A question's answers are buttons under
 it, which Tab reaches from the field: picking one fills the reply rather than sending it, and ⌘↩
 then posts the answer with anything written below it, as `--answer` does (Questions, above).
-Neither replying nor dismissing it reads the group, so a message posted to the human stays unread
-until they open the group. While Zeno is not in front, the operating system's notification names
+Replying reads the message the banner shows, unless an older one still waits, and dismissing it
+reads nothing. Otherwise a message posted to the human stays unread until it has been on screen in
+the group's conversation. While Zeno is not in front, the operating system's notification names
 the group and who wrote, or says the words of a lone message from `@zeno`, since what Zeno
 says is the reason for it, and so it does while Zeno is in front with no window to draw its
 banner on. Choosing it, Open Conversation in a Conversations menu, ⌘⇧A, or the banner's Open
@@ -703,7 +704,7 @@ to open notifies.
 
 An agent can tell the human something two ways, and they reach the person differently. A post
 that wakes the human raises the banner or the notification above, and waits unread in the group's
-conversation until they open it. Text an agent leaves in its own pane is seen only when somebody
+conversation until they have seen it there or answered it. Text an agent leaves in its own pane is seen only when somebody
 looks at that pane: Zeno may notify that the agent is done (`[notifications]` in
 `~/.zeno/config.toml`), but never with what it wrote. The human's reply is a post to the agent,
 which wakes it as any post does (Being woken, above) in its own session, so that session holds

@@ -13,10 +13,11 @@ use crate::unreachable::until_heard;
 use prost::Message;
 use zeno::proto::{
     CloseConversation, ClosePane, CloseWindow, ConversationChanged, ConversationMembersChanged,
-    ConversationSeen, Event, FocusPane, HidePane, LoadEarlier, MessageBoxChanged, MoveTab,
-    OpenPaneLink, OpenWindow, PauseGroup, PickConversationAnswer, PostFromConversation, Quitting,
-    ReadWindow, ReopenPane, Request, Response, SaveDraft, SetPaneColor, ShowConversation, Startup,
-    ViewChanged, WindowFocus, ZoomPane, conversation_row, event, post_outcome, request, response,
+    ConversationSeen, Event, FocusAsking, FocusPane, HidePane, LoadEarlier, MessageBoxChanged,
+    MoveTab, OpenPaneLink, OpenWindow, PauseGroup, PickConversationAnswer, PostFromConversation,
+    Quitting, ReadWindow, ReopenPane, Request, Response, SaveDraft, SetPaneColor, ShowConversation,
+    Startup, ViewChanged, WindowFocus, ZoomPane, conversation_row, event, post_outcome, request,
+    response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -281,6 +282,50 @@ fn only_the_messages_that_were_on_screen_are_read() {
         || asking_groups().is_empty(),
         || format!("{:?} still ask", asking_groups()),
     );
+}
+
+#[test]
+fn the_chord_goes_on_from_a_conversation_with_messages_below() {
+    let mut open = Open::built();
+    for name in ["@human", "a"] {
+        let caller = if name == "a" { named("a") } else { the_human() };
+        let join = Asked::Join(msg_request::Join {
+            name: Some(name.to_string()),
+            group: Some("h".to_string()),
+        });
+        expect(&mut open.control, msg(&caller, join), daemon_proto::Outcome::Done);
+    }
+    let first = post(&mut open.control, "a", "@human", "ok to merge?");
+    let second = post(&mut open.control, "b", "@human", "and is the build green?");
+    until_asking(2);
+    let other = Asked::Post(msg_request::Post {
+        group: Some("h".to_string()),
+        to: vec!["@human".to_string()],
+        body: "the deploy waits".to_string(),
+        ..Default::default()
+    });
+    expect(&mut open.control, msg(&named("a"), other), daemon_proto::Outcome::Done);
+    until(
+        "both groups to ask",
+        || asking_groups() == ["g", "h"],
+        || format!("{:?} ask", asking_groups()),
+    );
+    assert_ok(&answer(focus(true)));
+    show("window-1");
+    until_rows(|rows| rows.iter().any(|row| is_message(row, second)));
+    see("window-1", first, false);
+    until(
+        "the first message to be read",
+        || unread(&mut open.control) == 1,
+        || "it still waits".to_string(),
+    );
+
+    let went = answer(request::Payload::FocusAsking(FocusAsking {}));
+    assert!(
+        matches!(&went.payload, Some(response::Payload::Asking(asking)) if asking.group == "h"),
+        "the chord went to {went:?}"
+    );
+    until_shown("window-1", "h");
 }
 
 /// The thread's end was on screen when the conversation was left, and messages have arrived

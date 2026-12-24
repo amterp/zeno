@@ -397,6 +397,18 @@ impl Attention {
         asking.into_iter().map(|(asker, raised)| (asker, raised.alert)).collect()
     }
 
+    /// What the chord for what asks goes to: the most urgent, or, from `here`, which goes on
+    /// asking while the human is in it, the next in turn unless something more urgent asks.
+    pub fn next_asking(&self, here: impl Fn(&Asker) -> bool) -> Option<Asker> {
+        let mut asking = self.asking();
+        let at = asking.iter().position(|(asker, _)| here(asker));
+        let next = match at {
+            Some(at) if asking[0].1 == asking[at].1 => (at + 1) % asking.len(),
+            _ => 0,
+        };
+        (next < asking.len()).then(|| asking.swap_remove(next).0)
+    }
+
     pub fn raised_at(&self, asker: &Asker) -> Option<i64> {
         match asker {
             Asker::Pane(pane) => self.raised.get(pane).map(|raised| raised.since_ms),

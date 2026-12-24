@@ -246,7 +246,7 @@ impl Banners {
     }
 
     /// What a group's daemon now says waits for the human there. `looking` is the human
-    /// reading the group already, which raises nothing.
+    /// in the group's conversation already, which raises nothing for what waits there.
     ///
     /// Returns the number of a message to fetch from the group's log, for [`Banners::fetched`].
     pub fn noticed(
@@ -257,9 +257,17 @@ impl Banners {
     ) -> Option<u64> {
         let waiting = notice.filter(|notice| notice.count > 0 && !looking);
         let Some(notice) = waiting else {
-            // Read, left or deleted: whatever waits next is newer than anything settled, or in
-            // a group made again whose numbers start over. Either way the mark says nothing.
-            self.settled.remove(group);
+            if let Some(below) = notice.filter(|notice| notice.count > 0) {
+                // In the conversation, with messages still below what was on screen. The human
+                // knows of them, so they raise nothing once the human leaves either.
+                let settled = self.settled.entry(group.clone()).or_insert(below.last);
+                *settled = (*settled).max(below.last);
+            } else {
+                // Read, left or deleted: whatever waits next is newer than anything settled, or
+                // in a group made again whose numbers start over. Either way the mark says
+                // nothing.
+                self.settled.remove(group);
+            }
             if let Some(standing) = self.standing.get_mut(group) {
                 if standing.holding() {
                     standing.waiting = false;

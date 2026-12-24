@@ -1537,7 +1537,9 @@ blocked, stuck, or finished and not yet looked at, for a program's notification,
 holding a message for you, in the order `cmd+shift+a` walks them: the first card is where that chord
 goes. A card has the agent's icon and callsign, what it wants and for how long, the keys that reach
 it and, for a blocked agent, the subtitle its row has; a group's has its name and the start of its
-latest message. Click a card to go to its agent or open its conversation. The agent keeps its row
+latest message. Click a card to go to its agent or open its conversation. A group keeps its card
+while its conversation is open with messages below the visible part, and the chord then goes on to
+the next card. The agent keeps its row
 above, so the list does not reorder. The strip is not there while nothing asks, and the chevron in
 its header folds it to one line of icons; that fold is kept under `[window]` too. A quiet pane,
 a pane this window is showing and anything on a machine that cannot be reached are not in it.

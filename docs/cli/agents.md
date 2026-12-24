@@ -1017,8 +1017,9 @@ not a press of `cmd+1` to `cmd+9`, whose meaning depends on the press before it.
 
 `--asking` goes to what most urgently asks for somebody, which is what `cmd+shift+a` does:
 `blocked`, then `stuck`, messages for the human, program notifications, and `done`. Within each
-kind it goes to what asked first. It prints where it went, and nothing when nothing is asking,
-which still exits 0.
+kind it goes to what asked first. From a conversation with messages still below the visible part,
+which goes on asking, it goes to the next one instead. It prints where it went, and nothing when
+nothing is asking, which still exits 0.
 A recognized agent's own notifications are its state asking twice, so they do not count.
 
 It reaches a pane in any window: one in another open window brings that window forward, and one

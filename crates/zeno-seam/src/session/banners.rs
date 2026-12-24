@@ -181,7 +181,7 @@ fn read_through(group: &GroupKey, seq: u64) -> Result<(), String> {
                 "impact" => "the banner is down, but the group still \
                              counts the message as unread, so it stays in the Needs you strip",
                 "check" => "whether the daemon is older than the app (`msg.ack` needs 1.9) or \
-                            was unreachable; opening the conversation reads the group",
+                            was unreachable; scrolling to the conversation's end reads the group",
             },
         );
     }

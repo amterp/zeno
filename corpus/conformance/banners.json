@@ -453,6 +453,22 @@
       "expect": { "stack": [] }
     },
     {
+      "name": "messages left below in a conversation raise no banner once the human is out of it",
+      "why": "The conversation said there was more below, and Needs you still lists the group; a banner for a message that is not new would read as one that is.",
+      "given": {
+        "steps": [
+          { "notice": "g", "last": 4, "count": 2, "from": ["otter"], "looking": true },
+          { "notice": "g", "last": 4, "count": 1, "from": ["otter"] },
+          { "notice": "g", "last": 5, "count": 2, "from": ["otter"] },
+          { "fetched": "g", "seq": 5, "author": "otter", "body": "one more" }
+        ]
+      },
+      "expect": {
+        "fetch": ["g#5"],
+        "stack": [{ "group": "g", "seq": 5, "author": "otter", "replyable": true }]
+      }
+    },
+    {
       "name": "a banner whose message could not be fetched says what the notice said and takes no reply",
       "why": "The human still learns something waits, from whom; but its author is only the notice's guess, so no reply is offered.",
       "given": {

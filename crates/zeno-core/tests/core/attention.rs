@@ -39,6 +39,28 @@ fn message_and_notification_keep_their_first_raise_time() {
     );
 }
 
+#[test]
+fn the_chord_goes_round_what_asks_from_a_conversation_that_still_asks() {
+    let mut attention = Attention::new();
+    let group = |name: &str| GroupKey { daemon: DaemonId::new("local"), group: name.to_string() };
+    for name in ["first", "second", "third"] {
+        let notice = HumanNotice { count: 1, first: 1, last: 1, ..HumanNotice::default() };
+        attention.messaged(&group(name), Some(notice), false, 0);
+    }
+    let next = |attention: &Attention, here: &str| {
+        attention.next_asking(|asker| *asker == Asker::Group(group(here)))
+    };
+    let from = |here: &str| next(&attention, here);
+    assert_eq!(from("elsewhere"), Some(Asker::Group(group("first"))));
+    assert_eq!(from("first"), Some(Asker::Group(group("second"))));
+    assert_eq!(from("second"), Some(Asker::Group(group("third"))));
+    assert_eq!(from("third"), Some(Asker::Group(group("first"))));
+    let blocked = PaneKey::new(&DaemonId::new("local"), &PaneId::new("p1"));
+    attention.observed(&blocked, AgentState::Blocked, false, None);
+    assert_eq!(next(&attention, "second"), Some(Asker::Pane(blocked)));
+    assert_eq!(Attention::new().next_asking(|_| false), None);
+}
+
 /// A pane marked unread while somebody looks at it reads `done` and asks without a banner, and
 /// stays so until it has been out of sight and is looked at again.
 #[test]
