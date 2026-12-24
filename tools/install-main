@@ -89,7 +89,7 @@ fn cargo_version(text):
 
 repo = quiet $`git rev-parse --show-toplevel`.stdout.trim() catch:
     fail(["This is not inside a git checkout, so there is nothing to build.",
-          "Run it from a Zeno checkout, or pass --bundle to install one already built."])
+          "Run it from a Zeno checkout. tools/install-bundle installs a bundle already built."])
 if not quiet $`test -x {repo}/dev`.ok:
     fail(["{repo} is not a Zeno checkout: it has no ./dev to build with."])
 sha = quiet $`git -C {repo} rev-parse --verify --quiet {rev}^0`.stdout.trim() catch:

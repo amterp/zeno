@@ -35,6 +35,29 @@ Requires Apple Silicon and macOS 26.4 or newer.
 brew install --cask amterp/tap/zeno
 ```
 
+Or download `Zeno-<version>-arm64.zip` from the
+[latest release](https://github.com/amterp/zeno/releases/latest) and drag Zeno to Applications. It is
+signed and notarized.
+
+To build it yourself, run this in a clone or an unzipped copy of the source:
+
+```sh
+./tools/install-from-source
+```
+
+It needs Xcode, [Rust](https://rustup.rs) and about 25 GB of free disk, and names anything missing
+before it builds. It asks before installing at `/Applications/Zeno.app`. macOS asks for Zeno's
+permissions again after each build, unless you have a Developer ID to sign with.
+
+### Upgrade
+
+Your agents keep running through an upgrade.
+
+- **Installed with Homebrew or from the ZIP:** choose **Upgrade zeno** in the app menu, or run
+  `zeno upgrade`.
+- **Built from source:** pull, or unzip the newer source into a new folder, and run
+  `./tools/install-from-source` there. The app menu's upgrade replaces your build with a release.
+
 ## Getting started
 
 1. **Open Zeno and follow the setup guide.** It connects your coding agents, helps you bring over
