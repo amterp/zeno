@@ -149,8 +149,13 @@ socket too.
 ## An upgrade must be newer than the running daemon
 
 Zeno compares the three version numbers and ignores suffixes like `-dev`. If the app on disk
-is older than the latest release but the running daemon is already at or ahead of it, the
-installer refuses the swap. The new daemon could not take over those panes.
+is older than the latest release but the running daemon is ahead of it, the installer refuses the
+swap, since the new daemon could not take over those panes. Upgrade once a release newer than the
+daemon is out. To install the latest one now, end the daemon first, which ends its agents: `zeno
+daemons` prints the command.
+
+After a rollback the daemon is still the newer version. Upgrading to that version again works, and
+keeps the daemon and its panes.
 
 The installer saves the previous app as `Zeno-<version>.app` under `~/Library/Application
 Support/Zeno/backups/` and prints a command to restore it. Quit Zeno and move the current app

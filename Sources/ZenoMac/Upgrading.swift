@@ -38,7 +38,7 @@ public enum Upgrading {
           + "rebuild a checkout.")
     }
     let resources = URL(fileURLWithPath: installedApp).appendingPathComponent("Contents/Resources")
-    for script in ["install-release", "install-main"] {
+    for script in ["install-release", "install-bundle"] {
       let url = resources.appendingPathComponent(script)
       let expected = url.standardizedFileURL.path
       guard isExecutable(expected), resolve(url) == expected else {

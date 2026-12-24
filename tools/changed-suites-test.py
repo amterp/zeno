@@ -166,7 +166,8 @@ def the_gate_runs_the_tests_of_what_changed():
     expect(["tools/linux-run/build-tests"], exactly=set(), gate={"test-build-tests.py", *READ_EVERY_TOOL})
     expect(["tools/stress-test.py"], exactly=set(), gate={"stress-test.py", *READ_EVERY_TOOL})
     expect([".github/workflows/gate.yml"], exactly=set(), gate={"prepare-checkout-test.py"})
-    expect(["tools/install-main"], rust={"zeno-cli"}, gate={"install-release-test.py", *READ_EVERY_TOOL})
+    expect(["tools/install-bundle"], exactly=set(), gate={
+        "install-bundle-test.py", "install-main-test.py", "install-release-test.py", *READ_EVERY_TOOL})
     expect(["release"], exactly=set(), gate={"release-test.py", "release-killed-test.py", "release-resume-test.py"})
 
 

@@ -180,6 +180,26 @@ fn a_daemon_of_this_version_whose_app_is_gone_is_handed_over_once() {
     assert_eq!(daemon.connect().welcome().instance, after.instance, "it was asked again");
 }
 
+/// What upgrading again after a rollback finds: the daemon stayed at the version now installed again,
+/// and serves from the copy of the app that was moved away.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_daemon_of_this_version_from_another_app_is_kept_with_its_panes() {
+    let home = scratch_home();
+    let [moved_away, installed] =
+        ["MovedAway", "Installed"].map(|name| home.join(format!("{name}.app")));
+    let mut daemon = Daemon::start_as_own_app(daemon_in_app(built_daemon(), &moved_away), &[]);
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let before = daemon.connect().welcome().instance;
+
+    let _turn = zeno::testing::fresh_session();
+    left_running(home, daemon.socket_path());
+    open_a_window_with(&daemon_in_app(built_daemon(), &installed), None, Path::new(""));
+
+    until("the window to show the daemon's pane", || window_panes() == ["p1"], ());
+    assert_eq!(daemon.connect().welcome().instance, before, "the daemon was replaced");
+}
+
 /// The warning is about the daemon serving, so it goes when another takes over, whoever asked for
 /// that. Zeno never asks a newer daemon, so here somebody else does.
 #[cfg(target_os = "macos")]

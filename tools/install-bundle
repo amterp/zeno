@@ -1,0 +1,399 @@
+#!/bin/bash
+# Puts a built Zeno.app in place of the installed one, keeping every agent running.
+#
+# Everything it runs ships with macOS, since the app carries it to upgrade itself on Macs that
+# have nothing else installed.
+set -euo pipefail
+PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin"
+
+usage() {
+    cat <<'TEXT'
+Usage: tools/install-bundle --bundle <Zeno.app> [--app <path>] [--dry-run] [--yes]
+       tools/install-bundle --status [--app <path>]
+
+Replace the installed Zeno with a bundle that is already built, and open it if Zeno was running.
+The bundle has to be newer than the installed app and its running daemon, so that its own daemon is
+handed every pane. The old app is kept in ~/Library/Application Support/Zeno/backups.
+
+  --bundle <path>  The Zeno.app to install.
+  --app <path>     The installed app to replace (default: /Applications/Zeno.app).
+  --dry-run        Check the bundle and change nothing.
+  --yes            Replace the app without asking.
+  --status         Print what is installed and which daemon it runs, as JSON.
+TEXT
+}
+
+red= yellow= green= bold= dim= plain=
+if [[ -t 1 && -t 2 && -z ${NO_COLOR:-} ]]; then
+    red=$'\e[31m' yellow=$'\e[33m' green=$'\e[32m' bold=$'\e[1m' dim=$'\e[2m' plain=$'\e[0m'
+fi
+
+fail() {
+    printf '%s\n' "$red$1$plain" >&2
+    shift
+    (( $# == 0 )) || printf '%s\n' "$@" >&2
+    exit 1
+}
+
+warn() {
+    printf '%s\n' "$yellow$1$plain" >&2
+    shift
+    printf '%s\n' "$@" >&2
+}
+
+step() {
+    printf '\n%s\n' "${bold}▸ $1${plain}"
+}
+
+# major.minor.patch, or nothing for a version of any other shape. What follows a `-` or `+` is
+# dropped, as the daemon handover does (zeno-daemon-client/src/handover.rs), so that "newer" here
+# means "will be handed the panes" there.
+core_of() {
+    local core=${1%%[-+]*}
+    [[ ! $core =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || echo "$core"
+}
+
+newer() {
+    local version than
+    version=$(core_of "$1") than=$(core_of "$2")
+    [[ -n $version && -n $than && $version != "$than" ]] &&
+        [[ $(printf '%s\n' "$version" "$than" | sort -V | tail -1) == "$version" ]]
+}
+
+plist_version() {
+    plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist" 2>/dev/null || true
+}
+
+# The helper daemon executable inside an app. An installed app from before the helper was renamed
+# has it under another name, which `exact` rules out for a bundle to be installed.
+daemon_binary() {
+    local app=$1 exact=$2 current="$1/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon"
+    if [[ ! -e $current && $exact == false ]]; then
+        local found=() candidate
+        for candidate in "$app"/Contents/Library/*.app/Contents/MacOS/zeno-daemon; do
+            [[ ! -e $candidate ]] || found+=("$candidate")
+        done
+        (( ${#found[@]} != 1 )) || current=${found[0]}
+    fi
+    echo "$current"
+}
+
+# "<version> <install>" from an app's own daemon, or nothing. A daemon whose app is damaged says so
+# by failing, after it has said which it is. That is enough for an installed app, which is being
+# replaced, and refuses one that is to be installed.
+daemon_identity() {
+    local said status=0
+    said=$("$(daemon_binary "$1" "$2")" --version 2>/dev/null) || status=$?
+    [[ $status == 0 || $2 == false ]] || return 0
+    [[ ! $said =~ ^zeno-daemon\ ([^ ]+)\ \(?([^ \)]+)\)?$ ]] || echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+}
+
+# Sets what is known of the installed app and of the daemon answering on its socket. `relaunched`
+# drops ZENO_SOCKET, which in a pane names the window that has just quit, so that the CLI looks for
+# the one running now.
+look() {
+    local relaunched=${1:-false} identity= cli=zeno answer=
+    installed=false installed_version= install=release running=false running_version= panes=0
+    if [[ -d $app ]]; then
+        installed=true
+        installed_version=$(plist_version "$app")
+        cli="$app/Contents/MacOS/zeno-cli"
+        identity=$(daemon_identity "$app" false)
+        [[ -n $identity ]] || fail "$app's daemon did not say which install it belongs to." \
+            "Impact: a build for the wrong install would start an empty daemon beside the one" \
+            "holding every agent. Check that $app is a Zeno bundle."
+        install=${identity#* }
+    fi
+    socket="$home/daemon/$install.sock"
+    if "$relaunched"; then
+        answer=$(env -u ZENO_SOCKET "$cli" daemons --json 2>/dev/null) || return 0
+    else
+        answer=$("$cli" daemons --json 2>/dev/null) || return 0
+    fi
+    answer=$(jq -r --arg socket "$socket" 'first(.daemons[]
+        | select(.socket == $socket and .state == "answering")
+        | "\(.panes) \(.version // "")")' <<< "$answer" 2>/dev/null) || return 0
+    [[ -n $answer ]] || return 0
+    running=true panes=${answer%% *} running_version=${answer#* }
+}
+
+# The app hands every pane from an older daemon to its own, and keeps one of its own version, which
+# is what going forward again after a rollback finds. It keeps a newer one too, and one with the same
+# numbers and another suffix, so none of the bundle's own daemon would run.
+refuse_unless_newer() {
+    [[ -z $installed_version ]] || newer "$target" "$installed_version" ||
+        fail "$app is already $installed_version, and $target is not newer," \
+            "comparing major.minor.patch only."
+    [[ -z $running_version || $running_version == "$target" ]] || newer "$target" "$running_version" ||
+        fail "The running daemon is $running_version, and $target is not newer," \
+            "comparing major.minor.patch only." \
+            "Impact: the new app would keep that daemon, without the changes in its own." \
+            "Install a release newer than $running_version once there is one. To install $target now, end the" \
+            "daemon first, which ends every agent in it: zeno daemons says how."
+}
+
+# Launch Services must not receive the installing agent's session credentials or job tags.
+open_app() {
+    env -i \
+        HOME="$HOME" USER="${USER:-$(id -un)}" LOGNAME="${LOGNAME:-$(id -un)}" SHELL="${SHELL:-/bin/zsh}" \
+        TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+        ZENO_HOME="${reopen_home:-$home}" \
+        /usr/bin/open "$app"
+}
+
+# The home of a running Zeno, which holds the socket it answers `zeno` on.
+home_of() {
+    lsof -a -p "$1" -U -Fn 2>/dev/null |
+        sed -nE "s|^n(/.*)/state/command-$1[.]sock.*|\1|p" | head -1
+}
+
+taken() { [[ -e $1 || -L $1 ]]; }
+
+# Renames an app, unless something is already there. Given a directory, mv puts the app inside it,
+# which undoing the move answers for one that appears just before it.
+rename_to() {
+    ! taken "$2" && mv "$1" "$2" || return 1
+    [[ -e $2/${1##*/} ]] || return 0
+    /bin/mv "$2/${1##*/}" "$1"
+    return 1
+}
+
+# Quits every Zeno running from the app being replaced, moves that app aside and the new one in,
+# and opens it if one with windows was quit. A headless one is named instead: opening the app in
+# its place would show a window. Its last line says how it ended.
+swap() {
+    set +eu
+    local pid held quit=0
+    reopen_home=
+    for pid in $(pgrep -x zeno); do
+        if [[ $(ps -o comm= -p "$pid") == "$app/Contents/MacOS/zeno" ]]; then
+            held=$(home_of "$pid")
+            case "$(ps -ww -o args= -p "$pid") " in
+                *" --headless "*)
+                    echo "headless: ${held:+ZENO_HOME=$held, }process $pid" ;;
+                *)
+                    quit=1
+                    # The home it was running in, which need not be this caller's.
+                    if [[ -z $reopen_home || $held == "$home" ]]; then reopen_home=$held; fi ;;
+            esac
+            kill -TERM "$pid"
+            for _ in $(seq 60); do
+                kill -0 "$pid" 2>/dev/null || break
+                sleep 0.5
+            done
+            if kill -0 "$pid" 2>/dev/null; then
+                echo "failed: Zeno (pid $pid) did not quit within 30 seconds, so nothing was moved"
+                return 1
+            fi
+        fi
+    done
+    if [[ -n $aside ]] && ! rename_to "$app" "$aside"; then
+        [[ $quit == 0 ]] || open_app
+        echo "failed: could not move $app aside to $aside"
+        return 1
+    fi
+    if ! rename_to "$fresh" "$app"; then
+        if [[ -z $aside ]]; then
+            echo "failed: could not move the new app to $app, so nothing was installed"
+        elif rename_to "$aside" "$app"; then
+            [[ $quit == 0 ]] || open_app
+            echo "failed: could not move the new app to $app, so the old one was put back"
+        elif taken "$app"; then
+            echo "failed: something else put an app at $app meanwhile. It was left there, and the previous app is at $aside"
+        else
+            echo "failed: could not move the new app to $app, and the old one is still at $aside"
+        fi
+        return 1
+    fi
+    [[ $quit == 0 ]] || open_app
+    echo "swapped quit=$quit"
+}
+
+app=/Applications/Zeno.app
+bundle=
+dry_run=false
+yes=false
+status=false
+while (( $# > 0 )); do
+    case "$1" in
+        --bundle|--app)
+            (( $# > 1 )) || fail "$1 needs a path. See --help."
+            [[ $1 == --app ]] && app=$2 || bundle=$2
+            shift ;;
+        --dry-run) dry_run=true ;;
+        --yes) yes=true ;;
+        --status) status=true ;;
+        -h|--help) usage; exit 0 ;;
+        *) fail "Unknown argument $1. See --help." ;;
+    esac
+    shift
+done
+home=${ZENO_HOME:-$HOME/.zeno}
+
+if "$status"; then
+    look
+    jq -n --argjson installed "$installed" --arg version "$installed_version" --arg install "$install" \
+        --arg socket "$socket" --argjson running "$running" --arg running_version "$running_version" \
+        --argjson panes "$panes" '$ARGS.named'
+    exit 0
+fi
+[[ -n $bundle ]] || fail "Name the bundle to install with --bundle. See --help."
+
+step "what is installed"
+look
+if "$installed"; then
+    echo "$app is $installed_version, install $install."
+else
+    echo "Nothing is installed at $app, so this installs it for install $install."
+fi
+if "$running" && [[ -n $running_version ]]; then
+    echo "Its daemon is $running_version, holding $panes pane(s)."
+elif "$running"; then
+    echo "Its daemon holds $panes pane(s), and the window is too old to say its version,"
+    echo "so the installed app's version stands in for it."
+else
+    echo "No window answered for its daemon, so the installed app's version stands in for it."
+fi
+
+step "the bundle"
+target=$(plist_version "$bundle")
+[[ -n $(core_of "$target") ]] || fail "$bundle does not say which version of Zeno it is."
+echo "$bundle is $target."
+cli_says=$("$bundle/Contents/MacOS/zeno-cli" --version 2>/dev/null) || cli_says=
+identity=$(daemon_identity "$bundle" true)
+if [[ $cli_says != "zeno $target" || ${identity%% *} != "$target" ]]; then
+    fail "$bundle disagrees with itself about its version: Info.plist says $target, its CLI" \
+        "'$cli_says', its daemon '${identity%% *}'. Build it again."
+fi
+[[ ${identity#* } == "$install" ]] ||
+    fail "$bundle is built for install ${identity#* }, and $app is install $install." \
+        "Impact: it would start an empty daemon beside the one holding every agent." \
+        "Build it with ZENO_INSTALL=$install."
+refuse_unless_newer
+
+if "$dry_run"; then
+    printf '%s\n' "$dim--dry-run: nothing was changed.$plain"
+    exit 0
+fi
+
+step "the swap"
+if "$installed"; then
+    echo "A Zeno running from $app quits, the app moves to the backup directory, and"
+    echo "$target takes its place and opens."
+    echo "Every agent keeps running: the new daemon is handed the panes."
+    echo "A headless Zeno running from it quits too, and is not started again."
+else
+    echo "$target is copied to $app."
+fi
+if ! "$yes"; then
+    [[ -t 0 ]] || fail "Not replacing $app without asking, and there is no terminal to ask on." \
+        "Run this again with --yes once replacing it now is agreed:" \
+        "  tools/install-bundle --bundle '$bundle' --yes"
+    printf 'Replace %s with %s now? [y/N] ' "$app" "$target"
+    read -r answer || answer=
+    if [[ $answer != [yY] && $answer != [yY][eE][sS] ]]; then
+        echo "Left as it was. Swap later with:"
+        echo "  tools/install-bundle --bundle '$bundle'"
+        exit 0
+    fi
+fi
+
+# Copied beside the app before anything quits, so that a full disk or an interrupted copy leaves
+# the running Zeno alone, and only renames are left to do while there is none.
+beside=$(mktemp -d "$(dirname "$app")/.zeno-install.XXXXXXXX") ||
+    fail "Could not write to $(dirname "$app"), so $app was left as it was." \
+        "Install from an account that administers this Mac."
+trap '/bin/rm -rf "$beside"' EXIT
+fresh="$beside/Zeno.app"
+ditto "$bundle" "$fresh" ||
+    fail "Could not copy $target to $(dirname "$app"), so $app was left as it was." \
+        "Check that the disk has room, then run this again."
+
+# Looked at again, since the question waited on a person and the copy took a while: another run may
+# have replaced the app or handed the daemon over meanwhile, and the pane count after the swap is
+# judged against what the daemon holds now.
+checked_install=$install
+look
+if "$installed" && [[ $install != "$checked_install" ]]; then
+    fail "$app is now install $install, and $bundle was checked against install $checked_install." \
+        "Something replaced it during this run. Run this again."
+fi
+refuse_unless_newer
+before_panes=$panes
+
+aside=
+if "$installed"; then
+    backups="$HOME/Library/Application Support/Zeno/backups"
+    mkdir -p "$backups" || fail "Could not create the backup directory at $backups." \
+        "The installed app was left in place."
+    backup_version=${installed_version//\//_}
+    # Must end in .app: panes still open are judged by this copy, and under any other name macOS
+    # may not give them the Screen Recording granted to Zeno (docs/observations/macos-27.2.1.md).
+    aside="$backups/Zeno-${backup_version:-old}.app"
+    n=2
+    while [[ -e $aside || -L $aside ]]; do
+        aside="$backups/Zeno-${backup_version:-old}-$n.app"
+        n=$((n + 1))
+    done
+fi
+
+# In a process group of its own and deaf to a closing terminal, so that the swap finishes whatever
+# happens to the pane this runs in, which is often one of the Zeno being quit.
+log=$(mktemp "${TMPDIR:-/tmp}/zeno-swap.XXXXXXXX")
+trap - EXIT
+set -m
+( trap '' HUP; swap; ended=$?; /bin/rm -rf "$beside"; exit "$ended" ) < /dev/null > "$log" 2>&1 &
+set +m
+if ! wait $!; then
+    fail "$(tail -1 "$log")" "$log has the rest."
+fi
+quit=false
+[[ $(tail -1 "$log") != "swapped quit=1" ]] || quit=true
+headless=$(sed -n 's/^headless: /  /p' "$log")
+/bin/rm -f "$log"
+
+if [[ -n $headless ]]; then
+    echo "These headless Zenos ran from $app. They were quit and not started again:"
+    echo "$headless"
+    echo "Their daemons and panes are still running."
+fi
+if "$quit"; then
+    step "the handover"
+    waited=0
+    look true
+    while (( waited < 90 )) && [[ $running == false || $running_version != "$target" ]]; do
+        sleep 3
+        waited=$((waited + 3))
+        look true
+    done
+    if [[ $running_version != "$target" ]]; then
+        warn "The window does not yet say its daemon is $target (${running_version:-no answer})." \
+            "Check with: zeno daemons. The handover may still be under way, or the new app" \
+            "may have adopted the old daemon as it is; its roster says which."
+    elif (( panes < before_panes )); then
+        warn "The daemon is $target and holds $panes pane(s), where it held $before_panes." \
+            "Check with: zeno window, and the roster's problems."
+    else
+        printf '%s\n' "${green}The daemon is $target and holds all $panes pane(s).$plain"
+    fi
+elif [[ -n $headless ]]; then
+    echo "No Zeno with windows was running from $app, so none was opened."
+else
+    echo "Nothing was running from $app, so nothing was quit or opened."
+fi
+
+printf '\n%s\n' "$app is $target."
+if [[ -n $aside ]]; then
+    quoted() { printf "'%s'" "${1//\'/\'\"\'\"\'}"; }
+    echo "The previous app is at $aside."
+    echo "To roll back, quit Zeno and move the current app out of $app, then run"
+    echo "  test ! -e $(quoted "$app") && test ! -L $(quoted "$app") && /bin/mv $(quoted "$aside") $(quoted "$app")"
+    echo "Keep the app you move away, under a name ending in .app. Its daemon goes on serving, and macOS"
+    echo "judges every pane that daemon starts by that app, those opened after you went back too. It can go"
+    echo "once \`pgrep -a -x zeno-daemon-main\` prints nothing and those panes are closed."
+fi
+if "$quit"; then
+    echo "The daemon stays $target until it restarts, which ends its agents, so going back keeps it."
+    "$app/Contents/MacOS/zeno-cli" harness copy-reminders 2>/dev/null ||
+        echo "See zeno docs harnesses for adapter setup."
+fi

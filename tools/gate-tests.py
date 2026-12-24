@@ -51,7 +51,11 @@ TESTS = {
         "tools/test_environment.py"),
     "tools/mock-test.py": ("tools/mock",),
     "tools/launch-time-test.py": ("tools/launch-time.py",),
-    "tools/install-release-test.py": ("tools/install-release", "tools/install-main"),
+    "tools/install-release-test.py": (
+        "tools/install-release", "tools/install-bundle", "tools/install-bundle-test.py"),
+    "tools/install-bundle-test.py": ("tools/install-bundle",),
+    "tools/install-main-test.py": (
+        "tools/install-main", "tools/install-bundle", "tools/install-bundle-test.py"),
     "tools/qa/findings-test.py": (
         "tools/qa/findings.py", "tools/qa/looks.py", "tools/qa/charters.py", "tools/qa/charters/", "tools/qa/box.py"),
     "tools/qa/keeper-test.py": ("tools/qa/keeper.py", "tools/qa/processes.py"),

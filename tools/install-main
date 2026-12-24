@@ -7,83 +7,18 @@ so the new app's daemon is handed every pane, and it is built for the installed 
 (ZENO_INSTALL), so it takes over that daemon rather than starting an empty one beside it. It
 is signed with this keychain's Developer ID when there is one, so macOS permissions survive.
 
-It asks before quitting Zeno. The old app is kept in ~/Library/Application Support/Zeno/backups,
-named for its version.
+tools/install-bundle then puts the build in place. It asks before quitting Zeno, and keeps the
+old app in ~/Library/Application Support/Zeno/backups, named for its version.
 Run from a Zeno checkout: tools/install-main, or tools/install-main --dry-run first.
 ---
 args:
     rev str = "main"                      # The commit to build.
     app str = "/Applications/Zeno.app"  # The installed Zeno to replace.
-    bundle str = ""                       # Install this already built bundle instead of building one.
     dry_run n bool                        # Say what would happen, and change nothing.
     yes y bool                            # Replace the app without asking.
 
 // A release bundle builds everything twice over, debug and release, plus both Linux daemons.
 FREE_GIB_NEEDED = 25
-
-// Quits every Zeno running from the app being replaced, moves that app aside, copies the new one
-// in, and opens it if one with windows was quit. A headless one is named instead: opening the app
-// in its place would show a window. Detached from this script, so the swap finishes whatever
-// happens to the terminal running it - which is often a pane of the Zeno being quit. The last
-// line it writes says how it ended, and a failure puts the old app back.
-SWAP = r"""
-set -u
-app=$1 staged=$2 aside=$3 zeno_home=$4
-reopen_home=
-
-# Launch Services must not receive the installing agent's session credentials or job tags.
-open_app() {
-  env -i \
-    HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/zsh}" \
-    TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-    ZENO_HOME="${reopen_home:-$zeno_home}" \
-    /usr/bin/open "$app"
-}
-
-# The home of a running Zeno, which holds the socket it answers `zeno` on.
-home_of() {
-  PATH="$PATH:/usr/sbin" lsof -a -p "$1" -U -Fn 2>/dev/null |
-    sed -nE "s|^n(/.*)/state/command-$1[.]sock.*|\1|p" | head -1
-}
-
-quit=0
-for pid in $(pgrep -x zeno); do
-  if [ "$(ps -o comm= -p "$pid")" = "$app/Contents/MacOS/zeno" ]; then
-    held=$(home_of "$pid")
-    case "$(ps -ww -o args= -p "$pid") " in
-      *" --headless "*)
-        echo "headless: ${held:+ZENO_HOME=$held, }process $pid" ;;
-      *)
-        quit=1
-        # The home it was running in, which need not be this caller's.
-        if [ -z "$reopen_home" ] || [ "$held" = "$zeno_home" ]; then reopen_home=$held; fi ;;
-    esac
-    kill -TERM "$pid"
-    for _ in $(seq 60); do
-      kill -0 "$pid" 2>/dev/null || break
-      sleep 0.5
-    done
-    if kill -0 "$pid" 2>/dev/null; then
-      echo "failed: Zeno (pid $pid) did not quit within 30 seconds, so nothing was moved"
-      exit 1
-    fi
-  fi
-done
-if ! mv "$app" "$aside"; then
-  [ "$quit" = 1 ] && open_app
-  echo "failed: could not move $app aside to $aside"
-  exit 1
-fi
-if ! ditto "$staged" "$app"; then
-  rm -rf "$app"
-  mv "$aside" "$app"
-  [ "$quit" = 1 ] && open_app
-  echo "failed: could not copy $staged to $app, so the old app was put back"
-  exit 1
-fi
-[ "$quit" = 1 ] && open_app
-echo "swapped quit=$quit"
-"""
 
 fn fail(lines):
     print_err(red(lines[0]))
@@ -93,9 +28,6 @@ fn fail(lines):
 
 fn step(name):
     print(bold("\n▸ {name}"))
-
-fn shell_quote(path):
-    return "'" + path.replace("'", "'\"'\"'") + "'"
 
 // major.minor.patch as numbers, ignoring anything after a `-` or `+`: the comparison the
 // daemon handover makes (zeno-daemon-client/src/handover.rs), so "newer" here means the same
@@ -133,59 +65,6 @@ fn next_dev(version):
     n = numbers(version)
     return "{n[0]}.{n[1]}.{n[2] + 1}-dev"
 
-fn plist_version(app):
-    version = quiet $`/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' {app}/Contents/Info.plist`.stdout.trim() catch:
-        version = ""
-    return version
-
-// The helper daemon executable inside `app`. When `exact` is false (checking an already-installed
-// app), falls back to the sole `Contents/Library/*.app` helper if `ZenoDaemon.app` is absent so
-// the first swap across a helper rename still identifies the running install.
-fn daemon_binary(app, exact):
-    current = "{app}/Contents/Library/ZenoDaemon.app/Contents/MacOS/zeno-daemon"
-    if get_path(current).exists or exact:
-        return current
-    library = "{app}/Contents/Library"
-    helpers = find_paths(library, depth=1) catch:
-        return current
-    candidates = []
-    for entry in helpers:
-        if entry.ends_with(".app"):
-            candidate = "{library}/{entry}/Contents/MacOS/zeno-daemon"
-            if get_path(candidate).exists:
-                candidates += [candidate]
-    return len(candidates) == 1 ? candidates[0] : current
-
-// "zeno-daemon 0.17.1-dev (release)" from an app's own daemon, as [version, install]. A daemon
-// whose app is damaged says so by failing, after it has said which it is. That is enough for an
-// installed app, which is being replaced, and refuses one that is to be installed.
-fn daemon_identity(app, exact):
-    binary = daemon_binary(app, exact)
-    stdout, stderr, code = quiet $`{binary} --version` catch:
-        if exact:
-            return ["", ""]
-    words = stdout.trim().split(" ")
-    if len(words) != 3 or words[0] != "zeno-daemon":
-        return ["", ""]
-    return [words[1], words[2].trim_prefix("(").trim_suffix(")")]
-
-// What the daemon on `socket` says, asked of the window through `cli`: [version, panes, known].
-// A Zeno from before `zeno daemons` gave versions answers without one. `relaunched` drops
-// ZENO_SOCKET, which in a pane names the window that has just quit, so the CLI looks for the
-// one running now.
-fn running_daemon(cli, socket, relaunched):
-    if relaunched:
-        stdout, stderr, code = quiet $`env -u ZENO_SOCKET {cli} daemons --json` catch:
-            return ["", 0, false]
-    else:
-        stdout, stderr, code = quiet $`{cli} daemons --json` catch:
-            return ["", 0, false]
-    for daemon in parse_json(stdout).daemons:
-        if daemon.socket == socket and daemon.state == "answering":
-            version = "version" in daemon ? daemon.version : ""
-            return [version, daemon.panes, true]
-    return ["", 0, false]
-
 fn developer_id():
     chosen = get_env("ZENO_SIGN_IDENTITY")
     if chosen != "":
@@ -200,27 +79,6 @@ fn free_gib(path):
     kib = quiet $`df -k {path} | tail -1 | awk '\{print $4\}'`.stdout.trim()
     return parse_int(kib) / 1024 / 1024
 
-// The app at `app` as it is now: [present, version, install].
-fn installed_now(app):
-    if not quiet $`test -d {app}`.ok:
-        return [false, "", "release"]
-    identity = daemon_identity(app, false)
-    if identity[1] == "":
-        fail(["{app}'s daemon did not say which install it belongs to.",
-              "Impact: a build for the wrong install would start an empty daemon beside the one",
-              "holding every agent. Check that {app} is a Zeno bundle."])
-    return [true, plist_version(app), identity[1]]
-
-// A bundle that is not newer than the installed app and the running daemon, by the handover's
-// rule, is not handed the panes and runs none of its own daemon's changes.
-fn refuse_unless_newer(target, floors):
-    for floor in floors:
-        if floor != "" and not newer(target, floor):
-            fail(["{target} is not newer than {floor}, comparing major.minor.patch only.",
-                  "Impact: the new app would adopt the running daemon as it is, so none of this",
-                  "build's daemon changes would run until that daemon restarts, ending every agent.",
-                  "Build it again with this script, which picks a newer version."])
-
 fn cargo_version(text):
     for line in text.split_lines():
         if line.starts_with("version = \""):
@@ -229,239 +87,89 @@ fn cargo_version(text):
 
 // ---------------------------------------------------------------------------------------
 
+repo = quiet $`git rev-parse --show-toplevel`.stdout.trim() catch:
+    fail(["This is not inside a git checkout, so there is nothing to build.",
+          "Run it from a Zeno checkout, or pass --bundle to install one already built."])
+if not quiet $`test -x {repo}/dev`.ok:
+    fail(["{repo} is not a Zeno checkout: it has no ./dev to build with."])
+sha = quiet $`git -C {repo} rev-parse --verify --quiet {rev}^0`.stdout.trim() catch:
+    fail(["{rev} names no commit in {repo}."])
+
 step("what is installed")
-home = get_env("ZENO_HOME")
-if home == "":
-    home = "{get_env('HOME')}/.zeno"
-
-now = installed_now(app)
-installed = now[0]
-installed_version = now[1]
-install = now[2]
-if installed:
-    print("{app} is {installed_version}, install {install}.")
+installer = "{repo}/tools/install-bundle"
+now = parse_json(quiet $`{installer} --status --app {app}`.stdout) catch:
+    fail(["Could not tell what is installed at {app}.",
+          "Impact: nothing says which install to build for, so nothing was built.",
+          "Run {installer} --status --app {app} to see why."])
+if now.installed:
+    print("{app} is {now.version}, install {now.install}.")
 else:
-    print("Nothing is installed at {app}, so this installs it for install {install}.")
+    print("Nothing is installed at {app}, so this builds for install {now.install}.")
 
-socket = "{home}/daemon/{install}.sock"
-cli = installed ? "{app}/Contents/MacOS/zeno-cli" : "zeno"
-running = running_daemon(cli, socket, false)
-running_version = running[0]
-before_panes = running[1]
-if running[2] and running_version != "":
-    print("Its daemon is {running_version}, holding {before_panes} pane(s).")
-else if running[2]:
-    print("Its daemon holds {before_panes} pane(s), and the window is too old to say its version,")
-    print("so the installed app's version stands in for it.")
+cargo = quiet $`git -C {repo} show {sha}:Cargo.toml`.stdout
+base_cargo = cargo_version(cargo)
+target = next_dev(highest([base_cargo, now.version, now.running_version]))
+identity = developer_id()
+staging = "{get_env('TMPDIR').trim_suffix('/')}/zeno-install"
+
+step("the build")
+print("{rev} ({sha[:10]}) builds as {target}: one patch past the highest of Cargo.toml's")
+print("{base_cargo}, the installed {now.version or 'nothing'} and the running daemon's {now.running_version or 'unknown'}.")
+print("ZENO_INSTALL={now.install}, so it takes over {now.socket}.")
+if identity != "":
+    print("Signed with {identity}.")
 else:
-    print("No window answered for its daemon, so the installed app's version stands in for it.")
-
-if bundle == "":
-    repo = quiet $`git rev-parse --show-toplevel`.stdout.trim() catch:
-        fail(["This is not inside a git checkout, so there is nothing to build.",
-              "Run it from a Zeno checkout, or pass --bundle to install one already built."])
-    if not quiet $`test -x {repo}/dev`.ok:
-        fail(["{repo} is not a Zeno checkout: it has no ./dev to build with."])
-    sha = quiet $`git -C {repo} rev-parse --verify --quiet {rev}^0`.stdout.trim() catch:
-        fail(["{rev} names no commit in {repo}."])
-    cargo = quiet $`git -C {repo} show {sha}:Cargo.toml`.stdout
-    base_cargo = cargo_version(cargo)
-    target = next_dev(highest([base_cargo, installed_version, running_version]))
-    identity = developer_id()
-    staging = "{get_env('TMPDIR').trim_suffix('/')}/zeno-install"
-
-    step("the build")
-    print("{rev} ({sha[:10]}) builds as {target}: one patch past the highest of Cargo.toml's")
-    print("{base_cargo}, the installed {installed_version or 'nothing'} and the running daemon's {running_version or 'unknown'}.")
-    print("ZENO_INSTALL={install}, so it takes over {socket}.")
-    if identity != "":
-        print("Signed with {identity}.")
-    else:
-        print(yellow("No Developer ID in this keychain, so the build is signed ad hoc: every"))
-        print(yellow("permission granted to Zeno is asked for again after the swap."))
-    gib = free_gib(get_env("TMPDIR"))
-    print("Built in a directory of its own under {staging}, where the bundle waits once the")
-    print("build's worktree is removed.")
-    if gib < FREE_GIB_NEEDED:
-        fail(["{gib} GiB free, and a bundle needs about {FREE_GIB_NEEDED}.",
-              "Impact: the build would fill the disk part way through, and swap shares it.",
-              "Free some space and run this again."])
-
-    if dry_run:
-        print(dim("\n--dry-run: nothing was built or changed."))
-        exit(0)
-
-    // A directory per run, so two runs at once never build in or delete each other's.
-    quiet $`mkdir -p {staging}`
-    run = quiet $`mktemp -d {staging}/run-XXXXXX`.stdout.trim()
-    build = "{run}/build"
-    staged = "{run}/Zeno.app"
-    $`git -C {repo} worktree add --detach {build} {sha}`
-    // Built in here rather than in the build cache, where nothing would delete the output of a
-    // worktree that is gone once the bundle is.
-    quiet $`mkdir {build}/target {build}/.build`
-    // libghostty is the same pin in every recent commit, and building it costs minutes. A copy
-    // that is the wrong pin is rebuilt by ./dev, since deps/.built records what it was built
-    // from. A link is to the build cache, where ./dev finds the same one.
-    if quiet $`test -d {repo}/deps/ghostty -a ! -L {repo}/deps/ghostty`.ok:
-        $`cp -c -R {repo}/deps/ghostty {build}/deps/ghostty`
-        if quiet $`test -f {repo}/deps/.built`.ok:
-            $`cp {repo}/deps/.built {build}/deps/.built`
-
-    built_cargo = read_file("{build}/Cargo.toml").content
-    if built_cargo.count("\nversion = \"{base_cargo}\"\n") != 1:
-        fail(["{build}/Cargo.toml has no single 'version = \"{base_cargo}\"' line to set {target} on.",
-              "The build worktree is left in place."])
-    write_file("{build}/Cargo.toml", built_cargo.replace("\nversion = \"{base_cargo}\"\n", "\nversion = \"{target}\"\n"))
-
-    $`cd {build} && ZENO_INSTALL={install} ZENO_SIGN_IDENTITY={identity} ./dev --bundle` catch:
-        fail(["The bundle did not build. Its worktree is left at {build}; remove it with",
-              "  git -C {repo} worktree remove --force {build}",
-              "Nothing installed was touched."])
-    $`ditto {build}/.build/zeno.app {staged}`
-    $`git -C {repo} worktree remove --force {build}`
-    print("Built {staged}.")
-else:
-    staged = bundle
-    target = plist_version(staged)
-    step("the bundle")
-    print("{staged} is {target}.")
-
-// Checked whether this run built it or was handed it: a bundle of another install starts a
-// daemon of its own, and one that is not newer is not handed the panes.
-cli_says = quiet $`{staged}/Contents/MacOS/zeno-cli --version`.stdout.trim() catch:
-    cli_says = ""
-staged_identity = daemon_identity(staged, true)
-if cli_says != "zeno {target}" or staged_identity[0] != target:
-    fail(["{staged} disagrees with itself about its version: Info.plist says {target}, its CLI",
-          "'{cli_says}', its daemon '{staged_identity[0]}'. Build it again."])
-if staged_identity[1] != install:
-    fail(["{staged} is built for install {staged_identity[1]}, and {app} is install {install}.",
-          "Impact: it would start an empty daemon beside the one holding every agent.",
-          "Build it with ZENO_INSTALL={install}, which this script does when it builds."])
-refuse_unless_newer(target, [installed_version, running_version])
+    print(yellow("No Developer ID in this keychain, so the build is signed ad hoc: every"))
+    print(yellow("permission granted to Zeno is asked for again after the swap."))
+gib = free_gib(get_env("TMPDIR"))
+print("Built in a directory of its own under {staging}, where the bundle waits once the")
+print("build's worktree is removed.")
+if gib < FREE_GIB_NEEDED:
+    fail(["{gib} GiB free, and a bundle needs about {FREE_GIB_NEEDED}.",
+          "Impact: the build would fill the disk part way through, and swap shares it.",
+          "Free some space and run this again."])
 
 if dry_run:
-    print(dim("\n--dry-run: nothing was changed."))
+    print(dim("\n--dry-run: nothing was built or changed."))
     exit(0)
 
-step("the swap")
-if installed:
-    print("A Zeno running from {app} quits, the app moves to the backup directory, and")
-    print("{target} takes its place and opens.")
-    print("Every agent keeps running: the new daemon is handed the panes.")
-    print("A headless Zeno running from it quits too, and is not started again.")
-else:
-    print("{target} is copied to {app}.")
-if not yes:
-    if not quiet $`test -t 0`.ok:
-        fail(["Not replacing {app} without asking, and there is no terminal to ask on.",
-              "Run this again with --yes once replacing it now is agreed:",
-              "  tools/install-main --bundle {staged} --yes"])
-    // Read by the shell rather than with input(), which rad refuses to run anywhere without a
-    // terminal - a --dry-run from an agent included - even on a branch that never asks.
-    print("Replace {app} with {target} now? [y/N] ")
-    answer = quiet $`bash -c 'read -r answer </dev/tty && printf %s "$answer"'`.stdout catch:
-        answer = ""
-    if answer.trim().lower() not in ["y", "yes"]:
-        print("Left as it was. Swap later with:")
-        print("  tools/install-main --bundle {staged}")
-        exit(0)
+// A directory per run, so two runs at once never build in or delete each other's.
+quiet $`mkdir -p {staging}`
+run = quiet $`mktemp -d {staging}/run-XXXXXX`.stdout.trim()
+build = "{run}/build"
+staged = "{run}/Zeno.app"
+$`git -C {repo} worktree add --detach {build} {sha}`
+// Built in here rather than in the build cache, where nothing would delete the output of a
+// worktree that is gone once the bundle is.
+quiet $`mkdir {build}/target {build}/.build`
+// libghostty is the same pin in every recent commit, and building it costs minutes. A copy
+// that is the wrong pin is rebuilt by ./dev, since deps/.built records what it was built
+// from. A link is to the build cache, where ./dev finds the same one.
+if quiet $`test -d {repo}/deps/ghostty -a ! -L {repo}/deps/ghostty`.ok:
+    $`cp -c -R {repo}/deps/ghostty {build}/deps/ghostty`
+    if quiet $`test -f {repo}/deps/.built`.ok:
+        $`cp {repo}/deps/.built {build}/deps/.built`
 
-// Measured again, since the build took minutes and the question waited on a person: another run
-// or a release upgrade may have replaced the app or handed the daemon over meanwhile, and the
-// pane count after the swap is judged against what the daemon holds now.
-now = installed_now(app)
-installed = now[0]
-installed_version = now[1]
-if installed and now[2] != install:
-    fail(["{app} is now install {now[2]}, and {staged} was checked against install {install}.",
-          "Something replaced it during this run. Run this again."])
-cli = installed ? "{app}/Contents/MacOS/zeno-cli" : "zeno"
-running = running_daemon(cli, socket, false)
-running_version = running[0]
-before_panes = running[1]
-refuse_unless_newer(target, [installed_version, running_version])
+built_cargo = read_file("{build}/Cargo.toml").content
+if built_cargo.count("\nversion = \"{base_cargo}\"\n") != 1:
+    fail(["{build}/Cargo.toml has no single 'version = \"{base_cargo}\"' line to set {target} on.",
+          "The build worktree is left in place."])
+write_file("{build}/Cargo.toml", built_cargo.replace("\nversion = \"{base_cargo}\"\n", "\nversion = \"{target}\"\n"))
 
-if installed:
-    backups = "{get_env('HOME')}/Library/Application Support/Zeno/backups"
-    quiet $`mkdir -p {backups}` catch:
-        fail(["Could not create the backup directory at {backups}.", "The installed app was left in place."])
-    backup_version = installed_version.replace("/", "_") or "old"
-    // Must end in .app: panes still open are judged by this copy, and under any other name macOS
-    // may not give them the Screen Recording granted to Zeno (docs/observations/macos-27.2.1.md).
-    aside = "{backups}/Zeno-{backup_version}.app"
-    n = 2
-    while quiet $`test -e {aside} -o -L {aside}`.ok:
-        aside = "{backups}/Zeno-{backup_version}-{n}.app"
-        n += 1
-    log = "{staged}.swap.log"
-    quiet $`rm -f {log}`
-    quiet $`nohup bash -c {SWAP} install-main-swap {app} {staged} {aside} {home} > {log} 2>&1 &`
-    ended = ""
-    waited = 0
-    while ended == "":
-        sleep(1)
-        waited += 1
-        // Absent until the detached swap's shell has opened it.
-        last = quiet $`tail -1 {log}`.stdout.trim() catch:
-            last = ""
-        if last.starts_with("swapped") or last.starts_with("failed"):
-            ended = last
-        else if waited > 120:
-            fail(["The swap has not finished in two minutes; {log} says how far it got."])
-    if ended.starts_with("failed"):
-        fail([ended, "{log} has the rest."])
-    quit = ended == "swapped quit=1"
-    said = quiet $`cat {log}`.stdout.split_lines()
-    headless = [line[len("headless: "):] for line in said if line.starts_with("headless: ")]
-else:
-    $`ditto {staged} {app}`
-    quit = false
-    headless = []
+$`cd {build} && ZENO_INSTALL={now.install} ZENO_SIGN_IDENTITY={identity} ./dev --bundle` catch:
+    fail(["The bundle did not build. Its worktree is left at {build}; remove it with",
+          "  git -C {repo} worktree remove --force {build}",
+          "Nothing installed was touched."])
+$`ditto {build}/.build/zeno.app {staged}`
+$`git -C {repo} worktree remove --force {build}`
+print("Built {staged}.")
 
-if len(headless) > 0:
-    print("These headless Zenos ran from {app}. They were quit and not started again:")
-    for ended_one in headless:
-        print("  {ended_one}")
-    print("Their daemons and panes are still running.")
-if not quit and len(headless) > 0:
-    print("No Zeno with windows was running from {app}, so none was opened.")
-else if not quit:
-    print("Nothing was running from {app}, so nothing was quit or opened.")
-else:
-    step("the handover")
-    new_cli = "{app}/Contents/MacOS/zeno-cli"
-    seen = ["", 0, false]
-    waited = 0
-    while waited < 90 and not (seen[2] and seen[0] == target):
-        sleep(3)
-        waited += 3
-        seen = running_daemon(new_cli, socket, true)
-    if seen[0] != target:
-        print_err(yellow("The window does not yet say its daemon is {target} ({seen[0] or 'no answer'})."))
-        print_err("Check with: zeno daemons. The handover may still be under way, or the new app")
-        print_err("may have adopted the old daemon as it is; its roster says which.")
-    else if seen[1] < before_panes:
-        print_err(yellow("The daemon is {target} and holds {seen[1]} pane(s), where it held {before_panes}."))
-        print_err("Check with: zeno window, and the roster's problems.")
-    else:
-        print(green("The daemon is {target} and holds all {seen[1]} pane(s)."))
-
-if bundle == "":
+args = ["--bundle", staged, "--app", app]
+if yes:
+    args += ["--yes"]
+$`{installer} {args}` catch:
+    fail(["{target} was not installed. The bundle is still at {staged}; once what is above is put right, run",
+          "  {installer} --bundle {staged} --app {app}"])
+// Declining the swap is not a failure, and leaves the bundle for later.
+if parse_json(quiet $`{installer} --status --app {app}`.stdout).version == target:
     quiet $`rm -rf {run}`
-
-print("\n{app} is {target}.")
-if installed:
-    print("The previous app is at {aside}.")
-    print("To roll back, quit Zeno and move the current app out of {app}, then run")
-    print("  test ! -e {shell_quote(app)} && test ! -L {shell_quote(app)} && /bin/mv {shell_quote(aside)} {shell_quote(app)}")
-    print("Keep the app you move away, under a name ending in .app. Its daemon goes on serving, and macOS")
-    print("judges every pane that daemon starts by that app, those opened after you went back too. It can go")
-    print("once `pgrep -a -x zeno-daemon-main` prints nothing and those panes are closed.")
-if quit:
-    print("The daemon stays {target} until it restarts, which ends its agents, so going back keeps it.")
-    reminders = quiet $`{new_cli} harness copy-reminders`.stdout.trim() catch:
-        "See zeno docs harnesses for adapter setup."
-    if reminders != "":
-        print(reminders)

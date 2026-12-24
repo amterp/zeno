@@ -1,4 +1,4 @@
-"""Drive the installer and install-main against scratch applications and an offline release."""
+"""Drive the installer and install-bundle against scratch applications and an offline release."""
 
 import hashlib
 import os
@@ -54,7 +54,7 @@ class Release(unittest.TestCase):
         self.assertEqual(script.count("/Applications/Zeno.app"), 1)
         self.installer.write_text(script.replace("/Applications/Zeno.app", f'"{self.app}"'))
         self.installer.chmod(0o755)
-        shutil.copy(TOOLS / "install-main", self.root)
+        shutil.copy(TOOLS / "install-bundle", self.root)
         self.bin = self.root / "bin"
         executable(self.bin / "uname", "echo 'Darwin arm64'")
         executable(self.bin / "sw_vers", "echo 26.4")

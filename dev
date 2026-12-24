@@ -1145,7 +1145,7 @@ fn build_bundle():
     // it is the installed app's own and survives an update in place.
     copy_tracked("extras", "{contents}/Resources")
     if get_env("ZENO_INSTALL") == "release":
-        $`cp tools/install-release tools/install-main {contents}/Resources/`
+        $`cp tools/install-release tools/install-bundle {contents}/Resources/`
 
     // zeno-daemon's agent detection is a port of herdr's, and Apache-2.0 asks that its terms
     // travel with the binary. The copy is checked in rather than downloaded so that assembling
@@ -1271,7 +1271,7 @@ fn check_bundle_is_whole(contents):
     ]
     cli = "{contents}/MacOS/zeno-cli"
     if get_env("ZENO_INSTALL") == "release":
-        for installer in ["install-release", "install-main"]:
+        for installer in ["install-release", "install-bundle"]:
             path = "{contents}/Resources/{installer}"
             if not quiet $`test -x {path}`.ok:
                 print_err(red("Missing executable {path}. This release could not upgrade itself."))

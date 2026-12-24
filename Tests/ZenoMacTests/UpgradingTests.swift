@@ -8,7 +8,7 @@ struct UpgradingTests {
   struct Machine {
     var executables: Set<String> = [
       "/Applications/Zeno.app/Contents/Resources/install-release",
-      "/Applications/Zeno.app/Contents/Resources/install-main",
+      "/Applications/Zeno.app/Contents/Resources/install-bundle",
     ]
     var symlinks: [String: String] = [:]
 
@@ -92,12 +92,12 @@ struct UpgradingTests {
     #expect(refused.contains("/Applications/Zeno.app/Contents/Resources/install-release"))
   }
 
-  @Test("a bundle without install-main is refused and names what is missing")
-  func missingInstallMainIsRefused() {
+  @Test("a bundle without install-bundle is refused and names what is missing")
+  func missingInstallBundleIsRefused() {
     var machine = Machine()
-    machine.executables.remove("/Applications/Zeno.app/Contents/Resources/install-main")
+    machine.executables.remove("/Applications/Zeno.app/Contents/Resources/install-bundle")
     let refused = refusal(machine.plan("/Applications/Zeno.app"))
-    #expect(refused.contains("/Applications/Zeno.app/Contents/Resources/install-main"))
+    #expect(refused.contains("/Applications/Zeno.app/Contents/Resources/install-bundle"))
   }
 
   @Test("a bundled script symlinked outside the bundle is refused")

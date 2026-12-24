@@ -14,7 +14,6 @@ mod events;
 mod exit_codes;
 mod harness;
 #[cfg(target_os = "macos")]
-mod install_main;
 mod left_running;
 mod lua;
 mod messaging;

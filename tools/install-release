@@ -16,7 +16,7 @@ for arg in "$@"; do
         --yes) yes=true ;;
         -h|--help)
             echo 'Usage: tools/install-release [--dry-run] [--yes]'
-            echo 'Install the latest private release in /Applications. Requires gh and rad.'
+            echo 'Install the latest private release in /Applications. Requires gh.'
             echo 'Use --dry-run to verify without installing, or --yes to skip confirmation.'
             exit 0 ;;
         *) fail "Unknown argument $arg. See --help." ;;
@@ -27,7 +27,6 @@ done
 IFS=. read -r major minor rest <<< "$(sw_vers -productVersion)"
 (( major > 26 || (major == 26 && minor >= 4) )) || fail "Zeno requires macOS 26.4 or newer."
 command -v gh >/dev/null || fail "Install GitHub CLI (gh) and run gh auth login."
-command -v rad >/dev/null || fail "Install Rad from https://amterp.dev/rad/ and put rad on PATH."
 
 # Two upgrade tabs can otherwise both pass the version check before either moves the app.
 exec 9>>"$HOME/.zeno-install.lock"
@@ -56,16 +55,9 @@ fi
 
 stage=$(mktemp -d "${TMPDIR:-/tmp}/zeno-release.XXXXXXXX")
 bundle="$stage/unpacked/Zeno.app"
-cleanup() {
-    # A detached swap can still be copying after a timeout or an interrupted terminal.
-    if [[ -f "$bundle.swap.log" && $(tail -1 "$bundle.swap.log") != "swapped "* ]]; then
-        echo "Kept the staged app and swap log in $stage" >&2
-    else
-        /bin/rm -rf "$stage"
-    fi
-}
-trap cleanup EXIT
-cp "$(dirname "$0")/install-main" "$stage/install-main"
+trap '/bin/rm -rf "$stage"' EXIT
+# This one's own, which the swap may move away with the app it is part of.
+cp "$(dirname "$0")/install-bundle" "$stage/install-bundle"
 archive="Zeno-$version-arm64.zip"
 echo "Downloading Zeno $version..."
 gh release download "v$version" -R "$repo" --pattern "$archive" --dir "$stage"
@@ -74,7 +66,7 @@ actual=$(shasum -a 256 < "$stage/$archive")
 ditto -x -k "$stage/$archive" "$stage/unpacked"
 [[ -d "$bundle" && ! -L "$bundle" ]] || fail "Missing Zeno.app in $archive."
 
-# install-main runs the downloaded CLI and daemon to inspect their versions.
+# install-bundle runs the downloaded CLI and daemon to inspect their versions.
 codesign --verify --deep --strict -R='anchor apple generic and identifier "dev.amterp.zeno" and certificate leaf[subject.OU] = "CV4835A2BN"' "$bundle" ||
     fail "The app does not have Zeno's Developer ID signature."
 assessment=$(spctl --assess --type execute --verbose=2 "$bundle" 2>&1) &&
@@ -83,7 +75,7 @@ assessment=$(spctl --assess --type execute --verbose=2 "$bundle" 2>&1) &&
 [[ $(plutil -extract CFBundleShortVersionString raw "$bundle/Contents/Info.plist") == "$version" ]] ||
     fail "The app version does not match release $version."
 
-args=(--bundle "$bundle" --app "$app")
+args=(--bundle "$bundle" --app "$app" --yes)
 if "$dry_run"; then
     args+=(--dry-run)
 elif ! "$yes"; then
@@ -96,4 +88,4 @@ fi
 if [[ -z ${ZENO_HOME:-} && ${ZENO_DAEMON_SOCKET:-} == /*/daemon/release.sock ]]; then
     export ZENO_HOME=${ZENO_DAEMON_SOCKET%/daemon/release.sock}
 fi
-rad "$stage/install-main" "${args[@]}" --yes
+"$stage/install-bundle" "${args[@]}"
