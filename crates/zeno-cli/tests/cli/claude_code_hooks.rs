@@ -124,6 +124,14 @@ fn shells() -> impl Iterator<Item = &'static str> {
     ["/bin/sh", "/bin/zsh"].into_iter().filter(|shell| Path::new(shell).exists())
 }
 
+/// What a hook that runs after a tool call reports for the session itself.
+fn working_report(event: &str) -> String {
+    format!(
+        "report --unless /agent_id --agent claude --state working --read-messages at-work \
+         --print-as context:{event}"
+    )
+}
+
 /// A sub-agent's tool calls run the same hooks as the session's own, with an `agent_id`
 /// added, and arrive while the parent has ended its turn and shows `Waiting for 1 background
 /// agent`. Reported as the parent working, they hold its pane at working over a screen that
@@ -147,13 +155,8 @@ fn a_subagents_tool_call_says_nothing_about_its_parent() {
         for shell in shells() {
             for payload in &payloads {
                 run(shell, &command, Some(&scratch.program()), payload);
-                let expected: &[&str] = if is_a_subagents(payload) {
-                    &[]
-                } else {
-                    &[
-                        "report --unless /agent_id --agent claude --state working --read-messages at-work",
-                    ]
-                };
+                let expected =
+                    if is_a_subagents(payload) { vec![] } else { vec![working_report(event)] };
                 assert_eq!(scratch.asked(), expected, "{shell}, {event}, {payload}");
             }
         }
@@ -275,15 +278,9 @@ fn post_compact_runs_from_settings_with_the_plugins_path_in_place() {
 fn a_value_ending_in_the_fields_name_still_reports() {
     let scratch = Scratch::new("value");
     let reports = [
-        ("PreCompact", "report --unless /agent_id --agent claude --compacting"),
-        (
-            "PostToolUse",
-            "report --unless /agent_id --agent claude --state working --read-messages at-work",
-        ),
-        (
-            "PostToolUseFailure",
-            "report --unless /agent_id --agent claude --state working --read-messages at-work",
-        ),
+        ("PreCompact", "report --unless /agent_id --agent claude --compacting".to_string()),
+        ("PostToolUse", working_report("PostToolUse")),
+        ("PostToolUseFailure", working_report("PostToolUseFailure")),
     ];
     for (event, reported) in reports {
         let payloads = [
@@ -293,7 +290,7 @@ fn a_value_ending_in_the_fields_name_still_reports() {
         for shell in shells() {
             for payload in &payloads {
                 run(shell, &command(event), Some(&scratch.program()), payload);
-                assert_eq!(scratch.asked(), [reported], "{shell}, {payload}");
+                assert_eq!(scratch.asked(), [reported.as_str()], "{shell}, {payload}");
                 scratch.read();
             }
         }
@@ -312,11 +309,7 @@ fn a_parents_tool_output_mentioning_agent_id_still_reports() {
     });
     for shell in shells() {
         run(shell, &command("PostToolUse"), Some(&scratch.program()), &payload);
-        assert_eq!(
-            scratch.asked(),
-            ["report --unless /agent_id --agent claude --state working --read-messages at-work"],
-            "{shell}"
-        );
+        assert_eq!(scratch.asked(), [working_report("PostToolUse")], "{shell}");
     }
 }
 
