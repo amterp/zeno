@@ -704,9 +704,9 @@ struct BannerCard: View {
   private var header: some View {
     HStack(spacing: 6) {
       // Who wrote it, then which conversation: "linen in human+linen".
-      Text(shownAuthor).bold()
+      Text(shownAuthor).bold().lineLimit(1).help(shownAuthor)
       if let suffix = caption.suffix {
-        Text(suffix).foregroundStyle(look.dimText).lineLimit(1)
+        Text(suffix).foregroundStyle(look.dimText).lineLimit(1).layoutPriority(-1)
       }
       TagView(text: "To you", foreground: look.accent, fill: look.raised)
       Spacer()
@@ -720,12 +720,15 @@ struct BannerCard: View {
           .help(BannerTime.exact(atMs: banner.atMs))
       }
       if !banner.aboutPane.isEmpty {
-        Button(banner.aboutPaneLabel) { board.focusPane(in: banner) }
-          .buttonStyle(.link)
-          .help("Focus pane")
+        Button(action: { board.focusPane(in: banner) }) {
+          Text(banner.aboutPaneLabel).lineLimit(1)
+        }
+        .buttonStyle(.link)
+        .help("Focus pane")
       }
       Button(banner.helpersOf.isEmpty ? "Open" : "Show Helpers") { board.activate(banner) }
         .buttonStyle(.link)
+        .fixedSize()
         .help(banner.helpersOf.isEmpty ? "Open the conversation" : "Bring the helpers forward")
       if board.dismissable(banner) {
         Button(action: { board.dismiss(banner) }) { Image(systemName: "xmark") }

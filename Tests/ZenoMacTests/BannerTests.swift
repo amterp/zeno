@@ -379,6 +379,31 @@ struct BannerTests {
   }
 
   @MainActor
+  @Test("a banner's header stays on one line, whatever its author and its button are called")
+  func theHeaderIsOneLine() {
+    let (board, _) = recordedBoard()
+    func heightPt(_ banner: Zeno_Banner) -> CGFloat {
+      let card = BannerCard(
+        banner: banner, board: board, onLeave: {}, endComposition: { false })
+      return NSHostingView(rootView: card).fittingSize.height
+    }
+    var plain = aBanner("g", seq: 5)
+    plain.atMs = 1_792_852_083_123
+    let oneLinePt = heightPt(plain)
+
+    var helpers = plain
+    helpers.group = "otter+heron+linen+walnut"
+    helpers.helpersOf = "parent"
+    #expect(heightPt(helpers) == oneLinePt, "Show Helpers wrapped")
+
+    var longAuthor = plain
+    longAuthor.author = "a-callsign-as-long-as-they-come-and-then-some-more"
+    longAuthor.aboutPane = "p1"
+    longAuthor.aboutPaneLabel = "a pane with a long name of its own"
+    #expect(heightPt(longAuthor) == oneLinePt, "a long name wrapped")
+  }
+
+  @MainActor
   @Test("the card opens the closed parent's helpers or its ordinary conversation")
   func activationUsesTheNoticeTarget() {
     let (board, recorder) = recordedBoard()
