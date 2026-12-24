@@ -84,6 +84,8 @@ Use Skip on the tour card to go on.</p></noscript>
     [48, "High risk", "var(--bad)", "A stolen refresh token keeps working for up to two days."],
   ];
   const bridge = window.zeno;
+  let sending = false;
+  let sent = null;
   function hours() { return Number($("ttl").value); }
   function update() {
     const h = hours();
@@ -94,22 +96,25 @@ Use Skip on the tour card to go on.</p></noscript>
     $("bar").style.width = Math.round((h / 48) * 100) + "%";
     $("bar").style.background = color;
     $("risk").textContent = detail;
-    if (!$("reply").disabled) $("reply").textContent = "Reply " + h + "h TTL to " + name;
+    $("reply").disabled = !bridge || sending || h === sent;
+    $("reply").textContent = (h === sent ? "Sent " : "Reply ") + h + "h TTL to " + name;
   }
   $("ttl").addEventListener("input", update);
   $("reply").addEventListener("click", async () => {
     if (!bridge) return;
     const h = hours();
-    $("reply").disabled = true;
+    sending = true;
     $("note").textContent = "Sending...";
+    update();
     try {
       await bridge.action("tour.canvas_reply", { pane: agent, args: { ttl_hours: h } });
-      $("reply").textContent = "Sent " + h + "h TTL to " + name;
+      sent = h;
       $("note").textContent = "";
     } catch (error) {
-      $("reply").disabled = false;
       $("note").textContent = (error && error.message) || String(error);
     }
+    sending = false;
+    update();
   });
   for (const widen of ["first", "agent"]) {
     $("widen-" + widen).addEventListener("click", async () => {
@@ -130,7 +135,6 @@ Use Skip on the tour card to go on.</p></noscript>
   if (!bridge) {
     $("widen-first").disabled = true;
     $("widen-agent").disabled = true;
-    $("reply").disabled = true;
     $("note").textContent = "This canvas cannot reach Zeno under the current canvas_policy, "
       + "so the reply cannot be sent. The slider still works. Use Skip on the tour card.";
   }

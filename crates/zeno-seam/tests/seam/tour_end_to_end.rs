@@ -251,6 +251,9 @@ fn keep_default_ttl(
             ..RunAction::default()
         }),
     )));
+    until_text(control, agent, "Keep 24h TTL");
+    let sent = until_offered(window, "7/10  Interactive canvases", "continue");
+    press_shown(window, &sent, "7/10  Interactive canvases", "continue");
     run_demo(window, "8/10  Answer from anywhere");
     let _ = until_text(control, agent, "Keep token TTL at 24h?");
     let banner = until_some("the 24-hour question in a native banner", || keep_ttl_banner(0));
@@ -504,11 +507,17 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
         request::Payload::RunAction(RunAction {
             action: "tour.canvas_reply".into(),
             args_json: r#"{ "ttl_hours": 10 }"#.into(),
-            pane: canvas,
+            pane: canvas.clone(),
             daemon_id: "local".into(),
             ..Default::default()
         }),
     )));
+    // The canvas stays open for another choice until the person goes on.
+    until_text(&mut control, &agent, "Apply 10h TTL");
+    let sent = until_offered(&practice, "7/10  Interactive canvases", "continue");
+    assert_eq!(sent.targets.first().map(|target| target.pane_id.as_str()), Some(agent.as_str()));
+    assert!(read_window(&practice).places.iter().any(|place| place.pane_id == canvas));
+    press_shown(&practice, &sent, "7/10  Interactive canvases", "continue");
     run_demo(&practice, "8/10  Answer from anywhere");
     until_text(&mut control, &agent, "Asked @human");
     wait_for_demo_state(&agent, program_status::State::Blocked);

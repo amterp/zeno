@@ -204,15 +204,17 @@ play() {
       rest
       report idle "Waiting on your choice in $a"
       ;;
+    reply)
+      if [ "$b" = 24 ]; then add wake "$a|Keep 24h TTL"; else add wake "$a|Apply ${b}h TTL"; fi
+      add say "Got it. I will check with you before I change anything."
+      rest
+      report idle "Got ${b}h from $a"
+      ;;
     ask)
-      if [ -n "$a" ]; then
-        if [ "$b" = 24 ]; then add wake "$a|Keep 24h TTL"; else add wake "$a|Apply ${b}h TTL"; fi
-        add say "Got it. Checking with you before I proceed."
-      fi
-      add ask "$c"
+      add ask "$a"
       add note "Asked @human. Waiting for your answer."
       paint
-      report blocked "$c" question
+      report blocked "$a" question
       ;;
     answered)
       add you "$a"

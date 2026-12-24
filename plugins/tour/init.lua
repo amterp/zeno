@@ -309,10 +309,10 @@ local function mistaken(s)
 end
 
 -- The buttons of a step with a demo, whose own button is there only until it is pressed.
-local function demo_actions(label)
+local function demo_actions(label, recap)
   return function(s)
     if s.moment == "run" then return { BACK, PAUSE, SKIP } end
-    if s.moment == "recap" then return { BACK, CONTINUE, REPLAY, PAUSE } end
+    if s.moment == "recap" then return recap or { BACK, CONTINUE, REPLAY, PAUSE } end
     return { BACK, { id = "run", label = label }, PAUSE, SKIP }
   end
 end
@@ -433,11 +433,17 @@ local steps = {
   {
     title = "Interactive canvases",
     at = function(s)
+      if s.moment == "recap" then return "pane.header", s.agent end
       if s.canvas then return "pane.header", s.canvas end
       return "sidebar.row", s.agent or s.pane
     end,
-    actions = demo_actions("Open the canvas"),
+    -- The canvas can send another choice, so there is nothing for a Replay to do.
+    actions = demo_actions("Open the canvas", { BACK, CONTINUE, PAUSE }),
     body = function(s)
+      if s.moment == "recap" then
+        return "Your choice of " .. s.ttl_hours .. "h arrived here, in " .. agent(s) .. ". You can "
+          .. "move the slider and send another. Continue closes the canvas."
+      end
       if s.moment == "run" then
         local canvas = s.canvas and chip(s.canvas_cs or "the canvas") or "the canvas"
         return "Move the slider in " .. canvas .. ", then press its Reply button to send your "
@@ -978,15 +984,12 @@ end
 
 -- Posts the question once, with the TTL the person chose on the canvas; a question already
 -- posted and not yet answered is still in the banner and the conversation, so coming back to
--- the step reuses it. The reply from the canvas, when there is one, is played before it in
--- the same cue, since a later cue would replace it before the agent read it.
+-- the step reuses it.
 local function ask(s)
-  local from = s.reply_from
-  s.reply_from = nil
   local target = (s.question and s.asked_ttl) or s.ttl_hours or DEFAULT_TTL_HOURS
   local prompt = question(target)
   if s.question then
-    cue("ask", from, tostring(target), prompt)
+    cue("ask", prompt)
     return
   end
   local op = operation_id("ask")
@@ -1003,7 +1006,7 @@ local function ask(s)
     return
   end
   s.question, s.asked_ttl = op, target
-  cue("ask", from, tostring(target), prompt)
+  cue("ask", prompt)
 end
 
 local demos = { [5] = audit, [6] = start_helper, [7] = open_canvas, [8] = ask }
@@ -1224,8 +1227,8 @@ zeno.action("spotlight", {
   return present(s)
 end)
 
--- The step 7 canvas's reply button, run through the page's `window.zeno`. It is in no menu:
--- the person reaches it only from the canvas.
+-- The step 7 canvas's reply button, run through the page's `window.zeno`. It sends the reply and
+-- leaves the canvas open. It is in no menu: the person reaches it only from the canvas.
 zeno.action("canvas_reply", {
   title = "Reply from the tour canvas",
   menus = {},
@@ -1241,8 +1244,9 @@ zeno.action("canvas_reply", {
   if s.question and hours ~= s.asked_ttl then
     return failure("Answer the open practice question in Needs You before sending a different TTL.")
   end
-  s.ttl_hours, s.reply_from = hours, s.canvas_cs or "the canvas"
-  go(s, 8)
+  s.ttl_hours = hours
+  s.moment = "recap"
+  cue("reply", s.canvas_cs or "the canvas", tostring(hours))
   local result = present(s)
   if result then return result end
   return { text = "Sent " .. hours .. "h TTL to " .. (s.agent_cs or "the demo agent") .. ".\n",

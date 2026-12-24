@@ -449,6 +449,18 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   t.eq(replied.exit, 0, replied.stderr)
   t.eq(replied.json, { ttl_hours = 12 })
 
+  -- The reply is all the button does: the canvas stays open for another, and the card points at
+  -- the pane the reply reached.
+  t.expect_no_intent()
+  t.eq(card().title, "7/10  Interactive canvases")
+  t.eq(t.overlays()[1].spec.at.pane, maple.id)
+  t.eq(button_ids(), { "back", "continue", "pause" })
+  has(markdown(), "Your choice of 12h")
+  t.eq(t.run_action("canvas_reply", { ttl_hours = 17 }).exit, 0)
+  has(markdown(), "Your choice of 17h")
+  t.expect_no_intent()
+  t.overlay_action("guide", "continue")
+
   -- Step 8: leaving step 7 closed the canvas; a tracked question for the person, answered from
   -- the banner, finishes the step.
   local canvas_closed = t.expect_intent { intent = "close" }
@@ -463,7 +475,7 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   t.eq(question.to, { "@human" })
   t.eq(question.options, { "Approve", "Keep 24h", "Ask later" })
   t.eq(question.track_reply, true)
-  has(question.body, "Rotate token TTL from 24h to 12h?")
+  has(question.body, "Rotate token TTL from 24h to 17h?")
   t.eq(t.run_action("canvas_reply", { ttl_hours = 12 }).exit, 1)
   -- A question still open cannot be asked afresh, so its step goes on from there.
   t.overlay_action("guide", "skip")

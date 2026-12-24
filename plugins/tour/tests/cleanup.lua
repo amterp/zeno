@@ -189,6 +189,7 @@ t.case("a question skipped stays the one question, and only ending the tour forg
   local _, maple = at_act_two()
   local cedar = to_canvas(to_helper(maple))
   t.eq(t.run_action("canvas_reply", { ttl_hours = 40 }).exit, 0)
+  t.overlay_action("guide", "continue")
   t.eq(title(), "8/10  Answer from anywhere")
   t.eq(t.expect_intent { intent = "close" }.pane, cedar.id)
   t.overlay_action("guide", "run")
@@ -234,6 +235,7 @@ for _, example in ipairs({
     local canvas = to_canvas(to_helper(maple))
     if example.hours then
       t.eq(t.run_action("canvas_reply", { ttl_hours = example.hours }).exit, 0)
+      t.overlay_action("guide", "continue")
     else
       t.overlay_action("guide", "skip")
     end
