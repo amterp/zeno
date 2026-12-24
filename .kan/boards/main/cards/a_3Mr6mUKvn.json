@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "flaky-test-the-tour-s",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1798086953691,
+  "creator": "Alexander Terp",
+  "description": "`tour_end_to_end::the_tour_credits_keyboard_gestures_and_leaves_with_its_window` failed once in a full `./dev` on a busy Mac on 2026-12-23 and passed twice alone. At `tour_end_to_end.rs:384` the card gave `linen` and then the fallback `the second pane` where the test wants the new pane's callsign. Not known whether the tour draws the card before it learns the callsign, which a person would see too, or whether the test reads the card too early.",
+  "id": "a_3Mr6mUKvn",
+  "position": "b7y",
+  "provenance": "agent-approved",
+  "title": "Flaky test: the tour's step card names no pane when the new pane appears",
+  "type": "bug",
+  "updated_at_millis": 1798086953691,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798086953691}
+  ]
+}
