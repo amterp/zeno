@@ -398,6 +398,8 @@ final class OverlayHost {
     request.revision = revision
     request.layoutEpoch = epoch
     request.safeRect = OverlayGeometry.wire(targets.overlaySafeRect(in: view))
+    // Read for each question, because the omni bar's room depends on the size a guide is drawn at.
+    reserved = targets.overlayReserved(in: view)
     request.reserved = reserved
     request.targets = wanted.map { target in
       let (place, covers) = targets.overlayPlace(of: target, in: view)
