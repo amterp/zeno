@@ -1134,40 +1134,8 @@ local function prompt_unavailable_window()
   return failure("The practice window is unavailable.")
 end
 
-zeno.action("start", {
-  title = "Start Zeno Tour",
-  interactive = true,
-  run_on = "workstation",
-}, function()
-  if starting then return failure("A tour is already starting.") end
-  if closing_window then return failure("The practice window is closing.") end
-  local existing = zeno.store:get("tour")
-  if existing then
-    if existing.step and existing.step >= FINISH then
-      pause()
-      discard()
-    elseif is_practice_window(existing) then
-      return failure("A tour is already in progress. Use Resume Zeno Tour to return to it.")
-    else
-      starting = true
-      local choice = ui.pick({
-        title = "The earlier practice window is gone. Start a new tour?",
-        options = { "Start over", "Cancel" },
-      })
-      starting = false
-      if choice ~= "Start over" then return { exit = 0 } end
-      pause()
-      discard()
-    end
-  end
-  return start_new_tour()
-end)
-
-zeno.action("resume", {
-  title = "Resume Zeno Tour",
-  interactive = true,
-  run_on = "workstation",
-}, function()
+-- Brings the practice window forward and goes on with the tour in it.
+local function resume_tour()
   if starting then return failure("A tour is already starting.") end
   if closing_window then return failure("The practice window is closing.") end
   local s = zeno.store:get("tour")
@@ -1195,6 +1163,14 @@ zeno.action("resume", {
   if not is_practice_window(s) then
     return prompt_unavailable_window()
   end
+  local tab_here = tab_in_window(s.window, s.tab)
+  local active = zeno.tab.active(s.window)
+  if tab_here and active and active.id ~= s.tab then
+    zeno.tab.focus(s.tab, { operation = operation_id("tab") })
+  end
+  -- A card that is up already says where the tour is, and its demo may be under way. One whose
+  -- tab has closed is drawn nowhere.
+  if generation and (tab_here or not s.tab) then return { exit = 0 } end
   remember_window_tabs(s)
   if s.step == 0 then
     s.recover = nil
@@ -1220,7 +1196,42 @@ zeno.action("resume", {
   s.status = nil
   enter(s)
   return present(s)
+end
+
+zeno.action("start", {
+  title = "Start Zeno Tour",
+  interactive = true,
+  run_on = "workstation",
+}, function()
+  if starting then return failure("A tour is already starting.") end
+  if closing_window then return failure("The practice window is closing.") end
+  local existing = zeno.store:get("tour")
+  if existing then
+    if existing.step and existing.step >= FINISH then
+      pause()
+      discard()
+    elseif is_practice_window(existing) then
+      return resume_tour()
+    else
+      starting = true
+      local choice = ui.pick({
+        title = "The earlier practice window is gone. Start a new tour?",
+        options = { "Start over", "Cancel" },
+      })
+      starting = false
+      if choice ~= "Start over" then return { exit = 0 } end
+      pause()
+      discard()
+    end
+  end
+  return start_new_tour()
 end)
+
+zeno.action("resume", {
+  title = "Resume Zeno Tour",
+  interactive = true,
+  run_on = "workstation",
+}, resume_tour)
 
 zeno.action("spotlight", {
   title = "Toggle Tour Spotlight",
@@ -1599,7 +1610,9 @@ zeno.on("tab.opened", function(e)
   local s = zeno.store:get("tour")
   if not s or s.window ~= e.window or s.window_replaced or not e.tab then return end
   if type(s.practice_tabs) ~= "table" or #s.practice_tabs == 0 then return end
-  if not window_holds_practice_tab(s) then return end
+  -- While a card is up the window is still the tour's, even when closing its last practice tab
+  -- made Zeno open this one in its place.
+  if not generation and not window_holds_practice_tab(s) then return end
   local changed = add_tab(s.practice_tabs, e.tab)
   s.own_tabs = s.own_tabs or {}
   if add_tab(s.own_tabs, e.tab) then changed = true end

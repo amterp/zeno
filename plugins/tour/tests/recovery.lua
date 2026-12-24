@@ -154,7 +154,7 @@ t.case("moving the practice tab out of the practice window offers to bring it ba
   t.eq(t.overlays()[1].spec.tab, "tab-practice")
 end)
 
-t.case("concurrent start is blocked and active tour refuses clobbering", function()
+t.case("a second start is refused while the first is under way, and later goes on with the tour", function()
   local first = t.run_action("start", {}, { interactive = true })
   t.eq(first.waits, true)
   local second = t.run_action("start", {}, { interactive = true })
@@ -171,11 +171,52 @@ t.case("concurrent start is blocked and active tour refuses clobbering", functio
   t.finish(asked, "done", { window = "window-2" })
   t.eq(t.resumed().exit, 0)
 
-  -- Starting again while window-2 still exists points to Resume without clobbering.
-  local again = t.run_action("start", {}, { interactive = true })
-  t.eq(again.exit, 1)
-  assert(again.stderr:find("Resume Zeno Tour", 1, true), again.stderr)
-  t.eq(#t.overlays(), 1)
+  -- Starting again while window-2 is there brings it forward, with its card as it was.
+  local card = t.overlays()[1].generation
+  local function start_again()
+    t.eq(t.run_action("start", {}, { interactive = true }).waits, true)
+    t.finish(t.expect_intent { intent = "window.focus", window = "window-2" }, "done")
+    t.eq(t.resumed().exit, 0)
+    t.expect_no_intent()
+    t.eq(#t.overlays(), 1)
+  end
+  start_again()
+  t.eq(t.overlays()[1].generation, card)
+
+  -- A paused tour goes on from where it was.
+  t.overlay_feedback("guide", { signal = "dismissed" })
+  t.eq(#t.overlays(), 0)
+  start_again()
+  t.eq(t.overlays()[1].spec.card.title, "Welcome to Zeno")
+end)
+
+t.case("starting again shows a card that is out of sight, or offers a way on", function()
+  local otter = begin_at_step_one()
+  local function shows(tabs, active)
+    t.workspace {
+      windows = {
+        { id = "window-1", tabs = { { id = "tab-work" } } },
+        { id = "window-2", tabs = tabs, active_tab = active },
+      },
+      focused_window = "window-2",
+      focused_pane = otter,
+    }
+  end
+  local function start_again()
+    t.run_action("start", {}, { interactive = true })
+    t.finish(t.expect_intent { intent = "window.focus", window = "window-2" }, "done")
+  end
+
+  shows({ { id = "tab-practice" }, { id = "tab-other" } }, "tab-other")
+  t.tab_reordered("window-2", { "tab-practice", "tab-other" })
+  start_again()
+  t.eq(t.expect_intent { intent = "tab.focus" }.tab, "tab-practice")
+  t.eq(t.overlays()[1].spec.card.title, "1/10  Split your workspace")
+
+  shows({ { id = "tab-other" } }, "tab-other")
+  start_again()
+  t.expect_no_intent()
+  t.eq(t.overlays()[1].spec.card.title, "Practice pane closed")
 end)
 
 t.case("discarded practice window offers start over on start and resume", function()
