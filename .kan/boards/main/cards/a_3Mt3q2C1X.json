@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3Mt3qb0vN",
@@ -24,19 +24,26 @@
       "body": "Also left: zeno-seam's tests, which never ran although it changes how the seam leaves copy mode.",
       "author": "Alexander Terp",
       "created_at_millis": 1798105351817
+    },
+    {
+      "id": "c_3N5hKpu4I",
+      "body": "2026-12-24: landed on main. Review found that leaving copy mode while output pours in could leave the pane not following it; fixed in the same commit, with a held view carried through a resize and a key that beats the sync. Checked: core, seam and Swift suites, and a headless run under constant output, leaving ten times with Esc and with cmd+shift+c. What is left is a_3N5KxMC8L.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798121724471
     }
   ],
   "created_at_millis": 1798091607001,
   "creator": "Alexander Terp",
   "description": "In keyboard copy mode, output that arrives below pulls the view down to the newest line. The copy cursor and the selection stay on their text but end up thousands of lines above, off screen, and only the badge says so. The next motion key jumps back to them. Pressing `y` in between copies text the person cannot see.\n\nExpected: while copy mode is on, the view stays where the cursor is, however much prints below, as in tmux and as when scrolled up by hand.\n\nSteps: in a pane whose program prints a lot, enter copy mode at the bottom (`cmd+shift+c`), press `k` a few times, and wait. If the view starts at the live bottom it follows the output.\n\nFound by QA on 2026-12-23 (f020) and seen again by a second agent.",
   "id": "a_3Mt3q2C1X",
-  "position": "Zv",
+  "position": "YtZ",
   "provenance": "agent-approved",
   "title": "Copy mode's view follows new output away from the cursor and selection",
   "type": "bug",
-  "updated_at_millis": 1798105351817,
+  "updated_at_millis": 1798121724794,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798091607001},
-    {"field":"column","value":"next","at":1798099253091}
+    {"field":"column","value":"next","at":1798099253091},
+    {"field":"column","value":"review","at":1798121724794}
   ]
 }

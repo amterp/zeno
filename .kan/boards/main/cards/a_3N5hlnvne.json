@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-split-right-after",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3N5hmy6lJ",
+      "body": "2026-12-24: agent-approved. It fixes a defect a flaky test showed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798121741925
+    }
+  ],
+  "created_at_millis": 1798121741344,
+  "creator": "Alexander Terp",
+  "description": "`across_machines::closing_panes_goes_back_through_the_ones_used_before_on_either_machine` (zeno-seam) failed once on 2026-12-24 and passed twice alone. It splits four times, alternating two machines, and waits only for the keyboard to move between splits. One split came back refused: \"tab t1laptop00 is at layout generation 2, newer than the 1 this tree was worked out from; merge again from the newer tree\".\n\nA person or an agent splitting twice quickly in a tab that spans two machines can be refused the same way. Nothing is lost, but the pane is not made, and an agent has to know to try again.\n\nExpected: Zeno works the change out again from the newer tree and retries once, rather than handing the refusal on. If that turns out wrong, the test should wait for both machines to hold the tree before it splits again.",
+  "id": "a_3N5hlnvne",
+  "position": "b4e",
+  "provenance": "agent-approved",
+  "title": "🎲 A split right after another across two machines is refused as out of date",
+  "type": "bug",
+  "updated_at_millis": 1798121741925,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798121741344}
+  ]
+}
