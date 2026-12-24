@@ -6,6 +6,14 @@
     "shell"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3Mrs09swU",
+      "body": "The cask now sets auto_updates, and the menu and zeno upgrade no longer run brew. Installing, upgrading and uninstalling were tried in a scratch Homebrew with a stand-in app that was not running. Homebrew quitting and reopening a running Zeno is still untested.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798088768576
+    }
+  ],
   "created_at_millis": 1791427727332,
   "creator": "Alexander Terp",
   "description": "Raised 2026-10-07 with Upgrade Zeno (menu item and zeno upgrade). Untested against a real release: whether the first upgrade raises 'Zeno Sessions wants to control Zeno' (brew quits the app by Apple Event, charged to the daemon's helper app), and whether Homebrew's own reopen (since 2026-05) plus Zeno's trailing open land on one app showing the upgrade tab. Run it once after 0.15.0 is out, and correct docs/cli/limits.md ('An upgrade has to be allowed to quit Zeno') with what was seen.",
@@ -13,7 +21,7 @@
   "position": "b0f",
   "title": "Watch a real brew upgrade of Zeno from a pane, and record what macOS asks",
   "type": "chore",
-  "updated_at_millis": 1791427727332,
+  "updated_at_millis": 1798088768576,
   "history": [
     {"field":"column","value":"backlog-hi","at":1791427727332}
   ]

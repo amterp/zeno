@@ -12,6 +12,12 @@
       "body": "The installer checks the private ZIP and uses install-main to replace the app. The menu and CLI run that same installer. A Mac on 0.33.0 or earlier needs tools/install-release from a current checkout once a newer private release ships. Check that the next upgrade from there works in a tab with the checkout absent.",
       "author": "Alexander Terp",
       "created_at_millis": 1797172899131
+    },
+    {
+      "id": "c_3MrrzfQ9O",
+      "body": "Branch go-public changes this for a public repository: the installer needs neither gh nor Rad, ./release updates the Homebrew tap again, and tools/install-bundle does the swap for both installers. The decision that replaces private-release-installation, public-release-installation, waits for the owner. The first upgrade to 0.39.1 still runs the old installer.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798088768277
     }
   ],
   "created_at_millis": 1797169416961,
@@ -22,7 +28,7 @@
   "provenance": "approved",
   "title": "Install and upgrade Zeno from private GitHub releases",
   "type": "feature",
-  "updated_at_millis": 1797172899671,
+  "updated_at_millis": 1798088768277,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797169416961},
     {"field":"column","value":"in-progress","at":1797169439191},

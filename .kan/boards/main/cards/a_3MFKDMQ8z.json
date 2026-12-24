@@ -7,6 +7,14 @@
     "testing"
   ],
   "column": "next",
+  "comments": [
+    {
+      "id": "c_3Mrs0wyqj",
+      "body": "On go-public, tools/install-release finds the release by following GitHub's releases/latest redirect with curl instead of gh release view, which also gives Latest only. ./release now marks a release Latest when it publishes, and updates the Homebrew tap, so a nightly must do neither.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798088769068
+    }
+  ],
   "created_at_millis": 1797996905335,
   "creator": "Alexander Terp",
   "description": "Every release becomes GitHub's Latest, so everyone who upgrades gets the newest build, usually less than a day old. Let people choose nightly or stable (Fencil: `release-tracks`).\n\n## Today\n\n- `./release` creates a draft, uploads and checks the ZIP, then publishes with `gh release edit --draft=false`.\n- `tools/install-release` asks `gh release view` for a release without naming one, which gives Latest. GitHub never makes a prerelease Latest.\n- `Sources/ZenoMac/Upgrading.swift` works out the upgrade command at launch. The menu item and `zeno upgrade` both run it.\n\n## Done when\n\n- `./release` publishes a prerelease. A release interrupted at any step still resumes, including one published but not finished.\n- A promote command takes a version, clears its prerelease mark, makes it Latest, and moves a `stable` branch on origin to its tag. It rebuilds nothing. It refuses a version that is not published, or is older than current stable. Running it again after an interruption finishes the job.\n- A root key in `config.toml` chooses the track, with `stable` as the default. The installer, `zeno upgrade` and the menu item all follow it, and saving the file is enough to change it.\n- `tools/install-release` run from a checkout can be told the track.\n- Someone on a nightly who switches to stable keeps their version until stable passes it. The upgrade says which version stable is at and that nothing was changed.\n- On stable, the release notes cover every version since the last stable, since people skip the nightlies between.\n- `docs/configuration.md`, `docs/cli/`, README and AGENTS.md describe both tracks.\n\n## Watch for\n\n- 0.39.0 is Latest now and becomes the first stable. Leave it.\n- Installed apps carry an installer that knows no tracks and only sees Latest. The first nightly with this change has to be installed with `tools/install-release` from a checkout. Its release notes say how.\n- `stable` is a branch and not a tag, because `git pull` follows a branch.\n- The scripts are covered offline by `tools/release-test.py`, `tools/release-resume-test.py` and `tools/install-release-test.py`. Do not promote or publish a real release to test this.\n\n## Out of scope\n\nMoving back to an older version, patch releases for an old stable, and the public Homebrew tap.",
@@ -15,7 +23,7 @@
   "provenance": "approved",
   "title": "Publish releases as nightlies and promote one to stable",
   "type": "feature",
-  "updated_at_millis": 1797997450807,
+  "updated_at_millis": 1798088769068,
   "history": [
     {"field":"column","value":"next","at":1797996905335}
   ]
