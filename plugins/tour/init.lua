@@ -44,6 +44,9 @@ local agent_job
 local helper_job
 local canvas_job
 local helper_fallback
+-- Looks again, while step 3 or 4 shows, for a zoom or a float of the wrong pane.
+local mistake_check
+local mistake_shown
 local audit_fallback
 -- Whether the agent has reported work since the audit was last started: until then, a "done" is
 -- the one it left before.
@@ -279,6 +282,32 @@ local function first(s) return chip(callsign(s.pane, "the first pane")) end
 local function second(s) return chip(callsign(s.pane2, "the second pane")) end
 local function agent(s) return chip(s.agent_cs or callsign(s.agent, "the demo agent")) end
 
+local function floats_here(s, pane_id)
+  local pane = is_open(pane_id) and zeno.pane(pane_id)
+  local floating = pane and pane.floating
+  return floating and (floating.tab == s.tab or floating.window == s.window) or false
+end
+
+-- The pane the person zoomed or floated where the step asks for the first one, or the first one
+-- itself when it floats over the whole window. Neither credits the step, and no event tells a
+-- plugin about them.
+local function mistaken(s)
+  if s.step == 3 and not s.zoomed then
+    for _, tab in ipairs(zeno.tabs(s.window)) do
+      for _, pane_id in ipairs(tab.id == s.tab and tab.zoomed or {}) do
+        if pane_id ~= s.pane then return pane_id end
+      end
+    end
+  elseif s.step == 4 and not floats_here(s, s.pane) then
+    for _, pane in ipairs(zeno.panes()) do
+      if pane.pane ~= s.pane and floats_here(s, pane.pane) then return pane.pane end
+    end
+  elseif s.step == 4 and zeno.pane(s.pane).floating.scope == "window" then
+    return s.pane
+  end
+  return nil
+end
+
 -- The buttons of a step with a demo, whose own button is there only until it is pressed.
 local function demo_actions(label)
   return function(s)
@@ -319,20 +348,38 @@ local steps = {
     shortcut = "core.zoom",
     actions = { BACK, PAUSE, SKIP },
     body = function(s)
+      local other = mistaken(s)
+      if other then
+        return "That zoomed " .. chip(callsign(other, "another pane")) .. ". Zoom it again to "
+          .. "bring the split back, then click " .. first(s) .. " and zoom that."
+      end
       return "Give " .. first(s) .. " full width while " .. second(s) .. " stays open "
         .. "underneath. Press the shortcut again - or click the zoom icon in the header - to "
         .. "bring the split back."
     end,
   },
   {
-    title = "Omni bar and floating panes",
-    at = function(s) return "window.chrome", s.pane end,
+    title = function(s)
+      return "Float " .. callsign(s.pane, "the first pane") .. " over this tab"
+    end,
+    at = function(s) return "pane.header", s.pane end,
     observe = "pane.floated",
     shortcut = "core.omni_bar",
     actions = { BACK, PAUSE, SKIP },
     body = function(s)
-      return "Open the omni bar to find any pane or command. Pick Float Pane on " .. first(s)
-        .. " to float it over this tab. Float Pane in Window keeps it on screen when you switch tabs."
+      local other = mistaken(s)
+      if other == s.pane then
+        return first(s) .. " now floats over every tab of this window, not only this one. That "
+          .. "is Float Pane in Window, and it works too. Press Skip to go on."
+      end
+      if other then
+        return "That floated " .. chip(callsign(other, "another pane")) .. ". Now click "
+          .. first(s) .. " and float it the same way."
+      end
+      return "1. Click " .. first(s) .. ".\n"
+        .. "2. Open the omni bar.\n"
+        .. "3. Type `>float pane` and press Return.\n\n"
+        .. "The omni bar finds any pane and runs any command. The `>` lists commands alone."
     end,
   },
   {
@@ -579,6 +626,8 @@ local function build_spec(s)
   end
   local step = steps[s.step]
   local role, pane = step.at(s)
+  local title = step.title
+  if type(title) == "function" then title = title(s) end
   local actions = step.actions
   if type(actions) == "function" then actions = actions(s) end
   spec.tab = s.tab
@@ -586,7 +635,7 @@ local function build_spec(s)
   spec.observe = observed(s)
   spec.emphasis = s.spotlight and "spotlight" or "ring"
   spec.card = {
-    title = s.step .. "/" .. STEP_COUNT .. "  " .. step.title,
+    title = s.step .. "/" .. STEP_COUNT .. "  " .. title,
     body = { markdown = step.body(s) },
     shortcut = step.shortcut,
     status = s.status or (step.status and step.status(s)) or nil,
@@ -594,6 +643,8 @@ local function build_spec(s)
   }
   return spec
 end
+
+local watch_for_mistakes
 
 local function present(s)
   local ok, reason = zeno.store:set("tour", s)
@@ -607,6 +658,8 @@ local function present(s)
     return failure(why or "Could not show the tour card.")
   end
   generation = id
+  mistake_shown = mistaken(s)
+  watch_for_mistakes()
   return nil
 end
 
@@ -622,6 +675,19 @@ local function showing(step)
   local s = zeno.store:get("tour")
   if not s or not generation or s.recover or s.step ~= step then return nil end
   return s
+end
+
+function watch_for_mistakes()
+  if mistake_check then mistake_check:cancel() end
+  mistake_check = nil
+  if not (showing(3) or showing(4)) then return end
+  mistake_check = zeno.after("1s", function()
+    mistake_check = nil
+    local s = showing(3) or showing(4)
+    if not s then return end
+    if mistaken(s) ~= mistake_shown then return present_logged(s) end
+    watch_for_mistakes()
+  end)
 end
 
 -- The demo agent ---------------------------------------------------------------------------
@@ -651,7 +717,8 @@ local function agent_made(e)
   s.agent, s.agent_cs, s.agent_live = e.pane, e.callsign, true
   -- The demo agent takes the place of the plain shell beside the first pane, and the first
   -- pane goes back into the split if it was left floating.
-  if job.replace and job.replace ~= e.pane and holds(practice_layout(s), job.replace) then
+  if job.replace and job.replace ~= e.pane
+      and (holds(practice_layout(s), job.replace) or floats_here(s, job.replace)) then
     close_pane(job.replace)
   end
   s.pane2 = e.pane
@@ -682,18 +749,17 @@ local function with_agent(s, step, fn)
   end
   cue("idle")
   local dir = demo_dir()
-  local replace = s.pane2
-  if replace == s.pane or not is_open(replace) or not holds(practice_layout(s), replace) then
-    replace = nil
-  end
+  local replace = s.pane2 ~= s.pane and is_open(s.pane2) and s.pane2 or nil
+  local tiled = replace and holds(practice_layout(s), replace)
+  if not tiled and not floats_here(s, replace) then replace = nil end
   local op = operation_id("agent")
   agent_job = { step = step, fn = fn, replace = replace }
   s.status = "Starting an offline demo agent..."
   local asked = zeno.pane.new {
     operation = op,
-    tab = not replace and s.tab or nil,
-    beside = replace,
-    split = replace and "right" or nil,
+    tab = not tiled and s.tab or nil,
+    beside = tiled and replace or nil,
+    split = tiled and "right" or nil,
     run = 'exec /bin/sh "$ZENO_TOUR_DIR/agent.sh" "$ZENO_TOUR_DIR"',
     env = {
       ZENO_TOUR_DIR = dir,

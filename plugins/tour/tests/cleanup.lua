@@ -313,7 +313,7 @@ t.case("a demo agent that starts after Back closes only its own pane", function(
   t.eq(t.expect_intent { intent = "close" }.pane, late.id)
   -- Neither the second pane nor the floating first pane was touched.
   t.expect_no_intent()
-  t.eq(title(), "4/10  Omni bar and floating panes")
+  t.eq(title(), "4/10  Float otter over this tab")
 end)
 
 t.case("a helper that never replies is reported, not replied for", function()

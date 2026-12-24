@@ -172,7 +172,7 @@ fn reach_replayed_canvas(window: &str, first: &str) -> (String, OverlaysChanged)
     });
     show(window, &unzoom);
     assert_ok(&press(window, &unzoom, card(&unzoom, "3/10  Zoom one pane"), "skip"));
-    let floating = until_cards(window, |cards| has(cards, "4/10  Omni bar and floating panes"));
+    let floating = until_cards(window, |cards| has(cards, "4/10  Float "));
     zoom_gesture(window, "practice-unzoom");
     show(window, &floating);
     float_practice_pane(window, first);
@@ -420,7 +420,7 @@ fn the_tour_credits_keyboard_gestures_and_leaves_with_its_window() {
     });
     show(&practice, &unzoom);
     zoom_gesture(&practice, "i4");
-    until_cards(&practice, |cards| has(cards, "4/10  Omni bar and floating panes"));
+    until_cards(&practice, |cards| has(cards, "4/10  Float "));
 
     // Closing the practice window pauses the tour, which lets its card go: Toggle Tour Spotlight
     // has a card to change only while the tour shows one.
@@ -452,7 +452,7 @@ fn the_tour_credits_keyboard_gestures_and_leaves_with_its_window() {
     // The pause kept the tour's progress.
     let resumed = run_in(&practice, "tour.resume");
     assert!(matches!(resumed.payload, Some(response::Payload::Ok(_))), "{resumed:?}");
-    until_cards(&practice, |cards| has(cards, "4/10  Omni bar and floating panes"));
+    until_cards(&practice, |cards| has(cards, "4/10  Float "));
 }
 
 #[test]
@@ -583,7 +583,7 @@ fn demo_after_floating_the_practice_pane(daemon: &Daemon) -> (String, OverlaysCh
         "1/10  Split your workspace",
         "2/10  Find panes in the sidebar",
         "3/10  Zoom one pane",
-        "4/10  Omni bar and floating panes",
+        "4/10  Float ",
     ] {
         show(&practice, &shown);
         assert_ok(&press(&practice, &shown, card(&shown, &pressing), button));
@@ -854,11 +854,15 @@ fn title(card: &OverlayCardView) -> &str {
 }
 
 fn has(cards: &[OverlayCardView], wanted: &str) -> bool {
-    cards.iter().any(|card| title(card) == wanted)
+    cards.iter().any(|card| title(card).starts_with(wanted))
 }
 
 fn card<'a>(changed: &'a OverlaysChanged, wanted: &str) -> &'a OverlayCardView {
-    changed.cards.iter().find(|card| title(card) == wanted).expect("the card is in the window")
+    changed
+        .cards
+        .iter()
+        .find(|card| title(card).starts_with(wanted))
+        .expect("the card is in the window")
 }
 
 /// Lays the window's cards out with every target visible, and reports them drawn, as the shell

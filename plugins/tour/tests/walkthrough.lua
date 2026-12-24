@@ -137,8 +137,8 @@ t.case("Act 1 binds the live pane, checks each effect, and names both panes", fu
       title = "3/10  Zoom one pane" },
     { role = "pane.header", observe = "tab.unzoomed", shortcut = "core.zoom",
       title = "3/10  Zoom one pane" },
-    { role = "window.chrome", observe = "pane.floated", shortcut = "core.omni_bar",
-      title = "4/10  Omni bar and floating panes" },
+    { role = "pane.header", observe = "pane.floated", shortcut = "core.omni_bar",
+      title = "4/10  Float otter over this tab" },
   }
   local birch = t.pane { callsign = "birch", state = "idle" }
   for index, step in ipairs(want) do
@@ -537,6 +537,54 @@ t.case("skipping zoom advances past both of its phases", function()
   t.eq(t.overlays()[1].spec.observe, "pane.floated")
   t.overlay_action("guide", "back")
   t.eq(t.overlays()[1].spec.observe, "tab.zoomed")
+end)
+
+t.case("zooming or floating the other pane is explained, and does not finish the step", function()
+  local otter, window, tab = start_practice_window()
+  t.overlay_action("guide", "begin")
+  local birch = t.pane { callsign = "birch", state = "idle" }
+  split_made(otter, birch, window, tab)
+  t.overlay_applied("guide")
+  local function zoomed(panes)
+    t.workspace {
+      windows = {
+        { id = "window-1", tabs = { { id = "tab-work" } } },
+        { id = window, tabs = { { id = tab, zoomed = panes } } },
+      },
+      focused_window = window, focused_pane = otter,
+    }
+  end
+  t.overlay_action("guide", "skip")
+  zoomed { birch.id }
+  t.advance("2s")
+  has(markdown(), "That zoomed `birch`.")
+  t.eq(card().title, "3/10  Zoom one pane")
+  zoomed {}
+  t.advance("2s")
+  has(markdown(), "`birch` stays open")
+  t.overlay_action("guide", "skip")
+
+  has(markdown(), "1. Click `otter`.")
+  t.update_pane(birch, { floating = { scope = "tab", tab = tab } })
+  t.advance("2s")
+  t.eq(card().title, "4/10  Float otter over this tab")
+  has(markdown(), "That floated `birch`. Now click `otter`")
+  t.update_pane(birch, { floating = t.null })
+  t.advance("2s")
+  has(markdown(), "1. Click `otter`.")
+  t.update_pane(birch, { floating = t.null })
+  t.update_pane(otter, { floating = { scope = "window", window = window } })
+  t.advance("2s")
+  has(markdown(), "`otter` now floats over every tab of this window")
+  t.update_pane(otter, { floating = t.null })
+  -- Left floating, the second pane still makes way for the demo agent.
+  t.update_pane(birch, { floating = { scope = "tab", tab = tab } })
+  t.overlay_action("guide", "skip")
+  local made = t.expect_intent { intent = "new" }
+  t.eq(made.placement, { tab = tab })
+  local maple = t.pane { callsign = "maple" }
+  t.finish(made, "done", { pane = maple.id, callsign = "maple" })
+  t.eq(t.expect_intent { intent = "close" }.pane, birch.id)
 end)
 
 t.case("toggle tour spotlight switches emphasis and requires an active overlay", function()
