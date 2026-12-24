@@ -32,9 +32,9 @@ macro_rules! items {
 }
 
 const FUNCTIONS: &[Item] = items![
-    V08 "ui.overlay" "(key, spec)" "Publish or replace an overlay from a handler. Returns its generation and private response handle, or nil and a reason.";
+    V08 "ui.overlay" "(key, spec)" "Publish or replace an overlay from a handler. Returns its generation and private response handle, or nil, a reason and, since 0.12, a sentence saying what is wrong, which the plugin's log has too.";
     V08 "ui.remove_overlay" "(key)" "Withdraw this load's overlay under key, if present.";
-    V08 "ui.respond" "(handle, generation, button)" "Press a button from a workstation handler using a publisher's response handle. Returns true, or nil and a reason.";
+    V08 "ui.respond" "(handle, generation, button)" "Press a button from a workstation handler using a publisher's response handle. Returns true, or nil, a reason and, since 0.12, a sentence saying what is wrong.";
     V01 "zeno.api_version" "" "Version of the Lua API.";
     V01 "zeno.plugin" "" "This plugin's name, version and source.";
     V01 "zeno.config" "" "Settings resolved for this plugin.";
