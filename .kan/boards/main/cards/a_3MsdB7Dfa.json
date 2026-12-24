@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-message-you-send",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MsdBg6oK",
+      "body": "2026-12-23: agent-approved. It fixes a defect (test 1), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798090582400
+    }
+  ],
+  "created_at_millis": 1798090582196,
+  "creator": "Alexander Terp",
+  "description": "Open a conversation with more unread messages than fit, type a reply and send it. The thread stays at the first unread message, and the reply is below the fold with nothing pointing to it. A chat scrolls to what you just sent.\n\nTo see it: post eight messages as somebody to @human, open the group with `zeno msg open --tab`, type a reply and press cmd+return.\n\nDone when sending a message brings it into view, and a message from somebody else still leaves the thread where it is being read. Where: `ThreadScroll` in `Sources/ZenoMac/Conversation.swift`. Found by QA on 2026-12-23 (f012), and repeated in a fresh box.",
+  "id": "a_3MsdB7Dfa",
+  "position": "b4T",
+  "provenance": "agent-approved",
+  "title": "A message you send stays out of sight when the conversation opened on many unread ones",
+  "type": "bug",
+  "updated_at_millis": 1798090582400,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798090582196}
+  ]
+}

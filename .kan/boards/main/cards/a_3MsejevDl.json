@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "the-window-can-be",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Msel7iIu",
+      "body": "2026-12-23: agent-approved. It fixes a plain mistake in how the window looks, which the owner allowed for tonight's QA. No interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798090642816
+    }
+  ],
+  "created_at_millis": 1798090642056,
+  "creator": "Alexander Terp",
+  "description": "The window has no smallest size. At 100 x 80 points the agent list is gone, the close, minimize and zoom buttons lie on top of the pane headers, and each pane shows a few characters.\n\nDone when a window stops shrinking while the agent list and one readable pane still fit. A frame saved smaller than that opens at the smallest size. Found by QA on 2026-12-23 (f018), with `zeno window set-frame`; dragging a real window's edge was not tried.",
+  "id": "a_3MsejevDl",
+  "position": "b81",
+  "provenance": "agent-approved",
+  "title": "The window can be made so small that nothing in it is usable",
+  "type": "bug",
+  "updated_at_millis": 1798090642817,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798090642056}
+  ]
+}
