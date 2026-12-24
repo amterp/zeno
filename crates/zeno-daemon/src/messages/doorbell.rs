@@ -1530,9 +1530,11 @@ fn ready_wakes(
     let mut held_before = std::mem::take(&mut messages.settling);
     for mut wake in std::mem::take(&mut messages.pending) {
         let Via::Pane(pane) = &wake.via else { continue };
-        // Forgotten since: its group was paused, or it read. Resuming wakes it afresh.
+        // Forgotten since: its group was paused, its pane closed, or it read. Resuming the group
+        // or reopening the pane wakes it afresh.
         let why = if !messages.service.woken_for(&wake.name, &wake.notice.group) {
-            Some("no longer woken")
+            let closed = !panes.exists(pane) && panes.doorbell(pane) == Ringable::NoAgent;
+            Some(if closed { "the pane closed" } else { "no longer woken" })
         } else if let Some(notice) = messages.service.refresh_notice(&wake.name, &wake.notice) {
             wake.notice = notice;
             None

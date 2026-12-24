@@ -834,8 +834,9 @@ pub struct Messaging<S: Store> {
     /// them over at its next tool call, and nothing told it: going idle unread, it is rung for
     /// them as new, not as still unread. Not kept, since all it changes is that word.
     told_nothing: BTreeMap<String, BTreeSet<String>>,
-    /// The panes a post reached with no agent in them, until an agent is found there. Not kept:
-    /// after a restart, an agent resumed in one is rung for the next post.
+    /// The panes a post reached with no agent in them, and those that closed with messages unread,
+    /// until an agent is found there. Not kept: after a restart, an agent resumed in one is rung
+    /// for the next post.
     missed: BTreeSet<String>,
     next_ticket: u64,
     /// What the store last took, so a request that changed nothing costs no sync.
@@ -1028,12 +1029,32 @@ impl<S: Store> Messaging<S> {
         if !changed {
             return Ok(());
         }
+        self.owe_the_agent_that_reopens(pane);
         if asked {
             for closer in &by {
                 self.forget_wakes_rung_for_nothing(closer);
             }
         }
         self.save()
+    }
+
+    /// Counts nobody in the closed `pane` as woken for what they have not read, since the terminal
+    /// their wakes were for is gone, and has the agent it may reopen with looked for.
+    fn owe_the_agent_that_reopens(&mut self, pane: &str) {
+        let names: Vec<String> = self.in_pane(pane).into_iter().map(str::to_string).collect();
+        for name in names {
+            let unread: Vec<String> = self
+                .groups
+                .keys()
+                .filter(|group| self.notice(&name, group).is_some())
+                .cloned()
+                .collect();
+            if unread.is_empty() {
+                continue;
+            }
+            self.count_unwoken(&name, &unread);
+            self.missed.insert(pane.to_string());
+        }
     }
 
     /// Forgets each wake `name` holds for a group in which nothing would wake it any more, as when
@@ -1046,16 +1067,17 @@ impl<S: Store> Messaging<S> {
             .filter(|group| self.notice(name, group).is_none())
             .cloned()
             .collect();
-        if quiet.is_empty() {
-            return;
-        }
-        let participant = self.participants.get_mut(name).expect("looked up above");
-        for group in &quiet {
+        self.count_unwoken(name, &quiet);
+    }
+
+    fn count_unwoken(&mut self, name: &str, groups: &[String]) {
+        let Some(participant) = self.participants.get_mut(name) else { return };
+        for group in groups {
             participant.woken.remove(group);
             participant.rewoken.remove(group);
         }
         if let Some(silent) = self.told_nothing.get_mut(name) {
-            silent.retain(|group| !quiet.contains(group));
+            silent.retain(|group| !groups.contains(group));
         }
     }
 
@@ -5188,7 +5210,7 @@ impl<S: Store> Messaging<S> {
         Some(Wake { name: name.to_string(), via, notice })
     }
 
-    /// The panes whose agents are to be rung once found, for posts that found none there.
+    /// The panes whose agents are to be rung once found, for messages no agent there was rung for.
     pub fn missed(&self) -> &BTreeSet<String> {
         &self.missed
     }

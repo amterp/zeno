@@ -1505,6 +1505,39 @@ fn a_post_to_a_closed_pane_rings_the_agent_it_reopens_with() {
     assert!(rung[1].starts_with(&format!("[zeno] {group}: 1 new")), "{rung:?}");
 }
 
+/// A wake still waiting when its agent's pane closes rings the agent the pane reopens with, once,
+/// and until then nobody is told it was rung.
+#[test]
+fn a_wake_waiting_as_its_pane_closes_rings_the_agent_it_reopens_with() {
+    let mut agent = Agent::in_a_pane();
+    agent.reports_session("s-1");
+    until_saved(&agent.daemon, "s-1");
+    agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
+    agent.post("p1", "a brief");
+    let group = agent.pair("p1");
+    let blocked = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(blocked), 0, "a blocked pane was rung");
+
+    crate::reopen::set_reopen_closed(&mut agent.control, 10);
+    crate::reopen::close(&mut agent.control, "p1");
+    let closed = agent.pass(QUIET, 2);
+    agent.logged_once(closed, r#""why":"the pane closed""#);
+    let unread = agent.unread();
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert!(!unread[0].contains("rung"), "said to be rung in a closed pane: {unread:?}");
+
+    crate::reopen::reopened(&mut agent.control, "p1", "t9");
+    agent.daemon.until_agent_started("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].starts_with(&format!("[zeno] {group}: 1 new")), "{rung:?}");
+    // The ring is the first line the reopened agent heard.
+    agent.until_shows("tick 1");
+    assert_eq!(agent.read_in_its_pane(), ["integrator: a brief"]);
+    let read = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(read), 1, "rung again");
+}
+
 /// An older daemon sends no doorbell state. Its successor recovers unread wakes from disk.
 #[test]
 fn a_daemon_that_took_over_rings_a_wake_still_unread() {

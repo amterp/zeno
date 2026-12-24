@@ -134,7 +134,8 @@ whose agent has quit takes a post too, kept for the next agent started there; th
 `not woken: otter (p1w3r07bsd, no agent in its pane)` and exits 6, as a post to the pair's group
 does. A group made for a pair is named by the panes' callsigns, `zeno-integrator+otter`. When a
 pane closes, its daemon stops accepting posts to its ID and frees its callsign. Existing groups still
-take posts, and their logs keep showing the callsign beside the ID.
+take posts, and their logs keep showing the callsign beside the ID. Reopening the pane wakes its
+agent for whatever it has not read.
 
 When an agent in a pane joins under its own name, that name takes the pane's place in every group
 regardless of its membership policy. The log shows the pane leaving and the name joining.
