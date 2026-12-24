@@ -4,7 +4,9 @@ import Foundation
 /// config changes.
 ///
 /// A directory sees a file replaced by a rename. A watch on the file sees writes to its existing
-/// inode. Opening both after a read picks up files an editor replaced and any new includes.
+/// inode. Opening both after a read picks up files an editor replaced and any new includes. A
+/// config file that is a link, as dotfile managers make it, has the directory of its target
+/// watched too.
 @MainActor
 public final class ConfigWatcher {
   private var sources: [String: DispatchSourceFileSystemObject] = [:]
@@ -67,6 +69,7 @@ public final class ConfigWatcher {
 
   private func watchFiles() {
     var paths = configPaths
+    for config in configPaths.union([path]) { paths.formUnion(directoriesOfTargets(of: config)) }
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
     let plugins = directory.appendingPathComponent("plugins")
     paths.formUnion([path, directory.path, plugins.path])
@@ -110,6 +113,27 @@ public final class ConfigWatcher {
       }
     }
     for source in previous.values { source.cancel() }
+  }
+
+  /// The directory of each file a link leads to, where a target that went away comes back. When
+  /// that directory went too, the nearest one above it that is still there.
+  private func directoriesOfTargets(of path: String) -> Set<String> {
+    let files = FileManager.default
+    var directories: Set<String> = []
+    var file = URL(fileURLWithPath: path)
+    // A link can lead to another link, and two can lead to each other.
+    for _ in 0..<8 {
+      guard let target = try? files.destinationOfSymbolicLink(atPath: file.path) else { break }
+      file =
+        URL(fileURLWithPath: target, relativeTo: file.deletingLastPathComponent())
+        .absoluteURL
+      var directory = file.deletingLastPathComponent()
+      while directory.path != "/", !files.fileExists(atPath: directory.path) {
+        directory.deleteLastPathComponent()
+      }
+      directories.insert(directory.path)
+    }
+    return directories
   }
 
   private func watchesCurrentFile(_ source: DispatchSourceFileSystemObject, at path: String) -> Bool

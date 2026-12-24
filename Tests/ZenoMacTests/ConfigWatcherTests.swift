@@ -94,6 +94,36 @@ private final class Reloads {
 }
 
 @MainActor
+@Test(arguments: [false, true])
+func aLinkedConfigIsReadAgainOnceItsTargetComesBack(withItsDirectory: Bool) async throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  let dotfiles = try Scratch()
+  defer { dotfiles.remove() }
+  let kept = dotfiles.directory.appendingPathComponent("zeno", isDirectory: true)
+  let target = kept.appendingPathComponent("config.toml")
+  let files = FileManager.default
+  try files.createDirectory(at: kept, withIntermediateDirectories: true)
+  try files.moveItem(at: dotfiles.config, to: target)
+  try files.removeItem(at: scratch.config)
+  try files.createSymbolicLink(at: scratch.config, withDestinationURL: target)
+  let calls = Reloads()
+  calls.read = { try? String(contentsOf: scratch.config, encoding: .utf8) }
+  let watcher = calls.watch(scratch.config)
+  #expect(watcher.start())
+
+  let moved = withItsDirectory ? kept : target
+  let away = dotfiles.directory.appendingPathComponent("away")
+  try files.moveItem(at: moved, to: away)
+  await until("the target going away to be noticed") { calls.count >= 1 && calls.contents == nil }
+  try files.moveItem(at: away, to: moved)
+  await until("the target coming back to be read") { calls.contents == "scrollback = 1\n" }
+  try scratch.writeInPlace("scrollback = 2\n", to: target)
+  await until("a later save to be read") { calls.contents == "scrollback = 2\n" }
+  watcher.stop()
+}
+
+@MainActor
 @Test func aThemeSavedInThemesDirectoryTriggersReload() async throws {
   let scratch = try Scratch()
   defer { scratch.remove() }
