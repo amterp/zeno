@@ -214,7 +214,8 @@ Set `ZENO_DAEMON_SOCKET` to select a different one.
 `zeno window set-frame NAME --x X --y Y --width W --height H` records a window's position and
 size in logical points from the primary display's top left. Add `--display ID` to record its
 display. The app fits the window onto a reachable display when needed and keeps the recorded
-rectangle. macOS supports recording a frame headlessly. Platforms that cannot position windows
+rectangle. A window is never smaller than 480 by 300 points, so one recorded smaller opens at that
+size. macOS supports recording a frame headlessly. Platforms that cannot position windows
 refuse the request.
 
 ## Saving a picture

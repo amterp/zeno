@@ -528,6 +528,41 @@ struct AppMenuTests {
   }
 
   @MainActor
+  @Test("a window stops shrinking at the smallest size, and one placed smaller gets that size")
+  func smallestWindow() throws {
+    _ = NSApplication.shared
+    _ = recorder()
+    let zeno = ZenoWindow(
+      renderer: try sharedRenderer(installAsCurrent: false), executable: "/unused")
+    defer {
+      zeno.window.delegate = nil
+      zeno.window.close()
+    }
+    let smallest = ZenoWindow.smallestSizePoints
+    #expect(zeno.window.minSize == smallest)
+    #expect(SidebarModel.widths(in: smallest.width).sidebar == SidebarModel.width)
+
+    zeno.place(at: NSRect(x: 40, y: 300, width: 100, height: 80), fullScreen: false)
+    #expect(zeno.window.frame.size == smallest)
+  }
+
+  @MainActor
+  @Test("a frame too small to use grows down and right, and stays on its screen")
+  func growingASmallFrame() {
+    let screens = [
+      NSRect(x: 0, y: 0, width: 1440, height: 900), NSRect(x: 1440, y: 0, width: 1000, height: 800),
+    ]
+    func grown(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> NSRect {
+      ZenoWindow.atLeastSmallest(
+        NSRect(x: x, y: y, width: width, height: height), screens: screens)
+    }
+    #expect(grown(10, 20, 720, 850) == NSRect(x: 10, y: 20, width: 720, height: 850))
+    #expect(grown(100, 500, 100, 80) == NSRect(x: 100, y: 280, width: 480, height: 300))
+    #expect(grown(100, 500, 100, 400) == NSRect(x: 100, y: 500, width: 480, height: 400))
+    #expect(grown(2400, 0, 100, 80) == NSRect(x: 1960, y: 0, width: 480, height: 300))
+  }
+
+  @MainActor
   @Test("a window opening reports only its own frame, and a closed one stops listening")
   func openingWindowReportsOnlyItsOwnFrame() async throws {
     _ = NSApplication.shared

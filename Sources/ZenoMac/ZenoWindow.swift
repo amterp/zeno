@@ -230,6 +230,30 @@ public final class ZenoWindow: NSObject {
       then: { answer(true) }, otherwise: { answer(false) })
   }
 
+  /// The smallest a window gets: room for the agent list at its default width and one readable
+  /// pane, and less than half of a 13-inch MacBook's screen at its largest text setting.
+  static let smallestSizePoints = NSSize(width: 480, height: 300)
+
+  /// `frame`, or when it is smaller than a window gets, the smallest one with the same top left
+  /// corner, moved onto the screen it is mostly on. AppKit holds a person's drag to `minSize` but
+  /// not `setFrame(_:display:)`.
+  static func atLeastSmallest(_ frame: NSRect, screens: [NSRect]) -> NSRect {
+    let size = NSSize(
+      width: max(frame.width, smallestSizePoints.width),
+      height: max(frame.height, smallestSizePoints.height))
+    guard size != frame.size else { return frame }
+    var grown = NSRect(origin: NSPoint(x: frame.minX, y: frame.maxY - size.height), size: size)
+    let area = { (screen: NSRect) in
+      let shared = screen.intersection(grown)
+      return shared.width * shared.height
+    }
+    if let screen = screens.max(by: { area($0) < area($1) }), area(screen) > 0 {
+      grown.origin.x = max(screen.minX, min(grown.minX, screen.maxX - size.width))
+      grown.origin.y = min(max(grown.minY, screen.minY), screen.maxY - size.height)
+    }
+    return grown
+  }
+
   public init(renderer: Renderer, executable: String) {
     self.renderer = renderer
     self.executable = executable
@@ -243,6 +267,7 @@ public final class ZenoWindow: NSObject {
     // window made in code is by default: this object outlives the close by a moment, tearing its
     // surfaces down, and a released window it still points at would be freed twice.
     keyboard.isReleasedWhenClosed = false
+    keyboard.minSize = Self.smallestSizePoints
     super.init()
     keyboard.onModifiersChanged = { [weak self] held in
       self?.speaking { self?.apply(held: held) }
@@ -462,7 +487,8 @@ public final class ZenoWindow: NSObject {
   public func show() {
     let screens = NSScreen.screens.map(\.visibleFrame)
     let restoring = speaking { Core.windowFrame(screens: screens) }
-    if let rect = restoring.rect {
+    if let saved = restoring.rect {
+      let rect = Self.atLeastSmallest(saved, screens: screens)
       window.setFrame(rect, display: false)
       settledFrame = rect
     }
@@ -1640,7 +1666,8 @@ extension ZenoWindow {
   /// it was put.
   private func put(at rect: NSRect) {
     placing = true
-    window.setFrame(rect, display: true)
+    window.setFrame(
+      Self.atLeastSmallest(rect, screens: NSScreen.screens.map(\.visibleFrame)), display: true)
     placing = false
     placed = window.frame
     settledFrame = window.frame
