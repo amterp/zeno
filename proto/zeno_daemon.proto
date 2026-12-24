@@ -2980,6 +2980,7 @@ message PluginPrompt {
   // Names the question in AnswerPluginPrompt. Never used for another, even by a daemon started
   // after this one, since a window may still show a question from before a restart.
   uint64 id = 1;
+  // Empty for a plugin Zeno ships, whose questions are Zeno's own.
   string plugin = 2;
   string title = 3;
   oneof asks {

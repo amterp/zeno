@@ -2,6 +2,7 @@
 //! suspended handler waits on, as the window that started its action shows it.
 
 use crate::host::{Json, JsonMap, PluginId};
+use crate::loader::Layer;
 
 /// The most handlers of one plugin that may wait on the person at once.
 pub const MOST_WAITING: usize = 8;
@@ -15,6 +16,7 @@ pub const LONGEST_TEXT_BYTES: usize = 512;
 pub struct Prompt {
     pub id: u64,
     pub plugin: PluginId,
+    pub layer: Layer,
     pub asks: Asks,
 }
 

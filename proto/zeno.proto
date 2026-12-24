@@ -804,7 +804,7 @@ message PluginPrompt {
   // Names the question, with the daemon its plugin runs on.
   string daemon_id = 1;
   uint64 id = 2;
-  // The plugin that asks.
+  // The plugin that asks. Empty for one Zeno ships, whose questions are Zeno's own.
   string plugin = 3;
   string title = 4;
   oneof asks {
@@ -5877,6 +5877,7 @@ message OverlayCardView {
   }
   OverlayCardEmphasis emphasis = 7;
   // Who published it and on which machine, which the shell shows outside the card's own text.
+  // Empty for a plugin Zeno ships.
   string provenance = 8;
   // Absent for emphasis alone.
   optional OverlayCardContent content = 9;

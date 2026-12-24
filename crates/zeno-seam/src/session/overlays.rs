@@ -699,7 +699,7 @@ fn changed_message(overlays: &Overlays, cards: &[Drawn]) -> proto::OverlaysChang
         }
         let (spec, card, daemon, generation, provenance) = if let Some(id) = &drawn.card {
             let Some(publication) = overlays.board.publication(id) else { continue };
-            let provenance = format!("{} on {}", publication.publisher.name(), id.daemon);
+            let provenance = publication.publisher.provenance(&id.daemon);
             let spec = &publication.spec;
             (spec, spec.card.as_ref(), id.daemon.clone(), id.generation, provenance)
         } else {

@@ -141,7 +141,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     headingTitle.stringValue = heading?.title ?? ""
     headingTitle.isHidden = heading == nil
     headingSource.stringValue = heading?.source ?? ""
-    headingSource.isHidden = heading == nil
+    headingSource.isHidden = heading?.source.isEmpty ?? true
     wearColors(of: window, on: panel)
     refresh(query: text)
     present(panel, window)

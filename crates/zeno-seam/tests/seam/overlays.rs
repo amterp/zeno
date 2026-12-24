@@ -69,7 +69,7 @@ fn a_snapshot_tells_the_window_its_cards_and_a_layout_places_them() {
     let card = &changed.cards[0];
     assert_eq!(card.id, card_id(1));
     assert_eq!(card.target, "sidebar.row:local/p1");
-    assert_eq!(card.provenance, "tour on local");
+    assert_eq!(card.provenance, "", "Zeno ships the plugin");
     assert_eq!(changed.targets[0].pane_id, "p1");
 
     let placed = lay_out(&changed);

@@ -2598,7 +2598,7 @@ fn an_action_asks_the_person_through_the_connection_that_ran_it() {
     let mut other = daemon.connect();
 
     let pick = question(run_from_omni(&mut window, "fixture.ask"));
-    assert_eq!((pick.plugin.as_str(), pick.title.as_str()), ("fixture", "Which color?"));
+    assert_eq!((pick.plugin.as_str(), pick.title.as_str()), ("", "Which color?"), "built in");
     assert_eq!(
         pick.asks,
         Some(proto::plugin_prompt::Asks::Pick(proto::PluginPick {

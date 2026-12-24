@@ -4380,6 +4380,7 @@ impl Runtime {
                 Some(Waits::Prompt(Prompt {
                     id: self.last_prompt,
                     plugin: self.slots[index].source.id().clone(),
+                    layer: self.slots[index].source.layer,
                     asks,
                 }))
             }

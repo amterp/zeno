@@ -34,6 +34,15 @@ impl Publisher {
             Publisher::Plugin { name, .. } | Publisher::Client { name } => name,
         }
     }
+
+    /// Who published an overlay through `daemon`, for the person reading it. Empty for a plugin
+    /// Zeno ships, whose cards are Zeno's own.
+    pub fn provenance(&self, daemon: &str) -> String {
+        match self {
+            Publisher::Plugin { source, .. } if source == "builtin" => String::new(),
+            _ => format!("{} on {daemon}", self.name()),
+        }
+    }
 }
 
 /// One overlay as its daemon's stream carries it.
@@ -404,7 +413,7 @@ fn card_view(card: CardId, daemon: &str, publication: &Publication, sequence: u6
         target: TargetRef::of(&spec.anchor.target),
         placement: spec.anchor.placement,
         emphasis: spec.emphasis,
-        provenance: format!("{} on {daemon}", publication.publisher.name()),
+        provenance: publication.publisher.provenance(daemon),
         publisher: publication.publisher.clone(),
         card: spec.card.clone(),
         answerable: publication.answerable,

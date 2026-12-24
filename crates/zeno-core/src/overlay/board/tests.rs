@@ -178,6 +178,19 @@ fn a_pane_overlay_goes_to_the_window_showing_the_pane() {
 }
 
 #[test]
+fn a_card_from_a_plugin_zeno_ships_names_no_publisher() {
+    let provenance = |source: &str| {
+        let mut card = guide("guide", 1, "p3");
+        card.publisher = Publisher::Plugin { name: "tour".into(), source: source.into() };
+        let mut board = Board::default();
+        board.snapshot("laptop", 7, 1, 1, vec![card]);
+        board.project(&Workspace::two_windows()).windows["window-2"][0].provenance.clone()
+    };
+    assert_eq!(provenance("builtin"), "");
+    assert_eq!(provenance("user"), "tour on laptop", "somebody's own plugin of the same name");
+}
+
+#[test]
 fn a_window_scoped_overlay_stays_behind_when_its_pane_moves() {
     let mut board = Board::default();
     let mut scoped = guide("blocked", 1, "p3");

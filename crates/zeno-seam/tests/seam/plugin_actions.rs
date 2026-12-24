@@ -258,7 +258,7 @@ fn a_question_comes_back_to_the_window_and_each_answer_brings_what_follows_it() 
     let _daemon = window_with_the_plugin();
 
     let pick = question(run("fixture.ask"));
-    assert_eq!((pick.plugin.as_str(), pick.title.as_str()), ("fixture", "Which color?"));
+    assert_eq!((pick.plugin.as_str(), pick.title.as_str()), ("", "Which color?"), "built in");
     let Some(plugin_prompt::Asks::Pick(offered)) = &pick.asks else {
         panic!("a pick asked {:?}", pick.asks);
     };

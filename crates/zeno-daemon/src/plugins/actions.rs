@@ -10,6 +10,7 @@ use zeno_core::overlay::{self, DraftCard, Limits};
 use zeno_core::plugin_action::{ActionTab, ActionWindow};
 use zeno_daemon_proto as proto;
 use zeno_lua::command::{ActionSpec, PaneUse, Param};
+use zeno_lua::loader::Layer;
 use zeno_lua::runtime::{Call, Caller, Outcome};
 
 use super::Asked;
@@ -374,7 +375,11 @@ pub(super) fn prompt(prompt: zeno_lua::prompt::Prompt) -> proto::PluginPrompt {
     use zeno_lua::prompt::Kind;
     proto::PluginPrompt {
         id: prompt.id,
-        plugin: prompt.plugin.to_string(),
+        plugin: if prompt.layer == Layer::Builtin {
+            String::new()
+        } else {
+            prompt.plugin.to_string()
+        },
         title: prompt.asks.title,
         asks: Some(match prompt.asks.kind {
             Kind::Pick { options } => Asks::Pick(proto::PluginPick { options }),
@@ -414,5 +419,31 @@ pub(super) fn describe_param(param: Param) -> proto::PluginParam {
         help: param.help,
         repeatable: param.repeatable,
         variadic: param.variadic,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zeno_lua::host::PluginId;
+    use zeno_lua::prompt::{Asks, Kind, Prompt};
+
+    use super::*;
+
+    #[test]
+    fn a_question_names_its_plugin_unless_zeno_ships_it() {
+        let asked = |layer| {
+            prompt(Prompt {
+                id: 1,
+                plugin: PluginId::new("tour").expect("a plugin id"),
+                layer,
+                asks: Asks {
+                    title: "Start again?".into(),
+                    kind: Kind::Pick { options: vec!["yes".into()] },
+                },
+            })
+            .plugin
+        };
+        assert_eq!(asked(Layer::Builtin), "");
+        assert_eq!(asked(Layer::User), "tour");
     }
 }
