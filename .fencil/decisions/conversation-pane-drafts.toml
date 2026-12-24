@@ -57,3 +57,30 @@ A conversation now moves independently of its window. The pane identity distingu
 if two panes for the same group were opened and closed at different times. The file is local to
 the app, so drafts stay off the daemon and survive a move involving a closed window.'''
 change = "Drop a draft whose pane is gone for good: the drafts file only grew, and kept text a person may have chosen not to send."
+
+[[revisions]]
+id = "wtm0xd1q"
+base = "w6zbmei6"
+date = 2026-12-24
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The app saves each draft by pane identity in the state directory beside the tab-holding record.
+A draft and an in-flight send follow the same pane when it moves. Reopening that pane restores its
+draft. A new pane for a conversation starts from a copy of the draft in the pane that last showed it,
+with an in-flight, refused or unanswered send of it. Once a send is kept, every copy of what it sent
+is cleared. A draft leaves the file once its pane can no longer come back: its daemon's mirror holds
+every pane and neither holds the pane nor can reopen it. The draft of the pane that last showed a
+conversation then stays in the app's memory until it quits. While that daemon is not attached, is
+stale or is still restoring, the draft is kept in the file.'''
+why = '''
+A conversation moves independently of its window, and the pane identity distinguishes drafts even
+if two panes for the same group were opened and closed at different times. A person opening a
+conversation again expects their half-written reply, whichever pane draws it. Copying rather than
+moving the draft leaves a closed pane able to reopen with its own words. Drafts of panes that are gone
+stay out of the file because it only grew, and held text a person may have chosen not to send. The
+file is local to the app, so drafts stay off the daemon and survive a move involving a closed
+window.'''
+change = "A conversation opened again shows the draft it was left with. A closed pane's draft was only reachable by reopening that pane, which nothing on screen says, so a reply left with Esc looked lost."

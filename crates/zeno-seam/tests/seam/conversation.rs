@@ -1242,6 +1242,78 @@ fn a_replacement_pane_does_not_overwrite_the_closed_panes_draft() {
 }
 
 #[test]
+fn a_conversation_opened_again_shows_the_draft_it_was_left_with() {
+    let _open = Open::built();
+    let left = open_group("window-1", "g");
+    until_loaded("window-1");
+    answer(save_draft("half a reply", 12, &["b"]));
+    assert_ok(&answer(leave()));
+
+    assert_ne!(open_group("window-1", "g").pane_id, left.pane_id);
+    until_draft("window-1", "half a reply");
+    until_addressed("window-1", &["b"]);
+}
+
+/// The draft of a pane that cannot come back is off the disk, and still the person's while the app
+/// runs.
+#[test]
+fn a_draft_outlives_a_pane_that_cannot_be_reopened() {
+    let (_turn, daemon) = closed_with_a_draft("reopen_closed_minutes = 0");
+    show("window-1");
+    until_draft("window-1", "never sent");
+    drop(daemon);
+}
+
+/// The pane the draft was first written in still holds its copy when another pane sends it.
+#[test]
+fn a_draft_sent_from_another_pane_does_not_come_back() {
+    let _open = Open::built();
+    let first = open_group("window-1", "g");
+    until_loaded("window-1");
+    answer(save_draft("ship it", 7, &["a"]));
+    assert_ok(&answer(leave()));
+    show("window-1");
+    until_draft("window-1", "ship it");
+    assert_ok(&answer(post_draft()));
+    assert_ok(&answer(leave()));
+    until_shown("window-1", "");
+
+    forget_events();
+    reopen_conversation("window-1", &first.pane_id);
+    until_loaded("window-1");
+    until_draft("window-1", "");
+}
+
+#[test]
+fn a_post_on_its_way_is_followed_by_the_pane_that_opens_next() {
+    let (_open, relay) =
+        Open::relayed(|daemon| daemon.withholding_answers_where(is_a_post_by_the_human));
+    show("window-1");
+    until_loaded("window-1");
+    zeno::testing::use_product_patience();
+    answer(save_draft("ship it", 7, &["a"]));
+    let post = std::thread::spawn(|| answer(post_draft()));
+    until_sent("window-1", post_outcome::State::Pending);
+    assert_ok(&answer(leave()));
+    until_shown("window-1", "");
+
+    forget_events();
+    show("window-1");
+    until_sent("window-1", post_outcome::State::Pending);
+    drop(relay);
+    post.join().expect("the post is answered");
+    until(
+        "the new pane to hear what became of the post",
+        || {
+            message_box("window-1").sent.is_some_and(|sent| {
+                !matches!(sent.state(), post_outcome::State::Pending | post_outcome::State::None)
+            })
+        },
+        || format!("window-1 was told {:?}", message_box("window-1")),
+    );
+}
+
+#[test]
 fn a_conversations_draft_survives_a_move_from_a_closed_window() {
     let open = Open::built();
     open_second_window(&open.daemon);
@@ -1343,7 +1415,14 @@ fn a_draft_is_kept_while_its_pane_can_be_reopened() {
 /// What the drafts file holds once a conversation pane with a draft in it is closed and the app
 /// quits, with `setting` in the config file.
 fn drafts_after_closing_with(setting: &str) -> String {
-    let _turn = fresh();
+    let (_turn, daemon) = closed_with_a_draft(setting);
+    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
+    std::fs::read_to_string(daemon.root().join("holding/tabs.toml.drafts.toml")).unwrap_or_default()
+}
+
+/// A window whose conversation pane was closed holding the draft "never sent".
+fn closed_with_a_draft(setting: &str) -> (zeno::testing::Turn, Daemon) {
+    let turn = fresh();
     let daemon = Daemon::start_built();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -1357,8 +1436,7 @@ fn drafts_after_closing_with(setting: &str) -> String {
 
     assert_ok(&answer(leave()));
     until_shown("window-1", "");
-    assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
-    std::fs::read_to_string(daemon.root().join("holding/tabs.toml.drafts.toml")).unwrap_or_default()
+    (turn, daemon)
 }
 
 #[test]

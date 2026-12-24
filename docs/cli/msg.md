@@ -715,8 +715,8 @@ when it is hidden. The command prints the callsign. With `--json`, it prints the
 and `window`. Move, resize, hide, or reopen the conversation through the usual pane commands.
 `zeno msg close [GROUP | --pane REF]` and Esc close a conversation pane (the named group's,
 the named pane's, or the focused one). Both verbs need an open window.
-Reopen that pane with `zeno pane reopen` to recover its draft. Moving the pane carries its draft
-with it.
+Opening the group again shows the draft you left in it. After Zeno quits, only the draft of a pane
+that is open or can still be reopened comes back. Moving the pane carries its draft with it.
 
 Zeno reads messages for the human once the conversation pane has the keyboard in the focused
 window and its first page has arrived. The agent list marks the members of the focused conversation.

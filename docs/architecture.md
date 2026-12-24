@@ -885,7 +885,8 @@ sidebar rows of the members' panes from the members column's event.
 
 The app saves drafts by pane ID in `tabs.toml.drafts.toml` beside the tab-holding record. A pane
 keeps its draft and any pending post when it moves to another window, including one that is closed.
-Reopening a closed pane brings back its own draft.
+Reopening a closed pane brings back its own draft. A new pane for a group starts from a copy of the draft in the
+pane that last showed it, which the app keeps in memory once that pane can no longer come back.
 
 **A quiet pane asks for nobody.** Quiet is a flag on the pane that its daemon keeps, set when the pane is made or
 later (`zeno docs agents`, "Out of sight"), for an agent's helpers that the agent watches over messaging. Such a

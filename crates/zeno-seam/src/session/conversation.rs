@@ -89,11 +89,23 @@ struct MessageBox {
     /// Which change to the draft this is, for the shell to tell an event's draft from a newer one.
     revision: u64,
     sending: Option<Sending>,
+    /// When a window last began to show it, against the other boxes; 0 for one read from the file.
+    shown: u64,
+    /// Its pane cannot come back, so the box is kept in memory only, for the group's next pane.
+    pane_gone: bool,
 }
 
 impl MessageBox {
     fn new(pane: PaneKey, group: GroupKey, draft: Option<Draft>) -> Self {
-        let mut made = Self { pane, group, draft: None, revision: 0, sending: None };
+        let mut made = Self {
+            pane,
+            group,
+            draft: None,
+            revision: 0,
+            sending: None,
+            shown: 0,
+            pane_gone: false,
+        };
         if let Some(draft) = draft {
             made.write(draft);
         }
@@ -159,11 +171,42 @@ impl Boxes {
         Self::default()
     }
 
+    /// Every box `group` has: its open pane's, and those of closed panes, which may hold a copy of
+    /// the same draft.
+    fn of_group(&mut self, group: &GroupKey) -> impl Iterator<Item = (&PaneId, &mut MessageBox)> {
+        self.panes.iter_mut().filter(move |(_, box_)| &box_.group == group)
+    }
+
+    /// The box of the pane that last showed `group`.
+    fn last_shown(&self, group: &GroupKey) -> Option<&MessageBox> {
+        self.panes.values().filter(|box_| &box_.group == group).max_by_key(|box_| box_.shown)
+    }
+
+    /// Lets go of the boxes whose pane `may_return` says is gone for good, saying whether any
+    /// went. The one that last showed its group stays in memory, off the file.
+    fn forget_gone(&mut self, may_return: impl Fn(&PaneKey) -> bool) -> bool {
+        let last: BTreeSet<PaneId> = self
+            .panes
+            .values()
+            .filter_map(|box_| self.last_shown(&box_.group))
+            .map(|box_| box_.pane.pane.clone())
+            .collect();
+        let mut forgot = false;
+        self.panes.retain(|pane, box_| {
+            let gone = !may_return(&box_.pane);
+            forgot |= gone && !box_.pane_gone;
+            box_.pane_gone = gone;
+            !gone || last.contains(pane)
+        });
+        forgot
+    }
+
     pub(super) fn save(&mut self) -> bool {
         let Some((path, written)) = &mut self.file else { return false };
         let drafts: Vec<_> = self
             .panes
             .values()
+            .filter(|box_| !box_.pane_gone)
             .filter_map(|box_| {
                 let draft = box_
                     .draft
@@ -567,19 +610,17 @@ pub(super) fn placed_in(
 }
 
 /// Lets go of the message boxes whose pane is gone for good, saying whether it let go of any. A
-/// draft is what a person typed and chose not to send yet, so it is kept only while the pane can
-/// still show it: open, or closed and still reopenable.
+/// draft is what a person typed and chose not to send yet, so the file keeps it only while the pane
+/// can still show it: open, or closed and still reopenable.
 pub(super) fn forget_gone_boxes(session: &mut Session) -> bool {
     let mirrors: BTreeMap<&DaemonId, MutexGuard<'_, Mirror>> = session
         .backends
         .iter()
         .map(|(id, backend)| (id, poison::lock(&backend.mirror, "mirror")))
         .collect();
-    let before = session.boxes.panes.len();
-    session.boxes.panes.retain(|_, box_| {
-        box_may_return(mirrors.get(&box_.pane.daemon).map(|mirror| &**mirror), &box_.pane)
-    });
-    before != session.boxes.panes.len()
+    session
+        .boxes
+        .forget_gone(|pane| box_may_return(mirrors.get(&pane.daemon).map(|mirror| &**mirror), pane))
 }
 
 /// Whether the pane a message box belongs to may still be shown, by what its daemon's mirror says.
@@ -594,16 +635,26 @@ fn box_may_return(mirror: Option<&Mirror>, pane: &PaneKey) -> bool {
     mirror.holds_pane(&pane.pane) || mirror.may_reopen_closed(&pane.pane)
 }
 
+/// Gives `pane` its message box as a window begins to show it. A pane with none yet starts from the
+/// draft its group was last left with, and from where a post of it stands unless it was kept.
 fn open_box(session: &mut Session, group: &GroupKey, pane: &PaneKey) {
-    session
-        .boxes
-        .panes
-        .entry(pane.pane.clone())
-        .and_modify(|box_| {
-            box_.pane.clone_from(pane);
-            box_.group.clone_from(group);
-        })
-        .or_insert_with(|| MessageBox::new(pane.clone(), group.clone(), None));
+    static SHOWINGS: AtomicU64 = AtomicU64::new(1);
+    let boxes = &mut session.boxes;
+    if !boxes.panes.contains_key(&pane.pane) {
+        let mut made = MessageBox::new(pane.clone(), group.clone(), None);
+        if let Some(left) = boxes.last_shown(group) {
+            if let Some(draft) = left.draft.clone().filter(|draft| !draft.untouched()) {
+                made.write(draft);
+            }
+            made.sending =
+                left.sending.clone().filter(|sending| !matches!(sending.sent, Sent::Posted { .. }));
+        }
+        boxes.panes.insert(pane.pane.clone(), made);
+    }
+    let box_ = boxes.panes.get_mut(&pane.pane).expect("made above when there was none");
+    box_.pane.clone_from(pane);
+    box_.group.clone_from(group);
+    box_.shown = SHOWINGS.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Gives a window's keyboard back once the conversation it was on has closed, to the pane it was
@@ -1013,8 +1064,8 @@ impl Coalesce {
 /// Settles an unknown post once the log shows it was kept.
 fn settle(session: &mut Session, group: &GroupKey) -> bool {
     let Some(shared) = session.conversations.get(group) else { return false };
-    let mut changed = false;
-    for (pane, box_) in session.boxes.panes.iter_mut().filter(|(_, box_)| &box_.group == group) {
+    let mut kept = Vec::new();
+    for (pane, box_) in session.boxes.of_group(group) {
         let Some(sending) = box_.sending.as_mut() else { continue };
         if !matches!(sending.sent, Sent::Unknown { .. }) {
             continue;
@@ -1030,12 +1081,15 @@ fn settle(session: &mut Session, group: &GroupKey) -> bool {
         let said = posting::KEPT_UNANSWERED;
         sending.sent = Sent::Posted { seq, said: said.to_string(), heard: true };
         sending.after = seq;
-        let sent = sending.draft.clone();
-        box_.clear_if_unchanged(&sent, draft::opening(&shared.group));
+        kept.push(sending.draft.clone());
         note_posted(&mut session.windows, group, pane, seq, said);
-        changed = true;
     }
-    changed
+    for (_, box_) in session.boxes.of_group(group) {
+        for sent in &kept {
+            box_.clear_if_unchanged(sent, draft::opening(&shared.group));
+        }
+    }
+    !kept.is_empty()
 }
 
 fn note_posted(
@@ -1447,14 +1501,23 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
     {
         let mut session = poison::lock(&SESSION, "session");
         let Session { boxes, conversations, windows, .. } = &mut *session;
-        let Some(held) = boxes.panes.get_mut(&pane) else { return response };
         let unheard = Group::default();
         let group = conversations.get(&key).map_or(&unheard, |shared| &shared.group);
-        if let Sent::Posted { seq, said, .. } = &sent {
-            held.clear_if_unchanged(&draft, draft::opening(group));
-            note_posted(windows, &key, &pane, *seq, said);
+        for (at, box_) in boxes.of_group(&key) {
+            // The conversation may have been closed and opened again in another pane, whose box
+            // took this post over while it was on its way.
+            let sent_it = at == &pane
+                || matches!(box_.sending, Some(Sending { sent: Sent::Pending { .. }, .. }));
+            if let Sent::Posted { seq, said, .. } = &sent {
+                box_.clear_if_unchanged(&draft, draft::opening(group));
+                if sent_it {
+                    note_posted(windows, &key, at, *seq, said);
+                }
+            }
+            if sent_it {
+                box_.sending = Some(Sending { sent: sent.clone(), draft: draft.clone(), after });
+            }
         }
-        held.sending = Some(Sending { sent, draft, after });
         // The follow may have brought the post's entry while it was still pending, when there
         // was nothing to settle, and nothing would bring it again.
         settle(&mut session, &key);
