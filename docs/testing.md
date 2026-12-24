@@ -470,8 +470,8 @@ as `crashed`.
 
 ## The UI contact sheet
 
-`./dev --ui-sheet` draws nine window states in one captioned PNG for visual review. It checks that the
-Luminous Halo grows brighter between the dim and bright keyframes and that pixels around the split
+`./dev --ui-sheet` draws nine window states in one captioned PNG for visual review. It checks that a
+ring's top edge is brighter with its light there than with the light half a lap away, and that pixels around the split
 change from the start to the end of the push. Each comparison uses two captures from the same run.
 The sheet runs on request, outside the gate.
 
@@ -488,7 +488,7 @@ text. The tiles are:
 | Dark, narrow width | 760×560 | how headers truncate and what the sidebar gives up |
 | Light, standard width | 1280×800 | chrome contrast on a light terminal |
 | Sidebar hidden | 1280×800 | the traffic lights over the top-left header |
-| Halo dim and bright | 1280×800 | the two ends of a Luminous Halo breath, with a card and a spotlight over a busy grid |
+| Ring, light on top and far | 1280×800 | an emphasis ring with its light at two places on its lap, with a card and a spotlight over a busy grid |
 | Split start, midway and end | 1280×800 | the first, middle and final frames of a push |
 
 Each tile is a real `ZenoWindow` handed a roster, agent states and a pane tree as the core would send them, with a

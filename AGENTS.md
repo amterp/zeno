@@ -432,12 +432,12 @@ with the tests that failed, each with the rounds it failed in, and the waits tha
 is work to do, so the tier passes whatever failed. It is worth running before a release.
 
 `./dev --ui-sheet` draws nine window states offscreen into `target/ui-sheet/contact-sheet.png`.
-It compares the dim and bright Luminous Halo frames and the start and end of a split for a visible
+It compares a ring's edge with and without its light, and the start and end of a split, for a visible
 change in luminance. It runs on request, outside the gate (`docs/testing.md`, the UI contact sheet).
 
 `./dev --mock <name>` opens this checkout's Zeno on sample panes to choose between several looks for one piece of
-the window, such as `halo`. Each look is drawn by code that can ship, so the one chosen becomes the default rather
-than being drawn again (`docs/mocks.md`).
+the window. Each look is drawn by code that can ship, so the one chosen becomes the default rather than being drawn
+again. A mock is deleted once its look is chosen, so there may be none open (`docs/mocks.md`).
 
 `./dev --doctor` says what this repo's own tooling has left running on this machine: every zeno-daemon with the
 socket it serves, any herdr daemon an older Zeno left behind, every checkout's devenv container, each checkout's

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks which of a person's settings tools/mock gives the Zeno it opens."""
+"""Checks which settings tools/mock gives the Zeno it opens, and what it says of an unknown mock."""
 
 import importlib.machinery
 import importlib.util
@@ -57,7 +57,15 @@ def another_theme_replaces_the_configured_one():
     assert sample["scroll_multiplier"] == 2.0
 
 
-TESTS = [leaves_out_machines_and_what_runs, another_theme_replaces_the_configured_one]
+def says_which_mocks_are_open():
+    assert "no mock is open" in MOCK.no_such_mock("badge", [])
+    assert "badge, divider" in MOCK.no_such_mock("ring", ["badge", "divider"])
+
+
+TESTS = [
+    leaves_out_machines_and_what_runs, another_theme_replaces_the_configured_one,
+    says_which_mocks_are_open,
+]
 
 for test in TESTS:
     test()

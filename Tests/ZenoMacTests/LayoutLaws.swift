@@ -6,8 +6,8 @@ import AppKit
 /// themselves rather than against the arithmetic that placed them.
 ///
 /// Each law is something a person would call broken on sight: a header under the traffic lights,
-/// two labels drawn over each other, a word cut off mid-glyph, a ring crossing into the pane next
-/// door. None of them says where anything should be, so a deliberate change to spacing or order
+/// two labels drawn over each other, a word cut off mid-glyph, a ring around the wrong
+/// place. None of them says where anything should be, so a deliberate change to spacing or order
 /// leaves them alone; what they catch is a state the layout code never meant to reach.
 @MainActor
 enum LayoutLaws {
@@ -29,8 +29,8 @@ enum LayoutLaws {
   // MARK: Containment
 
   /// Headers stay inside their pane and the window, and what a header draws stays inside it. The
-  /// overlay layer's cards stay inside the window, and each ring, with the wider halo under its
-  /// dashes, stays inside the view it marks.
+  /// overlay layer's cards stay inside the window. Each ring does too, close around the view it
+  /// marks and never over it, except where that view reaches the window's edge.
   static func containment(in root: NSView, marks: [NSView] = []) -> [Violation] {
     var found: [Violation] = []
     for header in shown(PaneHeaderView.self, in: root) {
@@ -60,7 +60,7 @@ enum LayoutLaws {
             law: "containment",
             detail: "\(backdrop.halos.count) rings drawn for \(marks.count) marked views"))
       }
-      for (index, (halo, mark)) in zip(backdrop.luminousHalos, marks).enumerated() {
+      for (index, (halo, mark)) in zip(backdrop.halos, marks).enumerated() {
         let target = host.convert(mark.bounds, from: mark)
         let strokes = [halo.rim] + (halo.backing.isHidden ? [] : [halo.backing])
         for stroke in strokes {
@@ -70,11 +70,17 @@ enum LayoutLaws {
           }
           let drawn = path.boundingBoxOfPath.insetBy(
             dx: -stroke.lineWidth / 2, dy: -stroke.lineWidth / 2)
-          if !within(drawn, window) || !within(drawn, target) {
+          let inner = path.boundingBoxOfPath.insetBy(
+            dx: stroke.lineWidth / 2, dy: stroke.lineWidth / 2)
+          let widest = OverlayHaloLayer.contrastBackingWidthPt
+          let kept = target.intersection(window.insetBy(dx: widest, dy: widest))
+          if !within(drawn, window) || !within(kept, inner)
+            || !within(drawn, target.insetBy(dx: -widest, dy: -widest))
+          {
             found.append(
               .init(
                 law: "containment",
-                detail: "ring \(index) \(drawn) leaves what it marks \(target) or the window"))
+                detail: "ring \(index) \(drawn) is not just outside \(target) in the window"))
           }
         }
       }

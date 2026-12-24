@@ -469,7 +469,7 @@ final class OverlayHost {
     }
     lastLayout = layout
     let byID = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-    var rings: [OverlayRing] = []
+    var rings: [CGRect] = []
     var pinned = false
     for placement in layout.placements {
       if let message = drawnMessages[placement.id] {
@@ -478,13 +478,7 @@ final class OverlayHost {
       }
       guard let card = byID[placement.id] else { continue }
       let shown = placement.presentation == .shown && !dismissed.contains(card.id)
-      if shown, placement.hasRing {
-        let role = wanted.first { $0.id == card.target }?.role
-        rings.append(
-          OverlayRing(
-            rect: OverlayGeometry.rect(placement.ring),
-            outside: role.map(OverlayRing.drawsOutside) ?? false))
-      }
+      if shown, placement.hasRing { rings.append(OverlayGeometry.rect(placement.ring)) }
       if let drawn = drawn[card.id] {
         if shown, placement.hasRect {
           place(drawn, at: placement)
@@ -1132,48 +1126,12 @@ final class OverlayHostView: NSView {
   }
 }
 
-/// A card's emphasis ring: the visible part of its target, and which side of that edge it is
-/// drawn on.
-struct OverlayRing: Equatable {
-  var rect: CGRect
-  /// Drawn just outside the target rather than just inside it.
-  var outside: Bool
-
-  /// Whether a ring around a target with `role` goes outside it. A ring inside a sidebar row or
-  /// a pane stays within the chrome that draws it, never crossing a divider or the row above.
-  /// The omni bar is a window of its own over this one, which would hide a ring inside it, and a
-  /// ring inside a terminal match would cross the text it is marking.
-  static func drawsOutside(_ role: Zeno_OverlayTargetRole) -> Bool {
-    role == .windowOmniBar || role == .terminalMatch
-  }
-
-  static let cornerRadius: CGFloat = 6
-
-  /// The corner radius for a ring centered on `rect`, smaller on a sliver of a target, since a
-  /// rounded rect's corners may take at most half of its width and height.
-  static func corner(of rect: CGRect) -> CGFloat {
-    min(cornerRadius, rect.width / 2, rect.height / 2)
-  }
-  static let outsideGap: CGFloat = 2
-
-  /// The rect the ring's stroke is centered on, with its whole stroke kept inside `bounds`.
-  func path(lineWidth: CGFloat, within bounds: CGRect) -> CGRect {
-    let half = lineWidth / 2
-    let centered =
-      outside
-      ? rect.insetBy(dx: -(Self.outsideGap + half), dy: -(Self.outsideGap + half))
-      : rect.insetBy(dx: half, dy: half)
-    let clamped = centered.intersection(bounds.insetBy(dx: half, dy: half))
-    return clamped.isNull || clamped.width <= 0 || clamped.height <= 0 ? .null : clamped
-  }
-}
-
 /// The spotlight's dimming and the emphasis rings, under every card and never hit.
 @MainActor
 final class OverlayBackdropView: NSView {
   let spotlight = CAShapeLayer()
-  private(set) var halos: [any OverlayHalo] = []
-  private(set) var rings: [OverlayRing] = []
+  private(set) var halos: [OverlayHaloLayer] = []
+  private(set) var rings: [CGRect] = []
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -1189,11 +1147,11 @@ final class OverlayBackdropView: NSView {
 
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-  /// Dims everything but `spotlight`, and draws a halo for each of `rings`: a solid accent rim
-  /// with a glow around it, so that a plugin's emphasis is never mistaken for the plain ring
-  /// around the pane that has the keyboard. The glow breathes unless `reduceMotion`.
+  /// Dims everything but `spotlight`, and draws a halo around each of `rings`, whose light keeps a
+  /// plugin's emphasis from being mistaken for the plain ring around the pane that has the
+  /// keyboard. The light travels unless `reduceMotion`.
   func draw(
-    rings wanted: [OverlayRing], spotlight cutout: CGRect?, look: PaneLook,
+    rings wanted: [CGRect], spotlight cutout: CGRect?, look: PaneLook,
     increasedContrast: Bool, reduceMotion: Bool
   ) {
     CATransaction.begin()
@@ -1215,170 +1173,18 @@ final class OverlayBackdropView: NSView {
       halos.removeLast().removeFromSuperlayer()
     }
     while halos.count < wanted.count {
-      let halo = makeHalo()
+      let halo = OverlayHaloLayer()
       layer?.addSublayer(halo)
       halos.append(halo)
     }
+    guard !wanted.isEmpty else { return }
+    let palette = ChromePalette.current(for: NSApp?.effectiveAppearance ?? .currentDrawing())
+    let colors = OverlayHaloLayer.colors(palette, look: look)
     for (halo, ring) in zip(halos, wanted) {
       halo.draw(
-        ring, within: bounds, look: look, increasedContrast: increasedContrast,
-        breathing: !reduceMotion)
+        ring, within: bounds, look: look, colors: colors, increasedContrast: increasedContrast,
+        traveling: !reduceMotion)
     }
-  }
-
-  private func makeHalo() -> any OverlayHalo {
-    #if DEBUG
-      if let mocked = Mocks.halo.look { return mocked.makeLayer() }
-    #endif
-    return OverlayHaloLayer()
-  }
-
-  #if DEBUG
-    /// Takes every halo down, so that the next draw makes them in the look now chosen.
-    func dropHalos() {
-      for halo in halos { halo.removeFromSuperlayer() }
-      halos = []
-    }
-  #endif
-}
-
-/// One way to draw an emphasis ring, as a layer of its own.
-protocol OverlayHalo: CALayer {
-  /// Draws `ring` in a window of `bounds`. Drawing it again with nothing changed leaves its
-  /// animation alone rather than restarting it.
-  func draw(
-    _ ring: OverlayRing, within bounds: CGRect, look: PaneLook, increasedContrast: Bool,
-    breathing: Bool)
-}
-
-/// One emphasis ring as a Luminous Halo: a solid rim in the theme's accent and a glow in the
-/// same color around it, over a solid stroke in the background color with Increase Contrast.
-///
-/// A ring inside a row or a pane keeps its glow inside the target too, by clipping to it, so the
-/// glow never spills across a divider into the next row or pane. A ring outside its target is
-/// clipped only to the window.
-final class OverlayHaloLayer: CALayer, OverlayHalo {
-  let rim = CAShapeLayer()
-  let glow = CAShapeLayer()
-  /// The background-colored stroke under the rim, drawn only with Increase Contrast, which keeps
-  /// the rim readable over a terminal's text.
-  let backing = CAShapeLayer()
-
-  static let rimWidth: CGFloat = 1.5
-  static let contrastRimWidth: CGFloat = 2.5
-  static let contrastBackingWidth: CGFloat = 5.5
-  static let glowStrokeWidthPoints: CGFloat = 7
-  static let glowStrokeAlpha: CGFloat = 0.30
-  static let breathingRadius: ClosedRange<CGFloat> = 6...10
-  static let breathingOpacity: ClosedRange<Float> = 0.10...0.90
-  static let stillRadius: CGFloat = 8
-  static let stillOpacity: Float = 0.50
-  /// One way, dim to bright; it reverses, so a whole breath takes twice this.
-  static let breathSeconds: CFTimeInterval = 1.3
-  static let breathKey = "zeno.halo.breath"
-
-  override init() {
-    super.init()
-    masksToBounds = true
-    actions = Self.still
-    glow.actions = Self.still
-    glow.fillColor = nil
-    glow.lineJoin = .round
-    glow.shadowOffset = .zero
-    glow.shadowOpacity = 0.8
-    addSublayer(glow)
-    for stroke in [backing, rim] {
-      stroke.actions = Self.still
-      stroke.fillColor = nil
-      stroke.lineJoin = .round
-      addSublayer(stroke)
-    }
-  }
-
-  override init(layer: Any) { super.init(layer: layer) }
-
-  required init?(coder: NSCoder) { fatalError("zeno builds its views in code") }
-
-  private static var still: [String: CAAction] {
-    [
-      "bounds": NSNull(), "position": NSNull(), "path": NSNull(), "strokeColor": NSNull(),
-      "shadowPath": NSNull(), "shadowColor": NSNull(), "shadowRadius": NSNull(),
-      "opacity": NSNull(), "lineWidth": NSNull(), "hidden": NSNull(),
-    ]
-  }
-
-  var isBreathing: Bool { glow.animation(forKey: Self.breathKey) != nil }
-
-  func draw(
-    _ ring: OverlayRing, within bounds: CGRect, look: PaneLook, increasedContrast: Bool,
-    breathing: Bool
-  ) {
-    let rimWidth = increasedContrast ? Self.contrastRimWidth : Self.rimWidth
-    // The rim's center line is kept in by the wider of the two strokes, so neither is cut.
-    let widest = increasedContrast ? Self.contrastBackingWidth : rimWidth
-    let centered = ring.path(lineWidth: widest, within: bounds)
-    // The clip's bounds keep the window's origin, and each stroke covers the whole window, so
-    // the strokes are drawn in window coordinates whichever part of the window is clipped to.
-    let clip = ring.outside ? bounds : ring.rect.intersection(bounds)
-    frame = clip.isNull ? .zero : clip
-    self.bounds = clip.isNull ? .zero : clip
-    isHidden = centered.isNull || clip.isNull
-    guard !isHidden else {
-      glow.removeAnimation(forKey: Self.breathKey)
-      return
-    }
-    let corner = OverlayRing.corner(of: centered)
-    let path = CGPath(
-      roundedRect: centered, cornerWidth: corner, cornerHeight: corner, transform: nil)
-    let accent = look.surface.accentText.color.cgColor
-    glow.frame = bounds
-    glow.path = path
-    glow.strokeColor = accent.copy(alpha: Self.glowStrokeAlpha)
-    glow.lineWidth = Self.glowStrokeWidthPoints
-    for stroke in [backing, rim] {
-      stroke.frame = bounds
-      stroke.path = path
-    }
-    rim.strokeColor = accent
-    rim.lineWidth = rimWidth
-    backing.isHidden = !increasedContrast
-    backing.strokeColor = look.surface.background.color.cgColor
-    backing.lineWidth = Self.contrastBackingWidth
-    // A broader source keeps the glow visible after the target clips its outer half.
-    glow.shadowPath = path.copy(
-      strokingWithWidth: Self.glowStrokeWidthPoints, lineCap: .butt, lineJoin: .round,
-      miterLimit: 10)
-    glow.shadowColor = accent
-    if breathing {
-      glow.shadowRadius = Self.breathingRadius.lowerBound
-      glow.opacity = Self.breathingOpacity.lowerBound
-      if !isBreathing { glow.add(Self.breath(), forKey: Self.breathKey) }
-    } else {
-      glow.removeAnimation(forKey: Self.breathKey)
-      glow.shadowRadius = Self.stillRadius
-      glow.opacity = Self.stillOpacity
-    }
-  }
-
-  /// The glow growing and brightening and back, for as long as the ring is drawn.
-  static func breath() -> CAAnimationGroup {
-    let radius = CABasicAnimation(keyPath: "shadowRadius")
-    radius.fromValue = breathingRadius.lowerBound
-    radius.toValue = breathingRadius.upperBound
-    radius.duration = breathSeconds
-    let opacity = CABasicAnimation(keyPath: "opacity")
-    opacity.fromValue = breathingOpacity.lowerBound
-    opacity.toValue = breathingOpacity.upperBound
-    opacity.duration = breathSeconds
-    let breath = CAAnimationGroup()
-    breath.animations = [radius, opacity]
-    breath.duration = breathSeconds
-    breath.autoreverses = true
-    breath.repeatCount = .infinity
-    breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-    // A window that leaves the screen and comes back finds the halo still breathing.
-    breath.isRemovedOnCompletion = false
-    return breath
   }
 }
 

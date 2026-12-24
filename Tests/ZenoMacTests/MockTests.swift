@@ -15,40 +15,48 @@ struct MockTests {
       let sample = root.appendingPathComponent("tools/mocks/\(mock.name)/init.lua").path
       #expect(FileManager.default.fileExists(atPath: sample), "\(mock.name) has no \(sample)")
     }
-    #expect(Mocks.halo.look == nil)
   }
 
-  @Test("a halo look replaces the shipped one, and going back restores it")
-  func flipsTheHalo() {
-    let backdrop = OverlayBackdropView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
-    func draw() {
-      backdrop.dropHalos()
-      backdrop.draw(
-        rings: [OverlayRing(rect: CGRect(x: 40, y: 40, width: 200, height: 28), outside: false)],
-        spotlight: nil, look: .standard, increasedContrast: false, reduceMotion: false)
-    }
-    defer { Mocks.halo.choose(0) }
-    for index in Mocks.halo.variants.indices {
-      Mocks.halo.choose(index)
-      draw()
-      #expect(backdrop.halos.count == 1)
-      #expect(
-        backdrop.luminousHalos.count == (index == 0 ? 1 : 0), "\(Mocks.halo.variants[index].title)")
-      #expect(backdrop.halos.first?.isHidden == false)
-    }
-    Mocks.halo.choose(0)
-    draw()
-    #expect(backdrop.luminousHalos.count == 1)
+  private func mock(redraw: @escaping (NSView) -> Void = { _ in }) -> Mock<String> {
+    Mock(
+      "sample",
+      variants: [
+        .init(title: "Today", about: "What ships.", look: nil),
+        .init(title: "Other", about: "Another look.", look: "other"),
+      ],
+      countName: "Dots", counts: 1...6, redraw: redraw, area: { _ in nil })
+  }
+
+  @Test("choosing a look hands it to the window and draws again, and going back restores it")
+  func flipsTheLook() {
+    _ = NSApplication.shared
+    let window = NSWindow(
+      contentRect: CGRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let piece = NSView()
+    window.contentView?.addSubview(piece)
+    defer { window.close() }
+    var drawn = 0
+    let mock = mock { if $0 === piece { drawn += 1 } }
+    #expect(mock.look == nil)
+    mock.choose(1)
+    #expect(mock.look == "other")
+    #expect(drawn == 1)
+    mock.choose(2)
+    #expect(mock.chosen == 1, "there is no third look")
+    mock.choose(0)
+    #expect(mock.look == nil)
+    #expect(drawn == 2)
   }
 
   @Test("the counter stays in its range")
   func countsWithinItsRange() {
-    let halo = Mocks.halo
-    let before = halo.count
-    defer { halo.setCount(before) }
+    _ = NSApplication.shared
+    let mock = mock()
     for (asked, kept) in [(0, 1), (1, 1), (6, 6), (7, 6)] {
-      halo.setCount(asked)
-      #expect(halo.count == kept)
+      mock.setCount(asked)
+      #expect(mock.count == kept)
     }
   }
 }

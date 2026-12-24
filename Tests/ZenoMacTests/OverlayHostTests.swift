@@ -8,30 +8,6 @@ import Testing
 // draws of the core's answer. The core decides placement, so each test hands the host a layout
 // as the core would and checks what the person would see, hear and be able to press.
 
-@MainActor
-struct HaloKeyframes {
-  enum Phase {
-    case dim, bright
-  }
-
-  private let animations: [CABasicAnimation]
-
-  init(_ halo: OverlayHaloLayer) throws {
-    let breath = try #require(
-      halo.glow.animation(forKey: OverlayHaloLayer.breathKey) as? CAAnimationGroup)
-    animations = try #require(breath.animations as? [CABasicAnimation])
-  }
-
-  func draw(_ phase: Phase, on halo: OverlayHaloLayer) throws {
-    halo.glow.removeAnimation(forKey: OverlayHaloLayer.breathKey)
-    for animation in animations {
-      let property = try #require(animation.keyPath)
-      halo.glow.setValue(
-        phase == .dim ? animation.fromValue : animation.toValue, forKeyPath: property)
-    }
-  }
-}
-
 @Suite("overlay cards", .ownsTheSeam)
 @MainActor
 struct OverlayHostTests {
@@ -845,20 +821,19 @@ struct OverlayHostTests {
     #expect(path.contains(CGPoint(x: 600, y: 100), using: .evenOdd))
     #expect(!path.contains(CGPoint(x: 200, y: 450), using: .evenOdd))
     #expect(backdrop.halos.count == 1)
-    let halo = backdrop.luminousHalos[0]
+    let halo = backdrop.halos[0]
     #expect(halo.rim.lineDashPattern == nil, "the rim is solid")
-    #expect(halo.rim.lineWidth == OverlayHaloLayer.rimWidth)
+    #expect(halo.rim.lineWidth == OverlayHaloLayer.rimWidthPt)
     #expect(halo.backing.isHidden, "only Increase Contrast draws a backing stroke")
-    #expect(halo.glow.shadowColor == halo.rim.strokeColor, "the glow is the rim's own accent")
-    #expect(halo.glow.shadowOffset == .zero)
-    #expect(halo.glow.shadowPath != nil)
-    let target = CGRect(x: 10, y: 310, width: 380, height: 280)
-    let rim = try #require(halo.rim.path).boundingBoxOfPath
-    let half = halo.rim.lineWidth / 2
-    #expect(
-      rim.insetBy(dx: -half, dy: -half) == target, "a ring around a pane is drawn just inside it")
-    #expect(halo.frame == target, "the glow of a ring inside a pane is clipped to the pane")
     #expect(halo.masksToBounds)
+    let target = CGRect(x: 10, y: 310, width: 380, height: 280)
+    #expect(
+      try innerEdge(of: halo.rim) == target, "the rim touches the target and covers none of it")
+    let lit = try #require(halo.glow.mask as? CAShapeLayer)
+    let glows = try #require(lit.path)
+    #expect(lit.fillRule == .evenOdd)
+    #expect(!glows.contains(CGPoint(x: 200, y: 450), using: .evenOdd), "no glow over the target")
+    #expect(glows.contains(CGPoint(x: 200, y: 305), using: .evenOdd))
     #expect(fixture.hit(NSPoint(x: 600, y: 500)) == nil)
     #expect(fixture.hit(NSPoint(x: 12, y: 312)) == nil)
 
@@ -869,112 +844,184 @@ struct OverlayHostTests {
     #expect(halo.superlayer == nil)
   }
 
+  private static let ringed = CGRect(x: 100, y: 100, width: 200, height: 40)
+
   /// A backdrop the size of the fixture's window drawing one ring around `target`.
   private func drawnHalo(
-    around target: CGRect = CGRect(x: 100, y: 100, width: 200, height: 40), outside: Bool = false,
-    contrast: Bool = false, reduceMotion: Bool = false
+    around target: CGRect = ringed, contrast: Bool = false, reduceMotion: Bool = false
   ) -> (OverlayBackdropView, OverlayHaloLayer) {
     let backdrop = OverlayBackdropView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
     backdrop.draw(
-      rings: [OverlayRing(rect: target, outside: outside)], spotlight: nil, look: .standard,
-      increasedContrast: contrast, reduceMotion: reduceMotion)
-    return (backdrop, backdrop.luminousHalos[0])
+      rings: [target], spotlight: nil, look: .standard, increasedContrast: contrast,
+      reduceMotion: reduceMotion)
+    return (backdrop, backdrop.halos[0])
   }
 
-  @Test("a halo's glow breathes, and drawing it again keeps the same breath")
-  func haloBreathes() throws {
+  /// What a stroke leaves uncovered in the middle.
+  private func innerEdge(of stroke: CAShapeLayer) throws -> CGRect {
+    let half = stroke.lineWidth / 2
+    let inner = try #require(stroke.path).boundingBoxOfPath.insetBy(dx: half, dy: half)
+    // Arcs leave a path's bounds a rounding error away from the numbers it was made from.
+    func rounded(_ value: CGFloat) -> CGFloat { (value * 1000).rounded() / 1000 }
+    return CGRect(
+      x: rounded(inner.minX), y: rounded(inner.minY), width: rounded(inner.width),
+      height: rounded(inner.height))
+  }
+
+  private func travel(of halo: OverlayHaloLayer) throws -> CABasicAnimation {
+    try #require(
+      halo.light.last?.animation(forKey: OverlayHaloLayer.travelKey) as? CABasicAnimation)
+  }
+
+  @Test("a ring's light travels round it for good, and drawing it again keeps it on its way")
+  func lightTravels() throws {
     let (backdrop, halo) = drawnHalo()
-    #expect(halo.glow.animationKeys() == [OverlayHaloLayer.breathKey])
-    let breath = try #require(
-      halo.glow.animation(forKey: OverlayHaloLayer.breathKey) as? CAAnimationGroup)
-    #expect(breath.autoreverses)
-    #expect(breath.repeatCount == .infinity)
-    #expect(breath.duration * 2 == 2.6, "one breath, dim to bright and back, takes 2.6s")
-    #expect(breath.animations?.allSatisfy { $0.duration == breath.duration } == true)
-    let paths = (breath.animations ?? []).compactMap { ($0 as? CABasicAnimation)?.keyPath }
-    #expect(Set(paths) == ["shadowRadius", "opacity"])
-    #expect(halo.glow.shadowRadius == OverlayHaloLayer.breathingRadius.lowerBound)
+    #expect(halo.isTraveling)
+    let before = try travel(of: halo)
+    #expect(before.repeatCount == .infinity)
+    #expect(!before.isRemovedOnCompletion, "a window that comes back finds it still traveling")
 
     for _ in 0..<3 {
       backdrop.draw(
-        rings: [OverlayRing(rect: CGRect(x: 100, y: 100, width: 200, height: 40), outside: false)],
-        spotlight: nil, look: .standard, increasedContrast: false, reduceMotion: false)
+        rings: [Self.ringed], spotlight: nil, look: .standard, increasedContrast: false,
+        reduceMotion: false)
     }
     #expect(backdrop.halos.count == 1)
-    #expect(backdrop.luminousHalos[0] === halo, "the same ring keeps its layer")
-    #expect(halo.glow.animationKeys() == [OverlayHaloLayer.breathKey], "one breath, not three")
-    let after = try #require(halo.glow.animation(forKey: OverlayHaloLayer.breathKey))
-    #expect(after.beginTime == breath.beginTime, "the breath was not restarted")
+    #expect(backdrop.halos[0] === halo, "the same ring keeps its layer")
+    #expect(halo.light.allSatisfy { $0.animationKeys() == [OverlayHaloLayer.travelKey] })
+    #expect(try travel(of: halo).beginTime == before.beginTime, "the light was not sent back")
+
+    backdrop.draw(
+      rings: [Self.ringed.insetBy(dx: -20, dy: 0)], spotlight: nil, look: .standard,
+      increasedContrast: false, reduceMotion: false)
+    #expect(try travel(of: halo).toValue as? CGFloat != before.toValue as? CGFloat, "a new lap")
   }
 
-  @Test("the halo visibly changes brightness inside a pane header", arguments: [false, true])
-  func haloBreathChangesPixels(lightTheme: Bool) throws {
-    let bounds = CGRect(x: 0, y: 0, width: 160, height: 24)
+  @Test(
+    "the light goes one whole lap clockwise at one speed, in a time that suits its size",
+    arguments: [
+      (CGRect(x: 100, y: 100, width: 250, height: 50), nil),
+      (CGRect(x: 100, y: 100, width: 60, height: 20), OverlayHaloLayer.lapSeconds.lowerBound),
+      (CGRect(x: 0, y: 0, width: 800, height: 600), OverlayHaloLayer.lapSeconds.upperBound),
+    ])
+  func lightKeepsItsSpeed(target: CGRect, seconds: CGFloat?) throws {
+    let (_, halo) = drawnHalo(around: target)
+    let travel = try travel(of: halo)
+    let from = try #require(travel.fromValue as? CGFloat)
+    let to = try #require(travel.toValue as? CGFloat)
+    let pattern = try #require(halo.light.last?.lineDashPattern).map(\.doubleValue)
+    let lap = pattern.reduce(0, +)
+    #expect(to < from, "a falling phase moves a dash forward along the path")
+    #expect(abs((from - to) - lap) < 0.001)
+    #expect(travel.timingFunction == nil, "no easing, so no side is faster than another")
+    #expect(abs(travel.duration - (seconds ?? lap / OverlayHaloLayer.speedPtPerSecond)) < 0.001)
+
+    var points: [CGPoint] = []
+    try #require(halo.rim.path).applyWithBlock { element in
+      if element.pointee.type != .closeSubpath { points.append(element.pointee.points[0]) }
+    }
+    #expect(points[1].x > points[0].x && points[1].y == points[0].y, "along the top to the right")
+  }
+
+  @Test("the light changes the brightness of the edge it is on", arguments: [false, true])
+  func lightChangesPixels(lightTheme: Bool) throws {
     let terminal =
       lightTheme
       ? ChromePalette.Terminal(background: .white, foreground: .black)
       : PaneAppearance.defaultTerminal
-    let look = PaneLook(surface: ChromePalette.make(terminal: terminal, agents: [:]).pane)
-    let halo = OverlayHaloLayer()
-    halo.draw(
-      OverlayRing(rect: bounds, outside: false), within: bounds, look: look,
-      increasedContrast: false, breathing: true)
-    let keyframes = try HaloKeyframes(halo)
-    try keyframes.draw(.dim, on: halo)
-    let dim = try haloLuminance(halo, on: look.surface.background.color.cgColor)
-    try keyframes.draw(.bright, on: halo)
-    let bright = try haloLuminance(halo, on: look.surface.background.color.cgColor)
-    let contrast = lightTheme ? (dim + 0.05) / (bright + 0.05) : (bright + 0.05) / (dim + 0.05)
-    #expect(
-      abs(bright - dim) > 0.02 && contrast > 1.12,
-      "dim \(dim) and bright \(bright) look alike")
+    let palette = ChromePalette.make(terminal: terminal, agents: [:])
+    let look = PaneLook(surface: palette.pane)
+    func topEdge(lightAt part: CGFloat) throws -> Double {
+      let halo = OverlayHaloLayer()
+      halo.draw(
+        CGRect(x: 30, y: 30, width: 200, height: 40),
+        within: CGRect(x: 0, y: 0, width: 260, height: 100), look: look,
+        colors: OverlayHaloLayer.colors(palette, look: look), increasedContrast: false,
+        traveling: true)
+      try halo.holdLight(at: part)
+      return try luminance(
+        of: halo, in: CGRect(x: 80, y: 28, width: 50, height: 2),
+        on: look.surface.background.color.cgColor)
+    }
+    let lit = try topEdge(lightAt: 0)
+    let unlit = try topEdge(lightAt: 0.5)
+    let contrast = (max(lit, unlit) + 0.05) / (min(lit, unlit) + 0.05)
+    #expect(contrast > 1.3, "lit \(lit) and unlit \(unlit) look alike")
   }
 
-  private func haloLuminance(_ halo: OverlayHaloLayer, on background: CGColor) throws -> Double {
-    let widthPx = Int(halo.bounds.width)
-    let heightPx = Int(halo.bounds.height)
+  private func luminance(of halo: OverlayHaloLayer, in sample: CGRect, on background: CGColor)
+    throws -> Double
+  {
+    let widthPx = Int(halo.frame.maxX)
+    let heightPx = Int(halo.frame.maxY)
     let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
     let context = try #require(
       CGContext(
         data: nil, width: widthPx, height: heightPx, bitsPerComponent: 8, bytesPerRow: widthPx * 4,
         space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.setFillColor(background)
-    context.fill(halo.bounds)
+    context.fill(CGRect(x: 0, y: 0, width: widthPx, height: heightPx))
+    // The layer's coordinates run down from the top, as the first row of the bitmap does.
+    context.translateBy(x: 0, y: CGFloat(heightPx))
+    context.scaleBy(x: 1, y: -1)
     halo.render(in: context)
     let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
-    // Sample the glow just beyond the solid rim and clear of the rounded corners.
-    let rows = 2..<5
-    let columns = (widthPx / 4)..<(widthPx * 3 / 4)
     var sum = 0.0
-    for y in rows {
-      for x in columns {
+    for y in Int(sample.minY)..<Int(sample.maxY) {
+      for x in Int(sample.minX)..<Int(sample.maxX) {
         let pixel = bytes + (y * widthPx + x) * 4
         let color = RGB(
           red: Double(pixel[0]) / 255, green: Double(pixel[1]) / 255, blue: Double(pixel[2]) / 255)
         sum += color.luminance
       }
     }
-    return sum / Double(rows.count * columns.count)
+    return sum / Double(sample.width * sample.height)
   }
 
-  @Test("with Reduce Motion a halo's glow holds still, and stops breathing when it is turned on")
-  func haloHoldsStill() {
+  @Test("the light runs from the theme's magenta through its accent to a bright or colored tip")
+  func lightIsTheThemes() {
+    for (background, foreground, dark) in [(RGB.black, RGB.white, true), (.white, .black, false)] {
+      let palette = ChromePalette.make(
+        terminal: ChromePalette.Terminal(background: background, foreground: foreground),
+        agents: [:])
+      let look = PaneLook(surface: palette.pane)
+      let colors = OverlayHaloLayer.colors(palette, look: look)
+      #expect(colors[0] == palette.personalHue("magenta"))
+      #expect(colors[1] == look.surface.accentText)
+      #expect(colors[2] == palette.personalHue("cyan"))
+      if dark {
+        #expect(colors[3].luminance > 0.8)
+      } else {
+        #expect(colors[3] == colors[2], "a tip in the text's near-black would look like a smudge")
+      }
+    }
+  }
+
+  @Test("with Reduce Motion a ring has no light and a brighter rim that holds still")
+  func ringHoldsStill() throws {
     let (_, still) = drawnHalo(reduceMotion: true)
-    #expect(still.glow.animationKeys() == nil)
-    #expect(still.glow.shadowRadius == OverlayHaloLayer.stillRadius)
-    #expect(still.glow.opacity == OverlayHaloLayer.stillOpacity)
+    #expect(!still.isTraveling)
+    #expect(still.light.allSatisfy { $0.isHidden && $0.animationKeys() == nil })
+    #expect(still.glow.source.animationKeys() == nil)
 
     let (backdrop, halo) = drawnHalo()
-    #expect(halo.isBreathing)
+    let faint = try #require(halo.rim.strokeColor).alpha
+    #expect(halo.isTraveling)
     backdrop.draw(
-      rings: [OverlayRing(rect: CGRect(x: 100, y: 100, width: 200, height: 40), outside: false)],
-      spotlight: nil, look: .standard, increasedContrast: false, reduceMotion: true)
-    #expect(!halo.isBreathing)
-    #expect(halo.glow.shadowRadius == OverlayHaloLayer.stillRadius)
+      rings: [Self.ringed], spotlight: nil, look: .standard, increasedContrast: false,
+      reduceMotion: true)
+    #expect(!halo.isTraveling)
+    #expect(try #require(halo.rim.strokeColor).alpha > 2 * faint)
+
+    backdrop.draw(
+      rings: [Self.ringed], spotlight: nil, look: .standard, increasedContrast: false,
+      reduceMotion: false)
+    #expect(halo.isTraveling)
+    #expect(halo.light.allSatisfy { !$0.isHidden })
   }
 
-  @Test("a halo already showing follows Reduce Motion and Increase Contrast when they change")
-  func haloFollowsSettingsLive() throws {
+  @Test("a ring already showing follows Reduce Motion and Increase Contrast when they change")
+  func ringFollowsSettingsLive() throws {
     let fixture = Fixture()
     fixture.answer = { request in
       var layout = self.shown(request)
@@ -983,68 +1030,43 @@ struct OverlayHostTests {
     }
     fixture.host.apply(changed(targets: [target()], cards: [card()]))
     fixture.host.layoutNow()
-    let halo = try #require(fixture.host.view.backdrop.luminousHalos.first)
-    #expect(halo.isBreathing)
+    let halo = try #require(fixture.host.view.backdrop.halos.first)
+    #expect(halo.isTraveling)
 
     fixture.host.reduceMotion = { true }
     fixture.host.increaseContrast = { true }
     fixture.host.refresh()
     fixture.host.layoutNow()
-    #expect(!halo.isBreathing)
+    #expect(!halo.isTraveling)
     #expect(!halo.backing.isHidden)
   }
 
-  @Test("with Increase Contrast a halo's rim is wider, over a stroke in the background color")
-  func haloWithIncreasedContrast() throws {
+  @Test(
+    "with Increase Contrast a ring's rim is wide and solid, over a stroke in the background color")
+  func ringWithIncreasedContrast() throws {
     let (_, halo) = drawnHalo(contrast: true)
-    #expect(halo.rim.lineWidth == OverlayHaloLayer.contrastRimWidth)
+    #expect(halo.rim.lineWidth == OverlayHaloLayer.contrastRimWidthPt)
+    #expect(halo.rim.strokeColor?.alpha == 1)
     #expect(!halo.backing.isHidden)
     #expect(halo.backing.lineWidth > halo.rim.lineWidth)
     #expect(halo.backing.path == halo.rim.path)
     #expect(halo.backing.strokeColor == PaneLook.standard.surface.background.color.cgColor)
-    let rim = try #require(halo.rim.path).boundingBoxOfPath
-    let half = halo.backing.lineWidth / 2
-    #expect(
-      rim.insetBy(dx: -half, dy: -half) == CGRect(x: 100, y: 100, width: 200, height: 40),
-      "the backing stroke stays inside the target too")
+    #expect(try innerEdge(of: halo.backing) == Self.ringed, "both strokes stay off the target")
   }
 
-  @Test("a halo outside its target glows past it but stays inside the window")
-  func haloOutside() throws {
-    let (_, halo) = drawnHalo(around: CGRect(x: 0, y: 0, width: 800, height: 30), outside: true)
-    #expect(halo.frame == CGRect(x: 0, y: 0, width: 800, height: 600))
-    let rim = try #require(halo.rim.path).boundingBoxOfPath
+  @Test("a ring at the window's edge keeps its whole rim inside it", arguments: [false, true])
+  func ringAtTheEdge(contrast: Bool) throws {
+    let window = CGRect(x: 0, y: 0, width: 800, height: 600)
+    let (_, halo) = drawnHalo(
+      around: CGRect(x: 0, y: 0, width: 800, height: 30), contrast: contrast)
     let half = halo.rim.lineWidth / 2
-    #expect(rim.minX - half >= 0 && rim.minY - half >= 0 && rim.maxX + half <= 800)
+    let rim = try #require(halo.rim.path).boundingBoxOfPath.insetBy(dx: -half, dy: -half)
+    #expect(window.contains(rim))
+    #expect(window.contains(halo.frame))
 
     let (_, offscreen) = drawnHalo(around: CGRect(x: 900, y: 900, width: 10, height: 10))
     #expect(offscreen.isHidden)
-    #expect(!offscreen.isBreathing)
-  }
-
-  @Test("a ring sits inside chrome it marks, outside the omni bar, and never past the window")
-  func ringGeometry() {
-    let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
-    let target = CGRect(x: 100, y: 100, width: 200, height: 40)
-    let inside = OverlayRing(rect: target, outside: false).path(lineWidth: 4, within: bounds)
-    #expect(inside == target.insetBy(dx: 2, dy: 2))
-
-    let outside = OverlayRing(rect: target, outside: true).path(lineWidth: 4, within: bounds)
-    let gap = OverlayRing.outsideGap + 2
-    #expect(outside == target.insetBy(dx: -gap, dy: -gap))
-
-    let atEdge = CGRect(x: 0, y: 0, width: 800, height: 30)
-    let clamped = OverlayRing(rect: atEdge, outside: true).path(lineWidth: 4, within: bounds)
-    #expect(clamped.minX == 2 && clamped.minY == 2 && clamped.maxX == 798)
-
-    let offscreen = CGRect(x: 900, y: 900, width: 10, height: 10)
-    #expect(OverlayRing(rect: offscreen, outside: false).path(lineWidth: 4, within: bounds).isNull)
-
-    #expect(OverlayRing.drawsOutside(.windowOmniBar))
-    #expect(OverlayRing.drawsOutside(.terminalMatch))
-    #expect(!OverlayRing.drawsOutside(.sidebarRow))
-    #expect(!OverlayRing.drawsOutside(.tab))
-    #expect(!OverlayRing.drawsOutside(.paneHeader))
+    #expect(!offscreen.isTraveling)
   }
 
   @Test("Reduce Motion puts a card up at once rather than fading it in")
@@ -1283,7 +1305,16 @@ struct OverlayPaletteTests {
   }
 }
 
-extension OverlayBackdropView {
-  /// The halos drawn in the look Zeno ships.
-  var luminousHalos: [OverlayHaloLayer] { halos.compactMap { $0 as? OverlayHaloLayer } }
+extension OverlayHaloLayer {
+  /// Holds the light still where it is a `part` of the way round its lap.
+  func holdLight(at part: CGFloat) throws {
+    for dash in light {
+      let travel = try #require(
+        dash.animation(forKey: Self.travelKey) as? CABasicAnimation)
+      let from = try #require(travel.fromValue as? CGFloat)
+      let to = try #require(travel.toValue as? CGFloat)
+      dash.removeAnimation(forKey: Self.travelKey)
+      dash.lineDashPhase = from + (to - from) * part
+    }
+  }
 }

@@ -2,7 +2,10 @@
 
 A mock lets a person choose between several looks for one piece of Zeno's window, in Zeno itself:
 
-    ./dev --mock halo
+    ./dev --mock <name>
+
+A mock lasts only until its look is chosen, so there may be none open: `tools/mocks/` holds a directory for each one,
+beside the `lib` they share.
 
 That builds this checkout and opens its Zeno on sample panes, with a panel that lists the looks. The panel, or
 `⌃⌥←`, `⌃⌥→` and `⌃⌥1` to `⌃⌥9`, flips between them while the window runs. A mock can have a counter too, such as how
@@ -34,8 +37,8 @@ finished once a look is chosen, and `--theme` shows how it stands in another the
 
 For a chat, a review, or an agent that cannot watch a screen, two forms open no window:
 
-    tools/mock halo --pictures out/     a PNG of each look
-    tools/mock halo --record out/       how each look moves
+    tools/mock <name> --pictures out/     a PNG of each look
+    tools/mock <name> --record out/       how each look moves
 
 `--record` writes a directory for each look:
 
@@ -51,8 +54,8 @@ It prints the lowest and highest brightness too, so a glow that hardly changes s
 time, however long each takes to draw, so they show the shape of a movement and not whether it runs smoothly. Only Core
 Animation's animations move in them; SwiftUI's are drawn at rest.
 
-Both take `--look 3` for one look only, and `--step 1` to run the sample's `next` action once first, which in `halo`
-moves the ring to the title bar.
+Both take `--look 3` for one look only, and `--step 1` to run the sample's `next` action once first, where it has one,
+to show the piece in another place.
 
 These are drawn by the app rather than by the window server, and that drawing ignores a layer's `shadowPath`: a glow
 that the path widens is narrower here than on screen. Choose in the live window.

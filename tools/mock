@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Opens this checkout's Zeno on sample panes, to choose between the looks of one mock.
 
-    tools/mock halo                      open it, and flip the looks from its panel
-    tools/mock halo --theme catppuccin-latte   in another theme than ~/.zeno/config.toml's
-    tools/mock halo --pictures out/      draw a PNG of each look instead, showing no window
-    tools/mock halo --record out/        record how each look moves instead, showing no window
+    tools/mock <name>                    open it, and flip the looks from its panel
+    tools/mock <name> --theme catppuccin-latte   in another theme than ~/.zeno/config.toml's
+    tools/mock <name> --pictures out/    draw a PNG of each look instead, showing no window
+    tools/mock <name> --record out/      record how each look moves instead, showing no window
 
 `./dev --mock <name>` builds first and then runs this. The Zeno it opens is the debug build itself,
 with its own core, daemon and terminals, in a home that is deleted when it quits. Settings come from
@@ -42,7 +42,7 @@ def main():
     names = sorted(path.parent.name for path in MOCKS.glob("*/init.lua"))
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("name", choices=names)
+    parser.add_argument("name", help="a directory in tools/mocks/ that holds an init.lua")
     parser.add_argument("--theme", help="a theme's name, in place of the configured one")
     parser.add_argument("--pictures", type=Path, metavar="DIR", help="write a PNG of each look")
     parser.add_argument(
@@ -56,6 +56,8 @@ def main():
         "--step", type=int, default=0, metavar="N",
         help="run the sample's `next` action N times first, where it has one")
     asked = parser.parse_args()
+    if asked.name not in names:
+        sys.exit(f"mock: {no_such_mock(asked.name, names)}")
     for built in (APP, CLI):
         if not built.exists():
             sys.exit(f"mock: no build at {built}. Run ./dev -b first.")
@@ -95,6 +97,12 @@ def main():
         if app:
             end(app, home)
         shutil.rmtree(home, ignore_errors=True)
+
+
+def no_such_mock(name, names):
+    if not names:
+        return f"no mock is open, so there is no {name}. docs/mocks.md says how to add one."
+    return f"there is no mock {name}. Open now: {', '.join(names)}."
 
 
 class Failure(Exception):

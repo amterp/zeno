@@ -105,6 +105,6 @@
   /// `tools/mocks/<name>/`.
   @MainActor
   enum Mocks {
-    static let all: [any MockChoices] = [halo]
+    static let all: [any MockChoices] = []
   }
 #endif

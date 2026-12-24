@@ -30,7 +30,8 @@ struct SheetVariant {
   let theme: Theme
   let sizePt: CGSize
   var sidebar = true
-  var haloPhase: HaloKeyframes.Phase?
+  /// How far round its lap to hold the light, in 0 to 1.
+  var lightAt: CGFloat?
   /// How far into a push animation's duration to draw it, from 0 to 1, or nil for no animation.
   /// The push eases out steeply, so 0.15 of its time is about half of its motion.
   var animationTimeFraction: Double? = nil
@@ -53,11 +54,11 @@ struct SheetVariant {
       slug: "sidebar-hidden", caption: "Sidebar hidden: traffic lights in the top-left header",
       theme: .dark, sizePt: standard, sidebar: false),
     SheetVariant(
-      slug: "halo-dim", caption: "Luminous Halo at its dimmest, with a card and spotlight",
-      theme: .dark, sizePt: standard, haloPhase: .dim),
+      slug: "halo-top", caption: "The ring with its light on the top edge, a card and a spotlight",
+      theme: .dark, sizePt: standard, lightAt: 0),
     SheetVariant(
-      slug: "halo-bright", caption: "Luminous Halo at its brightest, with a card and spotlight",
-      theme: .dark, sizePt: standard, haloPhase: .bright),
+      slug: "halo-far", caption: "The ring with its light half a lap further on",
+      theme: .dark, sizePt: standard, lightAt: 0.5),
     SheetVariant(
       slug: "split-start", caption: "Push animation at the start of a split to the right",
       theme: .dark, sizePt: standard, animationTimeFraction: 0),
@@ -94,22 +95,20 @@ struct SheetVariant {
     shell.window.setContentSize(sizePt)
     try await scene.stage(in: shell)
     #expect(!shell.window.isVisible, "the sheet draws windows that were never put on screen")
-    let haloSamplePt = try haloPhase.map { try freezeHalo($0, in: shell) }
+    let haloSamplePt = try lightAt.map { try holdLight(at: $0, in: shell) }
     let image = try SheetCapture.draw(shell.window)
     return SheetTile(
       slug: slug, caption: caption, sizePt: sizePt, image: image, haloSamplePt: haloSamplePt)
   }
 
-  private func freezeHalo(_ phase: HaloKeyframes.Phase, in shell: ZenoWindow) throws -> CGRect {
+  private func holdLight(at part: CGFloat, in shell: ZenoWindow) throws -> CGRect {
     let backdrop = shell.overlays.view.backdrop
-    let halo = try #require(backdrop.luminousHalos.first)
-    try HaloKeyframes(halo).draw(phase, on: halo)
+    let halo = try #require(backdrop.halos.first)
+    try halo.holdLight(at: part)
 
-    // Sample just inside the left edge, away from the rim, corners and card arrow.
-    let frame = halo.frame
-    let sample = CGRect(
-      x: frame.minX + 2, y: frame.minY + frame.height / 5,
-      width: 3, height: frame.height / 5)
+    // The rim's top edge, where a light at the start of its lap is at its brightest.
+    let rim = try #require(halo.rim.path).boundingBoxOfPath
+    let sample = CGRect(x: rim.minX + 130, y: rim.minY - 0.5, width: 50, height: 1)
     let content = try #require(shell.window.contentView)
     let inContent = backdrop.convert(sample, to: content)
     return CGRect(
@@ -167,7 +166,7 @@ final class SheetScene {
       header.hover(at: NSPoint(x: 24, y: header.bounds.midY))
     }
 
-    if variant.haloPhase != nil {
+    if variant.lightAt != nil {
       shell.overlays.reduceMotion = { false }
       shell.overlays.apply(overlays)
       shell.overlays.layoutNow()
@@ -341,11 +340,11 @@ final class SheetScene {
     card.answerable = true
     card.provenance = "lynx on laptop"
     var content = Zeno_OverlayCardContent()
-    content.title = "Review the Luminous Halo"
+    content.title = "Review the ring"
     content.tone = .warning
     var paragraph = Zeno_MarkdownBlock()
     var run = Zeno_MarkdownRun()
-    run.text = "Is the luminous halo around this pane legible over dense terminal text?"
+    run.text = "Is the ring around this pane legible over dense terminal text?"
     paragraph.paragraph.runs = [run]
     content.body = [paragraph]
     var looks = Zeno_OverlayCardButton()

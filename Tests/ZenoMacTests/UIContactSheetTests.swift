@@ -39,15 +39,15 @@ struct UIContactSheetTests {
     print("ui contact sheet: \(written.sheet.path)")
     for tile in written.tiles { print("  tile: \(tile.path)") }
 
-    let dim = try #require(tiles.first { $0.slug == "halo-dim" })
-    let bright = try #require(tiles.first { $0.slug == "halo-bright" })
-    let samplePt = try #require(dim.haloSamplePt)
-    try #require(bright.haloSamplePt == samplePt)
-    let dimPixels = try dim.luminances(in: samplePt)
-    let brightPixels = try bright.luminances(in: samplePt)
+    let near = try #require(tiles.first { $0.slug == "halo-top" })
+    let far = try #require(tiles.first { $0.slug == "halo-far" })
+    let samplePt = try #require(near.haloSamplePt)
+    try #require(far.haloSamplePt == samplePt)
+    let nearPixels = try near.luminances(in: samplePt)
+    let farPixels = try far.luminances(in: samplePt)
     let haloDelta =
-      zip(brightPixels, dimPixels).map { $0 - $1 }.reduce(0, +) / Double(dimPixels.count)
-    #expect(haloDelta > 0.02, "halo luminance increased by \(haloDelta)")
+      zip(nearPixels, farPixels).map { $0 - $1 }.reduce(0, +) / Double(farPixels.count)
+    #expect(haloDelta > 0.1, "the light brightened the top edge by \(haloDelta)")
 
     let start = try #require(tiles.first { $0.slug == "split-start" })
     let end = try #require(tiles.first { $0.slug == "split-end" })
