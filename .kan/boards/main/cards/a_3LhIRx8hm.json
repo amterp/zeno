@@ -5,26 +5,33 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "next",
   "comments": [
     {
       "id": "c_3LhISdxU3",
       "body": "Agent-approved: fixes a defect. The decision it amends is recorded at level none, and the change stays inside the app.",
       "author": "Alexander Terp",
       "created_at_millis": 1797915806237
+    },
+    {
+      "id": "c_3MwAo674K",
+      "body": "2026-12-24: built but not finished, `7ae291cb6` on local branch overnight2. Left out of 0.39.1 because it is a larger change than the last half hour before the freeze allows. Docs, the Fencil revision and tests are written. Left: zeno-seam's tests to the end, clippy, a headless trial (an earlier build of it opened a fully read conversation at its top after a relaunch), and a review. Card a_3MvU0K6OU holds the find bar and banner part.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798099024580
     }
   ],
   "created_at_millis": 1797915805973,
   "creator": "Alexander Terp",
   "description": "A message that arrives below the visible part of the conversation you are in is marked read at once, and nothing says it came: no banner, no Needs You card, unread stays 0, and nothing is drawn in the thread. It still counts as read after you leave with Esc.\n\nTo see it: have an agent post something longer than the pane, open the conversation (it opens at that message's top), and have the agent post again before you scroll down. Reproduced four times in a headless Zeno on 2026-12-21.\n\n`looking_at_conversation` (crates/zeno-seam/src/session/conversation.rs) asks only whether the conversation has the keyboard. The view knows whether its end is on screen (`atEnd` in Sources/ZenoMac/Conversation.swift) and does not tell the core. The Fencil decision `conversation-reading-and-composer-addressing` says the same thing and does not mention scrolling, so it needs amending with the fix.\n\nDone when a message that arrives out of sight stays unread until its start has been on screen, and the conversation shows that something new is below.",
   "id": "a_3LhIRx8hm",
-  "position": "Zq",
+  "position": "Zw",
   "provenance": "agent-approved",
   "title": "A message below the visible part of an open conversation counts as read",
   "type": "bug",
-  "updated_at_millis": 1798089251385,
+  "updated_at_millis": 1798099024998,
   "history": [
     {"field":"column","value":"next","at":1797915805973},
-    {"field":"column","value":"in-progress","at":1798089251385}
+    {"field":"column","value":"in-progress","at":1798089251385},
+    {"field":"column","value":"next","at":1798099024998}
   ]
 }

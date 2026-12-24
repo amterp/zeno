@@ -18,11 +18,11 @@
   "creator": "Alexander Terp",
   "description": "`zeno pane reopen` brought a Claude Code pane back as `claude --computer-use-helper --resume \u003csession\u003e`. The pane printed `[app-cu-helper] ready`, stayed `unknown`, and a message posted to it waited forever. `resume.command` in `zeno window --json` held that command, so Zeno took the command line of Claude Code's helper process for the agent's. Claude Code 2.1.357.\n\nDone when a helper process of the harness is never recorded as the pane's agent.\n\nRaised from tooling feedback a_3MpO7Z4ka (2026-12-23).",
   "id": "a_3MryVUOcJ",
-  "position": "b4Q",
+  "position": "b4c",
   "provenance": "agent-approved",
   "title": "pane reopen can resume Claude Code's computer-use helper instead of the agent",
   "type": "bug",
-  "updated_at_millis": 1798089033013,
+  "updated_at_millis": 1798099197991,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798089018810}
   ]

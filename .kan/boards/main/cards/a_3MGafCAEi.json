@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3MGb1y39p",
       "body": "agent-approved: it fixes a defect in what a person sees, overturns no recorded decision, and adds no interface, format or dependency.",
       "author": "Alexander Terp",
       "created_at_millis": 1797999934864
+    },
+    {
+      "id": "c_3MwmxvSUA",
+      "body": "2026-12-24: built in 3901619a5 on `overnight`, reviewed by a fresh agent. To check: open find in a narrow pane.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798100491397
     }
   ],
   "created_at_millis": 1797999920989,
   "creator": "Alexander Terp",
   "description": "The find bar keeps its width in a pane narrower than itself. The count is cut, and the next, previous and close buttons lie outside the pane.\n\nSeen while drawing the UI map; `tools/ui-map/ui-map serve` shows it as `panes.find-narrow`.",
   "id": "a_3MGafCAEi",
-  "position": "b7q",
+  "position": "Yta",
   "provenance": "agent-approved",
   "title": "The find bar runs off a narrow pane, with its arrows and close button out of reach",
   "type": "bug",
-  "updated_at_millis": 1797999934864,
+  "updated_at_millis": 1798100491696,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797999920989}
+    {"field":"column","value":"backlog-lo","at":1797999920989},
+    {"field":"column","value":"review","at":1798100491696}
   ]
 }

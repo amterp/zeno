@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3MvjDHq6j",
       "body": "2026-12-24: agent-approved. It fixes a defect. No interface, format or dependency.",
       "author": "Alexander Terp",
       "created_at_millis": 1798097963873
+    },
+    {
+      "id": "c_3Mwmx94W9",
+      "body": "2026-12-24: built in 2f4e3013b,d1b570398 on `overnight`, reviewed by a fresh agent. To check: a card with a long text scrolls inside its box. One that asks a question is as before: a_3MwSvd8mj.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798100490915
     }
   ],
   "created_at_millis": 1798097963605,
   "creator": "Alexander Terp",
   "description": "A plugin's or `zeno ui overlay` card with more in it than fits is drawn outside its own box. The background stops at the height the card was given, while the content keeps its full height, centered over it. The title, the close button and the lowest buttons end up over the terminals or past the window's edge, so a mouse cannot press them.\n\nExpected: the body is cut or scrolls, and the title, the close button and the actions stay inside the card.\n\nSteps: `zeno ui overlay` with `{\"window\":\"window-1\",\"at\":{\"role\":\"window\",\"position\":\"bottom_left\",\"inset_pt\":16}}`, six one-line paragraphs and four long actions; or `position: bottom_right` with a body of a few hundred words.\n\nWith `position: top_right` the long card is never drawn: it stays folded, and the pill says \"Showing all\" once pressed.\n\nFound by two QA testers on 2026-12-24 (f054, f055).",
   "id": "a_3MvjCZIsU",
-  "position": "b4Z",
+  "position": "Ytb",
   "provenance": "agent-approved",
   "title": "A card too tall for its place is drawn outside its own box",
   "type": "bug",
-  "updated_at_millis": 1798097963873,
+  "updated_at_millis": 1798100491212,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1798097963605}
+    {"field":"column","value":"backlog-hi","at":1798097963605},
+    {"field":"column","value":"review","at":1798100491212}
   ]
 }

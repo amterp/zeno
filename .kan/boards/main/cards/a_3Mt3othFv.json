@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3Mt3pSxCy",
       "body": "2026-12-23: agent-approved. It fixes a defect: configuration is meant to reload when saved. No interface, format or dependency.",
       "author": "Alexander Terp",
       "created_at_millis": 1798091606502
+    },
+    {
+      "id": "c_3MwmupNzH",
+      "body": "2026-12-24: built in 384416121,21d36bae9 on `overnight`, reviewed by a fresh agent. To check: move the target of a linked config.toml away and back.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798100489472
     }
   ],
   "created_at_millis": 1798091606300,
   "creator": "Alexander Terp",
   "description": "When `~/.zeno/config.toml` is a link, as dotfile managers make it, and the file it points at goes away and comes back, Zeno never reads it again. The \"could not read its config file\" error stays in the window, and later saves to the target change nothing, until somebody runs Reload Config. Switching a branch in a dotfiles repository can do this. A plain `config.toml` moved away and back recovers.\n\nCause: `ConfigWatcher` watches the config file and the directory beside it. For a link, that is the target file and the directory holding the link. While the target is gone nothing watches the place it will come back to.\n\nFix: for each config file that is a link, also watch the directory its target is in.\n\nFound by QA on 2026-12-23 (f031) and seen again by a second agent.",
   "id": "a_3Mt3othFv",
-  "position": "b4V",
+  "position": "Yte",
   "provenance": "agent-approved",
   "title": "A linked config.toml is never reread after its target goes away and comes back",
   "type": "bug",
-  "updated_at_millis": 1798091606502,
+  "updated_at_millis": 1798100489769,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1798091606300}
+    {"field":"column","value":"backlog-hi","at":1798091606300},
+    {"field":"column","value":"review","at":1798100489769}
   ]
 }

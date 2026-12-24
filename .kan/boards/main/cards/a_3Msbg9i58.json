@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3MsbgxkAW",
       "body": "2026-12-23: agent-approved. It fixes a plain mistake in how the bar looks, which the owner allowed for tonight's QA. No interface, format or dependency.",
       "author": "Alexander Terp",
       "created_at_millis": 1798090524918
+    },
+    {
+      "id": "c_3MwmrjZTY",
+      "body": "2026-12-24: built in a92803c55 on `overnight`, reviewed by a fresh agent. To check: type nonsense in the omni bar.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798100487557
     }
   ],
   "created_at_millis": 1798090524576,
   "creator": "Alexander Terp",
   "description": "Press cmd+p and type a word that matches nothing. The list goes, and a short box with only the typed text is left, which looks as if the bar were still loading. A line such as \"No matches\" would say so. Found by QA on 2026-12-23 (f005), 3 of 3.",
   "id": "a_3Msbg9i58",
-  "position": "b80",
+  "position": "Yti",
   "provenance": "agent-approved",
   "title": "The omni bar shows an empty box when nothing matches",
   "type": "bug",
-  "updated_at_millis": 1798090524919,
+  "updated_at_millis": 1798100487852,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1798090524576}
+    {"field":"column","value":"backlog-lo","at":1798090524576},
+    {"field":"column","value":"review","at":1798100487852}
   ]
 }

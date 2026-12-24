@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "next",
   "comments": [
     {
       "id": "c_3Mt3qb0vN",
       "body": "2026-12-23: agent-approved. It fixes a defect. keyboard-copy-mode says nothing about following output. No interface, format or dependency.",
       "author": "Alexander Terp",
       "created_at_millis": 1798091607212
+    },
+    {
+      "id": "c_3MwGk0mwW",
+      "body": "2026-12-24: built with tests, `615f16a46` on local branch overnight4. Left out of 0.39.1 because it changes core state close to the freeze. Left: a review, then cherry-pick.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798099252686
     }
   ],
   "created_at_millis": 1798091607001,
   "creator": "Alexander Terp",
   "description": "In keyboard copy mode, output that arrives below pulls the view down to the newest line. The copy cursor and the selection stay on their text but end up thousands of lines above, off screen, and only the badge says so. The next motion key jumps back to them. Pressing `y` in between copies text the person cannot see.\n\nExpected: while copy mode is on, the view stays where the cursor is, however much prints below, as in tmux and as when scrolled up by hand.\n\nSteps: in a pane whose program prints a lot, enter copy mode at the bottom (`cmd+shift+c`), press `k` a few times, and wait. If the view starts at the live bottom it follows the output.\n\nFound by QA on 2026-12-23 (f020) and seen again by a second agent.",
   "id": "a_3Mt3q2C1X",
-  "position": "b4W",
+  "position": "Zv",
   "provenance": "agent-approved",
   "title": "Copy mode's view follows new output away from the cursor and selection",
   "type": "bug",
-  "updated_at_millis": 1798091607213,
+  "updated_at_millis": 1798099253091,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1798091607001}
+    {"field":"column","value":"backlog-hi","at":1798091607001},
+    {"field":"column","value":"next","at":1798099253091}
   ]
 }
