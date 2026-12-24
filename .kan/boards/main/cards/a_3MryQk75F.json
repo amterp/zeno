@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-message-banner-can",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3Mryra2WN",
+      "body": "2026-12-23: agent-approved. It fixes a defect (test 1), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798089032344
+    }
+  ],
+  "created_at_millis": 1798089015850,
+  "creator": "Alexander Terp",
+  "description": "A message banner can be drawn over the find bar and hide the search field. The owner saw it while searching in a pane with cmd+f. Not reproduced since.\n\nDone when an open find bar stays visible and usable while banners are up. One way is to move the banner stack clear of it.\n\nWhere: probably `Sources/ZenoMac/FindBar.swift` and the placement of the banner stack.\n\nRaised from tooling feedback a_3MmMhJ7kI (2026-12-23).",
+  "id": "a_3MryQk75F",
+  "position": "a6",
+  "provenance": "agent-approved",
+  "title": "A message banner can cover the find bar",
+  "type": "bug",
+  "updated_at_millis": 1798089032344,
+  "history": [
+    {"field":"column","value":"next","at":1798089015850}
+  ]
+}

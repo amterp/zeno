@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "pane-clear-then",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MrysIJPz",
+      "body": "2026-12-23: agent-approved. It fixes a defect (test 1), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798089032788
+    }
+  ],
+  "created_at_millis": 1798089018131,
+  "creator": "Alexander Terp",
+  "description": "`zeno pane clear --then \"\u003cprompt\u003e\"` runs `/clear` on a Claude Code worker and then sometimes never types the prompt. The command exits 0, `zeno window --json` shows `pending: []`, and the pane sits idle as if finished. The daemon's log has `daemon.clear.asked then=true`, `daemon.compact.typed` and `daemon.compact.taken`, and nothing about the prompt. Seen seven times or more on 2026-12-22 and 2026-12-23, on panes on an SSH machine.\n\nTwo leads, neither confirmed. The new session shows Claude Code's greyed prompt suggestion on its prompt line, which may read as typed text. After the clear, the pane's `adapter` reads `silent` and stays so, though it reported before.\n\nDone when the prompt is typed, or a drop is logged with its reason and the caller is told.\n\nRaised from tooling feedback a_3MF7ejSKd (2026-12-23).",
+  "id": "a_3MryUPI14",
+  "position": "b4P",
+  "provenance": "agent-approved",
+  "title": "pane clear --then sometimes never types the prompt",
+  "type": "bug",
+  "updated_at_millis": 1798089032788,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798089018131}
+  ]
+}

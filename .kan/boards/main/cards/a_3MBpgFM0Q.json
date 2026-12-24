@@ -38,6 +38,12 @@
       "author": "Alexander Terp",
       "created_at_millis": 1797999178801,
       "updated_at_millis": 1797999188801
+    },
+    {
+      "id": "c_3MryurjBe",
+      "body": "2026-12-23: the owner asked for it to be built (\"yes lets do it\").",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798089034371
     }
   ],
   "created_at_millis": 1797988581713,
@@ -52,7 +58,7 @@
   ],
   "title": "Ring emphasis: one light in the theme's colors travels around the target",
   "type": "enhancement",
-  "updated_at_millis": 1798004995118,
+  "updated_at_millis": 1798089034372,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797988581713},
     {"field":"column","value":"next","at":1797999047856}

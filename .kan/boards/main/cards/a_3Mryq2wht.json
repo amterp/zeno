@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "zeno-window-says-when",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3Mryt1moa",
+      "body": "2026-12-23: agent-approved. It follows from the owner's confusion over this listing (test 1). Only the plain text changes; the JSON stays as it is.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798089033237
+    }
+  ],
+  "created_at_millis": 1798089031679,
+  "creator": "Alexander Terp",
+  "description": "`zeno window` lists a pane made with `--no-sidebar` like any other and does not say that the sidebar leaves it out. The owner and an agent both looked for the row and thought something was wrong.\n\nMark such a pane in the plain listing, for example `(not in the sidebar)`.",
+  "id": "a_3Mryq2wht",
+  "position": "b4S",
+  "provenance": "agent-approved",
+  "title": "zeno window says when a pane is left out of the sidebar",
+  "type": "enhancement",
+  "updated_at_millis": 1798089033237,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798089031679}
+  ]
+}

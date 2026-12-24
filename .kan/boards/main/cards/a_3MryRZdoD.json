@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "the-sidebar-s-edge",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3Mryrwa5r",
+      "body": "2026-12-23: agent-approved. It fixes a defect (test 1), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798089032568
+    }
+  ],
+  "created_at_millis": 1798089016353,
+  "creator": "Alexander Terp",
+  "description": "The owner on 0.39.0: \"it seems like the sidebar has two drag points, left one doesnt work or do anything, right one works\".\n\n`SidebarEdgeView` in `Sources/ZenoMac/ZenoWindow.swift` is the only grip in the code. One lead, not confirmed: it sets its cursor through `resetCursorRects`, and `layout()` moves it on every width change, so a stale cursor rect could show the resize cursor where the edge used to be.\n\nDone when the resize cursor appears only where a drag works.\n\nRaised from tooling feedback a_3MYHdKaAu (2026-12-23).",
+  "id": "a_3MryRZdoD",
+  "position": "a7",
+  "provenance": "agent-approved",
+  "title": "The sidebar's edge shows a second drag point that does nothing",
+  "type": "bug",
+  "updated_at_millis": 1798089032568,
+  "history": [
+    {"field":"column","value":"next","at":1798089016353}
+  ]
+}

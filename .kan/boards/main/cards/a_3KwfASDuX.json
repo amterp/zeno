@@ -6,15 +6,23 @@
     "backend"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MryuVP4p",
+      "body": "2026-12-23: agent-approved. It fixes a defect (test 1): a config that does not parse leaves the window without a workspace. It overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798089034150
+    }
+  ],
   "created_at_millis": 1797804665103,
   "creator": "Alexander Terp",
   "description": "Identified during review of a_3KIkx32Yh: when config.toml exists at launch but fails to parse, startup still skips sending the default machine-link configuration, leaving the local daemon workspace unattached and built-in workstation actions unavailable until a valid config is saved and reloaded.",
   "id": "a_3KwfASDuX",
   "position": "b78",
-  "provenance": "ai-proposed",
+  "provenance": "agent-approved",
   "title": "Config parse failure at launch skips workspace setup",
   "type": "bug",
-  "updated_at_millis": 1797804665103,
+  "updated_at_millis": 1798089034150,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797804665103}
   ]
