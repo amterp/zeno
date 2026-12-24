@@ -8,7 +8,8 @@
   ui-map resolve NOTE [TEXT]          mark a note done, with a last word
   ui-map changes                      list what changed in the UI since the map was last brought up to date
   ui-map check                        say which strings and screens name source that is gone
-  ui-map stamp                        record that the map is up to date, after a full render
+  ui-map stamp [--again]              record that the map is up to date, after a full render, and mark what changed;
+                                      --again adds to the marks of the last stamp instead of replacing them
 
 UPDATING.md beside this script says how to bring the map up to date.
 
@@ -19,14 +20,17 @@ clean or a removed worktree leaves them alone.
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -79,7 +83,7 @@ def screens():
 
 def the_map():
     return {"areas": [{"id": area, "title": title} for area, title in AREAS],
-            "screens": screens(), "copy": copy_entries(), "asOf": as_of_for_page()}
+            "screens": screens(), "copy": copy_entries(), "asOf": as_of_for_page(), "update": update_for_page()}
 
 
 # How old the map is
@@ -94,16 +98,9 @@ def is_ancestor(commit, of):
                           capture_output=True).returncode == 0
 
 
-def base_commit():
-    """The newest commit of main in this checkout. A branch's own commits get new names when it is rebased."""
-    found = []
-    for main in ("main", "origin/main"):
-        with contextlib.suppress(subprocess.CalledProcessError):
-            found.append(git("merge-base", "HEAD", main))
-    if not found:
-        sys.exit("ui-map: this checkout has no main branch to date the map by.")
-    # Either may be behind the other.
-    return found[-1] if is_ancestor(found[0], found[-1]) else found[0]
+def described_commit():
+    """The newest commit here that holds more than the stamp itself, which a map cannot name."""
+    return git("log", "-1", "--format=%H", "--", ".", f":!{AS_OF.relative_to(ROOT)}")
 
 
 def drawn_paths():
@@ -144,6 +141,18 @@ def as_of_for_page():
         return {"commit": commit[:9], "date": date, "filesChanged": len(changed_since(commit)[0])}
     except subprocess.CalledProcessError:
         return {"commit": commit[:9]}
+
+
+def update_for_page():
+    """What the last update changed: the date of the commit it is measured from, and a mark for each id."""
+    update = json.loads(AS_OF.read_text()).get("update") if AS_OF.exists() else None
+    if not update:
+        return {"since": "", "marks": {}}
+    try:
+        since = git("show", "-s", "--format=%cs", update["since"])
+    except subprocess.CalledProcessError:
+        since = update["since"][:9]
+    return {"since": since, "marks": {**update["strings"], **update["pictures"]}}
 
 
 def users_of_files():
@@ -203,7 +212,7 @@ def changes():
         print(git("log", "--no-merges", "--format=  %h %cs %s", f"{commit}..HEAD", "--", *known, *others))
 
 
-def stamp():
+def stamp(again):
     if not DRAWN_FROM.exists():
         sys.exit("ui-map: nothing has been drawn in full here. Run `ui-map render` with no --only first.")
     here = files_here()
@@ -212,12 +221,62 @@ def stamp():
                  f"Run `ui-map render` with no --only again.{indented(since)}")
     if wrong := [*stale_copy(), *lost_sources()]:
         sys.exit(f"ui-map: the map names things the source does not hold.{indented(wrong)}")
-    base = base_commit()
+    commit = described_commit()
+    if loose := [*differing(files_of(commit), here), *git("status", "--porcelain", "--", str(HERE / "copy")).splitlines()]:
+        sys.exit(f"ui-map: commit these first, so that the stamp can name a commit that holds them.{indented(loose)}")
+    before = json.loads(AS_OF.read_text()) if AS_OF.exists() else {}
+    shown = {"pictures": {screen["id"]: picture_hash(screen["id"]) for screen in screens()},
+             "strings": {entry["id"]: short_hash(entry["text"].encode()) for entry in copy_entries()}}
+    update = what_an_update_changed(before, shown, again)
     AS_OF.write_text(json.dumps(
-        {"commit": base, "screens": {screen["id"]: screen["sources"] for screen in screens()}}, indent=1) + "\n")
-    print(f"The map is up to date with {git('show', '-s', '--format=%h, %cs, %s', base)}")
-    if ahead := [path for path in differing(files_of(base), here) if not path.startswith(("Tests/", "tools/"))]:
-        print(f"Its pictures also hold what this branch changes in:{indented(ahead)}")
+        {"commit": commit, "update": update, "screens": {screen["id"]: screen["sources"] for screen in screens()}, **shown},
+        indent=1) + "\n")
+    print(f"The map is up to date with {git('show', '-s', '--format=%h, %cs, %s', commit)}")
+    for kind in ("pictures", "strings"):
+        print(f"{len(update[kind])} {kind} are marked as new or changed since {update['since'][:9] or 'the map began'}"
+              + indented(f"{item}: {mark['what']}" for item, mark in update[kind].items() if kind == "pictures"))
+
+
+def what_an_update_changed(before, shown, again):
+    """What is new or changed since the last stamp, for a person to go through.
+
+    A stamp that finds nothing keeps the marks of the one before, as a stamp made only because the
+    commit got a new name does.
+    """
+    marks = {}
+    for kind, now in shown.items():
+        then = before.get(kind, {})
+        marks[kind] = {item: {"what": "changed" if item in then else "new", "atMs": now_ms()}
+                       for item, value in now.items() if then.get(item) != value}
+    last = before.get("update")
+    if last and (again or not any(marks.values())):
+        for kind, now in shown.items():
+            for item, mark in last[kind].items():
+                if item in marks[kind]:
+                    marks[kind][item]["what"] = mark["what"]
+                elif item in now:
+                    marks[kind][item] = mark
+        return {"since": last["since"], **marks}
+    return {"since": before.get("commit", ""), **marks}
+
+
+def picture_hash(screen):
+    return short_hash(*(pixels((SCREENS / f"{screen}.{theme}.png").read_bytes()) for theme in ("dark", "light")))
+
+
+def pixels(png):
+    """A PNG's size and pixels. The rest differs between Macs: macOS adds the display's color profile."""
+    kept, at = [], len(b"\x89PNG\r\n\x1a\n")
+    while at < len(png):
+        length, kind = struct.unpack_from(">I4s", png, at)
+        if kind in (b"IHDR", b"IDAT"):
+            kept.append(png[at + 8:at + 8 + length])
+        at += length + 12
+    return kept[0] + zlib.decompress(b"".join(kept[1:]))
+
+
+def short_hash(*parts):
+    return hashlib.sha256(b"".join(parts)).hexdigest()[:12]
 
 
 # Notes
@@ -544,7 +603,7 @@ def main():
     resolve.add_argument("text", nargs="?", default="")
     commands.add_parser("changes")
     commands.add_parser("check")
-    commands.add_parser("stamp")
+    commands.add_parser("stamp").add_argument("--again", action="store_true")
     asked = parser.parse_args()
     match asked.command:
         case "render": render(asked.only)
@@ -554,7 +613,7 @@ def main():
         case "resolve": answer(asked.note, asked.text, resolve=True)
         case "changes": changes()
         case "check": check()
-        case "stamp": stamp()
+        case "stamp": stamp(asked.again)
 
 
 if __name__ == "__main__":

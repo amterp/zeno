@@ -21,6 +21,10 @@ Two kinds of item sit on the board: **screens** are pictures of Zeno's real view
 `Tests/ZenoMacTests/UIMap/`, and **copy** is strings listed in `copy/*.json`. Both are placed by `area`, then
 `group`.
 
+Each stamp keeps a hash of every picture and string, so the next one can mark what an update made new or changed.
+The page tags those, and "Only the N new or changed" shows them alone. A "good" from before the change no longer
+counts.
+
 ## Areas
 
 | id | Holds |

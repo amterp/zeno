@@ -180,7 +180,9 @@ function buildScreen(screen) {
   frame.style.width = `${screen.widthPt}px`;
   frame.style.height = `${screen.heightPt}px`;
   const node = el("figure", { class: "screen", "data-screen": screen.id, style: "margin:0" }, frame,
-    el("figcaption", { class: "caption" }, el("b", {}, screen.title), el("span", {}, screen.when)));
+    el("figcaption", { class: "caption" },
+      data.changeOf(screen.id) ? el("i", { class: "change" }, data.changeOf(screen.id)) : null,
+      el("b", {}, screen.title), el("span", {}, screen.when)));
   node.style.width = `${Math.max(screen.widthPt, 260)}px`;
   board.frames.set(screen.id, { screen, node, frame, image, w: screen.widthPt, h: screen.heightPt });
   return { node, screen };
@@ -194,7 +196,8 @@ export function wordPanel(title, words, below) {
       spoken.append(/^\{[^{}\s]+\}$/.test(piece) ? el("var", {}, piece.slice(1, -1)) : piece);
     }
     const row = el("div", { class: `word ${word.area === "cli" ? "mono" : ""}`, "data-word": word.id },
-      el("div", { class: "kind" }, word.kind.replace("-", " ")), spoken, el("div", { class: "when" }, word.when));
+      el("div", { class: "kind" }, word.kind.replace("-", " "),
+        data.changeOf(word.id) ? el("i", { class: "change" }, data.changeOf(word.id)) : ""), spoken, el("div", { class: "when" }, word.when));
     panel.append(row, ...below(word));
   }
   return panel;
