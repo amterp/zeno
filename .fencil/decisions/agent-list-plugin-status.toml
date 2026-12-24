@@ -76,3 +76,31 @@ for an agent's model and effort. Placing the status before the directory keeps t
 the directory remains on hover.'''
 change = "Draw the status on a helper's line too, just left of its marks and context bar, as the card asking for it said, with the entry's narrow-width rule."
 review = "The owner asked on the work's card (a_3Ecx8YyO8) for helper rows to draw the status just left of their marks and context bar with the entry's narrow-width rule; his exact words were not available to the recorder."
+
+[[revisions]]
+id = "75gj4u1i"
+base = "ltdbdd3f"
+date = 2026-12-24
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+At the far end of the entry's state line, under the context bar, so the chord, the context bar and
+the status form one right-hand column down the list (layout "Alt B"). It takes no line of its own and
+keeps the same right edge with or without a context bar. On an entry with no task line, whose marks
+sit on the state line, it sits just left of the marks. A helper listed under its parent's entry draws
+its status on its one line, just left of its marks and context bar. On either line the state is cut
+last: the status, the directory and a context bar on that line give way to it, and one left too little
+to read is left out, since its hover text has it. A state that goes on to text of any length, such as
+what an agent waits on, keeps its first word and gives way after that. The status comes before the
+directory. The pane header draws the status as before. When several plugins set a status on one pane,
+the list and the header draw the one from the plugin loaded last, so a person's own plugin's status
+wins over a built-in plugin's.
+'''
+why = '''
+The left column stays the pane's identity (callsign, task, directory) and the right column its
+telemetry, which aligns across rows at no extra height. The built-in `models` plugin uses this slot
+for an agent's model and effort. Placing the status before the directory keeps the column aligned;
+the directory remains on hover.'''
+change = "The state is now the last thing cut on its line. Keeping only the state's floor cut it to 'Blocke...' while the status and the context bar kept their room."

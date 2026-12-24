@@ -657,6 +657,16 @@ public enum SidebarModel {
     /// passing changes the row's value and is redrawn exactly when it shows something different.
     public var stateLine = ""
 
+    /// The start of `stateLine` that a narrow list still shows whole: all of it when the words are
+    /// Zeno's, and the state's word when it goes on to text of any length.
+    public var stateWord: String {
+      let goesOn =
+        agent.map {
+          $0.displayProgramStatus != nil || ["waiting", "unreachable"].contains($0.displayState)
+        } ?? true
+      return goesOn ? String(stateLine.prefix { $0 != " " }) : stateLine
+    }
+
     public var tabBlock: TabBlock?
     public var panel: TabBlock.Place? { tabBlock?.onScreen == true ? tabBlock?.place : nil }
     public var paneColor = ""

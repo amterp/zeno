@@ -72,6 +72,9 @@ final class SidebarRowView: NSView {
   /// The line under it: the state, then the directory.
   private let stateField = NSTextField(labelWithString: "")
   private let directoryField = NSTextField(labelWithString: "")
+  /// What the state field says, without the separator that a directory after it needs.
+  private var stateText = NSAttributedString()
+  private var stateSeparator = NSAttributedString()
   /// A plugin's status, at the far edge of the state line, under the context bar.
   private let statusField = NSTextField(labelWithString: "")
   private var machineTag: MachineTag?
@@ -164,7 +167,8 @@ final class SidebarRowView: NSView {
   var firstLineFrame: CGRect { firstLineView.frame }
   var taskLineFrame: CGRect? { taskField.superview == nil ? nil : taskField.frame }
   var stateLineFrame: CGRect? { stateField.superview == nil ? nil : stateField.frame }
-  var directoryFrame: CGRect? { directoryField.superview == nil ? nil : directoryField.frame }
+  var directoryFrame: CGRect? { drawsDirectory ? directoryField.frame : nil }
+  private var drawsDirectory: Bool { directoryField.superview != nil && !directoryField.isHidden }
   /// What a plugin's status says, and where, or nil when the entry draws none.
   var shownStatus: String? {
     statusField.superview == nil || statusField.isHidden ? nil : statusField.stringValue
@@ -173,19 +177,25 @@ final class SidebarRowView: NSView {
   var statusColor: NSColor? { shownStatus == nil ? nil : statusField.textColor }
   var iconFrame: CGRect? { icon.superlayer == nil ? nil : icon.frame }
   var keyFrames: [CGRect] { [firstKey, secondKey].compactMap { $0?.frame } }
-  var markFrames: [CGRect] { marks.map(\.frame) }
+  var markFrames: [CGRect] { marks.filter { !$0.isHidden }.map(\.frame) }
 
   /// Whether the first line gives the callsign all the room it asks for.
   var firstLineFits: Bool { firstLineView.frame.width >= ceil(firstLineView.fittingSize.width) }
 
   /// The directory a pane's entry ends in, or nil when it has none.
-  var shownDirectory: String? { directoryField.superview == nil ? nil : directoryField.stringValue }
+  var shownDirectory: String? { drawsDirectory ? directoryField.stringValue : nil }
 
   /// Whether a pane's entry gives its directory all the room it asks for, or nil when it has
   /// none. Meaningful after layout.
   var directoryFits: Bool? {
-    directoryField.superview == nil
-      ? nil : directoryField.frame.width >= ceil(directoryField.fittingSize.width)
+    drawsDirectory
+      ? directoryField.frame.width >= ceil(directoryField.fittingSize.width) : nil
+  }
+
+  /// Whether the state phrase is drawn whole, or nil when the row has none. Meaningful after layout.
+  var stateFits: Bool? {
+    stateField.superview == nil
+      ? nil : stateField.frame.width >= ceil(stateField.fittingSize.width)
   }
 
   /// The width the state phrase was given, or nil when the row has none.
@@ -588,30 +598,91 @@ final class SidebarRowView: NSView {
         color?.pushed(
           toward: palette.text, until: ChromePalette.minimumContrast, on: [background]
         ).color ?? dim
-      let line = NSMutableAttributedString(
+      stateText = NSAttributedString(
         string: row.stateLine,
         attributes: [
           .font: NSFont.systemFont(ofSize: 11, weight: loud ? .semibold : .regular),
           .foregroundColor: word, .paragraphStyle: Self.truncating(.byTruncatingTail),
         ])
-      if hasWhere {
-        line.append(
-          NSAttributedString(
-            string: " · ",
-            attributes: [
-              .font: NSFont.systemFont(ofSize: 11), .foregroundColor: dim,
-              .paragraphStyle: Self.truncating(.byTruncatingTail),
-            ]))
-      }
-      stateField.attributedStringValue = line
+      stateSeparator = NSAttributedString(
+        string: " · ",
+        attributes: [
+          .font: NSFont.systemFont(ofSize: 11), .foregroundColor: dim,
+          .paragraphStyle: Self.truncating(.byTruncatingTail),
+        ])
+      showState(beforeDirectory: hasWhere)
       addSubview(stateField)
     }
-    if !row.directoryName.isEmpty {
+    if hasWhere {
       directoryField.stringValue = row.directoryName
       directoryField.textColor = dim
       directoryField.toolTip = SidebarModel.abbreviated(row.directory, home: row.home)
       addSubview(directoryField)
     }
+  }
+
+  private func showState(beforeDirectory: Bool) {
+    let line = stateLine(beforeDirectory: beforeDirectory)
+    if !stateField.attributedStringValue.isEqual(to: line) {
+      stateField.attributedStringValue = line
+    }
+  }
+
+  private func stateLine(beforeDirectory: Bool) -> NSAttributedString {
+    let line = NSMutableAttributedString(attributedString: stateText)
+    if beforeDirectory { line.append(stateSeparator) }
+    return line
+  }
+
+  /// The width the state is given before anything else on its line: all of the state, except that
+  /// one going on to a message or to what it waits on may be cut after its first word.
+  private func stateReservePoints(beforeDirectory: Bool) -> CGFloat {
+    guard stateField.superview != nil, stateText.length > 0, let word = shown?.stateWord else {
+      return 0
+    }
+    let paddingPoints =
+      stateField.fittingSize.width - stateField.attributedStringValue.size().width
+    let whole = ceil(stateLine(beforeDirectory: beforeDirectory).size().width + paddingPoints)
+    guard word != stateText.string else { return whole }
+    let attributes = stateText.attributes(at: 0, effectiveRange: nil)
+    let wordPoints = (word + "…" as NSString).size(withAttributes: attributes).width
+    return min(whole, max(SidebarRowView.stateFloor, ceil(wordPoints + paddingPoints)))
+  }
+
+  private static func gapPoints(before mark: NSView) -> CGFloat {
+    mark is ContextBar ? 8 : SidebarRowView.markGap
+  }
+
+  /// Leaves the context bar out of a line that also has the state on it when the two do not fit in
+  /// `widthPoints`: the hover text says how full the context is.
+  private func fitContextBar(inWidthOf widthPoints: CGFloat) {
+    let marksWidthPoints = marks.reduce(0) {
+      $0 + $1.fittingSize.width + Self.gapPoints(before: $1)
+    }
+    let fits = widthPoints - marksWidthPoints >= stateReservePoints(beforeDirectory: false)
+    for case let bar as ContextBar in marks { bar.isHidden = !fits }
+  }
+
+  /// Puts the state and the directory in what `room` the line's other parts left them. The state
+  /// has its reserve first, and a directory left too little to read is left out, since its hover
+  /// text and the pane's header have it.
+  private func layoutState(in room: CGRect, centered: (NSSize, CGFloat, CGFloat) -> CGRect) {
+    let hasDirectory = directoryField.superview != nil
+    let directorySize = hasDirectory ? directoryField.fittingSize : .zero
+    let directoryWanted = ceil(directorySize.width)
+    let reserve = stateReservePoints(beforeDirectory: hasDirectory)
+    var directoryWidth = min(directoryWanted, max(0, room.width - reserve))
+    directoryField.isHidden = directoryWidth < min(directoryWanted, SidebarRowView.directoryFloor)
+    if directoryField.isHidden { directoryWidth = 0 }
+    var x = room.minX
+    if stateField.superview != nil {
+      showState(beforeDirectory: hasDirectory && !directoryField.isHidden)
+      let size = stateField.fittingSize
+      let width = min(ceil(size.width), max(0, room.width - directoryWidth))
+      stateField.frame = centered(size, x, width)
+      x += width
+    }
+    if hasDirectory { directoryField.frame = centered(directorySize, x, directoryWidth) }
   }
 
   /// A pane's first line: its callsign, in a style of its own - or the whole label for a pane
@@ -844,14 +915,15 @@ final class SidebarRowView: NSView {
   static let entryPadding: CGFloat = 5
   /// Between a line's text and what sits at its far edge.
   static let edgeGap: CGFloat = 6
-  /// The least a pane's state phrase keeps of its line when the directory takes room: a word and
-  /// its time, "Blocked 2m".
+  /// The least a pane's state phrase keeps of its line when it is cut.
   static let stateFloor: CGFloat = 56
   /// The least of a machine's tag worth drawing: a row too short for that much leaves it out, and
   /// its hover text still names the machine.
   static let tagFloor: CGFloat = 28
   /// The least of a plugin's status worth drawing in the list; its hover text says the rest.
   static let statusFloor: CGFloat = 24
+  /// The least of a directory's name worth drawing.
+  static let directoryFloor: CGFloat = 24
 
   /// The part of a row of `bounds` its highlight and tint fill: the card a person sees as the
   /// row, in from the list's edges, further inside a tab's raised panel.
@@ -994,14 +1066,15 @@ final class SidebarRowView: NSView {
     // an ellipsis and says all of itself on hover, and otherwise the state line's.
     func placeMarks(in line: CGRect) -> CGFloat {
       var lineRight = right
-      for mark in marks.reversed() {
+      for mark in marks.reversed() where !mark.isHidden {
         let size = mark.fittingSize
         mark.frame = centered(size, in: line, x: lineRight - size.width, width: size.width)
-        lineRight -= size.width + (mark is ContextBar ? 8 : SidebarRowView.markGap)
+        lineRight -= size.width + Self.gapPoints(before: mark)
       }
       return lineRight
     }
     let hasTask = taskField.superview != nil
+    fitContextBar(inWidthOf: hasTask ? .infinity : right - textLeft)
     if hasTask {
       let task = slot(SidebarRowView.textLineHeight)
       let taskRight = placeMarks(in: task)
@@ -1009,9 +1082,8 @@ final class SidebarRowView: NSView {
         taskField.fittingSize, in: task, x: textLeft, width: taskRight - textLeft)
     }
 
-    // The state, then the directory. The directory's last part is where the agent is, and cut to
-    // "ga…ry" it says nothing, so it is given its whole width first. The state gives way to it,
-    // never to less than a word's worth, and ends in an ellipsis when it does.
+    // The state, then the directory. The state is what the list is for, so everything else on its
+    // line gives way to it. The directory's last part comes next: cut to "ga…ry" it says nothing.
     var state = slot(SidebarRowView.textLineHeight)
     if !hasTask { state.size.width = max(0, placeMarks(in: state) - textLeft) }
     // A plugin's status at the far edge, under the context bar, so the chord, the bar and the
@@ -1020,7 +1092,7 @@ final class SidebarRowView: NSView {
     if statusField.superview != nil {
       let size = statusField.fittingSize
       let wanted = ceil(size.width)
-      let room = state.width - SidebarRowView.stateFloor - SidebarRowView.edgeGap
+      let room = state.width - stateReservePoints(beforeDirectory: false) - SidebarRowView.edgeGap
       let width = min(wanted, max(0, room))
       statusField.isHidden = width < min(wanted, SidebarRowView.statusFloor)
       if !statusField.isHidden {
@@ -1028,21 +1100,9 @@ final class SidebarRowView: NSView {
         state.size.width -= width + SidebarRowView.edgeGap
       }
     }
-    let stateSize = stateField.superview != nil ? stateField.fittingSize : .zero
-    let directorySize = directoryField.superview != nil ? directoryField.fittingSize : .zero
-    let stateWanted = ceil(stateSize.width)
-    let directoryWidth = min(
-      ceil(directorySize.width),
-      max(0, state.width - min(stateWanted, SidebarRowView.stateFloor)))
-    let stateWidth = min(stateWanted, max(0, state.width - directoryWidth))
-    if stateField.superview != nil {
-      stateField.frame = centered(stateSize, in: state, x: textLeft, width: stateWidth)
-    }
-    if directoryField.superview != nil {
-      directoryField.frame = centered(
-        directorySize, in: state, x: textLeft + stateWidth,
-        width: min(ceil(directorySize.width), state.width - stateWidth))
-    }
+    layoutState(
+      in: CGRect(x: textLeft, y: state.minY, width: state.width, height: state.height)
+    ) { size, x, width in centered(size, in: state, x: x, width: width) }
 
     if let pills {
       pills.frame = slot(SidebarRowView.pillsLineHeight)
@@ -1069,14 +1129,17 @@ final class SidebarRowView: NSView {
         x: x, y: line.minY + ((line.height - size.height) / 2).rounded(), width: max(0, width),
         height: size.height)
     }
+    let nameSize = firstLineView.fittingSize
+    var beforeStatePoints = ceil(nameSize.width) + SidebarRowView.edgeGap
+    if chipBadges.superview != nil { beforeStatePoints += ceil(chipBadges.fittingSize.width) }
+    fitContextBar(inWidthOf: right - line.minX - beforeStatePoints)
     var lineRight = right
-    for mark in marks.reversed() {
+    for mark in marks.reversed() where !mark.isHidden {
       let size = mark.fittingSize
       mark.frame = centered(size, x: lineRight - size.width, width: size.width)
-      lineRight -= size.width + (mark is ContextBar ? 8 : SidebarRowView.markGap)
+      lineRight -= size.width + Self.gapPoints(before: mark)
     }
     machineTag?.isHidden = true
-    let nameSize = firstLineView.fittingSize
     let nameWidth = min(ceil(nameSize.width), max(0, lineRight - line.minX))
     firstLineView.frame = centered(nameSize, x: line.minX, width: nameWidth)
     var cursor = line.minX + nameWidth
@@ -1089,12 +1152,11 @@ final class SidebarRowView: NSView {
     cursor += SidebarRowView.edgeGap
     // The status on the same terms as an entry's: after the callsign and the state's word, before
     // the directory, and left out rather than cut to something unreadable.
-    let stateWanted = stateField.superview != nil ? ceil(stateField.fittingSize.width) : 0
     if statusField.superview != nil {
       let size = statusField.fittingSize
       let wanted = ceil(size.width)
       let room =
-        lineRight - cursor - min(stateWanted, SidebarRowView.stateFloor) - SidebarRowView.edgeGap
+        lineRight - cursor - stateReservePoints(beforeDirectory: false) - SidebarRowView.edgeGap
       let width = min(wanted, max(0, room))
       statusField.isHidden = width < min(wanted, SidebarRowView.statusFloor)
       if !statusField.isHidden {
@@ -1102,18 +1164,10 @@ final class SidebarRowView: NSView {
         lineRight -= width + SidebarRowView.edgeGap
       }
     }
-    // The state when it has one to say, and the directory in whatever is left after it.
-    if stateField.superview != nil {
-      let size = stateField.fittingSize
-      let width = min(ceil(size.width), max(0, lineRight - cursor))
-      stateField.frame = centered(size, x: cursor, width: width)
-      cursor += width
-    }
-    if directoryField.superview != nil {
-      let size = directoryField.fittingSize
-      directoryField.frame = centered(
-        size, x: cursor, width: min(ceil(size.width), lineRight - cursor))
-    }
+    layoutState(
+      in: CGRect(
+        x: cursor, y: line.minY, width: max(0, lineRight - cursor), height: line.height)
+    ) { size, x, width in centered(size, x: x, width: width) }
   }
 
   private func layoutOtherRow() {

@@ -1912,7 +1912,7 @@ struct SidebarTests {
   @Test("a row shown again takes away what the row before it had")
   @MainActor func aReusedRowForgetsItsLastRow() {
     let sidebar = SidebarView(
-      frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
+      frame: NSRect(x: 0, y: 0, width: 280, height: 400))
     let busy = pane("local", "w1:p1", givenName: "build", directory: "/Users/a/src/zeno")
     var agent = PaneAgent(state: "blocked")
     agent.sinceMS = Int64((Date().timeIntervalSince1970 - 120) * 1000)
@@ -2338,6 +2338,7 @@ struct SidebarTests {
     _ pane: Roster.Pane, agent: PaneAgent, width: CGFloat
   ) throws -> SidebarRowView {
     let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: width, height: 400))
+    sidebar.clock = { now }
     sidebar.apply(roster: roster([pane]), agents: [pane.key: agent])
     let count = sidebar.drawnRows.count
     let views = (0..<count).compactMap { sidebar.rowView(at: $0) }
@@ -2355,8 +2356,7 @@ struct SidebarTests {
     var blocked = agent("blocked", since: 120)
     blocked.contextUsed = 40
     let view = try paneRowView(
-      pane("local", "w1:p1", givenName: "gallery", directory: "/Users/a/src/gallery"),
-      agent: blocked, width: width)
+      agentPane(directory: "/Users/a/src/gallery"), agent: blocked, width: width)
 
     #expect(view.shownDirectory == "gallery")
     #expect(view.directoryFits == true, "the directory was cut to make room for the state")
@@ -2382,6 +2382,7 @@ struct SidebarTests {
     let there = pane(long, "w1:p1", givenName: "review", directory: "/Users/a/src/gallery")
     let here = pane("local", "w1:p2", place: 2, givenName: "other", directory: "/src/x")
     let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: 200, height: 400))
+    sidebar.clock = { now }
     sidebar.apply(
       roster: roster([tab(long, panes: [there]), tab("local", place: 2, panes: [here])]),
       agents: [there.key: agent("blocked", since: 120)])
@@ -2459,7 +2460,7 @@ struct SidebarTests {
     #expect(view.markFrames.last?.maxX == width - SidebarRowView.paneTrailing)
     #expect(view.contextBarWidth == 32)
     #expect(task.maxX <= (view.markFrames.first?.minX ?? 0))
-    #expect(view.directoryFits == true)
+    #expect(view.stateFits == true)
   }
 
   @Test("a pane with no name and no title is two lines, with its marks at the end of the second")
@@ -2556,6 +2557,55 @@ struct SidebarTests {
     #expect(tight.shownStatus == nil)
   }
 
+  @Test(
+    "the state is the last thing on its line to be cut, after the status and the directory",
+    arguments: [200, 240, 280])
+  @MainActor func theStateIsCutLast(width: CGFloat) throws {
+    var crashed = agent("crashed", since: 120)
+    crashed.crash = "SIGSEGV"
+    var blocked = agent("blocked", since: 120)
+    for (var agent, says) in [(crashed, "Crashed · SIGSEGV 2m"), (blocked, "Blocked 2m")] {
+      agent.contextUsed = 40
+      agent.decorations = [status("opus·XH")]
+      let views = [
+        try paneRowView(agentPane(), agent: agent, width: width),
+        try paneRowView(agentPane(title: ""), agent: agent, width: width),
+      ]
+      for view in views {
+        #expect(view.shownStateText?.hasPrefix(says) == true)
+        #expect(view.stateFits == true, "\(says) was cut at \(width)")
+        #expect(
+          view.shownStateText?.hasSuffix(" · ") == (view.shownDirectory != nil),
+          "a separator with nothing after it")
+        if let directory = view.directoryFrame {
+          #expect(directory.width >= SidebarRowView.directoryFloor)
+          #expect(directory.maxX <= (view.statusFrame?.minX ?? width))
+        }
+      }
+    }
+
+    blocked.contextUsed = 40
+    blocked.decorations = [status("opus·XH")]
+    let helper = try listedHelper(blocked, width: width)
+    #expect(helper.shownStateText?.hasPrefix("Blocked 2m") == true)
+    #expect(helper.stateFits == true, "a helper's state was cut at \(width)")
+    if let mark = helper.markFrames.first {
+      #expect((helper.stateLineFrame?.maxX ?? 0) <= mark.minX)
+    }
+  }
+
+  @Test("a long reason for waiting is cut, and leaves the directory and the status their room")
+  @MainActor func aLongReasonGivesWay() throws {
+    var waiting = agent("waiting", waiting: "the whole test suite and then the release build")
+    waiting.decorations = [status("opus·H")]
+    let view = try paneRowView(
+      agentPane(directory: "/Users/a/src/atlas"), agent: waiting, width: SidebarModel.width)
+    #expect(view.shownDirectory == "atlas")
+    #expect(view.directoryFits == true)
+    #expect(view.shownStatus == "opus·H")
+    #expect((view.stateFieldWidth ?? 0) >= SidebarRowView.stateFloor)
+  }
+
   @Test("a named pane's task line is its name, and its title is in the hover text")
   @MainActor func aNamedPaneShowsItsName() throws {
     let view = try paneRowView(
@@ -2571,6 +2621,7 @@ struct SidebarTests {
       let there = agentPane(daemon, callsign: callsign)
       let here = pane("local", "w1:p2", place: 2)
       let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
+      sidebar.clock = { now }
       sidebar.apply(
         roster: roster([tab(daemon, panes: [there]), tab("local", place: 2, panes: [here])]),
         agents: [there.key: agent("blocked", since: 120)])
@@ -2592,7 +2643,7 @@ struct SidebarTests {
     let cut = try #require(long.machineTagFrame)
     #expect(long.firstLineFits, "a long machine name cut the callsign")
     #expect(cut.maxX <= (long.keyFrames.first?.minX ?? 0), "the tag ran under the chord")
-    #expect(long.directoryFits == true)
+    #expect(long.stateFits == true)
 
     // A callsign that leaves the tag no room worth reading leaves it out; hovering names it.
     let crowded = try entry(on: "devenv", callsign: "a-callsign-as-long-as-they-come")
@@ -2765,6 +2816,7 @@ struct SidebarTests {
       hidden: [tab("local", "w1:t2", place: 0, panes: [helper])])
     let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: width, height: 400))
     sidebar.helpersOpen = [parent.key]
+    sidebar.clock = { now }
     sidebar.apply(roster: roster, agents: [parent.key: agent("working"), helper.key: helperAgent])
     _ = sidebar.drawnRows
     let view = try #require(sidebar.rowView(at: 2))
