@@ -371,6 +371,7 @@ skip_state_update = true
 shows = "its /login menu"
 contains = ["esc to cancel"]
 regex = ['▔{3}\s*\n\s*Login\s*\n', '(?i)opening\s+browser\s+to\s+sign\s+in|paste\s+code\s+here\s+if\s+prompted']
+not = [{ regex = ['(?m)^\s*─{3}'] }]
 
 # Once Claude Code's feedback tool drafts a bug report, 2.1.302 leaves a box above the prompt
 # until somebody answers it, and the box takes digits: "1 to review · 2 to send · 0 to dismiss".

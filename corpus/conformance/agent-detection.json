@@ -190,6 +190,20 @@
       }
     },
     {
+      "name": "claude: a permission prompt below a quoted /login screen still blocks",
+      "why": "An agent's answer can quote the browser sign-in that /login leads to. A session draws a horizontal rule and that menu does not, so the quote is not taken for the menu.",
+      "given": {
+        "agent": "claude",
+        "screen": "⏺ Choosing a Claude account in /login draws this:\n\n  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n    Login\n\n    Paste code here if prompted\n    >\n\n    esc to cancel\n\n────────────────────────────────────────────────────────────\n Bash command\n\n   rm -rf ./no-such-dir\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel · Tab to amend\n",
+        "title": "✳ Claude Code"
+      },
+      "expect": {
+        "state": "blocked",
+        "rule": "generic_permission_prompt",
+        "visible": true
+      }
+    },
+    {
       "name": "claude: a session quoting the first-run screens is still at work",
       "why": "first_run_theme, first_run_security_notes and login_method sit above every working rule and read words, so each stands aside when a horizontal rule is in its region: none of those screens draws one, and a session always does, as the top of its prompt box. Here an agent prints this repository's recording of them mid-turn. No herdr test: the rules are Zeno's.",
       "given": {
