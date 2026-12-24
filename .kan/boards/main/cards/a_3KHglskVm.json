@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KHgmcknw",
       "body": "2026-12-19 re-triage: promoted to agent-approved (follows from built-in tour polish; gate on built-in plugin status with no public Lua API change, passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797707012541
+    },
+    {
+      "id": "c_3Mv4yBy4Q",
+      "body": "2026-12-24: built in 16865af0f on `overnight`, reviewed by a fresh agent. To check: no card or omni bar question says 'tour on local'.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798096416911
     }
   ],
   "created_at_millis": 1797707012250,
   "creator": "Alexander Terp",
   "description": "Every built-in Zeno Tour overlay card renders `tour on local` in its bottom-left footer (the generic `\u003cplugin\u003e on \u003cdaemon\u003e` attribution line), which reads like internal plumbing jargon in a user-facing onboarding guide.\n\nFix: omit or replace the generic `\u003cplugin\u003e on \u003cdaemon\u003e` attribution footer for built-in overlays like `tour` in `Sources/ZenoMac/Overlays/OverlayCard.swift`, gated on built-in plugin status (do not add a public Lua opt-out flag).\n\nRaised from tooling feedback a_3JbHpWN1V (2026-12-19).",
   "id": "a_3KHglskVm",
-  "position": "b6x",
+  "position": "Yu6",
   "provenance": "agent-approved",
   "title": "Hide 'tour on local' plugin attribution footer on built-in tour overlay cards",
   "type": "enhancement",
-  "updated_at_millis": 1797707012541,
+  "updated_at_millis": 1798096417311,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797707012250}
+    {"field":"column","value":"backlog-lo","at":1797707012250},
+    {"field":"column","value":"review","at":1798096417311}
   ]
 }
