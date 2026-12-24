@@ -208,6 +208,9 @@ public final class FindBar {
     // The pane draws itself with a GPU layer underneath this, so anything opaque here would
     // be a rectangle of window colour over a terminal. Only the bar itself paints.
     view.layer?.backgroundColor = .clear
+    // In a pane at the top of the window the bar would otherwise be drawn clear of the title bar,
+    // which its pane's header already is, and lower than it says it is.
+    view.safeAreaRegions = []
     return view
   }()
 
