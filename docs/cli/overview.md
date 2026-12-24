@@ -219,8 +219,8 @@ afterwards and can move it, so front is what Zeno asks for rather than a guarant
 that drops it altogether, as Debian's does, still leaves `zeno` at the end of the `PATH`,
 which Zeno appends once the profile has run; that is how a pane on an SSH machine finds it.
 
-Outside a pane, add `~/.zeno/bin` to your shell's `PATH`. If you still have a Homebrew link
-to the CLI in `/Applications`, either command can drive your pane through `$ZENO_SOCKET`.
+Outside a pane, add `~/.zeno/bin` to your shell's `PATH`, unless Homebrew installed Zeno and so
+put a `zeno` there already. Either command can drive your pane, through `$ZENO_SOCKET`.
 
 ## With no window
 
@@ -286,14 +286,18 @@ that ran the command.
 installer in a new tab on the Mac. In those cases the CLI prints the new pane's callsign. After
 an upgrade, the app updates remote daemons when they reconnect.
 
-The installer needs `gh` signed in to GitHub with access to `amterp/zeno` and `rad` on the pane's
-`PATH`. It checks for a newer release only when you ask. If the installed version is current or
-newer, the app stays open. Otherwise the installer verifies the download, moves the old app
-aside and opens the replacement. The daemon keeps your panes running through the swap.
+The installer needs only what macOS comes with. It checks for a newer release only when you ask. If
+the installed version is current or newer, the app stays open. Otherwise the installer downloads
+the release from GitHub, checks who signed it, moves the old app aside and opens the replacement.
+The daemon keeps your panes running through the swap.
 
-Only a release installation at `/Applications/Zeno.app` with the bundled installer can upgrade
-itself. For a first install or to upgrade an older Homebrew build, run `./tools/install-release`
-from a current checkout. See `zeno docs limits` for version checks and rollback.
+Zeno 0.39.0 and earlier upgrade with an older installer, which needs `gh` signed in to GitHub and
+`rad` on the pane's `PATH`.
+
+Only a release at `/Applications/Zeno.app` can upgrade itself, whether Homebrew or
+`tools/install-release` put it there. `brew upgrade --cask zeno` works too, but deletes the old app
+rather than keeping it for a rollback. Homebrew leaves alone an app that has already upgraded
+itself to the cask's version or past it. See `zeno docs limits` for version checks and rollback.
 
 ## Output
 

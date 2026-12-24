@@ -42,7 +42,7 @@ behind, a question's answers, offered with `--option`, drawn as buttons under it
 where Tab reaches them and no digit picks one, a group's conversation drawn in its own pane with what was for you standing out, what each member is doing and why it has not read, and a message box that posts as you and is left with
 Esc, a conversation with one agent on that agent's row, every group you are in opened, left or deleted from a
 Conversations menu on an agent's right-click and in the Window menu, compacting an agent's context when asked or once it is full enough, and telling it to compact itself before that, at thresholds set by harness, directory or pane, restarting an agent in its session from its
-notice, its menus or the CLI, upgrading Zeno from a private GitHub release through its menu or `zeno upgrade`, installing a
+notice, its menus or the CLI, upgrading Zeno from its latest GitHub release through its menu or `zeno upgrade`, installing a
 harness's adapter through the harness's own plugin command, which also tells each agent its callsign and
 Zeno's verbs as its session starts and gives it the `zeno` skill, with `zeno window` saying whose adapter is not reporting,
 a pane's detection explained rule by rule, against a manifest not yet saved too, and its screen captured to a file a
@@ -239,7 +239,7 @@ and an agent told "split two panes below you and start an agent in each" can do 
 pane, `--window window-2` says which window a command is about.
 
 **Zeno refreshes `~/.zeno/bin/zeno` on every launch.** The link points at the running
-app's CLI. A link left by Homebrew points into `/Applications`. Both read `$ZENO_SOCKET` and
+app's CLI. The one Homebrew makes points into `/Applications`. Both read `$ZENO_SOCKET` and
 `$ZENO_PANE`, so either one drives the window holding the pane.
 
 Front of the `PATH` is what Zeno asks for rather than what you necessarily get. A login shell
@@ -306,21 +306,24 @@ Dock launch gets rather than the pane's. Build first with `./dev -b`.
 change on a Mac somebody is using. `zeno window screenshot` pictures its window and `zeno input` clicks and types in
 it, which only a headless Zeno allows (`docs/cli/headless.md`).
 
-**`tools/install-release` installs the latest private GitHub release.** It uses authenticated
-`gh`, checks the ZIP digest, signing identity, notarization and version, then hands the bundle
-to `tools/install-main` with Rad. A release install ships both scripts so the menu and CLI can
-run the same upgrade without a checkout. Use `--dry-run` to verify without swapping.
+**`tools/install-release` installs the latest GitHub release**, and is what `zeno upgrade` and the app menu run.
+It downloads the ZIP with `curl`, checks that Zeno's own Developer ID signed the app, that Apple notarized it and
+that it is the version asked for, then hands it to `tools/install-bundle`, which replaces the app. A bundle ships both.
+They are bash and use only what macOS comes with, since a person's Mac has neither `gh` nor Rad. Use `--dry-run` to
+check a release without installing it.
 
 **`tools/install-main` makes a commit of main the everyday Zeno.** It builds in a scratch worktree for the
 installed app's install and signs with the keychain's Developer ID when available. The version is one patch
 past the workspace, installed app and running daemon so that the new daemon takes over the panes. The next
-minor release can take them over again. Use `--dry-run` to preview the build or `--bundle` for an existing bundle.
+minor release can take them over again. Use `--dry-run` to preview the build. It installs through
+`tools/install-bundle` too, which takes a bundle you already have with `--bundle`.
 
 Both installers ask before replacing the app unless given `--yes`. An explicit menu or CLI upgrade supplies
-that flag. The swap saves the old app in `~/Library/Application Support/Zeno/backups/`, prints a rollback
-command, and reopens a running app. Replacement and rollback launches keep the `ZENO_HOME` it ran in and a
-basic login environment. They discard the installing pane's identity, harness credentials and job-scheduler
-job tags.
+that flag. The new app is copied beside the old one before Zeno quits, so a failed download or copy leaves the
+old one running, and a failed swap puts it back. The swap saves the old app in
+`~/Library/Application Support/Zeno/backups/`, prints a rollback command, and reopens a running app. Replacement
+and rollback launches keep the `ZENO_HOME` it ran in and a basic login environment. They discard the installing
+pane's identity, harness credentials and job-scheduler job tags.
 
 **`ZENO_SIGN_IDENTITY` is what makes a bundle somebody else can run**, and `./dev --notarize` is the rest of it.
 Set the variable to a Developer ID and the same `--bundle` signs with it instead, under the hardened runtime and with
@@ -336,17 +339,21 @@ another name. On a machine whose keychain is locked, `ZENO_NOTARY_KEY`, `ZENO_NO
 
 A release is Apple Silicon only. Both `--notarize` and `tools/install-release` check the architecture.
 
-**`./release minor` cuts a private release** (or `major`, or `patch`), all of it on this Mac; GitHub only hosts
+**`./release minor` cuts a release** (or `major`, or `patch`), all of it on this Mac; GitHub only hosts
 the tag and the ZIP. Write `packaging/release-notes/<version>.md` first. Docker has to be running, and the
 keychain has to hold the Developer ID and the `notarytool` profile, with `codesign` allowed to use the
 Developer ID's private key without asking. The script checks all of that before the gate, with a trial
 signature for the last. It bumps the version, updates protocol baselines, runs `./dev`, `./dev --linux` and
 `./dev --contract`, commits, builds and notarizes the app, and checks the signature, notarization and version of
 what is in the ZIP. Only then does it push the commit it built to main and as the tag, upload the ZIP to a draft
-release, download and check that, and publish it. Run it again after an interruption and it picks up where it
-stopped: the cask in this repository says which release is under way, and `.build/release-<version>/` holds the
-ZIP and says which commit was gated and built. Without that record the gate runs again. The public Homebrew tap
-stays untouched. Running the script authorizes the pushes.
+release, download and check that, and publish it. Last, it downloads the release again with no GitHub login, as a
+stranger would, and pushes the cask to [the Homebrew tap](https://github.com/amterp/homebrew-tap). Run it again after
+an interruption and it picks up where it stopped: the cask in this repository says which release is under way, and
+`.build/release-<version>/` holds the ZIP and says which commit was gated and built. Without that record the gate
+runs again. Running the script authorizes the pushes.
+
+`./release patch --prepare` stops before the first push, and the same command without the flag publishes what it
+built. It refuses to if anything but the board has changed on main since.
 
 `./dev --contract` is the exception that stays out of the gate. It launches the real app against a real
 zeno-daemon and reads its run log to see what connected, so it needs a logged-in GUI session - which the default
@@ -523,8 +530,8 @@ regenerates on demand; a normal build does it only when the schema's hash change
   `harness-catalog`) - and `extras/api-client-go`, a client of the API generated from its published schema,
   which the gate neither builds nor runs.
 - `packaging/` is everything that exists only so that Zeno can leave this machine: the icon and its source, the
-  signing entitlements, the local cask and `release-notes/<version>.md`. `./release` puts those
-  notes above the install instructions.
+  signing entitlements, the Homebrew cask, which `./release` copies to the tap, and `release-notes/<version>.md`,
+  which it puts above the install instructions.
 - `licenses/` is what the bundle carries about software that is not ours. `THIRD-PARTY.md` is generated by
   `tools/licenses.py` from the dependency graph and the gate fails when it stops describing what the binaries
   contain; `NOTICE` covers what ships as a whole file rather than compiled in.
