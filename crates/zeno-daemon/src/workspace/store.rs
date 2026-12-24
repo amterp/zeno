@@ -478,7 +478,11 @@ pub(crate) mod tests {
             open: true,
             focused_float: None,
         };
-        let second = WindowRecord { open: false, ..WindowRecord::new(WindowName::new("window-2")) };
+        let second = WindowRecord {
+            open: false,
+            presentation: Presentation::default().with_hidden_collapsed(false),
+            ..WindowRecord::new(WindowName::new("window-2"))
+        };
         WorkspaceState::from_parts(Parts {
             workspace_rev: 7,
             daemons: vec![
