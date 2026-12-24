@@ -5,25 +5,32 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3MBpdyfTm",
       "body": "2026-12-22 re-triage: approved - the owner asked for this in his own words, and nothing left to settle needs him.",
       "author": "Alexander Terp",
       "created_at_millis": 1797988580185
+    },
+    {
+      "id": "c_3Mw9wrRul",
+      "body": "2026-12-24: built in 168d608fa on `overnight`, reviewed by a fresh agent. To check: drag the slider on the tour's canvas.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798098991571
     }
   ],
   "created_at_millis": 1797988580018,
   "creator": "Alexander Terp",
   "description": "The Token TTL slider on the tour's canvas runs from 4 to 48 hours in steps of 4, so the thumb, the number and the bar all jump. The owner: \"this demo with discrete slider steps is unsatisfying, ideally it's continuous\".\n\nLet the thumb move freely (`step=\"any\"`), with the bar, color and risk text following on every input event. Show and send the value rounded to a whole hour: `tour.canvas_reply` already takes any integer from 4 to 48. Blend the bar from one risk color to the next. Check the text for values such as 17h, since step 8 repeats the number.\n\nWhere: `plugins/tour/lib/canvas.lua`.\n\nRaised from tooling feedback a_3M599ArnS (2026-12-22).",
   "id": "a_3MBpdVDGi",
-  "position": "b7l",
+  "position": "Ytq",
   "provenance": "approved",
   "title": "Tour step 7: let the canvas's slider move continuously",
   "type": "enhancement",
-  "updated_at_millis": 1797988580186,
+  "updated_at_millis": 1798098991877,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797988580018}
+    {"field":"column","value":"backlog-lo","at":1797988580018},
+    {"field":"column","value":"review","at":1798098991877}
   ]
 }

@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "close-tab-run-about",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3Mvq4TcmR",
+      "body": "2026-12-24: agent-approved. It fixes a defect. No interface, format or dependency. An agent that runs it ends other agents' work.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798098227494
+    }
+  ],
+  "created_at_millis": 1798098227199,
+  "creator": "Alexander Terp",
+  "description": "`zeno action run core.close_tab --pane \u003cpane\u003e` closes the tab on screen, not the one holding the named pane. It prints nothing and asks nothing first, so every agent in the tab on screen ends. `--help` calls `--pane` \"The pane the action runs about\", and `core.close_pane --pane` does honor it.\n\nExpected: the named pane's tab closes. An action that has no use for a pane refuses one by name rather than ignoring it.\n\nCheck every built-in action for the same slip, those that act on a tab or a window first.\n\nFound by QA on 2026-12-24 (f062).",
+  "id": "a_3Mvq3jg3o",
+  "position": "b4a",
+  "provenance": "agent-approved",
+  "title": "Close Tab run about a pane closes the tab on screen instead",
+  "type": "bug",
+  "updated_at_millis": 1798098227494,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798098227199}
+  ]
+}

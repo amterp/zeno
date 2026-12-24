@@ -6,28 +6,35 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3MBpYPniv",
       "body": "2026-12-22 re-triage: approved - the owner asked for this in his own words, and nothing left to settle needs him.",
       "author": "Alexander Terp",
       "created_at_millis": 1797988576739
+    },
+    {
+      "id": "c_3Mw9v9rM9",
+      "body": "2026-12-24: built in d31bb4a0a on `overnight`, reviewed by a fresh agent. To check: tour step 4, and what it says after a wrong float.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798098990511
     }
   ],
   "created_at_millis": 1797988576575,
   "creator": "Alexander Terp",
   "description": "On step 4/10, \"Omni bar and floating panes\", the owner floated `dodo` and the tour stayed put with no feedback. Only `mole`, the card's own pane, counts (`crates/zeno-core/src/overlay/observe.rs`). He called the step \"a bit error prone and hard to follow; needs to be clear that floating mole is the goal, the user should know how to get to that outcome\".\n\nWhat makes it hard to follow:\n- The goal comes second. The title names two features, and the first sentence is about finding commands.\n- The card does not say what to type, or that Float Pane acts on the focused pane.\n- It introduces Float Pane in Window, a second similar command, before the first is done.\n- The highlight is on the whole title bar, which is neither `mole` nor the omni bar.\n\nSuggested shape: title the card with the goal (\"Float `mole` over this tab\"), list the steps in order with keys from the person's own bindings, and highlight `mole`. When another tour pane is floated, either accept it or say \"That floated `dodo`. Now float `mole`.\" Check the other observed steps, such as zoom on step 3, for the same dead end.\n\nLetting `observe` take several panes would add to the plugin API. Prefer a fix inside `plugins/tour`.\n\nRaised from tooling feedback a_3M533ttcM (2026-12-22).",
   "id": "a_3MBpXxjgc",
-  "position": "YzY",
+  "position": "Yts",
   "provenance": "approved",
   "related": [
     "a_3KHgiot2O"
   ],
   "title": "Tour step 4: make floating the tour's pane the clear goal, and accept or explain a wrong float",
   "type": "enhancement",
-  "updated_at_millis": 1797988617685,
+  "updated_at_millis": 1798098990838,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797988576575}
+    {"field":"column","value":"backlog-hi","at":1797988576575},
+    {"field":"column","value":"review","at":1798098990838}
   ]
 }

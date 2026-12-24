@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-banner-is",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MvU0wqjK",
+      "body": "2026-12-24: agent-approved. It fixes a defect. No interface, format or dependency. Minor.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798097379627
+    }
+  ],
+  "created_at_millis": 1798097379392,
+  "creator": "Alexander Terp",
+  "description": "A banner is drawn shorter than it needs to be whenever a find bar is open anywhere in the window, even in a pane that is not under the banner.\n\nCause: `OverlayHost.messageRoomPt` measures the room for banners from the find bars across the whole width, not only those in the banners' column.\n\nCounting only the column was tried and taken back. The column is known only once a banner has been placed, so the room depended on the last layout, and with the omni bar over the column the layout could repeat without end. A fix has to remember the column from the last placement that had a rect, keep it while the banners are folded, and clear it when the window's safe area changes or the banners go.",
+  "id": "a_3MvU0K6OU",
+  "position": "b89",
+  "provenance": "agent-approved",
+  "title": "A banner is shortened by a find bar that is not in its way",
+  "type": "bug",
+  "updated_at_millis": 1798097379627,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798097379392}
+  ]
+}

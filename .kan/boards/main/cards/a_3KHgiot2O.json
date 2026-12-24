@@ -5,25 +5,32 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3KHgjVKhW",
       "body": "2026-12-19 re-triage: promoted to agent-approved (follows from built-in tour; copy improvement only, passes all four AGENTS.md tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797707010618
+    },
+    {
+      "id": "c_3Mw9yTBSP",
+      "body": "2026-12-24: built in 88c9f88b0 on `overnight`, reviewed by a fresh agent. To check: the words of each tour card. Done in part: a card points at its shortcut's badge rather than naming the keys, which needs a_3MsYcTos5.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798098992576
     }
   ],
   "created_at_millis": 1797707010350,
   "creator": "Alexander Terp",
   "description": "Built-in Zeno Tour cards (e.g. step 1/10 `Split your workspace`) say \"Open a second terminal beside `\u003cpane\u003e`\" while the shortcut sits only in a small top-right badge, so it is not immediately clear to the reader what exact key or action they need to perform to advance.\n\nFix: include the concrete action and configured keybinding in the card prose in `plugins/tour/init.lua` so each step reads clearly on its own.\n\nRaised from tooling feedback a_3JaLmPbxD (2026-12-19).",
   "id": "a_3KHgiot2O",
-  "position": "b6w",
+  "position": "Yto",
   "provenance": "agent-approved",
   "title": "Include the configured shortcut and action instruction in tour card prose",
   "type": "enhancement",
-  "updated_at_millis": 1797707010618,
+  "updated_at_millis": 1798098992886,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797707010350}
+    {"field":"column","value":"backlog-lo","at":1797707010350},
+    {"field":"column","value":"review","at":1798098992886}
   ]
 }

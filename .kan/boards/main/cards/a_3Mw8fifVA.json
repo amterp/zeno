@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-reopened-agent-is",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Mw8gIxwu",
+      "body": "2026-12-24: stays ai-proposed: it may add a persisted format. Recommendation: work it out from the message journal, which already says what each member has read, so that nothing new is stored.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798098942864
+    }
+  ],
+  "created_at_millis": 1798098942648,
+  "creator": "Alexander Terp",
+  "description": "An agent that has unread messages is woken for them once its closed pane is reopened. If the daemon restarts while the pane is closed, that is forgotten, and the reopened agent is woken only by the next message.\n\nThe list of what is owed lives in memory. Keeping it takes a place on disk, so this needs the owner's approval as a persisted format unless an existing record can hold it.\n\nMinor: it takes a daemon restart between the close and the reopen.",
+  "id": "a_3Mw8fifVA",
+  "position": "b8I",
+  "provenance": "ai-proposed",
+  "title": "A reopened agent is not woken for old messages if the daemon restarted meanwhile",
+  "type": "bug",
+  "updated_at_millis": 1798098942864,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798098942648}
+  ]
+}

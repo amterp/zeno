@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "showing-all-leaves",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Mvq5wwR6",
+      "body": "2026-12-24: agent-approved. It fixes a defect. No interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798098228402
+    }
+  ],
+  "created_at_millis": 1798098228108,
+  "creator": "Alexander Terp",
+  "description": "With more folded cards than the window has room for, \"Showing all\" draws only those that fit. Cards 1 to 5 of 8 stay folded, and nothing says so or lets a person reach them.\n\nExpected: the stack scrolls, or the pill goes on saying how many are still folded.\n\nSteps: publish eight cards with two actions each at a window's `bottom_right`, focus the \"6 more Show\" pill with `core.focus_overlay`, and press Space.\n\nFound by QA on 2026-12-24 (f060).",
+  "id": "a_3Mvq5CMbk",
+  "position": "b8D",
+  "provenance": "agent-approved",
+  "title": "\"Showing all\" leaves out the cards that do not fit",
+  "type": "bug",
+  "updated_at_millis": 1798098228402,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798098228108}
+  ]
+}

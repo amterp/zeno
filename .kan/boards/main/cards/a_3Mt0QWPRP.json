@@ -12,6 +12,12 @@
       "body": "2026-12-23: stays ai-proposed. It changes the recorded rule in needs-you-strip-source, which the owner proposed, so it fails the test that no decision is overturned. Recommended: keep blocked and stuck agents listed until they no longer are.",
       "author": "Alexander Terp",
       "created_at_millis": 1798091480444
+    },
+    {
+      "id": "c_3MvhAlowQ",
+      "body": "2026-12-24: a sixth QA tester reported it (2026-12-23/f049), first thing as a newcomer: the agent was blocked in the pane beside theirs, and Cmd+Shift+A did nothing from another tab.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798097885435
     }
   ],
   "created_at_millis": 1798091475889,
@@ -25,7 +31,7 @@
   "provenance": "ai-proposed",
   "title": "A blocked agent leaves Needs you once looked at, though it still waits",
   "type": "enhancement",
-  "updated_at_millis": 1798091480444,
+  "updated_at_millis": 1798097885435,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798091475889}
   ]

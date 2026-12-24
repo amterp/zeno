@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-link-rule-with-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Mvq7R6NQ",
+      "body": "2026-12-24: agent-approved. It fixes a defect. No interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798098229337
+    }
+  ],
+  "created_at_millis": 1798098229067,
+  "creator": "Alexander Terp",
+  "description": "A link rule whose pattern does not compile (`pattern = \"([\"`) passes `zeno plugin check` and `zeno plugin reload`, and `zeno plugin show` lists it as registered. Only the app's log and a notice in the sidebar say that it failed, without a file or a line.\n\nExpected: `check` and `reload` fail and name the file, the line and the pattern, as for a syntax error.\n\nFound by QA on 2026-12-24 (f058).",
+  "id": "a_3Mvq6j5Qg",
+  "position": "b8E",
+  "provenance": "agent-approved",
+  "title": "A link rule with a broken pattern passes the plugin check",
+  "type": "bug",
+  "updated_at_millis": 1798098229337,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798098229067}
+  ]
+}

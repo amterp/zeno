@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "reopening-a-closed",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3MvqDDXp9",
+      "body": "2026-12-24: agent-approved if the closed panes' records already hold enough to rebuild the splits. If that takes a new persisted format, it stays ai-proposed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798098232910
+    }
+  ],
+  "created_at_millis": 1798098232659,
+  "creator": "Alexander Terp",
+  "description": "Close a tab of several panes and press Reopen Closed Pane until all are back: each pane gets a tab of its own, all with the old tab's name and color. The splits are gone and have to be rebuilt by hand. `zeno pane reopen --help` says a pane comes back \"where it was\".\n\nExpected: the first pane brings the tab back, and the next ones go back into it beside their old neighbors.\n\nFound by QA on 2026-12-24 (f061). Related: a_3MvjFXTCF, the tab's place among the others.",
+  "id": "a_3MvqCWlWC",
+  "position": "b4b",
+  "provenance": "agent-approved",
+  "title": "Reopening a closed tab's panes gives each a tab of its own",
+  "type": "bug",
+  "updated_at_millis": 1798098232910,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798098232659}
+  ]
+}

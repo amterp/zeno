@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-card-below-a-tab",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MvjEk3Zr",
+      "body": "2026-12-24: agent-approved. It fixes a defect. No interface, format or dependency.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798097964787
+    }
+  ],
+  "created_at_millis": 1798097964508,
+  "creator": "Alexander Terp",
+  "description": "A card anchored to a tab with `side = \"below\"` is pushed right, out of the sidebar, but keeps its upward arrow, which then points at empty terminal beside the sidebar instead of the tab's row.\n\nExpected: the arrow points at the tab's row, or the card moves to a side where it can.\n\nSteps: `zeno ui overlay` with `\"at\":{\"role\":\"tab\",\"tab\":\"\u003cid\u003e\",\"side\":\"below\"}`.\n\nFound by QA on 2026-12-24 (f052).",
+  "id": "a_3MvjE0lgM",
+  "position": "b8B",
+  "provenance": "agent-approved",
+  "title": "A card below a tab points its arrow at nothing",
+  "type": "bug",
+  "updated_at_millis": 1798097964787,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798097964508}
+  ]
+}

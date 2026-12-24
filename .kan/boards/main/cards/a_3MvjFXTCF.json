@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-tab-brought-back",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3MvjGHUNo",
+      "body": "2026-12-24: agent-approved. It fixes a defect, provided the closed pane's record can hold the place without a new persisted format. If it cannot, it stays ai-proposed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798097965739
+    }
+  ],
+  "created_at_millis": 1798097965450,
+  "creator": "Alexander Terp",
+  "description": "Closing the only pane of a tab and reopening it brings the tab back with its name and color, but as the last tab rather than where it was. The numbers of the tabs after it change, so `cmd+2` goes to a different tab than before. `zeno pane --help` says reopen brings a pane back \"where it was\".\n\nSteps: with three tabs, close the only pane of the second one with `cmd+w`, then press `cmd+shift+t`.\n\nFound by QA on 2026-12-24 (f053).",
+  "id": "a_3MvjFXTCF",
+  "position": "b8C",
+  "provenance": "agent-approved",
+  "title": "A tab brought back by reopening its pane comes back last, not where it was",
+  "type": "bug",
+  "updated_at_millis": 1798097965739,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798097965450}
+  ]
+}
