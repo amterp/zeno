@@ -130,15 +130,15 @@ t.case("Act 1 binds the live pane, checks each effect, and names both panes", fu
 
   local want = {
     { role = "pane.header", observe = "pane.split_right", shortcut = "core.split_right",
-      title = "1/10  Split your workspace" },
+      title = "1/10  Split your workspace", way = "Split Right in the Pane menu" },
     { role = "sidebar.row", observe = "pane.selected", shortcut = "core.numbered_chord_1",
-      title = "2/10  Find panes in the sidebar" },
+      title = "2/10  Find panes in the sidebar", way = "Click `otter` in the sidebar" },
     { role = "pane.header", observe = "tab.zoomed", shortcut = "core.zoom",
-      title = "3/10  Zoom one pane" },
+      title = "3/10  Zoom one pane", way = "Zoom Pane in the Pane menu" },
     { role = "pane.header", observe = "tab.unzoomed", shortcut = "core.zoom",
-      title = "3/10  Zoom one pane" },
+      title = "3/10  Zoom one pane", way = "Zoom Pane in the Pane menu" },
     { role = "pane.header", observe = "pane.floated", shortcut = "core.omni_bar",
-      title = "4/10  Float otter over this tab" },
+      title = "4/10  Float otter over this tab", way = "Omni Bar in the Window menu" },
   }
   local birch = t.pane { callsign = "birch", state = "idle" }
   for index, step in ipairs(want) do
@@ -154,6 +154,9 @@ t.case("Act 1 binds the live pane, checks each effect, and names both panes", fu
     t.eq(current.spec.card.title, step.title, what)
     t.eq(current.spec.card.shortcut, step.shortcut, what)
     t.eq(button_ids(), { "back", "pause", "skip" }, what)
+    -- The card has no shortcut to show once the person has removed it, so each text names
+    -- another way.
+    has(markdown(), step.way)
     if index == 1 then
       has(markdown(), "`otter`")
       -- A stale generation or another effect does not advance the step.

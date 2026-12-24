@@ -325,8 +325,9 @@ local steps = {
     shortcut = "core.split_right",
     actions = { BACK, PAUSE, SKIP },
     body = function(s)
-      return "Open a second terminal beside " .. first(s) .. ". Each pane keeps running in the "
-        .. "background even if you close the app."
+      return "Press the shortcut at the top right of this card, or choose Split Right in the "
+        .. "Pane menu, to open a second terminal beside " .. first(s) .. ". Each pane keeps "
+        .. "running in the background even if you close the app."
     end,
   },
   {
@@ -336,9 +337,9 @@ local steps = {
     shortcut = "core.numbered_chord_1",
     actions = { BACK, PAUSE, SKIP },
     body = function(s)
-      return "Every pane gets a short name (" .. first(s) .. ", " .. second(s) .. ") and a live "
-        .. "status dot. Click " .. first(s) .. " in the sidebar - or press its shortcut - to "
-        .. "jump back."
+      return "Click " .. first(s) .. " in the sidebar, or press the shortcut at the top right "
+        .. "of this card, to jump back to it. Every pane gets a short name (" .. first(s) .. ", "
+        .. second(s) .. ") and a live status dot."
     end,
   },
   {
@@ -353,9 +354,13 @@ local steps = {
         return "That zoomed " .. chip(callsign(other, "another pane")) .. ". Zoom it again to "
           .. "bring the split back, then click " .. first(s) .. " and zoom that."
       end
-      return "Give " .. first(s) .. " full width while " .. second(s) .. " stays open "
-        .. "underneath. Press the shortcut again - or click the zoom icon in the header - to "
-        .. "bring the split back."
+      if s.zoomed then
+        return first(s) .. " fills the tab, and " .. second(s) .. " stays open underneath. Press "
+          .. "the shortcut again, or choose Zoom Pane in the Pane menu, to bring the split back."
+      end
+      return "Click " .. first(s) .. ", then press the shortcut at the top right of this card or "
+        .. "choose Zoom Pane in the Pane menu. It fills the tab while " .. second(s)
+        .. " stays open underneath."
     end,
   },
   {
@@ -377,7 +382,8 @@ local steps = {
           .. first(s) .. " and float it the same way."
       end
       return "1. Click " .. first(s) .. ".\n"
-        .. "2. Open the omni bar.\n"
+        .. "2. Open the omni bar: press the shortcut at the top right of this card, or choose "
+        .. "Omni Bar in the Window menu.\n"
         .. "3. Type `>float pane` and press Return.\n\n"
         .. "The omni bar finds any pane and runs any command. The `>` lists commands alone."
     end,
