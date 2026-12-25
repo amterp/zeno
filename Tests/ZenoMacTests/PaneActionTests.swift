@@ -460,7 +460,7 @@ struct AppMenuTests {
   }
 
   @MainActor
-  @Test("Help offers Start Zeno Tour through the plugin action path")
+  @Test("Help offers the tour under one name, whether it starts or goes on")
   func helpOffersStartZenoTour() throws {
     let menu = AppMenu.build(
       target: ZenoWindow.self,
@@ -469,7 +469,7 @@ struct AppMenuTests {
         Core.Binding(action: "show_shortcuts", key: "Slash", modifiers: ["super"]),
       ])
     let help = try #require(menu.items.first { $0.submenu?.title == "Help" }?.submenu)
-    #expect(help.items.map(\.title) == ["Set Up Zeno…", "Start Zeno Tour", "zeno Shortcuts"])
+    #expect(help.items.map(\.title) == ["Set Up Zeno…", "Zeno Tour", "zeno Shortcuts"])
     let tour = help.items[1]
     #expect(tour.action == #selector(ZenoWindow.runBoundPluginAction(_:)))
     #expect(tour.representedObject as? String == "tour.start")
@@ -490,7 +490,7 @@ struct AppMenuTests {
       zeno.window.close()
     }
     let item = NSMenuItem(
-      title: "Start Zeno Tour", action: #selector(ZenoWindow.runBoundPluginAction(_:)),
+      title: "Zeno Tour", action: #selector(ZenoWindow.runBoundPluginAction(_:)),
       keyEquivalent: "")
     item.representedObject = "tour.start"
     let mark = recording.requests.count
@@ -813,7 +813,7 @@ struct AppMenuTests {
     }
 
     let menuItem = NSMenuItem(
-      title: "Start Zeno Tour", action: #selector(ZenoWindow.runBoundPluginAction(_:)),
+      title: "Zeno Tour", action: #selector(ZenoWindow.runBoundPluginAction(_:)),
       keyEquivalent: "")
     menuItem.representedObject = "tour.start"
 
