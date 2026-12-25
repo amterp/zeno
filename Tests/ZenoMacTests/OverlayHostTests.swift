@@ -196,6 +196,26 @@ struct OverlayHostTests {
     #expect(fixture.host.view.subviews.count == 1, "only the backdrop")
   }
 
+  @Test(
+    "messages that move ask for a pass only while a card points at one", arguments: [true, false])
+  func messagesThatMove(pointedAt: Bool) async {
+    let fixture = Fixture()
+    fixture.answer = { shown($0) }
+    let role: Zeno_OverlayTargetRole = pointedAt ? .message : .paneBody
+    fixture.host.apply(changed(targets: [target(role: role)], cards: [card()]))
+    fixture.host.layoutNow()
+    func endOfTurn() async {
+      await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+        RunLoop.main.perform(inModes: [.common]) { done.resume() }
+      }
+    }
+    await endOfTurn()
+    let before = fixture.host.passes
+    fixture.host.messagesMoved()
+    await endOfTurn()
+    #expect(fixture.host.passes == before + (pointedAt ? 1 : 0))
+  }
+
   @Test("a pass reports the target's geometry, the card's size, the scale and the epoch")
   func aPassReportsWhatTheCoreNeeds() throws {
     let fixture = Fixture()
