@@ -53,7 +53,8 @@ def executable(path, body):
 def make_app(app, version, install="release"):
     """A Zeno that says which version it is, and that its daemon answers once $HOME/panes says how many it holds.
 
-    The daemon is the app's own version unless $HOME/daemon-version says another.
+    The daemon is the app's own version unless $HOME/daemon-version says another. When $HOME/serves names
+    a home, the daemon is that one's, and is found only by asking about it and naming no other window.
     """
     executable(app / CLI, f"""
 if [[ $1 == --version ]]; then
@@ -61,7 +62,8 @@ if [[ $1 == --version ]]; then
     echo "zeno {version}"
 elif [[ $1 == daemons ]]; then
     printf '%s\\n' "$SHELL" "${{ZENO_HOME:-}}" > "$HOME/checked-env"
-    [[ -f $HOME/panes ]] || {{ echo '{{"daemons":[]}}'; exit; }}
+    serves=$(cat "$HOME/serves" 2>/dev/null || true)
+    [[ -f $HOME/panes ]] && [[ -z $serves || "$serves " == "${{ZENO_HOME:-}} ${{ZENO_SOCKET:-}}" ]] || {{ echo '{{"daemons":[]}}'; exit; }}
     echo '{{"daemons":[{{"socket":"'"${{ZENO_HOME:-$HOME/.zeno}}"'/daemon/{install}.sock","state":"answering",'
     echo '"version":"'"$(cat "$HOME/daemon-version" 2>/dev/null || echo {version})"'","panes":'"$(cat "$HOME/panes")"'}}]}}'
 else
@@ -203,6 +205,30 @@ class Bundle(Scratch):
         (self.root / "held").write_text(f"p{process.pid}\nn{self.root}/another home/state/command-{process.pid}.sock\n")
         self.install()
         self.assertIn(f"ZENO_HOME={self.root}/another home\n", (self.root / "opened-env").read_text())
+
+    def in_another_home(self, process):
+        """Has `process` and its daemon in a home that is not the caller's."""
+        home = f"{self.root}/another home"
+        (self.root / "panes").write_text(str(PANES))
+        (self.root / "held").write_text(f"p{process.pid}\nn{home}/state/command-{process.pid}.sock\n")
+        (self.root / "serves").write_text(home)
+        return home
+
+    def test_the_handover_is_seen_in_the_home_the_app_reopened_in(self):
+        make_app(self.app, "1.9.9")
+        self.in_another_home(self.start())
+        self.assertIn(f"The daemon is 2.0.0 and holds all {PANES} pane(s).", self.install())
+
+    def test_a_newer_daemon_in_the_home_of_the_app_to_replace_is_seen(self):
+        make_app(self.app, "1.9.9")
+        process = self.start()
+        home = self.in_another_home(process)
+        (self.root / "daemon-version").write_text("2.0.1")
+        said = json.loads(subprocess.run([self.installer, "--status"], env=self.environment(), capture_output=True,
+                                         check=True).stdout)
+        self.assertEqual((said["running_version"], said["socket"]), ("2.0.1", f"{home}/daemon/release.sock"))
+        self.assertIn("The running daemon is 2.0.1", self.install("--yes", ok=False))
+        self.was_left_alone(process)
 
     def test_a_headless_zeno_is_quit_and_named_and_nothing_is_opened(self):
         make_app(self.app, "1.9.9")
