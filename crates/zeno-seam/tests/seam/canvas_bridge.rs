@@ -51,12 +51,14 @@ fn bench() -> Bench {
     let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
     let daemon = Daemon::start_with_plugins(zeno_harness::built_daemon(), &[("fixture", files)]);
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let mut log = crate::workspace::following_log(&daemon);
     let config = daemon.zeno_config();
     assert_ok(&dispatch(request::Payload::Startup(Startup {
         config_path: config.to_string_lossy().into_owned(),
         ..Startup::default()
     })));
     assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
+    crate::workspace::until_plugins_pushed(&mut log);
     let run = || {
         dispatch(request::Payload::RunAction(RunAction {
             action: "fixture.apart".into(),

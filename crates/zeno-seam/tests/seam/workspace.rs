@@ -23,7 +23,7 @@ use zeno_daemon_proto::workspace_request::{self as ask, Ask};
 use zeno_daemon_proto::workspace_snapshot as wire;
 use zeno_daemon_proto::{self as daemon_proto, WorkspaceSnapshot, session_request};
 use zeno_harness::requests::{create, in_new_tab, make};
-use zeno_harness::{Control, Daemon, until};
+use zeno_harness::{Control, Daemon, PATIENCE, until};
 
 #[test]
 fn what_a_person_does_in_a_window_reaches_the_daemons_workspace() {
@@ -1052,6 +1052,24 @@ pub(crate) fn two_windows(daemon: &Daemon, config: &std::path::Path) -> (String,
         String::new,
     );
     (first, showing_in("window-2").expect("just waited for it"))
+}
+
+/// A connection that hears `daemon`'s log, for [`until_plugins_pushed`]. Made before the window
+/// opens, since the daemon replays only so much of its log.
+pub(crate) fn following_log(daemon: &Daemon) -> Control {
+    let mut log = daemon.connect();
+    let follow = session_request::FollowLog { after: None };
+    let follow = session_request::Request::FollowLog(follow);
+    let followed = log.ask(zeno_harness::requests::session(follow));
+    assert_eq!(followed.outcome(), daemon_proto::Outcome::Done);
+    log
+}
+
+/// Waits for the window's first push to a daemon with plugins of its own. The push makes the
+/// daemon the workstation's, which loads every plugin again and ends any handler that is
+/// waiting, and the window runs actions before it has pushed.
+pub(crate) fn until_plugins_pushed(log: &mut Control) {
+    log.logged_until("session.set_plugins", PATIENCE);
 }
 
 pub(crate) fn in_window(window: &str, payload: request::Payload) -> Request {
