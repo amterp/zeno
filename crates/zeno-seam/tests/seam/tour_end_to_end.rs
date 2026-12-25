@@ -271,7 +271,7 @@ fn keep_default_ttl(
         || practice_question_count(&banner.group) == 1,
         || format!("{:?}", read_window(window).asking),
     );
-    let step = until_cards(window, |cards| has(cards, "8/10  Answer from anywhere"));
+    let step = until_asking(window);
     show(window, &step);
     choose_first_banner_answer(window, &banner);
     until_text(control, agent, "TTL stays at 24h");
@@ -289,7 +289,8 @@ fn finish_with_an_unanswered_question(window: &str, answered: &Banner) -> Banner
     advance(window, "9/10  Built to be programmable", "back");
     run_demo(window, "8/10  Answer from anywhere");
     let pending = until_some("the second 24-hour question", || keep_ttl_banner(answered.seq));
-    advance(window, "8/10  Answer from anywhere", "skip");
+    let asking = until_asking(window);
+    press_shown(window, &asking, "8/10  Answer from anywhere", "skip");
     advance(window, "9/10  Built to be programmable", "next");
     advance(window, "10/10  Try a live tweak (optional)", "skip_finish");
     let finish = until_cards(window, |cards| has(cards, "You are ready to go"));
@@ -544,7 +545,7 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
         }),
         "{banner:?}"
     );
-    let step = until_cards(&practice, |cards| has(cards, "8/10  Answer from anywhere"));
+    let step = until_asking(&practice);
     let message = format!("msg.{}/{}#{}", banner.daemon_id, banner.group, banner.seq);
     let placed = lay_out(&practice, &step, Some(&message));
     assert!(
@@ -860,6 +861,15 @@ fn until_offered(window: &str, step: &str, button: &str) -> OverlaysChanged {
 fn run_demo(window: &str, step: &str) {
     let read = until_offered(window, step, "run");
     press_shown(window, &read, step, "run");
+}
+
+/// Step 8's card once it points at the agent's question, which can be shown before the card moves.
+fn until_asking(window: &str) -> OverlaysChanged {
+    let asks = |changed: &OverlaysChanged| {
+        has(&changed.cards, "8/10  Answer from anywhere")
+            && changed.targets.iter().any(|target| target.role() == OverlayTargetRole::Message)
+    };
+    until_some("step 8's card to point at the question", || last_changed(window).filter(asks))
 }
 
 fn open_canvas(window: &str) -> OverlaysChanged {
