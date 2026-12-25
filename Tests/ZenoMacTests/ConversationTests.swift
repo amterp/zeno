@@ -839,6 +839,37 @@ struct ConversationTests {
     }
   }
 
+  @Test("a message is where it is drawn in a pane the title bar reaches over")
+  func aMessageUnderTheTitleBar() async throws {
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "g"),
+      requests: ConversationRecorder().requests)
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 700),
+      styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    pane.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    window.contentView?.addSubview(pane)
+    var changed = Zeno_ConversationChanged()
+    changed.daemonID = "local"
+    changed.group = "g"
+    changed.rows = [tallRow(1, lines: 1)]
+    pane.host.thread.apply(changed)
+    await until("the message to be drawn") {
+      pane.layoutSubtreeIfNeeded()
+      return pane.host.rect(ofMessage: 1) != nil
+    }
+    let below = try #require(pane.host.rect(ofMessage: 1))
+    let hosting = try #require(pane.host.hosting)
+    #expect(hosting.safeAreaInsets.top == 0)
+
+    pane.setFrameOrigin(NSPoint(x: 0, y: 100))
+    pane.layoutSubtreeIfNeeded()
+    let coveredPt = hosting.safeAreaInsets.top
+    #expect(coveredPt > 0)
+    #expect(pane.host.rect(ofMessage: 1) == below.offsetBy(dx: 0, dy: coveredPt))
+  }
+
   @Test("a conversation left and shown again opens on its unread line, or at its end")
   func aConversationShownAgainOpensAfresh() async throws {
     let recorder = ConversationRecorder()

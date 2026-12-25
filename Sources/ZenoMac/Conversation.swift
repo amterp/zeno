@@ -171,7 +171,7 @@ final class ConversationThread: ObservableObject {
   /// core forgets that when the conversation comes back on screen.
   private(set) var applied = 0
   var onSeen: ((ConversationGroup, _ through: UInt64, _ atEnd: Bool) -> Void)?
-  /// The part of each message on screen, by its number, in the hosting view's coordinates.
+  /// The part of each message on screen, by its number, in `ConversationView.coordinates`.
   private(set) var messageRects: [UInt64: CGRect] = [:]
   var onMessagesMoved: (() -> Void)?
   private var telling = false
@@ -603,6 +603,14 @@ final class ConversationHost {
     if takeFocus && before != group { takeKeyboard() }
   }
 
+  /// The part of a message on screen, in the hosting view's coordinates. SwiftUI draws the
+  /// conversation below the part of the pane that the window's title bar reaches over.
+  func rect(ofMessage seq: UInt64) -> CGRect? {
+    guard let hosting, let rect = thread.messageRects[seq] else { return nil }
+    let insets = hosting.safeAreaInsets
+    return rect.offsetBy(dx: insets.left, dy: insets.top)
+  }
+
   private func build(attach: (NSView) -> Void) -> NSHostingView<ConversationView> {
     let view = NSHostingView(
       rootView: ConversationView(
@@ -743,7 +751,7 @@ struct ConversationView: View {
   /// The terminal's colors, which the conversation is drawn in (`PaneLook`).
   @ObservedObject private var lookBoard = PaneLookBoard.shared
 
-  /// The hosting view's own coordinates. SwiftUI's global ones are the window's, which a pane beside
+  /// The conversation's own coordinates. SwiftUI's global ones are the window's, which a pane beside
   /// others does not start at the corner of.
   nonisolated static let coordinates = "conversation"
 
