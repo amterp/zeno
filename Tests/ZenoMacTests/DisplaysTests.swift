@@ -355,6 +355,7 @@ private final class Placeable: ShellWindow, PlacedWindow {
   func openForwarded(link url: String, error: String) {}
   var drawsBanners: Bool { false }
   func lists(_ pane: PaneKey) -> Bool { false }
+  func agent(_ pane: PaneKey) -> PaneAgent? { nil }
   func raise() {}
   func close() {}
 }

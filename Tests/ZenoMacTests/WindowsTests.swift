@@ -412,6 +412,7 @@ final class StandIn: ShellWindow {
   func openForwarded(link url: String, error: String) { applied.append("forwarded link") }
   var drawsBanners: Bool { false }
   func lists(_ pane: PaneKey) -> Bool { false }
+  func agent(_ pane: PaneKey) -> PaneAgent? { nil }
   func raise() { applied.append("raise") }
   func close() {
     applied.append("close")

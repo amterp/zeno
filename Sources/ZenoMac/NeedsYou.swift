@@ -70,10 +70,8 @@ public enum NeedsYouModel {
       let key = PaneKey(daemon: entry.daemon, pane: entry.pane)
       let pane = roster.pane(key)
       let agent = agents[key] ?? "unknown"
-      // Raised as `done`, since it ended unseen: that it failed is in what the command reported. An
-      // agent's own report may be from before the turn that ended, so only a command's counts.
-      let command = agent.displayProgramStatus.flatMap { $0.isCommand ? $0 : nil }
-      let failed = entry.alert == "done" && command?.state == "error"
+      // Raised as `done`, since it ended unseen: that it failed is in what the command reported.
+      let failed = entry.alert == "done" && agent.commandFailed
       let word =
         switch entry.alert {
         case "blocked": timed("Blocked")
