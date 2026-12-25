@@ -2993,7 +2993,28 @@ message PluginPrompt {
 }
 
 message PluginPick {
+  // The options' names, which are also their ids. Empty when `choices` holds the options.
   repeated string options = 1;
+  // Since 1.30. The options of a pick that takes several, or that says more of one than its name.
+  repeated PluginPickOption choices = 2;
+  // Since 1.30. Whether any number may be picked, and `picked` answers it.
+  bool multiple = 3;
+}
+
+message PluginPickOption {
+  string id = 1;
+  string label = 2;
+  // Shown beside the label.
+  string detail = 3;
+  // The heading it is listed under.
+  string section = 4;
+  // Ticked as the question opens, or highlighted when only one may be picked.
+  bool selected = 5;
+}
+
+// The ids ticked, which may be none.
+message PluginPicked {
+  repeated string ids = 1;
 }
 
 message PluginInput {
@@ -3020,6 +3041,8 @@ message AnswerPluginPrompt {
   // Since 1.30. Yes to a PluginConfirm, with what was typed in its field in `answer`. The daemon
   // checks that text against `type_to_confirm` again.
   bool confirmed = 23;
+  // Since 1.30. The answer to a PluginPick with `multiple`.
+  PluginPicked picked = 24;
   // Since 1.20. The window that showed the question has closed. The handler is given nothing, as
   // when the question is dismissed, and asking again raises in it, so the answer is always an
   // outcome.

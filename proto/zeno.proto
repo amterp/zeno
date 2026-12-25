@@ -817,7 +817,25 @@ message PluginPrompt {
 
 // One of these.
 message PluginPick {
-  repeated string options = 1;
+  repeated PluginPickOption options = 1;
+  // Whether any number may be picked, and `picked` answers it.
+  bool multiple = 2;
+}
+
+message PluginPickOption {
+  string id = 1;
+  string label = 2;
+  // Shown beside the label.
+  string detail = 3;
+  // The heading it is listed under. Empty for none.
+  string section = 4;
+  // Ticked as the question opens, or highlighted when only one may be picked.
+  bool selected = 5;
+}
+
+// The ids ticked, which may be none.
+message PluginPicked {
+  repeated string ids = 1;
 }
 
 // A line of text.
@@ -848,17 +866,21 @@ message AnswerPluginPrompt {
   bool window_closed = 4;
   // Yes to a PluginConfirm, with what was typed in its field in `answer`.
   bool confirmed = 5;
+  // The answer to a PluginPick with `multiple`.
+  PluginPicked picked = 6;
 }
 
 // Which of a pick's options match what the person typed to narrow them. Reads and changes nothing.
 message SearchPluginPrompt {
   string query = 1;
-  repeated string options = 2;
+  PluginPick pick = 2;
 }
 
-// Positions in SearchPluginPrompt.options, best match first.
 message PluginPromptMatches {
+  // Positions in the pick's options, in the order to list them. Those of one section are together.
   repeated uint32 options = 1;
+  // Which of these to highlight. Absent when there are none.
+  optional uint32 highlighted = 2;
 }
 
 // Copies what is new in the usage records of every SSH machine the app is attached to, which the

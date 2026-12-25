@@ -893,7 +893,7 @@ fn route(
             Response::failure("daemon control relays require a command socket connection")
         }
         request::Payload::SearchPluginPrompt(search) => {
-            crate::omni_bar::search_plugin_prompt(&search)
+            crate::omni_bar::search_plugin_prompt(search)
         }
         request::Payload::HidePane(hide) => hide_pane(window, &hide),
         request::Payload::ShowPane(show) => show_pane(window, &show),
@@ -3747,7 +3747,10 @@ fn answer_plugin_prompt(answered: proto::AnswerPluginPrompt) -> Response {
             PluginAnswer::Given(PluginReply::Confirmed { typed: typed.unwrap_or_default() })
         }
         Some(text) => PluginAnswer::Given(PluginReply::Text(text)),
-        None => PluginAnswer::Dismissed,
+        None => match answered.picked {
+            Some(picked) => PluginAnswer::Given(PluginReply::Picked(picked.ids)),
+            None => PluginAnswer::Dismissed,
+        },
     };
     match session::answer_plugin_prompt(&daemon, answered.id, answer) {
         Ok(step) => plugin_action_stepped(&daemon, step).unwrap_or_else(Response::failure),
@@ -3831,7 +3834,7 @@ fn plugin_action_stepped(
                 plugin: prompt.plugin,
                 title: prompt.title,
                 asks: Some(match prompt.asks {
-                    PluginAsks::Pick { options } => Asks::Pick(proto::PluginPick { options }),
+                    PluginAsks::Pick(pick) => Asks::Pick(crate::omni_bar::pick_message(pick)),
                     PluginAsks::Input { placeholder } => {
                         Asks::Input(proto::PluginInput { placeholder })
                     }

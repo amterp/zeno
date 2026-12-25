@@ -973,7 +973,8 @@
           "option:Stop it",
           "option:Raise the limit",
           "option:Leave it"
-        ]
+        ],
+        "highlighted": "option:Stop it"
       }
     },
     {
@@ -990,7 +991,8 @@
       "expect": {
         "hits": [
           "option:Leave it"
-        ]
+        ],
+        "highlighted": "option:Leave it"
       }
     },
     {
@@ -1007,7 +1009,8 @@
         "hits": [
           "option:Stop it",
           "option:Stop it and close"
-        ]
+        ],
+        "highlighted": "option:Stop it"
       }
     },
     {
@@ -1023,7 +1026,8 @@
       "expect": {
         "hits": [
           "option:> 80"
-        ]
+        ],
+        "highlighted": "option:> 80"
       }
     },
     {
@@ -1038,6 +1042,152 @@
       },
       "expect": {
         "hits": []
+      }
+    },
+    {
+      "name": "a pick keeps each section together, in the order it is first named, below the options with none",
+      "why": "A plugin puts its likeliest section first. An option with no section would read as part of whichever one stood above it.",
+      "given": {
+        "query": "",
+        "options": [
+          {
+            "id": "cart-worker",
+            "section": "Suggested",
+            "detail": "restarted with checkout last time"
+          },
+          {
+            "id": "accounts"
+          },
+          {
+            "id": "checkout-api",
+            "section": "All services"
+          },
+          {
+            "id": "checkout",
+            "section": "All services"
+          },
+          {
+            "id": "pricing",
+            "section": "Suggested"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "option:accounts",
+          "option:cart-worker",
+          "option:pricing",
+          "option:checkout-api",
+          "option:checkout"
+        ],
+        "highlighted": "option:accounts"
+      }
+    },
+    {
+      "name": "typing narrows a pick by label and detail, and highlights the best match in any section",
+      "why": "Headings stay where they were as the list narrows, and Return still picks what somebody typed whole.",
+      "given": {
+        "query": "checkout",
+        "options": [
+          {
+            "id": "cart-worker",
+            "section": "Suggested",
+            "detail": "restarted with checkout last time"
+          },
+          {
+            "id": "accounts"
+          },
+          {
+            "id": "checkout-api",
+            "section": "All services"
+          },
+          {
+            "id": "checkout",
+            "section": "All services"
+          },
+          {
+            "id": "pricing",
+            "section": "Suggested"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "option:cart-worker",
+          "option:checkout",
+          "option:checkout-api"
+        ],
+        "highlighted": "option:checkout"
+      }
+    },
+    {
+      "name": "a pick of one starts on the option its plugin selected",
+      "why": "Return on an untouched pick takes the plugin's default, wherever it is listed.",
+      "given": {
+        "query": "",
+        "options": [
+          {
+            "id": "red"
+          },
+          {
+            "id": "green",
+            "selected": true
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "option:red",
+          "option:green"
+        ],
+        "highlighted": "option:green"
+      }
+    },
+    {
+      "name": "a pick of several starts on its first option",
+      "why": "Its selected options are already ticked, so the highlight says only where Tab goes next.",
+      "given": {
+        "query": "",
+        "multiple": true,
+        "options": [
+          {
+            "id": "red"
+          },
+          {
+            "id": "green",
+            "selected": true
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "option:red",
+          "option:green"
+        ],
+        "highlighted": "option:red"
+      }
+    },
+    {
+      "name": "the option a plugin selected gives way to what is typed",
+      "why": "Somebody who types is looking for something other than the default.",
+      "given": {
+        "query": "re",
+        "options": [
+          {
+            "id": "green",
+            "selected": true
+          },
+          {
+            "id": "red"
+          }
+        ]
+      },
+      "expect": {
+        "hits": [
+          "option:red",
+          "option:green"
+        ],
+        "highlighted": "option:red"
       }
     }
   ]

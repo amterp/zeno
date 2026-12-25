@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use zeno_core::composition::DaemonId;
 use zeno_core::input::Action;
 use zeno_core::omni_bar::{self, ActionCandidate, Hit, PaneCandidate};
+use zeno_core::plugin_prompt::{Pick, PickOption};
 use zeno_core::{AgentState, PaneKey, RosterPane};
 
 use crate::proto::{self, Response, omni_bar_item, response};
@@ -140,16 +141,45 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
 }
 
 /// The options of a plugin's `ui.pick` that match what the person typed.
-pub(crate) fn search_plugin_prompt(search: &proto::SearchPluginPrompt) -> Response {
-    let options = omni_bar::rank_options(&search.query, &search.options)
-        .into_iter()
-        .filter_map(|index| u32::try_from(index).ok())
-        .collect();
+pub(crate) fn search_plugin_prompt(search: proto::SearchPluginPrompt) -> Response {
+    let listed = omni_bar::list_options(&search.query, &pick_of(search.pick.unwrap_or_default()));
+    let position = |index: usize| u32::try_from(index).ok();
     Response {
         payload: Some(response::Payload::PluginPromptMatches(proto::PluginPromptMatches {
-            options,
+            options: listed.options.into_iter().filter_map(position).collect(),
+            highlighted: listed.highlighted.and_then(position),
         })),
     }
+}
+
+pub(crate) fn pick_message(pick: Pick) -> proto::PluginPick {
+    let options = pick
+        .options
+        .into_iter()
+        .map(|option| proto::PluginPickOption {
+            id: option.id,
+            label: option.label,
+            detail: option.detail,
+            section: option.section,
+            selected: option.selected,
+        })
+        .collect();
+    proto::PluginPick { options, multiple: pick.multiple }
+}
+
+fn pick_of(pick: proto::PluginPick) -> Pick {
+    let options = pick
+        .options
+        .into_iter()
+        .map(|option| PickOption {
+            id: option.id,
+            label: option.label,
+            detail: option.detail,
+            section: option.section,
+            selected: option.selected,
+        })
+        .collect();
+    Pick { options, multiple: pick.multiple }
 }
 
 /// The word a pane header paints. A pane no daemon has described yet reads `unknown`, as it

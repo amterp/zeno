@@ -34,6 +34,10 @@ final class PluginPrompts {
   var waiting: [Core.PluginPrompt] { queued.map(\.prompt) }
   /// The options listed for what is typed, as positions in the pick's own.
   private var listed: [Int] = []
+  private var highlighted: Int?
+  /// The options ticked in a pick that takes several, as positions in its own. Kept apart from
+  /// `listed`, so that narrowing the list unticks nothing.
+  private var ticked: Set<Int> = []
   private var windowHasClosed = false
 
   /// `willShow` is called as a question goes up, `openLink` with a link pressed in one and the
@@ -50,6 +54,7 @@ final class PluginPrompts {
     self.refused = refused
     panel.closesOnLosingTheKeyboard = false
     panel.onQuery = { [weak self] query in self?.list(query) ?? [] }
+    panel.startsOn = { [weak self] in self?.highlighted }
     panel.onPick = { [weak self] row in self?.pick(row) }
     panel.onText = { [weak self] text in self?.answer(.given(text)) }
     panel.onDismiss = { [weak self] in self?.answer(.dismissed) }
@@ -147,9 +152,11 @@ final class PluginPrompts {
     // Somebody typing in another window by now keeps their keyboard.
     let takingKeyboard = window.isKeyWindow
     switch prompt.asks {
-    case .pick:
+    case .pick(let pick):
+      ticked = Set(pick.multiple ? pick.options.indices.filter { pick.options[$0].selected } : [])
       panel.show(
         over: window, placeholder: "Type to narrow the list", heading: heading,
+        ticking: pick.multiple ? ticking : nil, rowHeight: PickerPanel.compactRowHeight,
         takingKeyboard: takingKeyboard)
     case .input(let placeholder):
       panel.show(
@@ -161,17 +168,32 @@ final class PluginPrompts {
   }
 
   private func list(_ query: String) -> [PickerRow] {
-    guard case .pick(let options)? = shown?.prompt.asks else { return [] }
-    listed = Core.searchPluginPrompt(query: query, options: options)
-      .filter(options.indices.contains)
-    return listed.map { PickerRow(title: options[$0]) }
+    guard case .pick(let pick)? = shown?.prompt.asks else { return [] }
+    (listed, highlighted) = Core.searchPluginPrompt(query: query, pick: pick)
+    return listed.map { position in
+      let option = pick.options[position]
+      return PickerRow(
+        title: option.label, aside: option.detail, section: option.section,
+        isTicked: pick.multiple ? ticked.contains(position) : nil)
+    }
+  }
+
+  private var ticking: PickerPanel.Ticking {
+    PickerPanel.Ticking(
+      count: { [weak self] in self?.ticked.count ?? 0 },
+      toggle: { [weak self] row in
+        guard let self, listed.indices.contains(row) else { return }
+        ticked.formSymmetricDifference([listed[row]])
+      },
+      accept: { [weak self] in
+        guard let self, case .pick(let pick)? = shown?.prompt.asks else { return }
+        answer(.picked(ticked.sorted().map { pick.options[$0].id }))
+      })
   }
 
   private func pick(_ row: Int) {
-    guard case .pick(let options)? = shown?.prompt.asks, listed.indices.contains(row) else {
-      return
-    }
-    answer(.given(options[listed[row]]))
+    guard case .pick(let pick)? = shown?.prompt.asks, listed.indices.contains(row) else { return }
+    answer(.given(pick.options[listed[row]].id))
   }
 
   private func answer(_ answer: Core.PluginAnswer) {
