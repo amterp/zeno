@@ -481,12 +481,14 @@ A path is tidied lexically, so `..` steps are worked out without asking the file
 matches what a shell's own `cd ..` does, and differs from `realpath` where a symlink is in the
 way.
 
-## There is no search
+## Finding text does not move the window
 
-`zeno` cannot search a pane. The window can, from `cmd+f`, but that is Ghostty's own search
-running in the pane's surface, which lives in the window and which nothing out here can reach.
-What `zeno` has instead is `zeno pane read`, the pane's history as the daemon holds it, and a
-caller can search that text itself.
+`zeno pane read --find TEXT` prints the numbers of the rows where the text starts, in the pane's
+screen and its history (`zeno docs agents`). It searches what the daemon holds, so it highlights
+nothing and scrolls nothing. The matches `cmd+f` shows are Ghostty's own search, running in the
+pane's surface. `zeno action run core.find` opens its bar, but no command can say what to look for
+there or read the matches. The same goes for `cmd+f` in a canvas, whose document `zeno canvas
+read` prints.
 
 ## A pane's callsign is not completed
 
