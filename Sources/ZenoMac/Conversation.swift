@@ -1260,6 +1260,7 @@ struct ConversationMessageView: View {
         }
       }
       .font(.callout)
+      .lineLimit(1)
     }
   }
 
@@ -1319,7 +1320,6 @@ struct QuestionAnswersView: View {
         }
       }
       .font(.callout)
-      .lineLimit(1)
     }
   }
 
