@@ -285,6 +285,8 @@ public final class Renderer {
   /// surface keeps the padding it was made with, and the window has to measure a click from
   /// where that surface's text starts.
   private var padding: Double
+  /// The size the configuration last asked for, or nil when it left that to libghostty.
+  private var fontSize: Float?
   /// Where the derived config is written, kept so a reload writes to the same place.
   private let configPath: String
   private var customLinkPatterns: [String]
@@ -332,6 +334,7 @@ public final class Renderer {
     self.configPath = configPath
     self.customLinkPatterns = linkError == nil ? appearance.customLinkPatterns : []
     self.padding = surfacePadding(appearance)
+    self.fontSize = appearance.fontSize
     self.diagnostics = Renderer.complaints(about: config)
     self.linkRegistrationProblem = linkError
     if let linkError { diagnostics.append(linkError) }
@@ -452,6 +455,10 @@ public final class Renderer {
     ghostty_config_free(config)
     config = updated
     padding = surfacePadding(appearance)
+    if appearance.fontSize != fontSize {
+      fontSize = appearance.fontSize
+      Surface.reapplyFontSizeOffsets()
+    }
     if rulesChanged {
       // Once the caller is done, because it keeps what each rule opens and has not replaced it yet.
       Task { @MainActor in Surface.reportLinkRulesChanged() }
@@ -656,6 +663,16 @@ public final class Surface {
     // Clear the preview but keep its revision until Ghostty reports a new hover.
     for entry in living.values {
       entry.surface?.onCustomLinkHover?(nil)
+    }
+  }
+
+  /// Moves every surface sized by hand to its offset from the size now configured. libghostty keeps
+  /// such a surface's size through a config update, and each reset reflows it.
+  fileprivate static func reapplyFontSizeOffsets() {
+    for case let surface? in living.values.map(\.surface) where surface.fontSizeOffset != 0 {
+      let points = surface.fontSizeOffset
+      surface.fontSizeOffset = 0
+      surface.setFontSizeOffset(points)
     }
   }
 

@@ -1601,7 +1601,8 @@ screen gets you out of a window you cannot grab, which is why that case is worth
 Text size is the one appearance setting that is also an action. `cmd+=`, `cmd+-` and `cmd+0`
 size the pane you are in and leave the rest alone, and the size you land on is remembered for
 that pane under `[[pane]]` and comes back on the next launch. `cmd+0` is the way back to
-whatever `[font] size` says, for that pane; `[font] size` itself is what moves all of them.
+whatever `[font] size` says, for that pane; `[font] size` itself is what moves all of them. A
+pane you sized keeps its difference from it: two points larger stays two points larger.
 
 **One pane, because the panes are not doing the same job.** The claim is a grid you read at a
 glance, and a grid with ragged cell sizes is harder to read - so this sized the whole window
