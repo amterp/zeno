@@ -476,7 +476,7 @@ as `crashed`.
 
 ## The UI contact sheet
 
-`./dev --ui-sheet` draws nine window states in one captioned PNG for visual review. It checks that a
+`./dev --ui-sheet` draws 13 window states in one captioned PNG for visual review. It checks that a
 ring's top edge is brighter with its light there than with the light half a lap away, and that pixels around the split
 change from the start to the end of the push. Each comparison uses two captures from the same run.
 The sheet runs on request, outside the gate.
@@ -496,6 +496,7 @@ text. The tiles are:
 | Sidebar hidden | 1280×800 | the traffic lights over the top-left header |
 | Ring, light on top and far | 1280×800 | an emphasis ring with its light at two places on its lap, with a card and a spotlight over a busy grid |
 | Split start, midway and end | 1280×800 | the first, middle and final frames of a push |
+| Zoom, unzoom, float and move midway | 1280×800 | which pane is on top partway, what shows behind it, and that no terminal is stretched |
 
 Each tile is a real `ZenoWindow` handed a roster, agent states and a pane tree as the core would send them, with a
 recording seam answering its requests (`Tests/ZenoMacTests/UIContactSheetScenes.swift`). In place of libghostty,

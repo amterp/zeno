@@ -454,7 +454,7 @@ which keeps it to a Mac's efficiency cores, beside busy loops, two to each of th
 with the tests that failed, each with the rounds it failed in, and the waits that came closest to timing out. That list
 is work to do, so the tier passes whatever failed. It is worth running before a release.
 
-`./dev --ui-sheet` draws nine window states offscreen into `target/ui-sheet/contact-sheet.png`.
+`./dev --ui-sheet` draws 13 window states offscreen into `target/ui-sheet/contact-sheet.png`.
 It compares a ring's edge with and without its light, and the start and end of a split, for a visible
 change in luminance. It runs on request, outside the gate (`docs/testing.md`, the UI contact sheet).
 
