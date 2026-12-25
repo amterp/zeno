@@ -322,7 +322,7 @@ minor release can take them over again. Use `--dry-run` to preview the build. It
 fetches the Rad in `deps/rad.pin` through `tools/rad`, and has `tools/install-main` build the commit checked out. It
 works in a ZIP of the source too, where it makes the git repository the build reads. To hand somebody the source,
 use `git archive -o zeno-source.zip HEAD`, which leaves out the history and the ignored files that zipping the folder
-would include.
+would include. libghostty is built without Ghostty's translations, because making them needs gettext, which macOS lacks.
 
 These installers ask before replacing the app unless given `--yes`. An explicit menu or CLI upgrade supplies
 that flag. The new app is copied beside the old one before Zeno quits, so a failed download or copy leaves the
