@@ -207,8 +207,7 @@ enum WindowPicture {
     let covered = terminals.filter { $0.window?.occlusionState.contains(.visible) == false }
     let before = covered.map { $0.layer?.contents as AnyObject? }
     for terminal in covered {
-      // AppKit reports a window's occlusion only when it changes, so a terminal whose window was
-      // covered from the start still takes itself for visible, and telling it so would draw nothing.
+      // A terminal that already takes itself for visible would draw nothing on being told so.
       terminal.apply(windowIsVisible: false)
       terminal.apply(windowIsVisible: true)
     }
