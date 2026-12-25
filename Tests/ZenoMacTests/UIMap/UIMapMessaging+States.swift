@@ -89,6 +89,16 @@ extension MapScreen {
         of: Talk(rows: [Talk.day(), question("heron", to: ["otter"]) { _ in }]),
         sizePt: questionSize)
     },
+    MapScreen(
+      id: "messaging.question-narrow", group: "Questions", title: "In a narrow pane",
+      when: "An agent asks you something in a conversation about as wide as the agent list.",
+      sources: answerSources, leadsTo: ["messaging.question"]
+    ) { stage in
+      try await stage.picture(
+        of: Talk(rows: [Talk.day(), question { $0.answerable = true }]) {
+          $0.write("", to: ["lynx"])
+        }, sizePt: CGSize(width: 300, height: 560))
+    },
   ]
 
   static let memberScreens: [MapScreen] = [

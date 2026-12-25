@@ -44,5 +44,5 @@ screen or string by its id, so keep an id when its screen is only redrawn.
   `sources` names the files the view comes from, which is what `ui-map changes` goes by.
 - Names in the pictures are made up: the project is `atlas`, the home `/Users/me`, the agents otter and heron.
 - Some screens repeat a little of Zeno in Swift and can drift from it: `UIMapOverlayPlacer.swift` follows the
-  core's card placement in `layout.rs`, `UIMapTerminal.swift` paints terminal text, and `UIMapTour.swift` splits
-  the tour's Markdown.
+  core's card placement in `layout.rs`, `UIMapTerminal.swift` paints terminal text, `UIMapTour.swift` splits the
+  tour's Markdown, and `UIMapTourTerminal.swift` writes out what the tour's demo agent prints (`demo.lua`).

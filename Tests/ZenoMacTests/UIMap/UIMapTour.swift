@@ -26,6 +26,8 @@ struct TourCard: Decodable {
     var body: String
     var options: [String]
   }
+  struct Agent: Decodable { var state, says: String }
+  struct Floating: Decodable { var pane, scope: String }
   struct Spec: Decodable {
     var at: Target
     var emphasis: String?
@@ -37,12 +39,18 @@ struct TourCard: Decodable {
   var pane: String?
   /// The panes open in the practice tab, in order.
   var panes: [String]
+  /// What the demo agent reports, once it runs.
+  var agent: Agent?
   /// The hidden helper under the demo agent, if there is one.
   var helper: String?
   /// The page of the canvas open beside them, if there is one.
   var page: String?
   /// The question waiting for an answer, if there is one.
   var question: Question?
+  /// The pane that fills the tab, if one is zoomed.
+  var zoomed: String?
+  /// The pane that floats, and whether over its tab or the window.
+  var floating: Floating?
   var spec: Spec
 
   private struct Report: Decodable {
@@ -84,7 +92,6 @@ struct TourCard: Decodable {
       view.daemonID = MapScene.laptop
       view.generation = 1
       view.target = target
-      view.provenance = "tour on \(MapScene.laptop)"
       view.answerable = true
       view.layer = .guide
       if spec.at.position != nil {
@@ -116,6 +123,14 @@ struct TourCard: Decodable {
     }
   }
 
+  private static func paragraph(_ text: String) -> Zeno_MarkdownBlock {
+    .with {
+      $0.paragraph.runs = text.components(separatedBy: "`").enumerated().map { at, run in
+        .with { ($0.text, $0.code) = (run, at % 2 == 1) }
+      }
+    }
+  }
+
   /// The question as the banner the card points at.
   @MainActor var banner: Zeno_Banner? {
     question.map { question in
@@ -129,8 +144,8 @@ struct TourCard: Decodable {
     }
   }
 
-  /// The tour's Markdown: paragraphs with `code` in them, and fenced blocks. The core parses the
-  /// whole language, and answers no request to parse some.
+  /// The tour's Markdown: paragraphs with `code` in them, numbered lists, and fenced blocks. The core
+  /// parses the whole language, and answers no request to parse some.
   private static func blocks(_ markdown: String) -> [Zeno_MarkdownBlock] {
     markdown.components(separatedBy: "```").enumerated().flatMap { at, part in
       if at % 2 == 1 {
@@ -147,9 +162,12 @@ struct TourCard: Decodable {
       return part.components(separatedBy: "\n\n").compactMap { paragraph in
         let text = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
+        guard text.hasPrefix("1. ") else { return self.paragraph(text) }
         return .with {
-          $0.paragraph.runs = text.components(separatedBy: "`").enumerated().map { at, run in
-            .with { ($0.text, $0.code) = (run, at % 2 == 1) }
+          $0.list.numbered = true
+          $0.list.start = 1
+          $0.list.items = text.split(separator: "\n").map { line in
+            .with { $0.blocks = [self.paragraph(String(line.trimmingPrefix(#/\d+\. /#)))] }
           }
         }
       }
@@ -200,6 +218,7 @@ extension MapScreen {
         let shell = try await stage.window(
           MapScene.practice(card),
           over: MapOverlays(banners: [banner], targets: [target], cards: [card.view(on: "target")]))
+        try stage.fillPractice(card, in: shell)
         stage.front(shell.window)
         return try await stage.screenshot(of: shell.window)
       }
@@ -216,6 +235,7 @@ extension MapScreen {
         }
       }
       let shell = stage.window(MapScene.practice(card))
+      try stage.fillPractice(card, in: shell)
       stage.front(shell.window)
       shell.overlays.reduceMotion = { true }
       let callsign = card.pane ?? "otter"
@@ -259,26 +279,41 @@ extension MapScreen {
         leadsTo: ["zoom", "split"]),
       tour(
         "zoom", "3. Zoom", when: "You went back to the first pane from the sidebar.",
-        card: "zoom", leadsTo: ["omni-bar", "sidebar"]),
+        card: "zoom", leadsTo: ["zoomed", "sidebar"]),
+      tour(
+        "zoomed", "3. Zoomed", when: "You zoomed the first pane. Zooming again moves the tour on.",
+        card: "zoomed", leadsTo: ["omni-bar"]),
       tour(
         "omni-bar", "4. Omni bar", when: "You zoomed a pane and put it back.", card: "omni-bar",
-        leadsTo: ["agents-starting", "zoom"]),
+        leadsTo: ["agents-starting", "zoom", "floated-other", "floated-in-window"]),
       tour(
-        "agents-starting", "5. Agents, starting",
-        when: "You floated a pane. The card offers to start a stand-in agent.",
+        "floated-other", "4. The other pane floated",
+        when: "The tour asks you to float the first pane, and you floated the second.",
+        card: "floated-other", leadsTo: ["omni-bar"]),
+      tour(
+        "floated-in-window", "4. Floated over the whole window",
+        when: "You used Float Pane in Window, where the tour asks for Float Pane.",
+        card: "floated-in-window", leadsTo: ["agents-starting"]),
+      tour(
+        "agents-starting", "5. Agents, before you start",
+        when: "You floated the pane. A stand-in agent opens under the second pane and sits idle.",
         card: "agents-starting", leadsTo: ["agents", "agents-failed"]),
       tour(
-        "agents", "5. Agents", when: "The stand-in agent runs beside your pane.", card: "agents",
-        leadsTo: ["helpers-starting", "omni-bar"]),
+        "agents", "5. Agents", when: "You press Start the agent, and it works for a few seconds.",
+        card: "agents", leadsTo: ["agents-done", "omni-bar"]),
+      tour(
+        "agents-done", "5. The agent is done", when: "The stand-in agent finishes its task.",
+        card: "agents-done", leadsTo: ["helpers-starting", "agents"]),
       tour(
         "agents-failed", "5. The agent did not start",
         when: "The stand-in agent could not be started.", card: "agents-failed",
         leadsTo: ["helpers-starting"]),
       tour(
-        "helpers-starting", "6. Helpers, starting", when: "You go on from the agent.",
+        "helpers-starting", "6. Helpers, before you start", when: "You go on from the agent.",
         card: "helpers-starting", leadsTo: ["helpers"]),
       tour(
-        "helpers", "6. Helpers", when: "The agent's helper is at work, hidden under it.",
+        "helpers", "6. Helpers",
+        when: "You press Start a helper. It works hidden under the agent, which waits for it.",
         card: "helpers", leadsTo: ["helpers-replied", "helpers-overdue"]),
       tour(
         "helpers-replied", "6. The helper replied", when: "The helper's message woke the agent.",
@@ -288,18 +323,28 @@ extension MapScreen {
         when: "The helper has not replied after 15 seconds.", card: "helpers-overdue",
         leadsTo: ["helpers-starting", "canvas-opening"]),
       tour(
-        "canvas-opening", "7. Canvas, opening", when: "You go on from the helper.",
+        "canvas-opening", "7. Canvas, before it opens", when: "You go on from the helper.",
         card: "canvas-opening", leadsTo: ["canvas"]),
       tour(
         "canvas", "7. Canvas",
-        when: "A page opens beside the agent. Its button sends your choice and moves the tour on.",
-        card: "canvas", leadsTo: ["answer-starting"]),
+        when: "You press Open the canvas. A page opens beside the agent, with a button that sends "
+          + "your choice.",
+        card: "canvas", leadsTo: ["canvas-replied"]),
       tour(
-        "answer-starting", "8. Answer a question, starting", when: "You go on from the canvas.",
+        "canvas-replied", "7. Your choice arrived", when: "You press the button in the canvas.",
+        card: "canvas-replied", leadsTo: ["answer-starting"]),
+      tour(
+        "answer-starting", "8. Answer a question, before it is asked",
+        when: "You go on from the canvas, which closes.",
         card: "answer-starting", leadsTo: ["answer"]),
       tour(
-        "answer", "8. Answer a question", when: "The agent asks you something in a banner.",
-        card: "answer", leadsTo: ["answered"]),
+        "answer", "8. Answer a question",
+        when: "You press Ask me. The card points at the question.",
+        card: "answer", leadsTo: ["answered", "answer-hidden"]),
+      tour(
+        "answer-hidden", "8. The question is out of sight",
+        when: "You put the banner away with the sidebar hidden, and have not answered.",
+        card: "answer-hidden", leadsTo: ["answered"]),
       tour(
         "answered", "8. The answer arrived", when: "You pick an answer on the banner.",
         card: "answered", leadsTo: ["programmable"]),
@@ -431,39 +476,36 @@ private enum TourLayout {
 }
 
 extension MapScene {
-  /// The tour's practice window, with the panes that are open at a card.
+  /// The tour's practice window, at the smallest size it opens with on a roomy display, with the
+  /// panes that are open at a card.
   @MainActor static func practice(_ card: TourCard) -> MapScene {
     var scene = MapScene()
-    scene.sizePt = CGSize(width: 1100, height: 680)
+    scene.sizePt = CGSize(width: 1200, height: 750)
+    // The card stands on the window's own chrome only while no sidebar shows the question.
+    scene.sidebar = card.spec.at.role != "window.chrome"
     let canvas = card.page == nil ? nil : MapScreen.canvas(.html, "Auth Refresh Audit")
+    let isFloatingOverWindow = card.floating?.scope == "window"
     let panes = card.panes.enumerated().map { at, callsign in
       let isCanvas = callsign == "cedar"
-      let agent = callsign == "maple"
       let pane = Self.pane(
-        key(callsign), at + 1, callsign,
-        beside: isCanvas ? "Auth Refresh Audit" : agent ? "tour · demo-agent" : "~ · zsh",
+        key(callsign), at + 1, callsign, beside: isCanvas ? "Auth Refresh Audit" : "~",
         directory: "/Users/me")
-      return isCanvas ? pane.copy(canvas: canvas) : pane
+      return pane.copy(
+        canvas: isCanvas ? canvas : nil,
+        floatingMinimized: card.floating?.pane == callsign ? false : nil)
     }
-    let leaves = card.panes.map { callsign in
-      PaneTree.pane(
-        PaneTree.Leaf(
-          daemon: laptop, paneID: callsign, linkSocketPath: nil,
-          canvas: callsign == "cedar" ? canvas : nil))
-    }
-    let tree = leaves.dropFirst().reversed().reduce(nil as PaneTree?) { rest, leaf in
-      rest.map { .split(axis: .columns, ratio: 0.45, first: leaf, second: $0) } ?? leaf
-    }
+    let inTab = panes.filter { !isFloatingOverWindow || $0.callsign != card.floating?.pane }
     scene.roster = Roster(
       tabs: [
         Roster.Tab(
-          id: "t1", daemons: [laptop], place: 1, press: 1, label: "~", onScreen: true, panes: panes)
+          id: "t1", daemons: [laptop], place: 1, press: 1, label: "~", onScreen: true, panes: inTab)
       ],
-      machines: [Roster.Machine(id: laptop, state: "connected", panes: panes.count)])
+      machines: [Roster.Machine(id: laptop, state: "connected", panes: panes.count)],
+      windowFloating: panes.filter { pane in !inTab.contains { $0.key == pane.key } })
     for pane in panes where pane.canvas == nil {
-      scene.agents[pane.key] = agent(
-        pane.callsign == "maple" ? "working" : "idle", minutesAgo: 1)
+      scene.agents[pane.key] = PaneAgent(state: "idle")
     }
+    if let agent = card.agent { scene.agents[key("maple")] = demoAgent(agent) }
     if card.name == "snippet-run" {
       scene.agents[panes[0].key]?.decorations = [
         .with {
@@ -473,12 +515,57 @@ extension MapScene {
         }
       ]
     }
-    scene.contents = contents(
-      tree.map { .split(axis: .columns, ratio: 0.4, first: leaves[0], second: $0) } ?? leaves[0],
-      keyboard: panes[0].key)
+    scene.contents = practiceContents(card, canvas: canvas)
     guard let helper = card.helper else { return scene }
-    let hidden = Self.pane(key(helper), 0, helper, beside: "tour · helper", onScreen: false)
-      .copy(parent: "maple", under: "maple")
-    return scene.hiding([(hidden, agent("working", minutesAgo: 1))])
+    let hidden = Self.pane(key(helper), 0, helper, beside: "~", onScreen: false)
+      .copy(quiet: true, parent: "maple", under: "maple")
+    return scene.hiding([(hidden, agent("working", minutesAgo: 0))])
+  }
+
+  /// The demo agent's own report, as the daemon passes one on.
+  private static func demoAgent(_ said: TourCard.Agent) -> PaneAgent {
+    var agent = PaneAgent(state: said.state)
+    agent.sinceMS = msAgo(minutes: 0)
+    agent.programStatus = [
+      PaneAgent.ProgramStatus(
+        id: "tour/demo", state: said.state, kind: said.state == "blocked" ? "question" : "",
+        progressPercent: nil, app: "demo-agent", title: "", message: said.says,
+        sinceMS: UInt64(msAgo(minutes: 0)))
+    ]
+    agent.displayProgramStatusID = "tour/demo"
+    return agent
+  }
+
+  /// The first pane beside the second, with the demo agent under the second and the canvas beside
+  /// the agent (`agent_placement` and `canvas_placement` in `plugins/tour/init.lua`).
+  private static func practiceContents(_ card: TourCard, canvas: CanvasInfo?) -> WindowContents {
+    func leaf(_ callsign: String) -> PaneTree? {
+      guard card.panes.contains(callsign), card.floating?.pane != callsign else { return nil }
+      return .pane(
+        PaneTree.Leaf(
+          daemon: laptop, paneID: callsign, linkSocketPath: nil,
+          canvas: callsign == "cedar" ? canvas : nil))
+    }
+    func split(_ axis: SplitAxis, _ ratio: CGFloat, _ first: PaneTree?, _ second: PaneTree?)
+      -> PaneTree?
+    {
+      guard let first, let second else { return first ?? second }
+      return .split(axis: axis, ratio: ratio, first: first, second: second)
+    }
+    let agent = split(.columns, 0.4, leaf("maple"), leaf("cedar"))
+    let tiled = split(.columns, 0.5, leaf("otter"), split(.rows, 0.5, leaf("birch"), agent))
+    let floats = card.floating.map { floating in
+      FloatingPane(
+        key: key(floating.pane), leaf: Self.leaf(key(floating.pane)),
+        bounds: CGRect(x: 0.15, y: 0.15, width: 0.7, height: 0.7), minimized: false)
+    }
+    let isOverWindow = card.floating?.scope == "window"
+    return WindowContents(
+      tab: "t1", tree: card.zoomed.map { Self.leaf(key($0)) } ?? tiled,
+      keyboard: key(card.floating?.pane ?? "otter"), machines: [laptop: .init(socket: nil)],
+      floating: isOverWindow ? [] : [floats].compactMap { $0 },
+      windowFloating: isOverWindow ? [floats].compactMap { $0 } : [],
+      zoomedCount: card.zoomed == nil ? 0 : 1, tabTileCount: tiled?.leaves.count ?? 0,
+      zoomedPaneIDs: card.zoomed.map { [$0] } ?? [])
   }
 }

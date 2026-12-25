@@ -61,19 +61,30 @@ enum MapMarkdown {
   }
 }
 
-/// A time of day on a day this many days before today, in milliseconds since the Unix epoch.
+/// The day the pictures say it is. They would otherwise change every day.
+private let shownToday = DateComponents(year: 2026, month: 12, day: 22)
+
+/// A time today, or on a day this many days before `shownToday`, in milliseconds since the Unix
+/// epoch. A banner writes no date only on a message from the real today.
 func mapTimeMs(_ hour: Int, _ minute: Int, _ second: Int = 12, daysAgo: Int = 0) -> UInt64 {
   let calendar = Calendar(identifier: .gregorian)
-  let midnight = calendar.startOfDay(for: Date())
-  let day = calendar.date(byAdding: .day, value: -daysAgo, to: midnight) ?? midnight
-  let time = calendar.date(bySettingHour: hour, minute: minute, second: second, of: day) ?? day
+  let midnight =
+    daysAgo == 0 ? calendar.startOfDay(for: Date()) : shownMidnight(daysAgo: daysAgo)
+  let time =
+    calendar.date(bySettingHour: hour, minute: minute, second: second, of: midnight) ?? midnight
   return UInt64(time.timeIntervalSince1970 * 1000)
 }
 
-/// A day this many days before today, as a thread's divider says it.
+/// A day this many days before `shownToday`, as a thread's divider says it.
 func mapDay(daysAgo: Int) -> String {
-  String(
-    BannerTime.exact(atMs: mapTimeMs(12, 0, daysAgo: daysAgo)).prefix(10))
+  let noon = shownMidnight(daysAgo: daysAgo).addingTimeInterval(12 * 3600)
+  return String(BannerTime.exact(atMs: UInt64(noon.timeIntervalSince1970 * 1000)).prefix(10))
+}
+
+private func shownMidnight(daysAgo: Int) -> Date {
+  let calendar = Calendar(identifier: .gregorian)
+  let today = calendar.date(from: shownToday) ?? .distantPast
+  return calendar.date(byAdding: .day, value: -daysAgo, to: today) ?? today
 }
 
 /// What the core says when a post is refused, or its answer never comes.
