@@ -207,10 +207,10 @@ fn a_program_reading_two_apps_gets_one_object_per_app() {
     }
 }
 
-/// The other windows of an app are listed under their names, and a closed one says so.
+/// The other open windows of an app are listed under their names, and the closed ones counted.
 ///
 /// A closed window keeps its tabs and its agents keep running (kan a_2Mhi0EZlv), and the app is
-/// what answers for them - so the window that answered lists every other window of its app.
+/// what answers for them - so the window that answered speaks for every other window of its app.
 #[test]
 fn the_other_windows_are_listed_under_their_names() {
     let scratch = Scratch::new("closed");
@@ -219,8 +219,11 @@ fn the_other_windows_are_listed_under_their_names() {
 
     let (code, out, errors) = run(&["window"], home, None);
     assert_eq!(code, 0, "{errors}");
-    assert!(out.contains("window-3 (closed)"), "the closed window is not named:\n{out}");
-    assert!(out.contains("left running"), "the closed window's tab is not listed:\n{out}");
+    assert!(
+        out.contains("1 closed window, 0 panes: zeno window list --closed"),
+        "the closed window is not counted:\n{out}"
+    );
+    assert!(!out.contains("left running"), "the closed window's tab is listed:\n{out}");
     assert!(
         out.contains("window-2") && !out.contains("632"),
         "an open window is not headed by the name `--window` takes, and only that:\n{out}"
