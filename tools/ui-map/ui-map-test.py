@@ -254,6 +254,20 @@ class Age(Checkout):
         self.drawn(idle="a bright row", busy="a slower spinner", stuck="an orange row")
         self.assertEqual(self.marks(), {"sidebar.idle-label": "changed"})
 
+    def test_a_stamp_after_a_rebase_adds_to_the_marks(self):
+        self.write(".gitignore", "target/\n")
+        self.commit("Ignore pictures")
+        self.drawn(idle="a dim row", busy="a spinner")
+        self.stamp()
+        self.commit("Stamp the map")
+        self.write("Sources/Other.swift", "")
+        self.commit("Change the idle row")
+        self.drawn(idle="a bright row", busy="a spinner")
+        self.assertEqual(self.marks(), {"sidebar.idle": "changed"})
+        git(self.repo, "commit", "-q", "--amend", "-m", "Change the idle row, rebased")
+        self.drawn(idle="a bright row", busy="a spinner the rebase brought")
+        self.assertEqual(self.marks(), {"sidebar.idle": "changed", "sidebar.busy": "changed"})
+
     def test_stamp_refuses_pictures_older_than_the_source(self):
         self.drawn()
         self.assertEqual(self.run_map("stamp").returncode, 0)
