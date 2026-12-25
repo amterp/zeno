@@ -262,6 +262,10 @@ pub struct Composition {
     /// `None` means nobody has chosen, not that nothing is on screen: a window that has been
     /// told nothing shows the first tab it holds. See [`Composition::showing`].
     showing: Option<TabId>,
+    /// The tab that was on screen when its last machine stopped describing it, while that machine
+    /// may yet bring it back ([`Mirror::is_complete`]). It is shown again if it does, unless
+    /// something else has been put on screen since.
+    awaited: Option<(DaemonId, TabId)>,
     /// The tabs this window holds, whether or not a daemon has described them yet.
     ///
     /// **A window lists only its own tabs** (kan a_2Mhi0EZlv). Every window follows the same
@@ -318,6 +322,9 @@ impl Composition {
         }
         self.tabs.retain(|tab| !tab.regions.is_empty());
         self.settle_showing(was_at);
+        if self.awaited.as_ref().is_some_and(|(machine, _)| machine == id) {
+            self.awaited = None;
+        }
     }
 
     /// Keeps `daemon`'s part of `tab` out of the tab from now on, for as long as the daemon holds
@@ -586,7 +593,7 @@ impl Composition {
     pub fn show(&mut self, tab: &TabId) -> bool {
         let held = self.tabs.iter().any(|held| &held.id == tab);
         if held {
-            self.showing = Some(tab.clone());
+            self.put_on_screen(tab.clone());
         }
         held
     }
@@ -624,7 +631,12 @@ impl Composition {
         self.focus_in_tab(region, pane);
         let Some(tab) = self.tab_holding_mut(region) else { return };
         let id = tab.id.clone();
-        self.showing = Some(id);
+        self.put_on_screen(id);
+    }
+
+    fn put_on_screen(&mut self, tab: TabId) {
+        self.showing = Some(tab);
+        self.awaited = None;
     }
 
     /// Points a tab's keyboard at a pane, leaving whichever tab is on screen there.
@@ -649,7 +661,14 @@ impl Composition {
         let Some(tab) = self.tab_holding_mut(region) else { return };
         tab.focused = Some(region);
         let id = tab.id.clone();
-        self.showing = Some(id);
+        self.put_on_screen(id);
+    }
+
+    /// Points a tab's keyboard at one of its regions, leaving whichever tab is on screen there.
+    pub fn focus_region_in_tab(&mut self, region: RegionId) {
+        if let Some(tab) = self.tab_holding_mut(region) {
+            tab.focused = Some(region);
+        }
     }
 
     fn tab_holding_mut(&mut self, region: RegionId) -> Option<&mut ZenoTab> {
@@ -861,8 +880,28 @@ impl Composition {
             }
             tab.settle_focus();
         }
+        let was_showing = self.showing().cloned();
         self.tabs.retain(|tab| !tab.regions.is_empty());
         self.settle_showing(was_at);
+        self.settle_awaited(daemon, mirror, was_showing);
+    }
+
+    /// Goes back to the tab that was on screen before its machine went away, once it returns.
+    fn settle_awaited(&mut self, daemon: &DaemonId, mirror: &Mirror, was_showing: Option<TabId>) {
+        let is_here = |tab: &TabId| self.tabs.iter().any(|held| &held.id == tab);
+        if let Some(gone) = was_showing.filter(|tab| !is_here(tab))
+            && self.awaited.is_none()
+            && !mirror.is_complete()
+        {
+            self.awaited = Some((daemon.clone(), gone));
+        }
+        let Some((machine, tab)) = &self.awaited else { return };
+        if is_here(tab) {
+            let tab = tab.clone();
+            self.put_on_screen(tab);
+        } else if machine == daemon && mirror.is_complete() {
+            self.awaited = None;
+        }
     }
 
     /// Keeps the window showing a tab it still holds.
@@ -912,6 +951,9 @@ fn panes_of(mirror: &Mirror, tab: &TabId) -> Vec<PaneId> {
 
 #[cfg(test)]
 mod tests {
+    use crate::color::TabColor;
+    use crate::mirror::backend::{CopyLayout, Snapshot, Tab};
+
     use super::*;
 
     fn tab_ids(composition: &Composition) -> Vec<&str> {
@@ -929,6 +971,60 @@ mod tests {
             composition.open_region(&local, TabId::new(*name));
         }
         composition
+    }
+
+    /// A daemon still bringing its tabs back, holding these so far.
+    fn restoring(names: &[&str]) -> Mirror {
+        let tab = |name: &&str| Tab {
+            id: TabId::new(*name),
+            label: None,
+            generation: 0,
+            color: TabColor::default(),
+            root: None,
+            zoomed: Vec::new(),
+            hidden: false,
+            copy: CopyLayout::default(),
+            copy_zoomed: Vec::new(),
+            layout_generation: 0,
+            local_float_revision: 0,
+        };
+        let mut mirror = Mirror::default();
+        mirror.bootstrap(Snapshot {
+            tabs: names.iter().map(tab).collect(),
+            restoring: true,
+            ..Snapshot::default()
+        });
+        mirror
+    }
+
+    #[test]
+    fn a_window_goes_back_to_its_tab_as_the_daemon_brings_it_back() {
+        let local = DaemonId::new("local");
+        let mut composition = with_tabs(&["t1", "t2", "t3"]);
+        for tab in ["t1", "t2", "t3"] {
+            composition.hold(TabId::new(tab));
+        }
+        composition.show(&TabId::new("t2"));
+
+        composition.reconcile(&local, &restoring(&["t1"]));
+        assert_eq!(composition.showing().map(TabId::as_str), Some("t1"));
+        composition.reconcile(&local, &restoring(&["t1", "t2"]));
+        assert_eq!(composition.showing().map(TabId::as_str), Some("t2"));
+    }
+
+    #[test]
+    fn a_tab_chosen_while_the_daemon_brings_the_rest_back_stays_on_screen() {
+        let local = DaemonId::new("local");
+        let mut composition = with_tabs(&["t1", "t2", "t3"]);
+        for tab in ["t1", "t2", "t3"] {
+            composition.hold(TabId::new(tab));
+        }
+        composition.show(&TabId::new("t2"));
+
+        composition.reconcile(&local, &restoring(&["t1", "t3"]));
+        composition.show(&TabId::new("t1"));
+        composition.reconcile(&local, &restoring(&["t1", "t2", "t3"]));
+        assert_eq!(composition.showing().map(TabId::as_str), Some("t1"));
     }
 
     #[test]

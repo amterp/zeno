@@ -1374,11 +1374,7 @@ fn put_tab(composition: &mut Composition, had: Option<&SavedTab>, said: &SavedTa
             changed = true;
         }
         if region.keyboard && !had.is_some_and(|had| had.keyboard) {
-            let showing = composition.showing().cloned();
-            composition.focus_region(id);
-            if let Some(showing) = showing {
-                composition.show(&showing);
-            }
+            composition.focus_region_in_tab(id);
             changed = true;
         }
     }
