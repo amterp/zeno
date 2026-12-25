@@ -1,6 +1,8 @@
 use std::path::Path;
 
 use zeno_core::composition::{DaemonId, SavedRegion, SavedTab, WindowName};
+use zeno_core::diagnostics::log;
+use zeno_core::fields;
 use zeno_core::floating::{Bounds, Change as FloatEdit, StackPosition};
 use zeno_core::intent::Side;
 use zeno_core::mirror::backend::{PaneId, TabId};
@@ -13,10 +15,10 @@ use zeno_daemon_proto::{
 };
 use zeno_lua::host::NewPlacement;
 use zeno_lua::workspace::{Change, FloatScope, Rect};
-use zeno_verbs::{Detail, Ending, Reason};
+use zeno_verbs::{Detail, Ending, Outcome, Reason};
 
 use super::layout::{
-    Copy, explanation, move_destination, move_pane, move_tree, pane_after_move, parts,
+    Copy, explanation, move_destination, move_pane, move_tree, pane_after_move, parts, read_part,
     repair_departure, swap, tab_parts, tiled_tab, tree, window_id, write_parts,
 };
 use super::{
@@ -1482,24 +1484,53 @@ fn create_in_spanning_tab(
     let expected =
         copies.iter().find(|copy| copy.owner.id == owner.id).map(|copy| copy.tab.clone());
     let callsign = create(shared, owner, work, pane, at, expected)?;
+    let made = Detail::Made { pane: pane.to_string(), callsign };
     let after_create = |ending: Ending| {
-        uncertain(format!(
-            "created pane {pane} on {}, then tab {target} could not be updated: {}",
-            owner.id,
-            explanation(&ending)
-        ))
+        log::warn(
+            "verb.pane_new.tab_not_updated",
+            fields! {
+                "pane" => pane.to_string(),
+                "tab" => target.to_string(),
+                "machine" => owner.id.to_string(),
+                "why" => explanation(&ending),
+                "impact" => "the pane is running, and a window may not draw it in its tab. The \
+                             request ends unknown and names the pane",
+                "check" => "whether every machine holding the tab is still linked, and whether \
+                            the tab was closed or rearranged as the pane was made",
+            },
+        );
+        Ending::unknown(Reason::Interrupted).with(made.clone())
     };
-    write_parts(shared, copies, |copy| {
-        if copy.owner.id == owner.id {
-            return None;
+    for copy in copies.iter().filter(|copy| copy.owner.id != owner.id) {
+        if let Some(write) = layout.writes.iter().find(|write| write.daemon == copy.owner.id) {
+            place_in_copy(shared, copy, target, pane, write).map_err(after_create)?;
         }
-        layout
-            .writes
-            .iter()
-            .find(|write| write.daemon == copy.owner.id)
-            .map(|write| tree(target.as_str(), write))
-    })
-    .map_err(after_create)?;
+    }
     update(shared, |_, state| state.add_region(target, &owner.id, pane)).map_err(after_create)?;
-    Ok(Ending::done().with(Detail::Made { pane: pane.to_string(), callsign }))
+    Ok(Ending::done().with(made))
+}
+
+/// Writes `write`, which places the new `pane`, to another machine's copy of its tab. A window
+/// that saw the pane appear may have written it there first, or changed something else about the
+/// tab, so a refused write is judged again by the copy as it is now.
+fn place_in_copy(
+    shared: &Shared,
+    copy: &Copy,
+    target: &TabId,
+    pane: &PaneId,
+    write: &spanning::Write,
+) -> Result<(), Ending> {
+    let write_against = |expected: &proto::Tab| {
+        let write = proto::TabRequest { request: Some(tree(target.as_str(), write)) };
+        copy.owner.ask(shared, Request::TabWrite(write), Some(expected.clone())).map(drop)
+    };
+    let Err(refusal) = write_against(&copy.tab) else { return Ok(()) };
+    if refusal.outcome != Outcome::Refused {
+        return Err(refusal);
+    }
+    let now = read_part(shared, copy.owner.clone(), target.as_str(), None)?;
+    if spanning::foreign_panes(&now.part.copy).any(|(held, _)| held == pane) {
+        return Ok(());
+    }
+    write_against(&now.tab)
 }
