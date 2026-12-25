@@ -61,7 +61,11 @@ def a_tag_of_other_code_is_refused_and_left_alone(checkout):
     checkout.commit("code")
     refused(checkout.release(), f"v{NEW} is tagged, and main's code has changed", "src", "To finish", "To give it up")
     assert checkout.origin(f"refs/tags/v{NEW}") == tag and checkout.github() is None
+    # The revert leaves the tag's code, but pushing the cask would push both commits.
     checkout.git("revert", "--no-edit", "HEAD")
+    refused(checkout.release(), f"v{NEW} is tagged, and main's code has changed", "src", "To finish")
+    assert not checkout.called("gh release create")
+    checkout.git("reset", "-q", "--hard", "HEAD~2")
     completed(checkout.release())
     assert checkout.origin(f"refs/tags/v{NEW}") == tag and not checkout.called("dev")
 
