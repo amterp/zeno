@@ -43,8 +43,9 @@ if [ "$missing" = 1 ]; then
     exit 1
 fi
 
-# The build reads the source through git, and a ZIP of it arrives without a repository. Newer source
-# unzipped over an older copy finds the repository made for that one, and is committed on top.
+# The build reads the source through git, and a ZIP of it arrives without a repository. One made here
+# is committed to on every run, so that it holds what the folder does now. Newer source belongs in a new
+# folder: unzipped over an older copy, it leaves the files it no longer has.
 if [ ! -e .git ]; then
     echo "This source has no git repository, so making one here for the build to read."
     git init -q
