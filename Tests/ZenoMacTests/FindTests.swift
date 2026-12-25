@@ -452,6 +452,12 @@ struct FindTests {
   }
 
   @MainActor
+  private static func field(in view: NSView) -> NSTextField? {
+    if let field = view as? NSTextField, field.isEditable { return field }
+    return view.subviews.lazy.compactMap(field(in:)).first
+  }
+
+  @MainActor
   @Test("leaving a pane and coming back finds the keyboard in the bar, where it was")
   func comingBackFindsTheKeyboardInTheBar() throws {
     let tab = try Tab()
@@ -480,6 +486,12 @@ struct FindTests {
     _ = try tab.keyboard(on: "p1")
 
     #expect(tab.window.firstResponder === first.content.view)
+
+    first.window?.makeFirstResponder(try #require(Self.field(in: first)))
+    bar.step(forward: true)
+    _ = try tab.keyboard(on: "p2")
+    _ = try tab.keyboard(on: "p1")
+    #expect(bar.holdsKeyboard, "stepping through matches from the field counts as using it")
     bar.close()
     _ = try tab.keyboard(on: "p2")
     _ = try tab.keyboard(on: "p1")
