@@ -81,6 +81,12 @@ impl Alert {
             Alert::Done => "done",
         }
     }
+
+    /// Whether the pane goes on asking once somebody has looked at it. A dialog still waits for
+    /// its answer after a look; a finish and a program's notification were only news.
+    fn outlasts_a_look(self) -> bool {
+        matches!(self, Alert::Blocked | Alert::Stuck)
+    }
 }
 
 /// What asks for somebody: a pane, or a group where a message waits for the human.
@@ -214,8 +220,8 @@ impl Notifications {
 pub enum Attend {
     /// This pane is asking for somebody and was not a moment ago.
     Raised(Alert),
-    /// This pane has stopped asking, so anything already delivered about it is stale - it
-    /// would land a person on a pane that no longer wants them.
+    /// Anything already delivered about this pane is stale: it has stopped asking, or somebody
+    /// has looked at it since.
     Withdrawn,
 }
 
@@ -224,15 +230,15 @@ pub enum Attend {
 /// Three lists rather than one, because they answer different questions and overlap only by
 /// coincidence. A finished pane looked at is a pane whose *state* is now `idle`, which the
 /// border and the roster have to be told, and whose daemon has to be told too. A `blocked` pane
-/// looked at has the same state it had a moment ago and a notification that has stopped being
-/// true.
+/// looked at has the same state it had a moment ago and goes on asking, but its notification has
+/// done its work.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Noticed {
     /// Panes whose presented state changed, to be re-announced.
     pub settled: Vec<PaneKey>,
     /// Finished panes this look has seen, each to be reported to its daemon with `Seen`.
     pub reported: Vec<PaneKey>,
-    /// Panes that have stopped asking for anybody.
+    /// Panes whose delivered notification is to be taken down.
     pub withdrawn: Vec<PaneKey>,
 }
 
@@ -255,6 +261,15 @@ struct Raised {
     /// what is worth interrupting for, and a pane already asking when the window met it was
     /// never news to announce.
     announced: bool,
+    /// Whether the pane has been on screen in the focused window since it started asking.
+    looked_at: bool,
+}
+
+impl Raised {
+    /// What sorts one ask before another, ahead of how long each has waited.
+    fn urgency(&self) -> (bool, Alert) {
+        (self.looked_at, self.alert)
+    }
 }
 
 /// What this window has seen, and what is still waiting for somebody.
@@ -287,8 +302,8 @@ pub struct Attention {
     /// The panes asking for somebody right now, and what each is asking - the unread set
     /// `architecture.md` says the core owns, and what going to the pane that asked walks.
     ///
-    /// Every pane blocked, or finished and unseen, or with a program's request standing, that
-    /// nobody is looking at: what the sidebar shows as asking. Whether each has a banner is
+    /// Every pane blocked or stuck, and every pane finished or with a program's request standing
+    /// that nobody has looked at: what the sidebar shows as asking. Whether each has a banner is
     /// [`Raised::announced`], and not whether it is here. A muted window still paints `done`
     /// on its borders and still lists it in the roster; what mute takes away is the
     /// interruption, and a chord somebody presses is not one.
@@ -377,11 +392,17 @@ impl Attention {
 
     /// Every pane asking for somebody, the one being waited on first.
     ///
-    /// The ordering is the urgency ordering rather than an incidental one: `blocked` is
-    /// somebody held up right now and `done` is somebody who was held up at some point, so a
-    /// reader working down this list works down it in the order that costs least. Within one
-    /// alert, the pane that started asking first comes first, having waited longest.
+    /// What nobody has looked at comes before every pane somebody has, so going to what asks
+    /// moves on from a dialog left for later. Within each half, the ordering is the urgency
+    /// ordering rather than an incidental one: `blocked` is somebody held up right now and `done`
+    /// is somebody who was held up at some point, so a reader working down this list works down it
+    /// in the order that costs least. Within one alert, the pane that started asking first comes
+    /// first, having waited longest.
     pub fn asking(&self) -> Vec<(Asker, Alert)> {
+        self.by_urgency().into_iter().map(|(asker, raised)| (asker, raised.alert)).collect()
+    }
+
+    fn by_urgency(&self) -> Vec<(Asker, &Raised)> {
         let panes = self
             .raised
             .iter()
@@ -393,17 +414,17 @@ impl Attention {
             .filter(|(group, _)| !self.away.contains(&group.daemon))
             .map(|(group, (raised, _))| (Asker::Group(group.clone()), raised));
         let mut asking: Vec<(Asker, &Raised)> = panes.chain(groups).collect();
-        asking.sort_by_key(|(_, raised)| (raised.alert, raised.order));
-        asking.into_iter().map(|(asker, raised)| (asker, raised.alert)).collect()
+        asking.sort_by_key(|(_, raised)| (raised.urgency(), raised.order));
+        asking
     }
 
     /// What the chord for what asks goes to: the most urgent, or, from `here`, which goes on
     /// asking while the human is in it, the next in turn unless something more urgent asks.
     pub fn next_asking(&self, here: impl Fn(&Asker) -> bool) -> Option<Asker> {
-        let mut asking = self.asking();
+        let mut asking = self.by_urgency();
         let at = asking.iter().position(|(asker, _)| here(asker));
         let next = match at {
-            Some(at) if asking[0].1 == asking[at].1 => (at + 1) % asking.len(),
+            Some(at) if asking[0].1.urgency() == asking[at].1.urgency() => (at + 1) % asking.len(),
             _ => 0,
         };
         (next < asking.len()).then(|| asking.swap_remove(next).0)
@@ -474,6 +495,7 @@ impl Attention {
                     order: self.raises,
                     announced,
                     since_ms: now_ms,
+                    looked_at: false,
                 };
                 self.messages.insert(group.clone(), (raised, notice));
                 announced.then_some(Attend::Raised(Alert::Message))
@@ -500,11 +522,8 @@ impl Attention {
         if finished {
             self.finished.insert(pane.clone());
         }
-        if self.seen(pane) {
-            return finished && self.reported.insert(pane.clone());
-        }
         self.ask_silently_for(pane, state, finished);
-        false
+        self.seen(pane) && finished && self.reported.insert(pane.clone())
     }
 
     /// Takes a pane's record after its agent moved or its finish was set or cleared: whether
@@ -518,7 +537,7 @@ impl Attention {
     /// anybody.
     ///
     /// A finish on the pane with the keyboard is reported seen. Blocked and stuck panes
-    /// raise nothing while visible in the focused window.
+    /// ask without a banner while visible in the focused window.
     ///
     /// `since_ms` is when its daemon says the pane entered `state`. A blocked spell already
     /// announced asks again silently: the daemon keeps a dialog's date when a key typed at it
@@ -551,7 +570,11 @@ impl Attention {
         let alert = Alert::asked_by(state);
         if seen || (alert.is_some() && self.in_view(pane)) {
             let reported = seen && finished && self.reported.insert(pane.clone());
-            return Observed { attend: self.withdraw(pane), reported };
+            let attend = match alert {
+                Some(alert) => self.ask_in_view(pane, alert),
+                None => self.withdraw(pane),
+            };
+            return Observed { attend, reported };
         }
         let announced_already =
             since_ms.is_some() && self.blocked_since.get(pane) == since_ms.as_ref();
@@ -606,10 +629,13 @@ impl Attention {
 
     /// Asks, without a banner, for whatever a pane that Zeno did not watch get there is in.
     fn ask_silently_for(&mut self, pane: &PaneKey, state: AgentState, finished: bool) {
-        if let Some(alert) = Alert::asked_by(state).or(finished.then_some(Alert::Done))
-            && !self.sees_alert(pane, alert)
-        {
+        let Some(alert) = Alert::asked_by(state).or(finished.then_some(Alert::Done)) else {
+            return;
+        };
+        if !self.sees_alert(pane, alert) {
             self.ask_silently(pane, alert);
+        } else if alert.outlasts_a_look() {
+            self.ask_in_view(pane, alert);
         }
     }
 
@@ -803,7 +829,7 @@ impl Attention {
             .map(|(pane, _)| pane.clone())
             .collect();
         let withdrawn: Vec<PaneKey> =
-            looked_at.into_iter().filter(|pane| self.withdraw(pane).is_some()).collect();
+            looked_at.into_iter().filter(|pane| self.looked(pane).is_some()).collect();
         let heard: Vec<PaneKey> = self.rang.intersection(&self.visible).cloned().collect();
         for pane in &heard {
             self.rang.remove(pane);
@@ -839,6 +865,30 @@ impl Attention {
         }
     }
 
+    /// Has a pane somebody is looking at ask for `alert`, which outlasts the look: listed, with no
+    /// banner.
+    fn ask_in_view(&mut self, pane: &PaneKey, alert: Alert) -> Option<Attend> {
+        if self.quiet.contains(pane) {
+            return self.withdraw(pane);
+        }
+        let took_down = self.looked(pane);
+        self.ask_silently(pane, alert);
+        self.looked(pane);
+        took_down
+    }
+
+    /// Somebody looked at a pane that asks. That takes its banner down, and ends the ask unless
+    /// what it asks for outlasts a look.
+    fn looked(&mut self, pane: &PaneKey) -> Option<Attend> {
+        match self.raised.get_mut(pane) {
+            Some(raised) if raised.alert.outlasts_a_look() => {
+                raised.looked_at = true;
+                std::mem::take(&mut raised.announced).then_some(Attend::Withdrawn)
+            }
+            _ => self.withdraw(pane),
+        }
+    }
+
     /// Starts this pane asking with no banner, unless it already asks for the same.
     fn ask_silently(&mut self, pane: &PaneKey, alert: Alert) {
         if self.alert(pane) != Some(alert) && !self.quiet.contains(pane) {
@@ -865,7 +915,10 @@ impl Attention {
     /// before it.
     fn stamp(&mut self, pane: &PaneKey, alert: Alert, announced: bool, since_ms: i64) {
         self.raises += 1;
-        self.raised.insert(pane.clone(), Raised { alert, order: self.raises, announced, since_ms });
+        self.raised.insert(
+            pane.clone(),
+            Raised { alert, order: self.raises, announced, since_ms, looked_at: false },
+        );
     }
 
     /// Stops the pane asking. Says so only when a banner stood for it, since that is what
@@ -901,7 +954,9 @@ impl Attention {
             self.marked.insert(pane.clone());
         }
         let changed = self.finished.insert(pane.clone()) | self.reported.remove(pane);
-        self.ask_silently(pane, Alert::Done);
+        if !self.alert(pane).is_some_and(Alert::outlasts_a_look) {
+            self.ask_silently(pane, Alert::Done);
+        }
         changed
     }
 

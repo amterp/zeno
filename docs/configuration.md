@@ -1546,14 +1546,15 @@ the width.
 **A strip under the agent list says who wants you.** One card for each agent that is
 blocked, stuck, or finished and not yet looked at, for a program's notification, and for each group
 holding a message for you, in the order `cmd+shift+a` walks them: the first card is where that chord
-goes. A card has the agent's icon and callsign, what it wants and for how long, the keys that reach
-it and, for a blocked agent, the subtitle its row has; a group's has its name and the start of its
+goes. A blocked or stuck agent keeps its card until it no longer is. Once you have looked at it, its
+card goes below the ones you have not, and the chord steps from it to the next. A card has the
+agent's icon and callsign, what it wants and for how long, the keys that reach it and, for a blocked agent, the subtitle its row has; a group's has its name and the start of its
 latest message. Click a card to go to its agent or open its conversation. A group keeps its card
 while its conversation is open with messages below the visible part, and the chord then goes on to
 the next card. The agent keeps its row
 above, so the list does not reorder. The strip is not there while nothing asks, and the chevron in
-its header folds it to one line of icons; that fold is kept under `[window]` too. A quiet pane,
-a pane this window is showing and anything on a machine that cannot be reached are not in it.
+its header folds it to one line of icons; that fold is kept under `[window]` too. A quiet
+pane and anything on a machine that cannot be reached are not in it.
 
 **Each tab in the agent list has a caption and an outline around its panes.** A tab color fills
 its caption and colors the outline. An uncolored tab has a plain caption and a neutral outline.

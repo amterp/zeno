@@ -2864,9 +2864,9 @@ message FocusTab {
 //
 // Like a banner click, it surfaces the pane's tab in whichever window holds it: another open
 // window is brought forward, and a closed one is asked back onto the pane. Landing there is
-// looking at the pane only while Zeno has the OS's focus, which takes back what it asked, so
-// pressing again goes to the next one; asked from behind another app, it lands on the same pane
-// again.
+// looking at the pane only while Zeno has the OS's focus, so that pressing again goes to the
+// next one; asked from behind another app, it lands on the same pane again. A look ends a finish's
+// ask and a program's, and puts a blocked or stuck pane behind everything nobody has looked at.
 message FocusAsking {}
 
 // What a FocusAsking would go to now, answered with an Asking and moving nothing.
@@ -4766,10 +4766,10 @@ message AttentionChanged {
 
   // `blocked`, `message`, `notified` or `done` - what this pane is asking, which is what a
   // banner has to say. `notified` is a program in the pane asking to notify somebody, in its own words. Empty
-  // means it has stopped asking: the agent moved on, somebody looked at it, the pane closed,
-  // or the file stopped asking for that state. Anything already delivered for this pane is
-  // then stale and should be taken down, because activating it would land a person on a pane
-  // that no longer wants them.
+  // means there is nothing left to deliver: the agent moved on, somebody looked at it, the pane
+  // closed, or the file stopped asking for that state. Anything already delivered for this pane
+  // is then stale and should be taken down. A pane blocked or stuck may still be in the asking
+  // list.
   string state = 3;
 
   // What to call this pane to somebody who did not open it - the same label its row in the
