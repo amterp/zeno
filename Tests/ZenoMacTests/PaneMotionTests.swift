@@ -233,3 +233,117 @@ struct ZoomMotionTests {
     #expect(fixture.tab.subviews.compactMap { $0 as? PaneClipView } == [clip])
   }
 }
+
+@Suite("floating a pane", .ownsTheSeam)
+@MainActor
+struct FloatMotionTests {
+  @Test("opening, floating and tiling animate, and a drag of the float's own does not")
+  func requests() {
+    for action in ["new_floating_pane", "float_pane", "float_pane_in_window", "tile_pane"] {
+      #expect(PaneAnimationAction(running(action, on: "a")) == .rearrange(moved: local("a")))
+    }
+    var request = Zeno_Request()
+    request.setFloatingPane.daemonID = "local"
+    request.setFloatingPane.paneID = "a"
+    request.setFloatingPane.float = .init()
+    #expect(PaneAnimationAction(request) == .rearrange(moved: local("a")))
+    request.setFloatingPane.tile = .init()
+    #expect(PaneAnimationAction(request) == .rearrange(moved: local("a")))
+    request.setFloatingPane.bounds = .init()
+    #expect(PaneAnimationAction(request) == nil)
+    var opened = Zeno_Request()
+    opened.splitPane.floating = .init()
+    #expect(PaneAnimationAction(opened) == .rearrange())
+  }
+
+  @Test("a new one comes out of the left edge at the size it will keep")
+  func opens() throws {
+    let fixture = AnimationFixture()
+    fixture.show(leaf("a"))
+    fixture.perform(.rearrange()) { fixture.show(leaf("a"), floating: [float("b")]) }
+    let clip = try fixture.clip("b")
+    let target = float("b").frame(in: fixture.tab.bounds)
+    #expect(clip.frame == CGRect(x: target.minX, y: target.minY, width: 0, height: target.height))
+    fixture.advance(by: 0.05)
+    #expect(clip.frame.minX == target.minX && clip.frame.width < target.width)
+    #expect(clip.shadowView?.frame == clip.frame)
+    #expect(clip.subviews.first?.frame.maxX == clip.frame.width, "its right edge leads")
+    fixture.advance(by: 0.16)
+    #expect(clip.frame == target)
+    #expect(fixture.recordings["b"]?.frameSizes.count == 1)
+  }
+
+  @Test("a split pane travels from its place while its neighbor fills the gap")
+  func floatsATile() throws {
+    let fixture = AnimationFixture()
+    let tiled = columns("a", "b")
+    fixture.show(tiled)
+    let a = try #require(fixture.recordings["a"])
+    let b = try #require(fixture.recordings["b"])
+    a.frameSizes = []
+    b.frameSizes = []
+    let floated = { fixture.show(leaf("a"), floating: [float("b")], keyboard: "b") }
+    fixture.perform(.rearrange(moved: local("b")), floated)
+    let neighbor = try fixture.clip("a")
+    let clip = try fixture.clip("b")
+    let goal = float("b").frame(in: fixture.tab.bounds)
+    #expect(clip.frame == fixture.target("b", in: tiled))
+    fixture.advance(by: 0.05)
+    #expect(midway(clip.frame, fixture.target("b", in: tiled), goal))
+    #expect(midway(neighbor.frame, fixture.target("a", in: tiled), fixture.tab.bounds))
+    #expect(fixture.draws(clip, over: neighbor))
+
+    let drawn = clip.frame
+    fixture.perform(.rearrange(moved: local("b"))) { fixture.show(tiled) }
+    #expect(clip.frame == drawn, "tiled again partway, it turns back from where it is")
+    #expect(fixture.draws(clip, over: neighbor))
+    fixture.advance(by: 0.21)
+    fixture.tab.layoutSubtreeIfNeeded()
+    #expect(clip.frame == fixture.target("b", in: tiled))
+    #expect(clip.shadowView == nil && clip.layer?.backgroundColor == nil)
+    #expect(a.frameSizes.count == 2 && b.frameSizes.count == 2, "one resize for each of two moves")
+  }
+
+  @Test("a tab switch partway lands a pane floating over the window, and drops the tab's")
+  func tabSwitch() throws {
+    let fixture = AnimationFixture()
+    fixture.show(columns("a", "b"))
+    fixture.perform(.rearrange(moved: local("b"))) {
+      fixture.show(leaf("a"), over: [float("b")])
+    }
+    fixture.advance(by: 0.05)
+    fixture.show(leaf("c"), tab: "another", over: [float("b")], covered: ["a"])
+    #expect(try fixture.clip("b").frame == float("b").frame(in: fixture.tab.bounds))
+    #expect(try fixture.clip("c").frame == fixture.tab.bounds)
+    #expect(fixture.parked == [local("a")])
+  }
+
+  @Test("closing fades or slides its shadow away with it", arguments: [true, false])
+  func closingTakesItsShadow(push: Bool) throws {
+    let fixture = AnimationFixture(style: push ? .push : .bloom)
+    fixture.show(leaf("a"), floating: [float("b")])
+    fixture.perform(.close(local("b"))) { fixture.show(leaf("a")) }
+    let picture = try #require(fixture.departures.first)
+    let shadow = try #require(picture.shadowView)
+    #expect(fixture.draws(picture, over: shadow))
+    fixture.advance(by: 0.05)
+    #expect(shadow.frame == picture.frame && shadow.alphaValue == picture.alphaValue)
+    fixture.advance(by: 0.2)
+    #expect(!fixture.tab.subviews.contains { $0 is PaneShadowView })
+  }
+
+  @Test("it fades in where it lands", arguments: [true, false])
+  func blooms(fromTiles: Bool) throws {
+    let fixture = AnimationFixture(style: .bloom)
+    fixture.show(fromTiles ? columns("a", "b") : leaf("a"))
+    fixture.perform(.rearrange(moved: local("b"))) {
+      fixture.show(leaf("a"), floating: [float("b")])
+    }
+    let clip = try fixture.clip("b")
+    let goal = float("b").frame(in: fixture.tab.bounds)
+    #expect(clip.alphaValue == 0 && abs(clip.frame.midX - goal.midX) < 0.001)
+    #expect(try fixture.clip("a").frame == fixture.tab.bounds)
+    fixture.advance(by: 0.11)
+    #expect(clip.alphaValue == 1 && clip.frame == goal)
+  }
+}

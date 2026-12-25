@@ -49,19 +49,26 @@ enum PaneAnimationAction: Equatable {
   case split(DropSide)
   case close(PaneKey)
   /// The panes already here go from where they are drawn to where the new layout has them: a
-  /// resize or a zoom. `moved` is the pane the action was about, which is
+  /// resize, a zoom, or a pane floated or tiled. `moved` is the pane the action was about, which is
   /// drawn over the others.
   case rearrange(moved: PaneKey? = nil)
 
   init?(_ request: Zeno_Request) {
     switch request.payload {
-    case .splitPane(let split) where !split.hasFloating:
+    case .splitPane(let split) where split.hasFloating:
+      self = .rearrange()
+    case .splitPane(let split):
       guard let side = DropSide(rawValue: split.side) else { return nil }
       self = .split(side)
     case .closePane(let close):
       self = .close(PaneKey(daemon: close.daemonID, pane: close.paneID))
     case .resizePane, .zoomPane:
       self = .rearrange()
+    case .setFloatingPane(let set):
+      switch set.change {
+      case .float, .tile: self = .rearrange(moved: PaneKey(daemon: set.daemonID, pane: set.paneID))
+      default: return nil
+      }
     case .runAction(let run) where Self.rearranging.contains(run.action):
       self = .rearrange(moved: PaneKey(daemon: run.daemonID, pane: run.pane))
     default:
@@ -71,6 +78,7 @@ enum PaneAnimationAction: Equatable {
 
   private static let rearranging: Set<String> = [
     "core.zoom", "core.add_pane_to_zoom", "core.remove_pane_from_zoom", "core.unzoom_tab",
+    "core.new_floating_pane", "core.float_pane", "core.float_pane_in_window", "core.tile_pane",
   ]
 }
 
