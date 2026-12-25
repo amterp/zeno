@@ -417,6 +417,54 @@
       }
     },
     {
+      "name": "codex: a session quoting the folder trust question is idle",
+      "why": "Codex draws this before there is a session. An answer can quote its words, and the composer below says that a session is on screen.",
+      "given": {
+        "agent": "codex",
+        "screen": "› What does Codex ask before it starts?\n\n• It draws this:\n\n  Trust this folder? Codex can read, edit, and run files here.\n\n  1. Trust and continue\n  2. Quit\n\n› Ask Codex to do anything\n\n  gpt-6.2-sol high · /tmp/project\n"
+      },
+      "expect": {
+        "state": "idle",
+        "rule": "live_prompt"
+      }
+    },
+    {
+      "name": "codex: a session quoting the sign-in screen is idle",
+      "why": "Codex draws this before there is a session. An answer can quote its words, and the composer below says that a session is on screen.",
+      "given": {
+        "agent": "codex",
+        "screen": "› What does Codex ask before it starts?\n\n• It draws this:\n\n  1. Sign in with ChatGPT\n  2. Sign in with Device Code\n  3. Sign in another way\n\n› Ask Codex to do anything\n\n  gpt-6.2-sol high · /tmp/project\n"
+      },
+      "expect": {
+        "state": "idle",
+        "rule": "live_prompt"
+      }
+    },
+    {
+      "name": "codex: a session quoting the hooks review is idle",
+      "why": "Codex draws this before there is a session. An answer can quote its words, and the composer below says that a session is on screen.",
+      "given": {
+        "agent": "codex",
+        "screen": "› What does Codex ask before it starts?\n\n• It draws this:\n\n  Hooks need review\n\n  1. Review hooks\n  2. Trust all and continue\n\n› Ask Codex to do anything\n\n  gpt-6.2-sol high · /tmp/project\n"
+      },
+      "expect": {
+        "state": "idle",
+        "rule": "live_prompt"
+      }
+    },
+    {
+      "name": "codex: a session quoting the update dialog is idle",
+      "why": "Codex draws this before there is a session. An answer can quote its words, and the composer below says that a session is on screen.",
+      "given": {
+        "agent": "codex",
+        "screen": "› What does Codex ask before it starts?\n\n• It draws this:\n\n  Update available\n\n  1. Update now\n  2. Skip\n  3. Skip until next version\n\n› Ask Codex to do anything\n\n  gpt-6.2-sol high · /tmp/project\n"
+      },
+      "expect": {
+        "state": "idle",
+        "rule": "live_prompt"
+      }
+    },
+    {
       "name": "claude: shells and a monitor still running when the turn ended is waiting on them",
       "why": "Claude Code counts a monitor beside the shells, `2 shells, 1 monitor still running` (corpus/claude-code-2.1.302/feedback-draft.txt). A shell that ends starts the next turn, so the agent waits on it.",
       "given": {
