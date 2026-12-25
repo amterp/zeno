@@ -756,7 +756,7 @@ fn check_skipped(language, skipped, found, cure):
 // whose tests run; `modules`, when only some modules of a test binary run, which; `swift`, whether that
 // suite does; `gate`, the tests of the gate's own tools that run; `count_skipped`, whether the change can
 // have altered how many Rust tests are skipped; `contract_paths`, changes that warrant running the
-// contract tier; and `base`, the commit the change is measured from. Ends the run when it cannot choose.
+// contract tier; `linux_paths`, those warranting the Linux one; and `base`, the commit the change is measured from. Ends the run when it cannot choose.
 fn choose_suites(since):
     from = since == "" ? [] : ["--since", since]
     stdout, code = quiet $`python3 tools/changed-suites.py {from}` catch:
@@ -2345,6 +2345,8 @@ if changed:
     print(green("\n✓ ok: what changed since {chosen.base}. The gate is ./dev."))
     if not contract and len(chosen.contract_paths) > 0:
         print(yellow("Before landing, run ./dev --contract in a logged-in macOS GUI session. Contract coverage affected by {chosen.contract_paths[0]}."))
+    if not linux and not ssh and len(chosen.linux_paths) > 0:
+        print(yellow("Before landing, run ./dev --linux with docker running. {chosen.linux_paths[0]} may behave differently on Linux, which nothing above ran."))
     if not ui_sheet and len(chosen.ui_sheet_paths) > 0:
         print(dim("The window's chrome changed ({chosen.ui_sheet_paths[0]}). To look at it: ./dev --ui-sheet"))
 else if stress:

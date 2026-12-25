@@ -54,6 +54,12 @@ CONTRACT = (
     "deps/ghostty.pin", "deps/ghostty-patches/", "packaging/Zeno.icns",
     "packaging/zeno-daemon-data/bin/", "packaging/zeno-release.entitlements",
 )
+# What only `./dev --linux` runs on Linux: the suites it runs there, what they are written with, and
+# the tier itself. A change in a crate below these goes unremarked, or nearly every change would be.
+LINUX = (
+    "crates/zeno-daemon/", "crates/zeno-detect/", "crates/zeno-harness/", "crates/zeno-msg/",
+    "crates/zeno-ssh/", "tools/linux-run/", ".cargo/",
+)
 # Remind the contributor to run `./dev --ui-sheet` when the window's chrome changes.
 # The sheet is opt-in, so the changed gate never selects it.
 UI_SHEET = (
@@ -204,6 +210,7 @@ class Selection:
     def __init__(self, workspace, files):
         self.files = sorted(files)
         self.contract_paths = [path for path in self.files if under(path, CONTRACT)]
+        self.linux_paths = [path for path in self.files if under(path, LINUX)]
         self.ui_sheet_paths = [path for path in self.files if under(path, UI_SHEET)]
         # Suite to why it was chosen: crates, then Swift and the gate's own tests.
         self.rust = {}
@@ -469,6 +476,7 @@ def main():
         "gate": list(selection.gate),
         "count_skipped": count_skipped,
         "contract_paths": selection.contract_paths,
+        "linux_paths": selection.linux_paths,
         "ui_sheet_paths": selection.ui_sheet_paths,
     }))
 

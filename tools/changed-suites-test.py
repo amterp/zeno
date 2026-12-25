@@ -5,7 +5,9 @@ Against this checkout's own crates, so that a crate renamed, or a path a test st
 here rather than leaving a suite unchosen.
 """
 
+import ast
 import importlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -125,6 +127,16 @@ def the_corpus_runs_every_driver():
 def the_shell_runs_swift_alone():
     for path in ("Sources/ZenoMac/Any.swift", "Tests/ZenoMacTests/Any.swift", "Package.swift"):
         expect([path], exactly=set(), swift=True)
+
+
+def linux_paths_cover_the_suites_the_linux_tier_runs():
+    built = (changed.REPO / "tools/linux-run/build-tests").read_text()
+    packages = ast.literal_eval(re.search(r"^PACKAGES = (.*)$", built, re.M)[1])
+    for package in packages:
+        test = f"crates/{package}/tests/any.rs"
+        assert chosen(test).linux_paths == [test]
+    paths = ["crates/zeno-harness/src/lib.rs", "tools/linux-run/run"]
+    assert chosen(*paths, "crates/zeno-core/src/lib.rs", "docs/testing.md").linux_paths == paths
 
 
 def contract_paths_remind_without_changing_headless_suite_selection():
@@ -328,6 +340,7 @@ CHECKS = [
     the_schemas_run_both_sides_of_them,
     the_corpus_runs_every_driver,
     the_shell_runs_swift_alone,
+    linux_paths_cover_the_suites_the_linux_tier_runs,
     contract_paths_remind_without_changing_headless_suite_selection,
     ui_sheet_paths_remind_without_changing_suite_selection,
     the_gate_runs_the_tests_of_what_changed,
