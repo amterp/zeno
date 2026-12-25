@@ -35,7 +35,9 @@ fn a_machine_over_the_limit_is_warned_about_until_the_limit_is_raised() {
         remedy.request.and_then(|request| request.payload),
         Some(request::Payload::ReconnectSsh(ReconnectSsh { daemon_id: "devenv".into() }))
     );
-    assert!(devenv().round_trip_ms.is_some(), "the window does not say what it measured");
+    // A round trip that took longer than a measurement may, on a busy machine, has no time, and
+    // the next one that is answered does.
+    until("the window to say what it measured", || devenv().round_trip_ms.is_some(), said);
 
     machines.reload(AS_SHIPPED);
     assert!(warning().is_none(), "still warned by the old limit: {:?}", warning());
