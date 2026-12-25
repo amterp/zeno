@@ -510,16 +510,40 @@ pub(crate) fn answer_as_human(
     daemon: &DaemonId,
     request: zeno_daemon_proto::msg_request::Request,
 ) -> Result<zeno_daemon_proto::MsgAnswer, Refusal> {
+    let doubt = doubt_when_unanswered(&request);
     let pending = send_as_human(daemon, request)?;
     // Waited on with the session let go: the daemon may be carrying it to another machine.
     let answer = pending.wait(patience(AS_HUMAN_PATIENCE)).map_err(|why| Refusal::Unanswered {
-        detail: format!(
-            "{daemon} did not answer ({why}); it may still have done it, in which case the \
-             group leaves the window's list of the human's groups"
-        ),
+        detail: format!("{daemon} did not answer ({why}){doubt}"),
         made: None,
     })?;
     answered_as_human(answer)
+}
+
+/// What a person is told may have happened when `request` was never answered: nothing for one
+/// that only reads.
+fn doubt_when_unanswered(request: &Asked) -> &'static str {
+    match request {
+        Asked::Leave(_) | Asked::GroupDelete(_) => {
+            "; it may still have done it, in which case the group leaves the window's list of \
+             the human's groups"
+        }
+        // `post_as_human` looks for the post in the group's log and says what it found.
+        Asked::Post(_)
+        | Asked::Log(_)
+        | Asked::Who(_)
+        | Asked::Groups(_)
+        | Asked::Wait(_)
+        | Asked::Peer(_) => "",
+        Asked::Join(_)
+        | Asked::Read(_)
+        | Asked::GroupNew(_)
+        | Asked::GroupSet(_)
+        | Asked::GroupMembers(_)
+        | Asked::Pause(_)
+        | Asked::Resume(_)
+        | Asked::Ack(_) => "; it may still have done it",
+    }
 }
 
 /// Sends `daemon`'s messaging a request as the human, for the caller to wait on.
