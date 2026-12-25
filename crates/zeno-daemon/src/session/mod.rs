@@ -1283,6 +1283,9 @@ impl Session {
     ) -> Result<(), zeno_core::overlay::Rejection> {
         use zeno_core::overlay::{Rejection, RejectionCode, Scope};
         let Some((pane, daemon)) = draft.at.pane.as_mut().zip(draft.at.daemon.as_mut()) else {
+            if let Some(daemon) = draft.at.daemon.as_mut().filter(|daemon| *daemon == "local") {
+                daemon.clone_from(&self.identity);
+            }
             return Ok(());
         };
         let invalid = || {

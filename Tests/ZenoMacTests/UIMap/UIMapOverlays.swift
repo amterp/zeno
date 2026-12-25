@@ -32,7 +32,8 @@ extension MapStage {
     host.announce = { _ in }
     host.draftStore = OverlayDrafts()
     host.requests = OverlayRequests(
-      layout: { MapOverlayPlacer.place($0, cards: overlays.cards) }, respond: { _, _ in nil })
+      layout: { MapOverlayPlacer.place($0, cards: overlays.cards, targets: overlays.targets) },
+      respond: { _, _ in nil })
     let board = BannerBoard.shared
     board.take(bindings: [mapSendChord])
     PaneLookBoard.shared.refresh()

@@ -801,6 +801,42 @@ struct ConversationTests {
     }
   }
 
+  @Test("a thread says where each message on screen is, and forgets one scrolled away")
+  func aThreadPlacesTheMessagesOnScreen() async throws {
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "g"),
+      requests: ConversationRecorder().requests)
+    pane.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    let window = NSWindow(
+      contentRect: pane.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = pane
+    let thread = pane.host.thread
+    var moves = 0
+    thread.onMessagesMoved = { moves += 1 }
+    var changed = Zeno_ConversationChanged()
+    changed.daemonID = "local"
+    changed.group = "g"
+    changed.rows = (1...20).map { tallRow(UInt64($0)) }
+    thread.apply(changed)
+    await until("the thread to open at its end") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.atEnd && thread.messageRects[20] != nil
+    }
+    let hosting = try #require(pane.host.hosting)
+    let last = try #require(thread.messageRects[20])
+    #expect(hosting.bounds.contains(last))
+    #expect(last.height > 0)
+    #expect(thread.messageRects[1] == nil)
+    #expect(moves > 0)
+
+    thread.bringing = 1
+    await until("the first message to be brought on screen") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.messageRects[1] != nil && thread.messageRects[20] == nil
+    }
+  }
+
   @Test("a conversation left and shown again opens on its unread line, or at its end")
   func aConversationShownAgainOpensAfresh() async throws {
     let recorder = ConversationRecorder()

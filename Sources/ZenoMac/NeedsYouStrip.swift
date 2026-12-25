@@ -18,6 +18,8 @@ final class NeedsYouStripView: NSView {
   var onGroupPicked: ((String, String) -> Void)?
   /// Called when somebody clicks the header, with whether they are asking to fold it.
   var onFoldToggled: ((Bool) -> Void)?
+  /// Called when a scroll or a layout moved the cards.
+  var onCardsMoved: (() -> Void)?
 
   private let header = NeedsYouHeader()
   private let scroll = NSScrollView()
@@ -46,6 +48,10 @@ final class NeedsYouStripView: NSView {
     scroll.hasVerticalScroller = true
     scroll.drawsBackground = false
     scroll.autohidesScrollers = true
+    scroll.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(cardsScrolled), name: NSView.boundsDidChangeNotification,
+      object: scroll.contentView)
     addSubview(scroll)
     addSubview(header)
     header.onPressed = { [weak self] in
@@ -56,6 +62,15 @@ final class NeedsYouStripView: NSView {
 
   required init?(coder: NSCoder) {
     fatalError("zeno builds its views in code")
+  }
+
+  @objc private func cardsScrolled() { onCardsMoved?() }
+
+  /// What stands for a group in the strip: its card, or the strip's one line while it is folded.
+  func view(ofGroup group: ConversationGroup) -> NSView? {
+    let subject = NeedsYouModel.Card.Subject.group(daemon: group.daemon, group: group.group)
+    guard let index = cards.firstIndex(where: { $0.subject == subject }) else { return nil }
+    return isFolded ? header : cardViews[index]
   }
 
   /// What a test reads: the cards drawn now, and the header's words and icons.
@@ -130,6 +145,7 @@ final class NeedsYouStripView: NSView {
 
   override func layout() {
     super.layout()
+    defer { onCardsMoved?() }
     header.frame = CGRect(
       x: 0, y: bounds.height - Self.headerHeight, width: bounds.width, height: Self.headerHeight)
     scroll.isHidden = isFolded
