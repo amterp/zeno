@@ -2,25 +2,38 @@
   "_v": 4,
   "alias": "flaky-test-the-tour",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "done",
   "comments": [
     {
       "id": "c_3NUi7lkSd",
       "body": "The test of a_3LdSqZOZM was reproduced and fixed: a second press sent before the app had heard that the card was replaced. This test presses cards the same way, so that fix probably covers it. Not reproduced here. Close it if a few gates pass without it.",
       "author": "Alexander Terp",
       "created_at_millis": 1798181336816
+    },
+    {
+      "id": "c_3NWNZPHMc",
+      "body": "Done in 5e927aae6, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798185313276
+    },
+    {
+      "id": "c_3NWNa977O",
+      "body": "The cause was the tour, not a lost press. While the first pane was being tiled again, step 5's card said that the agent was idle before there was one, and the test took it as ready and watched the wrong pane. With a forced 3 second delay the test failed with the same message, and passed with the fix. That this was also the cause of each earlier failure is inferred.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798185313732
     }
   ],
   "created_at_millis": 1797896311780,
   "creator": "Alexander Terp",
   "description": "`tour_end_to_end::the_tours_demo_takes_a_canvas_reply_and_a_banner_answer` failed once in `./dev --changed` on a busy Mac on 2026-12-21 and passed twice alone. Suspected cause, not reproduced: the test presses a button on a card that was replaced a moment earlier, and the press is lost. Settle whether a press on a just-replaced card should be lost for a person too, or whether only the test is wrong.",
   "id": "a_3LZ7JifWy",
-  "position": "b7D",
+  "position": "Yde",
   "provenance": "agent-approved",
   "title": "Flaky test: the tour demo's canvas reply and banner answer",
   "type": "bug",
-  "updated_at_millis": 1798181336816,
+  "updated_at_millis": 1798185313732,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797896311780}
+    {"field":"column","value":"backlog-lo","at":1797896311780},
+    {"field":"column","value":"done","at":1798185313563}
   ]
 }

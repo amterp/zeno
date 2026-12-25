@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "the-recommended",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1798184319711,
+  "creator": "Alexander Terp",
+  "description": "In a conversation 240 pt wide, \"Recommended\" beside an answer is drawn as \"Rec-om-mend-ed\" over four lines in an oval. At 300 pt it is fine. The UI map shows both: `messaging.very-narrow` and `messaging.question-narrow`. Where: `RecommendedLabel` in an answer's row.\n\nDone when a conversation from 160 pt wide never breaks the word.",
+  "id": "a_3NVxifgA0",
+  "position": "b8a",
+  "provenance": "agent-approved",
+  "title": "The Recommended label breaks into four pieces in a very narrow conversation",
+  "type": "bug",
+  "updated_at_millis": 1798184319711,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798184319711}
+  ]
+}
