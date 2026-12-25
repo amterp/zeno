@@ -2701,6 +2701,23 @@ fn an_action_asks_the_person_through_the_connection_that_ran_it() {
     assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "green otter"));
 }
 
+/// An answer to a plugin that stopped while its question was open is refused, which tells the
+/// window that nobody got it: an outcome would say that the handler did, and failed.
+#[test]
+fn an_answer_to_a_plugin_that_stopped_is_refused() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", ASKING_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("fixture", files)]);
+    let mut window = daemon.connect();
+    let pick = question(run_from_omni(&mut window, "fixture.ask"));
+    expect(
+        &mut daemon.connect(),
+        session(S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false })),
+        proto::Outcome::Done,
+    );
+    expect(&mut window, answer_prompt(pick.id, Some("green")), proto::Outcome::Refused);
+}
+
 const CONFIRMING_INIT: &str = r#"
 zeno.action("drop", { title = "Drop", interactive = true }, function()
   local yes = ui.confirm{
