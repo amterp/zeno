@@ -13,7 +13,7 @@ use std::sync::Mutex;
 
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
-use zeno_core::problems::{Problem, Problems, Remedy, Severity};
+use zeno_core::problems::{Problems, Remedy, Severity};
 
 use super::{SESSION, WindowId, set_sidebar};
 use crate::ffi;
@@ -92,11 +92,6 @@ pub(crate) fn clear_problem(key: &str, why: &str) {
     log::info("problem.cleared", fields! { "key" => key, "why" => why });
     reconcile_sidebars_with_problems();
     announce_problems();
-}
-
-/// Everything wrong, worst first.
-pub(crate) fn problems() -> Vec<Problem> {
-    poison::lock(&PROBLEMS, "problems").as_ref().map(Problems::outstanding).unwrap_or_default()
 }
 
 /// Makes the roster's visibility agree with whether an error is outstanding.
