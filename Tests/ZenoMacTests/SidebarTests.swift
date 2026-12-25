@@ -1909,6 +1909,27 @@ struct SidebarTests {
     #expect(caption.rect.minX > table.rect(ofRow: 0).minX)
   }
 
+  @Test("a row that changes height moves the cards pointing at rows")
+  @MainActor func aRowThatChangesHeightMovesOverlays() throws {
+    let sidebar = SidebarView(
+      frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
+    let (withHelpers, alone, _) = rosterWithHelpers()
+    let key = PaneKey(daemon: "local", pane: "w1:p1")
+    let agents: [PaneKey: PaneAgent] = [key: "idle"]
+    sidebar.apply(roster: withHelpers, agents: agents)
+    _ = sidebar.drawnRows
+    let tall = try #require(sidebar.overlayRow(pane: key)).rect.height
+    var moves = 0
+    sidebar.onListScrolled = { moves += 1 }
+
+    sidebar.apply(roster: alone, agents: agents)
+
+    #expect(try #require(sidebar.overlayRow(pane: key)).rect.height < tall)
+    #expect(moves == 1)
+    sidebar.apply(roster: alone, agents: [key: "working"])
+    #expect(moves == 1, "a change that moves no row asks for no layout pass")
+  }
+
   @Test("a row shown again takes away what the row before it had")
   @MainActor func aReusedRowForgetsItsLastRow() {
     let sidebar = SidebarView(
