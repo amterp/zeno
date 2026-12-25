@@ -875,8 +875,8 @@ selected. An error your handler raises while it holds a selection is replaced wi
 selected text failed.", since it could repeat the text; catch it with `pcall` to say more.
 
 To choose the panes yourself, mark each with `pane:tag("deployable")` and filter on
-`tag = "deployable"`. Tags are never drawn, and go when the plugin unloads or the daemon restarts, so
-set them again as the plugin loads. `pane:untag` takes one off.
+`tag = "deployable"`. Tags are never drawn, and go when the plugin unloads or the daemon restarts or
+is upgraded, so set them again as the plugin loads. `pane:untag` takes one off.
 
 The Lua API reference lists the fields under "Pane filter". `zeno.watch(kinds, fn)` is the same for
 no pane: `fn()` runs once each time, and `watch:run()` takes no pane.

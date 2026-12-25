@@ -1591,8 +1591,8 @@ reader that draws no color.
 A tag, since Lua API 0.12, is a name a plugin gives a pane and Zeno never draws. An action whose
 `when` asks for it appears on the tagged panes alone, so a plugin decides in its handlers which panes
 an action is for. Any plugin's filter matches it, and only the plugin that set it can take it off.
-A tag is not kept through a daemon restart, and goes when its plugin unloads, so a plugin sets its
-tags again as it loads.
+A tag is not kept through a daemon restart or an upgrade, and goes when its plugin unloads, so a
+plugin sets its tags again as it loads.
 
 ### 5.9 Asking the person
 

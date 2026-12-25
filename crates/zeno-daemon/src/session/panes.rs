@@ -612,6 +612,7 @@ impl Session {
         mut record: proto::Pane,
         hidden_from: Option<persist::ClosedTab>,
     ) {
+        record.tags.clear();
         self.next_serial += 1;
         let body = if record.conversation().is_some() {
             PaneBody::Conversation
