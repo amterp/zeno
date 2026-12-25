@@ -18,6 +18,9 @@ use crate::verbs::{ended, ending, guards, line};
 /// How long nothing may have been typed into a pane before the doorbell types there.
 const QUIET: Duration = Duration::from_secs(3);
 
+/// How long after a line is typed the doorbell looks whether its agent took it.
+const SEEN_TAKEN: Duration = Duration::from_secs(1);
+
 /// How long the doorbell gives an agent to take a line before pressing Return for it again, and how
 /// many times it does.
 const ANSWER: Duration = Duration::from_secs(5);
@@ -647,6 +650,21 @@ fn a_ring_due_as_a_line_is_typed_follows_the_line() {
     p1.until_painted("a line");
     p1.posts("a message", proto::Delivery::WhenIdle);
     p1.daemon.advance(QUIET);
+    until("the agent to be rung", || p1.rings_heard() == 1, ());
+}
+
+/// The three quiet seconds before a ring are for somebody who may still be typing, which Zeno
+/// naming the session is not. Most new agents are renamed as soon as they are idle.
+#[test]
+fn a_ring_does_not_wait_out_the_quiet_after_a_name_its_agent_took() {
+    let mut p1 = Pane::held();
+    p1.renamed("builder");
+    p1.daemon.settle();
+    p1.until_painted("/rename builder");
+    p1.posts("a message", proto::Delivery::WhenIdle);
+    p1.daemon.settle();
+    assert_eq!(p1.rings_heard(), 0, "rung before the name was seen taken");
+    p1.daemon.advance(SEEN_TAKEN);
     until("the agent to be rung", || p1.rings_heard() == 1, ());
 }
 
