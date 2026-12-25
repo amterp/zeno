@@ -414,4 +414,75 @@ struct FindTests {
 
     #expect(bar.state.counter == "-/5")
   }
+
+  /// Two panes side by side in one tab of an offscreen window, and what the core says as the
+  /// keyboard goes to each.
+  @MainActor
+  private final class Tab {
+    let window: NSWindow
+    let view: TabView
+    private let store: PaneSurfaces
+
+    init() throws {
+      window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 800, height: 300), styleMask: [.titled],
+        backing: .buffered, defer: true)
+      let container = try #require(window.contentView)
+      store = PaneSurfaces(
+        parkedIn: container, makeContent: { _ in SurfaceView(frame: .zero) },
+        startPane: { _, terminal, _ in terminal.attach(RecordingSurface(), typeable: true) })
+      view = TabView(frame: container.bounds, surfaces: store)
+      container.addSubview(view)
+    }
+
+    func keyboard(on pane: String) throws -> PaneChrome {
+      let key = PaneKey(daemon: "local", pane: pane)
+      view.apply(
+        WindowContents(
+          tab: "t1",
+          tree: .split(
+            axis: .columns, ratio: 0.5, first: .pane(.init(paneID: "p1", linkSocketPath: nil)),
+            second: .pane(.init(paneID: "p2", linkSocketPath: nil))),
+          keyboard: key))
+      view.layoutSubtreeIfNeeded()
+      return try #require(view.chrome(for: key))
+    }
+
+    deinit { MainActor.assumeIsolated { store.releaseAll() } }
+  }
+
+  @MainActor
+  @Test("leaving a pane and coming back finds the keyboard in the bar, where it was")
+  func comingBackFindsTheKeyboardInTheBar() throws {
+    let tab = try Tab()
+    let bar = FindBar()
+    let first = try tab.keyboard(on: "p1")
+    bar.toggle(over: first)
+
+    let second = try tab.keyboard(on: "p2")
+    #expect(tab.window.firstResponder === second.content.view)
+    _ = try tab.keyboard(on: "p1")
+
+    #expect(bar.holdsKeyboard, "it is with \(String(describing: tab.window.firstResponder))")
+  }
+
+  @MainActor
+  @Test("coming back finds the keyboard in the pane, for somebody who had clicked into it")
+  func comingBackAfterAClickFindsTheKeyboardInThePane() throws {
+    let tab = try Tab()
+    let bar = FindBar()
+    let first = try tab.keyboard(on: "p1")
+    bar.toggle(over: first)
+    tab.window.makeFirstResponder(first.content.view)
+    first.content.onClick?()
+
+    _ = try tab.keyboard(on: "p2")
+    _ = try tab.keyboard(on: "p1")
+
+    #expect(tab.window.firstResponder === first.content.view)
+    bar.close()
+    _ = try tab.keyboard(on: "p2")
+    _ = try tab.keyboard(on: "p1")
+    #expect(tab.window.firstResponder === first.content.view)
+  }
 }
