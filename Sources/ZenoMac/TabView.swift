@@ -591,6 +591,7 @@ extension TabView {
         let from = tile?.drawn ?? PaneAnimationFrame(rect: pane.frame)
         let original = oldTiles[key] ?? tile?.frame ?? pane.frame
         let picture = DepartingPaneView(snapshotOf: pane)
+        picture.castsShadow = closingFloat != nil
         let drawer = side ?? .left
         let to =
           style == .push
@@ -641,8 +642,19 @@ extension TabView {
           guard let size = tiles[key]?.subviews.first?.frame.size else { return false }
           return size != frame.size && size.width >= frame.width && size.height >= frame.height
         } : [:]
+      let opening = contents.shownFloats.map(\.key).filter {
+        oldFrames[$0] == nil && tiles[$0] == nil
+      }
       switch style {
       case .push:
+        for key in opening {
+          guard let to = newFrames[key] else { continue }
+          panes[key] = PaneTrack(
+            from: PaneAnimationFrame(
+              rect: DropSide.left.collapsed(in: to),
+              contentOrigin: DropSide.left.drawerOffset(for: to.size)),
+            to: PaneAnimationFrame(rect: to))
+        }
         resizedAtEnd = Set(shrinking.keys)
         if zoomChanged || !sameSplits {
           raised = panes.keys.filter { $0 != movedPane } + (movedPane.map { [$0] } ?? [])
@@ -661,7 +673,7 @@ extension TabView {
         let arriving =
           zoomChanged
           ? newTiles.keys.filter { shrinking.isEmpty && oldTiles[$0] != newTiles[$0] }
-          : (movedPane.map { [$0] } ?? [])
+          : opening + (movedPane.map { [$0] } ?? [])
         for key in arriving {
           guard let to = newFrames[key], oldFrames[key] != to else { continue }
           panes[key] = PaneTrack(
