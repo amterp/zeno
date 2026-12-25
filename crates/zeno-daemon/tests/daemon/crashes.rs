@@ -30,6 +30,11 @@ fn running_its_agent_on(daemon: Daemon, arguments: &str) -> (Daemon, Control) {
     (daemon, control)
 }
 
+/// Prints `taken-over`, which the line itself does not hold. A shell with a line editor draws a line
+/// typed while it was stopped again after its prompt, and one without, such as dash, prints the
+/// output there, so where the output starts says nothing.
+const TAKE_OVER: &str = "echo taken-'over'";
+
 fn until_agent_left(control: &mut Control) -> proto::Pane {
     until_some("the daemon to see p1's agent leave", || {
         Some(record(&snapshot(control), "p1").clone()).filter(|pane| pane.harness.is_none())
@@ -469,11 +474,11 @@ fn a_status_said_after_somebody_typed_is_no_crash() {
     let shell = StoppedShell::of_agent(&daemon);
     daemon.type_into("p1", "crash");
     until_agent_left(&mut control);
-    daemon.type_into("p1", "echo taken-over");
+    daemon.type_into("p1", TAKE_OVER);
 
     drop(shell);
 
-    until_text(&mut control, "p1", "\ntaken-over");
+    until_text(&mut control, "p1", "taken-over");
     assert_eq!(record(&snapshot(&mut control), "p1").crash, None);
 }
 
@@ -486,11 +491,11 @@ fn a_report_read_after_its_agent_left_does_not_undo_somebody_typing() {
     daemon.type_into("p1", "crash");
     until_agent_left(&mut control);
     report_session(&mut control, "s-late");
-    daemon.type_into("p1", "echo taken-over");
+    daemon.type_into("p1", TAKE_OVER);
 
     drop(shell);
 
-    until_text(&mut control, "p1", "\ntaken-over");
+    until_text(&mut control, "p1", "taken-over");
     assert_eq!(record(&snapshot(&mut control), "p1").crash, None);
 }
 
