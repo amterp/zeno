@@ -13,9 +13,9 @@ use prost::Message;
 use zeno::proto::{
     ArrangePane, AskForWindow, AskToCloseWindow, ClosePane, CloseWindow, CreateTab, Event,
     FocusAsking, FocusHistory, FocusPane, FocusTab, MoveTab, OpenWindow, Quitting, ReadAsking,
-    ReadKeyboardMoves, ReadReopening, ReadWindow, ReattachPane, Request, Response, SearchOmniBar,
-    SetTabFolded, SplitPane, Startup, StillOpen, ToggleSidebar, ViewTree, WindowFocus, event,
-    omni_bar_item, request, response, view_tree,
+    ReadKeyboardMoves, ReadReopening, ReadWindow, ReattachPane, ReloadConfig, Request, Response,
+    SearchOmniBar, SetTabFolded, SplitPane, Startup, StillOpen, ToggleSidebar, ViewTree,
+    WindowFocus, event, omni_bar_item, request, response, view_tree,
 };
 use zeno::testing::assert_ok;
 use zeno_core::composition::holding::from_toml;
@@ -1351,6 +1351,47 @@ fn a_window_opened_after_its_daemon_connected_is_told_so() {
     assert!(healths_sent("window-1").is_empty(), "the window already open was told again");
 }
 
+/// A problem is announced when it is raised, to the windows open then. A window opened while one
+/// stood listed nothing wrong until some problem next came or went.
+#[test]
+fn a_window_opened_while_something_is_wrong_is_told_what() {
+    let _turn = zeno::testing::fresh_session();
+    zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_built();
+    start(&daemon, "window-1");
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow::default()))));
+    let config = daemon.zeno_config();
+    std::fs::write(&config, "theme = \"unfinished\n").expect("the config can be broken");
+    assert_ok(&answer(&Request::new(request::Payload::ReloadConfig(ReloadConfig::default()))));
+    let wrong = |window: &str| {
+        problems_sent(window).last().is_some_and(|problems| {
+            problems.iter().any(|detail| detail.contains(&*config.to_string_lossy()))
+        })
+    };
+    until(
+        "the broken config to be announced",
+        || wrong(""),
+        || format!("announced so far: {:?}", problems_sent("")),
+    );
+    forget_events();
+
+    let opened = answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, "window-2").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    })));
+    match opened.payload {
+        Some(response::Payload::Opened(opened)) => assert_eq!(opened.window, "window-2"),
+        other => panic!("opening a second window answered {other:?}"),
+    }
+
+    assert!(
+        wrong("window-2"),
+        "the window opened without hearing that the config is broken: {:?}",
+        problems_sent("window-2")
+    );
+    assert!(problems_sent("window-1").is_empty(), "the window already open was told again");
+}
+
 /// An agent's state is announced when it changes, to the windows open then. A window closed and
 /// opened again heard nothing about the agents in its tabs, and drew each one as unknown until it
 /// next changed.
@@ -2238,6 +2279,22 @@ fn states_sent(window: &str) -> Vec<(String, String)> {
         .filter_map(|event| match &event.payload {
             Some(event::Payload::PaneStateChanged(pane)) => {
                 Some((pane.pane_id.clone(), pane.state.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The lists of what is wrong sent naming a window, in order, each as its sentences; `""` is the
+/// ones sent to every window.
+fn problems_sent(window: &str) -> Vec<Vec<String>> {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    events
+        .iter()
+        .filter(|event| event.window == window)
+        .filter_map(|event| match &event.payload {
+            Some(event::Payload::ProblemsChanged(changed)) => {
+                Some(changed.problems.iter().map(|problem| problem.detail.clone()).collect())
             }
             _ => None,
         })
