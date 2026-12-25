@@ -19,9 +19,9 @@ Work in a worktree at the newest `main`, or on the branch whose UI the map shoul
    committed. Commit `as-of.json` on its own.
 7. To correct something afterward, repeat step 6 with `ui-map stamp --again`, which adds to the marks. A plain
    `stamp` would mark only the correction.
-   Five screens can differ between two renders of the same code, and may be marked for that alone:
-   `canvas.diff`, `dialogs.custom-color`, `dialogs.custom-color-refused`, `dialogs.rename-pane` and
-   `sidebar.tooltip-stuck`.
+   Six screens can differ between two renders of the same code, and may be marked for that alone:
+   `canvas.diff`, `dialogs.custom-color`, `dialogs.custom-color-refused`, `dialogs.page-prompt`,
+   `dialogs.rename-pane` and `sidebar.tooltip-stuck`.
 8. Run `ui-map serve` and tell the person it is ready. "Only the N new or changed" on the page takes them through
    what the update changed.
 
