@@ -470,6 +470,22 @@ fn a_status_said_after_somebody_typed_is_no_crash() {
     assert_eq!(record(&snapshot(&mut control), "p1").crash, None);
 }
 
+/// The agent that left can have reported its session just before, and the report be read after.
+#[test]
+fn a_report_read_after_its_agent_left_does_not_undo_somebody_typing() {
+    let (daemon, mut control) = running_its_agent("");
+    let shell = StoppedShell::of_agent(&daemon);
+    daemon.type_into("p1", "crash");
+    until_agent_left(&mut control);
+    report_session(&mut control, "s-late");
+    daemon.type_into("p1", "echo taken-over");
+
+    drop(shell);
+
+    until_text(&mut control, "p1", "\ntaken-over");
+    assert_eq!(record(&snapshot(&mut control), "p1").crash, None);
+}
+
 /// A shell that never says leaves the pane as one whose agent finished, without a crash.
 #[test]
 fn a_shell_that_never_says_how_its_agent_ended_is_waited_for_only_so_long() {
