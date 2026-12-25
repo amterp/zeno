@@ -55,6 +55,7 @@ local canvas_job
 local helper_fallback
 -- Looks again, while step 3 or 4 shows, for a zoom or a float of the wrong pane.
 local mistake_check
+local question_check
 local mistake_shown
 local audit_fallback
 -- Whether the agent has reported work since the audit was last started: until then, a "done" is
@@ -134,7 +135,7 @@ end
 local function forget_question(s)
   if s and s.question then
     zeno.forget(s.question)
-    s.question = nil
+    s.question, s.message = nil, nil
   end
 end
 
@@ -522,11 +523,21 @@ local steps = {
   },
   {
     title = "Answer from anywhere",
-    at = function(s) return "window.chrome", s.pane end,
+    -- The question itself while it waits for an answer. The window's own chrome stands in once
+    -- nothing shows the question, so that the card and its Skip stay on screen.
+    at = function(s)
+      if not s.message then return "pane.header", s.agent or s.pane end
+      if s.message_out_of_sight then return "window.chrome" end
+      return "message", nil, s.message
+    end,
     actions = demo_actions("Ask me"),
     body = function(s)
+      if s.moment == "run" and s.message_out_of_sight then
+        return agent(s) .. " is blocked until you answer, and its question is out of sight. Open "
+          .. "it from Needs You in the sidebar, then pick an answer."
+      end
       if s.moment == "run" then
-        return agent(s) .. " is blocked until you answer. Pick an answer in the message banner."
+        return agent(s) .. " is blocked until you answer. Pick an answer under its question."
       end
       if s.moment == "recap" then
         return "Your answer reached " .. agent(s) .. " and it went on. The banner shows "
@@ -698,13 +709,15 @@ local function build_spec(s)
     return spec
   end
   local step = steps[s.step]
-  local role, pane = step.at(s)
+  local role, pane, message = step.at(s)
   local title = step.title
   if type(title) == "function" then title = title(s) end
   local actions = step.actions
   if type(actions) == "function" then actions = actions(s) end
   spec.tab = s.tab
   spec.at = { role = role, daemon = s.daemon, pane = pane }
+  if role == "window.chrome" then spec.at.daemon = nil end
+  if message then spec.at.group, spec.at.number = message.group, message.number end
   spec.observe = observed(s)
   spec.emphasis = s.spotlight and "spotlight" or "ring"
   spec.card = {
@@ -730,7 +743,8 @@ local function same(a, b)
   return true
 end
 
-local function present(s)
+local present
+function present(s)
   local ok, reason = zeno.store:set("tour", s)
   if not ok then
     pause()
@@ -739,6 +753,11 @@ local function present(s)
   local spec = build_spec(s)
   if not generation or not same(spec, shown_spec) then
     local id, why = ui.overlay("guide", spec)
+    if not id and spec.at.role == "message" then
+      -- An app from before the role cannot point at a message.
+      s.message_out_of_sight = true
+      return present(s)
+    end
     if not id then
       pause()
       return failure(why or "Could not show the tour card.")
@@ -1093,7 +1112,7 @@ local function question_failed(e)
   if e.outcome == "done" then return end
   local s = zeno.store:get("tour")
   if not s or s.question ~= e.operation then return end
-  s.question = nil
+  s.question, s.message = nil, nil
   if s.step == 8 and generation and not s.recover then
     demo_failed(s, "Could not post the question.")
     present_logged(s)
@@ -1125,7 +1144,7 @@ local function ask(s)
     demo_failed(s, "Could not post the question (" .. reason .. ").")
     return
   end
-  s.question, s.asked_ttl = op, target
+  s.question, s.asked_ttl, s.message = op, target, nil
   cue("ask", prompt)
 end
 
@@ -1275,6 +1294,7 @@ local function enter(s, credited)
   if s.recover or not steps[s.step] then return end
   follow_first_pane(s)
   s.zoomed = nil
+  s.message_out_of_sight = nil
   if demos[s.step] then s.moment = s.step == 8 and s.question and "run" or "read" end
   provide(s, true, credited)
 end
@@ -1707,12 +1727,31 @@ local function on_step_signal(s, e)
   return true
 end
 
+-- Whether the card still has a question to point at. The person can put the banner away and hide
+-- the sidebar, and a banner takes a moment to come up.
+local function watch_question(signal)
+  if signal ~= "suspended" and signal ~= "visible" and signal ~= "ended" then return end
+  if question_check then question_check:cancel() end
+  question_check = nil
+  if signal ~= "suspended" then return end
+  question_check = zeno.after("1s", function()
+    question_check = nil
+    local s = showing(8)
+    if not s or not s.message then return end
+    local active = zeno.tab.active(s.window)
+    if not active or active.id ~= s.tab then return end
+    s.message_out_of_sight = true
+    present_logged(s)
+  end)
+end
+
 zeno.on("ui.feedback", function(e)
   if e.key ~= "guide" or not generation or e.generation ~= generation then return end
   local s = zeno.store:get("tour")
   if not s then return pause() end
   if closing_window == s.window then return end
   if e.signal == "ended" then shown_spec = nil end
+  watch_question(e.signal)
 
   if e.signal == "ended" and e.reason == "target_gone" and steps[s.step] and not s.recover then
     if is_open(s.pane) and is_practice_window(s) then
@@ -1797,6 +1836,17 @@ zeno.on("intent.ended", function(e)
   present_logged(s)
 end)
 
+-- The tour's own question, now that it has a number to point at it by.
+zeno.on("msg.posted", function(e)
+  local post = e.entry and e.entry.post
+  if not post or post.via_plugin ~= "tour" or not list_contains(post.to, "@human") then return end
+  local s = zeno.store:get("tour")
+  if not s or not s.question or s.message then return end
+  s.message = { group = e.group, number = e.entry.number }
+  if showing(8) then return present_logged(s) end
+  zeno.store:set("tour", s)
+end)
+
 -- The helper's reply to the demo agent, which wakes it in the demo's story.
 zeno.on("msg.posted", function(e)
   local post = e.entry and e.entry.post
@@ -1832,7 +1882,7 @@ end)
 zeno.on("msg.answered", function(e)
   local s = zeno.store:get("tour")
   if not s or not s.question or e.operation ~= s.question then return end
-  s.question = nil
+  s.question, s.message, s.message_out_of_sight = nil, nil, nil
   cue("answered", e.answer or e.reply or "answered", tostring(s.asked_ttl or DEFAULT_TTL_HOURS))
   if s.step ~= 8 or not generation or s.recover then
     return zeno.store:set("tour", s)
