@@ -260,28 +260,115 @@ enum BannerMarkdown {
   /// The colors an inline code span is drawn in (`PaneLook.codeSpan`).
   struct CodeStyle {
     var background: Color
+    var edge: Color
     var text: Color
   }
 
-  /// `runs` as styled text. An inline code span, such as a callsign or a flag, is set in the
-  /// monospaced font and in `code`'s colors, so it stands out from the prose around it.
-  static func attributed(_ runs: [Zeno_MarkdownRun], code: CodeStyle? = nil) -> AttributedString {
-    var text = AttributedString()
-    for run in runs {
+  /// `runs` as styled text, one piece a run. An inline code span, such as a callsign or a flag, is
+  /// set in the monospaced font and in `codeInk`, with room on both sides for its chip.
+  static func pieces(_ runs: [Zeno_MarkdownRun], codeInk: Color? = nil) -> [AttributedString] {
+    let shown = runs.filter { !$0.text.isEmpty }
+    return shown.enumerated().map { index, run in
       var piece = AttributedString(run.text)
       var intent: InlinePresentationIntent = []
       if run.emphasis { intent.insert(.emphasized) }
       if run.strong { intent.insert(.stronglyEmphasized) }
       if run.code {
         intent.insert(.code)
-        piece.swiftUI.backgroundColor = code?.background
-        piece.swiftUI.foregroundColor = code?.text
+        piece.swiftUI.foregroundColor = codeInk
       }
       if !intent.isEmpty { piece.inlinePresentationIntent = intent }
       if !run.link.isEmpty, let url = URL(string: run.link) { piece.link = url }
-      text.append(piece)
+      let next = index + 1 < shown.count ? shown[index + 1] : nil
+      if run.code || next?.code == true {
+        let last = piece.index(beforeCharacter: piece.endIndex)
+        piece[last...].swiftUI.kern = CodeChip.paddingPt
+      }
+      return piece
     }
-    return text
+  }
+
+  static func text(_ runs: [Zeno_MarkdownRun], codeInk: Color? = nil) -> Text {
+    var whole = Text(verbatim: "")
+    for (index, piece) in pieces(runs, codeInk: codeInk).enumerated() {
+      let isCode = piece.inlinePresentationIntent?.contains(.code) == true
+      let text = isCode ? Text(piece).customAttribute(CodeSpanAttribute(span: index)) : Text(piece)
+      whole = Text("\(whole)\(text)")
+    }
+    return whole
+  }
+}
+
+/// Marks an inline code span in laid-out text, by its place in the paragraph.
+private struct CodeSpanAttribute: TextAttribute {
+  let span: Int
+}
+
+/// The rounded box behind an inline code span. A background color on the text itself can have
+/// neither corners nor padding.
+enum CodeChip {
+  static let cornerRadiusPt: CGFloat = 4
+  static let paddingPt: CGFloat = 3
+  /// Keeps the chips of a span that wraps from touching.
+  static let lineInsetPt: CGFloat = 0.5
+
+  /// Part of a code span as one line of text lays it out.
+  struct Fragment {
+    let span: Int
+    let line: Int
+    let box: CGRect
+  }
+
+  /// One box for each line a span is on. A fragment's trailing edge already holds the span's
+  /// kerning, which is the padding on that side.
+  static func boxes(_ fragments: [Fragment]) -> [CGRect] {
+    var boxes: [CGRect] = []
+    var previous: Fragment?
+    for fragment in fragments {
+      if let before = previous, before.span == fragment.span, before.line == fragment.line {
+        boxes[boxes.count - 1] = boxes[boxes.count - 1].union(fragment.box)
+      } else {
+        boxes.append(fragment.box)
+      }
+      previous = fragment
+    }
+    return boxes.map { box in
+      CGRect(
+        x: box.minX - paddingPt, y: box.minY + lineInsetPt, width: box.width + paddingPt,
+        height: max(0, box.height - 2 * lineInsetPt))
+    }
+  }
+
+  static func fragments(in layout: Text.Layout) -> [Fragment] {
+    layout.enumerated().flatMap { line, runs in
+      runs.compactMap { run in
+        run[CodeSpanAttribute.self].map {
+          Fragment(span: $0.span, line: line, box: run.typographicBounds.rect)
+        }
+      }
+    }
+  }
+}
+
+extension View {
+  /// Draws a chip behind each inline code span of the text in this view.
+  fileprivate func codeChips(_ style: BannerMarkdown.CodeStyle) -> some View {
+    backgroundPreferenceValue(Text.LayoutKey.self) { texts in
+      GeometryReader { room in
+        ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
+          let origin = room[text.origin]
+          let boxes = CodeChip.boxes(CodeChip.fragments(in: text.layout))
+          ForEach(Array(boxes.enumerated()), id: \.offset) { _, box in
+            RoundedRectangle(cornerRadius: CodeChip.cornerRadiusPt)
+              .fill(style.background)
+              .strokeBorder(style.edge, lineWidth: 0.5)
+              .frame(width: box.width, height: box.height)
+              .offset(x: origin.x + box.minX, y: origin.y + box.minY)
+          }
+        }
+      }
+      .accessibilityHidden(true)
+    }
   }
 }
 
@@ -349,11 +436,10 @@ struct MarkdownBlocksView: View {
   }
 
   private func text(_ paragraph: Zeno_MarkdownParagraph) -> some View {
-    Text(
-      BannerMarkdown.attributed(
-        paragraph.runs, code: look.codeSpan(increasedContrast: contrast == .increased))
-    )
-    .fixedSize(horizontal: false, vertical: true)
+    let code = look.codeSpan(increasedContrast: contrast == .increased)
+    return BannerMarkdown.text(paragraph.runs, codeInk: code.text)
+      .codeChips(code)
+      .fixedSize(horizontal: false, vertical: true)
   }
 }
 
