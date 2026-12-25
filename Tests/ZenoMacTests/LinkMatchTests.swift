@@ -37,9 +37,11 @@ struct LinkMatchTests {
       cursorCol: 0, cursorRow: 0, isAlternateScreen: alternate)
   }
 
-  private func event(_ type: NSEvent.EventType) -> NSEvent {
+  private func event(
+    _ type: NSEvent.EventType, x: CGFloat = 10, flags: NSEvent.ModifierFlags = .command
+  ) -> NSEvent {
     NSEvent.mouseEvent(
-      with: type, location: NSPoint(x: 10, y: 290), modifierFlags: .command, timestamp: 0,
+      with: type, location: NSPoint(x: x, y: 290), modifierFlags: flags, timestamp: 0,
       windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
   }
 
@@ -78,7 +80,7 @@ struct LinkMatchTests {
   /// A pane with the pointer over `REF-42`, which the rule in place matches, hovered once.
   private func hovered(
     rule: Zeno_TerminalLinkRule? = nil,
-    core: RecordingDispatcher = RecordingDispatcher()
+    core: RecordingDispatcher = RecordingDispatcher(), captured: Bool = false
   ) -> Pane {
     seam(core)
     Core.useLinkRules([rule ?? self.rule()], revision: 5)
@@ -92,6 +94,13 @@ struct LinkMatchTests {
     pane.view.onCustomLinkClick = { [unowned pane] matched in
       if pane.view.linkMatchClicked(matched) { return }
       pane.followed.append(matched)
+    }
+    guard !captured else {
+      // The renderer reports no hover while the program has the mouse.
+      pane.surface.mouseCaptured = true
+      pane.under = match()
+      pane.view.mouseMoved(with: event(.mouseMoved))
+      return pane
     }
     pane.view.mouseMoved(with: event(.mouseMoved))
     pane.under = match()
@@ -308,5 +317,71 @@ struct LinkMatchTests {
     pane.surface.onCustomLinkHover?(match("REF-9", capture: "9"))
     #expect(pane.ends == [.left])
     #expect(pane.view.linkMatches.live?.handle != first)
+  }
+
+  @Test("a card shows while the program has the mouse, until the pointer or Command leaves")
+  func capturedHover() throws {
+    let gestures: [(Pane) throws -> Void] = [
+      {
+        $0.under = nil
+        $0.view.mouseMoved(with: self.event(.mouseMoved, x: 200))
+      },
+      { $0.view.mouseMoved(with: self.event(.mouseMoved, flags: [])) },
+      {
+        $0.view.flagsChanged(
+          with: try #require(
+            NSEvent.keyEvent(
+              with: .flagsChanged, location: .zero, modifierFlags: [], timestamp: 0,
+              windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+              isARepeat: false, keyCode: 0x37)))
+      },
+      { $0.view.mouseExited(with: self.event(.mouseMoved)) },
+    ]
+    for (index, leave) in gestures.enumerated() {
+      let pane = hovered(captured: true)
+      #expect(pane.view.linkMatches.live?.match == match(), "case \(index)")
+      pane.chrome.layoutSubtreeIfNeeded()
+      #expect(pane.chrome.shownLink == nil, "case \(index)")
+      pane.surface.onCustomLinkHover?(nil)
+      pane.view.mouseMoved(with: event(.mouseMoved, x: 11))
+      #expect(pane.changes.count == 1, "case \(index): the same match is the same handle")
+
+      try leave(pane)
+      #expect(pane.ends == [.left], "case \(index)")
+      #expect(pane.view.linkMatches.live == nil, "case \(index)")
+    }
+  }
+
+  @Test("while the program has the mouse, another match takes the card over")
+  func capturedReplacing() {
+    let pane = hovered(captured: true)
+    pane.under = match("REF-9", capture: "9")
+    pane.view.mouseMoved(with: event(.mouseMoved, x: 60))
+    #expect(pane.ends == [.left])
+    #expect(pane.view.linkMatches.live?.match == match("REF-9", capture: "9"))
+  }
+
+  @Test("a card the program's output ended comes back as the pointer moves over its match")
+  func capturedOutput() {
+    let pane = hovered(captured: true)
+    pane.surface.gridInfo = grid(top: 101, total: 125)
+    pane.view.sampleLinkMatch()
+    #expect(pane.ends == [.output])
+    pane.view.mouseMoved(with: event(.mouseMoved, x: 11))
+    #expect(pane.view.linkMatches.live?.match == match())
+  }
+
+  @Test("a Cmd-click pins the card while the program has the mouse, and it stays as they leave")
+  func capturedPinning() {
+    let pane = hovered(rule: rule(pin: true), captured: true)
+    pane.view.mouseDown(with: event(.leftMouseDown))
+    pane.view.mouseUp(with: event(.leftMouseUp))
+    #expect(pane.followed.isEmpty)
+    #expect(pane.view.linkMatches.live?.pinned == true)
+
+    pane.view.mouseMoved(with: event(.mouseMoved, x: 200, flags: []))
+    #expect(pane.view.linkMatches.live?.pinned == true)
+    pane.view.linkMatches.activate()
+    #expect(pane.followed == [match()])
   }
 }
