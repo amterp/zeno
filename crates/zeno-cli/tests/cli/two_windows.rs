@@ -560,11 +560,12 @@ fn holding(path: &str, pane: &str) -> Receiver<Request> {
                         script_errors: None,
                     })
                 }
-                (Some(request::Payload::ScreenshotCanvas(_)), _) => {
+                (Some(request::Payload::ScreenshotCanvas(shot)), _) => {
                     response::Payload::CanvasScreenshot(zeno_proto::CanvasScreenshot {
                         png: picture_of(&pane),
                         width_px: 640,
                         height_px: 480,
+                        full_page: shot.full_page,
                     })
                 }
                 (Some(request::Payload::ScrollCanvas(_)), _) => {

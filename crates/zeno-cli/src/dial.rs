@@ -377,6 +377,17 @@ fn as_asked(path: &str, request: &Request, response: Response) -> Result<Respons
              --no-window to ask the daemon directly."
         )));
     }
+    let asked_whole = matches!(&request.payload,
+        Some(request::Payload::ScreenshotCanvas(shot)) if shot.full_page);
+    if asked_whole
+        && let Some(response::Payload::CanvasScreenshot(shot)) = &response.payload
+        && !shot.full_page
+    {
+        return Err(Trouble::Refused(format!(
+            "the window at {path} predates --full-page, and answered with the part of the page in \
+             view, so nothing was saved. Leave --full-page out, or upgrade Zeno."
+        )));
+    }
     Ok(response)
 }
 
@@ -1096,6 +1107,31 @@ mod tests {
         let refused = as_asked("w", &read(true), text(false)).unwrap_err();
         assert!(
             matches!(&refused, Trouble::Refused(why) if why.contains("predates")),
+            "{refused:?}"
+        );
+    }
+
+    /// A window older than `full_page` pictures the part in view, and says nothing about it.
+    #[test]
+    fn a_whole_page_answered_with_the_part_in_view_is_refused() {
+        use zeno_proto::{CanvasScreenshot, ScreenshotCanvas, response};
+        let ask = |full_page| {
+            Request::new(request::Payload::ScreenshotCanvas(ScreenshotCanvas {
+                full_page,
+                ..ScreenshotCanvas::default()
+            }))
+        };
+        let shot = |full_page| Response {
+            payload: Some(response::Payload::CanvasScreenshot(CanvasScreenshot {
+                full_page,
+                ..CanvasScreenshot::default()
+            })),
+        };
+        assert!(as_asked("w", &ask(true), shot(true)).is_ok());
+        assert!(as_asked("w", &ask(false), shot(false)).is_ok());
+        let refused = as_asked("w", &ask(true), shot(false)).unwrap_err();
+        assert!(
+            matches!(&refused, Trouble::Refused(why) if why.contains("predates --full-page")),
             "{refused:?}"
         );
     }

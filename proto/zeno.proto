@@ -2069,6 +2069,9 @@ message CanvasScreenshot {
   bytes png = 1;
   uint32 width_px = 2;
   uint32 height_px = 3;
+  // Set by the core when it answers an ask with `full_page`. An app older than that field sends
+  // the part in view, which only this tells apart from the whole page.
+  bool full_page = 4;
 }
 
 // Asks the shell for a PNG of the canvas it draws. The shell answers each one once, with

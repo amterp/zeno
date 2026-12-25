@@ -53,7 +53,12 @@ extern "C" fn shell(bytes: *const u8, len: usize) {
         let taken = match staged {
             Staged::Picture(png) => CanvasScreenshotTaken {
                 asked: asked.asked,
-                screenshot: Some(CanvasScreenshot { png: png.to_vec(), width_px: 8, height_px: 6 }),
+                screenshot: Some(CanvasScreenshot {
+                    png: png.to_vec(),
+                    width_px: 8,
+                    height_px: 6,
+                    ..CanvasScreenshot::default()
+                }),
                 refusal: String::new(),
             },
             Staged::Refusal(why) => CanvasScreenshotTaken {
@@ -189,9 +194,9 @@ fn the_cli_gets_the_shells_picture_of_a_canvas_and_its_refusals_in_its_words() {
     assert_eq!(*ASKED.lock().unwrap(), [canvas.clone(), canvas.clone()]);
 
     WHOLE.lock().unwrap().clear();
-    picture(from_socket(screenshot(&canvas), ""));
+    assert!(!picture(from_socket(screenshot(&canvas), "")).full_page);
     let whole = ScreenshotCanvas { pane_id: canvas.clone(), full_page: true, ..Default::default() };
-    picture(from_socket(request::Payload::ScreenshotCanvas(whole), ""));
+    assert!(picture(from_socket(request::Payload::ScreenshotCanvas(whole), "")).full_page);
     assert_eq!(*WHOLE.lock().unwrap(), [false, true]);
 
     stage(Staged::Refusal("the canvas is still loading its page; ask again once it shows"));
