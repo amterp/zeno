@@ -29,22 +29,24 @@ struct PaneLook: Equatable {
   var accentTint: Color { Color(nsColor: surface.accentTint.color) }
   var keycapFill: Color { Color(nsColor: surface.keycapFill.color) }
 
-  /// How an inline code span is drawn: on the accent washed over whichever surface holds the
-  /// text, in text pushed until it reads on that wash over every surface a message sits on.
+  /// How an inline code span is drawn: on the text color washed over whichever surface holds it,
+  /// in text pushed until it reads on that wash over every surface a message sits on. The accent
+  /// is left to selected text and links.
   func codeSpan(increasedContrast: Bool) -> BannerMarkdown.CodeStyle {
     let colors = codeSpanColors(increasedContrast: increasedContrast)
     return BannerMarkdown.CodeStyle(
-      background: Color(nsColor: surface.accentText.color.withAlphaComponent(colors.wash)),
+      background: Color(nsColor: surface.text.color.withAlphaComponent(colors.wash)),
+      edge: Color(nsColor: surface.text.color.withAlphaComponent(increasedContrast ? 0.6 : 0)),
       text: Color(nsColor: colors.text.color))
   }
 
-  /// How much of the accent a code span lays over its surface, the surfaces that can be under
+  /// How much of the text color a code span lays over its surface, the surfaces that can be under
   /// it with that wash over them, and its text.
   func codeSpanColors(increasedContrast: Bool) -> (wash: Double, chips: [RGB], text: RGB) {
     let surfaces = [surface.background, surface.raised, surface.accentTint]
-    var wash = increasedContrast ? 0.24 : 0.16
+    var wash = increasedContrast ? 0.16 : 0.1
     while true {
-      let chips = surfaces.map { $0.mixed(toward: surface.accentText, wash) }
+      let chips = surfaces.map { $0.mixed(toward: surface.text, wash) }
       let text = surface.text.pushed(
         toward: isDark ? .white : .black, until: ChromePalette.minimumContrast, on: chips)
       // Chips far apart in lightness may leave no ink that reads on all of them, and then the
