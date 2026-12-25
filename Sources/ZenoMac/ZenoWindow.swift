@@ -2095,7 +2095,16 @@ extension ZenoWindow {
     let pane = keyboardKey.flatMap { key in
       daemonID.isEmpty || daemonID == key.daemon ? key.pane : nil
     }
-    speaking { pluginPrompts.run(id, daemonID: daemonID, pane: pane) }
+    speaking {
+      pluginPrompts.run(id, daemonID: daemonID, pane: pane, selection: keyboardSelection)
+    }
+  }
+
+  /// The text selected in the pane with the keyboard, or an empty string.
+  var keyboardSelection: String { selection(in: keyboardKey) }
+
+  private func selection(in pane: PaneKey?) -> String {
+    pane.flatMap { surfaces.chrome(for: $0)?.terminal?.selectedText } ?? ""
   }
 
   /// Opens the omni bar over this window, or closes it if it is open. A plugin's question is in
@@ -2313,12 +2322,16 @@ extension ZenoWindow {
   private func addingPluginActions(
     _ kind: Zeno_ContextMenuKind, to menu: NSMenu, pane: PaneKey? = nil, tab: String = ""
   ) -> NSMenu {
-    let actions = speaking { Core.contextMenuActions(kind, pane: pane, tab: tab) }
+    let actions = speaking {
+      Core.contextMenuActions(
+        kind, pane: pane, tab: tab, hasSelection: !selection(in: pane).isEmpty)
+    }
     ContextMenus.addPluginActions(actions, to: menu) { [weak self] action in
       guard let self, !self.isUnderSheet else { return }
       self.speaking {
         self.pluginPrompts.run(
-          action.id, daemonID: action.daemonID, pane: action.pane, tab: action.tab)
+          action.id, daemonID: action.daemonID, pane: action.pane, tab: action.tab,
+          selection: self.selection(in: pane))
       }
     }
     return menu

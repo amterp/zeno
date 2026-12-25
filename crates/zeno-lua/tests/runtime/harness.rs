@@ -217,6 +217,26 @@ fn a_tag_a_plugin_sets_is_one_its_filters_match() {
     );
 }
 
+#[test]
+fn an_action_reads_the_selection_and_a_reader_of_panes_cannot_ask_for_one() {
+    passes(
+        "zeno.action('quote', { title = 'Quote', pane = 'optional', when = { selection = true } }, function(ctx)
+           return '> ' .. (ctx.selection or 'nothing')
+         end)
+         zeno.action('list', { title = 'List' }, function()
+           return select(2, pcall(zeno.panes, { selection = true }))
+         end)",
+        "t.case('selection', function()
+           local otter = t.pane{}
+           t.eq(t.run_action('quote', {}, { pane = otter, selection = 'one\\ntwo' }).stdout, '> one\\ntwo')
+           t.eq(t.run_action('quote', {}, { pane = otter }).stdout, '> nothing')
+           assert(t.run_action('list').stdout:find(\"only for an action's `when`\", 1, true))
+           local ok, why = pcall(t.run_action, 'list', {}, { selection = 'one' })
+           assert(not ok and tostring(why):find('never given a selection', 1, true), why)
+         end)",
+    );
+}
+
 const REMEMBERS: &str = "zeno.on('pane.opened', function(ev)
     zeno.store:set('opened', (zeno.store:get('opened') or 0) + 1)
     local pane = zeno.pane(ev.pane)

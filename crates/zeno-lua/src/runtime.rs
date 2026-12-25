@@ -367,6 +367,8 @@ pub struct Call {
     pub tab: Option<ActionTab>,
     pub window: Option<ActionWindow>,
     pub link: Option<PluginLinkClick>,
+    /// The text selected in the pane.
+    pub selection: Option<String>,
     pub interactive: bool,
     pub caller: Caller,
     pub cwd: Option<String>,
@@ -383,6 +385,7 @@ impl Call {
             tab: None,
             window: None,
             link: None,
+            selection: None,
             interactive: false,
             caller,
             cwd: None,
@@ -518,6 +521,19 @@ struct Running {
     may_ask: bool,
     /// The CPU time every step so far took together.
     cpu: Duration,
+}
+
+impl Running {
+    /// What to say in place of its own error, when it was given text off a terminal.
+    fn withholds_error(&self) -> Option<&'static str> {
+        if self.call.link.is_some() {
+            return Some(match self.handler {
+                Handler::LinkLoader(_) => "The link preview failed.",
+                _ => "The link action failed.",
+            });
+        }
+        self.call.selection.as_ref().map(|_| "The action on the selected text failed.")
+    }
 }
 
 /// What a suspended handler is resumed by.
@@ -3081,7 +3097,7 @@ impl Runtime {
         if interrupts.stops(shared.id(), shared.source.layer) {
             return Err(plugin::TURNED_OFF.to_string());
         }
-        let terminal_link = suspending.as_ref().is_some_and(|run| run.terminal_link);
+        let withheld = suspending.as_ref().and_then(|run| run.withholds_error);
         self.begin_handler(index, &shared, handler, suspending);
         interrupts.set_running(Some(shared.id()));
         let started_cpu = self.env.clock.thread_cpu();
@@ -3114,7 +3130,7 @@ impl Runtime {
             return Err(plugin::TURNED_OFF.to_string());
         }
 
-        let lua_error = result.as_ref().err().filter(|_| !terminal_link);
+        let lua_error = result.as_ref().err().filter(|_| withheld.is_none());
         if out_of_memory || result.as_ref().is_err_and(is_memory_error) {
             let mut state = shared.state();
             let label = handler.named(&state).map_or_else(|| handler.kind().to_owned(), |n| n.0);
@@ -3137,15 +3153,9 @@ impl Runtime {
                     limits.handler_cpu.as_millis()
                 ),
             )),
-            // A handler can echo its input in an exception or leave it in an error frame.
-            (Err(_), None, _) if terminal_link => {
-                let what = match handler {
-                    Handler::LinkLoader(_) => "The link preview failed.",
-                    _ => "The link action failed.",
-                };
-                Some(("error", what.into()))
+            (Err(error), None, _) => {
+                Some(("error", withheld.map_or_else(|| describe(error), str::to_owned)))
             }
-            (Err(error), None, _) => Some(("error", describe(error))),
             (Ok(_), None, false) => None,
         };
         // A preview's step that ends well may only be waiting, or may have returned a bad card.
@@ -4355,7 +4365,7 @@ impl Runtime {
             pane: running.call.link.as_ref().map(|link| link.pane.to_string()).or_else(|| {
                 running.call.command_pane.clone().or_else(|| running.call.pane.clone())
             }),
-            terminal_link: running.call.link.is_some(),
+            withholds_error: running.withholds_error(),
             caller: running.call.caller,
             asked: None,
             awaited: None,
@@ -4612,6 +4622,7 @@ impl Runtime {
                 context.set("tab", tab.id.as_str())?;
                 context.set("daemon", tab.daemon.as_str())?;
             }
+            context.set("selection", call.selection.as_deref())?;
             context.set("interactive", call.interactive)?;
             context.set("caller", call.caller.as_str())?;
             if let Some((flags, json)) = command {

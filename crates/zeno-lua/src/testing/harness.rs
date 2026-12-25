@@ -11,12 +11,14 @@ use serde::de::DeserializeOwned;
 use zeno_core::composition::DaemonId;
 use zeno_core::intent::PluginLinkClick;
 use zeno_core::mirror::backend::PaneId;
+use zeno_core::pane_filter::PaneFilter;
 use zeno_core::plugin_prompt::{PluginAsks, PluginReply};
 use zeno_verbs::{Detail, Ending, GuardWord, Reason, Step};
 
 use super::group_log::GivenLog;
 use super::host::RecordingHost;
 use super::{FixtureGroup as Group, FixturePane as Pane, SpawnFixtureEvent};
+use crate::command::ActionSpec;
 use crate::host::{
     Activity, BannerAnswer, Busy, Clock, Episode, Exec, ExecId, ExecResult, FakeClock, Holding,
     Intent, Json, JsonMap, Kind, Machine, Observation, Orphan, PaneState, Person, ProcessId,
@@ -1573,11 +1575,26 @@ impl Harness {
         Ok(())
     }
 
+    /// A window sends a selection only to an action that asks for one, so a test may not either.
+    fn selection_for(&self, id: &str, selection: Option<&str>) -> Result<Option<String>, String> {
+        let asks = |action: &ActionSpec| {
+            action.id != id || action.when.as_ref().is_some_and(PaneFilter::asks_for_selection)
+        };
+        if selection.is_some() && !self.runtime.actions().iter().all(asks) {
+            return Err(format!(
+                "t.run_action: `{id}` is never given a selection, since its `when` does not have \
+                 `selection = true`"
+            ));
+        }
+        Ok(selection.map(str::to_string))
+    }
+
     pub fn run_action(
         &mut self,
         name: &str,
         args: JsonMap,
         pane: Option<&str>,
+        selection: Option<&str>,
     ) -> Result<Ran, String> {
         let id = if name.contains('.') {
             name.to_string()
@@ -1590,7 +1607,9 @@ impl Harness {
             }
             None => None,
         };
-        let ran = self.runtime.start_action(&id, &Call { args, pane, ..Call::from(Caller::Api) });
+        let selection = self.selection_for(&id, selection)?;
+        let call = Call { args, pane, selection, ..Call::from(Caller::Api) };
+        let ran = self.runtime.start_action(&id, &call);
         self.settle();
         Ok(ran)
     }
@@ -1628,6 +1647,7 @@ impl Harness {
         name: &str,
         args: JsonMap,
         pane: Option<&str>,
+        selection: Option<&str>,
     ) -> Result<Ran, String> {
         let id = if name.contains('.') {
             name.to_string()
@@ -1640,7 +1660,8 @@ impl Harness {
             }
             None => None,
         };
-        let call = Call { args, pane, interactive: true, ..Call::from(Caller::Omni) };
+        let selection = self.selection_for(&id, selection)?;
+        let call = Call { args, pane, selection, interactive: true, ..Call::from(Caller::Omni) };
         let ran = self.runtime.start_action(&id, &call);
         self.settle();
         Ok(ran)
@@ -1868,7 +1889,7 @@ mod overlay_tests {
             Some("ring".into()),
             "a canvas's page can run an action with nobody touching anything"
         );
-        harness.run_action("guide", JsonMap::new(), None).unwrap();
+        harness.run_action("guide", JsonMap::new(), None, None).unwrap();
         assert_eq!(emphasis(&harness, "run3"), Some("ring".into()));
 
         harness.overlay_action("run1", "next").unwrap();
@@ -1916,7 +1937,7 @@ mod overlay_tests {
         .unwrap();
         let mut harness = Harness::new(&source).unwrap();
         harness.host.recorded().overlays.features = Some(Features::all());
-        let action = harness.run_action("ask", JsonMap::new(), None).unwrap();
+        let action = harness.run_action("ask", JsonMap::new(), None, None).unwrap();
         assert!(matches!(action, Ran::Done(outcome) if outcome.exit == 0));
         let watch =
             serde_json::json!({ "signal": "submitted", "submission": "one", "text": "Hello" });

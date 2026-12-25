@@ -125,7 +125,7 @@ fn the_omni_bar_finds_a_pane_in_another_window_by_its_callsign() {
             "window-1",
             request::Payload::SearchOmniBar(SearchOmniBar {
                 query: query.to_string(),
-                actions: Vec::new(),
+                ..SearchOmniBar::default()
             }),
         );
         match answer(&asked).payload {

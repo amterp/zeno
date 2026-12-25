@@ -18,6 +18,7 @@ use zeno_core::intent::{ActionCaller, BackendChannel, CanvasPosted, PluginAction
 use zeno_core::mirror::backend::{Pane, PaneId, PluginPaneUse};
 use zeno_core::mirror::{Health, Mirror};
 use zeno_core::pane_address::{self, Address, Candidate};
+use zeno_core::plugin_action::ActionRun;
 
 use super::{SESSION, workspace_sync};
 
@@ -273,12 +274,6 @@ pub(crate) fn run_action(
         (channel, target)
     };
     workspace_sync::caught_up();
-    channel.run_plugin_action(
-        action,
-        args_json,
-        target.as_ref(),
-        Some(canvas),
-        ActionCaller::Canvas,
-        None,
-    )
+    let run = ActionRun { action, args_json, selection: None, caller: ActionCaller::Canvas };
+    channel.run_plugin_action(run, target.as_ref(), Some(canvas), None)
 }

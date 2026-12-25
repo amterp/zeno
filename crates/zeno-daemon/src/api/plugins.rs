@@ -405,6 +405,7 @@ fn when(when: zeno_daemon_proto::PluginActionWhen) -> api::PluginActionWhen {
         parent: when.parent,
         helper: when.helper,
         tag: when.tag,
+        selection: when.selection,
         alternatives: when.alternatives.into_iter().map(self::when).collect(),
     }
 }
@@ -495,6 +496,7 @@ pub(super) fn run_action(
             tab: None,
             window: None,
             link: None,
+            selection: None,
             caller: who,
             interactive,
             connection: None,
@@ -522,7 +524,7 @@ pub(super) fn run_action(
             answer
         }
         Ok(Run::Plugin(invocation)) => {
-            let reply = shared.plugins.ask(Asked::RunAction(invocation));
+            let reply = shared.plugins.ask(Asked::RunAction(Box::new(invocation)));
             match reply.detail.map(|detail| *detail) {
                 Some(zeno_daemon_proto::answer::Detail::PluginActionOutcome(outcome)) => {
                     api::Answer {

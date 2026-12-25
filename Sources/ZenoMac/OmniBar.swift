@@ -146,7 +146,10 @@ final class OmniBar {
 
   private func search(_ query: String) -> [PickerRow] {
     guard let owner else { return [] }
-    items = owner.speaking { Core.searchOmniBar(query: query, actions: offeredInOrder) }
+    items = owner.speaking {
+      Core.searchOmniBar(
+        query: query, actions: offeredInOrder, hasSelection: !owner.keyboardSelection.isEmpty)
+    }
     return items.map { Self.row(for: $0, offered: offered) }
   }
 

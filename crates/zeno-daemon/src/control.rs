@@ -1297,7 +1297,7 @@ fn run_plugin_later(
         let reader_ended = Arc::clone(reader_ended);
         move || {
             let reply = match asked {
-                Asked::RunAction(asked) => actions::control(&shared, asked),
+                Asked::RunAction(asked) => actions::control(&shared, *asked),
                 Asked::RunCommand(asked) => commands::control(&shared, asked),
                 Asked::RunLua(script) => lua::run(&shared, script),
                 asked => actions::ask(&shared, asked),

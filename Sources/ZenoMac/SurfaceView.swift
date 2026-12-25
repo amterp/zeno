@@ -962,7 +962,9 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     if isCopyModeActive { exitCopyMode() }
   }
 
-  public var hasSelection: Bool { surface?.selectedText?.isEmpty == false }
+  public var hasSelection: Bool { selectedText?.isEmpty == false }
+
+  var selectedText: String? { surface?.selectedText }
 
   public var canPaste: Bool {
     pasteboard.string(forType: .string) != nil || ClipboardImage.containsImage(pasteboard)

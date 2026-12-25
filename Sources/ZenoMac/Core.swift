@@ -1068,11 +1068,12 @@ public enum Core {
 
   /// What the omni bar finds for `query`, best first: panes in every window, then the
   /// `actions` it was handed, each a name and a menu title.
-  public static func searchOmniBar(query: String, actions: [(name: String, title: String)])
-    -> [OmniBarItem]
-  {
+  public static func searchOmniBar(
+    query: String, actions: [(name: String, title: String)], hasSelection: Bool = false
+  ) -> [OmniBarItem] {
     var search = Zeno_SearchOmniBar()
     search.query = query
+    search.hasSelection_p = hasSelection
     search.actions = actions.map {
       var action = Zeno_OmniBarAction()
       action.name = $0.name
@@ -1148,13 +1149,15 @@ public enum Core {
   }
 
   static func contextMenuActions(
-    _ menu: Zeno_ContextMenuKind, pane: PaneKey? = nil, tab: String = ""
+    _ menu: Zeno_ContextMenuKind, pane: PaneKey? = nil, tab: String = "",
+    hasSelection: Bool = false
   ) -> [ContextMenuAction] {
     var read = Zeno_ReadContextMenuActions()
     read.menu = menu
     read.daemonID = pane?.daemon ?? ""
     read.paneID = pane?.pane ?? ""
     read.tabID = tab
+    read.hasSelection_p = hasSelection
     var request = Zeno_Request()
     request.readContextMenuActions = read
     guard case .contextMenuActions(let answer) = send(request) else { return [] }
@@ -1225,7 +1228,7 @@ public enum Core {
 
   @MainActor
   static func runPluginAction(
-    _ id: String, daemonID: String, pane: String?, tab: String? = nil,
+    _ id: String, daemonID: String, pane: String?, tab: String? = nil, selection: String = "",
     then: @escaping @MainActor @Sendable (PluginActionStep) -> Void
   ) {
     var asked = Zeno_RunAction()
@@ -1233,6 +1236,7 @@ public enum Core {
     asked.daemonID = daemonID
     asked.pane = pane ?? ""
     asked.tab = tab ?? ""
+    asked.selection = selection
     var request = Zeno_Request()
     request.runAction = asked
     sendLater(request) { then(PluginActionStep($0)) }

@@ -661,6 +661,9 @@ message SearchOmniBar {
   // what an action is called on screen is UI text, which the shell holds; an action it greys
   // out is left out, so the bar never offers one that would do nothing.
   repeated OmniBarAction actions = 2;
+
+  // Whether text is selected in the window's focused pane.
+  bool has_selection = 3;
 }
 
 message OmniBarAction {
@@ -769,6 +772,8 @@ message ReadContextMenuActions {
   string daemon_id = 2;
   string pane_id = 3;
   string tab_id = 4;
+  // Whether text is selected in the pane.
+  bool has_selection = 5;
 }
 
 enum ContextMenuKind {
@@ -796,6 +801,9 @@ message RunAction {
   // local daemon if there was no pane.
   string daemon_id = 4;
   string tab = 5;
+  // The text selected in `pane`, or in the window's focused pane when that is empty. The core
+  // hands it on only to an action whose `when` asks for a selection and that is about that pane.
+  string selection = 6;
 }
 
 // What a plugin's action asks the person at the window that ran it, with `ui.pick`, `ui.input`
@@ -964,6 +972,8 @@ message PluginActionWhen {
   repeated PluginActionWhen alternatives = 13;
   // A tag any plugin set on the pane.
   optional string tag = 14;
+  // Whether text is selected in the pane.
+  optional bool selection = 15;
 }
 
 message OmniBarPane {

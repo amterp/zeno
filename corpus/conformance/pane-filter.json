@@ -967,7 +967,7 @@
         }
       },
       "expect": {
-        "refused": "zeno.panes: `color` is not a filter. The filters are owned, harness, state, kind, directory, parent, helper, floating, hidden, quiet, daemon, has_decoration and tag"
+        "refused": "zeno.panes: `color` is not a filter. The filters are owned, harness, state, kind, directory, parent, helper, floating, hidden, quiet, daemon, has_decoration, tag and selection"
       }
     },
     {

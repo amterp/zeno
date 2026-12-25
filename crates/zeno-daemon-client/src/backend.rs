@@ -25,7 +25,7 @@ use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::names::Minter;
 use zeno_core::overlay::{self, Card, Limits, Tone};
 use zeno_core::pane_text::{PaneMatches, PaneText, Scope};
-use zeno_core::plugin_action::ActionTab;
+use zeno_core::plugin_action::{ActionRun, ActionTab};
 use zeno_core::plugin_prompt::{Confirm, Pick, PickOption, PluginAsks, PluginReply};
 use zeno_daemon_proto::{
     self as proto, answer, pane_request, placement, plugin_prompt, request::Service,
@@ -932,17 +932,15 @@ impl BackendChannel for DaemonBackend {
 
     fn run_plugin_action(
         &self,
-        action: &str,
-        args_json: &str,
+        run: ActionRun<'_>,
         pane: Option<&PaneId>,
         caller_pane: Option<&PaneId>,
-        caller: ActionCaller,
         tab: Option<&ActionTab>,
     ) -> Result<PluginActionStep, Refusal> {
         if tab.is_some() {
             self.speaks_since(proto::version::PLUGIN_ACTION_TABS, "run a plugin tab action")?;
         }
-        let caller = match caller {
+        let caller = match run.caller {
             ActionCaller::OmniBar => proto::PluginCaller::Omni,
             ActionCaller::Key => proto::PluginCaller::Key,
             ActionCaller::Program => proto::PluginCaller::Cli,
@@ -953,8 +951,9 @@ impl BackendChannel for DaemonBackend {
             }
         };
         self.step_plugin_action(session_request::Request::RunPluginAction(proto::RunPluginAction {
-            action: action.to_string(),
-            args_json: args_json.to_string(),
+            action: run.action.to_string(),
+            args_json: run.args_json.to_string(),
+            selection: run.selection.map(str::to_string),
             pane: pane.map(ToString::to_string),
             caller: caller.into(),
             caller_pane: caller_pane.map(ToString::to_string),
@@ -965,20 +964,19 @@ impl BackendChannel for DaemonBackend {
 
     fn run_workstation_action(
         &self,
-        action: &str,
-        args_json: &str,
-        caller: ActionCaller,
+        run: ActionRun<'_>,
         window: &zeno_core::plugin_action::ActionWindow,
     ) -> Result<PluginActionStep, Refusal> {
         self.speaks_since(proto::version::WORKSTATION_ACTIONS, "run a workstation action")?;
-        let caller = match caller {
+        let caller = match run.caller {
             ActionCaller::Key => proto::PluginCaller::Key,
             ActionCaller::OmniBar => proto::PluginCaller::Omni,
             _ => return Err(Refusal::Declined("a workstation action needs a window".into())),
         };
         self.step_plugin_action(session_request::Request::RunPluginAction(proto::RunPluginAction {
-            action: action.to_string(),
-            args_json: args_json.to_string(),
+            action: run.action.to_string(),
+            args_json: run.args_json.to_string(),
+            selection: run.selection.map(str::to_string),
             caller: caller.into(),
             window: Some(window.into()),
             ..Default::default()
