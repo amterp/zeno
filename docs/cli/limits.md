@@ -565,10 +565,10 @@ A window is closed only when somebody closes it: Close Window, `cmd+shift+w`, it
 `zeno window close`. Closing the last one quits instead - `zeno window close` refuses it - and quitting closes nothing - every window open at a quit, or
 a crash, opens again at the next launch.
 
-A particular closed window also comes back when you go to one of its tabs. `zeno window` lists
-a closed window's tabs under its name, `window-2 (closed)`, and `zeno tab focus <TAB>` naming
-one of them reopens that window onto it; so does clicking a notification about an agent there. A blocked agent in a
-closed window's tab is announced by the window that was in front most recently.
+A particular closed window also comes back when you go to one of its tabs. `zeno window --layout`
+draws a closed window's tabs under its name, `window-2 (closed)`, and `zeno tab focus <TAB>` naming
+one of them reopens that window onto it; so does clicking a notification about an agent there. A
+blocked agent in a closed window's tab is announced by the window that was in front most recently.
 
 Arrangements are kept for the last twenty windows. A tab whose window's arrangement has gone joins
 the window in front, because nothing could reopen onto it any more.
