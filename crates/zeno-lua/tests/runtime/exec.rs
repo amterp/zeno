@@ -184,7 +184,10 @@ fn exec_resumes_an_action_and_a_command_with_binary_output() {
     };
     harness.expect_exec(delay, result.clone());
     harness.expect_exec(delay, result);
-    assert!(matches!(harness.run_action("exec", JsonMap::new(), None).unwrap(), Ran::Waits(_)));
+    assert!(matches!(
+        harness.run_action("exec", JsonMap::new(), None, None).unwrap(),
+        Ran::Waits(_)
+    ));
     assert!(matches!(
         harness.run_command(&["exec-fixture".to_owned()], None, None).unwrap(),
         Ran::Waits(_)

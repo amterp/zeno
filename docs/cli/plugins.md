@@ -863,6 +863,17 @@ list of tables matches when any one of them does:
     zeno.panes{ harness = { "claude", "codex" }, directory = "~/src/shop", floating = false }
     zeno.panes{ { state = "blocked" }, { quiet = false, daemon = "remote" } }
 
+`selection = true` works only in an action's `when`. The action is offered while text is selected in
+the pane, and its handler reads that text from `ctx.selection`:
+
+    zeno.action("quote", { title = "Quote", menus = { "pane" }, when = { selection = true } },
+      function(ctx) return "> " .. (ctx.selection or "") end)
+
+A key bound to the action runs it with nothing selected too, and the CLI and the API never pass a
+selection, so `ctx.selection` can be nil. Zeno refuses to run the action with more than 256 KiB
+selected. An error your handler raises while it holds a selection is replaced with "The action on the
+selected text failed.", since it could repeat the text; catch it with `pcall` to say more.
+
 To choose the panes yourself, mark each with `pane:tag("deployable")` and filter on
 `tag = "deployable"`. Tags are never drawn, and go when the plugin unloads or the daemon restarts, so
 set them again as the plugin loads. `pane:untag` takes one off.

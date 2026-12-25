@@ -88,6 +88,7 @@ fn the_omni_bar_finds_splits_on_attached_machines_by_side_and_name() {
         .into_iter()
         .map(|(name, title)| OmniBarAction { name: name.into(), title: title.into() })
         .collect(),
+        ..SearchOmniBar::default()
     }));
     let Some(response::Payload::OmniBarResults(results)) = result.payload else {
         panic!("expected search results, got {result:?}");

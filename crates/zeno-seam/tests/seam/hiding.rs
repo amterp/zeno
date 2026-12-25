@@ -1193,6 +1193,7 @@ fn omni_bar(query: &str, actions: &[(&str, &str)]) -> Vec<OmniBarItem> {
             .iter()
             .map(|&(name, title)| OmniBarAction { name: name.into(), title: title.into() })
             .collect(),
+        ..SearchOmniBar::default()
     };
     match answer(request::Payload::SearchOmniBar(search)).payload {
         Some(response::Payload::OmniBarResults(results)) => results.items,

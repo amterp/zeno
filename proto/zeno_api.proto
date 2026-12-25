@@ -896,6 +896,8 @@ message PluginActionWhen {
   repeated PluginActionWhen alternatives = 13;
   // Since 0.17. A tag any plugin set on the pane.
   optional string tag = 14;
+  // Since 0.17. Whether text is selected in the pane.
+  optional bool selection = 15;
 }
 
 message PluginActionArgument {

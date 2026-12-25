@@ -127,7 +127,7 @@ pub(crate) enum Asked {
     ListActions,
     ListCommands,
     PublicationsReady,
-    RunAction(actions::Invocation),
+    RunAction(Box<actions::Invocation>),
     /// The person's answer to a question an action asked, from control connection `connection`.
     AnswerPrompt {
         id: u64,
@@ -172,7 +172,7 @@ impl Asked {
         Some(match request {
             S::ListPlugins(_) => Asked::List,
             S::ListPluginActions(_) => Asked::ListActions,
-            S::RunPluginAction(asked) => Asked::RunAction(asked.into()),
+            S::RunPluginAction(asked) => Asked::RunAction(Box::new(asked.into())),
             S::AnswerPluginPrompt(asked) => Asked::AnswerPrompt {
                 id: asked.id,
                 reply: actions::reply(&asked),

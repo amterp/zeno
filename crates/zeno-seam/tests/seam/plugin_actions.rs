@@ -48,6 +48,10 @@ zeno.action("never_under", {
   menus = { "pane" }, when = { { directory = "/nowhere" }, { helper = true }, { owned = false } },
 }, function() end)
 zeno.action("never", { menus = { "omni", "pane" }, when = { kind = "canvas" } }, function() end)
+zeno.action("quote", { menus = { "pane", "omni" }, when = { selection = true } }, function(ctx)
+  return "> " .. tostring(ctx.selection)
+end)
+zeno.action("nosy", { menus = {} }, function(ctx) return tostring(ctx.selection) end)
 zeno.action("private-panes", { title = "Open scratch panes" }, function()
   local shell = zeno.pane.new{operation = "scratch", hidden = true, show_in_sidebar = false, await = true}
   assert(shell.outcome == "done", shell.reason or shell.outcome)
@@ -224,6 +228,7 @@ fn plugin_menus_filter_and_run_on_the_clicked_pane_or_tab() {
             daemon_id: "local".into(),
             pane_id: pane.into(),
             tab_id: tab.into(),
+            ..Default::default()
         }));
         match reply.payload {
             Some(response::Payload::ContextMenuActions(actions)) => actions.items,
@@ -275,6 +280,56 @@ fn plugin_menus_filter_and_run_on_the_clicked_pane_or_tab() {
         ]
         .into()
     );
+}
+
+#[test]
+fn selected_text_reaches_only_the_action_that_asks_for_it() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = window_with_the_plugin();
+
+    let menu = |has_selection| {
+        let read = ReadContextMenuActions {
+            menu: ContextMenuKind::Pane.into(),
+            daemon_id: "local".into(),
+            pane_id: "p1".into(),
+            has_selection,
+            ..Default::default()
+        };
+        match dispatch(request::Payload::ReadContextMenuActions(read)).payload {
+            Some(response::Payload::ContextMenuActions(actions)) => {
+                actions.items.into_iter().filter_map(|item| item.run).map(|run| run.action)
+            }
+            other => panic!("no menu: {other:?}"),
+        }
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(menu(false), ["fixture.pane_target"]);
+    assert_eq!(menu(true), ["fixture.pane_target", "fixture.quote"]);
+    let offered = |has_selection| {
+        let search =
+            SearchOmniBar { query: ">quote".into(), has_selection, ..SearchOmniBar::default() };
+        match dispatch(request::Payload::SearchOmniBar(search)).payload {
+            Some(response::Payload::OmniBarResults(found)) => found.items.len(),
+            other => panic!("no omni bar results: {other:?}"),
+        }
+    };
+    assert_eq!((offered(false), offered(true)), (0, 1));
+
+    let run_over = |action: &str, selection: &str| {
+        dispatch(request::Payload::RunAction(RunAction {
+            action: action.into(),
+            pane: "p1".into(),
+            selection: selection.into(),
+            ..RunAction::default()
+        }))
+    };
+    assert_eq!(note(run_over("fixture.quote", "one\ntwo")), "> one\ntwo");
+    assert_eq!(note(run_over("fixture.quote", "")), "> nil");
+    assert_eq!(note(run_over("fixture.nosy", "one")), "nil");
+    let too_much = "x".repeat(256 * 1024 + 1);
+    let refused = run_over("fixture.quote", &too_much);
+    assert!(reason(&refused).contains("over the 256 KiB"), "{}", reason(&refused));
+    assert_eq!(note(run_over("fixture.nosy", &too_much)), "nil");
 }
 
 #[test]
@@ -602,6 +657,7 @@ end)
             daemon_id: "devenv".into(),
             pane_id: pane.into(),
             tab_id: tab.into(),
+            ..Default::default()
         }));
         let Some(response::Payload::ContextMenuActions(actions)) = reply.payload else {
             panic!("expected menu actions, got {reply:?}")

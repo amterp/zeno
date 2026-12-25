@@ -755,7 +755,9 @@ const AWAIT_BY_DEFAULT: bool = false;
 /// `ui.pick`, `ui.input` and `ui.confirm` suspend it on the person, and a verb called with `await` on its
 /// ending.
 pub(crate) struct Suspending {
-    pub(crate) terminal_link: bool,
+    /// What a failure says in place of the handler's own error, for one given text off a terminal.
+    /// A handler can repeat its input in an error, and the log must never hold that text.
+    pub(crate) withholds_error: Option<&'static str>,
     /// The Lua thread the handler runs in, by its address: suspending is a yield of that
     /// thread, so one asked for from a coroutine the plugin made would suspend the wrong one.
     pub(crate) thread: usize,
@@ -2745,7 +2747,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 .map(|kind| listener_pattern(what, kind))
                 .collect::<mlua::Result<Vec<_>>>()?;
             let filter = if with_panes {
-                Some(PaneFilter::parse(what, &json_arg(what, &filter)?).map_err(wrong)?)
+                Some(PaneFilter::parse_without_window(what, &json_arg(what, &filter)?).map_err(wrong)?)
             } else {
                 None
             };
@@ -2813,7 +2815,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             let pane = opts.string("pane")?;
             let filter = match opts.take("panes") {
-                Some(filter) => Some(PaneFilter::parse(what, &filter).map_err(wrong)?),
+                Some(filter) => {
+                    Some(PaneFilter::parse_without_window(what, &filter).map_err(wrong)?)
+                }
                 None => None,
             };
             opts.done()?;
@@ -3131,7 +3135,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let filter = match &filter {
                 Value::Nil => PaneFilter::default(),
                 Value::Table(_) => {
-                    PaneFilter::parse(what, &json_arg(what, &filter)?).map_err(wrong)?
+                    PaneFilter::parse_without_window(what, &json_arg(what, &filter)?)
+                        .map_err(wrong)?
                 }
                 _ => return Err(wrong("zeno.panes: expected a table of filters")),
             };

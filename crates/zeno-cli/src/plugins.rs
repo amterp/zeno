@@ -991,7 +991,7 @@ fn run_action_task(
                 args_json,
                 pane: pane.unwrap_or_default().to_string(),
                 daemon_id: daemon.unwrap_or_default().to_string(),
-                tab: String::new(),
+                ..zeno_proto::RunAction::default()
             })),
             from_pane: environment.get("ZENO_PANE").cloned().unwrap_or_default(),
             ..zeno_proto::Request::default()

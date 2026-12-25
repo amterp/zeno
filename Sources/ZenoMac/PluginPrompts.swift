@@ -66,10 +66,14 @@ final class PluginPrompts {
     }
   }
 
-  func run(_ action: String, daemonID: String, pane: String?, tab: String? = nil) {
+  func run(
+    _ action: String, daemonID: String, pane: String?, tab: String? = nil, selection: String = ""
+  ) {
     // Held until the answer comes: a question that arrives after its window has closed still has
     // to be answered, or its handler waits until Zeno quits.
-    Core.runPluginAction(action, daemonID: daemonID, pane: pane, tab: tab) {
+    Core.runPluginAction(
+      action, daemonID: daemonID, pane: pane, tab: tab, selection: selection
+    ) {
       self.took($0, ended: nil)
     }
   }

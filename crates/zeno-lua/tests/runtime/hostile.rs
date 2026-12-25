@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::json;
 use zeno_lua::host::{Clock, FakeClock, Kind, Observation, Settings, Subject};
 use zeno_lua::loader::{Layer, PluginSource};
-use zeno_lua::runtime::Health;
+use zeno_lua::runtime::{Call, Caller, Health};
 use zeno_lua::store::MemoryStore;
 use zeno_lua::testing::RecordingHost;
 use zeno_lua::{Limits, Runtime};
@@ -320,4 +320,34 @@ fn a_plugin_turned_off_from_another_thread_stops_mid_handler() {
         log.iter().all(|record| record.fields.get("text").is_none_or(|text| text != "second")),
         "the queued handler did not run"
     );
+}
+
+#[test]
+fn an_error_never_repeats_the_selection_its_action_was_given() {
+    let mut bench = Bench::running(
+        "zeno.action('look_up', { title = 'Look up', when = { selection = true } }, function(ctx)
+           error('no ticket in ' .. tostring(ctx.selection))
+         end)",
+    );
+    let mut fail = |selection: Option<&str>| {
+        let selection = selection.map(str::to_string);
+        bench.runtime.run_action("subject.look_up", &Call { selection, ..Call::from(Caller::Omni) })
+    };
+    let failed = fail(Some("hunter2"));
+    assert_eq!(
+        (failed.exit, failed.stderr.as_str()),
+        (1, "The action on the selected text failed.")
+    );
+    assert!(fail(None).stderr.contains("no ticket in nil"), "with nothing to hide it is whole");
+    for _ in 0..4 {
+        fail(Some("hunter2"));
+    }
+    let status = format!("{:?}", bench.status("subject"));
+    assert!(status.contains("The action on the selected text failed."), "{status}");
+    assert!(!status.contains("hunter2"), "{status}");
+    for event in ["plugin.handler.error", "plugin.handler.disabled"] {
+        let logged = format!("{:?}", bench.logged(event));
+        assert!(logged.contains("The action on the selected text failed."), "{event}: {logged}");
+        assert!(!logged.contains("hunter2"), "{event}: {logged}");
+    }
 }

@@ -101,7 +101,7 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
         .filter_map(|machine| Some((&machine.id, machine.home.as_deref()?)))
         .collect();
     let built_in = actions.len();
-    let plugin_actions = session::plugin_actions(window);
+    let plugin_actions = session::plugin_actions(window, search.has_selection);
     actions.extend(
         plugin_actions
             .iter()

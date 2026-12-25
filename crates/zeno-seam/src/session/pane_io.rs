@@ -16,7 +16,8 @@ use zeno_core::open_url::LoopbackHost;
 use zeno_core::pane_filter::PaneFilter;
 use zeno_core::pane_text::{MIN_CANONICAL_LINE_BYTES, PaneText, Scope};
 use zeno_core::plugin_action::{
-    ActionMenu, ActionMenuContext, ActionRunOn, ActionTab, ActionWindow,
+    ActionMenu, ActionMenuContext, ActionRun, ActionRunOn, ActionTab, ActionWindow,
+    MOST_SELECTION_BYTES,
 };
 use zeno_daemon_client::follow::Connection;
 use zeno_daemon_proto::window_answered::Refusal as ProgramRefusal;
@@ -282,7 +283,10 @@ fn workstation_actions(session: &Session) -> Option<(&DaemonId, Vec<PluginAction
     Some((daemon, actions))
 }
 
-pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPluginAction> {
+pub(crate) fn plugin_actions(
+    window: WindowId,
+    has_selection: bool,
+) -> Vec<crate::proto::OmniBarPluginAction> {
     let session = poison::lock(&SESSION, "session");
     let focused = session.keyboard_key(window);
     let workstation = workstation_actions(&session);
@@ -294,7 +298,7 @@ pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPlugi
             continue;
         }
         let target = focused.as_ref().filter(|key| key.daemon == daemon.id);
-        let context = pane_menu_context(&session, &mirror, &daemon.id, target);
+        let context = pane_menu_context(&session, &mirror, &daemon.id, target, has_selection);
         actions.extend(
             mirror
                 .plugin_actions()
@@ -325,7 +329,7 @@ pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPlugi
             if mirror.health() == Health::Connected {
                 let context = ActionMenuContext {
                     owned: owner == target,
-                    ..pane_menu_context(&session, &mirror, target, focused.as_ref())
+                    ..pane_menu_context(&session, &mirror, target, focused.as_ref(), has_selection)
                 };
                 actions.extend(
                     specs
@@ -354,6 +358,7 @@ fn pane_menu_context<'a>(
     mirror: &'a Mirror,
     daemon: &'a DaemonId,
     target: Option<&PaneKey>,
+    has_selection: bool,
 ) -> ActionMenuContext<'a> {
     let pane = target.and_then(|key| mirror.pane(&key.pane));
     let state = pane
@@ -367,6 +372,7 @@ fn pane_menu_context<'a>(
         pane,
         tab: pane.and_then(|pane| mirror.tab(&pane.tab)),
         state,
+        selection: has_selection,
     }
 }
 
@@ -407,9 +413,11 @@ pub(crate) fn context_menu_actions(
                 pane: None,
                 tab: Some(tab),
                 state: None,
+                selection: false,
             }
         } else {
-            let context = pane_menu_context(&session, &mirror, daemon, Some(&pane));
+            let context =
+                pane_menu_context(&session, &mirror, daemon, Some(&pane), asked.has_selection);
             if context.pane.is_none() {
                 continue;
             }
@@ -533,6 +541,7 @@ fn when_message(filter: &PaneFilter) -> crate::proto::PluginActionWhen {
         parent: test.parent,
         helper: test.helper,
         tag: test.tag,
+        selection: test.selection,
         alternatives: Vec::new(),
     });
     let first = tests.next().unwrap_or_default();
@@ -556,12 +565,18 @@ pub(crate) fn run_plugin_action(
     program: bool,
     caller_pane: Option<&PaneId>,
 ) -> Result<(DaemonId, PluginActionStep), Refusal> {
-    if !program && let Some((daemon, channel, context)) = workstation_invocation(window, asked)? {
+    if !program && let Some(found) = workstation_invocation(window, asked)? {
+        let WorkstationInvocation { daemon, channel, context, reads_selection } = found;
         let caller =
             if asked.daemon_id.is_empty() { ActionCaller::Key } else { ActionCaller::OmniBar };
         workspace_sync::caught_up();
-        let step =
-            channel.run_workstation_action(&asked.action, &asked.args_json, caller, &context)?;
+        let run = ActionRun {
+            action: &asked.action,
+            args_json: &asked.args_json,
+            selection: selection_for(asked, reads_selection)?,
+            caller,
+        };
+        let step = channel.run_workstation_action(run, &context)?;
         return Ok((daemon, step));
     }
     let keybinding = asked.daemon_id.is_empty();
@@ -574,7 +589,7 @@ pub(crate) fn run_plugin_action(
         ));
     }
     let fallback = if keybinding && selected.is_none() { first_local_daemon(window) } else { None };
-    let (daemon, channel, pane) = {
+    let (daemon, channel, pane, reads_selection) = {
         let session = poison::lock(&SESSION, "session");
         let daemon = if !keybinding {
             Some(DaemonId::new(&asked.daemon_id))
@@ -616,7 +631,7 @@ pub(crate) fn run_plugin_action(
             )));
         }
         let channel = Arc::clone(&backend.channel);
-        (daemon, channel, pane)
+        (daemon, channel, pane, action.reads_selection() && !program && selected.is_some())
     };
     // For window invocations (keybinding or omni bar), the focused pane is the caller's, whether
     // or not the action acts on it. Over the command socket, the caller sits in `from_pane`.
@@ -627,18 +642,37 @@ pub(crate) fn run_plugin_action(
         (false, false) => ActionCaller::OmniBar,
     };
     workspace_sync::caught_up();
-    let step = channel.run_plugin_action(
-        &asked.action,
-        &asked.args_json,
-        pane.as_ref(),
-        caller_pane,
+    let run = ActionRun {
+        action: &asked.action,
+        args_json: &asked.args_json,
+        selection: selection_for(asked, reads_selection)?,
         caller,
-        tab.as_ref(),
-    )?;
+    };
+    let step = channel.run_plugin_action(run, pane.as_ref(), caller_pane, tab.as_ref())?;
     Ok((daemon, step))
 }
 
-type WorkstationInvocation = (DaemonId, Arc<dyn zeno_core::intent::BackendChannel>, ActionWindow);
+/// The selected text an action is given: none unless it asked, and all of it or a refusal.
+fn selection_for(asked: &RunAction, reads_selection: bool) -> Result<Option<&str>, Refusal> {
+    if !reads_selection || asked.selection.is_empty() {
+        return Ok(None);
+    }
+    if asked.selection.len() > MOST_SELECTION_BYTES {
+        return Err(Refusal::Declined(format!(
+            "action {} reads the selected text, which is over the 256 KiB an action may be given; \
+             select less and run it again",
+            asked.action
+        )));
+    }
+    Ok(Some(&asked.selection))
+}
+
+struct WorkstationInvocation {
+    daemon: DaemonId,
+    channel: Arc<dyn zeno_core::intent::BackendChannel>,
+    context: ActionWindow,
+    reads_selection: bool,
+}
 
 fn workstation_invocation(
     window: WindowId,
@@ -652,11 +686,11 @@ fn workstation_invocation(
         let action = mirror.plugin_actions().iter().find(|action| {
             action.id == asked.action && action.run_on == ActionRunOn::Workstation
         })?;
-        Some((action.pane, mirror.health() == Health::Connected))
+        Some((action.pane, action.reads_selection(), mirror.health() == Health::Connected))
     };
     let unavailable =
         || Refusal::Declined(format!("action {} is unavailable on the workstation", asked.action));
-    let Some((owner, (pane_use, connected))) =
+    let Some((owner, (pane_use, reads_selection, connected))) =
         owner.and_then(|owner| Some((owner, advertised(owner)?)))
     else {
         let target = if asked.daemon_id.is_empty() {
@@ -677,7 +711,7 @@ fn workstation_invocation(
         return Err(Refusal::Declined(format!("action {} needs a focused pane", asked.action)));
     }
     let channel = session.backends.get(owner).ok_or_else(unavailable)?.channel.clone();
-    Ok(Some((owner.clone(), channel, context)))
+    Ok(Some(WorkstationInvocation { daemon: owner.clone(), channel, context, reads_selection }))
 }
 
 fn workstation_context(

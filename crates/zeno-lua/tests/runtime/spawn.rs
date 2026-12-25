@@ -30,7 +30,7 @@ end)
 ";
 
 fn action(harness: &mut Harness, name: &str) -> Outcome {
-    let ran = harness.run_action(name, JsonMap::new(), None).unwrap();
+    let ran = harness.run_action(name, JsonMap::new(), None, None).unwrap();
     let Ran::Done(outcome) = ran else { panic!("{ran:?}") };
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     outcome
