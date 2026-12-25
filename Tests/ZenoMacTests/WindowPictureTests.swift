@@ -83,4 +83,23 @@ struct WindowPictureTests {
       #expect(HeadlessWatch.windowsOnScreen().isEmpty)
     }
   }
+
+  @Test("a window shows through the clear parts of a panel over it")
+  func whatIsUnderAClearPanel() async {
+    await #expect(processExitsWith: .success) { @MainActor in
+      HeadlessIntercepts.install()
+      let window = filled(
+        NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
+        NSRect(x: 100, y: 100, width: 400, height: 300), style: [.borderless])
+      window.makeKeyAndOrderFront(nil)
+      let panel = filled(
+        .clear, NSRect(x: 100, y: 100, width: 50, height: 50), style: [.borderless])
+      panel.isOpaque = false
+      panel.backgroundColor = .clear
+      window.addChildWindow(panel, ordered: .above)
+
+      let picture = try await WindowPicture.take(of: window)
+      #expect(hue(picture, 20, 280) == "red")
+    }
+  }
 }
