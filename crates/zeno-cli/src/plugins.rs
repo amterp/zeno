@@ -241,7 +241,17 @@ pub(crate) fn inspect_window(
     environment: &BTreeMap<String, String>,
     local: &mut crate::render::Local,
 ) {
-    let deadline = Instant::now() + TROUBLE_PATIENCE;
+    inspect_window_within(window, socket, environment, local, TROUBLE_PATIENCE);
+}
+
+fn inspect_window_within(
+    window: &zeno_proto::Window,
+    socket: Option<&str>,
+    environment: &BTreeMap<String, String>,
+    local: &mut crate::render::Local,
+    patience: Duration,
+) {
+    let deadline = Instant::now() + patience;
     let (found, heard) = mpsc::channel();
     let far = socket.and_then(|_| dial::far_pane(window, environment));
     for machine in window.daemons.iter().filter(|machine| !machine.socket.is_empty()) {
@@ -252,14 +262,14 @@ pub(crate) fn inspect_window(
         // A thread each, since a socket's own timeout starts again at every read: a daemon that
         // stalls part way through is left to it.
         std::thread::spawn(move || {
-            if let Ok((stream, welcome)) = target.connect(TROUBLE_PATIENCE) {
+            if let Ok((stream, welcome)) = target.connect(patience) {
                 let protocol = welcome.protocol;
                 let plugins = if protocol
                     .is_some_and(|version| version.minor < daemon_proto::version::PLUGINS)
                 {
                     Vec::new()
                 } else {
-                    troubled_at(stream, &target.socket)
+                    troubled_at(stream, &target.socket, patience)
                 };
                 let _ = found.send((socket, protocol, plugins));
             }
@@ -306,6 +316,7 @@ fn scoped_compaction_config(environment: &BTreeMap<String, String>) -> Option<bo
 fn troubled_at(
     stream: std::os::unix::net::UnixStream,
     socket: &Path,
+    patience: Duration,
 ) -> Vec<crate::render::TroubledPlugin> {
     use daemon_proto::PluginHealth as H;
     let request = daemon_proto::session_request::Request::ListPlugins(
@@ -314,7 +325,7 @@ fn troubled_at(
     let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
         request: Some(request),
     });
-    let Ok(answer) = windowless::answered_within(stream, socket, service, TROUBLE_PATIENCE) else {
+    let Ok(answer) = windowless::answered_within(stream, socket, service, patience) else {
         return Vec::new();
     };
     let Some(daemon_proto::answer::Detail::Plugins(plugins)) = answer.detail else {
@@ -1314,6 +1325,7 @@ fn daemon_run_action(
 mod tests {
     use super::*;
     use std::os::unix::net::{UnixListener, UnixStream};
+    use std::sync::{Arc, Mutex};
 
     use daemon_proto::connection::{receive, send};
 
@@ -1384,18 +1396,23 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
-    /// `zeno window` is not held up by a daemon that accepts and then stalls, before its
-    /// handshake or after, and still says what a daemon that answers reports.
+    /// `zeno window` says what a daemon that answers reports while others that accepted have
+    /// stalled, before their handshake or after. The stalled ones let go only once the answer has
+    /// been read, so a `zeno window` that waited for them in turn would run out of patience.
     #[test]
     fn a_stalled_daemon_does_not_hold_up_what_another_reports() {
         // Short, since a socket's path may be only about 100 bytes.
         let directory = PathBuf::from(format!("/tmp/zeno-stalled-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
-        let stall = |stream: UnixStream| {
-            std::thread::sleep(Duration::from_mins(1));
+        let patience = Duration::from_secs(30);
+        let (answer_read, let_go) = mpsc::channel::<()>();
+        let let_go = Arc::new(Mutex::new(let_go));
+        let stall = move |stream: UnixStream| {
+            // Ends when the sender is dropped, for every stalled daemon.
+            let _ = let_go.lock().unwrap().recv_timeout(patience * 2);
             drop(stream);
         };
-        let silent = fake_daemon(&directory, "silent", stall);
+        let silent = fake_daemon(&directory, "silent", stall.clone());
         let welcoming = fake_daemon(&directory, "welcoming", move |mut stream| {
             welcome(&mut stream);
             stall(stream);
@@ -1416,6 +1433,8 @@ mod tests {
             };
             let message = Some(daemon_proto::control_message::Message::Answer(answer));
             send(&mut stream, &daemon_proto::ControlMessage { message }).unwrap();
+            let _ = receive::<daemon_proto::Request>(&mut stream);
+            drop(answer_read);
         });
 
         let began = Instant::now();
@@ -1424,14 +1443,30 @@ mod tests {
             ..zeno_proto::Window::default()
         };
         let mut local = crate::render::Local::default();
-        inspect_window(&window, None, &BTreeMap::new(), &mut local);
+        inspect_window_within(&window, None, &BTreeMap::new(), &mut local, patience);
         let found = local.troubled_plugins;
         let took = began.elapsed();
         let _ = std::fs::remove_dir_all(&directory);
         assert_eq!(found.keys().collect::<Vec<_>>(), [&answering.socket]);
         assert_eq!(found[&answering.socket][0].name, "broken");
-        // Well over the patience, for a busy machine, and under the 5 s a handshake is given.
-        assert!(took < Duration::from_secs(3), "it took {took:?}");
+        assert!(took < patience, "it took {took:?}");
+    }
+
+    #[test]
+    fn a_daemon_that_never_answers_is_given_up_on() {
+        let directory = PathBuf::from(format!("/tmp/zeno-silent-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let (_held, let_go) = mpsc::channel::<()>();
+        let silent = fake_daemon(&directory, "silent", move |stream| {
+            let _ = let_go.recv();
+            drop(stream);
+        });
+        let window = zeno_proto::Window { daemons: vec![silent], ..Default::default() };
+        let mut local = crate::render::Local::default();
+        let patience = Duration::from_millis(50);
+        inspect_window_within(&window, None, &BTreeMap::new(), &mut local, patience);
+        let _ = std::fs::remove_dir_all(&directory);
+        assert!(local.troubled_plugins.is_empty());
     }
 
     /// A package plugin says which package and commit it came from, where the daemon knows.
