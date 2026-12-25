@@ -83,6 +83,21 @@ extension MapScreen {
       "needs-you-elsewhere", "Agent in another window",
       when: "The agent asking is in another Zeno window, so its card has no number to press."
     ) { [asking("w2p1", "badger", "blocked", minutesAgo: 22, subtitle: "Delete the old branch?")] },
+    MapScreen(
+      id: "sidebar.needs-you-looking", group: strip, title: "Agent you are already looking at",
+      when:
+        "You go to a blocked agent's pane and have not answered it. Its card stays until you do.",
+      sources: stripSources, leadsTo: ["sidebar.needs-you-one"]
+    ) { stage in
+      let blocked = MapScene.key("p3")
+      var scene = MapScene.busy
+      scene.contents = MapScene.contents(
+        try #require(scene.contents?.tree), keyboard: blocked)
+      let shell = stage.themedWindow(scene)
+      try stage.show(.approval, in: stage.chrome(blocked, in: shell))
+      shell.apply(asking: [asking("p3", "lynx", "blocked", minutesAgo: 7, subtitle: question)])
+      return try await stage.picture(of: shell.window)
+    },
   ]
 
   /// The foot of the agent list, with the cards for `entries` and the last rows above them.

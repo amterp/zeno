@@ -200,18 +200,19 @@ extension MapScreen {
     ) { stage in
       try await stage.picture(
         ofCard: card(
-          "1/10  Split your workspace",
+          "2/10  Find panes in the sidebar",
           body: [
             MapMarkdown.text(
-              "Open a second terminal beside `otter`. Each pane keeps running in the background "
-                + "even if you close the app.")
-          ], from: "tour on laptop"
+              "Click `otter` in the sidebar, or press the shortcut at the top right of this card, to "
+                + "jump back to it. Every pane gets a short name (`otter`, `heron`) and a live "
+                + "status dot.")
+          ], from: ""
         ) {
           $0.setButtons("Back", "Pause", "Skip")
-          $0.content.status = "Starting an offline demo agent..."
+          $0.content.status = "Opening a second pane..."
           $0.content.shortcut = .with {
-            $0.action = "split_right"
-            $0.key = "d"
+            $0.action = "numbered_chord_1"
+            $0.key = "1"
             $0.modifiers = ["super"]
           }
         })
@@ -350,13 +351,13 @@ extension MapScreen {
       return try await stage.picture(
         ofWindowWith: [
           card(
-            "5/10  Watch agents at a glance",
-            body: [MapMarkdown.text("The header and sidebar show each agent's status.")],
-            from: "tour on laptop"
+            "Look at this one first",
+            body: [MapMarkdown.text("lynx is the only agent waiting for you.")],
+            from: "digest on laptop"
           ) {
             $0.setBeside(reviewer)
             $0.emphasis = .spotlight
-            $0.setButtons("Back", "Pause", "Continue")
+            $0.setButtons("Later", "Go to lynx")
           }
         ], targets: [reviewer])
     },
@@ -484,6 +485,39 @@ extension MapScreen {
       return try await stage.picture(
         ofWindowWith: Array(stackedCards.prefix(1)), banners: [message],
         croppedTo: CGRect(x: 660, y: 0, width: 620, height: 360))
+    },
+    MapScreen(
+      id: "attention.card-at-message", group: "Where cards go", title: "Pointing at a message",
+      when: "A plugin, or the tour, points at a message that is waiting for you.",
+      sources: cardFiles + ["Sources/ZenoMac/Banners.swift"],
+      leadsTo: ["setup.tour-answer"]
+    ) { stage in
+      let asked = Zeno_Banner.with {
+        $0.daemonID = MapScene.laptop
+        $0.group = "release"
+        $0.seq = 9
+        $0.author = "heron"
+        $0.atMs = mapTimeMs(14, 30, 44)
+        $0.body = [MapMarkdown.text("The release build is green. Shall I tag it?")]
+        $0.answers = ["Tag it", "Wait for the docs"]
+        $0.replyable = true
+      }
+      let message = Zeno_OverlayTarget.with {
+        ($0.id, $0.role, $0.daemonID) = ("message", .message, asked.daemonID)
+        ($0.group, $0.number) = (asked.group, asked.seq)
+      }
+      return try await stage.picture(
+        ofWindowWith: [
+          card(
+            "The docs are not in yet", tone: .warning,
+            body: [MapMarkdown.text("otter is still writing the release notes.")],
+            from: "release on laptop"
+          ) {
+            $0.setBeside(message)
+            $0.emphasis = .ring
+          }
+        ], targets: [message], banners: [asked],
+        croppedTo: CGRect(x: 560, y: 0, width: 720, height: 420))
     },
     MapScreen(
       id: "attention.link-preview", group: "Link previews", title: "Pointing at a link",
