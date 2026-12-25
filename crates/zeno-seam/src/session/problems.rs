@@ -192,9 +192,24 @@ fn reconcile_sidebars_with_problems() {
     }
 }
 
+/// Tells every window what is wrong. Sent holding the list, as [`tell_window_each_problem`] is, so
+/// that whichever is sent last is the newer.
 fn announce_problems() {
-    let problems = problems();
-    ffi::emit(&Event::new(event::Payload::ProblemsChanged(ProblemsChanged {
+    let held = poison::lock(&PROBLEMS, "problems");
+    ffi::emit(&problems_changed(held.as_ref()));
+}
+
+/// Tells a window that has just opened what is wrong, which [`announce_problems`] told only the
+/// windows open at the time.
+pub(super) fn tell_window_each_problem(window: WindowId) {
+    let name = poison::lock(&SESSION, "session").windows[window].name.to_string();
+    let held = poison::lock(&PROBLEMS, "problems");
+    ffi::emit(&problems_changed(held.as_ref()).for_window(name));
+}
+
+fn problems_changed(problems: Option<&Problems>) -> Event {
+    let problems = problems.map(Problems::outstanding).unwrap_or_default();
+    Event::new(event::Payload::ProblemsChanged(ProblemsChanged {
         problems: problems
             .into_iter()
             .map(|problem| ProblemMessage {
@@ -204,7 +219,7 @@ fn announce_problems() {
                 remedy: problem.remedy.as_ref().map(remedy_message),
             })
             .collect(),
-    })));
+    }))
 }
 
 /// A remedy as the shell sends it back: the request whole, with its pane or machine named. No window

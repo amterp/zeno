@@ -15,7 +15,7 @@ use super::{
     follow_implicitly_if_nothing_else, has_spoken, local_daemon_to_fill_from, log, mint_tab,
     move_tab, poison, publish, reconcile_sidebar_with_problems, save_all, saved_arrangement,
     saved_presentation, saved_window_arrangement, settle_what_the_window_shows, submit,
-    tell_window_each_health, tell_window_each_state, workspace_sync,
+    tell_window_each_health, tell_window_each_problem, tell_window_each_state, workspace_sync,
 };
 
 /// Takes the panes of every machine this window followed when it was last open, and its config no
@@ -129,6 +129,7 @@ pub(crate) fn open(window: WindowId) -> Result<(), String> {
     publish("open");
     // After the roster, which says which panes are quiet: a quiet one's bell bounces no Dock.
     tell_window_each_state(window);
+    tell_window_each_problem(window);
     show_what_was_asked_for(window);
     Ok(())
 }

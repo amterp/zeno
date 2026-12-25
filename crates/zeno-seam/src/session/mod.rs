@@ -181,7 +181,9 @@ pub(crate) use workspace_sync::{report_displays, set_frame_settle};
 use window::{Lifecycle, Sent, Windows};
 pub(crate) use window::{Window, WindowId, has_open_window};
 
-use problems::{clear_problem, raise_problem, reconcile_sidebar_with_problems};
+use problems::{
+    clear_problem, raise_problem, reconcile_sidebar_with_problems, tell_window_each_problem,
+};
 
 use startup::{
     carried, commands_path, daemon_binary, daemon_records_path, machine_colors, pane_input,
