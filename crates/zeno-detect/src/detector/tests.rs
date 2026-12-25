@@ -89,6 +89,7 @@ fn probe_input() -> ProbeInput {
         acquisition_age: None,
         pending_foreground_shell_clear: false,
         elapsed_since_process_check: Duration::from_secs(1),
+        agent_recheck: PROCESS_RECHECK_IDENTIFIED,
         changed_since_process_check: false,
     }
 }
