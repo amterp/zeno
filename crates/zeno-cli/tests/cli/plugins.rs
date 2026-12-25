@@ -331,6 +331,69 @@ fn list_asks_every_daemon_the_window_is_attached_to() {
     assert_eq!(listed, [("this machine", "laptop_side"), ("devenv", "devenv_side")]);
 }
 
+/// `--no-window` asks this machine's daemon alone, though a window attached to another is up.
+#[test]
+fn no_window_leaves_the_daemons_a_window_holds_alone() {
+    use zeno_harness::{Daemon, built_daemon};
+    let files = [("plugin.toml", MANIFEST), ("init.lua", "")];
+    let start = || Daemon::start_with_plugins(built_daemon(), &[("scratch", &files)]);
+    let (laptop, devenv) = (start(), start());
+    let app = window_over(&laptop, &devenv);
+    let zeno = |words: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_zeno"))
+            .args(words)
+            .env_clear()
+            .env("HOME", laptop.root().join("home"))
+            .env("ZENO_SOCKET", &app)
+            .env("ZENO_DAEMON_SOCKET", laptop.socket_path())
+            .stdin(Stdio::null())
+            .output()
+            .expect("the zeno binary runs");
+        let said = String::from_utf8_lossy(&output.stdout).into_owned();
+        (output.status.code(), said, String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let listed = |words: &[&str]| {
+        let (code, said, errors) = zeno(words);
+        assert_eq!(code, Some(0), "{errors}");
+        let said: serde_json::Value = serde_json::from_str(&said).expect("JSON");
+        let plugins = said["plugins"].as_array().expect("a list of plugins").iter();
+        plugins
+            .map(|plugin| {
+                [&plugin["machine"], &plugin["health"]].map(|v| v.as_str().unwrap().to_string())
+            })
+            .collect::<Vec<[String; 2]>>()
+    };
+    let on = |machine: &str, health: &str| [machine.to_string(), health.to_string()];
+
+    assert_eq!(
+        listed(&["--no-window", "--json", "plugin", "list"]),
+        [on("this machine", "running")]
+    );
+    let (code, shown, errors) = zeno(&["--no-window", "plugin", "show", "scratch"]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert!(!shown.contains("devenv"), "{shown}");
+    let (code, logged, errors) = zeno(&["--no-window", "plugin", "logs", "scratch"]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert!(!logged.contains("devenv"), "{logged}");
+
+    let (code, _, errors) = zeno(&["--no-window", "plugin", "disable", "scratch"]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert_eq!(
+        listed(&["--json", "plugin", "list"]),
+        [on("this machine", "disabled"), on("devenv", "running")]
+    );
+
+    for words in [
+        &["--no-window", "plugin", "show", "scratch", "--daemon", "devenv"][..],
+        &["--no-window", "plugin", "logs", "scratch", "--daemon", "devenv"],
+        &["--no-window", "plugin", "stop", "scratch", "--daemon", "devenv"],
+    ] {
+        let (code, _, errors) = zeno(words);
+        assert_eq!(code, Some(1), "{words:?}: {errors}");
+        assert!(errors.contains("needs an open Zeno window"), "{words:?}: {errors}");
+    }
+}
+
 /// From a pane, whose environment names its own Zeno's app and daemon.
 #[test]
 fn a_zeno_named_by_its_socket_is_the_only_one_whose_plugins_are_touched() {
