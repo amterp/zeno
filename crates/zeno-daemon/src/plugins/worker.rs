@@ -367,7 +367,9 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     };
     let mut runtime =
         Runtime::new(Box::new(host), clock, Box::new(store.clone()), Limits::default());
-    runtime.claim_builtin_commands(super::BUILTIN_COMMANDS.iter().map(ToString::to_string));
+    runtime.claim_builtin_commands(super::BUILTIN_COMMANDS.iter().map(|(command, plugin)| {
+        (command.to_string(), PluginId::new(plugin).expect("a built-in plugin's name"))
+    }));
     runtime.use_interrupts(Arc::clone(&interrupts));
     mark_loading(&mut runtime, &state.with_file_name(LOADING));
     let mut worker = Worker {

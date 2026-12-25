@@ -197,7 +197,9 @@ impl NotLoaded {
                 )
             }
             NotLoaded::Shadowed => "A later layer has a plugin of the same name.".to_string(),
-            NotLoaded::Disabled => "It is turned off in config.toml.".to_string(),
+            NotLoaded::Disabled => {
+                format!("`enabled = false` under `[plugins.{plugin}]` in config.toml turns it off.")
+            }
             NotLoaded::StoreNewer => {
                 "A newer Zeno wrote its stored state, and this one leaves it alone.".to_string()
             }
@@ -832,10 +834,10 @@ pub struct Runtime {
     user_kept_on: BTreeSet<PluginId>,
     /// Plugins whose load the daemon before this one never finished, off until enabled.
     unfinished: BTreeSet<PluginId>,
-    /// Every command name a built-in plugin has registered in this runtime, kept after that
+    /// Every command a built-in plugin has registered in this runtime, by name, kept after that
     /// plugin is turned off or replaced, so a package still needs `replaces` to take one, and
-    /// the names the daemon claims for its built-in plugins before any has loaded.
-    builtin_commands: BTreeSet<String>,
+    /// those the daemon claims for its built-in plugins before any has loaded.
+    builtin_commands: BTreeMap<String, PluginId>,
     /// Told the plugin about to load, and none once it has, so a daemon can keep that on disk.
     loading_mark: Option<LoadingMark>,
     /// Plugins that stopped doing some or all of their work since the daemon last asked.
@@ -948,7 +950,7 @@ impl Runtime {
             user_off: false,
             user_kept_on: BTreeSet::new(),
             unfinished: BTreeSet::new(),
-            builtin_commands: BTreeSet::new(),
+            builtin_commands: BTreeMap::new(),
             loading_mark: None,
             stopped: Vec::new(),
             told_stopped: HashMap::new(),
@@ -962,11 +964,14 @@ impl Runtime {
         self.loading_mark = Some(mark);
     }
 
-    /// Claims `names` for the built-in plugins, as if one had registered each: a built-in
-    /// plugin that never loads registers nothing, and its commands are still not a package's to
-    /// take without `replaces`.
-    pub fn claim_builtin_commands(&mut self, names: impl IntoIterator<Item = String>) {
-        self.builtin_commands.extend(names);
+    /// Claims commands for the built-in plugins named with them, as if each had registered its
+    /// own: a built-in plugin that never loads registers nothing, and its commands are still not a
+    /// package's to take without `replaces`.
+    pub fn claim_builtin_commands(
+        &mut self,
+        commands: impl IntoIterator<Item = (String, PluginId)>,
+    ) {
+        self.builtin_commands.extend(commands);
     }
 
     /// Keeps `plugin` from loading until [`Runtime::enable`], as [`Runtime::disable`] does for a
@@ -1937,8 +1942,12 @@ impl Runtime {
             Ok(loaded) => {
                 let state = loaded.shared.state();
                 if layer == Layer::Builtin {
-                    self.builtin_commands
-                        .extend(state.commands.iter().map(|command| command.spec.name.clone()));
+                    self.builtin_commands.extend(
+                        state
+                            .commands
+                            .iter()
+                            .map(|command| (command.spec.name.clone(), id.clone())),
+                    );
                 }
                 if !state.actions.is_empty() {
                     self.action_revision += 1;
@@ -3981,7 +3990,7 @@ impl Runtime {
             return None;
         }
         let mut owner = None;
-        let mut built_in = self.builtin_commands.contains(name);
+        let mut built_in = self.builtin_commands.contains_key(name);
         for (index, slot) in self.slots.iter().enumerate() {
             let Some(loaded) = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())
             else {
@@ -4504,6 +4513,28 @@ impl Runtime {
         self.begin_command(argv, call).unwrap_or_else(Ran::Done)
     }
 
+    /// What `zeno <name>` answers when no running plugin has the command.
+    fn no_command(&self, name: &str) -> Outcome {
+        let not_running = self.builtin_commands.get(name).and_then(|plugin| {
+            let slot = self.slots.iter().find(|slot| slot.source.id() == plugin)?;
+            let why = match (&slot.report.outcome, &slot.loaded) {
+                (LoadOutcome::NotLoaded(reason), _) => reason.explained(plugin),
+                (LoadOutcome::Failed { error }, _) => format!("It did not load: {error}"),
+                (LoadOutcome::Loaded { .. }, Some(loaded)) => {
+                    format!("It stopped: {}.", loaded.stopped.as_ref()?)
+                }
+                (LoadOutcome::Loaded { .. }, None) => return None,
+            };
+            Some(format!(
+                "`zeno {name}` comes from the `{plugin}` plugin, which is not running. {why}"
+            ))
+        });
+        match not_running {
+            Some(why) => Outcome::failed(1, why),
+            None => Outcome::failed(2, format!("zeno has no command `{name}`. Try `zeno --help`.")),
+        }
+    }
+
     fn begin_command(&mut self, argv: &[String], call: &Call) -> Result<Ran, Outcome> {
         if self.quiesced {
             return Err(Outcome::failed(75, HANDING_OVER));
@@ -4527,10 +4558,7 @@ impl Runtime {
             ))
         });
         let Some((index, at, spec, runs, disabled)) = found else {
-            return Err(Outcome::failed(
-                2,
-                format!("zeno has no command `{name}`. Try `zeno --help`."),
-            ));
+            return Err(self.no_command(name));
         };
         if disabled {
             return Err(Outcome::failed(
