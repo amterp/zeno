@@ -286,7 +286,8 @@ fn closed_panes(closed: &zeno_proto::ClosedPanes, now_ms: i64, json: bool) -> St
         .iter()
         .map(|pane| {
             let ran = match (pane.agent.as_str(), pane.resumes) {
-                ("", _) => "a shell".to_string(),
+                // A plain shell or a canvas: the daemon does not say which it was.
+                ("", _) => "no agent".to_string(),
                 (agent, true) => format!("{agent}, resumed"),
                 (agent, false) => format!("{agent}, as a shell"),
             };
