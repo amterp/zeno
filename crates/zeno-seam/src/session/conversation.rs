@@ -57,7 +57,7 @@ const DRAFT_QUIET: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone)]
 pub(crate) struct Showing {
     group: GroupKey,
-    pub(super) pane: PaneKey,
+    pane: PaneKey,
     view: ThreadView,
     thread_sent: Option<proto::ConversationChanged>,
     /// The last entry the log held when the thread was last sent.
