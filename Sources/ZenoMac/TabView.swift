@@ -259,14 +259,12 @@ public final class TabView: NSView {
       if moved || taken.chrome.isFloating != floating {
         taken.chrome.isFloating = floating
         if floating { taken.chrome.header.isTopRow = false }
-        if let layer {
-          taken.chrome.header.onFloatingDrag = { [weak self, weak layer] event, phase in
-            if phase == .start { self?.finishAnimation() }
-            layer?.track(pane: leaf.key, event: event, phase: phase, edges: [])
+        if floating {
+          taken.chrome.header.onFloatingDrag = { [weak self] event, phase in
+            self?.trackFloat(leaf.key, event: event, phase: phase, edges: [])
           }
-          taken.chrome.onFloatingResize = { [weak self, weak layer] event, phase, edges in
-            if phase == .start { self?.finishAnimation() }
-            layer?.track(pane: leaf.key, event: event, phase: phase, edges: edges)
+          taken.chrome.onFloatingResize = { [weak self] event, phase, edges in
+            self?.trackFloat(leaf.key, event: event, phase: phase, edges: edges)
           }
         } else {
           taken.chrome.header.onFloatingDrag = nil
@@ -276,6 +274,17 @@ public final class TabView: NSView {
       if taken.isNew { fresh.append(leaf) }
     }
     return fresh
+  }
+
+  /// Looks the layer up each time, since a float can pass between the tab and the window.
+  private func trackFloat(
+    _ pane: PaneKey, event: NSEvent, phase: FloatingDragPhase, edges: FloatEdges
+  ) {
+    if phase == .start { finishAnimation() }
+    let layer = [windowFloatingLayer, floatingLayer].first { layer in
+      layer.floats.contains { $0.key == pane }
+    }
+    layer?.track(pane: pane, event: event, phase: phase, edges: edges)
   }
 
   /// Keeps a placeholder for each pane drawn unreachable, and lets go of the rest: one whose
