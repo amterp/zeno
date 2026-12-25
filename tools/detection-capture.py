@@ -17,7 +17,7 @@ Claude Code's phases, in order: `start` (the folder trust prompt, idle at its pr
 permission prompt, idle after refusing it), `queue` (at work with its prompt box empty, holding a
 draft, and with a message queued), `empty-plan` (plan mode's dialog when no plan was written),
 `plan` (its approval dialog over a plan, at work right after approving it, idle after declining
-another), `bash` (the moment a turn starts, and idle after a
+another), `question` (the form of its AskUserQuestion tool), `bash` (the moment a turn starts, and idle after a
 turn that ran a Bash command longer than the pane). `--only` runs the named phases after `start`,
 and `--size` a narrower pane, where a dialog's question wraps.
 
@@ -353,6 +353,27 @@ def claude_empty_plan(capture: Capture) -> None:
 LONG_ECHO = "echo " + " ".join(["the quick brown fox jumps over the lazy dog"] * 4)
 
 
+def claude_question(capture: Capture) -> None:
+    capture.send(
+        "Use the AskUserQuestion tool to ask me one question, which color theme the new dashboard "
+        "should use, with the options Dark, Light and System. Do nothing else."
+    )
+    capture.pump(1)
+    capture.send("\r")
+    # Its footer, whose words are drawn apart in a narrow pane.
+    if not capture.pump(90, b"cancel"):
+        print("question: Claude Code never showed its question form, so nothing was marked", file=sys.stderr)
+        return
+    capture.pump(2)
+    capture.mark(
+        "question form",
+        "blocked",
+        f"Claude Code's AskUserQuestion form waiting for an answer, in a pane {capture.columns} columns wide.",
+    )
+    capture.send("\x1b")
+    capture.pump(4)
+
+
 def claude_bash(capture: Capture) -> None:
     capture.send(f"Run this exact shell command with the Bash tool and nothing else, then reply with the single word done: {LONG_ECHO}")
     capture.pump(1)
@@ -385,6 +406,7 @@ CLAUDE = Harness(
         # Before any plan is written, since a session keeps the one it has.
         "empty-plan": claude_empty_plan,
         "plan": claude_plan,
+        "question": claude_question,
         "bash": claude_bash,
     },
 )

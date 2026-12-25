@@ -25,3 +25,21 @@ wrap.
 
 The same choice in a session's `/login` menu draws both screens under the menu's `▔` border and its
 "Login" title, and ends in "esc to cancel".
+
+## 3. In a narrow pane its dialogs wrap their footers, and the question form leaves hints out
+
+Recorded with `tools/detection-capture.py --size` at 20 to 42 columns and 50 rows; the screens are the
+"in a N-column pane" cases for this version in `corpus/conformance/agent-detection-recorded.json`.
+
+The folder trust dialog, the bypass permissions warning and plan mode's dialog end in "enter to
+confirm · esc to cancel", which wraps between any two words: at 24 columns, "to cancel" is on a row of
+its own. The security notes, the login method picker and the `/login` menu each take more than 20 rows at
+20 columns, so their first words are far above their last.
+
+The form of the AskUserQuestion tool never wraps its footer. It leaves hints out: at 100 columns the
+footer says how to select, navigate and cancel, at 42 it is "enter to select · esc to cancel", and at 28
+only "esc to cancel". Its first row under the horizontal rule is "Ask · " and the question's header
+at each width.
+
+The `/hooks`, `/mcp` and `/memory` menus end in "n to close" rather than the "esc to cancel" of
+earlier versions. They were recorded at 20 and 28 columns only.
