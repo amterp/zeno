@@ -195,6 +195,39 @@ struct WindowFloatTests {
     }
   }
 
+  @MainActor
+  @Test("can be dragged and resized after changing between floating over its tab and the window")
+  func dragsWhereverItFloats() throws {
+    let (view, store, _) = tabView()
+    let window = NSWindow(
+      contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+    window.contentView = view
+    var asked: [String] = []
+    view.onFloatingBounds = { _, _, _, _ in asked.append("tab") }
+    view.onWindowFloatBounds = { _, _, _ in asked.append("window") }
+    func event(_ x: CGFloat) throws -> NSEvent {
+      try #require(
+        NSEvent.mouseEvent(
+          with: .leftMouseDragged, location: NSPoint(x: x, y: 300), modifierFlags: [],
+          timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+          clickCount: 1, pressure: 1))
+    }
+    let overTab = contents(tab: "t1", tile: "a", floating: [float("b")], over: [])
+    let overWindow = contents(tab: "t1", tile: "a", over: [float("b")])
+    for (contents, owner) in [(overTab, "tab"), (overWindow, "window"), (overTab, "tab")] {
+      show(view, contents, in: store)
+      let chrome = try #require(view.chrome(for: local("b")))
+      asked = []
+      for phase in [FloatingDragPhase.start, .move, .end] {
+        chrome.header.onFloatingDrag?(try event(phase == .start ? 200 : 240), phase)
+      }
+      for phase in [FloatingDragPhase.start, .move, .end] {
+        chrome.onFloatingResize?(try event(phase == .start ? 200 : 240), phase, .right)
+      }
+      #expect(asked == [owner, owner])
+    }
+  }
+
   /// `b` floated over its tab, over the window, seen from another tab, and back in its tiles.
   private func stops(from tiled: WindowContents) -> [WindowContents] {
     [
