@@ -395,3 +395,13 @@ entry = "pane.screenshot_canvas.full_page"
 field = "zeno.api.Answer.canvas_scrolled"
 minor = 17
 entry = "pane.scroll_canvas"
+
+[[options]]
+field = "zeno.api.OverlayAnchor.group"
+minor = 17
+entry = "ui.put_overlay.spec.at.group"
+
+[[options]]
+field = "zeno.api.OverlayAnchor.number"
+minor = 17
+entry = "ui.put_overlay.spec.at.number"
