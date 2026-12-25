@@ -1,61 +1,61 @@
+use conformance::{CaseError, Conformance, fields};
 use serde_json::json;
 use zeno_core::AgentState;
 use zeno_core::composition::DaemonId;
 use zeno_core::mirror::backend::{PaneDecoration, PluginAction, PluginPaneUse};
-use zeno_core::plugin_action::{
-    ActionMenu, ActionMenuContext, ActionPaneKind, ActionRunOn, ActionWhen,
-};
+use zeno_core::pane_filter::{PaneFilter, PaneTest};
+use zeno_core::plugin_action::{ActionMenu, ActionMenuContext, ActionRunOn};
+use zeno_core::window_float::FloatsOver;
 
 use crate::support::backend::{read_pane, read_tab};
 
+/// The same cases `zeno.panes` answers in zeno-lua's tests.
 #[test]
-fn every_pane_predicate_must_match_the_menu_target() {
-    let mut pane = read_pane(&json!({ "id": "p", "agent": "codex", "quiet": false }));
-    pane.decorations.push(PaneDecoration {
-        plugin: "pulls".into(),
-        key: "pr_number".into(),
-        kind: 0,
-        text: "12".into(),
-        tone: 0,
-        progress_percent: None,
-        color: None,
+fn pane_filter_conformance() {
+    let corpus = Conformance::load("pane-filter.json");
+    let ran = corpus.run(|given| {
+        let filter = match PaneFilter::parse("zeno.panes", &given["filter"]) {
+            Ok(filter) => filter.at_home("/home/test"),
+            Err(refused) => return Ok(fields([("refused", Some(json!(refused)))])),
+        };
+        let of = given.get("pane").ok_or_else(|| CaseError::new("`pane` is missing"))?;
+        let mut described = json!({
+            "id": "p1", "agent": of["harness"], "cwd": of["directory"], "parent": of["parent"],
+            "quiet": of["quiet"],
+        });
+        if of["kind"] == "canvas" {
+            described["canvas"] = json!({ "revision": 1, "kind": "markdown", "title": "" });
+        }
+        let mut pane = read_pane(&described);
+        for key in of["decorations"].as_array().into_iter().flatten() {
+            pane.decorations.push(PaneDecoration {
+                plugin: "pulls".into(),
+                key: key.as_str().unwrap_or_default().into(),
+                kind: 0,
+                text: "12".into(),
+                tone: 0,
+                progress_percent: None,
+                color: None,
+            });
+        }
+        if of["floating"] == true {
+            pane.window_float =
+                Some(FloatsOver { workstation: "d1".into(), window: "window-1".into() });
+        }
+        let tab = read_tab(&json!({ "id": "t", "root": "p1", "hidden": of["hidden"] }));
+        let daemon = DaemonId::new(of["on"].as_str().unwrap_or("local"));
+        let context = ActionMenuContext {
+            daemon: &daemon,
+            remote: daemon.as_str() != "local",
+            owned: of["owned"].as_bool().unwrap_or(true),
+            pane: Some(&pane),
+            tab: Some(&tab),
+            state: of["state"].as_str().map(AgentState::from_backend),
+        };
+        Ok(fields([("matches", Some(json!(filter.matches(&context))))]))
     });
-    let tab = read_tab(&json!({ "id": "t", "root": "p", "hidden": true }));
-    let daemon = DaemonId::new("builder");
-    let context = ActionMenuContext {
-        daemon: &daemon,
-        remote: true,
-        pane: Some(&pane),
-        tab: Some(&tab),
-        state: Some(AgentState::Done),
-    };
-    let when = ActionWhen {
-        kind: Some(ActionPaneKind::Terminal),
-        harness: Some(vec!["claude".into(), "codex".into()]),
-        state: Some(vec![AgentState::Idle, AgentState::Done]),
-        floating: Some(false),
-        hidden: Some(true),
-        quiet: Some(false),
-        daemon: Some("builder".into()),
-        has_decoration: Some("pr_number".into()),
-    };
-    assert!(when.matches(context));
-    for mismatch in [
-        ActionWhen { kind: Some(ActionPaneKind::Canvas), ..when.clone() },
-        ActionWhen { harness: Some(vec!["claude".into()]), ..when.clone() },
-        ActionWhen { state: Some(vec![AgentState::Idle]), ..when.clone() },
-        ActionWhen { floating: Some(true), ..when.clone() },
-        ActionWhen { hidden: Some(false), ..when.clone() },
-        ActionWhen { quiet: Some(true), ..when.clone() },
-        ActionWhen { daemon: Some("local".into()), ..when.clone() },
-        ActionWhen { daemon: Some("other".into()), ..when.clone() },
-        ActionWhen { has_decoration: Some("branch".into()), ..when.clone() },
-        ActionWhen { state: Some(Vec::new()), ..when.clone() },
-    ] {
-        assert!(!mismatch.matches(context), "{mismatch:?}");
-    }
-    assert!(ActionWhen { daemon: Some("remote".into()), ..when.clone() }.matches(context));
-    assert!(!when.matches(ActionMenuContext { pane: None, state: None, ..context }));
+    assert_eq!(ran, corpus.cases.len());
+    assert!(ran > 0);
 }
 
 #[test]
@@ -65,6 +65,7 @@ fn tab_items_use_tab_facts_without_a_pane() {
     let context = ActionMenuContext {
         daemon: &daemon,
         remote: false,
+        owned: true,
         pane: None,
         tab: Some(&tab),
         state: None,
@@ -76,17 +77,29 @@ fn tab_items_use_tab_facts_without_a_pane() {
         interactive: false,
         menus: vec![ActionMenu::Tab],
         run_on: ActionRunOn::Pane,
-        when: Some(ActionWhen {
-            hidden: Some(false),
-            daemon: Some("local".into()),
-            ..Default::default()
-        }),
+        when: None,
     };
+    let facts = PaneTest {
+        hidden: Some(false),
+        daemon: Some("local".into()),
+        owned: Some(true),
+        ..PaneTest::default()
+    };
+    action.when = Some(facts.clone().into());
     assert!(action.appears_in(ActionMenu::Tab, context));
     assert!(!action.appears_in(ActionMenu::Omni, context));
-    action.when.as_mut().unwrap().floating = Some(false);
-    assert!(!action.appears_in(ActionMenu::Tab, context));
-    action.when.as_mut().unwrap().floating = None;
+    for of_a_pane in [
+        PaneTest { floating: Some(false), ..facts.clone() },
+        PaneTest { quiet: Some(false), ..facts.clone() },
+        PaneTest { helper: Some(false), ..facts.clone() },
+        PaneTest { directory: Some("/".into()), ..facts.clone() },
+        PaneTest { state: Some(AgentState::ALL.to_vec()), ..facts.clone() },
+    ] {
+        action.when = Some(of_a_pane.clone().into());
+        assert!(!action.appears_in(ActionMenu::Tab, context), "{of_a_pane:?}");
+        action.when = PaneFilter::any_of(vec![of_a_pane, facts.clone()]);
+        assert!(action.appears_in(ActionMenu::Tab, context));
+    }
     action.pane = PluginPaneUse::Required;
     assert!(!action.appears_in(ActionMenu::Tab, context));
 }

@@ -1,6 +1,7 @@
 use crate::AgentState;
 use crate::composition::{DaemonId, WindowName};
 use crate::mirror::backend::{Pane, PaneId, PaneKind, PluginAction, PluginPaneUse, Tab, TabId};
+use crate::pane_filter::{FilterSubject, PaneFilter};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionTab {
@@ -83,22 +84,12 @@ impl ActionPaneKind {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ActionWhen {
-    pub kind: Option<ActionPaneKind>,
-    pub harness: Option<Vec<String>>,
-    pub state: Option<Vec<AgentState>>,
-    pub floating: Option<bool>,
-    pub hidden: Option<bool>,
-    pub quiet: Option<bool>,
-    pub daemon: Option<String>,
-    pub has_decoration: Option<String>,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct ActionMenuContext<'a> {
     pub daemon: &'a DaemonId,
     pub remote: bool,
+    /// Whether that daemon runs the action's plugin too.
+    pub owned: bool,
     pub pane: Option<&'a Pane>,
     pub tab: Option<&'a Tab>,
     pub state: Option<AgentState>,
@@ -108,44 +99,71 @@ impl PluginAction {
     pub fn appears_in(&self, menu: ActionMenu, context: ActionMenuContext<'_>) -> bool {
         self.menus.contains(&menu)
             && (menu != ActionMenu::Tab || self.pane != PluginPaneUse::Required)
-            && self.when.as_ref().is_none_or(|when| when.matches(context))
+            && self.when.as_ref().is_none_or(|when| when.matches(&context))
     }
 }
 
-impl ActionWhen {
-    pub fn matches(&self, context: ActionMenuContext<'_>) -> bool {
-        let ActionMenuContext { daemon, remote, pane, tab, state } = context;
-        self.daemon.as_deref().is_none_or(|name| match name {
-            "local" => !remote,
-            "remote" => remote,
-            name => daemon.as_str() == name,
-        }) && self.hidden.is_none_or(|hidden| tab.is_some_and(|tab| tab.hidden == hidden))
-            && self.kind.is_none_or(|kind| pane.is_some_and(|pane| kind.matches(&pane.kind)))
-            && self.harness.as_ref().is_none_or(|harnesses| {
-                pane.and_then(|pane| pane.agent.as_ref())
-                    .is_some_and(|agent| harnesses.contains(agent))
-            })
-            && self
-                .state
-                .as_ref()
-                .is_none_or(|states| state.is_some_and(|state| states.contains(&state)))
-            && self.floating.is_none_or(|floating| {
-                pane.zip(tab).is_some_and(|(pane, tab)| tab.float(&pane.id).is_some() == floating)
-            })
-            && self.quiet.is_none_or(|quiet| pane.is_some_and(|pane| pane.quiet == quiet))
-            && self.has_decoration.as_ref().is_none_or(|key| {
-                pane.is_some_and(|pane| pane.decorations.iter().any(|it| &it.key == key))
-            })
+impl FilterSubject for ActionMenuContext<'_> {
+    fn kind(&self) -> Option<ActionPaneKind> {
+        self.pane.and_then(|pane| ActionPaneKind::of(&pane.kind))
+    }
+
+    fn harness(&self) -> Option<&str> {
+        self.pane?.agent.as_deref()
+    }
+
+    fn state(&self) -> Option<AgentState> {
+        self.state
+    }
+
+    fn directory(&self) -> Option<&str> {
+        self.pane.map(|pane| pane.cwd.as_str())
+    }
+
+    fn owned(&self) -> bool {
+        self.owned
+    }
+
+    fn on_workstation(&self) -> bool {
+        !self.remote
+    }
+
+    fn runs_on(&self, daemon: &str) -> bool {
+        self.daemon.as_str() == daemon
+    }
+
+    fn parent(&self) -> Option<Option<&str>> {
+        self.pane.map(|pane| pane.parent.as_ref().map(PaneId::as_str))
+    }
+
+    fn floating(&self) -> Option<bool> {
+        let pane = self.pane?;
+        if pane.window_float.is_some() {
+            return Some(true);
+        }
+        self.tab.map(|tab| tab.float(&pane.id).is_some())
+    }
+
+    fn hidden(&self) -> Option<bool> {
+        self.tab.map(|tab| tab.hidden)
+    }
+
+    fn quiet(&self) -> Option<bool> {
+        self.pane.map(|pane| pane.quiet)
+    }
+
+    fn has_decoration(&self, key: &str) -> bool {
+        self.pane.is_some_and(|pane| pane.decorations.iter().any(|held| held.key == key))
     }
 }
 
 impl ActionPaneKind {
-    fn matches<C>(self, kind: &PaneKind<C>) -> bool {
-        matches!(
-            (self, kind),
-            (Self::Terminal, PaneKind::Terminal)
-                | (Self::Canvas, PaneKind::Canvas(_))
-                | (Self::Conversation, PaneKind::Conversation(_))
-        )
+    fn of<C>(kind: &PaneKind<C>) -> Option<Self> {
+        match kind {
+            PaneKind::Terminal => Some(Self::Terminal),
+            PaneKind::Canvas(_) => Some(Self::Canvas),
+            PaneKind::Conversation(_) => Some(Self::Conversation),
+            PaneKind::Unknown => None,
+        }
     }
 }

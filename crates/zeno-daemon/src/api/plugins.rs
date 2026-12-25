@@ -372,16 +372,7 @@ pub(super) fn list_actions(
             takes_pane: listed.takes_pane,
             needs_window: listed.needs_window,
             menus: spec.menus.map(|list| api::PluginActionStrings { values: list.values }),
-            when: spec.when.map(|when| api::PluginActionWhen {
-                kind: when.kind,
-                harness: when.harness.map(|list| api::PluginActionStrings { values: list.values }),
-                state: when.state.map(|list| api::PluginActionStrings { values: list.values }),
-                floating: when.floating,
-                hidden: when.hidden,
-                quiet: when.quiet,
-                daemon: when.daemon,
-                has_decoration: when.has_decoration,
-            }),
+            when: spec.when.map(when),
             run_on: spec.run_on,
         }
     });
@@ -394,6 +385,27 @@ pub(super) fn list_actions(
         ..api::Answer::default()
     };
     shared.api.answer(caller.connection, answer);
+}
+
+fn when(when: zeno_daemon_proto::PluginActionWhen) -> api::PluginActionWhen {
+    let strings = |list: zeno_daemon_proto::PluginActionStrings| api::PluginActionStrings {
+        values: list.values,
+    };
+    api::PluginActionWhen {
+        kind: when.kind,
+        harness: when.harness.map(strings),
+        state: when.state.map(strings),
+        floating: when.floating,
+        hidden: when.hidden,
+        quiet: when.quiet,
+        daemon: when.daemon,
+        has_decoration: when.has_decoration,
+        owned: when.owned,
+        directory: when.directory,
+        parent: when.parent,
+        helper: when.helper,
+        alternatives: when.alternatives.into_iter().map(self::when).collect(),
+    }
 }
 
 /// Why a program cannot have a window run the core `action`, if it cannot: one that opens a field

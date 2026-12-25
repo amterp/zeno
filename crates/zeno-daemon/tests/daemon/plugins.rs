@@ -2753,6 +2753,52 @@ fn a_window_too_old_to_tick_options_is_told_to_update_and_still_shows_a_plain_pi
     assert!(refused.answer.reason.contains("update Zeno"), "{refused:?}");
 }
 
+const FILTERING_INIT: &str = r#"
+zeno.action("old", { menus = { "pane" }, when = { harness = "claude" } }, function() end)
+zeno.action("under", { menus = { "pane" }, when = { directory = "~/src" } }, function()
+  return "ran"
+end)
+zeno.action("either", { menus = { "pane" }, when = { { quiet = true }, { hidden = true } } },
+  function() end)
+"#;
+
+/// A window before 1.30 passes over the filter fields it does not know, and would offer the
+/// action on every pane.
+#[test]
+fn a_window_too_old_to_read_a_filter_is_offered_the_action_in_no_menu() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", FILTERING_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("fixture", files)]);
+    let menus = |control: &mut Control| {
+        let subscribed = expect(control, subscribe_request(), proto::Outcome::Done);
+        let Some(proto::answer::Detail::Snapshot(snapshot)) = subscribed.answer.detail else {
+            panic!("no snapshot");
+        };
+        let actions = snapshot.plugin_actions.expect("the plugin's actions").actions;
+        let of = |id: &str| {
+            let action = actions.iter().find(|action| action.id == id).expect("a listed action");
+            (action.menus.clone().unwrap_or_default().values, action.when.clone().unwrap())
+        };
+        [of("fixture.old"), of("fixture.under"), of("fixture.either")]
+    };
+    let mut current = daemon.connect();
+    let [old, under, either] = menus(&mut current);
+    assert_eq!(
+        (old.0, under.0, either.0),
+        (vec!["pane".into()], vec!["pane".into()], vec!["pane".into()])
+    );
+    let directory = under.1.directory.expect("a directory");
+    assert!(directory.starts_with('/') && directory.ends_with("/src"), "{directory}");
+    assert_eq!(either.1.quiet, Some(true));
+    assert_eq!(either.1.alternatives[0].hidden, Some(true));
+
+    let mut before = Control::connect_at_minor(daemon.socket_path(), 29);
+    let [old, under, either] = menus(&mut before);
+    assert_eq!((old.0, under.0, either.0), (vec!["pane".into()], vec![], vec![]));
+    let ran = run_from_omni(&mut before, "fixture.under");
+    assert_eq!(printed(Some(ran)), "ran", "a key bound to it still runs it");
+}
+
 /// A window from before `ui.confirm` would fail to read the question and leave its handler
 /// waiting, so the action is refused with what to do, and the handler ends.
 #[test]

@@ -22,6 +22,10 @@ pub const PLUGIN_CONFIRMS: u32 = 30;
 /// one than its name (`PluginPick.choices`).
 pub const PLUGIN_PICK_CHOICES: u32 = 30;
 
+/// The first minor whose window knows every field of `PluginActionWhen`. An older one passes over
+/// those it does not know, and so would offer the action where its plugin said not to.
+pub const PANE_FILTERS: u32 = 30;
+
 /// The first minor whose daemon loads a link rule's preview card (`LoadLinkPreview`).
 pub const LINK_PREVIEW_LOADS: u32 = 29;
 

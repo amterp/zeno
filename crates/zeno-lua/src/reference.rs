@@ -65,7 +65,7 @@ const FUNCTIONS: &[Item] = items![
     V11 "zeno.link_rule" "({ ..., preview = fn or { load = fn, [cache_ms], [pin], [overlay] } })" "Load a rule's card when the pointer rests on a match. `fn(ctx)` gets `ctx.args.match`, `ctx.args.captures`, `ctx.pane`, `ctx.daemon` and `ctx.caller == \"hover\"`, may wait on `zeno.exec`, and returns a card (`title`, `body`, `tone`, `status`, `shortcut`) or nil. `overlay` shows until it returns. A card is kept for `cache_ms` (default 60000, at most 3600000). The match is untrusted terminal text, and the function runs with no click.";
     V01 "zeno.command" "(name, spec)" "Register a CLI command.";
     V02 "zeno.group_defaults" "({ default, named })" "Declare a default policy and policies for named groups, applied when a group is made.";
-    V02 "zeno.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper.";
+    V02 "zeno.panes" "([filter])" "Read local and linked panes. `filter` is a pane filter, or since 0.12 a list of them, any of which may match.";
     V01 "zeno.pane" "(ref)" "Read one pane by ID, callsign or name. Returns nil when absent.";
     V05 "zeno.pane.focused" "()" "Read the pane with the workstation keyboard, or nil.";
     V05 "zeno.windows" "()" "Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame, display, full_screen flag, sidebar flag, sidebar_width_points, and floating list.";
@@ -635,12 +635,12 @@ const RECORDS: &[Record] = &[
         name: "Action menu options",
         fields: items![
             V05 "menus" "list of strings" "Use any of omni, pane, agent_row, and tab. Omit the list to use only omni. An empty list places the action in no menu.";
-            V05 "when" "table" "Show the action when every predicate matches the menu's target. See Action menu predicates.";
+            V05 "when" "table" "Show the action when this pane filter matches the menu's target. Since 0.12, a list of filters, any of which may match.";
             V05 "run_on" "string" "Pane runs on the target daemon. Workstation runs keybinding, omni bar and menu invocations on the workstation daemon.";
         ],
     },
     Record {
-        name: "Action menu predicates",
+        name: "Pane filter",
         fields: items![
             V05 "kind" "string" "Pane kind, terminal, canvas, or conversation.";
             V05 "harness" "string or list of strings" "Match any of these harness IDs.";
@@ -650,6 +650,10 @@ const RECORDS: &[Record] = &[
             V05 "quiet" "boolean" "Whether the pane is quiet.";
             V05 "daemon" "string" "Use local, remote, or a configured daemon name.";
             V05 "has_decoration" "string" "Match a decoration key on the pane.";
+            V02 "owned" "boolean" "Whether the plugin's own daemon runs the pane.";
+            V02 "directory" "string" "Match a pane in this directory or under it. `~/` is the home of the plugin's machine.";
+            V02 "parent" "string" "Match the helpers of the pane with this ID.";
+            V02 "helper" "boolean" "Whether the pane is a helper.";
         ],
     },
     Record {

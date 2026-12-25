@@ -873,7 +873,7 @@ pub struct PluginAction {
     /// Its handler asks the person at a window.
     pub interactive: bool,
     pub menus: Vec<crate::plugin_action::ActionMenu>,
-    pub when: Option<crate::plugin_action::ActionWhen>,
+    pub when: Option<crate::pane_filter::PaneFilter>,
     pub run_on: crate::plugin_action::ActionRunOn,
 }
 

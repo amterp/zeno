@@ -1,0 +1,1026 @@
+{
+  "concept": "pane-filter",
+  "source": "authored",
+  "citation": "docs/contracts.md, section 5.3",
+  "why": "An action's `when` and `zeno.panes` take one filter, read by one parser and held against a pane in two places: the window's mirror and a plugin's world. Both run these cases, so a filter cannot mean one thing in a menu and another in a handler.",
+  "cases": [
+    {
+      "name": "an empty table is every pane",
+      "why": "A filter asks only what it names.",
+      "given": {
+        "filter": {},
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "every field of a table has to match",
+      "why": "Fields narrow, so two of them are both meant.",
+      "given": {
+        "filter": {
+          "harness": "codex",
+          "state": "done",
+          "helper": true
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "one field that does not match is enough to leave a pane out",
+      "why": "Fields narrow, so two of them are both meant.",
+      "given": {
+        "filter": {
+          "harness": "codex",
+          "state": "idle"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "any table of a list may match",
+      "why": "A plugin that means either of two kinds of pane says so in one filter.",
+      "given": {
+        "filter": [
+          {
+            "harness": "claude"
+          },
+          {
+            "state": "done"
+          }
+        ],
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "a list none of whose tables match leaves a pane out",
+      "why": "Each table is held to all of its own fields.",
+      "given": {
+        "filter": [
+          {
+            "harness": "claude"
+          },
+          {
+            "state": "done",
+            "harness": "claude"
+          }
+        ],
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "an empty table in a list is every pane",
+      "why": "It asks nothing, as it does alone.",
+      "given": {
+        "filter": [
+          {
+            "harness": "claude"
+          },
+          {}
+        ],
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "any of several `harness` values may match",
+      "why": "A list in one field is a choice, where two fields are not.",
+      "given": {
+        "filter": {
+          "harness": [
+            "claude",
+            "codex"
+          ]
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "a list of `harness` without the pane's own leaves it out",
+      "why": "A list in one field is a choice, where two fields are not.",
+      "given": {
+        "filter": {
+          "harness": [
+            "claude"
+          ]
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "any of several `state` values may match",
+      "why": "A list in one field is a choice, where two fields are not.",
+      "given": {
+        "filter": {
+          "state": [
+            "idle",
+            "done"
+          ]
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "a list of `state` without the pane's own leaves it out",
+      "why": "A list in one field is a choice, where two fields are not.",
+      "given": {
+        "filter": {
+          "state": [
+            "idle"
+          ]
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "an empty list of values matches nothing",
+      "why": "None of no values can be the pane's.",
+      "given": {
+        "filter": {
+          "state": []
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "a harness matches no pane that runs none",
+      "why": "A shell has no harness to compare.",
+      "given": {
+        "filter": {
+          "harness": "codex"
+        },
+        "pane": {}
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "a directory matches itself",
+      "why": "A project is its own directory as well as those under it.",
+      "given": {
+        "filter": {
+          "directory": "/home/test/src/zeno"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "a directory matches what is under it, with or without a slash at its end",
+      "why": "People write both.",
+      "given": {
+        "filter": {
+          "directory": "/home/test/src/"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "a directory is not a prefix of a name",
+      "why": "`src/zen` is another project beside `src/zeno`.",
+      "given": {
+        "filter": {
+          "directory": "/home/test/src/zen"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "~/ is the home of the plugin's machine",
+      "why": "One plugin's code runs on machines whose homes differ.",
+      "given": {
+        "filter": {
+          "directory": "~/src"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "a home directory of another name does not match",
+      "why": "One plugin's code runs on machines whose homes differ.",
+      "given": {
+        "filter": {
+          "directory": "~/work"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "another person's home is not the plugin's",
+      "why": "Only a ~ alone or before a slash is expanded.",
+      "given": {
+        "filter": {
+          "directory": "~test/src"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`kind` tells a canvas from a terminal",
+      "why": "Most actions on a pane mean the agent in it.",
+      "given": {
+        "filter": {
+          "kind": "canvas"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`kind` matches a canvas",
+      "why": "Most actions on a pane mean the agent in it.",
+      "given": {
+        "filter": {
+          "kind": "canvas"
+        },
+        "pane": {
+          "kind": "canvas"
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`parent` is the id of one pane",
+      "why": "It picks out the helpers of one agent.",
+      "given": {
+        "filter": {
+          "parent": "p0"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`parent` matches no other pane's helpers",
+      "why": "It picks out the helpers of one agent.",
+      "given": {
+        "filter": {
+          "parent": "p9"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`helper = false` leaves helpers out",
+      "why": "A helper is a pane with any parent.",
+      "given": {
+        "filter": {
+          "helper": false
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`helper = false` matches a pane with no parent",
+      "why": "A helper is a pane with any parent.",
+      "given": {
+        "filter": {
+          "helper": false
+        },
+        "pane": {}
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`floating = true` matches one that is",
+      "why": "A flag is compared, not only looked for.",
+      "given": {
+        "filter": {
+          "floating": true
+        },
+        "pane": {
+          "floating": true
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`floating = false` leaves out one that is",
+      "why": "A flag is compared, not only looked for.",
+      "given": {
+        "filter": {
+          "floating": false
+        },
+        "pane": {
+          "floating": true
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`floating = false` matches one that is not",
+      "why": "A flag is compared, not only looked for.",
+      "given": {
+        "filter": {
+          "floating": false
+        },
+        "pane": {}
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`hidden = true` matches one that is",
+      "why": "A flag is compared, not only looked for.",
+      "given": {
+        "filter": {
+          "hidden": true
+        },
+        "pane": {
+          "hidden": true
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`hidden = false` leaves out one that is",
+      "why": "A flag is compared, not only looked for.",
+      "given": {
+        "filter": {
+          "hidden": false
+        },
+        "pane": {
+          "hidden": true
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`hidden = false` matches one that is not",
+      "why": "A flag is compared, not only looked for.",
+      "given": {
+        "filter": {
+          "hidden": false
+        },
+        "pane": {}
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`quiet = true` matches one that is",
+      "why": "A flag is compared, not only looked for.",
+      "given": {
+        "filter": {
+          "quiet": true
+        },
+        "pane": {
+          "quiet": true
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`quiet = false` leaves out one that is",
+      "why": "A flag is compared, not only looked for.",
+      "given": {
+        "filter": {
+          "quiet": false
+        },
+        "pane": {
+          "quiet": true
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`quiet = false` matches one that is not",
+      "why": "A flag is compared, not only looked for.",
+      "given": {
+        "filter": {
+          "quiet": false
+        },
+        "pane": {}
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`has_decoration` is a key on the pane",
+      "why": "A plugin marks the panes its actions are for.",
+      "given": {
+        "filter": {
+          "has_decoration": "pr"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`has_decoration` matches no other key",
+      "why": "A plugin marks the panes its actions are for.",
+      "given": {
+        "filter": {
+          "has_decoration": "branch"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno",
+          "harness": "codex",
+          "state": "done",
+          "parent": "p0",
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`daemon = \"local\"`, asked of its own pane on local",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "daemon": "local"
+        },
+        "pane": {
+          "on": "local",
+          "owned": true
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`daemon = \"remote\"`, asked of its own pane on local",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "daemon": "remote"
+        },
+        "pane": {
+          "on": "local",
+          "owned": true
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`owned`, asked of its own pane on local",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "owned": true
+        },
+        "pane": {
+          "on": "local",
+          "owned": true
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`daemon = \"local\"`, asked of another machine's pane on local",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "daemon": "local"
+        },
+        "pane": {
+          "on": "local",
+          "owned": false
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`daemon = \"remote\"`, asked of another machine's pane on local",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "daemon": "remote"
+        },
+        "pane": {
+          "on": "local",
+          "owned": false
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`owned`, asked of another machine's pane on local",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "owned": true
+        },
+        "pane": {
+          "on": "local",
+          "owned": false
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`daemon = \"local\"`, asked of its own pane on devenv",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "daemon": "local"
+        },
+        "pane": {
+          "on": "devenv",
+          "owned": true
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`daemon = \"remote\"`, asked of its own pane on devenv",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "daemon": "remote"
+        },
+        "pane": {
+          "on": "devenv",
+          "owned": true
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`owned`, asked of its own pane on devenv",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "owned": true
+        },
+        "pane": {
+          "on": "devenv",
+          "owned": true
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`daemon = \"local\"`, asked of another machine's pane on devenv",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "daemon": "local"
+        },
+        "pane": {
+          "on": "devenv",
+          "owned": false
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`daemon = \"remote\"`, asked of another machine's pane on devenv",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "daemon": "remote"
+        },
+        "pane": {
+          "on": "devenv",
+          "owned": false
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`owned`, asked of another machine's pane on devenv",
+      "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
+      "given": {
+        "filter": {
+          "owned": true
+        },
+        "pane": {
+          "on": "devenv",
+          "owned": false
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`daemon` takes a machine's name",
+      "why": "Two SSH machines are both remote.",
+      "given": {
+        "filter": {
+          "daemon": "devenv"
+        },
+        "pane": {
+          "on": "devenv",
+          "owned": false
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`daemon` matches no other machine",
+      "why": "Two SSH machines are both remote.",
+      "given": {
+        "filter": {
+          "daemon": "builder"
+        },
+        "pane": {
+          "on": "devenv",
+          "owned": false
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "an unknown field is refused, naming the fields",
+      "why": "A misspelling that matched nothing would hide an action or empty a list with no reason given.",
+      "given": {
+        "filter": {
+          "color": "red"
+        }
+      },
+      "expect": {
+        "refused": "zeno.panes: `color` is not a filter. The filters are owned, harness, state, kind, directory, parent, helper, floating, hidden, quiet, daemon and has_decoration"
+      }
+    },
+    {
+      "name": "an unknown state is refused, naming the states",
+      "why": "A misspelling that matched nothing would hide an action or empty a list with no reason given.",
+      "given": {
+        "filter": {
+          "state": "finished"
+        }
+      },
+      "expect": {
+        "refused": "zeno.panes: `finished` is not a state a pane can be in. The states are working, blocked, stuck, waiting, idle, done, unknown, unreachable, crashed"
+      }
+    },
+    {
+      "name": "an unknown kind is refused, naming the kinds",
+      "why": "A misspelling that matched nothing would hide an action or empty a list with no reason given.",
+      "given": {
+        "filter": {
+          "kind": "browser"
+        }
+      },
+      "expect": {
+        "refused": "zeno.panes: `browser` is not a kind of pane. The kinds are terminal, canvas and conversation"
+      }
+    },
+    {
+      "name": "a value of the wrong type is refused",
+      "why": "A misspelling that matched nothing would hide an action or empty a list with no reason given.",
+      "given": {
+        "filter": {
+          "owned": "yes"
+        }
+      },
+      "expect": {
+        "refused": "zeno.panes: the filter `owned` must be true or false, and is \"yes\""
+      }
+    },
+    {
+      "name": "a list in a field that takes one value is refused",
+      "why": "A misspelling that matched nothing would hide an action or empty a list with no reason given.",
+      "given": {
+        "filter": {
+          "parent": [
+            "p0"
+          ]
+        }
+      },
+      "expect": {
+        "refused": "zeno.panes: the filter `parent` must be a string, and is [\"p0\"]"
+      }
+    },
+    {
+      "name": "a list of values has to hold strings",
+      "why": "A misspelling that matched nothing would hide an action or empty a list with no reason given.",
+      "given": {
+        "filter": {
+          "harness": [
+            1
+          ]
+        }
+      },
+      "expect": {
+        "refused": "zeno.panes: the filter `harness` must be a string or a list of strings, and is [1]"
+      }
+    },
+    {
+      "name": "a list of filters has to hold tables",
+      "why": "A misspelling that matched nothing would hide an action or empty a list with no reason given.",
+      "given": {
+        "filter": [
+          "claude"
+        ]
+      },
+      "expect": {
+        "refused": "zeno.panes: each of a list must be a table of filters"
+      }
+    },
+    {
+      "name": "a list of more filters than anybody writes is refused",
+      "why": "Each is compared with every pane on every change.",
+      "given": {
+        "filter": [
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {}
+        ]
+      },
+      "expect": {
+        "refused": "zeno.panes: a list may hold 16 tables of filters"
+      }
+    }
+  ]
+}

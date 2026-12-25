@@ -1528,6 +1528,7 @@ name = "zeno-lua"
 version = "0.39.2"
 dependencies = [
  "base64",
+ "conformance",
  "flexid",
  "libc",
  "mlua",

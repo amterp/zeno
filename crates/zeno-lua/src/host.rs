@@ -377,6 +377,9 @@ pub struct World {
     pub participants: BTreeMap<String, String>,
     pub machine: Machine,
     pub machines: Vec<MachineStatus>,
+    /// The machine whose windows show these panes, as `Pane::machine` names it, or none for this
+    /// one.
+    pub workstation: Option<String>,
     pub holdings: Vec<Holding>,
     pub plugin_holdings: BTreeMap<String, Vec<Holding>>,
     pub person: Person,
