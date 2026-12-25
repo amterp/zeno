@@ -78,8 +78,8 @@ final class ConfirmPanel: NSObject, NSTextFieldDelegate {
   }
 
   func confirm() {
-    guard question.canConfirm, close(returningKeyboard: true) else { return }
-    onConfirm(question.typed)
+    guard let answer = question.answer, close(returningKeyboard: true) else { return }
+    onConfirm(answer)
   }
 
   func dismiss() {
@@ -179,7 +179,19 @@ final class ConfirmQuestion: ObservableObject {
     self.heading = heading
   }
 
-  var canConfirm: Bool { asked.typeToConfirm.isEmpty || typed == asked.typeToConfirm }
+  var canConfirm: Bool { answer != nil }
+
+  /// What was typed, once it confirms. An accented letter can be one character or a letter and an
+  /// accent, which look the same and compare equal here, while the daemon compares bytes. So this
+  /// is what was typed in whichever of those spellings the plugin used.
+  var answer: String? {
+    if asked.typeToConfirm.isEmpty { return typed }
+    let spellings = [
+      typed, typed.precomposedStringWithCanonicalMapping,
+      typed.decomposedStringWithCanonicalMapping,
+    ]
+    return spellings.first { $0.utf8.elementsEqual(asked.typeToConfirm.utf8) }
+  }
 }
 
 /// What a confirm panel draws.
