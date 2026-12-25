@@ -192,11 +192,11 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     showSelection()
   }
 
-  private func wearColors(of window: NSWindow, on panel: NSPanel) {
+  private func wearColors(of window: NSWindow, on panel: KeyPanel) {
     let surface = ChromePalette.current(for: window.effectiveAppearance).list
     palette = surface
     panel.appearance = window.effectiveAppearance
-    panel.backgroundColor = surface.background.color
+    panel.wear(surface)
     field.textColor = surface.text.color
     // The field editor holds the text while somebody types, and took its color as it started.
     (field.currentEditor() as? NSTextView)?.textColor = surface.text.color
@@ -312,7 +312,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     let width = min(Self.width, parent.frame.width - 40)
     let inset: CGFloat = 14
     let sourceWidth =
-      headingSource.isHidden ? 0 : min(ceil(headingSource.intrinsicContentSize.width), width / 3)
+      headingSource.isHidden ? 0 : min(Self.wholeWidth(headingSource), width / 3)
     let titleWidth = width - 2 * inset - sourceWidth - 10
     let titleHeight = headingTitle.isHidden ? 0 : headingHeight(width: titleWidth)
     let headingHeight = headingTitle.isHidden ? 0 : titleHeight + 10
@@ -357,6 +357,12 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
       total += height
     }
     return total
+  }
+
+  /// The frame a label needs to show all its text. Its intrinsic width leaves out the padding its
+  /// cell draws the text inside.
+  static func wholeWidth(_ label: NSTextField) -> CGFloat {
+    ceil(label.cell?.cellSize.width ?? label.intrinsicContentSize.width)
   }
 
   private func headingHeight(width: CGFloat) -> CGFloat {
@@ -659,7 +665,7 @@ private final class PickerRowView: NSTableCellView {
     let textX = inset + (icon.isHidden ? 0 : iconWidth) + checkboxWidth
     let room = bounds.width - textX - inset - chordWidth
     let asideWidth =
-      aside.stringValue.isEmpty ? 0 : min(ceil(aside.intrinsicContentSize.width), room * 0.6)
+      aside.stringValue.isEmpty ? 0 : min(PickerPanel.wholeWidth(aside), room * 0.6)
     let textWidth = room - (asideWidth == 0 ? 0 : asideWidth + 12)
     checkbox.frame = NSRect(x: inset, y: bounds.midY - 8, width: 16, height: 16)
     aside.frame = NSRect(
