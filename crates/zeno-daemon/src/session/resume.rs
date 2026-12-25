@@ -683,6 +683,9 @@ impl Session {
             confirmed.then_some(label).flatten()
         });
         let changed = terminal.session_name.wanted() != wanted.as_deref();
+        if changed && wanted.is_some() && said == wanted.as_deref() {
+            terminal.io.chore_taken();
+        }
         let taken = taken.filter(|taken| {
             let name = &self.panes[index].record.pane;
             let Some(holder) =
@@ -885,6 +888,13 @@ impl Session {
     pub(crate) fn session_name_typed(&mut self, pane: &str, name: &str) {
         if let Some(terminal) = self.terminal_mut(pane) {
             terminal.session_name.typed(name);
+        }
+    }
+
+    /// The agent in `pane` was seen to take its name.
+    pub(crate) fn session_name_taken(&mut self, pane: &str) {
+        if let Some(terminal) = self.terminal_mut(pane) {
+            terminal.io.chore_taken();
         }
     }
 }
