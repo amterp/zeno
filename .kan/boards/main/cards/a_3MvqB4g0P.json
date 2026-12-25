@@ -5,25 +5,32 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MvqBm6I5",
       "body": "2026-12-24: agent-approved. It fixes a defect. No interface, format or dependency.",
       "author": "Alexander Terp",
       "created_at_millis": 1798098232026
+    },
+    {
+      "id": "c_3NTnOdnxg",
+      "body": "Done in f91dfdaff, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798179156198
     }
   ],
   "created_at_millis": 1798098231755,
   "creator": "Alexander Terp",
   "description": "Run `zeno pane restart` on one pane three times at once. One restart works. Of the others some say, rightly, that the agent is already restarting, and some say that the agent ended, that the shell \"did not hold the terminal for the resume\", and which command resumes it. The agent is running again by then, so somebody who follows that types the resume command into it.\n\nThe message also contradicts itself (\"stand-in ended\", then \"Nothing about the session moved\") and ends with a remark meant for developers: \"which is the honest answer rather than a view that pretends\".\n\nExpected: every loser says a restart is already under way, and a refusal ends with the refusal.\n\nFound by QA on 2026-12-24 (f043).",
   "id": "a_3MvqB4g0P",
-  "position": "b8H",
+  "position": "Ye6",
   "provenance": "agent-approved",
   "title": "Two restarts of one pane at once: the loser says the agent ended",
   "type": "bug",
-  "updated_at_millis": 1798098232026,
+  "updated_at_millis": 1798179156516,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1798098231755}
+    {"field":"column","value":"backlog-lo","at":1798098231755},
+    {"field":"column","value":"done","at":1798179156516}
   ]
 }

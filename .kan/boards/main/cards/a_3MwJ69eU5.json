@@ -12,6 +12,12 @@
       "body": "2026-12-24: agent-approved. It fixes a defect. Low value: it can only happen on the first start after an upgrade from 0.39.0, so closing it unbuilt once most people are past that version is fine too.",
       "author": "Alexander Terp",
       "created_at_millis": 1798099343678
+    },
+    {
+      "id": "c_3NUlb5h4h",
+      "body": "2026-12-25: 0.39.0 saved nothing that tells a sent draft from a live one, so a fix would guess and could drop a real draft. Recommend closing this without a change. The owner's call.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181470314
     }
   ],
   "created_at_millis": 1798099343449,
@@ -22,7 +28,7 @@
   "provenance": "agent-approved",
   "title": "After an upgrade from 0.39.0 a reply already sent can come back as a draft",
   "type": "bug",
-  "updated_at_millis": 1798099343678,
+  "updated_at_millis": 1798181470314,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798099343449}
   ]

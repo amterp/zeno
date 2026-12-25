@@ -18,6 +18,12 @@
       "body": "Seen again 2026-12-23 in a full ./dev on a busy Mac, passed twice alone: the same rectangle, 190 points wide at x 570, y 268, height 332.",
       "author": "Alexander Terp",
       "created_at_millis": 1798086953090
+    },
+    {
+      "id": "c_3NUi89Fq0",
+      "body": "Every sighting is older than 16f94dcd4, which appears to have fixed it. Not reproduced since; the tour's tests passed in three runs in a row. Close it if a few gates pass without it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181337050
     }
   ],
   "created_at_millis": 1797915381729,
@@ -28,7 +34,7 @@
   "provenance": "agent-approved",
   "title": "Rare: the tour's recovered canvas is too narrow",
   "type": "bug",
-  "updated_at_millis": 1798086953090,
+  "updated_at_millis": 1798181337050,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797915381729}
   ]

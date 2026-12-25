@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NU8Q9M0M",
+      "body": "Done in 9b1743a8b, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798179964375
+    }
+  ],
   "created_at_millis": 1797904774442,
   "creator": "Alexander Terp",
   "description": "In a pane about 190 points wide, seen 2026-12-21 in a window screenshot of a QA build:\n\n- The header breaks the group's name into `@hu-man+pin e` and wraps `2 members` and the button beside it.\n- In a message card, the line beside the avatar and the `To you` tag gets a few points of width and is drawn as a column of single letters.\n- Under the message box, `When idle` wraps inside the words.\n\nDone when a pane from 160 to 320 points wide truncates or drops what does not fit rather than wrapping inside a word.",
   "id": "a_3LcfTAW1H",
-  "position": "b7G",
+  "position": "Ydv",
   "provenance": "agent-approved",
   "title": "A conversation about 190 points wide wraps its header mid-word and draws a line one letter wide",
   "type": "bug",
-  "updated_at_millis": 1797904774442,
+  "updated_at_millis": 1798179964752,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797904774442}
+    {"field":"column","value":"backlog-lo","at":1797904774442},
+    {"field":"column","value":"done","at":1798179964752}
   ]
 }

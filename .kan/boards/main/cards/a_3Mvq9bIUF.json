@@ -5,25 +5,32 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MvqALqmi",
       "body": "2026-12-24: agent-approved. It fixes a defect. No interface, format or dependency.",
       "author": "Alexander Terp",
       "created_at_millis": 1798098231130
+    },
+    {
+      "id": "c_3NUi6n5gx",
+      "body": "Done in d2b7519d6, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181336211
     }
   ],
   "created_at_millis": 1798098230856,
   "creator": "Alexander Terp",
   "description": "With `[plugins.watch] enabled = false`, `zeno watch` says \"zeno has no command `watch`\", while `zeno docs watch` still describes it. Nothing says that a plugin provides the command and is turned off.\n\nExpected: the message says that the `watch` plugin is turned off, and where. The same for every command a built-in plugin adds.\n\nFound by QA on 2026-12-24 (f057).",
   "id": "a_3Mvq9bIUF",
-  "position": "b8G",
+  "position": "Ydj",
   "provenance": "agent-approved",
   "title": "A command of a disabled built-in plugin is said not to exist",
   "type": "bug",
-  "updated_at_millis": 1798098231130,
+  "updated_at_millis": 1798181336577,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1798098230856}
+    {"field":"column","value":"backlog-lo","at":1798098230856},
+    {"field":"column","value":"done","at":1798181336577}
   ]
 }

@@ -5,17 +5,26 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NUlXnC4v",
+      "body": "Done in 14cf62be6, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181468271
+    }
+  ],
   "created_at_millis": 1798165195541,
   "creator": "Alexander Terp",
   "description": "`ssh_latency::a_machine_over_the_limit_is_warned_about_until_the_limit_is_raised` in `zeno-seam` failed once in a full gate on 2026-12-24 and then passed twice alone. The one-minute load was 46 on 10 cores.\n\nIt stopped at `crates/zeno-seam/tests/seam/ssh_latency.rs:38`: \"the window does not say what it measured\". Find whether the test reads the window before the first measurement arrives, or whether a busy machine really can leave a window without one.",
   "id": "a_3NNwDCRFd",
-  "position": "b8W",
+  "position": "Ydh",
   "provenance": "agent-approved",
   "title": "🎲 a_machine_over_the_limit_is_warned_about failed once under load",
   "type": "bug",
-  "updated_at_millis": 1798165195541,
+  "updated_at_millis": 1798181468613,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1798165195541}
+    {"field":"column","value":"backlog-lo","at":1798165195541},
+    {"field":"column","value":"done","at":1798181468613}
   ]
 }

@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NUi3yErk",
+      "body": "Done in 518b2e686, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181334460
+    }
+  ],
   "created_at_millis": 1797918227082,
   "creator": "Alexander Terp",
   "description": "At step 6 of the tour, a blue frame marks the demo agent's row in the sidebar. While the agent has a helper, the row has a line for it and the frame fits. When the helper closes, that line goes and the frame keeps its height, so it covers the top of the row below.\n\nTwo of two in a headless Zeno on 2026-12-21. It is only a matter of looks: nothing stops working.\n\nDone when the frame follows the row's height as the row changes.",
   "id": "a_3LiJR1rhs",
-  "position": "b7f",
+  "position": "Ydm",
   "provenance": "agent-approved",
   "title": "Tour: the blue frame round the demo agent's row is one line too tall after its helper closes",
   "type": "bug",
-  "updated_at_millis": 1797918227082,
+  "updated_at_millis": 1798181334820,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797918227082}
+    {"field":"column","value":"backlog-lo","at":1797918227082},
+    {"field":"column","value":"done","at":1798181334820}
   ]
 }

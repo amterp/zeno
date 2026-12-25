@@ -13,6 +13,12 @@
       "body": "2026-12-22 re-triage: agent-approved - looks into and fixes a defect (test 1). Overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797988584825
+    },
+    {
+      "id": "c_3NUlbhoMw",
+      "body": "2026-12-25: with its emacs key bindings, zsh leaves exactly ;6u only for ESC[9;6u (Ctrl+Shift+Tab) and ESC[32;6u (Ctrl+Shift+Space). Ctrl+Shift+Tab sends that form in kitty keyboard mode, so the likely story is a shell left in that mode by a program that died. To confirm: run printf '\\e[\u003e1u' in zsh, then press Ctrl+Shift+Tab. The fix, if wanted, is the new card on keyboard keys and kitty mode.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181470695
     }
   ],
   "created_at_millis": 1797988584659,
@@ -23,7 +29,7 @@
   "provenance": "agent-approved",
   "title": "Find what typed a stray `;6u` at a zsh prompt",
   "type": "bug",
-  "updated_at_millis": 1797988584825,
+  "updated_at_millis": 1798181470695,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797988584659}
   ]
