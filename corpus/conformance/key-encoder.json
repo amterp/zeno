@@ -274,6 +274,45 @@
       }
     },
     {
+      "name": "ctrl+shift+c is a CSI u key even outside kitty mode",
+      "why": "Ghostty follows fixterms here, so a program that asked for nothing still gets this form. zsh does not know it and leaves `9;6u` on the command line, which reads like a chord Zeno let through.",
+      "given": {
+        "profile": "xtermModes",
+        "key": "KeyC",
+        "modifiers": [
+          "control",
+          "shift"
+        ],
+        "consumedModifiers": [
+          "shift"
+        ],
+        "text": "C",
+        "unshiftedCodepoint": "c"
+      },
+      "expect": {
+        "bytes_hex": "1b5b39393b3675"
+      }
+    },
+    {
+      "name": "ctrl+shift+tab in kitty mode",
+      "why": "A shell left in kitty mode by a program that died gets this form too. zsh reads it as far as the 9 and leaves `;6u` on the command line.",
+      "given": {
+        "profile": "kittyModes",
+        "key": "Tab",
+        "modifiers": [
+          "control",
+          "shift"
+        ],
+        "consumedModifiers": [
+          "shift"
+        ],
+        "unshiftedCodepoint": "\t"
+      },
+      "expect": {
+        "bytes_hex": "1b5b393b3675"
+      }
+    },
+    {
       "name": "option composes text rather than sending alt, by default",
       "why": "The macOS default, and the reason this is not simply `alt sends escape`. Option is a composing key on this platform, so a Mac user pressing option+e expects an accent rather than a meta chord. With the setting off, the alt bit is dropped and the text the layout produced stands alone.",
       "given": {
