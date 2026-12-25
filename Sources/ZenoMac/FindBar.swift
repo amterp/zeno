@@ -186,6 +186,19 @@ struct FindButtonStyle: ButtonStyle {
   }
 }
 
+/// Says when the keyboard moves in its window, however it does: asked for, clicked or tabbed to.
+private final class FindHostingView: NSHostingView<FindBarView> {
+  var onFirstResponder: (@MainActor () -> Void)?
+  private var watching: NSKeyValueObservation?
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    watching = window?.observe(\.firstResponder) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.onFirstResponder?() }
+    }
+  }
+}
+
 /// The find bar, and the only thing outside this file that knows one exists.
 ///
 /// Owns the hosted view and the state it draws, and drives the search of the pane it is over.
@@ -194,8 +207,8 @@ struct FindButtonStyle: ButtonStyle {
 @MainActor
 public final class FindBar {
   let state = FindState()
-  private lazy var hosting: NSHostingView<FindBarView> = {
-    let view = NSHostingView(
+  private lazy var hosting: FindHostingView = {
+    let view = FindHostingView(
       rootView: FindBarView(
         state: state,
         onNeedle: { [weak self] needle in self?.typed(needle) },
@@ -212,6 +225,9 @@ public final class FindBar {
     // In a pane at the top of the window the bar would otherwise be drawn clear of the title bar,
     // which its pane's header already is, and lower than it says it is.
     view.safeAreaRegions = []
+    view.onFirstResponder = { [weak self] in
+      if self?.holdsKeyboard == true { self?.keepKeyboard() }
+    }
     return view
   }()
 
@@ -303,8 +319,6 @@ public final class FindBar {
 
   /// Takes a needle as it is typed, once per keystroke.
   func typed(_ needle: String) {
-    // Somebody may have clicked into the field, rather than asked to find.
-    if holdsKeyboard { keepKeyboard() }
     waiting?.cancel()
     waiting = nil
     // The counts belong to the needle before this one, and would be drawn against this one
@@ -328,7 +342,6 @@ public final class FindBar {
   /// Nothing with no bar up: the chords work with the keyboard back in the pane, which means
   /// they can be pressed with no bar at all.
   public func step(forward: Bool) {
-    if holdsKeyboard { keepKeyboard() }
     chrome?.terminal?.navigateSearch(next: forward)
     chrome?.canvas?.stepFind(forward: forward)
   }
@@ -378,9 +391,7 @@ public final class FindBar {
     if takingKeyWindow, window.childWindows?.contains(where: \.isKeyWindow) == true {
       window.makeKey()
     }
-    guard window.makeFirstResponder(field) else { return false }
-    keepKeyboard()
-    return true
+    return window.makeFirstResponder(field)
   }
 
   /// Has the pane give the field the keyboard again when somebody leaves the pane and comes back.
