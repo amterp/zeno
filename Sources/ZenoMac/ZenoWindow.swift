@@ -339,7 +339,7 @@ public final class ZenoWindow: NSObject {
     }
     banners.onLeave = { [weak self] in
       guard let self else { return }
-      keyboardChrome()?.content.focus(in: window)
+      keyboardChrome()?.takeKeyboard(in: window)
     }
     BannerBoard.shared.take(bindings: bindings)
     surfaces.window(key: window.isKeyWindow)

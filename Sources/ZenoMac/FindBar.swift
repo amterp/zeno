@@ -303,6 +303,8 @@ public final class FindBar {
 
   /// Takes a needle as it is typed, once per keystroke.
   func typed(_ needle: String) {
+    // Somebody may have clicked into the field, rather than asked to find.
+    if holdsKeyboard { keepKeyboard() }
     waiting?.cancel()
     waiting = nil
     // The counts belong to the needle before this one, and would be drawn against this one
@@ -352,8 +354,12 @@ public final class FindBar {
 
   /// Puts the keyboard in the bar's field, selecting what is already typed there so that typing
   /// replaces it - which taking the keyboard does for a text field by itself.
-  private func focusField() {
-    guard let window = hosting.window else { return }
+  ///
+  /// A plugin's question stays open in a panel of its own, which keeps the keys until this window
+  /// takes them. Asking to find takes them; coming back to the pane does not.
+  @discardableResult
+  private func focusField(takingKeyWindow: Bool = true) -> Bool {
+    guard let window = hosting.window else { return false }
     // SwiftUI builds the field on its first layout, which may not have happened yet for a bar
     // added to the pane a moment ago.
     hosting.layoutSubtreeIfNeeded()
@@ -366,12 +372,21 @@ public final class FindBar {
           "check": "whether a macOS update stopped drawing SwiftUI's TextField as an "
             + "NSTextField; the bar finds its field by that class",
         ])
-      return
+      return false
     }
-    // A plugin's question stays open in a panel of its own, which keeps the keys until this window
-    // takes them.
-    if window.childWindows?.contains(where: \.isKeyWindow) == true { window.makeKey() }
-    window.makeFirstResponder(field)
+    if takingKeyWindow, window.childWindows?.contains(where: \.isKeyWindow) == true {
+      window.makeKey()
+    }
+    guard window.makeFirstResponder(field) else { return false }
+    keepKeyboard()
+    return true
+  }
+
+  /// Has the pane give the field the keyboard again when somebody leaves the pane and comes back.
+  private func keepKeyboard() {
+    chrome?.returnKeyboardToOverlay = { [weak self] in
+      self?.focusField(takingKeyWindow: false) ?? false
+    }
   }
 
   private static func field(in view: NSView) -> NSTextField? {
