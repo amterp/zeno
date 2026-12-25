@@ -39,6 +39,18 @@ struct PluginPromptTests {
     #expect(asking.answers.isEmpty)
   }
 
+  @Test("the name of the plugin asking is shown whole")
+  func thePluginsNameFits() async throws {
+    let asking = Asking(["fixture.restart": [.pick(1, "Restart?", ["now"])]])
+    asking.run("fixture.restart")
+    await until("the question") { asking.panel.isShown }
+    let source = asking.panel.headingSource
+    #expect(source.stringValue == "fixture")
+    // AppKit gives an expansion frame to a label whose text is cut short.
+    let expansion = try #require(source.cell).expansionFrame(withFrame: source.bounds, in: source)
+    #expect(expansion == .zero)
+  }
+
   // A pick of several. Its ticks are the window's until Return, so what a filter hides stays ticked.
 
   @Test("a pick of several lists its sections and details, with the plugin's own choices ticked")
