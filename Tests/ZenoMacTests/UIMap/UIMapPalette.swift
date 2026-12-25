@@ -97,6 +97,17 @@ extension MapScreen {
     }
   }
 
+  private static func pick(_ labels: [String]) -> Core.PluginPrompt.Asks {
+    var pick = Zeno_PluginPick()
+    pick.options = labels.map { label in
+      var option = Zeno_PluginPickOption()
+      option.id = label
+      option.label = label
+      return option
+    }
+    return .pick(pick)
+  }
+
   private static var pluginQuestionScreens: [MapScreen] {
     let branches = [
       "main", "checkout-totals", "cart-api-review", "release/2.4", "release/2.3",
@@ -106,23 +117,23 @@ extension MapScreen {
       question(
         "plugin-pick", "Choose from a list",
         when: "A plugin's action asks you to choose. The line above says which plugin asks.",
-        plugin: "worktrees", asks: "Open an agent on which branch?", .pick(branches),
+        plugin: "worktrees", asks: "Open an agent on which branch?", pick(branches),
         leadsTo: ["palettes.plugin-pick-typed", "palettes.plugin-text"]),
       question(
         "plugin-pick-typed", "Narrowing the list",
         when: "You type to narrow what the plugin offered.", plugin: "worktrees",
-        asks: "Open an agent on which branch?", .pick(branches), typing: "rel"),
+        asks: "Open an agent on which branch?", pick(branches), typing: "rel"),
       question(
         "plugin-pick-none", "Nothing in the list matches",
         when: "What you typed matches none of the plugin's choices.", plugin: "worktrees",
-        asks: "Open an agent on which branch?", .pick(branches), typing: "staging"),
+        asks: "Open an agent on which branch?", pick(branches), typing: "staging"),
       question(
         "plugin-pick-long", "A long question",
         when: "The plugin's question and its choices are longer than the panel is wide.",
         plugin: "release-notes",
         asks: "Which of these merged changes should lead the release notes for version 2.4 of "
           + "atlas, going out on Thursday?",
-        .pick([
+        pick([
           "Carts keep their discounts when an item is removed and added back in one session",
           "Refunds show the tax they returned beside the tax that was charged on the order",
           "Sign in again without losing a half-filled address form on the last checkout step",
