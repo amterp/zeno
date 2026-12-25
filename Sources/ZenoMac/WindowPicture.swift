@@ -55,7 +55,12 @@ enum WindowPicture {
       let drawn = try draw(layer, scale: scale, pages: pages, posing: posing)
       let origin = NSPoint(
         x: layer.frame.minX - window.frame.minX, y: layer.frame.minY - window.frame.minY)
-      within(bitmap) { drawn.draw(in: NSRect(origin: origin, size: layer.frame.size)) }
+      within(bitmap) {
+        // `draw(in:)` alone copies, which makes a hole in the picture where this window is clear.
+        _ = drawn.draw(
+          in: NSRect(origin: origin, size: layer.frame.size), from: .zero, operation: .sourceOver,
+          fraction: 1, respectFlipped: false, hints: nil)
+      }
     }
     if let menu = HeadlessScreen.shared.menu {
       window.effectiveAppearance.performAsCurrentDrawingAppearance {
