@@ -38,6 +38,42 @@ struct CanvasWebKitTests {
     #expect(preferences.value(forKey: "securityRestrictionMode") as? Int == 2)
   }
 
+  /// WebKit takes every drag over a web view for itself, so AppKit never offers one to the pane
+  /// around it.
+  @Test("a pane dragged over a canvas lands on the side of its pane the pointer is nearest")
+  func aDraggedPaneReachesTheCanvasPane() async throws {
+    let canvas = try await LoadedCanvas(html: "<p>Report</p>", scripts: false)
+    defer { canvas.close() }
+    let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    let chrome = PaneChrome(frame: frame, content: SurfaceView(frame: frame))
+    chrome.attach(paneID: LoadedCanvas.pane.pane)
+    chrome.key = LoadedCanvas.pane
+    let window = NSWindow(
+      contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
+    window.contentView = chrome
+    chrome.layoutSubtreeIfNeeded()
+    chrome.content.view.addSubview(canvas.webView)
+    let dragged = PaneKey(daemon: "local", pane: "p2")
+    let drag = { (x: CGFloat) in
+      FakeDraggingInfo(
+        source: chrome, items: [(PaneDrop.type, PaneDrop.payload(dragged))],
+        at: NSPoint(x: x, y: 150))
+    }
+
+    #expect(canvas.webView.draggingEntered(drag(20)) == .move)
+    #expect(chrome.dropHighlight == PaneDrop.overlay(for: .left, in: chrome.bounds))
+    #expect(canvas.webView.draggingUpdated(drag(380)) == .move)
+    #expect(chrome.dropHighlight == PaneDrop.overlay(for: .right, in: chrome.bounds))
+    canvas.webView.draggingExited(drag(380))
+    #expect(chrome.dropHighlight == nil)
+
+    var dropped: [DropSide] = []
+    chrome.onPaneDropped = { pane, side in if pane == dragged { dropped.append(side) } }
+    #expect(canvas.webView.prepareForDragOperation(drag(20)))
+    #expect(canvas.webView.performDragOperation(drag(20)))
+    #expect(dropped == [.left])
+  }
+
   @Test("a page with scripts off shows its document without running its inline script")
   func scriptsOffLeavesTheScriptInert() async throws {
     let canvas = try await LoadedCanvas(
