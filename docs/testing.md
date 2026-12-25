@@ -263,7 +263,9 @@ Zeno's principles, adapted to that evidence:
   build's the way the app does, and is the checkout's own, named, ported and keyed after its path, so two
   worktrees run the tier at once without recreating each other's - `--linux`, which runs the daemon's,
   detection's and messaging's suites on Linux, needs docker, here or on the machine `--on` names, and runs them
-  only on that machine's own architecture,
+  only on that machine's own architecture (it first starts one container with a time limit, and says so if Docker
+  Desktop is stuck; a build cache on an external drive is copied from and never mounted, since that mount is what
+  makes it stick),
   and `--claude-code` needs the network and a model: it drives the Claude Code installed here for one turn, in a
   pane with Zeno's hooks and one without, and checks both read working and then idle. It runs with
   `ANTHROPIC_API_KEY` and `--bare` when that is set, and otherwise with `claude`'s own login and only project

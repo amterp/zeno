@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Checks that docker here can run the Linux tests, and prints the Rust target it runs natively.
+
+    tools/linux-run/ready
+
+It starts one container the way the tests are started, with a time limit, because Docker Desktop can
+stop starting containers and say nothing, and a run would wait on it for good.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+RUN = Path(__file__).resolve().parent / "run"
+ANSWERS_SECONDS = 30
+# A first run downloads and builds the image.
+IMAGE_SECONDS = 900
+STARTS_SECONDS = 60
+REFUSED = 78  # what `run` exits with for a checkout it will not mount
+IMPACT = "Impact: no Linux test ran, so the daemon and detection are unverified on Linux by this run."
+RESTART = ("Restart Docker Desktop from its menu bar icon and try again. That stops every container on this Mac,\n"
+           "so look at `docker ps` first, or at Docker Desktop's own list if that hangs too.")
+
+
+class NotReady(Exception):
+    """Why no test can run, and what to do about it."""
+
+
+def within(seconds: int, command: list, stuck: str, failed: str) -> str:
+    # A session of its own, so that whatever the command started ends with it.
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, start_new_session=True)
+    try:
+        said, _ = process.communicate(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        raise NotReady(f"{stuck}\n{IMPACT}\n{RESTART}") from None
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    if process.returncode == REFUSED:
+        raise NotReady(said.removeprefix("linux-run: ").strip())
+    if process.returncode != 0:
+        raise NotReady(f"{failed}\n{said.strip()}\n{IMPACT}")
+    return said
+
+
+def native() -> str:
+    architecture = within(
+        ANSWERS_SECONDS, ["docker", "info", "--format", "{{.Architecture}}"],
+        f"Docker Desktop is stuck: `docker info` did not answer in {ANSWERS_SECONDS} seconds.",
+        "docker is not answering. Start Docker Desktop (open -a Docker), wait until `docker info` answers, and try again.")
+    arm = "x86_64" not in architecture.split()
+    platform = "linux/arm64" if arm else "linux/amd64"
+    within(IMAGE_SECONDS, [RUN, platform],
+           f"The container image the tests run in was not built in {IMAGE_SECONDS // 60} minutes.",
+           "The container image the tests run in could not be built.")
+    within(STARTS_SECONDS, [RUN, platform, "true"],
+           f"Docker Desktop is stuck: it answers, but did not start a container in {STARTS_SECONDS} seconds.",
+           "Docker could not start a container.")
+    return "aarch64-unknown-linux-musl" if arm else "x86_64-unknown-linux-musl"
+
+
+if __name__ == "__main__":
+    try:
+        print(native())
+    except NotReady as why:
+        sys.exit(f"linux-run: {why}")
+    except FileNotFoundError:
+        sys.exit(f"linux-run: docker is not installed here.\n{IMPACT}\nInstall Docker Desktop, or name a machine that has "
+                 "docker with ./dev --linux --on <ssh host>.")

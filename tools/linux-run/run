@@ -6,12 +6,24 @@
 # CARGO_BIN_EXE_zeno-daemon, CARGO_MANIFEST_DIR - point at the same files inside. Only
 # RUST_* and ZENO_WAIT_LOG cross over: this Mac's other variables, a pane's ZENO_SOCKET
 # among them, mean nothing in the container or something wrong.
+#
+# With no command it only makes the image, which a first run downloads.
 set -eu
 platform=$1
 shift
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+# Docker Desktop opens each directory it mounts. For one on a removable volume, macOS makes it wait for
+# a permission nobody is shown, and it then starts no container at all until it is restarted.
+case "$(uname) $(cd "$root" && pwd -P)" in
+"Darwin /Volumes/"*)
+    echo "linux-run: this checkout is on another volume, $(cd "$root" && pwd -P), which can hang Docker Desktop when it is mounted." >&2
+    echo "Impact: no Linux test ran." >&2
+    echo "Run this from a checkout on the internal disk. Its build cache may stay on the other volume." >&2
+    exit 78
+    ;;
+esac
 # Tagged by the Dockerfile's content, so an edited Dockerfile is a new image rather than a
 # stale one reused.
 tag="zeno-linux-run:$(echo "$platform" | tr / -)-$(shasum -a 256 "$here/Dockerfile" | cut -c1-12)"
@@ -32,10 +44,13 @@ if ! docker image inspect "$tag" >/dev/null 2>&1; then
     DOCKER_CONFIG=$config docker build -q --platform "$platform" -t "$tag" "$here" >/dev/null
 fi
 
+[ $# -gt 0 ] || exit 0
+
 # Where the binaries were built, which is this checkout unless they were built elsewhere and
 # brought here (tools/linux-run/ci): the checkout is mounted there, so the paths compiled into
 # them resolve.
 mount=${ZENO_LINUX_ROOT:-$root}
+program=$1
 
 set -- "$tag" /bin/sh -c '
     if ! command -v "$1" >/dev/null 2>&1; then
@@ -45,8 +60,8 @@ set -- "$tag" /bin/sh -c '
     exec "$@"
 ' linux-run "$@"
 if [ -L "$root/target" ]; then
-    target=$(cd -P "$root/target" && pwd -P)
-    set -- -v "$target:$mount/target" "$@"
+    # A volume of the container's own, which goes with it, to copy into.
+    set -- -v "$mount/target" "$@"
 fi
 
 if [ -n "${ZENO_LINUX_LABEL:-}" ]; then
@@ -63,4 +78,45 @@ for name in $(env | sed -n 's/^\(RUST_[A-Za-z0-9_]*\)=.*/\1/p') ZENO_WAIT_LOG; d
         set -- -e "$name" "$@"
     fi
 done
-exec docker run "$@"
+if [ ! -L "$root/target" ]; then
+    exec docker run "$@"
+fi
+
+# What docker copies in belongs to root, so the directories are open to everybody: tests write beside
+# the daemon.
+PACK='
+import pathlib, sys, tarfile
+target, *files = sys.argv[1:]
+made = set()
+with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as tar:
+    for file in files:
+        for parent in reversed(pathlib.PurePath(file).parents[:-1]):
+            if parent not in made:
+                made.add(parent)
+                directory = tarfile.TarInfo(str(parent))
+                directory.type, directory.mode = tarfile.DIRTYPE, 0o777
+                tar.addfile(directory)
+        tar.add(f"{target}/{file}", arcname=file)
+'
+
+# A linked target/ is a build cache, which may be on an external drive, so it is not mounted. The test
+# binary is copied in with the one file tests read from there, the daemon cargo puts beside deps/.
+container=$(docker create "$@")
+trap 'docker rm -f -v "$container" >/dev/null 2>&1' EXIT
+trap 'exit 130' HUP INT TERM
+case "$program" in "$mount/target/"*)
+    binary=${program#"$mount/target/"}
+    set --
+    for file in "$binary" "$(dirname "$(dirname "$binary")")/zeno-daemon"; do
+        if [ -f "$root/target/$file" ]; then
+            set -- "$@" "$file"
+        fi
+    done
+    if [ $# -gt 0 ]; then
+        python3 -c "$PACK" "$root/target" "$@" | docker cp - "$container:$mount/target"
+    fi
+    ;;
+esac
+trap - EXIT HUP INT TERM
+# Which hands a signal on to the container, as `docker run` does.
+exec docker start -a "$container"

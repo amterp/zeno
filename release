@@ -339,11 +339,11 @@ fn notary_profile():
               "or name another one: ZENO_NOTARY_PROFILE=<name>"])
     return profile
 
-fn require_docker():
-    if not quiet $`docker info >/dev/null 2>&1`.ok:
-        fail(["docker is not answering, and the release runs the Linux suites in it.",
-              "Impact: nothing else runs them, so the release stops before the gate.",
-              "Start Docker Desktop (open -a Docker), wait until 'docker info' answers, and run this again."])
+fn require_linux_suites():
+    stdout, stderr, code = quiet $`tools/linux-run/ready` catch:
+        fail(["The Linux suites cannot run, and nothing else in a release runs them.",
+              stderr.trim(),
+              "Impact: the release stops before the gate."])
 
 fn run_gate(target, left):
     step("gate")
@@ -959,7 +959,7 @@ gated = published or (bumped_in_head and gate_passed(target))
 identity = ""
 profile = ""
 if not gated:
-    require_docker()
+    require_linux_suites()
 if not published and (not gated or len(finished_build(target)) == 0):
     identity = signing_identity()
     try_signing(identity)

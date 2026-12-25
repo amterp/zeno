@@ -399,8 +399,9 @@ per target, rust-lld against the musl rustup ships with each target, and zig for
 and nothing new to install. It also runs clippy over the Linux code of the daemon, detection, messaging and the CLI,
 which no Mac build compiles otherwise. `./dev --linux` runs the daemon's, detection's and messaging's suites on
 Linux, which the gate cannot: cargo's runner for the musl targets puts each test binary in a Debian container with
-this checkout mounted at its own path. They run on the architecture docker runs natively, and a release runs them
-there. The container keeps Debian's own `/bin/sh`, dash, because a real devenv does. `--ssh` runs it too.
+this checkout mounted at its own path, and with the test binary copied in where `target/` is a link to a build
+cache. They run on the architecture docker runs natively, and a release runs them there. The container keeps
+Debian's own `/bin/sh`, dash, because a real devenv does. `--ssh` runs it too.
 `./dev --linux --on <ssh host>` runs them on another machine instead, for its processor alone, and needs no docker
 here. That machine needs Linux, docker and python3. The tests are built here and copied there. It starts docker for
 the run if docker is not running, and afterwards leaves only the container's image and an empty lock file, interrupted

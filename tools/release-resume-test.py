@@ -24,7 +24,7 @@ def a_release_out_before_its_cask_commit_is_pushed_is_finished(checkout):
     checkout.git("push", "-q", "-f", "origin", "HEAD~1:main")
     completed(checkout.release())
     checkout.is_released()
-    assert not checkout.called("dev") and not checkout.called("docker") and not checkout.called("git tag v")
+    assert not checkout.called("dev") and not checkout.called("ready") and not checkout.called("git tag v")
 
 
 def a_release_cut_while_gh_makes_it_is_completed(cut: str, lose_build: bool) -> None:

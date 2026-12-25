@@ -234,7 +234,11 @@ def security():
 
 
 def docker():
-    assert args == ["info"], line
+    raise AssertionError(f"{line}, which is tools/linux-run/ready's to run")
+
+
+def ready():
+    print("linux-run: docker is not answering", file=sys.stderr)
     return answers()
 
 
@@ -311,7 +315,8 @@ class Checkout:
         self.write("corpus/lua-baseline/reference.md", "## Lua API reference\nold\n")
         self.executable(self.work / "release", script)
         self.executable(self.work / "dev", self.script)
-        (self.work / "tools").mkdir()
+        (self.work / "tools/linux-run").mkdir(parents=True)
+        self.executable(self.work / "tools/linux-run/ready", self.script)
         self.executable(self.work / "tools/upgrade-test", self.script)
         self.write("Cargo.toml", f'[workspace.package]\nversion = "{OLD}"\n')
         self.write("Cargo.lock", "")
@@ -467,7 +472,7 @@ def a_release_is_checked_here_before_anything_is_pushed(checkout):
     completed(checkout.release())
     checkout.is_released()
     order = [checkout.at(call) for call in (
-        "docker info", "security find-identity", "xcrun notarytool history --keychain-profile zeno-notary",
+        "ready", "security find-identity", "xcrun notarytool history --keychain-profile zeno-notary",
         "dev", "dev --linux", "dev --contract", "git commit", "dev --bundle --notarize", "ditto -x -k .build", "codesign --verify --deep --strict",
         "xcrun stapler validate", "spctl", "zeno-cli --version", "git push -q --atomic origin", "gh release create",
         "gh release download", f"gh release edit v{NEW} -R amterp/zeno --draft=false",
@@ -609,7 +614,7 @@ def the_shipped_copies_are_what_this_release_ships(checkout):
 @scratch
 def the_lock_is_the_releases_own(checkout):
     (checkout.fakes / "meanwhile").write_text("exec /bin/sleep 600\n")
-    first = checkout.held_at("docker info")
+    first = checkout.held_at("ready")
     try:
         listed = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid=,command="], capture_output=True, text=True).stdout
         parent, rads = {}, []
@@ -637,7 +642,7 @@ def the_lock_is_the_releases_own(checkout):
 @scratch
 def one_release_runs_at_a_time(checkout):
     (checkout.fakes / "meanwhile").write_text("exec /bin/sleep 600\n")
-    first = checkout.held_at("docker info")
+    first = checkout.held_at("ready")
     try:
         refused(checkout.release(), "Another ./release is running", "Impact:")
         assert not checkout.called("gh") and not checkout.called("dev")
@@ -694,7 +699,7 @@ def another_build_in_the_checkout_does_not_reach_the_release(checkout):
 @scratch
 def what_the_release_needs_is_asked_for_before_the_gate(checkout):
     asked = [
-        ({"BROKEN": "docker"}, "docker is not answering", "open -a Docker"),
+        ({"BROKEN": "ready"}, "The Linux suites cannot run", "docker is not answering"),
         ({"BROKEN": "xcrun notarytool history"}, "profile zeno-notary", "store-credentials zeno-notary"),
         ({"BROKEN": "xcrun notarytool history", "ZENO_NOTARY_PROFILE": "mine"}, "profile mine"),
         ({"ZENO_SIGN_IDENTITY": "E" * 40}, "ZENO_SIGN_IDENTITY is", TEAM),
@@ -732,7 +737,7 @@ def a_prepared_release_is_published_without_building_again(checkout):
     checkout.commit("the board alone")
     completed(checkout.release())
     checkout.is_released()
-    assert not checkout.called("dev") and not checkout.called("docker") and not checkout.called("codesign -f")
+    assert not checkout.called("dev") and not checkout.called("ready") and not checkout.called("codesign -f")
 
 
 @scratch
