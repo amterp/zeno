@@ -652,11 +652,24 @@ final class LinkBanner: NSView {
     isHidden = true
     wantsLayer = true
     layer?.cornerRadius = 4
-    layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.9).cgColor
     label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
     label.textColor = .secondaryLabelColor
     label.lineBreakMode = .byTruncatingMiddle
     addSubview(label)
+    paint()
+  }
+
+  /// A layer keeps the color it was given, so one resolved for macOS's appearance would stay under
+  /// text drawn for the window's.
+  private func paint() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.9).cgColor
+    }
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    paint()
   }
 
   required init?(coder: NSCoder) {
