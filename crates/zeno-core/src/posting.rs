@@ -166,6 +166,21 @@ pub fn said(reached: &[Reached], called: &std::collections::BTreeMap<String, Str
     if parts.is_empty() { "kept for the human".to_string() } else { parts.join("; ") }
 }
 
+/// What an answer to a question of Zeno's own came to, in the words a window shows under it.
+/// Zeno is never a recipient, so `reached` alone would say that nobody heard an answer it has.
+/// `answer` is empty when the human answered in their own words.
+pub fn said_to_zeno(
+    answer: &str,
+    reached: &[Reached],
+    called: &std::collections::BTreeMap<String, String>,
+) -> String {
+    let mut said = "Zeno has your answer".to_string();
+    if !answer.is_empty() {
+        said = format!("{said}: {answer}");
+    }
+    if heard(reached) { format!("{said}; {}", self::said(reached, called)) } else { said }
+}
+
 /// The body of a reply that picks one of a question's offered answers: the answer first, so
 /// whoever asked reads it with no new parsing, then the note written with it, if any (MIP-9,
 /// section 6; Fencil: question-offered-answers-and-fill-reply). Composed in one place, so no way of
@@ -247,6 +262,21 @@ mod tests {
             reached("gone", Reach::Gone),
         ];
         assert_eq!(said(&reached, &called), "woke otter, heron; will ring lynx");
+    }
+
+    #[test]
+    fn an_answer_to_zenos_own_question_is_said_to_be_with_zeno_and_with_whoever_else_heard_it() {
+        let called = BTreeMap::new();
+        assert_eq!(said_to_zeno("Restart it", &[], &called), "Zeno has your answer: Restart it");
+        assert_eq!(said_to_zeno("", &[], &called), "Zeno has your answer");
+        assert_eq!(
+            said_to_zeno("Restart it", &[reached("otter", Reach::Woken)], &called),
+            "Zeno has your answer: Restart it; woke otter"
+        );
+        assert_eq!(
+            said_to_zeno("", &[reached("otter", Reach::Gone)], &called),
+            "Zeno has your answer"
+        );
     }
 
     #[test]

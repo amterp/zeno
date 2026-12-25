@@ -201,6 +201,8 @@ pub struct Reply {
     /// The question's number and the picked answer's words, for the post's `answering`. The
     /// words are empty for an answer typed in the human's own.
     pub answering: Option<(u64, String)>,
+    /// Whether Zeno itself asked, and so has the answer though `to` names nobody.
+    pub to_zeno: bool,
 }
 
 /// The banners to draw: at most [`SHOWN`], newest first, and how many more are folded away,
@@ -459,6 +461,7 @@ impl Banners {
             answering: picked
                 .map(|answer| (seq, answer.clone()))
                 .or_else(|| from_zeno.then(|| (seq, String::new()))),
+            to_zeno: from_zeno,
         };
         standing.sent = Some(Sent::Pending { text: note.to_string() });
         Ok(reply)

@@ -20,6 +20,7 @@ use zeno_core::posting::Sent;
 use zeno_daemon_client::convert::messaging;
 use zeno_daemon_proto::msg_request::{self, Request as Asked};
 
+use super::posting::Answers;
 use super::{PaneId, SESSION, announce_asking, answer_as_human, posting};
 use crate::proto::{DismissBanner, Event, Response, event};
 use crate::{convert, ffi};
@@ -126,8 +127,9 @@ pub(crate) fn reply(daemon: &str, group: &str, seq: u64, note: &str) -> Response
     };
     announce();
     let answering = reply.answering.map(|(question, answer)| Answering { question, answer });
+    let answers = answering.as_ref().map(|answering| Answers { answering, to_zeno: reply.to_zeno });
     let sent =
-        posting::post_as_human(&key, &reply.to, note, &reply.body, answering.as_ref(), None, seq);
+        posting::post_as_human(&key, &reply.to, note, &reply.body, answers.as_ref(), None, seq);
     let outcome = posting::outcome(&sent);
     let posted = matches!(sent, Sent::Posted { .. });
     let response = posting::response(&sent);

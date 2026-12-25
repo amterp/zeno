@@ -34,6 +34,7 @@ use zeno_daemon_client::convert::messaging;
 use zeno_daemon_proto::msg_answer;
 use zeno_daemon_proto::msg_request::{self, Request as Asked};
 
+use super::posting::Answers;
 use super::{Mirror, SESSION, Session, Window, WindowId, answer_as_human, answered_as_human};
 use crate::proto::{self, Event, Response, event, response};
 use crate::{convert, ffi};
@@ -1524,16 +1525,17 @@ pub(crate) fn pick(
 /// conversation-reading-and-composer-addressing, human-window-send-four-outcomes).
 pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
     let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
-    let (pane, draft, after, delivery) = {
+    let (pane, draft, to_zeno, after, delivery) = {
         let mut session = poison::lock(&SESSION, "session");
         let shared = session.conversations.get(&key);
         let after = shared.map_or(0, |shared| shared.group.log.head());
         let delivery = shared.map_or(Delivery::Now, |shared| shared.group.delivery());
-        let Some(shown) = session.windows[window].conversations.get(&key) else {
+        let Session { boxes, conversations, windows, .. } = &mut *session;
+        let Some(shown) = windows[window].conversations.get(&key) else {
             return Response::failure("that conversation pane is no longer in this view");
         };
         let pane = shown.pane.pane.clone();
-        let held = session.boxes.panes.get_mut(&pane).expect("a visible conversation has a box");
+        let held = boxes.panes.get_mut(&pane).expect("a visible conversation has a box");
         let Some(draft) = held.draft.as_ref().filter(|draft| draft.sends()) else {
             return Response::failure(
                 "the message box is empty and no answer is picked, so nothing was posted",
@@ -1550,15 +1552,21 @@ pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
             draft: draft.clone(),
             after,
         });
-        (pane, draft, after, delivery)
+        let asked = draft
+            .picked
+            .as_ref()
+            .and_then(|picked| conversations.get(&key)?.group.log.message(picked.question));
+        let to_zeno = asked.is_some_and(|question| posting::is_zeno(&question.author));
+        (pane, draft, to_zeno, after, delivery)
     };
     announce(&[window]);
+    let answers = draft.picked.as_ref().map(|answering| Answers { answering, to_zeno });
     let sent = super::posting::post_as_human(
         &key,
         &draft.to,
         &draft.text,
         &draft.body(),
-        draft.picked.as_ref(),
+        answers.as_ref(),
         draft.delivery(delivery),
         after,
     );

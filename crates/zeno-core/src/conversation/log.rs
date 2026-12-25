@@ -165,6 +165,14 @@ impl Log {
         self.seen = self.seen.max(seq);
     }
 
+    /// Message `seq`, when this log holds it.
+    pub fn message(&self, seq: u64) -> Option<&Message> {
+        match &self.entries.get(&seq)?.what {
+            What::Message(message) => Some(message),
+            _ => None,
+        }
+    }
+
     /// The number of the last entry the daemon sent, or 0 for none: where a follow goes on from.
     pub fn head(&self) -> u64 {
         self.entries.last_key_value().map_or(0, |(seq, _)| *seq).max(self.seen)
