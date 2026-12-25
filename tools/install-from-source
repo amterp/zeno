@@ -12,7 +12,8 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo"
 
 # A shell opened before rustup was installed does not have it on PATH.
-PATH="$PATH:$HOME/.cargo/bin"
+cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+PATH="$PATH:$cargo_bin"
 
 missing=0
 need() {
@@ -36,8 +37,17 @@ else
     xcrun metal --version >/dev/null 2>&1 ||
         need "Install Xcode's Metal compiler: xcodebuild -downloadComponent MetalToolchain"
 fi
-# rustup rather than any cargo, because rust-toolchain.toml picks the compiler through it.
-command -v rustup >/dev/null 2>&1 || need "Install Rust with rustup: https://rustup.rs"
+# rust-toolchain.toml picks the compiler only through rustup's own cargo, which is a link to rustup.
+# Homebrew's Rust can come first on PATH, even in the directory a rustup is found in.
+rustup=$(command -v rustup || true)
+rust_dir=
+for dir in "$(dirname "$rustup")" "$(dirname "$(realpath "$rustup" 2>/dev/null)")" "$cargo_bin"; do
+    if [ "$dir/cargo" -ef "$dir/rustup" ]; then
+        rust_dir=$dir
+        break
+    fi
+done
+[ -n "$rust_dir" ] || need "Install Rust with rustup, and let it install its own cargo: https://rustup.rs"
 if [ "$missing" = 1 ]; then
     echo "Then run this again." >&2
     exit 1
@@ -62,6 +72,6 @@ elif [ -n "$(git status --porcelain)" ]; then
 fi
 
 rad_dir=$(tools/rad --dir)
-PATH="$rad_dir:$PATH"
+PATH="$rad_dir:$rust_dir:$PATH"
 export PATH
 exec tools/install-main --rev HEAD "$@"
