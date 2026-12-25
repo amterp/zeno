@@ -813,6 +813,7 @@ impl Session {
         self.settle_holding(daemon);
         self.part_ways(daemon);
         self.prune(daemon);
+        workspace_sync::notice_emptied(self);
     }
 
     /// Takes the tabs on this machine that nobody holds, if they are one of this process's

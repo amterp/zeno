@@ -1080,6 +1080,7 @@ fn settle(queue: &Arc<Queue>) {
         let (changed, events) = arrange(&mut session);
         session.workspace.refusal_notified.clear();
         take_account(&mut session);
+        forget_emptied(&mut session);
         let sized = take_font_sizes(&mut session);
         owe_differences(&mut session, true);
         let asks = window_floats::settle(&mut session);
@@ -1444,6 +1445,63 @@ fn take_account(session: &mut Session) {
     sync.reopened.retain(|name| !open.contains(name));
     sync.adopted = open;
     sync.mirrored.clone_from(&confirmed.windows);
+}
+
+/// Drops the closed windows that hold nothing any more. [`owe_differences`] then has the daemon
+/// forget them too.
+fn forget_emptied(session: &mut Session) {
+    let emptied = emptied(session);
+    if emptied.is_empty() {
+        return;
+    }
+    session.holding.forget(&emptied);
+    for name in &emptied {
+        session.workspace.records.remove(name);
+        log::info("workspace.window_forgotten", fields! { "window" => name.to_string() });
+    }
+}
+
+/// The closed windows that certainly hold nothing.
+///
+/// A tab missing from a machine that has not answered, is bringing its tabs back or is stopping
+/// may be there yet, so every machine that could hold one has to have said all it holds.
+fn emptied(session: &Session) -> Vec<WindowName> {
+    let Some(confirmed) = session.workspace.confirmed.as_ref() else { return Vec::new() };
+    let mut complete: BTreeSet<&DaemonId> = BTreeSet::new();
+    let mut described: BTreeSet<TabId> = BTreeSet::new();
+    for (daemon, backend) in &session.backends {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        described.extend(mirror.tabs().map(|tab| tab.id.clone()));
+        if mirror.is_complete() {
+            complete.insert(daemon);
+        }
+    }
+    let all_attached = complete.len() == session.backends.len()
+        && session.attaching().is_empty()
+        && session.followed_or_attaching().len() == session.backends.len();
+    let gone = |window: &HeldWindow, tab: &TabId| {
+        all_attached
+            && !described.contains(tab)
+            && window.daemons.iter().all(|daemon| complete.contains(daemon))
+    };
+    let mut emptied = session.holding.emptied(gone);
+    emptied.retain(|name| {
+        let row = session.holding.holders().window(name);
+        confirmed.window(name).is_none_or(|said| {
+            !said.open
+                && said.floating.is_empty()
+                && row.is_some_and(|row| said.tabs.iter().all(|tab| gone(row, &tab.id)))
+        })
+    });
+    emptied
+}
+
+/// Has the closed windows looked at again once nothing is owed, when one of them now holds nothing.
+/// Nothing else would: their tabs are in no window here whose change is sent.
+pub(super) fn notice_emptied(session: &Session) {
+    if session.workspace.taken && !session.quitting && !emptied(session).is_empty() {
+        session.workspace.queue.settle_later();
+    }
 }
 
 /// Imports a window the daemon has yet to see from its arrangement and holder record.
