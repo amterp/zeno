@@ -1221,7 +1221,7 @@ pub(crate) fn reopen_pane(
                 owner,
                 daemon,
                 &pane.tab,
-                spot,
+                &spot,
                 &Arriving::Reopened { pane: pane.id.clone() },
             )?;
             super::clear_problem("pane.reopen", "the pane reopened in its spanning tab");
@@ -1257,7 +1257,7 @@ pub(crate) fn arrive(
     window: WindowId,
     daemon: &DaemonId,
     tab: &TabId,
-    spot: spanning::Spot,
+    spot: &spanning::Spot,
     arriving: &Arriving<'_>,
 ) -> Result<Outcome, Refusal> {
     let pane = match arriving {
@@ -1266,7 +1266,7 @@ pub(crate) fn arrive(
         }
         Arriving::Moved { pane } | Arriving::Reopened { pane } => pane.clone(),
     };
-    if let spanning::Spot::Beside { pane: near, .. } = &spot {
+    if let spanning::Spot::Beside { pane: near, .. } = spot {
         take_in_the_part_holding(window, tab, near);
     }
     let join_zoom = matches!(arriving, Arriving::Made { keyboard, .. } if keyboard.wants_to_follow())
@@ -1584,7 +1584,7 @@ mod tests {
         let spot = spanning::Spot::Beside { pane: joined, side: Side::Right, ratio: None };
         let arriving =
             Arriving::Made { new: NewPane::default(), keyboard: Keyboard::StaysPut, split: None };
-        let placed = arrive(WindowId::default(), &devenv_id, &tab, spot, &arriving);
+        let placed = arrive(WindowId::default(), &devenv_id, &tab, &spot, &arriving);
 
         assert!(placed.is_ok(), "{placed:?}");
         let held = snapshot(&mut devenv.connect());

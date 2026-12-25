@@ -128,7 +128,7 @@ pub(crate) fn submit_from(
         let from = Beside { pane: PaneKey::new(daemon, pane), side: *side };
         let at = spanning::Spot::Beside { pane: pane.clone(), side: *side, ratio: *ratio };
         let arriving = Arriving::Made { new: new.clone(), keyboard, split: split.or(Some(&from)) };
-        return arrive(window, daemon, &tab, at, &arriving);
+        return arrive(window, daemon, &tab, &at, &arriving);
     }
     let split_of = split_of(daemon, intent, split);
     if let Some(from) = &split_of {
@@ -801,7 +801,7 @@ pub(crate) fn arrange_pane(
             if let Some(why) = cannot_place {
                 return Err(refused_by(why));
             }
-            return arrive(window, daemon, &to, spot, &Arriving::Moved { pane: pane.clone() })
+            return arrive(window, daemon, &to, &spot, &Arriving::Moved { pane: pane.clone() })
                 .map(drop);
         }
         // Inside one tab nothing has to be made or moved between tabs, so no machine has to act:
@@ -1521,7 +1521,7 @@ pub(crate) fn move_pane_to_tab(
     };
     if through_tree {
         let moved = Arriving::Moved { pane: pane.clone() };
-        return arrive(window, daemon, tab, spanning::Spot::Column, &moved).map(drop);
+        return arrive(window, daemon, tab, &spanning::Spot::Column, &moved).map(drop);
     }
     let intent = BackendIntent::MovePane {
         pane: pane.clone(),
