@@ -522,7 +522,7 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   look_at("tab-practice")
   t.advance("2s")
   t.eq(t.overlays()[1].spec.at.role, "window.chrome")
-  has(markdown(), "Needs You")
+  has(markdown(), "Window menu")
   t.eq(button_ids(), RUN)
   t.eq(t.run_action("canvas_reply", { ttl_hours = 12 }).exit, 1)
   -- A question still open cannot be asked afresh, so its step goes on from there.
