@@ -32,6 +32,9 @@ pub struct Mirror {
     tabs: Ordered<TabId, Tab>,
     /// Every pane a tree names, each with the tab whose tree that is.
     panes: Ordered<PaneId, Pane>,
+    /// The pane of each tab that closed with only that pane in it, until somebody asks
+    /// ([`Mirror::take_lone_panes`]).
+    lone_panes: BTreeMap<TabId, Pane>,
     /// Panes the daemon has opened and no tree names yet.
     ///
     /// A pane is opened before the tree that places it changes, so for a moment it belongs to
@@ -89,6 +92,7 @@ impl Mirror {
         let previous_panes = std::mem::take(&mut self.panes);
         let previous_tabs = std::mem::take(&mut self.tabs);
         self.unplaced.clear();
+        self.lone_panes.clear();
         let previous_progress = std::mem::take(&mut self.progress);
         let previous_human = std::mem::replace(&mut self.human, snapshot.human);
         self.workspace = snapshot.workspace;
@@ -229,6 +233,15 @@ impl Mirror {
         changes
     }
 
+    /// The pane of each tab that has closed since this was last asked and held no other pane, on
+    /// any machine, as it was when the tab closed.
+    ///
+    /// The panes left in the mirror cannot say that afterwards: a daemon closes a tab's panes one
+    /// at a time after the tab, so the last of them looks alone.
+    pub fn take_lone_panes(&mut self) -> BTreeMap<TabId, Pane> {
+        std::mem::take(&mut self.lone_panes)
+    }
+
     pub fn plugin_actions(&self) -> &[PluginAction] {
         &self.plugin_actions
     }
@@ -288,7 +301,15 @@ impl Mirror {
             }
             BackendEvent::TabOpened(tab) | BackendEvent::TabChanged(tab) => self.upsert_tab(tab),
             BackendEvent::TabClosed(id) => match self.tabs.remove(&id) {
-                Some(_) => vec![Change::TabRemoved(id)],
+                Some(tab) => {
+                    if let [pane] = tab.local_members()[..]
+                        && !tab.copy.has_foreign()
+                        && let Some(pane) = self.panes.get(pane)
+                    {
+                        self.lone_panes.insert(id.clone(), pane.clone());
+                    }
+                    vec![Change::TabRemoved(id)]
+                }
                 None => Vec::new(),
             },
             BackendEvent::Restored(restored) => {
