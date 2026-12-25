@@ -777,6 +777,29 @@ mod tests {
         assert_eq!(agent_arguments(&shell, &manifests), None);
     }
 
+    /// macOS lists the newer process of a group first, so a helper comes before the agent that
+    /// started it wherever a launcher leads the group.
+    #[test]
+    fn claude_codes_computer_use_helper_is_not_the_agent() {
+        let manifests = crate::manifests::shipped_in_checkout();
+        let child = |pid, parent, argv: &[&str]| Process {
+            parent: Some(parent),
+            ..process(pid, "claude", argv)
+        };
+        let helper = child(3, 2, &["/opt/claude", "--computer-use-helper"]);
+        let agent = child(2, 1, &["claude", "--model", "opus"]);
+        let launcher = process(1, "rad", &["rad", "/bin/ct"]);
+        let job = Job { group: 1, processes: vec![helper.clone(), agent, launcher.clone()] };
+
+        let (_, found) = agent_process(&job, &manifests).expect("the agent");
+        assert_eq!(found.pid, 2);
+        let arguments = agent_arguments(&job, &manifests).map(|(_, arguments)| arguments);
+        assert_eq!(arguments, Some(vec!["--model".to_string(), "opus".to_string()]));
+
+        let left_alone = Job { group: 1, processes: vec![helper, launcher] };
+        assert_eq!(identify_in_job(&left_alone, &manifests), None);
+    }
+
     /// The path an agent was started from, which is what resumes it, only where its own first
     /// word is that path: a bare name is `PATH`'s to find, and a runtime is not the agent.
     #[test]
