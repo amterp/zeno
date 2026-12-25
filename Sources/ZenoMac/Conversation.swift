@@ -743,6 +743,10 @@ struct ConversationView: View {
   /// The terminal's colors, which the conversation is drawn in (`PaneLook`).
   @ObservedObject private var lookBoard = PaneLookBoard.shared
 
+  /// The hosting view's own coordinates. SwiftUI's global ones are the window's, which a pane beside
+  /// others does not start at the corner of.
+  nonisolated static let coordinates = "conversation"
+
   static let membersWidth: CGFloat = 220
   /// The narrowest the thread is let get before the members column gives it its room: enough
   /// for a line of a message beside its author and time.
@@ -782,6 +786,7 @@ struct ConversationView: View {
       }
     }
     .background(lookBoard.look.background)
+    .coordinateSpace(.named(Self.coordinates))
     .inPaneLook(lookBoard)
     // Every link an agent writes, through the policy the terminal's links follow, rather than
     // opened as whatever scheme it names.
@@ -1034,7 +1039,7 @@ struct ConversationThreadView: View {
     guard let visible = view.bounds(of: .scrollView) else { return nil }
     let shown = CGRect(origin: .zero, size: view.size).intersection(visible)
     guard !shown.isEmpty else { return nil }
-    let origin = view.frame(in: .global).origin
+    let origin = view.frame(in: .named(ConversationView.coordinates)).origin
     return shown.offsetBy(dx: origin.x, dy: origin.y)
   }
 
