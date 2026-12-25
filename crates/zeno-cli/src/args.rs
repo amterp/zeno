@@ -4434,6 +4434,16 @@ pub(crate) fn completion_shell(argv: &[String]) -> Option<Shell> {
 
 #[cfg(test)]
 #[test]
+fn a_drag_may_end_left_of_and_above_the_window() {
+    let cli = Cli::try_parse_from(["zeno", "input", "drag", "400", "40", "-200", "-100"]).unwrap();
+    let What::Input { doing: crate::input::Command::Drag { to_x, to_y, .. } } = cli.what else {
+        panic!("expected a drag");
+    };
+    assert_eq!((to_x, to_y), (-200.0, -100.0));
+}
+
+#[cfg(test)]
+#[test]
 fn plugin_status_parses_its_sort_keys() {
     for (key, expected) in
         [("cpu", PluginSort::Cpu), ("errors", PluginSort::Errors), ("memory", PluginSort::Memory)]
