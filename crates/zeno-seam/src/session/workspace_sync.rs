@@ -654,6 +654,7 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
         // An event later than this answer may have been taken first, on the reader's thread.
         if sync.confirmed.as_ref().is_none_or(|confirmed| workspace.rev >= confirmed.rev) {
             sync.confirmed = Some(workspace);
+            free_forgotten_names(&mut session);
         }
     }
     drop(session);
@@ -713,7 +714,9 @@ pub(super) fn heard(daemon: &DaemonId, connected: bool) {
             sync.sizes_agreed = FontSizes::default();
         }
         sync.confirmed = Some(said);
+        free_forgotten_names(session);
     }
+    let sync = &mut session.workspace;
     if connected {
         // A daemon started again may have lost both.
         sync.shared_sent = None;
@@ -1447,6 +1450,15 @@ fn take_account(session: &mut Session) {
     sync.mirrored.clone_from(&confirmed.windows);
 }
 
+/// Lets a window the daemon makes have the name of one it has forgotten. The daemon gives out the
+/// lowest free name, and one still in `known` would read as dropped here and be forgotten at once.
+fn free_forgotten_names(session: &mut Session) {
+    let sync = &mut session.workspace;
+    let Some(confirmed) = &sync.confirmed else { return };
+    let holders = session.holding.holders();
+    sync.known.retain(|name| confirmed.window(name).is_some() || holders.window(name).is_some());
+}
+
 /// Drops the closed windows that hold nothing any more. [`owe_differences`] then has the daemon
 /// forget them too.
 fn forget_emptied(session: &mut Session) {
@@ -1491,6 +1503,13 @@ fn emptied(session: &Session) -> Vec<WindowName> {
             !said.open
                 && said.floating.is_empty()
                 && row.is_some_and(|row| said.tabs.iter().all(|tab| gone(row, &tab.id)))
+                // The row names the machines followed while the window was open, and a tab moved
+                // to it since may be on another.
+                && said
+                    .tabs
+                    .iter()
+                    .flat_map(|tab| &tab.regions)
+                    .all(|region| complete.contains(&region.daemon))
         })
     });
     emptied

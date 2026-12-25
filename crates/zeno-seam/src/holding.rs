@@ -167,6 +167,10 @@ impl Holding {
         self.here.iter().filter(|(_, here)| !here.closed).map(|(name, _)| name.clone()).collect()
     }
 
+    fn is_open_here(&self, window: &WindowName) -> bool {
+        self.here.get(window).is_some_and(|here| !here.closed)
+    }
+
     /// This process's windows that have said they are open, which are the rows it writes.
     fn said_open(&self) -> BTreeSet<WindowName> {
         self.here.iter().filter(|(_, here)| here.open).map(|(name, _)| name.clone()).collect()
@@ -388,7 +392,7 @@ impl Holding {
         if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) {
             return None;
         }
-        if named_after_a_process(window) || self.here.contains_key(window) {
+        if named_after_a_process(window) || self.is_open_here(window) {
             return None;
         }
         let beside = self
@@ -471,8 +475,7 @@ impl Holding {
         let name = WindowName::new(said);
         // A window closed here and since forgotten is in `here` alone, and a tab given to it would
         // be one nobody could show.
-        let is_here = self.here.get(&name).is_some_and(|here| !here.closed);
-        if is_here || self.holders.window(&name).is_some() {
+        if self.is_open_here(&name) || self.holders.window(&name).is_some() {
             return Ok(name);
         }
         Err(Refusal::NotThere(format!(
