@@ -565,7 +565,7 @@
     "kind": "menu",
     "text": "{pane}, closed with {parent}",
     "when": "The submenu lists a helper that closed along with the agent that made it.",
-    "source": "Sources/ZenoMac/Core.swift:1307"
+    "source": "Sources/ZenoMac/Core.swift:1374"
   },
   {
     "id": "menus.pane.recently-closed-parent",
@@ -573,7 +573,7 @@
     "kind": "menu",
     "text": "its parent",
     "when": "Stands for the agent's name in the line above when it is not known.",
-    "source": "Sources/ZenoMac/Core.swift:1307"
+    "source": "Sources/ZenoMac/Core.swift:1374"
   },
   {
     "id": "menus.pane.next-pane",
@@ -979,7 +979,7 @@
     "id": "menus.help.tour",
     "group": "Help menu",
     "kind": "menu",
-    "text": "Start Zeno Tour",
+    "text": "Zeno Tour",
     "when": "You open the Help menu.",
     "source": "Sources/ZenoMac/AppMenu.swift:154"
   },
@@ -1005,7 +1005,7 @@
     "kind": "menu",
     "text": "Paste",
     "when": "You right-click a pane.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:374"
+    "source": "Sources/ZenoMac/ContextMenus.swift:371"
   },
   {
     "id": "menus.pane-menu.split",
@@ -1021,7 +1021,7 @@
     "kind": "menu",
     "text": "Copy Pane ID",
     "when": "You right-click a pane or its row.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:375"
+    "source": "Sources/ZenoMac/ContextMenus.swift:372"
   },
   {
     "id": "menus.pane-menu.clear-website-data",
@@ -1029,7 +1029,7 @@
     "kind": "menu",
     "text": "Clear Website Data…",
     "when": "You right-click a web page canvas or its row.",
-    "source": "Sources/ZenoMac/ZenoWindow.swift:1367"
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1401"
   },
   {
     "id": "menus.pane-menu.remove-from-tab",
@@ -1037,7 +1037,7 @@
     "kind": "menu",
     "text": "Remove from Tab",
     "when": "You right-click a pane whose machine cannot be reached.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:383"
+    "source": "Sources/ZenoMac/ContextMenus.swift:380"
   },
   {
     "id": "menus.row-menu.show",
@@ -1045,7 +1045,7 @@
     "kind": "menu",
     "text": "Show Pane",
     "when": "You right-click a hidden pane's row.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:380"
+    "source": "Sources/ZenoMac/ContextMenus.swift:377"
   },
   {
     "id": "menus.row-menu.show-helpers",
@@ -1053,7 +1053,7 @@
     "kind": "menu",
     "text": "Show Helpers",
     "when": "You right-click an agent that has helpers.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:381"
+    "source": "Sources/ZenoMac/ContextMenus.swift:378"
   },
   {
     "id": "menus.row-menu.hide-helpers",
@@ -1061,7 +1061,7 @@
     "kind": "menu",
     "text": "Hide Helpers",
     "when": "You right-click an agent whose helpers are showing.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:382"
+    "source": "Sources/ZenoMac/ContextMenus.swift:379"
   },
   {
     "id": "menus.row-menu.leave-group",
@@ -1069,7 +1069,7 @@
     "kind": "menu",
     "text": "Leave Group",
     "when": "You right-click the envelope on an agent's row.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:378"
+    "source": "Sources/ZenoMac/ContextMenus.swift:375"
   },
   {
     "id": "menus.row-menu.delete-group",
@@ -1077,7 +1077,7 @@
     "kind": "menu",
     "text": "Delete Group…",
     "when": "You right-click the envelope on an agent's row.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:379"
+    "source": "Sources/ZenoMac/ContextMenus.swift:376"
   },
   {
     "id": "menus.color.title",
@@ -1085,7 +1085,7 @@
     "kind": "menu",
     "text": "Color",
     "when": "You right-click a row or a tab.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:246"
+    "source": "Sources/ZenoMac/ContextMenus.swift:245"
   },
   {
     "id": "menus.color.none",
@@ -1093,7 +1093,7 @@
     "kind": "menu",
     "text": "None",
     "when": "You open the Color submenu.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:384"
+    "source": "Sources/ZenoMac/ContextMenus.swift:381"
   },
   {
     "id": "menus.color.name",
@@ -1109,7 +1109,7 @@
     "kind": "menu",
     "text": "Custom Color…",
     "when": "You open the Color submenu.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:385"
+    "source": "Sources/ZenoMac/ContextMenus.swift:382"
   },
   {
     "id": "menus.tab-menu.new-on-machine",
@@ -1125,7 +1125,7 @@
     "kind": "menu",
     "text": "Copy Tab ID",
     "when": "You right-click a tab.",
-    "source": "Sources/ZenoMac/ContextMenus.swift:376"
+    "source": "Sources/ZenoMac/ContextMenus.swift:373"
   },
   {
     "id": "menus.quick.copy",
@@ -1133,7 +1133,7 @@
     "kind": "menu",
     "text": "Copy",
     "when": "You right-click the quick terminal.",
-    "source": "Sources/ZenoMac/QuickTerminalController.swift:156"
+    "source": "Sources/ZenoMac/QuickTerminalController.swift:157"
   },
   {
     "id": "menus.quick.paste",
@@ -1141,7 +1141,7 @@
     "kind": "menu",
     "text": "Paste",
     "when": "You right-click the quick terminal.",
-    "source": "Sources/ZenoMac/QuickTerminalController.swift:158"
+    "source": "Sources/ZenoMac/QuickTerminalController.swift:159"
   },
   {
     "id": "menus.quick.hide",
@@ -1149,7 +1149,7 @@
     "kind": "menu",
     "text": "Hide Quick Terminal",
     "when": "You right-click the quick terminal.",
-    "source": "Sources/ZenoMac/QuickTerminalController.swift:162"
+    "source": "Sources/ZenoMac/QuickTerminalController.swift:163"
   },
   {
     "id": "menus.action.tour-resume",
@@ -1157,7 +1157,7 @@
     "kind": "menu",
     "text": "Resume Zeno Tour",
     "when": "You search the omni bar for the tour's actions.",
-    "source": "plugins/tour/init.lua:1023"
+    "source": "plugins/tour/init.lua:1499"
   },
   {
     "id": "menus.action.tour-spotlight",
@@ -1165,6 +1165,6 @@
     "kind": "menu",
     "text": "Toggle Tour Spotlight",
     "when": "You search the omni bar for the tour's actions.",
-    "source": "plugins/tour/init.lua:1082"
+    "source": "plugins/tour/init.lua:1505"
   }
 ]

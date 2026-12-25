@@ -61,7 +61,7 @@
     "kind": "tooltip",
     "text": "{details}, zoomed",
     "when": "You hover the header of a zoomed pane. Follows the pane's details, which match the agent list's.",
-    "source": "Sources/ZenoMac/PaneHeader.swift:476"
+    "source": "Sources/ZenoMac/PaneHeader.swift:482"
   },
   {
     "id": "panes.progress.label",
@@ -69,7 +69,7 @@
     "kind": "label",
     "text": "Progress",
     "when": "VoiceOver reads the progress bar in a pane's header.",
-    "source": "Sources/ZenoMac/PaneHeader.swift:428"
+    "source": "Sources/ZenoMac/PaneHeader.swift:427"
   },
   {
     "id": "panes.progress.failed-label",
@@ -77,7 +77,7 @@
     "kind": "label",
     "text": "Progress, failed",
     "when": "VoiceOver reads the progress bar after the program reported a failure.",
-    "source": "Sources/ZenoMac/PaneHeader.swift:428"
+    "source": "Sources/ZenoMac/PaneHeader.swift:434"
   },
   {
     "id": "panes.progress.failed",
@@ -85,7 +85,7 @@
     "kind": "state",
     "text": "Failed",
     "when": "VoiceOver reads the value of a failed progress bar.",
-    "source": "Sources/ZenoMac/PaneHeader.swift:431"
+    "source": "Sources/ZenoMac/PaneHeader.swift:437"
   },
   {
     "id": "panes.progress.percent",
@@ -93,7 +93,7 @@
     "kind": "state",
     "text": "{percent} percent",
     "when": "VoiceOver reads the value of a progress bar.",
-    "source": "Sources/ZenoMac/PaneHeader.swift:431"
+    "source": "Sources/ZenoMac/PaneHeader.swift:427"
   },
   {
     "id": "panes.paste.image",
@@ -101,7 +101,7 @@
     "kind": "label",
     "text": "Pasting image…",
     "when": "You pasted an image and it is being sent to the pane.",
-    "source": "Sources/ZenoMac/PaneChrome.swift:296"
+    "source": "Sources/ZenoMac/PaneChrome.swift:304"
   },
   {
     "id": "panes.paste.files",
@@ -109,7 +109,7 @@
     "kind": "label",
     "text": "Copying files…",
     "when": "You dropped files on a pane on an SSH machine and they are being copied there.",
-    "source": "Sources/ZenoMac/PaneChrome.swift:429"
+    "source": "Sources/ZenoMac/PaneChrome.swift:438"
   },
   {
     "id": "panes.placeholder.unreachable",
@@ -125,7 +125,7 @@
     "kind": "placeholder",
     "text": "Find",
     "when": "You open the find bar with cmd+f.",
-    "source": "Sources/ZenoMac/FindBar.swift:61"
+    "source": "Sources/ZenoMac/FindBar.swift:64"
   },
   {
     "id": "panes.find.position",
@@ -157,7 +157,7 @@
     "kind": "state",
     "text": "COPY",
     "when": "Copy mode is on and nothing is selected.",
-    "source": "crates/zeno-core/src/copy_mode.rs:101"
+    "source": "crates/zeno-core/src/copy_mode.rs:109"
   },
   {
     "id": "panes.copy-mode.visual",
@@ -165,7 +165,7 @@
     "kind": "state",
     "text": "VISUAL",
     "when": "Copy mode is selecting by character.",
-    "source": "crates/zeno-core/src/copy_mode.rs:102"
+    "source": "crates/zeno-core/src/copy_mode.rs:110"
   },
   {
     "id": "panes.copy-mode.line",
@@ -173,7 +173,7 @@
     "kind": "state",
     "text": "LINE",
     "when": "Copy mode is selecting whole lines.",
-    "source": "crates/zeno-core/src/copy_mode.rs:103"
+    "source": "crates/zeno-core/src/copy_mode.rs:111"
   },
   {
     "id": "panes.copy-mode.block",
@@ -181,7 +181,7 @@
     "kind": "state",
     "text": "BLOCK",
     "when": "Copy mode is selecting a rectangle.",
-    "source": "crates/zeno-core/src/copy_mode.rs:104"
+    "source": "crates/zeno-core/src/copy_mode.rs:112"
   },
   {
     "id": "panes.copy-mode.pill",
@@ -221,6 +221,14 @@
     "kind": "tooltip",
     "text": "Opened link",
     "when": "Names the arrow icon on the pill for VoiceOver.",
-    "source": "Sources/ZenoMac/OpenUrlNotice.swift:110"
+    "source": "Sources/ZenoMac/OpenUrlNotice.swift:109"
+  },
+  {
+    "id": "panes.drag.out",
+    "group": "Dragging a pane",
+    "kind": "label",
+    "text": "Let go to open in a new window",
+    "when": "You drag a pane by its header outside every window. A picture of the pane follows the pointer.",
+    "source": "Sources/ZenoMac/PaneDragOut.swift:29"
   }
 ]
