@@ -621,8 +621,23 @@ t.case("zooming or floating the other pane is explained, and does not finish the
   t.advance("2s")
   has(markdown(), "That zoomed `birch`.")
   t.eq(card().title, "3/10  Zoom one pane")
+  -- The zoom hides every other pane, and a card that points at a hidden one is hidden too.
+  t.eq(t.overlays()[1].spec.at.pane, birch.id)
+  zoomed {}
+  t.overlay_applied("guide", { effect = "tab.unzoomed" })
+  t.eq(t.overlays()[1].spec.at.pane, otter.id)
+  t.eq(t.overlays()[1].spec.observe, "tab.zoomed")
+  has(markdown(), "`birch` stays open")
+
+  zoomed { birch.id }
+  t.advance("2s")
+  -- The window can report the end of the zoom after the card hears of it.
+  t.overlay_applied("guide", { effect = "tab.unzoomed" })
+  t.eq(card().title, "3/10  Zoom one pane")
   zoomed {}
   t.advance("2s")
+  t.eq(t.overlays()[1].spec.at.pane, otter.id)
+  t.eq(t.overlays()[1].spec.observe, "tab.zoomed")
   has(markdown(), "`birch` stays open")
   t.overlay_action("guide", "skip")
 
