@@ -93,17 +93,16 @@ local READ = { "back", "run", "pause", "skip" }
 local RUN = { "back", "pause", "skip" }
 local RECAP = { "back", "continue", "replay", "pause" }
 
--- Finishes the demo agent's pane, which takes the second pane's place.
+-- Finishes the demo agent's pane, which opens under the second pane and leaves it open.
 local function agent_started(birch)
   local made = t.expect_intent { intent = "new" }
   assert(made.run:find("agent.sh", 1, true), made.run)
   assert(made.run:find("exec /bin/sh", 1, true), made.run)
   t.eq(made.env.ZDOTDIR, made.env.ZENO_TOUR_DIR)
-  t.eq(made.placement, { beside = birch.id, split = "right" })
+  t.eq(made.placement, { beside = birch.id, split = "down" })
   local maple = t.pane { callsign = "maple" }
   t.finish(made, "done", { pane = maple.id, callsign = "maple" })
-  local closed = t.expect_intent { intent = "close" }
-  t.eq(closed.pane, birch.id)
+  t.expect_no_intent()
   return maple
 end
 
@@ -176,13 +175,18 @@ t.case("Act 1 binds the live pane, checks each effect, and names both panes", fu
   t.eq(card().title, "5/10  Watch agents at a glance")
 end)
 
-t.case("Step 5 opens a tiled demo when the only practice pane is floating", function()
+t.case("Step 5 tiles the only practice pane again before the demo agent opens", function()
   local otter, _, tab = start_practice_window()
   t.overlay_action("guide", "begin")
   for _ = 1, 3 do t.overlay_action("guide", "skip") end
   t.update_pane(otter, { floating = { scope = "tab", tab = tab } })
   t.overlay_applied("guide")
 
+  local tiled = t.expect_intent { intent = "workspace.batch" }
+  t.eq(tiled.changes, { { verb = "pane.move", pane = otter.id, floating = false } })
+  t.expect_no_intent()
+  t.update_pane(otter, { floating = t.null })
+  t.finish(tiled, "done")
   local made = t.expect_intent { intent = "new" }
   t.eq(made.placement, { tab = tab })
   t.finish(made, "refused", { reason = "cannot" })
@@ -196,9 +200,10 @@ t.case("Step 5 opens a tiled demo when the only practice pane is floating", func
 end)
 
 t.case("a tour paused beside its demo agent resumes on a pane that is still open", function()
-  local otter, _, tab = start_practice_window()
+  local otter = start_practice_window()
   t.overlay_action("guide", "begin")
-  local maple = agent_started(through_act_one(otter))
+  local birch = through_act_one(otter)
+  local maple = agent_started(birch)
   t.eq(t.overlays()[1].spec.at.pane, maple.id)
 
   -- Pausing stops the demo agent, whose pane closes with it.
@@ -212,7 +217,7 @@ t.case("a tour paused beside its demo agent resumes on a pane that is still open
   t.eq(t.overlays()[1].spec.at.pane, otter.id)
 
   local made = t.expect_intent { intent = "new" }
-  t.eq(made.placement, { tab = tab })
+  t.eq(made.placement, { beside = birch.id, split = "down" })
   local rowan = t.pane { callsign = "rowan" }
   t.finish(made, "done", { pane = rowan.id, callsign = "rowan" })
   t.eq(t.overlays()[1].spec.at.pane, rowan.id)
@@ -222,19 +227,13 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   local otter = start_practice_window()
   t.overlay_action("guide", "begin")
   local birch = through_act_one(otter)
-  -- Step 4 left the first pane floating.
-  t.update_pane(otter, { floating = { scope = "tab" } })
 
-  -- Step 5: the demo agent starts in a pane of its own, writes nothing but its scripts and its
-  -- cues, and takes the second pane's place; the floating first pane goes back into the split.
+  -- Step 5: the demo agent starts in a pane of its own, and writes nothing but its scripts and
+  -- its cues.
   t.eq(card().title, "5/10  Watch agents at a glance")
   t.eq(card().status, "Starting an offline demo agent...")
   t.eq(button_ids(), READ)
   local maple = agent_started(birch)
-  local tiled = t.expect_intent { intent = "pane.move", floating = false }
-  t.eq(tiled.pane, otter.id)
-  t.eq(tiled.tab, nil)
-  t.eq(tiled.split, nil)
   t.eq(card().status, t.null)
   has(markdown(), "`maple` is an offline demo agent")
   t.eq(t.overlays()[1].spec.at.role, "sidebar.row")
@@ -361,6 +360,20 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   -- The agent's side is then 0.6 of the tab, of which a fifth of the tab is a third.
   t.eq({ agent[2].pane, agent[2].direction }, { cedar.id, "right" })
   near(agent[2].by_fraction, 2 / 3 - 0.6)
+
+  -- The person's own second pane above the two of them changes none of that.
+  local birch_above = {
+    axis = "columns", ratio = 0.5, first = leaf(otter),
+    second = {
+      axis = "rows", ratio = 0.5, first = leaf(birch),
+      second = { axis = "columns", ratio = 0.6, first = leaf(maple), second = leaf(cedar) },
+    },
+  }
+  laid_out(birch_above)
+  local below = widened("first")
+  t.eq({ below[1].pane, below[1].direction }, { otter.id, "right" })
+  t.eq({ below[2].pane, below[2].direction }, { cedar.id, "left" })
+  near(below[2].by_fraction, 0.1)
 
   -- In a narrow tab the canvas can sit to the left of the first pane instead.
   laid_out {
@@ -592,15 +605,6 @@ t.case("zooming or floating the other pane is explained, and does not finish the
   t.update_pane(otter, { floating = { scope = "window", window = window } })
   t.advance("2s")
   has(markdown(), "`otter` now floats over every tab of this window")
-  t.update_pane(otter, { floating = t.null })
-  -- Left floating, the second pane still makes way for the demo agent.
-  t.update_pane(birch, { floating = { scope = "tab", tab = tab } })
-  t.overlay_action("guide", "skip")
-  local made = t.expect_intent { intent = "new" }
-  t.eq(made.placement, { tab = tab })
-  local maple = t.pane { callsign = "maple" }
-  t.finish(made, "done", { pane = maple.id, callsign = "maple" })
-  t.eq(t.expect_intent { intent = "close" }.pane, birch.id)
 end)
 
 t.case("toggle tour spotlight switches emphasis and requires an active overlay", function()

@@ -16,9 +16,10 @@ use zeno::proto::{
     OpenWindow, OverlayCardView, OverlayLayout, OverlayMeasuredCard, OverlayPresentation,
     OverlayPresented, OverlayRect, OverlayResponse, OverlayTargetGeometry, OverlayTargetRole,
     OverlayVisibility, OverlaysChanged, PickBannerAnswer, PressNumberedChord, ReadWindow,
-    ReplyToBanner, Request, Response, RunAction, SearchOmniBar, SetFloatingPane, SetWindowFrame,
-    SplitPane, Startup, Window, WindowFocus, WindowFrame, WindowRect, event, markdown_block,
-    omni_bar_item, overlay_response, program_status, request, response, set_floating_pane,
+    ReplyToBanner, Request, ResizePane, Response, RunAction, SearchOmniBar, SetFloatingPane,
+    SetWindowFrame, SplitPane, Startup, Window, WindowFocus, WindowFrame, WindowRect, event,
+    markdown_block, omni_bar_item, overlay_response, program_status, request, response,
+    set_floating_pane,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -171,8 +172,13 @@ fn reach_replayed_canvas(window: &str, first: &str) -> (String, OverlaysChanged)
             .any(|card| title(card) == "3/10  Zoom one pane" && card.generation != generation)
     });
     press_shown(window, &unzoom, "3/10  Zoom one pane", "skip");
+    // Skipped while zoomed, the step leaves no pane hidden for the next one.
     let floating = until_cards(window, |cards| has(cards, "4/10  Float "));
-    zoom_gesture(window, "practice-unzoom");
+    until(
+        "the tour to show every pane again",
+        || read_window(window).places.iter().any(|place| place.pane_id == second.pane_id),
+        || format!("{:?}", read_window(window).places),
+    );
     show(window, &floating);
     float_practice_pane(window, first);
 
@@ -199,7 +205,9 @@ fn reach_replayed_canvas(window: &str, first: &str) -> (String, OverlaysChanged)
     press_shown(window, &replayed, "5/10  Watch agents at a glance", "continue");
     leave_helper_step(window);
     let canvas = open_canvas(window);
-    assert!(read_window(window).places.iter().any(|place| place.pane_id == extra.pane_id));
+    for pane in [&extra.pane_id, &second.pane_id] {
+        assert!(read_window(window).places.iter().any(|place| place.pane_id == *pane));
+    }
     (agent, canvas)
 }
 
@@ -587,14 +595,54 @@ fn demo_after_floating_the_practice_pane(daemon: &Daemon) -> (String, OverlaysCh
     ] {
         press_shown(&practice, &shown, &pressing, button);
         shown = until_cards(&practice, |cards| has(cards, next));
+        if next.starts_with("2/10") {
+            // Nobody made the split, so the tour opens the second pane the step asks about.
+            shown = until_ready(&practice, next);
+            until(
+                "the keyboard to leave the pane the person is asked to go back to",
+                || keyboard_in(&practice).is_some_and(|keyboard| keyboard != pane),
+                || format!("{:?}", keyboard_in(&practice)),
+            );
+            widen(&practice, &pane);
+        }
         pressing = next.to_string();
         button = "skip";
     }
+    let widened = width_of(&practice, &pane);
+    assert!(widened > 0.6, "the first pane kept {widened} of the tab");
+    press_shown(&practice, &shown, "4/10  Float ", "back");
+    advance(&practice, "3/10  Zoom one pane", "skip");
+    shown = until_cards(&practice, |cards| has(cards, "4/10  Float "));
+    assert!((width_of(&practice, &pane) - widened).abs() < 0.01, "a step changed the split");
     show(&practice, &shown);
     float_practice_pane(&practice, &pane);
 
     let ready = until_ready(&practice, "5/10  Watch agents at a glance");
     (practice, ready)
+}
+
+fn widen(window: &str, pane: &str) {
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::ResizePane(ResizePane {
+            daemon_id: "local".into(),
+            pane_id: pane.into(),
+            direction: "right".into(),
+            amount: 0.2,
+            ..ResizePane::default()
+        }),
+    )));
+    until(
+        "the practice split to be resized",
+        || width_of(window, pane) > 0.6,
+        || format!("{:?}", read_window(window).places),
+    );
+}
+
+/// What share of the tab's width a pane has.
+fn width_of(window: &str, pane: &str) -> f32 {
+    let places = read_window(window).places;
+    places.iter().find(|place| place.pane_id == pane).map_or(0.0, |place| place.width)
 }
 
 fn float_practice_pane(window: &str, pane: &str) {
