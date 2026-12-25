@@ -581,7 +581,7 @@ public final class ZenoWindow: NSObject {
       view.host.onLink = { [weak self] url, group in
         self?.open(messageLink: url, daemon: group.daemon, group: group.group)
       }
-      view.host.thread.onMessagesMoved = { [weak self] in self?.overlays.setNeedsLayout() }
+      view.host.thread.onMessagesMoved = { [weak self] in self?.overlays.messagesMoved() }
       return view
     }
     guard let info = pane.canvas else { return SurfaceView(frame: .zero) }
