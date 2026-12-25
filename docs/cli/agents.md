@@ -949,7 +949,8 @@ can be reopened, so the parent comes back rather than a helper that closed just 
 back under its id, its callsign and its name, in the directory it was
 in, and where it was in its tab: exactly there when the tab has not changed, else beside a pane it
 was beside, else at the tab's end. A pane whose tab closed with it comes back in a new tab
-with the old tab's name. An agent whose harness reported its session (`zeno docs harnesses`) is
+with the old tab's name, and the other panes of that tab then go back into the new one the same
+way. An agent whose harness reported its session (`zeno docs harnesses`) is
 started again in that session with the flags it ran with, as a daemon restart brings it back, and
 messages reach it again, since it is the same pane. What was on its screen is not kept. A pane that
 ran no agent, or whose agent reported no session, comes back as a shell.

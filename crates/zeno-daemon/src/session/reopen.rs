@@ -386,7 +386,7 @@ impl Session {
     }
 
     fn reopen_document(&mut self, starting: ReopeningDocument, mut record: proto::Pane) -> Reply {
-        let ReopeningDocument { closed, target, label, callsign, callsign_taken, name_taken } =
+        let ReopeningDocument { closed, mut target, label, callsign, callsign_taken, name_taken } =
             starting;
         let name = closed.pane.name.clone();
         self.release_pane(&name, &target);
@@ -399,7 +399,7 @@ impl Session {
         record.reopened_after = closed.pane.episodes.reopened_after();
         let reopened_after = record.reopened_after;
         self.open_document(record, closed.pane.hidden_from);
-        self.closed.retain(|closed| closed.pane.name != name);
+        self.no_longer_closed(&name, &mut target);
         self.rejoin_helpers(&name, reopened_after);
         let (tab, made_tab) = self.place_reopen_target(&name, target);
         self.record_pane(&name, PaneEvent::Reopened);
@@ -449,7 +449,7 @@ impl Session {
         mut reopening: Reopening,
         process: pty::Started,
     ) -> Reply {
-        let StartedPane { grid, program, target } = started;
+        let StartedPane { grid, program, mut target } = started;
         let saved = &reopening.closed.pane;
         record.color.clone_from(&saved.color);
         let parent = saved.parent.as_deref();
@@ -502,7 +502,7 @@ impl Session {
             self.reopen_failed(&reopening.closed);
             return reply;
         }
-        self.closed.retain(|closed| closed.pane.name != record.pane);
+        self.no_longer_closed(&record.pane, &mut target);
         let index = self.pane_index(&record.pane).expect("the pane just opened");
         let reopened = &mut self.panes[index];
         reopened.hidden_from.clone_from(&saved.hidden_from);
@@ -551,6 +551,17 @@ impl Session {
         Reply { detail: Some(Box::new(Detail::Reopened(reopened))), ..Reply::done() }
     }
 
+    /// Forgets the closed `pane`, now open, taking the place it goes back to as remembered now:
+    /// another pane of its tab may have been brought back while this one started
+    /// ([`Session::follow_reopened_tab`]).
+    fn no_longer_closed(&mut self, pane: &str, target: &mut Target) {
+        for closed in self.closed.extract_if(.., |closed| closed.pane.name == pane) {
+            if let Target::Reopened { tab, .. } = target {
+                *tab = closed.tab;
+            }
+        }
+    }
+
     fn place_reopen_target(&mut self, pane: &str, target: Target) -> (String, bool) {
         match target {
             Target::Reopened { tab, fresh } => self.place_reopened(pane, &tab, fresh),
@@ -566,8 +577,9 @@ impl Session {
     /// Puts a reopened pane back in the tab it closed out of: where it was when that is
     /// unchanged, else beside a pane it was beside, else at the tab's end. A tab spanning
     /// machines is the window's to arrange, so it goes elsewhere. With that tab gone, a helper
-    /// joins its parent's helpers; anything else gets a tab of its own, `fresh`, named and hidden
-    /// as the old one was. Says which tab it went into, and whether it made it.
+    /// joins its parent's helpers; anything else gets a new tab, `fresh`, named and hidden as the
+    /// old one was, which the old one's other closed panes go back to. Says which tab it went
+    /// into, and whether it made it.
     pub(super) fn place_reopened(
         &mut self,
         pane: &str,
@@ -599,7 +611,18 @@ impl Session {
         let record = tab.record();
         self.tabs.push(tab);
         self.emit(Payload::TabOpened(proto::TabOpened { tab: Some(record) }));
+        if self.tab_index(&closed.name).is_none() {
+            self.follow_reopened_tab(&closed.name, &fresh);
+        }
         (fresh, true)
+    }
+
+    /// Has the panes still closed that were in the tab `gone` go back to `fresh`, which a reopen
+    /// made in its place.
+    fn follow_reopened_tab(&mut self, gone: &str, fresh: &str) {
+        for closed in self.closed.iter_mut().filter(|closed| closed.tab.name == gone) {
+            closed.tab.name = fresh.to_string();
+        }
     }
 
     /// Puts `pane` into tab `index`: between `beside` as it was when that part of the tab is
