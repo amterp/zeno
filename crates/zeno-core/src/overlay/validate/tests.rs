@@ -189,6 +189,53 @@ fn each_role_demands_its_own_identity() {
     validate("k", &chrome, &everything()).unwrap();
 }
 
+fn on_message() -> Draft {
+    Draft {
+        window: Some("w1".into()),
+        at: DraftAnchor {
+            daemon: Some("laptop".into()),
+            group: Some("review".into()),
+            number: Some(4),
+            ..at("message")
+        },
+        ..hud_with_side()
+    }
+}
+
+#[test]
+fn a_message_is_named_by_its_daemon_group_and_number_in_a_named_window() {
+    let spec = validate("k", &on_message(), &everything()).unwrap();
+    let named = MessageRef { daemon: "laptop".into(), group: "review".into(), number: 4 };
+    assert_eq!(spec.anchor.target, Target::Message(named));
+    assert_eq!(validate("k", &Draft::from(&spec), &everything()).unwrap(), spec);
+
+    let with = |change: &dyn Fn(&mut Draft)| {
+        let mut draft = on_message();
+        change(&mut draft);
+        draft
+    };
+    let incomplete = "needs at.daemon, at.group and at.number";
+    assert_invalid(&with(&|d| d.window = None), "needs window or tab");
+    assert_invalid(&with(&|d| d.at.daemon = None), incomplete);
+    assert_invalid(&with(&|d| d.at.group = None), incomplete);
+    assert_invalid(&with(&|d| d.at.number = None), incomplete);
+    assert_invalid(&with(&|d| d.at.number = Some(0)), incomplete);
+    assert_invalid(&with(&|d| d.at.pane = Some("p1".into())), "takes no at.pane");
+    assert_invalid(&with(&|d| d.observe = Some("pane.selected".into())), "observe needs");
+    let mut elsewhere = hud_with_side();
+    elsewhere.at.group = Some("review".into());
+    assert_invalid(&elsewhere, "takes no at.group or at.number");
+
+    let remote = context(Scope::Remote { daemon: "laptop" }, Features::all());
+    assert_eq!(rejected(&on_message(), &remote).code, RejectionCode::WrongScope);
+    let older = Features::all().missing(Features::NONE.with(Feature::Message));
+    assert_eq!(
+        require_features(&spec, older).unwrap_err().code,
+        RejectionCode::PeerTooOld,
+        "a window from before the role is sent none of it"
+    );
+}
+
 fn hud_with_side() -> Draft {
     Draft { at: on_pane("pane.header"), card: Some(text_card("hi")), ..Draft::default() }
 }

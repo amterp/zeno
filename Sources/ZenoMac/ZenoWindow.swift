@@ -581,6 +581,7 @@ public final class ZenoWindow: NSObject {
       view.host.onLink = { [weak self] url, group in
         self?.open(messageLink: url, daemon: group.daemon, group: group.group)
       }
+      view.host.thread.onMessagesMoved = { [weak self] in self?.overlays.setNeedsLayout() }
       return view
     }
     guard let info = pane.canvas else { return SurfaceView(frame: .zero) }
@@ -2901,9 +2902,30 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
       )
     case .window:
       return (.rect(overlaySafeRect(in: root)), [])
+    case .message:
+      let group = ConversationGroup(daemon: target.daemonID, group: target.group)
+      return messagePlace(target.number, in: group, root: root)
     case .unspecified, .UNRECOGNIZED:
       return (.absent(.gone), [])
     }
+  }
+
+  /// Where a message is apart from its banner, which the core places: its line in a conversation
+  /// on screen, or else its group's card in the sidebar.
+  private func messagePlace(_ number: UInt64, in group: ConversationGroup, root: NSView)
+    -> (place: OverlayGeometry.Place, covers: [CGRect])
+  {
+    for pane in tabView.onScreen {
+      guard let conversation = tabView.chrome(for: pane)?.content as? ConversationPaneView,
+        conversation.group == group, let hosting = conversation.host.hosting,
+        let rect = conversation.host.thread.messageRects[number]
+      else { continue }
+      return (.view(hosting, rect: rect), covers(over: pane, in: root))
+    }
+    guard split.sidebarVisible, let card = sidebar.needsYou.view(ofGroup: group) else {
+      return (.absent(.hidden), [])
+    }
+    return (.view(card), [])
   }
 
   /// A link in a card's text, under the policy for the machine that published the card: one

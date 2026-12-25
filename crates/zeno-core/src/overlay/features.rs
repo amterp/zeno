@@ -38,10 +38,12 @@ pub enum Feature {
     Composer,
     /// `observe`: confirmed human effects.
     Observe,
+    /// The `message` role.
+    Message,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 10] = [
+    pub const ALL: [Feature; 11] = [
         Feature::Placement,
         Feature::Stacks,
         Feature::Expiry,
@@ -52,6 +54,7 @@ impl Feature {
         Feature::Choices,
         Feature::Composer,
         Feature::Observe,
+        Feature::Message,
     ];
 
     pub fn name(self) -> &'static str {
@@ -66,6 +69,7 @@ impl Feature {
             Feature::Choices => "choices",
             Feature::Composer => "composer",
             Feature::Observe => "observe",
+            Feature::Message => "message",
         }
     }
 
@@ -82,6 +86,7 @@ impl Feature {
             Feature::Choices => 8,
             Feature::Composer => 9,
             Feature::Observe => 10,
+            Feature::Message => 11,
         }
     }
 
@@ -99,7 +104,7 @@ impl Feature {
             | Feature::Emphasis
             | Feature::LinkPreviews => Phase::Overlays,
             Feature::Choices | Feature::Composer => Phase::Replies,
-            Feature::Observe => Phase::Practice,
+            Feature::Observe | Feature::Message => Phase::Practice,
         }
     }
 
@@ -124,7 +129,8 @@ pub const RUNTIME: Features = Features::NONE
     .with(Feature::LinkPreviews)
     .with(Feature::Choices)
     .with(Feature::Composer)
-    .with(Feature::Observe);
+    .with(Feature::Observe)
+    .with(Feature::Message);
 
 impl Features {
     pub const NONE: Features = Features(0);
@@ -201,6 +207,9 @@ impl Features {
         }
         if let Target::TerminalMatch { .. } = spec.anchor.target {
             needed = needed.with(Feature::LinkPreviews);
+        }
+        if let Target::Message(_) = spec.anchor.target {
+            needed = needed.with(Feature::Message);
         }
         if spec.ttl_ms.is_some() {
             needed = needed.with(Feature::Expiry);
@@ -283,7 +292,7 @@ mod tests {
     #[test]
     fn wire_numbers_are_stable_and_distinct() {
         let numbers: Vec<i32> = Feature::ALL.iter().map(|f| f.wire()).collect();
-        assert_eq!(numbers, (1..=10).collect::<Vec<_>>());
+        assert_eq!(numbers, (1..=11).collect::<Vec<_>>());
         for feature in Feature::ALL {
             assert_eq!(Feature::from_wire(feature.wire()), Some(feature));
         }

@@ -18,6 +18,7 @@ fn beside(id: &str, at: &str, side: Side) -> CardRequest {
     CardRequest {
         id: id.into(),
         target: at.into(),
+        target_card: None,
         placement: Placement::Beside { side, gap_pt: 8.0 },
         layer: Layer::Guide,
         sequence: 1,
@@ -32,6 +33,7 @@ fn inside(id: &str, at: &str, position: Position, sequence: u64) -> CardRequest 
     CardRequest {
         id: id.into(),
         target: at.into(),
+        target_card: None,
         placement: Placement::Inside { position, inset_pt: 16.0 },
         layer: Layer::Hud,
         sequence,
@@ -754,6 +756,7 @@ fn message(id: &str, sequence: u64) -> CardRequest {
     CardRequest {
         id: id.into(),
         target: WINDOW_TARGET.into(),
+        target_card: None,
         placement: Placement::Inside { position: Position::TopRight, inset_pt: 8.0 },
         layer: Layer::Messages,
         sequence,
@@ -778,6 +781,32 @@ fn messages_stand_first_in_a_shared_corner_and_plugin_cards_stack_past_them() {
     assert_eq!((first.right(), first.y_pt), (SAFE.right() - 8.0, 8.0));
     assert!(second.y_pt > first.bottom(), "the second message stands below the first");
     assert!(hud.y_pt > second.bottom(), "a plugin's card yields the corner to messages");
+}
+
+#[test]
+fn a_card_points_at_the_message_card_it_names_and_at_the_shells_target_once_that_is_gone() {
+    let row = Rect::new(0.0, 300.0, 200.0, 40.0);
+    let mut guide = beside("guide", "message:local/g#4", Side::Auto);
+    guide.target_card = Some("msg.local/g#4".into());
+    guide.emphasis = Emphasis::Ring;
+    let geometry = geometry(
+        vec![target("message:local/g#4", row)],
+        &[("guide", 300.0, 100.0), ("msg.local/g#4", 380.0, 80.0)],
+    );
+
+    let layout = place(&geometry, &[guide.clone(), message("msg.local/g#4", 1)]);
+    let banner = placement(&layout, "msg.local/g#4").rect.unwrap();
+    let shown = placement(&layout, "guide");
+    assert_eq!(shown.ring, Some(banner));
+    assert!(!shown.rect.unwrap().overlaps(&banner));
+
+    let layout = place(&geometry, &[guide.clone()]);
+    assert_eq!(placement(&layout, "guide").ring, Some(row));
+
+    guide.emphasis = Emphasis::Spotlight;
+    let layout = place(&geometry, &[guide, message("msg.local/g#4", 1)]);
+    let lit = layout.spotlight.unwrap().cutout;
+    assert_eq!(lit, banner.outset(SPOTLIGHT_OUTSET_PT));
 }
 
 #[test]

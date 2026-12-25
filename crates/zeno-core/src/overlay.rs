@@ -43,7 +43,7 @@ pub use observe::{Credit, Gesture, Invocation, MAX_PENDING_GESTURES, Observer, O
 pub use spec::{
     Anchor, Body, Button, Card, Choice, Composer, Draft, DraftAnchor, DraftBody, DraftButton,
     DraftCard, DraftChoice, DraftComposer, DraftLinkPreview, Effect, Emphasis, LinkPreview,
-    OverlaySpec, PaneRef, Placement, Position, PreviewLoad, Role, Side, Target, Tone,
+    MessageRef, OverlaySpec, PaneRef, Placement, Position, PreviewLoad, Role, Side, Target, Tone,
 };
 pub use validate::{
     Context, DEFAULT_GAP_PT, DEFAULT_SUBMIT_LABEL, Limits, MAX_ACTIONS, MAX_CHOICES, MAX_GAP_PT,

@@ -171,6 +171,9 @@ final class ConversationThread: ObservableObject {
   /// core forgets that when the conversation comes back on screen.
   private(set) var applied = 0
   var onSeen: ((ConversationGroup, _ through: UInt64, _ atEnd: Bool) -> Void)?
+  /// The part of each message on screen, by its number, in the hosting view's coordinates.
+  private(set) var messageRects: [UInt64: CGRect] = [:]
+  var onMessagesMoved: (() -> Void)?
   private var telling = false
 
   func apply(_ changed: Zeno_ConversationChanged) {
@@ -182,6 +185,12 @@ final class ConversationThread: ObservableObject {
     shown = changed
     if group != before { returning = nil }
     if let group, group != before || loadsAgain { opening += 1 }
+  }
+
+  func place(message seq: UInt64, at rect: CGRect?) {
+    guard messageRects[seq] != rect else { return }
+    messageRects[seq] = rect
+    onMessagesMoved?()
   }
 
   func startSeen(of seq: UInt64) {
@@ -928,6 +937,18 @@ struct ConversationThreadView: View {
               }
             }
             .onDisappear { thread.notShowing(entry.id) }
+            .onGeometryChange(for: CGRect?.self) {
+              Self.partOnScreen($0)
+            } action: { rect in
+              if case .message(let message) = entry.row.kind {
+                thread.place(message: message.seq, at: rect)
+              }
+            }
+            .onDisappear {
+              if case .message(let message) = entry.row.kind {
+                thread.place(message: message.seq, at: nil)
+              }
+            }
             .id(entry.id)
           }
           Color.clear.frame(height: 1)
@@ -1007,6 +1028,14 @@ struct ConversationThreadView: View {
     else { return nil }
     let slack = row.size.height - visible.height
     return Overlap(topPt: visible.minY, anchorY: abs(slack) < 1 ? 0 : visible.minY / slack)
+  }
+
+  nonisolated private static func partOnScreen(_ view: GeometryProxy) -> CGRect? {
+    guard let visible = view.bounds(of: .scrollView) else { return nil }
+    let shown = CGRect(origin: .zero, size: view.size).intersection(visible)
+    guard !shown.isEmpty else { return nil }
+    let origin = view.frame(in: .global).origin
+    return shown.offsetBy(dx: origin.x, dy: origin.y)
   }
 
   private func yours(among rows: [(id: String, row: Zeno_ConversationRow)]) -> Set<String> {

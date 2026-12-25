@@ -28,6 +28,8 @@ pub struct DraftAnchor {
     pub pane: Option<String>,
     pub tab: Option<String>,
     pub handle: Option<String>,
+    pub group: Option<String>,
+    pub number: Option<u64>,
     pub side: Option<String>,
     pub gap_pt: Option<f64>,
     pub position: Option<String>,
@@ -143,6 +145,9 @@ pub enum Target {
     },
     Window,
     Pane(PaneRef),
+    /// Wherever a window shows it: its banner, its line in a conversation, or its group's card
+    /// in the sidebar.
+    Message(MessageRef),
 }
 
 impl Target {
@@ -157,6 +162,7 @@ impl Target {
             Target::TerminalMatch { .. } => Role::TerminalMatch,
             Target::Window => Role::Window,
             Target::Pane(_) => Role::Pane,
+            Target::Message(_) => Role::Message,
         }
     }
 
@@ -168,17 +174,24 @@ impl Target {
             | Target::SidebarRow(pane)
             | Target::Pane(pane) => Some(pane),
             Target::WindowChrome { subject } | Target::OmniBar { subject } => subject.as_ref(),
-            Target::Tab { .. } | Target::TerminalMatch { .. } | Target::Window => None,
+            Target::Tab { .. }
+            | Target::TerminalMatch { .. }
+            | Target::Window
+            | Target::Message(_) => None,
         }
     }
 
-    pub fn subject_mut(&mut self) -> Option<&mut PaneRef> {
+    /// The daemon holding what the target names.
+    pub fn daemon_mut(&mut self) -> Option<&mut String> {
         match self {
             Target::PaneHeader(pane)
             | Target::PaneBody(pane)
             | Target::SidebarRow(pane)
-            | Target::Pane(pane) => Some(pane),
-            Target::WindowChrome { subject } | Target::OmniBar { subject } => subject.as_mut(),
+            | Target::Pane(pane) => Some(&mut pane.daemon),
+            Target::WindowChrome { subject } | Target::OmniBar { subject } => {
+                subject.as_mut().map(|pane| &mut pane.daemon)
+            }
+            Target::Message(message) => Some(&mut message.daemon),
             Target::Tab { .. } | Target::TerminalMatch { .. } | Target::Window => None,
         }
     }
@@ -189,6 +202,21 @@ impl Target {
 pub struct PaneRef {
     pub daemon: String,
     pub pane: String,
+}
+
+/// One message by the daemon holding its group and its number there.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct MessageRef {
+    pub daemon: String,
+    pub group: String,
+    pub number: u64,
+}
+
+impl MessageRef {
+    /// The id its banner goes by in a window.
+    pub fn banner_id(&self) -> String {
+        format!("msg.{}/{}#{}", self.daemon, self.group, self.number)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -202,10 +230,11 @@ pub enum Role {
     TerminalMatch,
     Window,
     Pane,
+    Message,
 }
 
 impl Role {
-    pub const ALL: [Role; 9] = [
+    pub const ALL: [Role; 10] = [
         Role::PaneHeader,
         Role::PaneBody,
         Role::SidebarRow,
@@ -215,6 +244,7 @@ impl Role {
         Role::TerminalMatch,
         Role::Window,
         Role::Pane,
+        Role::Message,
     ];
 
     pub fn name(self) -> &'static str {
@@ -228,6 +258,7 @@ impl Role {
             Role::TerminalMatch => "terminal.match",
             Role::Window => "window",
             Role::Pane => "pane",
+            Role::Message => "message",
         }
     }
 
@@ -518,6 +549,7 @@ impl From<&OverlaySpec> for Draft {
             }
             Target::TerminalMatch { handle } => (Role::TerminalMatch, None, None, handle.clone()),
             Target::Window => (Role::Window, None, None, None),
+            Target::Message(_) => (Role::Message, None, None, None),
         };
         let mut at = DraftAnchor {
             role: role.name().to_string(),
@@ -527,6 +559,11 @@ impl From<&OverlaySpec> for Draft {
             handle,
             ..DraftAnchor::default()
         };
+        if let Target::Message(message) = &spec.anchor.target {
+            at.daemon = Some(message.daemon.clone());
+            at.group = Some(message.group.clone());
+            at.number = Some(message.number);
+        }
         match spec.anchor.placement {
             Placement::Beside { side, gap_pt } => {
                 at.side = Some(side.name().to_string());
