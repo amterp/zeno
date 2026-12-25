@@ -806,11 +806,13 @@ struct ConversationTests {
     let pane = ConversationPaneView(
       group: ConversationGroup(daemon: "local", group: "g"),
       requests: ConversationRecorder().requests)
-    pane.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    // Away from the window's corner, as a pane beside others is.
+    pane.frame = NSRect(x: 900, y: 100, width: 800, height: 600)
     let window = NSWindow(
-      contentRect: pane.frame, styleMask: [.titled], backing: .buffered, defer: false)
+      contentRect: NSRect(x: 0, y: 0, width: 1700, height: 900), styleMask: [.titled],
+      backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
-    window.contentView = pane
+    window.contentView?.addSubview(pane)
     let thread = pane.host.thread
     var moves = 0
     thread.onMessagesMoved = { moves += 1 }
