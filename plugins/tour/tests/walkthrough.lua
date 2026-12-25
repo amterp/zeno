@@ -483,7 +483,8 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   local canvas_closed = t.expect_intent { intent = "close" }
   t.eq(canvas_closed.pane, cedar.id)
   t.eq(card().title, "8/10  Answer from anywhere")
-  t.eq(t.overlays()[1].spec.at.role, "window.chrome")
+  t.eq(t.overlays()[1].spec.at.role, "pane.header")
+  t.eq(t.overlays()[1].spec.at.pane, maple.id)
   t.eq(button_ids(), READ)
   t.expect_no_intent()
   t.overlay_action("guide", "run")
@@ -493,15 +494,36 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   t.eq(question.options, { "Approve", "Keep 24h", "Ask later" })
   t.eq(question.track_reply, true)
   has(question.body, "Rotate token TTL from 24h to 17h?")
+  t.group { group = "asked", members = { "@human", "@zeno" } }
+  t.post { group = "asked", author = "@zeno", to = { "@human" }, body = "Not the tour's." }
+  t.eq(t.overlays()[1].spec.at.role, "pane.header")
+  t.post { group = "asked", author = "@zeno", to = { "@human" }, via_plugin = "tour",
+    body = question.body }
+  local at = t.overlays()[1].spec.at
+  t.eq({ at.role, at.group, at.number, at.pane }, { "message", "asked", 2, t.null })
+  has(markdown(), "Pick an answer under its question.")
+
+  -- The banner takes a moment to come up. Put away for good, it leaves the card on the window.
+  t.overlay_feedback("guide", { signal = "suspended", reason = "hidden" })
+  t.overlay_feedback("guide", { signal = "visible", window = "window-2" })
+  t.advance("2s")
+  t.eq(t.overlays()[1].spec.at.role, "message")
+  t.overlay_feedback("guide", { signal = "suspended", reason = "hidden" })
+  t.advance("2s")
+  t.eq(t.overlays()[1].spec.at.role, "window.chrome")
+  has(markdown(), "Needs You")
+  t.eq(button_ids(), RUN)
   t.eq(t.run_action("canvas_reply", { ttl_hours = 12 }).exit, 1)
   -- A question still open cannot be asked afresh, so its step goes on from there.
   t.overlay_action("guide", "skip")
   t.overlay_action("guide", "back")
   t.eq(button_ids(), RUN)
+  t.eq(t.overlays()[1].spec.at.role, "message")
   t.expect_no_intent()
   t.answer_post(question.operation, { answer = "Approve" })
   t.eq(card().title, "8/10  Answer from anywhere")
   t.eq(button_ids(), RECAP)
+  t.eq(t.overlays()[1].spec.at.pane, maple.id)
   t.overlay_action("guide", "continue")
   t.eq(card().title, "9/10  Built to be programmable")
 end)
