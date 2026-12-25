@@ -41,6 +41,15 @@ final class KeyPanel: NSPanel {
     return panel
   }
 
+  /// Takes the colors of `surface`. The window itself stays clear, since a color of its own would
+  /// fill in the corners its content rounds off.
+  func wear(_ surface: ChromePalette.Surface) {
+    backgroundColor = .clear
+    contentView?.layer?.backgroundColor = surface.background.color.cgColor
+    contentView?.layer?.borderColor = surface.keycapEdge.color.cgColor
+    contentView?.layer?.borderWidth = 1
+  }
+
   static func present(_ panel: NSPanel, over window: NSWindow) {
     window.addChildWindow(panel, ordered: .above)
     panel.orderFront(nil)
