@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "compile-the-ui-map-s",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1798180481500,
+  "creator": "Alexander Terp",
+  "description": "Nothing in the gate builds `Tests/ZenoMacTests/UIMap`, so a change to a type that its screens share breaks them unseen. It happened on 2026-12-24: plugin picks gained options, and the map stopped compiling until somebody next drew it.\n\nDone when `./dev` fails on a UI map that does not compile, without drawing it.",
+  "id": "a_3NULrvpv9",
+  "position": "b8Y",
+  "provenance": "agent-approved",
+  "title": "Compile the UI map's screens in the gate",
+  "type": "chore",
+  "updated_at_millis": 1798180481500,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798180481500}
+  ]
+}

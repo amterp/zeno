@@ -12,6 +12,12 @@
       "body": "Agent-approved as a defect fix. Literal paste markers changed the command. Do not change timing or paste policy on this single observation alone.",
       "author": "Alexander Terp",
       "created_at_millis": 1797709669291
+    },
+    {
+      "id": "c_3NUlbOroG",
+      "body": "2026-12-25: reproduced in /bin/zsh in a plain terminal with no Zeno. An Esc typed at the prompt and then a paste gives bad pattern: [200~printf, even a second later; Ctrl+V does the same. Pastes 0 to 1500 ms after zsh started all ran, so startup timing is not the cause. What pressed Esc that day is unknown. Recommend closing it: a fix would change how pastes work, on one observation. The owner's call.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181470503
     }
   ],
   "created_at_millis": 1797709668972,
@@ -25,7 +31,7 @@
   ],
   "title": "Check why a fresh zsh pane saw literal paste markers from pane send",
   "type": "bug",
-  "updated_at_millis": 1797709669291,
+  "updated_at_millis": 1798181470503,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797709668972}
   ]

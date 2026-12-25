@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NU8V43md",
+      "body": "Done in f344071e9, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798179967420
+    }
+  ],
   "created_at_millis": 1797921563135,
   "creator": "Alexander Terp",
   "description": "Scroll down in an open conversation, choose another tab and come back: the thread has moved back toward its beginning. The messages are all there.\n\nFound by QA on 2026-12-21 (f080), in 3 of 3 switches over two conversations, by one explorer in a headless Zeno. Not repeated since. The steps use one message of 30 paragraphs.\n\nProbable cause, from reading and not tried: a conversation shown again counts as a new opening, and `ThreadScroll.next` in `Sources/ZenoMac/Conversation.swift` answers every new opening with the unread line, or the end. That suits a conversation that was closed, and not one whose tab was only out of sight.\n\nDone when coming back to a tab shows its conversation where it was left, and opening a closed one still goes to the unread line.",
   "id": "a_3LjiDiRHy",
-  "position": "b7i",
+  "position": "Ydq",
   "provenance": "agent-approved",
   "title": "Going to another tab and back loses your place in a conversation",
   "type": "bug",
-  "updated_at_millis": 1797921563135,
+  "updated_at_millis": 1798179967762,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797921563135}
+    {"field":"column","value":"backlog-lo","at":1797921563135},
+    {"field":"column","value":"done","at":1798179967762}
   ]
 }

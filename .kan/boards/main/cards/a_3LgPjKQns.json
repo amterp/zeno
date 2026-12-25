@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NU8N7sbo",
+      "body": "Done in 7e5cf7dab, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798179962492
+    }
+  ],
   "created_at_millis": 1797913702687,
   "creator": "Alexander Terp",
   "description": "A message whose first line holds Markdown, such as `Which **side**?`, shows the asterisks in the Needs you strip and drawn text in the banner and the conversation. Done when the strip shows plain text. Seen in Zeno QA on 2026-12-21.",
   "id": "a_3LgPjKQns",
-  "position": "b7W",
+  "position": "Ydy",
   "provenance": "agent-approved",
   "title": "The Needs you strip shows a message's Markdown marks",
   "type": "bug",
-  "updated_at_millis": 1797913702687,
+  "updated_at_millis": 1798179962822,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797913702687}
+    {"field":"column","value":"backlog-lo","at":1797913702687},
+    {"field":"column","value":"done","at":1798179962822}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBpii1A0",
@@ -18,13 +18,19 @@
       "body": "2026-12-24: the owner saw it played in a mock and chose to build it as shown.",
       "author": "Alexander Terp",
       "created_at_millis": 1798154495420
+    },
+    {
+      "id": "c_3NSZysZvk",
+      "body": "Done in a521f8376, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798176257228
     }
   ],
   "created_at_millis": 1797988582964,
   "creator": "Alexander Terp",
   "description": "Splits, closes and keyboard resizes slide, but zoom jumps, so the eye loses where the pane came from. The owner: \"panes splitting/resizing have an animation, but that should also apply to zooming (currently zoom is instant)\". Zoom was not part of a_3E2PHBiDf, which built the others.\n\nUse the same `[animation]` settings:\n- `push`: the zoomed pane's edges slide from its place in the split out to the full tab, and unzoom runs the same thing backwards.\n- `bloom`: nothing is created or closed, so choose a fitting fade and record the choice.\n- `instant` and Reduce Motion stay instant.\n\nCover the chord, the header's zoom icon and zooming several panes at once. Pressing zoom partway through reverses from what is on screen. Resize each terminal once, not on every frame.\n\na_3E1uyAIqL measured about 50 ms of zoom resize lag before a TUI's own redraw. The slide may hide it or show stale content for longer, so check a full-screen TUI in an SSH pane as well as a local shell.\n\nWhere: `PaneAnimationAction` in `Sources/ZenoMac/PaneAnimation.swift`, and `Sources/ZenoMac/TabView.swift`.\n\nRaised from tooling feedback a_3M4zj7lLr (2026-12-22).",
   "id": "a_3MBpiGcCQ",
-  "position": "Yze",
+  "position": "YeC",
   "provenance": "approved",
   "related": [
     "a_3E1uyAIqL",
@@ -32,8 +38,9 @@
   ],
   "title": "Animate zooming and unzooming a pane, like splits and resizes",
   "type": "enhancement",
-  "updated_at_millis": 1798154495420,
+  "updated_at_millis": 1798176257568,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797988582964}
+    {"field":"column","value":"backlog-hi","at":1797988582964},
+    {"field":"column","value":"done","at":1798176257568}
   ]
 }

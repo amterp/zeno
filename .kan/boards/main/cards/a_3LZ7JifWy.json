@@ -3,6 +3,14 @@
   "alias": "flaky-test-the-tour",
   "alias_explicit": false,
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3NUi7lkSd",
+      "body": "The test of a_3LdSqZOZM was reproduced and fixed: a second press sent before the app had heard that the card was replaced. This test presses cards the same way, so that fix probably covers it. Not reproduced here. Close it if a few gates pass without it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181336816
+    }
+  ],
   "created_at_millis": 1797896311780,
   "creator": "Alexander Terp",
   "description": "`tour_end_to_end::the_tours_demo_takes_a_canvas_reply_and_a_banner_answer` failed once in `./dev --changed` on a busy Mac on 2026-12-21 and passed twice alone. Suspected cause, not reproduced: the test presses a button on a card that was replaced a moment earlier, and the press is lost. Settle whether a press on a just-replaced card should be lost for a person too, or whether only the test is wrong.",
@@ -11,7 +19,7 @@
   "provenance": "agent-approved",
   "title": "Flaky test: the tour demo's canvas reply and banner answer",
   "type": "bug",
-  "updated_at_millis": 1797896321198,
+  "updated_at_millis": 1798181336816,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797896311780}
   ]

@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NU8U5cek",
+      "body": "Done in 3a78d2b71, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798179966813
+    }
+  ],
   "created_at_millis": 1797913018415,
   "creator": "Alexander Terp",
   "description": "After `cmd+=` in a pane, saving another `[font] size` changes every pane but that one, until `cmd+0` there. `docs/configuration.md` says all panes move, those already open included. Either the pane should move too or the guide should say that one sized by hand keeps its size.\n\nFound by QA on 2026-12-21 (f038).",
   "id": "a_3Lg7vwSiO",
-  "position": "b7S",
+  "position": "Ydr",
   "provenance": "agent-approved",
   "title": "A new [font] size does not reach a pane whose size was changed by hand",
   "type": "bug",
-  "updated_at_millis": 1797913018415,
+  "updated_at_millis": 1798179967162,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797913018415}
+    {"field":"column","value":"backlog-lo","at":1797913018415},
+    {"field":"column","value":"done","at":1798179967162}
   ]
 }

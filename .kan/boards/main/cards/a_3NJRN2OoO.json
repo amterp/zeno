@@ -6,25 +6,32 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "done",
   "comments": [
     {
       "id": "c_3NJSJWVVH",
       "body": "2026-12-24: approved. The owner asked for native scrolling controls. The exact flags are an agent's and easy to change before release.",
       "author": "Alexander Terp",
       "created_at_millis": 1798154512985
+    },
+    {
+      "id": "c_3NSmeWH5y",
+      "body": "Done in ef9afcfe9, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798176744325
     }
   ],
   "created_at_millis": 1798154477012,
   "creator": "Alexander Terp",
   "description": "An agent with a long canvas open could not scroll it or see past the visible part. `zeno canvas screenshot` saves only what shows, and only an HTML page written for it beforehand can scroll itself.\n\n- `zeno canvas scroll --pane \u003cref\u003e --to top|bottom|\u003cselector\u003e|\u003cpx\u003e` and `--by \u003cpages\u003e`, for every kind of canvas, printing the new position and the page's height.\n- `zeno canvas screenshot --full-page`, which does not move the page while somebody reads or types in it.\n\nRaised from tooling feedback a_3MeSyce77 (2026-12-24).",
   "id": "a_3NJRN2OoO",
-  "position": "b8Q",
+  "position": "Ye8",
   "provenance": "approved",
   "title": "Scroll a canvas from the CLI, and take a picture of its whole page",
   "type": "feature",
-  "updated_at_millis": 1798154512985,
+  "updated_at_millis": 1798176744716,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1798154477012}
+    {"field":"column","value":"backlog-lo","at":1798154477012},
+    {"field":"column","value":"done","at":1798176744716}
   ]
 }

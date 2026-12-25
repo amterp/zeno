@@ -5,25 +5,32 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MuEbGzs7",
       "body": "2026-12-24: agent-approved. It fixes a defect in a test. No interface, format or dependency.",
       "author": "Alexander Terp",
       "created_at_millis": 1798094403824
+    },
+    {
+      "id": "c_3NUlWrF1z",
+      "body": "Done in 38595f0ac, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181467693
     }
   ],
   "created_at_millis": 1798094403621,
   "creator": "Alexander Terp",
   "description": "`plugins::tests::a_stalled_daemon_does_not_hold_up_what_another_reports` (`crates/zeno-cli/src/plugins.rs`) failed once in `./dev --changed` at a load of 35 on 2026-12-24 and passed twice alone. The report from the answering daemon was missing: its socket was closed before it was read, so its patience had run out. A busy Mac could show a person the same: `zeno window` leaves out a plugin's trouble when a daemon answers late.",
   "id": "a_3MuEaiPpP",
-  "position": "b88",
+  "position": "Ydi",
   "provenance": "agent-approved",
   "title": "Flaky: a_stalled_daemon_does_not_hold_up_what_another_reports loses the answering daemon under load",
   "type": "bug",
-  "updated_at_millis": 1798094403824,
+  "updated_at_millis": 1798181468025,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1798094403621}
+    {"field":"column","value":"backlog-lo","at":1798094403621},
+    {"field":"column","value":"done","at":1798181468025}
   ]
 }
