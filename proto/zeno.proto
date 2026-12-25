@@ -4358,7 +4358,8 @@ message PostOutcome {
     STATE_UNKNOWN = 4;
   }
   State state = 1;
-  // Posted: whom it reached, "woke otter" or "nobody live heard it". Refused: the daemon's words.
+  // Posted: whom it reached, "woke otter", "nobody live heard it" or, for an answer to a question of
+  // Zeno's own, "Zeno has your answer: Restart it". Refused: the daemon's words.
   // Unknown: why the answer never came.
   string said = 2;
   // Posted: whether any live participant heard it.

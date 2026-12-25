@@ -193,11 +193,8 @@ pub fn pick(
     let Some(answer) = answer else {
         return Ok(Draft { picked: None, ..draft.clone() });
     };
-    let asked = group.log.entries().find_map(|entry| match &entry.what {
-        What::Message(message) if entry.seq == question => Some(message),
-        _ => None,
-    });
-    let Some(asked) = asked.filter(|message| group.asks_human(message)) else {
+    let Some(asked) = group.log.message(question).filter(|message| group.asks_human(message))
+    else {
         return Err(format!(
             "#{question} is not a question asked of you in this conversation, so nothing was \
              picked"
