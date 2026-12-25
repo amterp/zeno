@@ -191,19 +191,6 @@ fn arguments_after_agent<'p>(
     argv.get(at + 1..)
 }
 
-/// The first arguments a harness starts its own binary with for work that is not a session, by its
-/// id: Claude Code's helper that drives other apps runs as `claude --computer-use-helper`, in the
-/// agent's process group. Its name is the agent's, so `own_processes` cannot tell the two apart.
-const HELPER_ARGUMENTS: [(&str, &str); 1] = [("claude", "--computer-use-helper")];
-
-fn is_started_as_helper(process: &Process, agent: &Agent, manifests: &Manifests) -> bool {
-    let first = arguments_after_agent(process, agent, manifests).and_then(<[String]>::first);
-    HELPER_ARGUMENTS.iter().any(|(harness, argument)| {
-        first.is_some_and(|first| first == argument)
-            && (agent.id() == *harness || manifests.speaks_for(agent, harness))
-    })
-}
-
 /// The agent `name` means for `process`, unless the process is one of that agent's helpers - its
 /// own binary run under another argv[0] for work that is not a session, as Codex runs its sandbox
 /// on Linux, in a process group of its own - or its server.
@@ -217,7 +204,6 @@ fn named_agent(process: &Process, name: &str, manifests: &Manifests) -> Option<A
     match program {
         Some(program) if manifests.is_own_process(&agent, program) => None,
         _ if serving(process, &agent, manifests).is_some() => None,
-        _ if is_started_as_helper(process, &agent, manifests) => None,
         _ => Some(agent),
     }
 }
@@ -789,29 +775,6 @@ mod tests {
 
         let shell = Job { group: 1, processes: vec![process(1, "zsh", &["-zsh"])] };
         assert_eq!(agent_arguments(&shell, &manifests), None);
-    }
-
-    /// macOS lists the newer process of a group first, so a helper comes before the agent that
-    /// started it wherever a launcher leads the group.
-    #[test]
-    fn claude_codes_computer_use_helper_is_not_the_agent() {
-        let manifests = crate::manifests::shipped_in_checkout();
-        let child = |pid, parent, argv: &[&str]| Process {
-            parent: Some(parent),
-            ..process(pid, "claude", argv)
-        };
-        let helper = child(3, 2, &["/opt/claude", "--computer-use-helper"]);
-        let agent = child(2, 1, &["claude", "--model", "opus"]);
-        let launcher = process(1, "rad", &["rad", "/bin/ct"]);
-        let job = Job { group: 1, processes: vec![helper.clone(), agent, launcher.clone()] };
-
-        let (_, found) = agent_process(&job, &manifests).expect("the agent");
-        assert_eq!(found.pid, 2);
-        let arguments = agent_arguments(&job, &manifests).map(|(_, arguments)| arguments);
-        assert_eq!(arguments, Some(vec!["--model".to_string(), "opus".to_string()]));
-
-        let left_alone = Job { group: 1, processes: vec![helper, launcher] };
-        assert_eq!(identify_in_job(&left_alone, &manifests), None);
     }
 
     /// The path an agent was started from, which is what resumes it, only where its own first
