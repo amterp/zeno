@@ -191,6 +191,19 @@ fn arguments_after_agent<'p>(
     argv.get(at + 1..)
 }
 
+/// The first arguments a harness starts its own binary with for work that is not a session, by its
+/// id: Claude Code's helper that drives other apps runs as `claude --computer-use-helper`, in the
+/// agent's process group. Its name is the agent's, so `own_processes` cannot tell the two apart.
+const HELPER_ARGUMENTS: [(&str, &str); 1] = [("claude", "--computer-use-helper")];
+
+fn is_started_as_helper(process: &Process, agent: &Agent, manifests: &Manifests) -> bool {
+    let first = arguments_after_agent(process, agent, manifests).and_then(<[String]>::first);
+    HELPER_ARGUMENTS.iter().any(|(harness, argument)| {
+        first.is_some_and(|first| first == argument)
+            && (agent.id() == *harness || manifests.speaks_for(agent, harness))
+    })
+}
+
 /// The agent `name` means for `process`, unless the process is one of that agent's helpers - its
 /// own binary run under another argv[0] for work that is not a session, as Codex runs its sandbox
 /// on Linux, in a process group of its own - or its server.
@@ -204,6 +217,7 @@ fn named_agent(process: &Process, name: &str, manifests: &Manifests) -> Option<A
     match program {
         Some(program) if manifests.is_own_process(&agent, program) => None,
         _ if serving(process, &agent, manifests).is_some() => None,
+        _ if is_started_as_helper(process, &agent, manifests) => None,
         _ => Some(agent),
     }
 }
