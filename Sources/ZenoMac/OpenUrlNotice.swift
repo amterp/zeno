@@ -103,8 +103,7 @@ final class OpenUrlNoticeView: NSView {
     wantsLayer = true
     layer?.cornerRadius = 8
     layer?.borderWidth = 1
-    layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.94).cgColor
-    layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.7).cgColor
+    paint()
 
     iconView.image = NSImage(
       systemSymbolName: "arrow.up.right.square", accessibilityDescription: "Opened link")
@@ -149,6 +148,20 @@ final class OpenUrlNoticeView: NSView {
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  /// A layer keeps the colors it was given, so ones resolved for macOS's appearance would stay
+  /// under text drawn for the window's.
+  private func paint() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.94).cgColor
+      layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.7).cgColor
+    }
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    paint()
+  }
 
   func show(origin: String, source: String, windowVisible: Bool? = nil) {
     let state = OpenUrlNotice.format(
