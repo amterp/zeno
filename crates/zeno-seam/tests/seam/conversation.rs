@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::group_messages::{
-    entries, group_of_three, in_pane, log, msg, named, post, posted, the_human, unread,
+    asked_by_zeno, entries, group_of_three, in_pane, log, msg, named, post, posted, the_human,
+    unread,
 };
 use crate::unreachable::until_heard;
 use prost::Message;
@@ -968,6 +969,36 @@ fn a_questions_answer_is_picked_into_the_message_box_and_posted_with_it() {
             })
         },
         || format!("the row is {:?}", row("window-1", question)),
+    );
+}
+
+/// Zeno is never a recipient, so by its recipients alone an answer to it reached nobody.
+#[test]
+fn an_answer_to_a_question_of_zenos_own_is_shown_as_with_zeno() {
+    let mut open = Open::built();
+    let question = asked_by_zeno(&mut open.control, "otter crashed.", &["Restart it", "Leave it"]);
+    show("window-1");
+    until_loaded("window-1");
+    until(
+        "the question's row to offer its answers",
+        || row("window-1", question).is_some_and(|row| row.answerable),
+        || format!("the row is {:?}", row("window-1", question)),
+    );
+    answer(pick(question, Some(0)));
+
+    let posted = answer(post_draft());
+    let Some(response::Payload::Ok(ok)) = &posted.payload else {
+        panic!("the post answered {posted:?}");
+    };
+    assert_eq!(ok.note, "Zeno has your answer: Restart it");
+    until(
+        "the message box to say that Zeno has the answer",
+        || {
+            message_box("window-1")
+                .sent
+                .is_some_and(|sent| sent.heard && sent.said == "Zeno has your answer: Restart it")
+        },
+        || format!("window-1 was told {:?}", message_box("window-1")),
     );
 }
 

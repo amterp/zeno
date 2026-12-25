@@ -72,6 +72,31 @@ pub(crate) fn posted(
     }
 }
 
+/// Has Zeno itself ask the human a question in `g`, as a plugin's notice does, and returns its
+/// number.
+pub(crate) fn asked_by_zeno(control: &mut Control, body: &str, answers: &[&str]) -> u64 {
+    let source = format!(
+        "zeno.post{{ to = '@human', group = 'g', body = {body:?}, options = {{ {} }} }}",
+        answers.iter().map(|answer| format!("{answer:?}")).collect::<Vec<_>>().join(", ")
+    );
+    let run = daemon_proto::session_request::RunLua { source, ..Default::default() };
+    let run = daemon_proto::session_request::Request::RunLua(run);
+    let run = Service::Session(daemon_proto::SessionRequest { request: Some(run) });
+    let ran = control.ask(run).answer;
+    assert!(
+        matches!(&ran.detail, Some(daemon_proto::answer::Detail::LuaRan(ran)) if ran.exit == 0),
+        "{ran:?}"
+    );
+    zeno_harness::until_some("Zeno's question to reach the group", || {
+        log(control).into_iter().find_map(|entry| match entry.what {
+            Some(What::Post(message)) if message.author == "@zeno" && message.body == body => {
+                Some(entry.number)
+            }
+            _ => None,
+        })
+    })
+}
+
 /// How many messages wait for the human in `g`, as the daemon says.
 pub(crate) fn unread(control: &mut Control) -> u64 {
     snapshot(control).human.iter().find(|notice| notice.group == "g").map_or(0, |n| n.count)
