@@ -23,6 +23,10 @@ use zeno_core::intent::Refusal;
 use zeno_core::mirror::backend::TabId;
 use zeno_daemon_proto::install;
 
+/// How long an ask for a closed window holds back another. Far longer than the shell takes to open
+/// a window, which then says it is open and is asked nothing more.
+const STARTING: Duration = Duration::from_secs(10);
+
 /// This process's windows, and what it last read about which window holds each tab.
 #[derive(Debug)]
 pub(crate) struct Holding {
@@ -273,15 +277,40 @@ impl Holding {
         self.change(|holders| holders.closed(me));
     }
 
+    /// The closed windows whose every tab is `gone`, which reopening would only bring back empty.
+    ///
+    /// One never opened here is left out: a program made it at the daemon, and may be about to
+    /// give it its tabs. So is one the shell is opening.
+    pub(crate) fn emptied(&self, gone: impl Fn(&HeldWindow, &TabId) -> bool) -> Vec<WindowName> {
+        let open_here = self.open_here();
+        let opening = |window: &HeldWindow| {
+            self.reopening.get(&window.name).is_some_and(|asked| asked.asked.elapsed() < STARTING)
+        };
+        self.holders
+            .windows()
+            .filter(|window| {
+                window.pid == 0
+                    && window.focused != 0
+                    && window.install == install::INSTALL
+                    && !open_here.contains(&window.name)
+                    && !opening(window)
+            })
+            .filter(|window| self.holders.held_by(&window.name).all(|tab| gone(window, tab)))
+            .map(|window| window.name.clone())
+            .collect()
+    }
+
+    /// Forgets closed windows, and which tabs they held.
+    pub(crate) fn forget(&mut self, closed: &[WindowName]) {
+        self.change(|holders| holders.forget(|window| closed.contains(&window.name)));
+    }
+
     /// Says a window has come to the front, which makes it the one a tab nobody holds joins.
     pub(crate) fn focused(&mut self, me: &WindowName) {
         self.change(|holders| holders.focused(me, now()));
     }
 
     /// Says this process is asking for a closed window back, and whether it had not already.
-    ///
-    /// Ten seconds is far longer than the shell takes to open a window, which then says it is open
-    /// and is asked nothing more.
     ///
     /// `since` is the count of moves by hand the asking request carried, and `moves` the count
     /// now. An ask whose count is no longer `moves` is one the shell will drop (`NotReopened`), so
@@ -298,7 +327,6 @@ impl Holding {
         moves: u64,
         reask: Reask,
     ) -> Option<Reask> {
-        const STARTING: Duration = Duration::from_secs(10);
         let now = Instant::now();
         let outdated = |held: &Reopening| held.since.is_some_and(|carried| carried != moves);
         // An outdated ask still waits for the shell's `NotReopened`, which asks for what it held
@@ -441,7 +469,10 @@ impl Holding {
             )));
         }
         let name = WindowName::new(said);
-        if self.here.contains_key(&name) || self.holders.window(&name).is_some() {
+        // A window closed here and since forgotten is in `here` alone, and a tab given to it would
+        // be one nobody could show.
+        let is_here = self.here.get(&name).is_some_and(|here| !here.closed);
+        if is_here || self.holders.window(&name).is_some() {
             return Ok(name);
         }
         Err(Refusal::NotThere(format!(

@@ -142,6 +142,7 @@ A closed window keeps its tabs, and its agents are still running. Closed windows
 get the one line above, which counts their panes and says how many are `blocked`, `stuck` or
 `crashed`. `zeno window list --closed` lists each window with its own counts. To see the tabs
 themselves, use `zeno window --layout`, which draws them under `window-3 (closed)`, or `--json`.
+A closed window whose last tab closes leaves the list (`zeno docs limits`).
 
 A tab's name works from any window: a request naming one is answered by the window that holds it,
 and `zeno tab focus` on a closed window's tab reopens that window onto it, as `zeno window

@@ -570,6 +570,12 @@ draws a closed window's tabs under its name, `window-2 (closed)`, and `zeno tab 
 one of them reopens that window onto it; so does clicking a notification about an agent there. A
 blocked agent in a closed window's tab is announced by the window that was in front most recently.
 
+A closed window that holds no tabs any more is forgotten: once its last tab closes, or at the next
+launch if that happened while Zeno was not running. Zeno first waits until every machine it is
+set up to reach has connected and listed its tabs, so an SSH machine you cannot reach can keep an empty
+closed window listed. A window that a plugin or an API client made, and that has never been open
+here, is kept.
+
 Arrangements are kept for the last twenty windows. A tab whose window's arrangement has gone joins
 the window in front, because nothing could reopen onto it any more.
 

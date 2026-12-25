@@ -542,12 +542,12 @@ pub(super) fn say_this_window_is_open(window: WindowId) {
         if session.holding.has_opened(&session.windows[window].name) {
             return;
         }
-        // A daemon still restoring has not described every tab it will hold.
+        // A daemon bringing its tabs back or stopping does not describe every tab it holds.
         let mut answered = BTreeSet::new();
         let mut described = BTreeSet::new();
         for (daemon, backend) in &session.backends {
             let mirror = poison::lock(&backend.mirror, "mirror");
-            if mirror.health() == Health::Connected && !mirror.restoring() {
+            if mirror.is_complete() {
                 answered.insert(daemon.clone());
                 described.extend(mirror.tabs().map(|tab| tab.id.clone()));
             }
