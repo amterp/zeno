@@ -61,6 +61,37 @@ fn the_chord_goes_round_what_asks_from_a_conversation_that_still_asks() {
     assert_eq!(Attention::new().next_asking(|_| false), None);
 }
 
+#[test]
+fn the_chord_steps_through_blocked_panes_already_looked_at() {
+    let mut attention = Attention::new();
+    let pane = |name: &str| PaneKey::new(&DaemonId::new("local"), &PaneId::new(name));
+    let panes = ["p1", "p2"].map(pane);
+    attention.window_focused(true);
+    attention.showing(BTreeSet::from(panes.clone()), Some(panes[0].clone()));
+    for blocked in &panes {
+        attention.observed(blocked, AgentState::Blocked, false, None);
+    }
+    let from = |attention: &Attention, here: &PaneKey| {
+        attention.next_asking(|asker| *asker == Asker::Pane(here.clone()))
+    };
+    assert_eq!(from(&attention, &panes[0]), Some(Asker::Pane(panes[1].clone())));
+    assert_eq!(from(&attention, &panes[1]), Some(Asker::Pane(panes[0].clone())));
+
+    let finished = pane("p3");
+    attention.observed(&finished, AgentState::Idle, true, None);
+    assert_eq!(from(&attention, &panes[0]), Some(Asker::Pane(finished)), "nobody has seen it");
+}
+
+/// Marking a blocked pane unread leaves it asking for the dialog, which is the more urgent.
+#[test]
+fn a_blocked_pane_marked_unread_still_asks_as_blocked() {
+    let mut attention = Attention::new();
+    let pane = PaneKey::new(&DaemonId::new("local"), &PaneId::new("p1"));
+    attention.observed(&pane, AgentState::Blocked, false, None);
+    attention.marked_unread(&pane);
+    assert_eq!(attention.asking(), vec![(Asker::Pane(pane), Alert::Blocked)]);
+}
+
 /// A pane marked unread while somebody looks at it reads `done` and asks without a banner, and
 /// stays so until it has been out of sight and is looked at again.
 #[test]
@@ -94,7 +125,7 @@ fn a_pane_marked_unread_is_done_until_seen_again_after_leaving_sight() {
 }
 
 /// New work in a pane marked unread replaces the finish that was marked, so the mark goes with
-/// it: a pane still in view is seen again, and asks for nobody when it next blocks or finishes.
+/// it: a pane still in view is seen again, so its next finish asks for nobody.
 #[test]
 fn new_work_in_a_pane_marked_unread_in_view_ends_the_mark() {
     let mut attention = Attention::new();
@@ -106,8 +137,8 @@ fn new_work_in_a_pane_marked_unread_in_view_ends_the_mark() {
 
     attention.observed(&pane, AgentState::Working, false, None);
     let blocked = attention.observed(&pane, AgentState::Blocked, false, None);
-    assert_eq!(blocked.attend, None, "a pane in view raises nothing");
-    assert!(attention.asking().is_empty(), "{:?}", attention.asking());
+    assert_eq!(blocked.attend, None, "a pane in view raises no banner");
+    assert_eq!(attention.asking(), vec![(Asker::Pane(pane.clone()), Alert::Blocked)]);
     attention.observed(&pane, AgentState::Working, false, None);
     let finished = attention.observed(&pane, AgentState::Idle, true, None);
     assert_eq!((finished.attend, finished.reported), (None, true), "seen as it finished");

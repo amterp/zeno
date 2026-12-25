@@ -56,8 +56,8 @@
       }
     },
     {
-      "name": "an agent that blocks in front of you does not",
-      "why": "That is what the border is for. A banner about a pane somebody is already looking at is the fastest way to teach them that banners are noise, and the rule costs nothing extra - seen-ness is already computed for exactly this pane.",
+      "name": "an agent that blocks in front of you asks without a banner",
+      "why": "A banner about a pane somebody is already looking at is the fastest way to teach them that banners are noise. It asks all the same, because seeing a dialog does not answer it, and somebody who moves on has to be able to find it again.",
       "given": {
         "focused": true,
         "visible": [
@@ -72,7 +72,9 @@
       },
       "expect": {
         "notified": [],
-        "asking": []
+        "asking": [
+          "local/w1:p1 blocked"
+        ]
       }
     },
     {
@@ -309,8 +311,8 @@
       }
     },
     {
-      "name": "showing a blocked split withdraws its notification without focusing it",
-      "why": "The pane still needs an answer, but the person can now see its prompt in the split.",
+      "name": "showing a blocked split takes down its banner, and it goes on asking",
+      "why": "The person can now see its prompt in the split, so the banner has done its work. The agent still waits for an answer.",
       "given": {
         "focused": true,
         "visible": [
@@ -335,12 +337,14 @@
           "local/w1:p2 blocked",
           "local/w1:p2 withdrawn"
         ],
-        "asking": []
+        "asking": [
+          "local/w1:p2 blocked"
+        ]
       }
     },
     {
-      "name": "coming back to the window takes back what you can now see",
-      "why": "The other half of looking: the panes did not move, the person did. The blocked pane is visible as soon as the window regains focus, so its banner can go.",
+      "name": "coming back to the window takes down the banner for what you can now see",
+      "why": "The other half of looking: the panes did not move, the person did. The blocked pane is visible as soon as the window regains focus, so its banner can go. Its dialog is still unanswered, so it asks.",
       "given": {
         "focused": false,
         "visible": [
@@ -361,7 +365,113 @@
           "local/w1:p1 blocked",
           "local/w1:p1 withdrawn"
         ],
-        "asking": []
+        "asking": [
+          "local/w1:p1 blocked"
+        ]
+      }
+    },
+    {
+      "name": "a blocked or stuck agent left for later asks after everything not yet looked at",
+      "why": "Going to what asks has to move on from a dialog somebody has seen and left, so a finish nobody has seen comes before it. Among those looked at, the urgency order holds.",
+      "given": {
+        "focused": true,
+        "visible": [
+          "local/w1:p9"
+        ],
+        "events": [
+          {
+            "pane": "local/w1:p1",
+            "state": "stuck"
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "blocked"
+          },
+          {
+            "pane": "local/w1:p3",
+            "state": "idle",
+            "finished": true
+          },
+          {
+            "pane": "local/w1:p4",
+            "state": "blocked"
+          },
+          {
+            "visible": [
+              "local/w1:p1",
+              "local/w1:p2"
+            ],
+            "keyboard": "local/w1:p2"
+          },
+          {
+            "visible": [
+              "local/w1:p9"
+            ]
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "blocked"
+          }
+        ]
+      },
+      "expect": {
+        "notified": [
+          "local/w1:p1 stuck",
+          "local/w1:p2 blocked",
+          "local/w1:p3 done",
+          "local/w1:p4 blocked",
+          "local/w1:p1 withdrawn",
+          "local/w1:p2 withdrawn"
+        ],
+        "asking": [
+          "local/w1:p4 blocked",
+          "local/w1:p3 done",
+          "local/w1:p2 blocked",
+          "local/w1:p1 stuck"
+        ]
+      }
+    },
+    {
+      "name": "an agent looked at stops asking once its dialog is answered",
+      "why": "What ends the ask is the state ending. A later dialog is a new ask, with a banner of its own, ahead of the ones already looked at.",
+      "given": {
+        "focused": true,
+        "visible": [
+          "local/w1:p1",
+          "local/w1:p2"
+        ],
+        "events": [
+          {
+            "pane": "local/w1:p1",
+            "state": "blocked"
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "blocked"
+          },
+          {
+            "visible": [
+              "local/w1:p9"
+            ]
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "working"
+          },
+          {
+            "pane": "local/w1:p2",
+            "state": "blocked"
+          }
+        ]
+      },
+      "expect": {
+        "notified": [
+          "local/w1:p2 blocked"
+        ],
+        "asking": [
+          "local/w1:p2 blocked",
+          "local/w1:p1 blocked"
+        ]
       }
     },
     {
