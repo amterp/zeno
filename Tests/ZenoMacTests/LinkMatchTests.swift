@@ -371,6 +371,15 @@ struct LinkMatchTests {
     #expect(pane.view.linkMatches.live?.match == match())
   }
 
+  @Test("a card stays as the program gives the mouse back, with the pointer still on its match")
+  func capturedReleased() {
+    let pane = hovered(captured: true)
+    pane.surface.mouseCaptured = false
+    pane.surface.onCustomLinkHover?(match())
+    pane.view.mouseMoved(with: event(.mouseMoved, x: 11))
+    #expect(pane.view.linkMatches.live?.match == match())
+  }
+
   @Test("a Cmd-click pins the card while the program has the mouse, and it stays as they leave")
   func capturedPinning() {
     let pane = hovered(rule: rule(pin: true), captured: true)

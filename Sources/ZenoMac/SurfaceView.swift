@@ -259,9 +259,9 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     surface.onCustomLinkHover = { [weak self] match in
       guard let self else { return }
       guard let match else {
-        // Late word from the renderer, which has no say over a link found while the program has
+        // Late word from the renderer, which has no say over a card shown while the program has
         // the mouse.
-        if !isCurrent(capturedLink) { linkMatches.pointerLeft() }
+        if capturedLink?.hasCard != true || !isCurrent(capturedLink) { linkMatches.pointerLeft() }
         guard hoveringCustomLink || capturedLink != nil else { return }
         hoveringCustomLink = false
         surfaceHoverLink = nil
@@ -269,6 +269,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
         return
       }
       hoveringCustomLink = true
+      // Before the card shows, since ending a captured link ends the card on screen.
+      if self.surface?.mouseCaptured != true { capturedLink = nil }
       // A rule with a card shows it at the pointer; the line at the bottom left is for a rule
       // without one, and for a card the core would not draw.
       surfaceHoverLink = hoverCard(match) ? nil : Core.linkPreview(match)
