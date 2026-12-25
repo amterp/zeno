@@ -67,6 +67,8 @@ zeno input type 'cargo test'               # and `zeno input key enter`
 zeno input menu 'Split Right'              # from the open menu, or from the menu bar
 ```
 
+A drag may end outside the window, where letting go of a pane opens it in a window of its own.
+
 A click lands on whatever is in front there: a sheet, a card or a menu before the window under it.
 One that opens a menu prints its items, a line each, and `--json` adds the class of the view that
 took the click. With a menu open, choose from it by title with `zeno input menu`, by clicking the

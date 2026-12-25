@@ -18,7 +18,7 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
     let pasteboard = NSPasteboard(name: .drag)
     pasteboard.clearContents()
     pasteboard.writeObjects(items.compactMap { $0.item as? NSPasteboardWriting })
-    let session = HeadlessDraggingSession(pasteboard, items: items.count)
+    let session = HeadlessDraggingSession(pasteboard, items: items)
     let drag = HeadlessDrag(session, from: source)
     current = drag
     source.draggingSession?(session, willBeginAt: HeadlessScreen.shared.pointer)
@@ -117,8 +117,11 @@ final class HeadlessDraggingSession: NSDraggingSession {
   private var slidesBack = true
   private var leader = 0
 
-  @MainActor init(_ pasteboard: NSPasteboard, items: Int) {
+  private let items: [NSDraggingItem]
+
+  @MainActor init(_ pasteboard: NSPasteboard, items: [NSDraggingItem]) {
     self.pasteboard = pasteboard
+    self.items = items
     Self.begun += 1
     number = Self.begun
     super.init()
@@ -140,5 +143,14 @@ final class HeadlessDraggingSession: NSDraggingSession {
   override var draggingLeaderIndex: Int {
     get { leader }
     set { leader = newValue }
+  }
+
+  override func enumerateDraggingItems(
+    options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+    searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+  ) {
+    var stop = ObjCBool(false)
+    for (index, item) in items.enumerated() where !stop.boolValue { block(item, index, &stop) }
   }
 }

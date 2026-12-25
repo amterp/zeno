@@ -17,7 +17,8 @@ the exit status and signal once its agent dies of a signal or exits nonzero, a s
 pane's running command shown as its state and its end as done or error once it ran long enough to tell you, a callsign
 for every pane (`otter`) taken wherever its id is, messages included and through a rename, renaming, which names the
 agent's session in its harness too and follows a session renamed there, trading two agents' places by dragging a row,
-dragging a pane by its header onto another pane's edge on either machine and in any window, a file dropped from the Finder typed into a pane as its path, copied there first when the pane is on an SSH machine, a `localhost` link cmd-clicked in an SSH pane forwarded to the Mac and opened, right-click menus on a pane, a tab and an
+dragging a pane by its header onto another pane's edge on either machine and in any window, or outside
+every window to open it in one of its own, a file dropped from the Finder typed into a pane as its path, copied there first when the pane is on an SSH machine, a `localhost` link cmd-clicked in an SSH pane forwarded to the Mac and opened, right-click menus on a pane, a tab and an
 agent row, including a split onto any attached machine, a pane floated over its window that stays on screen
 through a tab switch, on either machine, keyboard copy mode (`cmd+shift+c`, `core.copy_mode`) that
 moves a cursor across scrollback and copies character, line, or block selections without touching

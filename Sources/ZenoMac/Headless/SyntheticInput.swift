@@ -123,8 +123,9 @@ enum SyntheticInput {
   {
     let from = try aim(at: drag.from, in: window)
     try refuseSwiftUI(from)
-    let to = try aim(at: drag.to, in: window)
-    let end = from.window.convertPoint(fromScreen: to.window.convertPoint(toScreen: to.point))
+    // Outside the window too, since letting go there means something of its own.
+    let end = from.window.convertPoint(
+      fromScreen: NSPoint(x: window.frame.minX + drag.to.x, y: window.frame.maxY - drag.to.y))
     let steps = max(2, min(Int(drag.steps), 200))
     var path = (1...steps).map { step -> (NSEvent.EventType, NSPoint) in
       let share = CGFloat(step) / CGFloat(steps)
