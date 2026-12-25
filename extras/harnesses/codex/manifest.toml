@@ -185,6 +185,9 @@ all = [
 # 0.154.0 and 0.160.0, and the banner left above the composer once it is skipped holds neither
 # (docs/observations/codex-0.160.0.md, section 3). Words are matched across lines, since each
 # wraps in a narrow pane (docs/observations/codex-0.180.0.md, section 1).
+#
+# Each is drawn before there is a session, so a composer on screen says that its words are quoted
+# in one. A caret before a number is a dialog's own choice, not a composer.
 [[rules]]
 id = "startup_update"
 state = "blocked"
@@ -193,6 +196,7 @@ region = "bottom_non_empty_lines(20)"
 visible_blocker = true
 contains = ["Update now"]
 regex = ['(?i)skip\s+until\s+next\s+version']
+not = [{ regex = ['(?m)^›[ \t]*(?:$|[^ \t\d])'] }]
 
 [[rules]]
 id = "model_migration"
@@ -213,6 +217,7 @@ priority = 950
 region = "bottom_non_empty_lines(30)"
 visible_blocker = true
 regex = ['(?i)trust\s+this\s+folder\?', '(?i)trust\s+and\s+continue']
+not = [{ regex = ['(?m)^›[ \t]*(?:$|[^ \t\d])'] }]
 
 # Hooks it has not seen, which it asks about before it takes a prompt.
 [[rules]]
@@ -223,6 +228,7 @@ region = "bottom_non_empty_lines(20)"
 visible_blocker = true
 # Its title is clipped rather than wrapped, to `Hooks need revie` in 20 columns.
 regex = ['(?i)hooks\s+need\s+revie', '(?i)trust\s+all\s+and\s+continue']
+not = [{ regex = ['(?m)^›[ \t]*(?:$|[^ \t\d])'] }]
 
 # No login and no other provider: nothing runs until somebody signs in.
 [[rules]]
@@ -236,6 +242,7 @@ regex = [
   '(?i)sign\s+in\s+with\s+chatgpt',
   '(?i)provide\s+your\s+own\s+api\s+key|3\.\s+sign\s+in\s+another\s+way',
 ]
+not = [{ regex = ['(?m)^›[ \t]*(?:$|[^ \t\d])'] }]
 
 # Pickers a person opens from the composer draw selection_dialog's footer too, and wait on nobody
 # but whoever opened them (corpus/codex-0.167.0/pickers.txt).
