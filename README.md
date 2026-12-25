@@ -45,9 +45,10 @@ To build it yourself, run this in a clone or an unzipped copy of the source:
 ./tools/install-from-source
 ```
 
-It needs Xcode, [Rust](https://rustup.rs) and about 25 GB of free disk, and names anything missing
-before it builds. It asks before installing at `/Applications/Zeno.app`. macOS asks for Zeno's
-permissions again after each build, unless you have a Developer ID to sign with.
+It needs Xcode, [Rust](https://rustup.rs) and about 10 GB of free disk, and names anything missing
+before it builds. Building took 27 minutes on a busy 10-core Mac. It asks before installing at
+`/Applications/Zeno.app`. macOS asks for Zeno's permissions again after each build, unless you have a
+Developer ID to sign with.
 
 ### Upgrade
 
@@ -56,7 +57,8 @@ Your agents keep running through an upgrade.
 - **Installed with Homebrew or from the ZIP:** choose **Upgrade zeno** in the app menu, or run
   `zeno upgrade`.
 - **Built from source:** pull, or unzip the newer source into a new folder, and run
-  `./tools/install-from-source` there. The app menu's upgrade replaces your build with a release.
+  `./tools/install-from-source` there. The app menu's upgrade replaces your build once a release with
+  a higher version is out.
 
 ## Getting started
 
