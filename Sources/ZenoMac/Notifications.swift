@@ -24,11 +24,13 @@ public enum PaneNotification {
   /// `done` says only that the agent finished, not that nobody saw it. That it is being
   /// said at all is what "nobody saw it" means here, and spelling out Zeno's own rule
   /// would explain the product to somebody who wants to know whether their build is done.
-  public static func reason(state: String) -> String {
+  ///
+  /// `failed` is a command that ended with an error, which the core raises as `done` too.
+  public static func reason(state: String, failed: Bool = false) -> String {
     switch state {
     case "blocked": return "is waiting on you"
     case "stuck": return "has stopped reading its input"
-    case "done": return "has finished"
+    case "done": return failed ? "has failed" : "has finished"
     case "notified": return "has something for you"
     // Never sent by the core for a pane, which raises only those four; a message for the
     // human is worded by `MessageNotification`. A banner is the wrong place to report a seam
@@ -39,8 +41,8 @@ public enum PaneNotification {
 
   /// The banner's body: what a program said, when a program asked, and otherwise the reason.
   /// A program that notifies somebody has already said why, better than Zeno could.
-  public static func body(state: String, noteBody: String) -> String {
-    state == "notified" && !noteBody.isEmpty ? noteBody : reason(state: state)
+  public static func body(state: String, noteBody: String, failed: Bool = false) -> String {
+    state == "notified" && !noteBody.isEmpty ? noteBody : reason(state: state, failed: failed)
   }
 
   /// The banner's second line: a program's own title when it gave one, since that names what
@@ -284,10 +286,14 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
   ///
   /// A message for the human carries its `group` and no pane, and says how many wait and who
   /// wrote them rather than what a pane is doing.
+  ///
+  /// `failed` is asked as the banner posts, since what a command reported can arrive after the
+  /// alert that it ended.
   public func apply(
     daemon: String, pane: String, state: String, label: String, subtitle: String,
     noteTitle: String = "", noteBody: String = "", group: String = "", count: UInt64 = 0,
-    from: [String] = [], said: String = "", helpersOf: String = "", messageSeq: UInt64 = 0
+    from: [String] = [], said: String = "", helpersOf: String = "", messageSeq: UInt64 = 0,
+    failed: @escaping @MainActor () -> Bool = { false }
   ) {
     if Headless.isOn, !state.isEmpty {
       Headless.swallowed(
@@ -298,7 +304,7 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
             "state": state,
             "subtitle": PaneNotification.subtitle(
               state: state, subtitle: subtitle, noteTitle: noteTitle),
-            "body": PaneNotification.body(state: state, noteBody: noteBody),
+            "body": PaneNotification.body(state: state, noteBody: noteBody, failed: failed()),
           ]
           : [
             "title": MessageNotification.title(group: group), "group": group,
@@ -332,7 +338,6 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
       content.title = PaneNotification.title(label: label, paneID: pane)
       content.subtitle = PaneNotification.subtitle(
         state: state, subtitle: subtitle, noteTitle: noteTitle)
-      content.body = PaneNotification.body(state: state, noteBody: noteBody)
       // Read back when somebody activates it. The pane's name alone would do on one machine
       // and would reach the wrong pane on two.
       content.userInfo = [
@@ -348,6 +353,9 @@ public final class PaneNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     let why = group.isEmpty ? state : "message"
     delivery.apply(id: id, state: why, remove: remove) {
+      if group.isEmpty {
+        content.body = PaneNotification.body(state: state, noteBody: noteBody, failed: failed())
+      }
       // A request with the same identifier replaces the one on screen.
       center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
         guard let error else {

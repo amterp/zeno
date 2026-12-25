@@ -32,6 +32,13 @@ struct NotificationsTests {
     #expect(PaneNotification.reason(state: "stuck") == "has stopped reading its input")
   }
 
+  @Test("a command that ended with an error has failed, not finished")
+  func aFailedCommandSaysSo() {
+    #expect(PaneNotification.body(state: "done", noteBody: "", failed: true) == "has failed")
+    // A pane asking for something else says that, whatever its last command did.
+    #expect(PaneNotification.reason(state: "blocked", failed: true) == "is waiting on you")
+  }
+
   @Test("a state the core never raises still says something true")
   func anUnknownStateIsNotBlank() {
     // The core raises `blocked`, `stuck`, `notified` and `done` for a pane and nothing else, so

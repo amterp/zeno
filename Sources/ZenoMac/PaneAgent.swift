@@ -105,6 +105,12 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
     return programStatus.first { $0.id == id }
   }
 
+  /// Whether what the pane shows is a command that ended with an error. An agent's own report may be
+  /// from before the turn that ended, so only a command's counts.
+  var commandFailed: Bool {
+    displayProgramStatus.map { $0.isCommand && $0.state == "error" } ?? false
+  }
+
   var displayState: String { displayProgramStatus?.state ?? state }
 
   /// The OSC 7501 record whose percentage a bar draws: the displayed one, or, on a pane that
