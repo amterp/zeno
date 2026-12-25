@@ -1038,12 +1038,11 @@ fn run_linux_tier(on):
     if on != "":
         $`tools/linux-run/on {on}`
         return
-    stdout, stderr, code = quiet $`docker info --format '\{\{.Architecture\}\}'` catch:
-        print_err(red("docker is not answering, so the Linux tier ran nothing."))
-        print_err("Impact: the daemon and detection are unverified on Linux by this run.")
-        print_err("Start Docker Desktop (open -a Docker), then run ./dev --linux again.")
+    stdout, stderr, code = quiet $`tools/linux-run/ready` catch:
+        print_err(red("The Linux tier ran nothing."))
+        print_err(stderr.trim())
         exit(1)
-    native = stdout.trim() == "x86_64" ? "x86_64-unknown-linux-musl" : "aarch64-unknown-linux-musl"
+    native = stdout.trim()
     listed = $`cargo test -p zeno-daemon -p zeno-detect -p zeno-msg -p zeno-ssh --target {native} -- --list`
     names = listed.split("\n").filter(fn(line) line.ends_with(": test"))
     if len(names) == 0:

@@ -23,22 +23,24 @@ def run(checkout, mount, binary, *args):
 
 
 def check(checkout, target, mount):
-    binary = target / "probe"
+    (target / "debug/deps").mkdir(parents=True, exist_ok=True)
+    binary = target / "debug/deps/probe"
     binary.write_text(
         '#!/bin/sh\n'
         'set -eu\n'
         'test "$PWD" = "$1/crates"\n'
-        'test "$(cat "$1/target/sibling")" = "$2"\n'
+        'test "$(cat "$1/target/debug/zeno-daemon")" = "$2"\n'
+        'touch "$1/target/debug/written"\n'
         'exit "$3"\n'
     )
     binary.chmod(0o755)
-    (target / "sibling").write_text("value with spaces\n")
+    (target / "debug/zeno-daemon").write_text("value with spaces\n")
 
-    visible_binary = mount / "target/probe"
+    visible_binary = mount / "target/debug/deps/probe"
     ran = run(checkout, mount, visible_binary, mount, "value with spaces", "42")
     assert ran.returncode == 42, (ran.returncode, ran.stdout, ran.stderr)
 
-    missing = mount / "target/missing-probe"
+    missing = mount / "target/debug/deps/missing-probe"
     refused = run(checkout, mount, missing)
     assert refused.returncode == 127 and str(missing) in refused.stderr, refused
 
