@@ -638,6 +638,7 @@ end)
         matches!(&event.event, Some(ApiEvent::PaneAppeared(appeared))
             if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "p9"))
     });
+    let mut logs = [&laptop, &devenv].map(crate::workspace::following_log);
     assert_ok(&dispatch(request::Payload::Startup(Startup {
         config_path: laptop
             .zeno_config_naming("laptop", &[("devenv", &devenv)])
@@ -648,6 +649,7 @@ end)
         ..Default::default()
     })));
     assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
+    logs.iter_mut().for_each(crate::workspace::until_plugins_pushed);
     until(
         "both panes to be visible to the shell",
         || {

@@ -284,8 +284,10 @@ fn a_plugins_action_is_recorded_by_the_name_its_plugin_registered() {
     let init = "zeno.action(\"whoami\", { title = \"Who asked\" }, function() end)";
     let files: &[(&str, &str)] = &[("plugin.toml", manifest), ("init.lua", init)];
     let daemon = Daemon::start_with_plugins(zeno_harness::built_daemon(), &[("fixture", files)]);
+    let mut log = crate::workspace::following_log(&daemon);
     start(&daemon.zeno_config().to_string_lossy(), &scratch.directory().to_string_lossy());
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    crate::workspace::until_plugins_pushed(&mut log);
     let offered = || {
         let search = SearchOmniBar { query: ">who".into(), ..SearchOmniBar::default() };
         let found = answer(request::Payload::SearchOmniBar(search));
