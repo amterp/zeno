@@ -4969,7 +4969,8 @@ fn screenshot_canvas(window: WindowId, asked: &proto::ScreenshotCanvas, from: &s
         return Response::failure(refusal);
     }
     match crate::asks::take_canvas(&target.daemon, pane, asked.full_page) {
-        Ok(screenshot) => {
+        Ok(mut screenshot) => {
+            screenshot.full_page = asked.full_page;
             Response { payload: Some(response::Payload::CanvasScreenshot(screenshot)) }
         }
         Err(refusal) => Response::failure(refusal),

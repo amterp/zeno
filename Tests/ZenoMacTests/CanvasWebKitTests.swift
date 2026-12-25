@@ -519,6 +519,38 @@ struct CanvasWebKitTests {
     }
   }
 
+  /// WebKit's PDF of a page this tall comes in two pieces, cut at 14,400 points. The blue band lies
+  /// across the cut.
+  @Test("a full-page picture of a very tall page has every part in its place")
+  func fullPageScreenshotJoinsThePiecesOfATallPage() async throws {
+    let canvas = try await LoadedCanvas(
+      html: """
+        <style>html, body { margin: 0; }</style>
+        <div style="height: 14300px; background: #ff0000"></div>
+        <div style="height: 200px; background: #0000ff"></div>
+        <div style="height: 3500px; background: #00ff00"></div>
+        """, scripts: false)
+    defer { canvas.close() }
+    let window = try inWindow(canvas)
+    defer { window.close() }
+    let scale = Int(window.backingScaleFactor)
+
+    let shot = try await canvas.browser.screenshot(fullPage: true)
+    #expect(shot.heightPx == UInt32(18000 * scale))
+    let bitmap = try #require(NSBitmapImageRep(data: shot.png))
+    let bands: [(y: Int, rgb: [Bool])] = [
+      (5, [true, false, false]), (14290, [true, false, false]), (14310, [false, false, true]),
+      (14395, [false, false, true]), (14405, [false, false, true]), (14490, [false, false, true]),
+      (14510, [false, true, false]), (17995, [false, true, false]),
+    ]
+    for (y, rgb) in bands {
+      let color = try #require(
+        bitmap.colorAt(x: bitmap.pixelsWide / 2, y: y * scale)?.usingColorSpace(.sRGB))
+      let shown = [color.redComponent, color.greenComponent, color.blueComponent].map { $0 > 0.8 }
+      #expect(shown == rgb, "\(color) at \(y)")
+    }
+  }
+
   @Test("a page too large for one picture is refused by its size")
   func fullPageScreenshotHasALimit() async throws {
     let canvas = try await LoadedCanvas(
