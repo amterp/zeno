@@ -278,6 +278,11 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   }
 
   private func draw() {
+    // Layers keep the colors they are given, which have to be the window's rather than macOS's.
+    effectiveAppearance.performAsCurrentDrawingAppearance { drawParts() }
+  }
+
+  private func drawParts() {
     for layer in [tintLayer, edgeBar, icon, progressTrack, progressBar] {
       layer.removeFromSuperlayer()
     }
