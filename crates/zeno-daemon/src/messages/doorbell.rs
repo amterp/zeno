@@ -1274,6 +1274,10 @@ pub(crate) struct SavedDoorbell {
     last_rung: HashMap<String, Left>,
     carried: HashMap<String, Carried>,
     before: HashMap<String, Option<Activity>>,
+    /// The panes whose next agent is owed a wake. `None` from a daemon too old to send it, which
+    /// is not the same as owing nobody.
+    #[serde(default)]
+    pub(crate) missed: Option<BTreeSet<String>>,
 }
 
 impl SavedDoorbell {
@@ -1301,6 +1305,7 @@ impl Messages {
             last_rung: self.last_rung.clone(),
             carried: self.carried.clone(),
             before: self.before.clone(),
+            missed: Some(self.service.missed().clone()),
         }
     }
 
@@ -1312,6 +1317,15 @@ impl Messages {
         self.last_rung = saved.last_rung;
         self.carried = saved.carried;
         self.before = saved.before;
+    }
+
+    /// Takes up the panes whose next agent is owed a wake, `open` being the panes handed over.
+    pub(crate) fn adopt_missed(
+        &mut self,
+        missed: Option<BTreeSet<String>>,
+        open: &BTreeSet<String>,
+    ) {
+        self.service.adopt_missed(missed, |pane| open.contains(pane));
     }
 
     pub(crate) fn owns_prompt_input(&self, pane: &str) -> bool {

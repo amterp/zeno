@@ -636,10 +636,12 @@ impl Messages {
             // The handover failed. A new daemon that took over and died before this one
             // resumed may have written to the store, so read back what it holds. The plugins'
             // defaults for new groups are not in the store, and the plugins, which go on
-            // running, send them only when they change.
+            // running, send them only when they change. Nor are the panes owed a wake.
             let defaults = self.service.group_defaults().clone();
+            let missed = self.service.missed().clone();
             self.service = restored(self.service.store().clone());
             self.service.set_group_defaults(defaults);
+            self.service.adopt_missed(Some(missed), |_| false);
             self.published.publish(&self.service, &self.api, None);
             self.human_groups = self.service.human_groups();
         }
