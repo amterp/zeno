@@ -22,6 +22,10 @@ struct TourCard: Decodable {
     var status: String?
     var actions: [Button]?
   }
+  struct Question: Decodable {
+    var body: String
+    var options: [String]
+  }
   struct Spec: Decodable {
     var at: Target
     var emphasis: String?
@@ -37,6 +41,8 @@ struct TourCard: Decodable {
   var helper: String?
   /// The page of the canvas open beside them, if there is one.
   var page: String?
+  /// The question waiting for an answer, if there is one.
+  var question: Question?
   var spec: Spec
 
   private struct Report: Decodable {
@@ -110,6 +116,19 @@ struct TourCard: Decodable {
     }
   }
 
+  /// The question as the banner the card points at.
+  @MainActor var banner: Zeno_Banner? {
+    question.map { question in
+      .with {
+        ($0.daemonID, $0.group, $0.seq) = (MapScene.laptop, "human+zeno", 1)
+        $0.author = "@zeno"
+        $0.atMs = mapTimeMs(14, 32, 7)
+        $0.body = Self.blocks(question.body)
+        $0.answers = question.options
+      }
+    }
+  }
+
   /// The tour's Markdown: paragraphs with `code` in them, and fenced blocks. The core parses the
   /// whole language, and answers no request to parse some.
   private static func blocks(_ markdown: String) -> [Zeno_MarkdownBlock] {
@@ -173,6 +192,16 @@ extension MapScreen {
       leadsTo: leadsTo.map { "setup.tour-\($0)" }
     ) { stage in
       let card = try TourCard.named(card)
+      if let banner = card.banner {
+        let target = Zeno_OverlayTarget.with {
+          ($0.id, $0.role, $0.daemonID) = ("target", .message, banner.daemonID)
+          ($0.group, $0.number) = (banner.group, banner.seq)
+        }
+        let shell = try await stage.window(
+          MapScene.practice(card),
+          over: MapOverlays(banners: [banner], targets: [target], cards: [card.view(on: "target")]))
+        return try await stage.screenshot(of: shell.window)
+      }
       let page = card.page
       stage.answerFromCore { request in
         switch request.payload {
@@ -235,7 +264,7 @@ extension MapScreen {
         leadsTo: ["agents-starting", "zoom"]),
       tour(
         "agents-starting", "5. Agents, starting",
-        when: "You floated a pane, and a stand-in agent is about to start.",
+        when: "You floated a pane. The card offers to start a stand-in agent.",
         card: "agents-starting", leadsTo: ["agents", "agents-failed"]),
       tour(
         "agents", "5. Agents", when: "The stand-in agent runs beside your pane.", card: "agents",
@@ -263,12 +292,18 @@ extension MapScreen {
       tour(
         "canvas", "7. Canvas",
         when: "A page opens beside the agent. Its button sends your choice and moves the tour on.",
-        card: "canvas", leadsTo: ["answer"]),
+        card: "canvas", leadsTo: ["answer-starting"]),
+      tour(
+        "answer-starting", "8. Answer a question, starting", when: "You go on from the canvas.",
+        card: "answer-starting", leadsTo: ["answer"]),
       tour(
         "answer", "8. Answer a question", when: "The agent asks you something in a banner.",
-        card: "answer", leadsTo: ["programmable"]),
+        card: "answer", leadsTo: ["answered"]),
       tour(
-        "programmable", "9. Programmable", when: "You answered the question.",
+        "answered", "8. The answer arrived", when: "You pick an answer on the banner.",
+        card: "answered", leadsTo: ["programmable"]),
+      tour(
+        "programmable", "9. Programmable", when: "You go on from the question.",
         card: "programmable", leadsTo: ["programmable-spotlight", "snippet"]),
       tour(
         "programmable-spotlight", "9. Spotlight on", when: "You press Toggle Spotlight.",
