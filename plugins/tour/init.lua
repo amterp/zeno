@@ -406,8 +406,11 @@ local steps = {
   },
   {
     title = "Zoom one pane",
-    at = function(s) return "pane.header", s.pane end,
-    observe = function(s) return s.zoomed and "tab.unzoomed" or "tab.zoomed" end,
+    -- A zoom of another pane hides the first one, and a card pointing at it with it.
+    at = function(s) return "pane.header", mistaken(s) or s.pane end,
+    observe = function(s)
+      return (s.zoomed or mistaken(s)) and "tab.unzoomed" or "tab.zoomed"
+    end,
     shortcut = "core.zoom",
     actions = { BACK, PAUSE, SKIP },
     body = function(s)
@@ -1714,6 +1717,9 @@ local function on_step_signal(s, e)
     s.decorated = true
   elseif (button == "finish" or button == "skip_finish") and s.step == 10 then
     go(s, FINISH)
+  elseif e.signal == "applied" and s.step == 3 and mistake_shown then
+    -- The wrong pane's zoom ended, which finishes nothing: the card goes back to the first pane.
+    return true
   elseif e.signal == "applied" and e.effect == observed(s) then
     if s.step == 1 then remember_second_pane(s) end
     if s.step == 3 and not s.zoomed then
