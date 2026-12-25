@@ -16,6 +16,17 @@ use super::{
     workspace_sync,
 };
 
+/// A conversation that was in a tab of its own, and what the keyboard goes back to.
+#[derive(Debug)]
+pub(super) struct LeavingConversation {
+    pub(super) pane: PaneKey,
+    pub(super) tab: TabId,
+    /// The history as it was before the window fell to another tab.
+    pub(super) history: FocusHistory,
+    /// Where the keyboard fell to, which it is still on unless somebody has moved it.
+    pub(super) fell_to: Option<PaneKey>,
+}
+
 /// One window's own state: what it holds and shows, beside the daemons every window shares.
 #[derive(Debug)]
 pub(crate) struct Window {
@@ -94,6 +105,9 @@ pub(crate) struct Window {
     /// Spans the daemons, because a step back from a devenv pane can land on a laptop one.
     pub(super) focus_history: FocusHistory,
     pub(super) last_keyboard: Option<PaneKey>,
+    /// A conversation whose own tab closed under the keyboard, until its daemon says whether the
+    /// pane closed too or only moved.
+    pub(super) leaving: Option<LeavingConversation>,
 
     /// The panes floating over this window whichever tab it shows, from the back of its stack
     /// to the front: the copy a person moves and resizes, which the workstation's daemon is
@@ -253,6 +267,7 @@ impl Default for Window {
             armed: None,
             focus_history: FocusHistory::new(),
             last_keyboard: None,
+            leaving: None,
             floating: Vec::new(),
             float_keyboard: None,
             helpers_open: BTreeSet::new(),
