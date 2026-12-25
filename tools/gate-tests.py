@@ -18,6 +18,7 @@ REPO = Path(__file__).resolve().parent.parent
 TESTS = {
     "tools/release-test.py": ("release", "packaging/homebrew/zeno.rb"),
     "tools/release-resume-test.py": ("release", "packaging/homebrew/zeno.rb", "tools/release-test.py"),
+    "tools/release-promote-test.py": ("release", "packaging/homebrew/zeno.rb", "tools/release-test.py"),
     "tools/release-killed-test.py": ("release", "packaging/homebrew/zeno.rb", "tools/release-test.py"),
     "tools/prepare-checkout-test.py": (
         "tools/prepare-checkout.py", ".gitignore", ".github/workflows/gate.yml"),

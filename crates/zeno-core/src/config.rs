@@ -100,6 +100,8 @@ pub struct Config {
     /// Whether `zeno open` (including from attached SSH machines) may open URLs in the
     /// desktop browser (`open_urls`). Allowed unless the file says `deny`.
     pub open_urls: OpenUrls,
+    /// Which releases an upgrade installs (`release_track`).
+    pub release_track: ReleaseTrack,
     /// What an HTML canvas may do (`canvas_policy`). Unrestricted unless the file says
     /// otherwise.
     pub canvas_policy: CanvasPolicyMode,
@@ -620,6 +622,35 @@ impl OpenUrls {
     }
 }
 
+/// `release_track`: which releases an upgrade installs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ReleaseTrack {
+    /// The newest release promoted to stable.
+    #[default]
+    Stable,
+    /// The newest release of all.
+    Nightly,
+}
+
+impl ReleaseTrack {
+    pub const READABLE: [&str; 2] = ["stable", "nightly"];
+
+    pub fn parse(name: &str) -> Option<ReleaseTrack> {
+        match name {
+            "stable" => Some(ReleaseTrack::Stable),
+            "nightly" => Some(ReleaseTrack::Nightly),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ReleaseTrack::Stable => "stable",
+            ReleaseTrack::Nightly => "nightly",
+        }
+    }
+}
+
 /// What a pane runs, and how it starts.
 ///
 /// A block rather than two root keys because they are one subject with two answers, and
@@ -723,7 +754,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 43] = [
+const ROOT_KEYS: [&str; 44] = [
     "theme",
     "chrome",
     "daemon",
@@ -742,6 +773,7 @@ const ROOT_KEYS: [&str; 43] = [
     "scrollback_bytes",
     "clipboard_write",
     "open_urls",
+    "release_track",
     "canvas_policy",
     "canvas_scripts",
     "name_sessions",
@@ -947,6 +979,7 @@ fn config_from_table(
         ssh_latency: read_ssh_latency(block(root, "ssh_latency", &SSH_LATENCY_KEYS)?.as_ref())?,
         telemetry: read_telemetry(block(root, "telemetry", &TELEMETRY_KEYS)?.as_ref())?,
         open_urls: read_open_urls(root)?,
+        release_track: read_release_track(root)?,
         canvas_policy: read_canvas_policy(root)?,
         human_name: read_human_name(root)?,
         sync_harnesses: read_switch(
@@ -1020,6 +1053,20 @@ fn read_open_urls(root: &toml::Table) -> Result<OpenUrls, String> {
     };
     let name = value.as_str().ok_or_else(|| refused(described(value).to_string()))?;
     OpenUrls::parse(name).ok_or_else(|| refused(format!("{name:?}")))
+}
+
+fn read_release_track(root: &toml::Table) -> Result<ReleaseTrack, String> {
+    let Some(value) = root.get("release_track") else { return Ok(ReleaseTrack::default()) };
+    let refused = |what: String| {
+        format!(
+            "`release_track` in the config file is {what}, and it has to be one of {}. None of \
+             the file was applied. \"nightly\" upgrades to every release, and \"stable\" only to \
+             those promoted after some days of use.",
+            quoted(&ReleaseTrack::READABLE),
+        )
+    };
+    let name = value.as_str().ok_or_else(|| refused(described(value).to_string()))?;
+    ReleaseTrack::parse(name).ok_or_else(|| refused(format!("{name:?}")))
 }
 
 /// The longest `human_name` taken, in bytes: a name, not a sentence, and every message's

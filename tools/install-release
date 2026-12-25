@@ -13,17 +13,25 @@ app=/Applications/Zeno.app
 releases=https://github.com/amterp/zeno/releases
 dry_run=false
 yes=false
-for arg in "$@"; do
-    case "$arg" in
+track=
+while (( $# )); do
+    case "$1" in
+        --track)
+            track=${2:-}
+            [[ $track == stable || $track == nightly ]] || fail "--track takes stable or nightly."
+            shift ;;
         --dry-run) dry_run=true ;;
         --yes) yes=true ;;
         -h|--help)
-            echo 'Usage: tools/install-release [--dry-run] [--yes]'
-            echo 'Install the latest release of Zeno in /Applications, or upgrade the one there.'
+            echo 'Usage: tools/install-release [--track stable|nightly] [--dry-run] [--yes]'
+            echo 'Install the newest release of Zeno in /Applications, or upgrade the one there.'
+            echo 'Every release starts as a nightly, and one that holds up is promoted to stable.'
+            echo 'Without --track it follows release_track in config.toml, which is stable by default.'
             echo 'Use --dry-run to verify without installing, or --yes to skip confirmation.'
             exit 0 ;;
-        *) fail "Unknown argument $arg. See --help." ;;
+        *) fail "Unknown argument $1. See --help." ;;
     esac
+    shift
 done
 
 [[ $(uname -sm) == 'Darwin arm64' ]] || fail "Run this on Apple Silicon in a native shell."
@@ -40,13 +48,46 @@ fetch() {
         --speed-limit 1024 --speed-time 60 "$@"
 }
 
-# The page of the latest release redirects to its tag. The API would say the same, but answers
-# only 60 requests an hour from one address, which an office shares.
-latest=$(fetch --silent --show-error --head --output /dev/null --write-out '%{url_effective}' "$releases/latest") ||
-    fail "Could not ask GitHub for the latest release. Check the network, then run this again."
-[[ $latest =~ /releases/tag/v([0-9]+\.[0-9]+\.[0-9]+)$ ]] ||
-    fail "GitHub names no release at $releases/latest."
-version=${BASH_REMATCH[1]}
+# The daemon strips ZENO_HOME from pane environments. An upgrade in its release
+# pane must reopen the app on the same socket, even under a custom home.
+if [[ -z ${ZENO_HOME:-} && ${ZENO_DAEMON_SOCKET:-} == /*/daemon/release.sock ]]; then
+    export ZENO_HOME=${ZENO_DAEMON_SOCKET%/daemon/release.sock}
+fi
+
+if [[ -z $track ]]; then
+    # It exits 1 when part of the file is refused, and still names the track. A Zeno from before there
+    # were tracks names none.
+    track=$("$app/Contents/MacOS/zeno-cli" config check --json 2>/dev/null |
+        plutil -extract release_track raw -expect string - 2>/dev/null) || true
+    [[ $track == stable || $track == nightly ]] || track=stable
+    echo "Following the $track releases. Use --track to choose the others."
+fi
+
+# Both pages say what the API would, which answers only 60 requests an hour from one address, and an
+# office shares one.
+unreachable="Could not ask GitHub for the newest $track release. Check the network, then run this again."
+version=
+if [[ $track == stable ]]; then
+    # The page of the latest release redirects to its tag, and GitHub never makes a prerelease the latest.
+    latest=$(fetch --silent --show-error --head --output /dev/null --write-out '%{url_effective}' "$releases/latest") ||
+        fail "$unreachable"
+    [[ $latest =~ /releases/tag/v([0-9]+\.[0-9]+\.[0-9]+)$ ]] ||
+        fail "GitHub names no stable release at $releases/latest."
+    version=${BASH_REMATCH[1]}
+else
+    feed=$(fetch --silent --show-error "$releases.atom") || fail "$unreachable"
+    # A release under way has its tag before anybody can download it, so the newest with a ZIP is taken.
+    for found in $(grep -Eo '/releases/tag/v[0-9]+\.[0-9]+\.[0-9]+"' <<< "$feed" | grep -Eo '[0-9.]+' | sort -Vru); do
+        if status=$(fetch --silent --head --output /dev/null --write-out '%{http_code}' \
+            "$releases/download/v$found/Zeno-$found-arm64.zip"); then
+            version=$found
+            break
+        fi
+        # Anything else says nothing of whether the ZIP is there, and an older release is not the newest.
+        [[ $status == 404 ]] || fail "$unreachable"
+    done
+    [[ -n $version ]] || fail "GitHub names no release to download at $releases.atom."
+fi
 
 if [[ -e "$app" || -L "$app" ]]; then
     [[ -d "$app" && ! -L "$app" ]] || fail "$app must be an app directory."
@@ -54,8 +95,12 @@ if [[ -e "$app" || -L "$app" ]]; then
         fail "Cannot read the version of $app."
     [[ $installed =~ ^([0-9]+\.[0-9]+\.[0-9]+)([-+].*)?$ ]] || fail "Unknown installed version $installed."
     current=${BASH_REMATCH[1]}
-    if [[ $(printf '%s\n' "$current" "$version" | sort -V | tail -1) == "$current" ]]; then
-        echo "Zeno $installed is already at or ahead of release $version."
+    if [[ $current == "$version" ]]; then
+        echo "Zeno $installed is already at the newest $track release, $version."
+        exit 0
+    elif [[ $(printf '%s\n' "$current" "$version" | sort -V | tail -1) == "$current" ]]; then
+        echo "The newest $track release is $version, and Zeno $installed is ahead of it, so nothing was changed."
+        echo "Upgrading does nothing until a newer $track release is out."
         exit 0
     fi
 fi
@@ -66,7 +111,7 @@ bundle="$stage/unpacked/Zeno.app"
 # This one's own, which the swap may move away with the app it is part of.
 cp "$(dirname "$0")/install-bundle" "$stage/install-bundle"
 archive="Zeno-$version-arm64.zip"
-echo "Downloading Zeno $version..."
+echo "Downloading Zeno $version, the newest $track release..."
 fetch --progress-bar --output "$stage/$archive" "$releases/download/v$version/$archive" ||
     fail "Could not download $archive. Check the network and the free disk space, then run this again."
 ditto -x -k "$stage/$archive" "$stage/unpacked" ||
@@ -89,10 +134,5 @@ elif ! "$yes"; then
     printf 'Install Zeno %s at %s now? [y/N] ' "$version" "$app"
     read -r answer || fail "Run in a terminal, or pass --yes to install."
     [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || exit 0
-fi
-# The daemon strips ZENO_HOME from pane environments. An upgrade in its release
-# pane must reopen the app on the same socket, even under a custom home.
-if [[ -z ${ZENO_HOME:-} && ${ZENO_DAEMON_SOCKET:-} == /*/daemon/release.sock ]]; then
-    export ZENO_HOME=${ZENO_DAEMON_SOCKET%/daemon/release.sock}
 fi
 "$stage/install-bundle" "${args[@]}"

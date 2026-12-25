@@ -3160,7 +3160,7 @@ const UPGRADE_TAB: &str = "⬆️ Upgrade Zeno";
 /// upgraded, and a daemon refuses a pane a name another live pane holds, where tabs may share one.
 fn upgrade(window: WindowId, run_in_calling_pane: bool, from_pane: &str) -> Response {
     let command = match session::startup::upgrade() {
-        Upgrade::Run(command) => command,
+        Upgrade::Run(command) => format!("{command} --track {}", session::release_track().name()),
         Upgrade::Refused(why) => return Response::failure(why),
         Upgrade::Unknown => {
             return Response::failure(
@@ -5460,6 +5460,7 @@ fn apply_config(path: &str, may_be_absent: bool) {
     session::overlays::configure(config.plugin_ui.clone(), config.message_banners);
     announce_pane_animation(config.animation);
     session::set_open_urls(config.open_urls);
+    session::set_release_track(config.release_track);
     session::set_canvas_policy(config.canvas_policy);
     session::quick_terminal::configure(config.quick_terminal);
     announce_global_hotkeys(&config);
@@ -5822,6 +5823,7 @@ fn reload_config(asked: proto::ReloadConfig) -> Response {
     session::ssh_latency::set(config.ssh_latency);
     session::overlays::configure(config.plugin_ui.clone(), config.message_banners);
     session::set_open_urls(config.open_urls);
+    session::set_release_track(config.release_track);
     if session::set_canvas_policy(config.canvas_policy) {
         session::refetch_policy_canvases();
     }

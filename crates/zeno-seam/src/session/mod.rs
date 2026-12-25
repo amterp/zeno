@@ -252,6 +252,14 @@ pub(crate) fn open_urls_allowed() -> bool {
     poison::lock(&SESSION, "session").open_urls.allowed()
 }
 
+pub(crate) fn set_release_track(track: zeno_core::config::ReleaseTrack) {
+    poison::lock(&SESSION, "session").release_track = track;
+}
+
+pub(crate) fn release_track() -> zeno_core::config::ReleaseTrack {
+    poison::lock(&SESSION, "session").release_track
+}
+
 /// Records `canvas_policy` from `config.toml`, and says whether that changed it.
 pub(crate) fn set_canvas_policy(mode: CanvasPolicyMode) -> bool {
     let mut session = poison::lock(&SESSION, "session");
@@ -395,6 +403,9 @@ pub(crate) struct Session {
 
     /// Whether `zeno open` may open URLs in the desktop browser (`open_urls` in `config.toml`).
     open_urls: zeno_core::config::OpenUrls,
+
+    /// Which releases an upgrade installs (`release_track` in `config.toml`).
+    release_track: zeno_core::config::ReleaseTrack,
 
     /// What an HTML canvas may do (`canvas_policy` in `config.toml`).
     canvas_policy: CanvasPolicyMode,

@@ -6,7 +6,13 @@ Write packaging/release-notes/<version>.md first: it is the one part a script ca
 and this refuses to start without it. Then './release minor' bumps the version, runs the
 gate, the Linux suites and the contract tier, commits, builds, signs and notarizes the app,
 checks it, pushes main and the tag, publishes the ZIP, downloads it as somebody with no GitHub
-account would, checks that, and points both casks at it: the one here and the one in the tap.
+account would, checks that, and points the cask here at it.
+
+What it publishes is a nightly: a GitHub prerelease, which only people on the nightly track are
+given. './release promote <version>' makes one that has held up the stable release. It rebuilds
+nothing. It tests the upgrade from the current stable, makes the release GitHub's Latest with the
+notes of every version since that stable, moves the stable branch to its tag, and gives the tap
+its cask. Run it again after an interruption and it finishes.
 
 Everything runs here, and GitHub only hosts the tag and the release. It needs a logged-in GUI
 session, docker running, a Developer ID in the keychain and a notarytool profile (ZENO_SIGN_IDENTITY
@@ -17,7 +23,8 @@ trial signature checks.
 The working tree has to be clean apart from those notes and board edits under .kan/, which
 the release leaves uncommitted as it found them.
 
-It pushes main, a tag and the tap without asking: running it is the decision to publish. None is
+It pushes main and a tag without asking, and promoting pushes the stable branch and the tap:
+running it is the decision to publish. None is
 pushed until the notarized app has passed its checks.
 
 --prepare stops there, with nothing pushed, and works while the repository is still private.
@@ -25,10 +32,11 @@ Running it again without the flag publishes that build. Until then main takes on
 Run the same command again after an interruption and it picks up where it stopped.
 ---
 args:
-    bump str      # Which part of the last release's version to raise.
+    bump str      # Which part of the last release's version to raise, or promote.
+    version str?  # The version to promote, such as 0.40.0.
     prepare bool  # Stop once the app is built, notarized and checked, and push nothing.
 
-    bump enum ["major", "minor", "patch"]
+    bump enum ["major", "minor", "patch", "promote"]
 
 REPO = "amterp/zeno"
 CASK = "packaging/homebrew/zeno.rb"
@@ -64,6 +72,9 @@ RELEASE_FILES = ["Cargo.toml", "Cargo.lock", CASK] + BASELINES
 
 // Long enough for codesign on a busy Mac, and short enough to notice a keychain dialog.
 SIGNING_TRIAL_SECONDS = 30
+
+// GitHub refuses a release whose text is longer than 125,000 characters.
+MOST_NOTES_CHARACTERS = 100000
 
 // The cask's line saying its checksum is still the last release's. Its presence is what
 // says a release is under way: the bump writes it, and pointing the cask at the published
@@ -427,7 +438,7 @@ fn build_app(target, identity, profile):
 
 // The GitHub release of v{target} with its body, draft state and assets, or null when there is none.
 fn release_on_github(target):
-    stdout, stderr, code = quiet $`gh release view v{target} -R {REPO} --json assets,body,isDraft` catch:
+    stdout, stderr, code = quiet $`gh release view v{target} -R {REPO} --json assets,body,isDraft,isPrerelease` catch:
         pass
     if code == 0:
         return parse_json(stdout)
@@ -454,14 +465,54 @@ fn is_complete(release, target):
     return sha != "" and "sha256 `{sha}`" in release.body
 
 // The checksum stays in the body so that the downloaded ZIP and the cask can be checked against it.
-fn release_body(target, sha):
-    notes = read_file("packaging/release-notes/{target}.md").content.trim_right()
-    lines = [notes, "",
-             "Apple Silicon, macOS 26.4 or newer. Notarized and stapled.", "",
-             "```", "brew install --cask amterp/tap/zeno", "```", "",
-             "If you already have Zeno, choose **Upgrade zeno** in its app menu or run `zeno upgrade`.", "",
-             "sha256 `{sha}`"]
+fn release_body(notes, install, sha):
+    lines = [notes, "", "Apple Silicon, macOS 26.4 or newer. Notarized and stapled.", ""] + install + ["", "sha256 `{sha}`"]
     return join(lines, "\n")
+
+fn nightly_body(target, sha):
+    guide = "https://github.com/{REPO}/blob/main/docs/configuration.md#release-tracks"
+    install = ["This is a nightly release. [How to be given these]({guide}) by **Upgrade zeno** and `zeno upgrade`.",
+               "Zeno 0.39.2 and earlier refuse a `config.toml` that names a release track, so read that first."]
+    return release_body(read_file("packaging/release-notes/{target}.md").content.trim_right(), install, sha)
+
+// The notes of every version released since `stable`, newest first, since somebody on the stable track
+// was given none of those between.
+fn notes_since(stable, target):
+    folder = "packaging/release-notes/"
+    files = quiet $`git ls-tree --name-only v{target} {folder}`.stdout.trim().split_lines()
+    versions = files.map(fn(f) f.trim_prefix(folder).trim_suffix(".md"))
+    versions = versions.filter(fn(v) matches(v, "[0-9]+\\.[0-9]+\\.[0-9]+") and newer(v, stable) and not newer(v, target))
+    // One that was given up has notes and no tag.
+    versions = versions.filter(fn(v) quiet $`git rev-parse -q --verify refs/tags/v{v} >/dev/null`.ok)
+    if len(versions) == 1:
+        return quiet $`git show v{target}:{folder}{target}.md`.stdout.trim_right()
+    parts = []
+    characters = 0
+    for release in newest_first(versions):
+        notes = quiet $`git show v{target}:{folder}{release}.md`.stdout.trim_right()
+        characters += len(notes)
+        if characters > MOST_NOTES_CHARACTERS:
+            notes = "See [its own release](https://github.com/{REPO}/releases/tag/v{release})."
+        parts += ["# Zeno {release}\n\n{notes}"]
+    return join(parts, "\n\n")
+
+fn newest_first(versions):
+    left = versions
+    sorted = []
+    while len(left) > 0:
+        newest = left[0]
+        for version in left:
+            if newer(version, newest):
+                newest = version
+        sorted += [newest]
+        left = left.filter(fn(v) v != newest)
+    return sorted
+
+fn stable_body(stable, target, sha):
+    install = ["```", "brew install --cask amterp/tap/zeno", "```", "",
+               "If you already have Zeno, choose **Upgrade zeno** in its app menu or run `zeno upgrade`."]
+    changelog = "**Full Changelog**: https://github.com/{REPO}/compare/v{stable}...v{target}"
+    return release_body(notes_since(stable, target), install, sha) + "\n\n{changelog}"
 
 // Publishes the ZIP as a draft first, which only this repository's writers can see, and makes it public
 // once what GitHub holds has been downloaded and checked. A release an earlier run left
@@ -478,13 +529,13 @@ fn publish_release(target, commit, sha):
         print("v{target} was published meanwhile, so it is left as it is.")
         return
     if release == null:
-        write_file(body_file, release_body(target, sha))
-        $`gh release create v{target} {zip} -R {REPO} --draft --verify-tag --title {title} --generate-notes --notes-file {body_file}` catch:
+        write_file(body_file, nightly_body(target, sha))
+        $`gh release create v{target} {zip} -R {REPO} --draft --prerelease --verify-tag --title {title} --generate-notes --notes-file {body_file}` catch:
             fail(["GitHub did not take the v{target} release."] + unfinished)
     else:
         print("v{target} is on GitHub unfinished: replacing its ZIP.")
         // The body gh wrote is kept, changelog included, and only its checksum follows this build.
-        body = release_body(target, sha)
+        body = nightly_body(target, sha)
         if matches(release.body, "sha256 `[0-9a-f]+`", partial=true):
             body = replace(release.body, "sha256 `[0-9a-f]+`", "sha256 `{sha}`", regex=true)
         write_file(body_file, body)
@@ -504,8 +555,14 @@ fn publish_release(target, commit, sha):
         fail(["GitHub gives {given == "" ? "no checksum" : given} for {archive_name(target)}, which hashes to {sha}.",
               "Impact: a Zeno of 0.39.0 or before upgrades by GitHub's checksum and would refuse the app."] + fate)
     require_tag(target, commit)
-    $`gh release edit v{target} -R {REPO} --draft=false --latest` catch:
+    // Never the latest, which is the one release that people on the stable track are given.
+    $`gh release edit v{target} -R {REPO} --draft=false --prerelease --latest=false` catch:
         fail(["GitHub did not publish the v{target} release."] + unfinished)
+
+fn require_github_login():
+    if not quiet $`gh auth status -h github.com >/dev/null 2>&1`.ok:
+        fail(["gh is not logged in to github.com.",
+              "It is how this publishes the release and reads it back. Run: gh auth login"])
 
 fn require_public_repo():
     stdout, stderr = quiet $`gh repo view {REPO} --json visibility -q .visibility` catch:
@@ -566,24 +623,28 @@ fn anonymously(args, failed):
         fail([failed[0], stderr.trim()] + failed[1:])
     return stdout
 
-// Downloads the published ZIP from the address in the cask, and checks that an upgrade would find it.
-fn download_as_anybody(target, dir):
-    fate = ["The release is out. The casks still name the last one. Run this again once it is put right."]
-    latest = anonymously(["--head", "--output", "/dev/null", "--write-out", "%\{url_effective\}",
-                          "https://github.com/{REPO}/releases/latest"],
-                         ["GitHub does not say which release is the latest.",
-                          "Impact: `zeno upgrade` asks the same and would fail."] + fate)
-    if latest.trim() != "https://github.com/{REPO}/releases/tag/v{target}":
-        fail(["GitHub's latest release is {latest.trim()}, not v{target}.",
-              "Impact: `zeno upgrade` would not offer {target}.",
-              "To make it the latest: gh release edit v{target} -R {REPO} --latest"] + fate)
-    urls = cask_at("HEAD").split_lines().filter(fn(l) l.starts_with("  url \""))
+// The version GitHub calls the latest, which is the stable one: it never gives a prerelease that name.
+fn stable_version():
+    page = anonymously(["--head", "--output", "/dev/null", "--write-out", "%\{url_effective\}",
+                        "https://github.com/{REPO}/releases/latest"],
+                       ["GitHub does not say which release is the latest.",
+                        "Impact: `zeno upgrade` asks the same on the stable track and would fail.",
+                        "Check the network, then run this again."]).trim()
+    if not matches(page, ".*/releases/tag/v[0-9]+\\.[0-9]+\\.[0-9]+"):
+        fail(["GitHub's latest release is {page}, which names no version.",
+              "Impact: there is no telling what the stable release is, so nothing was changed.",
+              "Look at https://github.com/{REPO}/releases."])
+    return page.split("/tag/v")[1]
+
+// Downloads the published ZIP from the address in `cask`.
+fn download_as_anybody(target, cask, dir, fate):
+    urls = cask.split_lines().filter(fn(l) l.starts_with("  url \""))
     if len(urls) != 1:
         fail(["{CASK} does not have exactly one url line, so there is no telling what Homebrew would download."] + fate)
     url = urls[0].split("\"")[1].replace("#\{version\}", target)
     anonymously(["--output", "{dir}/{archive_name(target)}", url],
                 ["{url} cannot be downloaded without a GitHub account.",
-                 "Impact: neither Homebrew nor `zeno upgrade` can install {target}."] + fate)
+                 "Impact: `zeno upgrade` cannot install {target}, and neither could Homebrew."] + fate)
 
 // Pushes the cask commit by its id, once it is shown to bring main nothing else but the board. Somebody
 // may have committed code here since the release was tagged, and pushing HEAD would publish that too.
@@ -596,23 +657,27 @@ fn push_cask(target, commit):
 fn stop_before_cask(target, others):
     fail(["v{target} is out, but main here holds code that is neither in it nor on origin:",
           others,
-          "Impact: pushing the cask's new checksum would push that code too, so neither was pushed, and the",
-          "tap still names the last release.",
+          "Impact: pushing the cask's new checksum would push that code too, so neither was pushed.",
           "To finish: move those commits to a branch of their own, so that main holds only the tag's code, the",
           "board and the cask, and run this again. Then bring them back."])
+
+// `cask`, which names `target` and still has an older checksum, with `sha` for its checksum.
+fn cask_naming(cask, target, sha, fate):
+    lines = cask.split_lines().filter(fn(l) not (l.starts_with("  # Still ") and "'s checksum" in l))
+    lines = lines.map(fn(l) (l.starts_with("  sha256 \"") ? "  sha256 \"{sha}\"" : l))
+    text = join(lines, "\n").trim_right() + "\n"
+    if checksum_in(text) != sha or text.count("\n  version \"{target}\"\n") != 1 or marker_in(text) != "":
+        fail(["{CASK} cannot be pointed at {target}: it wants one version line saying {target} and one sha256 line."] + fate)
+    return text
 
 fn point_cask_at(target, sha):
     others = quiet $`git diff --stat v{target} HEAD -- . :!.kan`.stdout.trim_right()
     if others != "":
         stop_before_cask(target, others)
     // From the committed cask, whatever an interruption left in the working tree.
-    lines = cask_at("HEAD").split_lines().filter(fn(l) not (l.starts_with("  # Still ") and "'s checksum" in l))
-    lines = lines.map(fn(l) (l.starts_with("  sha256 \"") ? "  sha256 \"{sha}\"" : l))
-    text = join(lines, "\n").trim_right() + "\n"
-    if checksum_in(text) != sha or text.count("\n  version \"{target}\"\n") != 1 or marker_in(text) != "":
-        fail(["{CASK} cannot be pointed at {target}: it wants one version line saying {target} and one sha256 line.",
-              "Impact: the release is out, but the repo's cask does not name its checksum.",
-              "Fix those lines in {CASK}, commit it, and run this again. The checksum is {sha}."])
+    text = cask_naming(cask_at("HEAD"), target, sha,
+                       ["Impact: the release is out, but the repo's cask does not name its checksum.",
+                        "Fix those lines in {CASK}, commit it, and run this again. The checksum is {sha}."])
     replace_file(CASK, text)
     $`git add {CASK}`
     subject = "chore: the cask names the artifact v{target} ships"
@@ -637,40 +702,16 @@ fn point_cask_at(target, sha):
                   "Impact: origin's cask still names the old checksum; the release itself is out.",
                   "Run this again to push it."])
 
-fn version_in(cask):
-    found = cask.split_lines().filter(fn(l) l.starts_with("  version \""))
-    return len(found) == 1 ? found[0].split("\"")[1] : ""
-
-// The tap's cask as it is on GitHub, or "" before the tap has one.
-fn cask_in_tap():
-    raw = "Accept: application/vnd.github.raw"
-    stdout, stderr, code = quiet $`gh api -H {raw} repos/{TAP}/contents/{TAP_CASK}` catch:
-        pass
-    if code == 0:
-        return stdout
-    if "HTTP 404" in stderr:
-        return ""
-    fail(["Could not read {TAP}'s {TAP_CASK}.",
-          stderr.trim(),
-          "Impact: there is no telling whether Homebrew offers the last release.",
-          "Check the network and gh auth status, then run this again."])
-
-// Whether the tap still has to be given the cask committed here.
-fn tap_is_behind():
-    here = cask_at("HEAD")
-    there = cask_in_tap()
-    return version_in(there) != version_in(here) or checksum_in(there) != checksum_in(here)
-
-// Gives the tap the cask committed here, and has Homebrew download the app by it.
-fn update_tap(target):
+// Gives the tap `cask`, and has Homebrew download the app by it.
+fn update_tap(target, cask):
     step("point the tap at v{target}")
-    unfinished = ["Impact: the release is out, but Homebrew does not offer it.",
+    unfinished = ["Impact: {target} is stable, but Homebrew does not offer it.",
                   "Run this again: it finishes the tap."]
     tap = quiet $`mktemp -d`.stdout.trim() + "/tap"
     $`gh repo clone {TAP} {tap} -- -q --depth 1` catch:
         fail(["Could not clone {TAP}."] + unfinished)
     quiet $`mkdir -p {dir_name("{tap}/{TAP_CASK}")}`
-    write_file("{tap}/{TAP_CASK}", cask_at("HEAD"))
+    write_file("{tap}/{TAP_CASK}", cask)
     $`git -C {tap} add {TAP_CASK}`
     if quiet $`git -C {tap} diff --cached --quiet`.ok:
         print("The tap already has this cask.")
@@ -686,15 +727,86 @@ fn update_tap(target):
     name = TAP.replace("homebrew-", "")
     // The tap alone, since `brew update` would also upgrade the Homebrew somebody is using. Homebrew
     // loads a cask from a tap only once the person trusts it, which `brew install` of its full name does.
-    cask = "{name}/zeno"
-    $`brew tap {name} && git -C $(brew --repository {name}) pull -q --ff-only && HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_REQUIRE_TAP_TRUST=1 brew fetch --force --cask {cask}` catch:
+    formula = "{name}/zeno"
+    $`brew tap {name} && git -C $(brew --repository {name}) pull -q --ff-only && HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_REQUIRE_TAP_TRUST=1 brew fetch --force --cask {formula}` catch:
         fail(["Homebrew could not download {target} by the tap's new cask.",
               "Impact: brew install and brew upgrade may fail for everybody until the tap is fixed.",
               "What it said is above. Check {TAP}'s {TAP_CASK} against {CASK}, then try it by hand:",
-              "  brew update && brew fetch --cask {cask}"])
+              "  brew update && brew fetch --cask {formula}"])
+
+// Moves origin's stable branch forward to `commit`. A branch and not a tag, because `git pull` follows one.
+fn move_stable_branch(target, commit):
+    there = quiet $`git ls-remote origin refs/heads/stable`.stdout.trim().split("\t")[0]
+    if there == commit:
+        print("origin's stable branch is already at v{target}.")
+        return
+    unfinished = ["Impact: {target} is the stable release, but somebody who pulls the stable branch does not get it."]
+    if there != "":
+        quiet $`git fetch -q origin refs/heads/stable`
+        if not is_ancestor(there, commit):
+            fail(["origin's stable branch is at {there}, which v{target} does not hold."] + unfinished +
+                 ["Somebody pushed to it, which nothing should but this. Look at what is there. To go on, put the",
+                  "branch back on the last stable release's tag, and run this again."])
+    $`git push -q origin {commit}:refs/heads/stable` catch:
+        fail(["origin refused the stable branch."] + unfinished + ["What git said is above. Run this again."])
+
+// Makes a published nightly the stable release. Every step looks at what is done already, so running it
+// again finishes what an interruption left.
+fn promote(target):
+    step("check that {target} can be promoted")
+    if not matches(target, "[0-9]+\\.[0-9]+\\.[0-9]+"):
+        fail(["Say which version to promote, such as ./release promote 0.40.0."])
+    require_public_repo()
+    release = release_on_github(target)
+    commit = tag_on_origin(target)
+    if commit == "" or not is_complete(release, target):
+        fail(["v{target} is not a published release with its ZIP.",
+              "Impact: there is nothing to promote, and nothing was changed.",
+              "Look at https://github.com/{REPO}/releases. ./release finishes one that was interrupted."])
+    if quiet $`git rev-parse -q --verify v{target}^0`.stdout.trim() != commit:
+        fail(["v{target} here is not the commit that origin's names.",
+              "Impact: the notes and the cask would come from other code, so nothing was changed.",
+              "Delete the tag here (git tag -d v{target}), fetch the tags, and run this again."])
+    stable = stable_version()
+    if newer(stable, target):
+        fail(["{target} is older than {stable}, the stable release.",
+              "Impact: nobody would be given it, since an upgrade never goes back, so nothing was changed.",
+              "Promote a version newer than {stable}."])
+    sha = checksum_on_github(release, target)
+    if stable == target:
+        print("{target} is the stable release already: finishing what is left.")
+    else:
+        step("upgrade {stable} to {target}")
+        $`tools/upgrade-test {stable} {target}` catch:
+            fail(["The upgrade from {stable} to {target} failed its test.",
+                  "Impact: people on the stable track would get that upgrade, so {target} was not promoted.",
+                  "What differed is above, with where its logs are."])
+        step("make v{target} the stable release")
+        body_file = quiet $`mktemp`.stdout.trim()
+        write_file(body_file, stable_body(stable, target, sha))
+        // All in one request, so an interruption cannot leave one without the others.
+        $`gh release edit v{target} -R {REPO} --prerelease=false --latest --notes-file {body_file}` catch:
+            fail(["GitHub did not make v{target} the latest release.",
+                  "Impact: {stable} is still the stable release. Run this again."])
+    unfinished = ["{target} is the stable release, but the stable branch and Homebrew may not have it.",
+                  "Run this again once it is put right."]
+    now = stable_version()
+    if now != target:
+        fail(["GitHub's latest release is {now}, not {target}.",
+              "Impact: people on the stable track are not given {target}. GitHub can take a minute to show it;",
+              "run this again then."])
+    dir = quiet $`mktemp -d`.stdout.trim()
+    cask = cask_at("v{target}")
+    download_as_anybody(target, cask, dir, unfinished)
+    verified = verify_artifact(target, dir, unfinished)
+    step("move the stable branch to v{target}")
+    move_stable_branch(target, commit)
+    update_tap(target, cask_naming(cask, target, verified, unfinished))
+    print(green("\nZeno {target} is the stable release: https://github.com/{REPO}/releases/tag/v{target}"))
 
 fn released(target):
-    print(green("\nZeno {target} is out: https://github.com/{REPO}/releases/tag/v{target}"))
+    print(green("\nZeno {target} is out as a nightly: https://github.com/{REPO}/releases/tag/v{target}"))
+    print("Once it has held up, make it the stable release with: ./release promote {target}")
 
 // ---------------------------------------------------------------------------------------
 
@@ -702,13 +814,23 @@ fn released(target):
 // each other's build and draft. The lock ends with the process that holds it, however that ends.
 if get_env("ZENO_RELEASE_LOCKED") == "":
     lock = quiet $`git rev-parse --git-path zeno-release.lock`.stdout.trim()
-    again = prepare ? [bump, "--prepare"] : [bump]
+    again = [bump] + (version == null ? [] : [version]) + (prepare ? ["--prepare"] : [])
     code = quiet $`ZENO_RELEASE_LOCKED=1 /usr/bin/lockf -k -s -t 0 {lock} ./release {again}`.code
     // What lockf exits with when somebody else holds the lock. Nothing below exits with it.
     if code == 75:
         fail(["Another ./release is running in this checkout.",
               "Impact: this one did nothing. Wait for the other to end, then run this again if it did not finish."])
     exit(code)
+
+if (bump == "promote") != (version != null) or (bump == "promote" and prepare):
+    fail(["Promoting takes a version and no --prepare, and a release takes no version:",
+          "  ./release minor", "  ./release promote 0.40.0"])
+
+if bump == "promote":
+    require_github_login()
+    quiet $`git fetch -q --tags origin`
+    promote(version)
+    exit(0)
 
 step("preflight")
 if quiet $`git branch --show-current`.stdout.trim() != "main":
@@ -719,9 +841,7 @@ if not quiet $`git merge-base --is-ancestor origin/main HEAD`.ok:
     fail(["origin/main has commits this checkout does not.",
           "Impact: the release would be built from a tree without them, and pushing main would be refused.",
           "Rebase onto origin/main, check the result still passes ./dev, and run this again."])
-if not quiet $`gh auth status -h github.com >/dev/null 2>&1`.ok:
-    fail(["gh is not logged in to github.com.",
-          "It is how this publishes the release and reads it back. Run: gh auth login"])
+require_github_login()
 if not prepare:
     require_public_repo()
 
@@ -734,25 +854,20 @@ if checksum_in(cask_here) == "" or "\n  version \"" not in cask_here:
           "Restore it: git checkout -- {CASK}"])
 cask_committed = cask_at("HEAD")
 
-// Everything is out and the checksum is committed, but that commit was never pushed or never reached
-// the tap. A version that has no release of its own on GitHub was never the tap's to offer.
-if current == latest and marker_in(cask_committed) == "" and marker_in(cask_here) == "":
-    unpushed = completes(cask_committed, cask_at("origin/main"))
-    if unpushed or (is_complete(release_on_github(current), current) and tap_is_behind()):
-        if prepare:
-            fail(["{current} is out, but its casks are not all pushed.",
-                  "Impact: --prepare pushes nothing, so it cannot finish that release, and nothing was prepared.",
-                  "Run this without --prepare first, which finishes {current} and stops."])
-        if unpushed:
-            step("push the cask for v{current}")
-            if not push_cask(current, head_commit()):
-                fail(["origin/main refused the cask commit.",
-                      "Impact: origin's cask and the tap's still name the old checksum; the release itself is out.",
-                      "Fetch, rebase onto origin/main, and run this again."])
-        update_tap(current)
-        released(current)
-        print("Run this again to start the next release.")
-        exit(0)
+// Everything is out and the checksum is committed, but that commit was never pushed.
+if current == latest and marker_in(cask_committed) == "" and marker_in(cask_here) == "" and completes(cask_committed, cask_at("origin/main")):
+    if prepare:
+        fail(["{current} is out, but its cask is not pushed.",
+              "Impact: --prepare pushes nothing, so it cannot finish that release, and nothing was prepared.",
+              "Run this without --prepare first, which finishes {current} and stops."])
+    step("push the cask for v{current}")
+    if not push_cask(current, head_commit()):
+        fail(["origin/main refused the cask commit.",
+              "Impact: origin's cask still names the old checksum; the release itself is out.",
+              "Fetch, rebase onto origin/main, and run this again."])
+    released(current)
+    print("Run this again to start the next release.")
+    exit(0)
 
 // Stopped between writing the checksum and committing it, the marker is only in the commit.
 pending_marker = marker_in(cask_here)
@@ -950,10 +1065,10 @@ if not published:
 
 step("download v{target} without an account")
 dir = quiet $`mktemp -d`.stdout.trim()
-download_as_anybody(target, dir)
-artifact_sha = verify_artifact(target, dir, ["The release stays published; do not update the casks."])
+fate = ["The release is out. The cask here still has the last one's checksum. Run this again once it is put right."]
+download_as_anybody(target, cask_at("HEAD"), dir, fate)
+artifact_sha = verify_artifact(target, dir, fate)
 
 step("point the cask here at v{target}")
 point_cask_at(target, artifact_sha)
-update_tap(target)
 released(target)

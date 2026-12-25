@@ -14,6 +14,11 @@ fixtures = __import__("install-bundle-test")
 CLI, TOOLS = fixtures.CLI, fixtures.TOOLS
 GITHUB = "https://github.com"
 ASSET = "/amterp/zeno/releases/download/v2.0.0/Zeno-2.0.0-arm64.zip"
+NIGHTLY = "/amterp/zeno/releases/download/v2.1.0/Zeno-2.1.0-arm64.zip"
+FEED = """<?xml version="1.0" encoding="UTF-8"?>
+<feed><link type="text/html" rel="alternate" href="https://github.com/amterp/zeno/releases"/>""" + "".join(
+    f'\n<entry><link rel="alternate" type="text/html" href="https://github.com/amterp/zeno/releases/tag/v{version}"/></entry>'
+    for version in ("2.0.0", "2.2.0", "2.1.0", "1.10.0")) + "</feed>"
 
 
 class GitHub(BaseHTTPRequestHandler):
@@ -34,9 +39,12 @@ class GitHub(BaseHTTPRequestHandler):
             return self.redirect("/amterp/zeno/releases" + ("" if fails == "no release" else "/tag/v2.0.0"))
         if self.path == ASSET and fails == "no zip":
             return self.send_error(404)
-        if self.path == ASSET:
+        # 2.2.0 is tagged, and nobody can download it yet.
+        if self.path.endswith("v2.2.0/Zeno-2.2.0-arm64.zip"):
+            return self.send_error(403 if fails == "refuses" else 404)
+        if self.path in (ASSET, NIGHTLY):
             return self.redirect("/storage")
-        body = self.server.archive if self.path == "/storage" else b"a page"
+        body = FEED.encode() if self.path == "/amterp/zeno/releases.atom" else self.server.archive if self.path == "/storage" else b"a page"
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -78,7 +86,7 @@ echo 'source=Notarized Developer ID' >&2""")
         self.publish("2.0.0")
 
     def publish(self, version):
-        """Puts an app of this version in the ZIP of release 2.0.0."""
+        """Puts an app of this version in the ZIP that every release has."""
         source = self.root / "Published/Zeno.app"
         fixtures.make_app(source, version)
         self.pack(source)
@@ -102,6 +110,36 @@ echo 'source=Notarized Developer ID' >&2""")
     def downloads(self):
         return self.github.asked.count("/storage")
 
+    def says_track(self, answer, code=0):
+        """What the installed Zeno's CLI answers when asked to check the config file."""
+        cli = self.app / CLI
+        cli.write_text(cli.read_text().replace(
+            "if [[", f"if [[ $* == 'config check --json' ]]; then echo '{answer}'; exit {code}; fi\nif [[", 1))
+
+    def test_a_nightly_is_the_newest_release_that_can_be_downloaded(self):
+        self.publish("2.1.0")
+        self.assertIn("2.1.0, the newest nightly release", self.install("--yes", "--track", "nightly"))
+        self.assertEqual(self.version_of(self.app), "2.1.0")
+        said = self.install("--yes", "--track", "stable")
+        self.assertIn("The newest stable release is 2.0.0, and Zeno 2.1.0 is ahead of it, so nothing was changed", said)
+        self.assertEqual(self.version_of(self.app), "2.1.0")
+
+    def test_an_older_nightly_is_not_taken_when_github_does_not_answer_for_the_newest(self):
+        self.github.fails = "refuses"
+        self.assertIn("Could not ask GitHub for the newest nightly", self.install("--yes", "--track", "nightly", ok=False))
+        self.assertEqual(self.downloads(), 0)
+
+    def test_the_track_is_the_one_the_installed_zeno_is_set_to(self):
+        for answer, code, followed in (('{"release_track": "nightly"}', 0, "nightly"), ('{"release_track": "nightly"}', 1, "nightly"),
+                                       ('{"release_track": null}', 1, "stable"), ("{}", 0, "stable"), ("reminders", 0, "stable")):
+            with self.subTest(answer=answer, code=code):
+                fixtures.make_app(self.app, "3.0.0")
+                self.says_track(answer, code)
+                self.assertIn(f"Following the {followed} releases", self.install("--yes"))
+        self.assertIn("newest stable release is 2.0.0", self.install("--yes", "--track", "stable"))
+        self.assertIn("takes stable or nightly", self.install("--track", "beta", ok=False))
+        self.assertIn("takes stable or nightly", self.install("--track", ok=False))
+
     def test_only_what_macos_ships_is_needed(self):
         self.assertEqual(self.environment()["PATH"], f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin")
         self.assertFalse({"gh", "rad", "brew"} & {tool.name for tool in self.bin.iterdir()})
@@ -116,9 +154,9 @@ echo 'source=Notarized Developer ID' >&2""")
         self.install("--yes")
         self.assertTrue((self.app / CLI).is_file())
         downloads = self.downloads()
-        self.install("--yes")
+        self.assertIn("already at the newest stable release", self.install("--yes"))
         fixtures.make_app(self.app, "2.0.1-dev")
-        self.assertIn("already at or ahead", self.install("--yes"))
+        self.assertIn("Zeno 2.0.1-dev is ahead of it", self.install("--yes"))
         self.assertEqual(self.downloads(), downloads)
 
     def test_upgrade_keeps_previous_bundle(self):
@@ -180,7 +218,7 @@ echo 'source=Notarized Developer ID' >&2""")
         fixtures.make_app(self.app, "1.9.9")
         process = self.start()
         for fails, said in (("cut short", "Could not download"), ("no zip", "Could not download"),
-                            ("no release", "names no release"), ("private", "Could not ask GitHub")):
+                            ("no release", "names no stable release"), ("private", "Could not ask GitHub")):
             with self.subTest(fails=fails):
                 self.github.fails = fails
                 self.assertIn(said, self.install("--yes", ok=False))

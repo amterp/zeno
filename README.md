@@ -55,7 +55,9 @@ Developer ID to sign with.
 Your agents keep running through an upgrade.
 
 - **Installed with Homebrew or from the ZIP:** choose **Upgrade zeno** in the app menu, or run
-  `zeno upgrade`.
+  `zeno upgrade`. To get new versions almost daily, before they have proven stable, put
+  `release_track = "nightly"` at the top of `~/.zeno/config.toml`. That needs a Zeno newer than
+  0.39.2 ([how to get one](docs/configuration.md#release-tracks)).
 - **Built from source:** pull, or unzip the newer source into a new folder, and run
   `./tools/install-from-source` there. The app menu's upgrade replaces your build once a release with
   a higher version is out.

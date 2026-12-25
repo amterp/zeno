@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use zeno_core::attention::Notifications;
 use zeno_core::callsigns::CallsignSettings;
 use zeno_core::canvas::CanvasPolicyMode;
-use zeno_core::config::{self, GivenUp, TakenBy};
+use zeno_core::config::{self, GivenUp, RefusedSection, ReleaseTrack, TakenBy};
 use zeno_core::input::{Action, Bindings, Chord, Modifiers};
 use zeno_core::link_latency::SshLatency;
 use zeno_core::telemetry::TelemetrySettings;
@@ -673,6 +673,10 @@ fn describe_given_up(given_up: GivenUp) -> String {
     format!("{}={} to {taken_by}", given_up.action.as_str(), spell(given_up.chord))
 }
 
+fn refused_section(refused: &RefusedSection) -> Value {
+    json!({ "section": refused.section, "detail": refused.detail })
+}
+
 #[test]
 fn config_conformance() {
     let corpus = Conformance::load("config.json");
@@ -732,6 +736,11 @@ fn config_conformance() {
                         json!({ "add": parsed.callsigns.add, "exclude": parsed.callsigns.exclude })
                     }),
                 ),
+                (
+                    "release_track",
+                    (parsed.release_track != ReleaseTrack::default())
+                        .then(|| json!(parsed.release_track.name())),
+                ),
                 ("sync_harnesses", parsed.sync_harnesses.then_some(json!(true))),
                 (
                     "refresh_adapters_at_launch",
@@ -768,14 +777,7 @@ fn config_conformance() {
                 (
                     "refused_sections",
                     Some(json!(
-                        parsed
-                            .refused_sections
-                            .iter()
-                            .map(|refused| json!({
-                                "section": refused.section,
-                                "detail": refused.detail,
-                            }))
-                            .collect::<Vec<_>>()
+                        parsed.refused_sections.iter().map(refused_section).collect::<Vec<_>>()
                     ))
                     .filter(|set| set != &json!([])),
                 ),

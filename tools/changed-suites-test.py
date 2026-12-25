@@ -169,7 +169,8 @@ def the_gate_runs_the_tests_of_what_changed():
     expect([".github/workflows/gate.yml"], exactly=set(), gate={"prepare-checkout-test.py"})
     expect(["tools/install-bundle"], exactly=set(), gate={
         "install-bundle-test.py", "install-main-test.py", "install-release-test.py", *READ_EVERY_TOOL})
-    expect(["release"], exactly=set(), gate={"release-test.py", "release-killed-test.py", "release-resume-test.py"})
+    expect(["release"], exactly=set(), gate={
+        "release-test.py", "release-promote-test.py", "release-killed-test.py", "release-resume-test.py"})
 
 
 def a_tool_no_test_names_runs_all_of_them():
