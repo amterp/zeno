@@ -737,7 +737,15 @@ pub fn windows(
             let mut line = format!(
                 "{mark} {}  {}",
                 styled(&format!("{:width$}", row.name), NAME),
-                styled(&format!("{} panes, {} tabs", row.panes, row.tabs), QUIET)
+                styled(
+                    &format!(
+                        "{} panes, {} tabs{}",
+                        row.panes,
+                        row.tabs,
+                        attention_said(row.needing_attention)
+                    ),
+                    QUIET
+                )
             );
             if apps {
                 line.push_str("  ");
@@ -756,6 +764,8 @@ struct WindowRow {
     here: bool,
     panes: usize,
     tabs: usize,
+    /// Counted for a closed window alone, whose panes nobody is looking at.
+    needing_attention: usize,
     /// The pane the keyboard is on, which only the window that answered can say.
     keyboard: Option<String>,
     unreadable: Option<String>,
@@ -781,6 +791,7 @@ fn window_rows(
                 here: false,
                 panes: 0,
                 tabs: 0,
+                needing_attention: 0,
                 keyboard: None,
                 unreadable: Some(detail),
             });
@@ -795,17 +806,20 @@ fn window_rows(
                 here: here == Some(socket.as_str()),
                 panes: counted_panes(window),
                 tabs: counted_tabs(window),
+                needing_attention: 0,
                 keyboard: keyboard_pane(window),
                 unreadable: None,
             });
         }
-        for other in window.windows.iter().filter(|other| (other.pid == 0) == closed) {
+        let states = states(window);
+        for other in window.windows.iter().filter(|other| is_closed(other) == closed) {
             rows.push(WindowRow {
                 name: other.name.clone(),
                 socket: socket.clone(),
                 here: false,
-                panes: other.tabs.iter().map(|tab| tab.panes.len()).sum(),
+                panes: held_panes(other).count(),
                 tabs: other.tabs.len(),
+                needing_attention: if closed { needing_attention(other, &states) } else { 0 },
                 keyboard: None,
                 unreadable: None,
             });
@@ -917,6 +931,80 @@ fn window_floating(window: &Window) -> &[zeno_proto::RosterPane] {
     window.roster.as_ref().map_or(&[], |roster| roster.window_floating.as_slice())
 }
 
+/// Which other windows a window's answer lists: all of them, only the open ones, or none for an
+/// answer that has no windows to speak of, such as the daemon's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Others {
+    All,
+    Open,
+    None,
+}
+
+impl Others {
+    fn include(self, other: &zeno_proto::OtherWindow) -> bool {
+        match self {
+            Others::All => true,
+            Others::Open => !is_closed(other),
+            Others::None => false,
+        }
+    }
+}
+
+/// How another window is headed: by its name, which is what `zeno tab move --window` and
+/// `--window` take, and whether it is closed.
+fn other_heading(other: &zeno_proto::OtherWindow) -> String {
+    if is_closed(other) { format!("{} (closed)", other.name) } else { other.name.clone() }
+}
+
+fn is_closed(other: &zeno_proto::OtherWindow) -> bool {
+    other.pid == 0
+}
+
+/// The one line that stands for every closed window. They pile up for weeks, and a program reads
+/// all of this each time it asks what is running.
+fn closed_windows_line(
+    window: &Window,
+    states: &BTreeMap<&str, &zeno_proto::PaneStateChanged>,
+) -> Option<String> {
+    let closed: Vec<_> = window.windows.iter().filter(|other| is_closed(other)).collect();
+    if closed.is_empty() {
+        return None;
+    }
+    let panes: usize = closed.iter().map(|other| held_panes(other).count()).sum();
+    let asking: usize = closed.iter().map(|other| needing_attention(other, states)).sum();
+    let counted =
+        |count: usize, one: &str| format!("{count} {one}{}", if count == 1 { "" } else { "s" });
+    Some(format!(
+        "{}, {}{}: zeno window list --closed",
+        counted(closed.len(), "closed window"),
+        counted(panes, "pane"),
+        attention_said(asking),
+    ))
+}
+
+fn held_panes(other: &zeno_proto::OtherWindow) -> impl Iterator<Item = &zeno_proto::RosterPane> {
+    other.tabs.iter().flat_map(|tab| &tab.panes)
+}
+
+/// How many of a window's panes hold an agent that goes no further until somebody comes.
+fn needing_attention(
+    other: &zeno_proto::OtherWindow,
+    states: &BTreeMap<&str, &zeno_proto::PaneStateChanged>,
+) -> usize {
+    held_panes(other)
+        .filter_map(|pane| states.get(pane.pane_id.as_str()))
+        .filter(|agent| matches!(agent.state.as_str(), "blocked" | "stuck" | "crashed"))
+        .count()
+}
+
+fn attention_said(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => ", 1 needs attention".to_string(),
+        count => format!(", {count} need attention"),
+    }
+}
+
 /// A window as somebody reads it: its tabs, the panes in them, then the machines behind them.
 ///
 /// Tabs first because that is the window: it holds an ordered list of them and shows one, so a
@@ -927,32 +1015,17 @@ fn window_floating(window: &Window) -> &[zeno_proto::RosterPane] {
 ///
 /// Which machine holds a pane is on the pane's own row, and only while more than one is
 /// attached. On one machine the answer is on every row and says nothing.
-/// Which other windows a window's answer lists: all of them, or none for an answer that has no
-/// windows to speak of, such as the daemon's own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Others {
-    All,
-    None,
-}
-
-impl Others {
-    fn include(self, _other: &zeno_proto::OtherWindow) -> bool {
-        self == Others::All
-    }
-}
-
-/// How another window is headed: by its name, which is what `zeno tab move --window` and
-/// `--window` take, and whether it is closed.
-fn other_heading(other: &zeno_proto::OtherWindow) -> String {
-    if other.pid == 0 { format!("{} (closed)", other.name) } else { other.name.clone() }
-}
-
+///
+/// Closed windows are counted rather than listed, except in a drawing, whose caller asked for
+/// every tab.
 fn window_text(window: &Window, now_ms: i64, others: Others, drawn: bool, local: &Local) -> String {
     let keyboard = keyboard_pane(window);
     let states = states(window);
     let machines: Vec<&zeno_proto::Machine> = window.daemons.iter().collect();
     let say_machine = machines.len() > 1;
     let drawing = Drawing::of(window, keyboard.as_deref(), say_machine);
+    let count_closed = others == Others::All && drawing.is_none();
+    let others = if count_closed { Others::Open } else { others };
     let helpers = Helpers::of(window, others, drawing.as_ref());
     let widths = Widths::across(window, &states, now_ms, &helpers);
     let rows = Rows { widths: &widths, states: &states, now_ms, say_machine, helpers: &helpers };
@@ -984,8 +1057,7 @@ fn window_text(window: &Window, now_ms: i64, others: Others, drawn: bool, local:
     }
 
     // Other windows' tabs, after this window's own. A tab belongs to exactly one window, so
-    // these are not this window's to show - but any verb works from any window, and a closed
-    // window's agents are still running with nobody else to list them.
+    // these are not this window's to show - but any verb works from any window.
     for other in window.windows.iter().filter(|other| others.include(other)) {
         if !lines.is_empty() {
             lines.push(String::new());
@@ -1004,7 +1076,14 @@ fn window_text(window: &Window, now_ms: i64, others: Others, drawn: bool, local:
         }
     }
 
-    // Hidden panes, which no window shows, so no window's list above has them. Listed as a closed
+    if let Some(line) = count_closed.then(|| closed_windows_line(window, &states)).flatten() {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(styled(&line, NAME));
+    }
+
+    // Hidden panes, which no window shows, so no window's list above has them. Listed as another
     // window's are, without places or the keyboard. When every pane is listed under its parent,
     // keep the tab's heading only if it carries a color.
     let hidden: Vec<&zeno_proto::RosterTab> = hidden_tabs(window)
@@ -4291,7 +4370,76 @@ mod tests {
         assert!(unlaid["frame"].is_null(), "a pane in a tab nothing laid out: {json}");
     }
 
-    /// `panes` lists every window's panes, as the plain answer does, each saying which window
+    /// Closed windows are one line in the plain listing, which says how many of their panes wait
+    /// on somebody. `--layout` still draws their tabs, and `window list --closed` says which
+    /// window those panes are in.
+    #[test]
+    fn closed_windows_are_one_line_that_counts_the_panes_needing_somebody() {
+        use zeno_proto::{
+            OtherWindow, PaneStateChanged, Response, RosterPane, RosterTab, TabLayout, Window,
+            response,
+        };
+        let holding = |tab: &str, panes: &[&str]| RosterTab {
+            tab_id: tab.to_string(),
+            panes: panes
+                .iter()
+                .map(|pane| RosterPane { pane_id: pane.to_string(), ..RosterPane::default() })
+                .collect(),
+            ..RosterTab::default()
+        };
+        let other = |name: &str, pid: u32, tab: RosterTab| OtherWindow {
+            name: name.to_string(),
+            pid,
+            tabs: vec![tab],
+        };
+        let state = |pane: &str, state: &str| PaneStateChanged {
+            pane_id: pane.to_string(),
+            state: state.to_string(),
+            ..PaneStateChanged::default()
+        };
+        let mut window = Window {
+            name: "window-1".to_string(),
+            windows: vec![
+                other("window-2", 7, holding("t2", &["p-open"])),
+                other("window-3", 0, holding("t3", &["p-blocked", "p-stuck", "p-idle"])),
+                other("window-4", 0, holding("t4", &["p-crashed"])),
+            ],
+            panes: vec![
+                state("p-open", "blocked"),
+                state("p-blocked", "blocked"),
+                state("p-stuck", "stuck"),
+                state("p-idle", "idle"),
+                state("p-crashed", "crashed"),
+            ],
+            ..Window::default()
+        };
+        let said = |window: &Window| {
+            unstyled(&window_text(window, 0, Others::All, false, &Local::default()))
+        };
+
+        let text = said(&window);
+        assert!(text.contains("p-open"), "an open window's tabs are listed: {text}");
+        let line = "2 closed windows, 4 panes, 3 need attention: zeno window list --closed";
+        assert!(text.lines().any(|said| said == line), "{text}");
+        assert!(!text.contains("p-blocked") && !text.contains("window-3"), "{text}");
+
+        let answer = Response { payload: Some(response::Payload::Window(window.clone())) };
+        let listed = unstyled(&windows(&[("s".to_string(), Ok(answer))], None, true, false));
+        assert!(listed.contains("3 panes, 1 tabs, 2 need attention"), "{listed}");
+        assert!(listed.contains("1 panes, 1 tabs, 1 needs attention"), "{listed}");
+
+        window.windows.remove(2);
+        window.panes.retain(|pane| pane.state == "idle");
+        let text = said(&window);
+        let line = "1 closed window, 3 panes: zeno window list --closed";
+        assert!(text.lines().any(|said| said == line), "{text}");
+
+        window.layouts = vec![TabLayout { tab_id: "t9".to_string(), ..TabLayout::default() }];
+        let drawn = said(&window);
+        assert!(drawn.contains("window-3 (closed)") && drawn.contains("p-idle"), "{drawn}");
+    }
+
+    /// `panes` lists every window's panes, each saying which window
     /// holds it; a pane another window holds has no place, screen or keyboard here.
     #[test]
     fn panes_lists_every_windows_panes_with_the_window_holding_each() {

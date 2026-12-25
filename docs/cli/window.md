@@ -129,17 +129,23 @@ records it. In `--json`, `answered_by` is `"daemon"`; `name`, `keyboard`, `showi
 ## Other windows
 
 A tab belongs to exactly one window, and `tabs[]` and the rows above are this window's own. The
-tabs every other window holds come after them, under a heading for each window: `window-2` for one
-that is open, and `window-2 (closed)` for one that is not - a closed window keeps its tabs, and its
-agents are still running. Those rows carry no numbers, because the numbers are that window's.
+tabs every other open window holds come after them, under that window's name. Those rows carry no
+numbers, because the numbers are that window's.
 
-    window-2 (closed)
+    window-2
     tab    t1w3r0mn2q  the other build
             p1w3r0pq7r  blocked  2h  🤖 C  (off screen)
 
-The tab names there work from here: a request naming one is answered by the window that holds it,
+    3 closed windows, 5 panes, 1 needs attention: zeno window list --closed
+
+A closed window keeps its tabs, and its agents are still running. Closed windows add up, so they
+get the one line above, which counts their panes and says how many are `blocked`, `stuck` or
+`crashed`. `zeno window list --closed` lists each window with its own counts. To see the tabs
+themselves, use `zeno window --layout`, which draws them under `window-3 (closed)`, or `--json`.
+
+A tab's name works from any window: a request naming one is answered by the window that holds it,
 and `zeno tab focus` on a closed window's tab reopens that window onto it, as `zeno window
-reopen window-2` does. `zeno tab move --window` takes a window's name, open or closed.
+reopen window-3` does. `zeno tab move --window` takes a window's name, open or closed.
 
 Under `--json`, `name` is this window's own name, and `other_windows[]` carries `window` (its
 name), `pid` (null once it has closed; every open window shares the app's) and its `tabs[]`, each
@@ -161,7 +167,7 @@ A request naming a pane or a tab is answered by the window holding it, whichever
 `--window` naming a window the app has not got is refused. Naming a closed one is refused too, with
 how to reopen it, for everything but two commands: `zeno window close`, which has nothing to do
 and succeeds, and `zeno window` itself, which answers for a window showing nothing - its tabs are
-listed under its name, `window-2 (closed)`, by any window that is open.
+in the `--json` and `--layout` answers of any window that is open.
 
 ## More than one Zeno
 
@@ -182,7 +188,8 @@ at any time.
 `zeno window list` is a row per open window, under every app this home has listening: its name,
 how many panes and tabs it holds, and `▸` beside the window this command is running in.
 `--closed` lists the closed windows instead, which is where the name `zeno window reopen NAME`
-takes is found.
+takes is found. A closed window's row also says how many of its panes are `blocked`, `stuck` or
+`crashed`.
 
     ▸ window-1  4 panes, 2 tabs
       window-2  1 panes, 1 tabs
