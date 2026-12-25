@@ -386,6 +386,7 @@ impl Harness {
             recorded.now_ms = self.clock.now_ms();
             for pane in recorded.world.panes.iter_mut().filter(|pane| pane.owned) {
                 pane.source_instance = self.daemon_instance;
+                pane.tags.clear();
             }
             recorded.restart_acting();
             recorded.decorations.clear();

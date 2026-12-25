@@ -384,12 +384,22 @@ impl Host for DaemonHost {
     }
 
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
-        if let Publication::Decoration { pane, key, decoration } = publication {
+        let session = || {
             let shared = self.shared.upgrade().ok_or_else(|| Refused::because("unavailable"))?;
             let cause = poison::lock(&self.cause, "daemon.plugin.decoration_cause").clone();
-            return shared.lock().set_plugin_decoration(plugin, &pane, key, decoration, cause);
+            Ok((shared, cause))
+        };
+        match publication {
+            Publication::Decoration { pane, key, decoration } => {
+                let (shared, cause) = session()?;
+                shared.lock().set_plugin_decoration(plugin, &pane, key, decoration, cause)
+            }
+            Publication::Tag { pane, name, on } => {
+                let (shared, cause) = session()?;
+                shared.lock().set_plugin_tag(plugin, &pane, name, on, cause)
+            }
+            publication => self.publish_record_or_event(plugin, publication, false),
         }
-        self.publish_record_or_event(plugin, publication, false)
     }
 
     fn restore_record(&self, plugin: &PluginId, record: Publication) -> Result<(), Refused> {
@@ -399,7 +409,7 @@ impl Host for DaemonHost {
     fn remove_plugin_records(&self, plugin: &PluginId) {
         if let Some(shared) = self.shared.upgrade() {
             shared.api.remove_plugin_records(plugin, self.clock.now_ms());
-            shared.lock().remove_plugin_decorations(plugin.as_str());
+            shared.lock().remove_plugin_marks(plugin.as_str());
         }
     }
 

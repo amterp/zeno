@@ -148,7 +148,7 @@ pub trait Host: Send {
     /// returns its answers later through
     /// [`crate::Runtime::banner_answers_from`].
     fn ask_linked_banner_answers(&self) {}
-    /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
+    /// Queues a record, an event, a decoration or a tag and returns at once. Returns the cap it broke,
     /// if it broke one.
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
     fn restore_record(&self, plugin: &PluginId, record: Publication) -> Result<(), Refused> {
@@ -1901,6 +1901,12 @@ pub enum Publication {
         key: String,
         decoration: Option<Decoration>,
     },
+    /// `pane:tag` and `pane:untag`.
+    Tag {
+        pane: String,
+        name: String,
+        on: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1957,7 +1963,17 @@ pub mod caps {
     pub const EVENT_PAYLOAD_BYTES: usize = 16 * 1024;
     pub const DECORATIONS_PER_PLUGIN_PER_PANE: usize = 4;
     pub const DECORATIONS_PER_PANE: usize = 12;
+    pub const TAGS_PER_PLUGIN_PER_PANE: usize = 8;
+    pub const TAGS_PER_PANE: usize = 32;
     pub const INTENTS_WAITING_PER_PLUGIN: usize = 256;
+
+    /// Refuses another tag on a pane that holds `own` of the plugin's and `all` of everybody's.
+    pub fn check_tags(own: usize, all: usize) -> Result<(), Refused> {
+        if own >= TAGS_PER_PLUGIN_PER_PANE || all >= TAGS_PER_PANE {
+            return Err(Refused::because("too_many_tags"));
+        }
+        Ok(())
+    }
 
     pub fn check_record_usage(count: usize, size_bytes: usize) -> Result<(), Refused> {
         if count > RECORDS_PER_PLUGIN {

@@ -67,6 +67,7 @@ pub struct FixturePane {
     pub asked_since_post: bool,
     #[serde(default)]
     pub floating: Option<PaneFloat>,
+    pub tags: Vec<Tag>,
 }
 
 mod optional_word {
@@ -133,8 +134,16 @@ impl Default for FixturePane {
             last_post_ms: None,
             asked_since_post: false,
             floating: None,
+            tags: Vec::new(),
         }
     }
+}
+
+/// A tag on a fixture pane.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tag {
+    pub plugin: String,
+    pub name: String,
 }
 
 impl Turn {

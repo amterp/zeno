@@ -894,6 +894,8 @@ message PluginActionWhen {
   // Since 0.17. Others like this one, with no alternatives of their own. Any one matching is
   // enough.
   repeated PluginActionWhen alternatives = 13;
+  // Since 0.17. A tag any plugin set on the pane.
+  optional string tag = 14;
 }
 
 message PluginActionArgument {
@@ -2104,6 +2106,14 @@ message Pane {
   PaneCrash crash = 45;
   // Since 0.12. Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 46;
+  // Since 0.17. What plugins marked it with, for a filter to match. Never drawn.
+  repeated PaneTag tags = 47;
+}
+
+message PaneTag {
+  // The plugin that set it.
+  string plugin = 1;
+  string name = 2;
 }
 
 // Since 0.10. An agent that ended abnormally, as its shell reported it: with an exit status

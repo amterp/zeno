@@ -30,6 +30,7 @@ fn test_to_wire(test: PaneTest) -> PluginActionWhen {
         directory: test.directory,
         parent: test.parent,
         helper: test.helper,
+        tag: test.tag,
         alternatives: Vec::new(),
     }
 }
@@ -70,6 +71,7 @@ fn test_from_wire(when: PluginActionWhen) -> Result<PaneTest, ()> {
         hidden: when.hidden,
         quiet: when.quiet,
         has_decoration: when.has_decoration,
+        tag: when.tag,
     })
 }
 
@@ -80,6 +82,7 @@ impl PluginActionWhen {
             && self.directory.is_none()
             && self.parent.is_none()
             && self.helper.is_none()
+            && self.tag.is_none()
             && self.alternatives.is_empty()
     }
 }

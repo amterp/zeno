@@ -158,6 +158,7 @@ uses the name, and a dash means it lacks the fact.
 | what its agent reports | `facts` (3.3) | flattened | | | |
 | how to draw it | `display_state`, `display_state_source`, `display_program_status_id`, `program_status[]` | - | | | |
 | what plugins drew on it | `decorations[]` | - | | | |
+| what plugins marked it with | `tags[]`, each a `plugin` and a `name` | - | | | |
 
 Where each new or changed fact comes from. "Kept" says whether it survives a daemon restart and a
 handoff, number included.
@@ -1302,6 +1303,7 @@ of them.
 | `daemon` | `local` for the machine whose windows show the pane, `remote` for any other, or a machine's name. The plugin may run on either |
 | `floating`, `hidden`, `quiet` | whether it is |
 | `has_decoration` | a pane any plugin drew a decoration on under this key |
+| `tag` | a pane any plugin gave this tag |
 
 A field, a `state` or a `kind` that does not exist is an error, and names the ones that do.
 
@@ -1575,6 +1577,7 @@ settings govern enablement and `pane:config()` (Fencil: `linked-pane-plugin-sett
 | `zeno.delete_record(namespace, key)`, `pane:delete_record(...)` | its removal |
 | `zeno.emit(namespace, name, value)`, `pane:emit(...)` | an event, to other plugins and to the API. `pane:emit` says which pane it is about |
 | `pane:decorate(key, { kind = , text = , tone = , color = , progress_percent = })`, `pane:undecorate(key)` | a decoration on a pane this daemon runs |
+| `pane:tag(name)`, `pane:untag(name)` | a tag on a pane this daemon runs, for a pane filter's `tag` (5.3) |
 
 `durable` replaces `persist`. A decoration is given as the record a reader gets, with `kind` one
 of `badge`, `subtitle` or `status`, where today the kind is the name of the key that holds the
@@ -1583,6 +1586,12 @@ name (`red`, `green`, `yellow`, `blue`, `magenta`, `cyan`), kept as the name so 
 recolors it, or `#rrggbb`. The shell draws that color in place of the `tone`, moved toward the
 text color until it reads on the row it is drawn on, and the decoration keeps its `tone` for a
 reader that draws no color.
+
+A tag, since Lua API 0.12, is a name a plugin gives a pane and Zeno never draws. An action whose
+`when` asks for it appears on the tagged panes alone, so a plugin decides in its handlers which panes
+an action is for. Any plugin's filter matches it, and only the plugin that set it can take it off.
+A tag is not kept through a daemon restart, and goes when its plugin unloads, so a plugin sets its
+tags again as it loads.
 
 ### 5.9 Asking the person
 
@@ -1772,8 +1781,8 @@ The rest are fixed and are part of the contract: 250 ms of CPU time for each han
 a load, 1 s of CPU time for one call of an action or a command across its start and every resume
 after a question, an awaited intent or an exec, 256 listeners and
 watches together, 1024 timers, 64 actions and 32 commands; a record of 16 KiB, 256 records and
-256 KiB of them for each plugin; 4 decorations on a pane from one plugin and 12 in all; a store of
-256 KiB; and the remembered operations of 4.4.
+256 KiB of them for each plugin; 4 decorations on a pane from one plugin and 12 in all; 8 tags
+of up to 64 bytes on a pane from one plugin and 32 in all; a store of 256 KiB; and the remembered operations of 4.4.
 
 Intents: 256 in flight for each plugin, counted once by the plugin's own daemon, those carried to
 another machine included, as today, and a daemon carrying out another daemon's verb counts nothing

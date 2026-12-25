@@ -371,6 +371,7 @@ pub fn pane(record: proto::Pane) -> Pane {
         state_source,
         program_status,
         decorations: record.decorations.into_iter().map(pane_decoration).collect(),
+        tags: record.tags.into_iter().map(|tag| tag.name).collect(),
     }
 }
 

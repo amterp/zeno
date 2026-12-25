@@ -370,3 +370,13 @@ entry = "plugin.actions.when.filters"
 field = "zeno.api.PluginActionWhen.alternatives"
 minor = 17
 entry = "plugin.actions.when.filters"
+
+[[fields]]
+field = "zeno.api.PluginActionWhen.tag"
+minor = 17
+entry = "plugin.actions.when.filters"
+
+[[fields]]
+field = "zeno.api.Pane.tags"
+minor = 17
+entry = "pane.tags"

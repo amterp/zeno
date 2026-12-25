@@ -154,14 +154,49 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) fn remove_plugin_decorations(&mut self, plugin: &str) {
+    /// Sets or takes off one of a plugin's own tags.
+    pub(crate) fn set_plugin_tag(
+        &mut self,
+        plugin: &zeno_lua::host::PluginId,
+        pane: &str,
+        name: String,
+        on: bool,
+        cause: Option<Cause>,
+    ) -> Result<(), zeno_lua::host::Refused> {
+        use zeno_lua::host::{Refused, caps};
+
+        let index = self.pane_index(pane).ok_or_else(|| Refused::because("no_pane"))?;
+        let record = &mut self.panes[index].record;
+        let tag = proto::PaneTag { plugin: plugin.to_string(), name };
+        let held = record.tags.iter().position(|held| *held == tag);
+        match held {
+            Some(at) if !on => {
+                record.tags.remove(at);
+            }
+            None if on => {
+                let own = record.tags.iter().filter(|held| held.plugin == tag.plugin).count();
+                caps::check_tags(own, record.tags.len())?;
+                record.tags.push(tag);
+            }
+            _ => return Ok(()),
+        }
+        let record = record.clone();
+        let previous_cause = std::mem::replace(&mut self.cause, cause);
+        self.emit_volatile(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        self.cause = previous_cause;
+        Ok(())
+    }
+
+    pub(crate) fn remove_plugin_marks(&mut self, plugin: &str) {
         let changed: Vec<_> = self
             .panes
             .iter_mut()
             .filter_map(|pane| {
-                let old = pane.record.decorations.len();
-                pane.record.decorations.retain(|held| held.plugin != plugin);
-                (pane.record.decorations.len() != old).then(|| pane.record.clone())
+                let record = &mut pane.record;
+                let old = record.decorations.len() + record.tags.len();
+                record.decorations.retain(|held| held.plugin != plugin);
+                record.tags.retain(|held| held.plugin != plugin);
+                (record.decorations.len() + record.tags.len() != old).then(|| record.clone())
             })
             .collect();
         for record in changed {

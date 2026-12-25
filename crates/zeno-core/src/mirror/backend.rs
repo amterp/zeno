@@ -163,6 +163,8 @@ pub struct Pane {
     pub state_source: &'static str,
     pub program_status: ProgramStatuses,
     pub decorations: Vec<PaneDecoration>,
+    /// The names plugins marked it with, for their filters.
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
