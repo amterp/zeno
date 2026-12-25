@@ -1667,7 +1667,9 @@ bar, a key or a menu. Anywhere else they raise an error.
   asking the person to update Zeno, and the handler is answered nil.
 - The prompt has no time limit. Dismissing it, closing the window or losing the link answers nil.
   After its window has closed or its link is lost, a handler that asks again gets an error, as
-  it does wherever nobody can be asked. A reload of the plugin ends the handler.
+  it does wherever nobody can be asked. A reload of the plugin ends the handler. The question stays
+  up until it is answered, and then says that the plugin never got the answer. What was typed into
+  an input can be copied.
 
 ### 5.10 Defaults for new groups
 

@@ -1120,10 +1120,14 @@ impl Worker {
         reply: &Sender<Reply>,
         waits_exec: Arc<AtomicBool>,
     ) -> Option<Reply> {
+        let is_shown_here = self.prompts.get(&id).is_some_and(|(over, _)| *over == connection.id);
+        if is_shown_here && !window_closed && !self.runtime.awaits_answer(id) {
+            self.prompts.remove(&id);
+        }
         if self.prompts.get(&id).is_none_or(|(over, _)| *over != connection.id) {
             return Some(Reply::refused(
-                "that question is not open on this connection: it was answered, or its plugin \
-                 was reloaded",
+                "The plugin that asked this has stopped or reloaded, so it did not get your \
+                 answer. Run its action again.",
             ));
         }
         if self.phase != Phase::Serving {

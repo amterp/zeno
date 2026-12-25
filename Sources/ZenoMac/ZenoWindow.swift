@@ -721,7 +721,7 @@ public final class ZenoWindow: NSObject {
       prompts.follow(Core.PluginActionStep(answer)) { ended in
         switch ended {
         case .done(let text, let json): reply(.ran(text: text, json: json))
-        case .failed(let reason): reply(.refused(reason))
+        case .failed(let reason), .undelivered(let reason): reply(.refused(reason))
         case .asks: break
         }
       }

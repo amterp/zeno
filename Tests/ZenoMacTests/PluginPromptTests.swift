@@ -295,6 +295,52 @@ struct PluginPromptTests {
     #expect(asking.refusals == ["no such pane"])
   }
 
+  @Test(
+    "text the plugin never got stays up, to be copied or discarded", arguments: [true, false])
+  func undeliveredTextIsKept(copying: Bool) async {
+    let asking = Asking(["fixture.limit": [.input(1, "Limit", ""), .undelivered("It stopped.")]])
+    asking.run("fixture.limit")
+    await until("the question") { asking.panel.isShown }
+    asking.type("20 dollars")
+    asking.press(#selector(NSResponder.insertNewline(_:)))
+    await until("the text to be kept") { asking.confirming.isShown }
+    let kept = asking.confirming.question
+    #expect(kept.heading == .init(title: "Limit", source: "fixture"))
+    #expect(kept.asked.body.first?.paragraph.runs.map(\.text) == ["It stopped."])
+    #expect(kept.asked.body.last?.code.text == "20 dollars")
+
+    asking.prompts.connectionLost(to: "local")
+    #expect(asking.confirming.isShown, "the text went with the connection")
+    if copying { asking.confirming.confirm() } else { asking.confirming.dismiss() }
+    #expect(!asking.confirming.isShown)
+    #expect(asking.copied == (copying ? ["20 dollars"] : []))
+    #expect(asking.answers == [.given(1, "20 dollars")], "the kept text was sent as an answer")
+    #expect(asking.refusals.isEmpty)
+  }
+
+  @Test("a pick the plugin never got is only told, since nothing was typed")
+  func anUndeliveredPick() async {
+    let asking = Asking([
+      "fixture.color": [.pick(1, "Which color?", ["red"]), .undelivered("It stopped.")]
+    ])
+    asking.run("fixture.color")
+    await until("the question") { asking.panel.isShown }
+    asking.press(#selector(NSResponder.insertNewline(_:)))
+    await until("the refusal") { !asking.refusals.isEmpty }
+    #expect(asking.refusals == ["It stopped."])
+    #expect(!asking.confirming.isShown)
+  }
+
+  @Test("whoever ran a followed action hears that its question's answer was not delivered")
+  func anUndeliveredAnswerOfAFollowedAction() async {
+    let asking = Asking(["fixture.limit": [.input(1, "Limit", ""), .undelivered("It stopped.")]])
+    let ended = asking.follow(.input(1, "Limit", ""))
+    asking.type("20")
+    asking.press(#selector(NSResponder.insertNewline(_:)))
+    await until("the text to be kept") { asking.confirming.isShown }
+    #expect(ended.all == [.failed("It stopped.")])
+  }
+
   @Test("a confirm answers yes to Return, and shows who asks what")
   func aConfirmIsConfirmed() async {
     let asking = Asking(["fixture.restart": [.confirm(1, "Restart 3?", .ordinary)]])
@@ -511,6 +557,7 @@ private enum HandlerStep: Sendable {
   case input(UInt64, String, String, daemon: String = "local")
   case confirm(UInt64, String, Confirming)
   case failure(String)
+  case undelivered(String)
 
   var payload: Zeno_Response.OneOf_Payload {
     var prompt = Zeno_PluginPrompt()
@@ -557,6 +604,8 @@ private enum HandlerStep: Sendable {
       var failure = Zeno_Failure()
       failure.reason = reason
       return .failure(failure)
+    case .undelivered(let reason):
+      return .pluginAnswerUndelivered(.with { $0.reason = reason })
     }
     return .pluginPrompt(prompt)
   }
@@ -565,7 +614,7 @@ private enum HandlerStep: Sendable {
     switch self {
     case .pick(let id, _, _), .services(let id, _), .input(let id, _, _, _), .confirm(let id, _, _):
       id
-    case .failure: nil
+    case .failure, .undelivered: nil
     }
   }
 }
@@ -617,6 +666,7 @@ private final class Asking {
   @MainActor
   private final class Told {
     var refusals: [String] = []
+    var copied: [String] = []
     var keyboardMoves: [KeyboardMove] = []
   }
 
@@ -647,9 +697,9 @@ private final class Asking {
     }
     _ = seam(core)
     let told = self.told
-    prompts = PluginPrompts(window: window, panel: panel, confirming: confirming) {
-      told.refusals.append($0)
-    }
+    prompts = PluginPrompts(
+      window: window, panel: panel, confirming: confirming, copy: { told.copied.append($0) },
+      refused: { told.refusals.append($0) })
     panel.giveKeyboard = { _, _ in told.keyboardMoves.append(.toQuestion) }
     panel.retire = { _, _, returning in if returning { told.keyboardMoves.append(.toWindow) } }
     confirming.giveKeyboard = panel.giveKeyboard
@@ -657,6 +707,7 @@ private final class Asking {
   }
 
   var refusals: [String] { told.refusals }
+  var copied: [String] { told.copied }
   var keyboardMoves: [KeyboardMove] { told.keyboardMoves }
   var title: String? { panel.isShown ? panel.headingTitle.stringValue : nil }
 
