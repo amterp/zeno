@@ -2,8 +2,14 @@
 //! onto another pane or into a tab of its own, a `pane.new` beside a named pane, and the layout a
 //! plugin reads back.
 
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use proto::workspace_request::{self, Ask};
-use proto::{Side, pane_request};
+use proto::{Side, pane_request, tab_request};
 use serde_json::json;
 
 use crate::support::*;
@@ -399,17 +405,24 @@ fn the_api_resizes_a_pane_and_refuses_a_resize_that_says_too_much() {
 /// A workstation and a linked machine `far`, with one tab `one` holding `near` beside `away`,
 /// `away` being `far`'s.
 fn a_tab_on_two_machines() -> (Daemon, Daemon, Control, Control, Control) {
+    let (local, remote) = (workstation(), daemon());
+    let dialed = remote.socket_path().to_path_buf();
+    let (control, far, link) = a_tab_across(&local, &remote, &dialed);
+    (local, remote, control, far, link)
+}
+
+/// [`a_tab_on_two_machines`], for a workstation that reaches `remote` at `dialed`.
+fn a_tab_across(local: &Daemon, remote: &Daemon, dialed: &Path) -> (Control, Control, Control) {
     use api::workspace_request::{self as request, change::Request as Verb};
 
-    let local = workstation();
-    let remote = daemon();
     let (mut control, mut far) = (local.connect(), remote.connect());
     make(&mut control, create("near", in_new_tab("one")));
     make(&mut far, create("away", in_new_tab("far-tab")));
     let mut events = local.api();
     events.subscribe(&[api::Topic::Panes]);
-    let mut near_log = following(&local);
-    let link = link_to_workstation(&local, &remote, &mut near_log);
+    let (mut near_log, mut far_log) = (following(local), following(remote));
+    let link = crate::linked::link_at(local, dialed, &mut near_log, 1);
+    crate::linked::wait_for_links(&mut far_log, 1);
     events.event_matching("the far pane", |event| {
         matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
             if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "away"))
@@ -431,7 +444,109 @@ fn a_tab_on_two_machines() -> (Daemon, Daemon, Control, Control, Control) {
         }),
     );
     assert_eq!(joined.outcome(), api::Outcome::Done, "{:?}", joined.answer);
-    (local, remote, control, far, link)
+    (control, far, link)
+}
+
+/// Once armed, has a window change the far daemon's copy of a tab just before the first tree the
+/// workstation writes there arrives.
+struct WindowWritesFirst {
+    armed: AtomicBool,
+    window: fn(&tab_request::SetTree) -> tab_request::Request,
+}
+
+impl zeno_harness::Pump for WindowWritesFirst {
+    fn carry(&self, mut client: UnixStream, daemon: &Path) {
+        use proto::connection::{receive, send};
+        use proto::peer_call::Call;
+        use proto::peer_frame::Frame;
+        use proto::tab_part_request::Request as Part;
+
+        let mut upstream = UnixStream::connect(daemon).unwrap();
+        let (mut back, mut back_to) = (upstream.try_clone().unwrap(), client.try_clone().unwrap());
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut back, &mut back_to);
+            let _ = back_to.shutdown(Shutdown::Both);
+        });
+        let hello = receive::<proto::Hello>(&mut client).unwrap().unwrap();
+        send(&mut upstream, &hello).unwrap();
+        while let Ok(Some(frame)) = receive::<proto::PeerFrame>(&mut client) {
+            if let Some(Frame::Call(proto::PeerCall { call: Some(Call::TabPart(part)), .. })) =
+                &frame.frame
+                && let Some(Part::TabWrite(write)) = &part.request
+                && let Some(tab_request::Request::SetTree(set)) = &write.request
+                && self.armed.swap(false, Ordering::SeqCst)
+            {
+                let request = tab((self.window)(set));
+                expect(&mut Control::connect(daemon), request, proto::Outcome::Done);
+            }
+            if send(&mut upstream, &frame).is_err() {
+                break;
+            }
+        }
+        let _ = upstream.shutdown(Shutdown::Both);
+    }
+}
+
+/// Splits `away` with a pane on the workstation while a window makes the change `window` says to
+/// the far copy of their tab. Answers with how that ended, the new pane's id, and the tab's shape
+/// on the workstation and on the far machine.
+fn split_while_a_window_writes(
+    window: fn(&tab_request::SetTree) -> tab_request::Request,
+) -> (serde_json::Value, String, String, String) {
+    let (local, remote) = (workstation(), daemon());
+    let pump = Arc::new(WindowWritesFirst { armed: AtomicBool::new(false), window });
+    let relay =
+        zeno_harness::Relay::start(remote.root(), remote.socket_path(), Arc::clone(&pump) as _);
+    let (mut control, mut far, _link) = a_tab_across(&local, &remote, relay.socket_path());
+    pump.armed.store(true, Ordering::SeqCst);
+    let ended = eval(
+        &mut control,
+        "local r = zeno.pane.new({ split = 'down', beside = 'away', operation = 'split',
+                                   await = true })
+         return { outcome = r.outcome, reason = r.reason, pane = r.pane }",
+    );
+    assert!(!pump.armed.load(Ordering::SeqCst), "the far copy was never written: {ended}");
+    let made = snapshot(&mut control).panes.into_iter().map(|pane| pane.pane);
+    let made = made.into_iter().find(|pane| pane != "near").expect("the pane was made");
+    let shapes = (tab_shape(&mut control, "one"), tab_shape(&mut far, "one"));
+    (ended, made, shapes.0, shapes.1)
+}
+
+#[test]
+fn a_new_pane_a_window_has_already_drawn_in_the_tabs_other_copy_ends_done() {
+    let (ended, made, near, far) =
+        split_while_a_window_writes(|set| tab_request::Request::SetTree(set.clone()));
+    assert_eq!((&ended["outcome"], &ended["pane"]), (&json!("done"), &json!(made)), "{ended}");
+    assert_eq!(near, format!("[near|[~away@far/{made} 0.50] 0.50]"));
+    assert_eq!(far, format!("[~near@local|[away/~{made}@local 0.50] 0.50]"));
+}
+
+#[test]
+fn a_new_pane_reaches_a_tabs_other_copy_that_was_renamed_meanwhile() {
+    let (ended, made, _, far) = split_while_a_window_writes(|set| {
+        tab_request::Request::Rename(tab_request::Rename {
+            tab: set.tab.clone(),
+            label: Some(proto::Label { text: Some("renamed".into()), generation: 9 }),
+        })
+    });
+    assert_eq!((&ended["outcome"], &ended["pane"]), (&json!("done"), &json!(made)), "{ended}");
+    assert_eq!(far, format!("[~near@local|[away/~{made}@local 0.50] 0.50]"));
+}
+
+/// The far copy was arranged anew without the pane, so the request cannot say the tab shows it.
+#[test]
+fn a_new_pane_the_tabs_other_copy_could_not_take_is_named_by_its_ending() {
+    let (ended, made, _, far) = split_while_a_window_writes(|set| {
+        let request =
+            set_tree_request("one", "[~near@local|away 0.30]", set.generation + 5, set.based_on);
+        let proto::request::Service::Tab(written) = request else {
+            unreachable!("a tree is written by a tab request");
+        };
+        written.request.expect("a tree to write")
+    });
+    assert_eq!(ended["outcome"], "unknown", "{ended}");
+    assert_eq!(ended["pane"], json!(made), "{ended}");
+    assert_eq!(far, "[~near@local|away 0.30]");
 }
 
 #[test]
