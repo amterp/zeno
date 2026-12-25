@@ -427,6 +427,10 @@ Zeno's principles, adapted to that evidence:
   surfaces. It launches copies under `/tmp`, because macOS asks the person at the Mac before an app
   may read an external drive, where `zeno.cache` can put the build directory.
 
+  Run `./dev --linux` before landing a change to the daemon, detection, messaging or their tests, since a test can
+  pass on the Mac and fail every time on Linux. `./dev --changed` reminds of this too. In a new daemon test, wait for
+  the shell's prompt before typing into a pane: on Linux, text typed earlier can put a command's output behind it.
+
   **An unformatted commit is refused when it is made.** Two gates in the 0.31.0 build failed at their style step, and
   each cost a whole gate's wait. So `./dev` installs a pre-commit hook, `tools/pre-commit`, which formats what is
   staged and refuses the commit if that differs. It takes a fraction of a second, and it runs no clippy, which would
