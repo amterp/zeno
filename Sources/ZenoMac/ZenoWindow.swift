@@ -537,9 +537,10 @@ public final class ZenoWindow: NSObject {
     // to open another ssh session. A tree not described yet keeps what the tab has.
     let keeping = contents.tab == nil ? [] : tabView.onScreenInTab
     machines = contents.machines
-    tabView.apply(contents) {
+    tabView.apply(contents) { covered in
       surfaces.park(
-        everythingBut: (contents.panes ?? keeping).union(contents.windowFloatingPanes))
+        everythingBut: (contents.panes ?? keeping).union(contents.windowFloatingPanes)
+          .union(covered))
     }
     // After the surfaces exist, because a surface is what carries a size. Every pane every
     // time: the core sends the whole view, so this is idempotent by the same argument the rest
