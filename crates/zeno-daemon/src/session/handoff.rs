@@ -449,6 +449,9 @@ impl Session {
         );
         screen.program_status.has_agent = record.harness.is_some();
         record.prompt_covered_by = None;
+        // A plugin tags its panes as it loads. One this daemon does not load would leave its tags
+        // here with nothing to take them off.
+        record.tags.clear();
         if let Some(facts) = record.facts.as_mut() {
             facts::adopt_wait_sender(facts);
         }
