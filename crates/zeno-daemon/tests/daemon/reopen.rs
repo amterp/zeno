@@ -128,19 +128,84 @@ fn a_pane_alone_in_its_tab_comes_back_in_a_new_tab_named_as_its_old_one() {
     assert_eq!(record(&snapshot, "p1").color.as_deref(), Some("cyan"));
 }
 
-/// Each pane of a closed tab comes back, in a tab of its own.
+/// A tab of `[p1|[p2/p3]]`, called "work", closed whole.
+fn closed_tab(control: &mut Control) {
+    make(control, create("p1", in_new_tab("t1")));
+    make(control, create("p2", beside("p1", proto::Side::Right)));
+    make(control, create("p3", beside("p2", proto::Side::Down)));
+    let label = proto::Label { text: Some("work".to_string()), generation: 2 };
+    let rename = tab_request::Rename { tab: "t1".to_string(), label: Some(label) };
+    expect(control, tab(tab_request::Request::Rename(rename)), proto::Outcome::Done);
+    assert_eq!(tab_shape(control, "t1"), "[p1|[p2/p3 0.50] 0.50]");
+    let close = tab_request::Close { tab: "t1".to_string() };
+    expect(control, tab(tab_request::Request::Close(close)), proto::Outcome::Done);
+    assert_eq!(snapshot(control).closed.len(), 3);
+}
+
+/// The first pane back brings a closed tab with it, and the others go back into that one beside
+/// the panes they were beside, whichever comes first.
 #[test]
-fn the_panes_of_a_closed_tab_each_come_back() {
+fn the_panes_of_a_closed_tab_come_back_together() {
+    for order in [["p1", "p2", "p3"], ["p3", "p2", "p1"], ["p2", "p1", "p3"]] {
+        let daemon = daemon();
+        let mut control = daemon.connect();
+        closed_tab(&mut control);
+
+        let went = order.map(|pane| {
+            let back = reopened(&mut control, pane, &format!("t-{pane}"));
+            (back.tab, back.made_tab)
+        });
+
+        let first = format!("t-{}", order[0]);
+        let expected = [(first.clone(), true), (first.clone(), false), (first.clone(), false)];
+        assert_eq!(went, expected, "reopened in the order {order:?}");
+        assert_eq!(
+            tab_shape(&mut control, &first),
+            "[p1|[p2/p3 0.50] 0.50]",
+            "reopened in the order {order:?}"
+        );
+        let snapshot = snapshot(&mut control);
+        assert_eq!(snapshot.tabs.len(), 1, "{:?}", snapshot.tabs);
+        assert_eq!(
+            snapshot.tabs[0].label.as_ref().and_then(|label| label.text.as_deref()),
+            Some("work")
+        );
+    }
+}
+
+#[test]
+fn the_panes_of_a_closed_tab_come_back_together_across_a_restart() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    closed_tab(&mut control);
+    assert!(reopened(&mut control, "p3", "t2").made_tab);
+    stop(&mut daemon, &mut control);
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 1);
+
+    assert_eq!(reopened(&mut control, "p2", "t3").tab, "t2");
+    assert_eq!(reopened(&mut control, "p1", "t4").tab, "t2");
+
+    assert_eq!(tab_shape(&mut control, "t2"), "[p1|[p2/p3 0.50] 0.50]");
+}
+
+/// Each was asked for while the other was still starting, so neither found the other's tab.
+#[test]
+fn two_panes_of_a_closed_tab_reopened_at_once_share_a_tab() {
     let daemon = daemon();
     let mut control = daemon.connect();
-    make(&mut control, create("p1", in_new_tab("t1")));
-    make(&mut control, create("p2", beside("p1", proto::Side::Right)));
-    let close = tab_request::Close { tab: "t1".to_string() };
-    expect(&mut control, tab(tab_request::Request::Close(close)), proto::Outcome::Done);
-    assert_eq!(snapshot(&mut control).closed.len(), 2);
+    closed_tab(&mut control);
+    let mut other = daemon.connect();
 
-    assert!(reopened(&mut control, "p1", "t2").made_tab);
-    assert!(reopened(&mut control, "p2", "t3").made_tab);
+    let (one, two) = std::thread::scope(|scope| {
+        let one = scope.spawn(|| reopened(&mut control, "p2", "t2"));
+        let two = scope.spawn(|| reopened(&mut other, "p3", "t3"));
+        (one.join().unwrap(), two.join().unwrap())
+    });
+
+    assert_eq!(one.tab, two.tab, "each came back in a tab of its own");
+    assert_eq!(tab_shape(&mut control, &one.tab), "[p2/p3 0.50]");
 }
 
 #[test]
