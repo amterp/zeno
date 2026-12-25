@@ -49,9 +49,9 @@ enum PaneAnimationAction: Equatable {
   case split(DropSide)
   case close(PaneKey)
   /// The panes already here go from where they are drawn to where the new layout has them: a
-  /// resize, a zoom, or a pane floated or tiled. `moved` is the pane the action was about, which is
-  /// drawn over the others.
-  case rearrange(moved: PaneKey? = nil)
+  /// resize, a zoom, a move, or a pane floated or tiled. `moved` is the pane the action was about,
+  /// which is drawn over the others, and `side` is where it lands when it comes from another tab.
+  case rearrange(moved: PaneKey? = nil, side: DropSide? = nil)
 
   init?(_ request: Zeno_Request) {
     switch request.payload {
@@ -64,6 +64,10 @@ enum PaneAnimationAction: Equatable {
       self = .close(PaneKey(daemon: close.daemonID, pane: close.paneID))
     case .resizePane, .zoomPane:
       self = .rearrange()
+    case .arrangePane(let arrange):
+      self = .rearrange(
+        moved: PaneKey(daemon: arrange.daemonID, pane: arrange.paneID),
+        side: DropSide(rawValue: arrange.side))
     case .setFloatingPane(let set):
       switch set.change {
       case .float, .tile: self = .rearrange(moved: PaneKey(daemon: set.daemonID, pane: set.paneID))

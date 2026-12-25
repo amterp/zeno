@@ -347,3 +347,99 @@ struct FloatMotionTests {
     #expect(clip.alphaValue == 1 && clip.frame == goal)
   }
 }
+
+@Suite("moving a pane", .ownsTheSeam)
+@MainActor
+struct MoveMotionTests {
+  @Test("a drop, a menu item and a chord all animate the pane they move")
+  func requests() {
+    var request = Zeno_Request()
+    request.arrangePane.daemonID = "local"
+    request.arrangePane.paneID = "a"
+    request.arrangePane.ontoPaneID = "b"
+    #expect(PaneAnimationAction(request) == .rearrange(moved: local("a")))
+    request.arrangePane.side = "up"
+    #expect(PaneAnimationAction(request) == .rearrange(moved: local("a"), side: .up))
+  }
+
+  private func three(_ first: String, _ second: String, _ third: String) -> PaneTree {
+    .split(
+      axis: .columns, ratio: 0.5, first: leaf(first),
+      second: .split(
+        axis: .rows, ratio: 0.5, first: leaf(second), second: leaf(third)))
+  }
+
+  @Test("every pane slides to its new place, the moved one on top")
+  func slides() throws {
+    let fixture = AnimationFixture()
+    let old = three("a", "b", "c")
+    let new = three("c", "a", "b")
+    fixture.show(old)
+    for recording in fixture.recordings.values { recording.frameSizes = [] }
+    fixture.perform(.rearrange(moved: local("a"), side: .up)) { fixture.show(new) }
+    fixture.advance(by: 0.05)
+    for pane in ["a", "b", "c"] {
+      #expect(
+        try midway(
+          fixture.clip(pane).frame, fixture.target(pane, in: old), fixture.target(pane, in: new)))
+    }
+    #expect(try fixture.draws(fixture.clip("a"), over: fixture.clip("b")))
+    #expect(try fixture.draws(fixture.clip("a"), over: fixture.clip("c")))
+    let drawn = try fixture.clip("a").frame
+    #expect(fixture.pane(at: CGPoint(x: drawn.midX, y: drawn.midY)) == "a")
+
+    fixture.perform(.rearrange(moved: local("a"), side: .left)) { fixture.show(old) }
+    #expect(try fixture.clip("a").frame == drawn)
+    fixture.advance(by: 0.21)
+    for pane in ["a", "b", "c"] {
+      #expect(try fixture.clip(pane).frame == fixture.target(pane, in: old))
+      #expect(fixture.recordings[pane]?.frameSizes.count ?? 0 <= 2)
+    }
+  }
+
+  @Test("the moved pane fades in at its new place, over a finished layout")
+  func blooms() throws {
+    let fixture = AnimationFixture(style: .bloom)
+    let new = columns("b", "a", 0.3)
+    fixture.show(columns("a", "b", 0.3))
+    fixture.perform(.rearrange(moved: local("a"), side: .right)) { fixture.show(new) }
+    let clip = try fixture.clip("a")
+    #expect(clip.alphaValue == 0)
+    #expect(try fixture.clip("b").frame == fixture.target("b", in: new))
+    #expect(try fixture.clip("b").alphaValue == 1)
+    fixture.advance(by: 0.11)
+    #expect(clip.alphaValue == 1 && clip.frame == fixture.target("a", in: new))
+  }
+
+  @Test("a pane from another tab opens as a split does")
+  func arrives() throws {
+    let fixture = AnimationFixture()
+    fixture.show(leaf("a"))
+    fixture.perform(.rearrange(moved: local("b"), side: .right)) {
+      fixture.show(columns("a", "b"))
+    }
+    let clip = try fixture.clip("b")
+    #expect(clip.frame.width == 0 && clip.frame.minX == fixture.tab.bounds.maxX)
+    fixture.advance(by: 0.21)
+    #expect(clip.frame == fixture.target("b", in: columns("a", "b")))
+  }
+
+  @Test("instant and Reduce Motion put every pane in place at once", arguments: [true, false])
+  func immediate(instant: Bool) throws {
+    let fixture = AnimationFixture(style: instant ? .instant : .push)
+    if !instant { fixture.tab.reduceMotion = { true } }
+    fixture.show(columns("a", "b"))
+    let moved = columns("b", "a")
+    fixture.perform(.rearrange(moved: local("a"))) { fixture.show(moved) }
+    #expect(try fixture.clip("a").frame == fixture.target("a", in: moved))
+    fixture.perform(.rearrange(moved: local("a"))) {
+      fixture.show(leaf("b"), floating: [float("a")])
+    }
+    #expect(try fixture.clip("a").frame == float("a").frame(in: fixture.tab.bounds))
+    fixture.perform(.rearrange()) {
+      fixture.show(leaf("b"), zoomed: ["b"], covered: ["a"])
+    }
+    #expect(try fixture.clip("b").frame == fixture.tab.bounds)
+    #expect(fixture.departures.isEmpty && fixture.parked == [local("a")])
+  }
+}

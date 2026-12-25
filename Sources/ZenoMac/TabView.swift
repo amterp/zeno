@@ -502,18 +502,21 @@ extension TabView {
   private func prepareAnimation(
     for contents: WindowContents, tree nextTree: PaneTree?, sameTab: Bool
   ) -> TabAnimation? {
-    guard let action = paneAction?.action, layoutBounds == bounds, !bounds.isEmpty,
+    guard var action = paneAction?.action, layoutBounds == bounds, !bounds.isEmpty,
       let timing = animationSettings.timing(reduceMotion: reduceMotion())
     else { return nil }
     let oldFrames = paneFrames(tree, floats)
     let newFrames = paneFrames(nextTree, contents.shownFloats)
     let zoomChanged = zoomedPaneIDs != contents.zoomedPaneIDs
     var movedPane: PaneKey?
-    if case .rearrange(let moved) = action {
+    if case .rearrange(let moved, let side) = action {
       guard sameTab, !draggingDivider,
         lastDividerDragTab != tab || !dividerPositions.hasPendingRequests
       else { return nil }
       movedPane = moved
+      if let moved, let side, oldFrames[moved] == nil, newFrames[moved] != nil {
+        action = .split(side)
+      }
     } else if zoomChanged {
       return nil
     }
