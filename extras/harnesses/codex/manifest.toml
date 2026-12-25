@@ -1,7 +1,7 @@
 id = "codex"
-version = "2026.12.23.1"
+version = "2026.12.24.1"
 min_engine_version = 21
-updated_at = "2026-12-23T00:00:00Z"
+updated_at = "2026-12-24T00:00:00Z"
 
 # Stop runs before Codex accepts commands again; its working spinner covers the remaining hooks.
 defer_idle_while_working = true
@@ -183,14 +183,16 @@ all = [
 # `› 1. ...`, which live_prompt would read as the composer holding a draft. Each is read by the
 # options it offers. The update dialog's two outlast a change of its title and footer between
 # 0.154.0 and 0.160.0, and the banner left above the composer once it is skipped holds neither
-# (docs/observations/codex-0.160.0.md, section 3).
+# (docs/observations/codex-0.160.0.md, section 3). Words are matched across lines, since each
+# wraps in a narrow pane (docs/observations/codex-0.180.0.md, section 1).
 [[rules]]
 id = "startup_update"
 state = "blocked"
 priority = 950
 region = "bottom_non_empty_lines(20)"
 visible_blocker = true
-contains = ["Update now", "Skip until next version"]
+contains = ["Update now"]
+regex = ['(?i)skip\s+until\s+next\s+version']
 
 [[rules]]
 id = "model_migration"
@@ -208,9 +210,9 @@ regex = [
 id = "trust_folder"
 state = "blocked"
 priority = 950
-region = "bottom_non_empty_lines(20)"
+region = "bottom_non_empty_lines(30)"
 visible_blocker = true
-contains = ["Trust this folder?", "Trust and continue"]
+regex = ['(?i)trust\s+this\s+folder\?', '(?i)trust\s+and\s+continue']
 
 # Hooks it has not seen, which it asks about before it takes a prompt.
 [[rules]]
@@ -219,16 +221,21 @@ state = "blocked"
 priority = 950
 region = "bottom_non_empty_lines(20)"
 visible_blocker = true
-contains = ["Hooks need review", "Trust all and continue"]
+# Its title is clipped rather than wrapped, to `Hooks need revie` in 20 columns.
+regex = ['(?i)hooks\s+need\s+revie', '(?i)trust\s+all\s+and\s+continue']
 
 # No login and no other provider: nothing runs until somebody signs in.
 [[rules]]
 id = "sign_in"
 state = "blocked"
 priority = 950
-region = "bottom_non_empty_lines(20)"
+region = "bottom_non_empty_lines(30)"
 visible_blocker = true
-contains = ["Sign in with ChatGPT", "Provide your own API key"]
+# 0.180.0 offers `Sign in another way` where earlier versions offered an API key.
+regex = [
+  '(?i)sign\s+in\s+with\s+chatgpt',
+  '(?i)provide\s+your\s+own\s+api\s+key|3\.\s+sign\s+in\s+another\s+way',
+]
 
 # Pickers a person opens from the composer draw selection_dialog's footer too, and wait on nobody
 # but whoever opened them (corpus/codex-0.167.0/pickers.txt).
@@ -239,7 +246,7 @@ priority = 960
 region = "bottom_non_empty_lines(20)"
 skip_state_update = true
 shows = "its /model picker"
-contains = ["Select Model and Effort", "esc back"]
+regex = ['(?i)select\s+model\s+and\s+effort', '(?i)esc\s+back']
 
 [[rules]]
 id = "permissions_picker"
@@ -248,7 +255,7 @@ priority = 960
 region = "bottom_non_empty_lines(20)"
 skip_state_update = true
 shows = "its /permissions picker"
-contains = ["Update Model Permissions", "esc back"]
+regex = ['(?i)update\s+model\s+permissions', '(?i)esc\s+back']
 
 # Codex marks the selected option with the composer's caret. The footer distinguishes a
 # selection dialog from a draft. The resume directory picker adds a third hint, and its
@@ -261,6 +268,7 @@ region = "bottom_non_empty_lines(3)"
 visible_blocker = true
 any = [
   { line_regex = ['^\s*enter [a-z]+ · esc [a-z]+\s*$'] },
+  { regex = ['(?m)^[ \t]*enter\s+[a-z]+\s+·\s+esc\s+[a-z]+\s*\z'] },
   { regex = ['(?m)^[ \t]*enter\s+continue\s+·\s+esc\s+use\s+session\s+·\s+⌃c\s+quit\s*\z'] },
 ]
 
