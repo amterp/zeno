@@ -572,6 +572,40 @@ fn an_agent_that_died_before_it_was_named_reads_crashed_once_it_reported_its_ses
     }
 }
 
+/// The finish an earlier agent left unseen is not shown beside the crash, nor once that is over.
+#[test]
+fn an_agent_that_died_before_it_was_named_takes_over_an_earlier_finish() {
+    let daemon = Daemon::start_held_with(&[LOOKING_OFTEN]);
+    let mut control = daemon.connect();
+    let go = daemon.root().join("home/go");
+    let script = daemon.root().join("home/unknown-agent");
+    let text = format!(
+        "#!/bin/sh\n{}\necho next-one\nwhile [ ! -e {} ]; do sleep 0.05; done\nexit 3\n",
+        daemon.agent_path().display(),
+        go.display()
+    );
+    zeno_harness::write_local_script(&script, &text);
+    let command = Some(script.display().to_string());
+    make(&mut control, pane_request::Create { command, ..create("p1", in_new_tab("t1")) });
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
+    let unseen = pane_request::Unseen { pane: "p1".to_string() };
+    expect(&mut control, pane(pane_request::Request::Unseen(unseen)), proto::Outcome::Done);
+    daemon.type_into("p1", "quit");
+    until_agent_left(&mut control);
+    until_text(&mut control, "p1", "next-one");
+    // Past the wait for how the first agent ended, or the crash would be taken for its own.
+    daemon.advance(Duration::from_secs(6));
+    report_session(&mut control, "s-early");
+    let before = record(&snapshot(&mut control), "p1").clone();
+    assert!(before.finished_unseen, "nothing was left unseen: {before:?}");
+
+    let_it_end(&daemon, &mut control);
+
+    let after = record(&snapshot(&mut control), "p1").clone();
+    assert!(after.crash.is_some(), "{after:?}");
+    assert!(!after.finished_unseen, "finished beside its crash: {after:?}");
+}
+
 #[test]
 fn a_program_that_reported_no_session_or_quit_did_not_crash() {
     let (daemon, mut control) = never_named("exit 3");
