@@ -8,6 +8,10 @@ use crate::persistence::{record, state_file, until_saved};
 use crate::support::*;
 use proto::pane_request;
 
+/// Has the daemon look for its agents often, for a test that stops an agent's shell: with nothing
+/// to take the terminal back, only looks that miss the agent say that it left.
+const LOOKING_OFTEN: (&str, &str) = ("ZENO_DAEMON_AGENT_RECHECK_MS", "100");
+
 /// A pane in a fresh detecting daemon whose own command is the fake agent, as a pane made with
 /// `--run` has it.
 fn running_its_agent(arguments: &str) -> (Daemon, Control) {
@@ -362,7 +366,8 @@ fn a_crashed_pane_closed_and_reopened_still_restarts() {
 /// The daemon can see an agent gone before the agent's shell has run to say how it ended.
 #[test]
 fn a_status_the_shell_says_late_is_still_a_crash() {
-    let (daemon, mut control) = running_its_agent("");
+    let (daemon, mut control) =
+        running_its_agent_on(Daemon::start_detecting_with(&[LOOKING_OFTEN]), "");
     report_session(&mut control, "s-late");
     until_some("the session's resume to be built", || {
         record(&snapshot(&mut control), "p1").resume.clone()
@@ -386,7 +391,8 @@ fn a_status_the_shell_says_late_is_still_a_crash() {
 /// crash would be told as a finish and then again as a crash.
 #[test]
 fn an_agent_gone_from_its_work_finishes_once_its_shell_says_it_did_not_crash() {
-    let (daemon, mut control) = running_its_agent("");
+    let (daemon, mut control) =
+        running_its_agent_on(Daemon::start_detecting_with(&[LOOKING_OFTEN]), "");
     daemon.type_into("p1", "working");
     daemon.until_agent("p1", proto::AgentState::Working);
     let shell = StoppedShell::of_agent(&daemon);
@@ -407,7 +413,7 @@ fn an_agent_gone_from_its_work_finishes_once_its_shell_says_it_did_not_crash() {
 /// command's line that anything follows, so only the process says so.
 #[test]
 fn a_command_that_fails_after_the_agent_quit_is_no_crash_of_the_agents() {
-    let daemon = Daemon::start_held();
+    let daemon = Daemon::start_held_with(&[LOOKING_OFTEN]);
     let go = daemon.root().join("home/go");
     let next =
         format!("echo next-one; while [ ! -e {} ]; do sleep 0.1; done; exit 3", go.display());
@@ -422,7 +428,7 @@ fn a_command_that_fails_after_the_agent_quit_is_no_crash_of_the_agents() {
 /// No process but the shell's own says that a builtin runs.
 #[test]
 fn a_builtin_that_fails_after_the_agent_quit_is_no_crash_of_the_agents() {
-    let daemon = Daemon::start_held();
+    let daemon = Daemon::start_held_with(&[LOOKING_OFTEN]);
     let go = daemon.root().join("home/go");
     let line = format!(
         "{}; echo next-one; while [ ! -e {} ]; do :; done; false",
@@ -458,7 +464,8 @@ fn fails_after_its_agent_quit(daemon: &Daemon, line: &str, go: &std::path::Path)
 
 #[test]
 fn a_status_said_after_somebody_typed_is_no_crash() {
-    let (daemon, mut control) = running_its_agent("");
+    let (daemon, mut control) =
+        running_its_agent_on(Daemon::start_detecting_with(&[LOOKING_OFTEN]), "");
     let shell = StoppedShell::of_agent(&daemon);
     daemon.type_into("p1", "crash");
     until_agent_left(&mut control);
@@ -473,7 +480,8 @@ fn a_status_said_after_somebody_typed_is_no_crash() {
 /// The agent that left can have reported its session just before, and the report be read after.
 #[test]
 fn a_report_read_after_its_agent_left_does_not_undo_somebody_typing() {
-    let (daemon, mut control) = running_its_agent("");
+    let (daemon, mut control) =
+        running_its_agent_on(Daemon::start_detecting_with(&[LOOKING_OFTEN]), "");
     let shell = StoppedShell::of_agent(&daemon);
     daemon.type_into("p1", "crash");
     until_agent_left(&mut control);
@@ -489,7 +497,7 @@ fn a_report_read_after_its_agent_left_does_not_undo_somebody_typing() {
 /// A shell that never says leaves the pane as one whose agent finished, without a crash.
 #[test]
 fn a_shell_that_never_says_how_its_agent_ended_is_waited_for_only_so_long() {
-    let (daemon, mut control) = running_its_agent_on(Daemon::start_held(), "");
+    let (daemon, mut control) = running_its_agent_on(Daemon::start_held_with(&[LOOKING_OFTEN]), "");
     daemon.type_into("p1", "working");
     daemon.until_agent("p1", proto::AgentState::Working);
     let shell = StoppedShell::of_agent(&daemon);
@@ -508,7 +516,7 @@ fn a_shell_that_never_says_how_its_agent_ended_is_waited_for_only_so_long() {
 
 #[test]
 fn a_crash_heard_late_is_told_to_the_person_once() {
-    let (daemon, mut control) = running_its_agent_on(Daemon::start_held(), "");
+    let (daemon, mut control) = running_its_agent_on(Daemon::start_held_with(&[LOOKING_OFTEN]), "");
     daemon.type_into("p1", "working");
     daemon.until_agent("p1", proto::AgentState::Working);
     let shell = StoppedShell::of_agent(&daemon);

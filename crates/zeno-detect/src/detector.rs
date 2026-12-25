@@ -192,6 +192,8 @@ pub struct Detector {
     presence: Presence,
     published: PublishState,
     last_process_check: Instant,
+    /// How long an agent goes unlooked for while nothing suggests that it left.
+    agent_recheck: Duration,
     last_foreground_group: Option<u32>,
     /// The process group the current agent was last found in, which every process of the agent
     /// shares unless it leaves the group on purpose.
@@ -269,6 +271,7 @@ impl Detector {
             presence: Presence::default(),
             published: PublishState { state: State::Idle, visible: false },
             last_process_check: machine,
+            agent_recheck: PROCESS_RECHECK_IDENTIFIED,
             last_foreground_group: None,
             agent_group: None,
             agent_pid: None,
@@ -302,6 +305,13 @@ impl Detector {
             blocked_at: None,
             owed: false,
         }
+    }
+
+    /// Has the pane's agent looked for at least every `agent_recheck`, for a caller that cannot wait
+    /// as long as a person can.
+    #[must_use]
+    pub fn rechecking_every(self, agent_recheck: Duration) -> Detector {
+        Detector { agent_recheck, ..self }
     }
 
     /// Whether an agent found a moment ago is not yet judged by its screen.
@@ -950,6 +960,7 @@ impl Detector {
                 .map(|started| machine.saturating_duration_since(started)),
             pending_foreground_shell_clear: self.pending_foreground_shell_clear,
             elapsed_since_process_check: machine.saturating_duration_since(self.last_process_check),
+            agent_recheck: self.agent_recheck,
             changed_since_process_check: self
                 .last_content_change_at
                 .is_some_and(|changed| changed > self.last_process_check),
@@ -1379,6 +1390,7 @@ struct ProbeInput {
     acquisition_age: Option<Duration>,
     pending_foreground_shell_clear: bool,
     elapsed_since_process_check: Duration,
+    agent_recheck: Duration,
     /// Whether the screen changed while acquiring after the last probe.
     changed_since_process_check: bool,
 }
@@ -1427,7 +1439,7 @@ fn should_probe_foreground_job(input: ProbeInput) -> bool {
             || (input.foreground_group.is_none()
                 && input.elapsed_since_process_check >= PROCESS_RECHECK_MISSING_FOREGROUND_GROUP);
     }
-    group_changed || input.elapsed_since_process_check >= PROCESS_RECHECK_IDENTIFIED
+    group_changed || input.elapsed_since_process_check >= input.agent_recheck
 }
 
 /// Output in a pane with no agent yet opens a window of faster probes: a wrapper that starts
