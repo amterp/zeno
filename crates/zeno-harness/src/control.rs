@@ -116,6 +116,9 @@ impl Control {
                         asked.asked
                     )
                 }
+                Some(control_message::Message::ScrollCanvas(asked)) => {
+                    panic!("canvas scroll {} arrived while waiting for request {id}", asked.asked)
+                }
                 Some(control_message::Message::CanvasEvent(_)) => {
                     panic!("a canvas event arrived while waiting for request {id}")
                 }
@@ -158,6 +161,9 @@ impl Control {
             Some(control_message::Message::TakeWindowScreenshot(asked)) => {
                 panic!("expected an event and got window screenshot {}", asked.asked)
             }
+            Some(control_message::Message::ScrollCanvas(asked)) => {
+                panic!("expected an event and got canvas scroll {}", asked.asked)
+            }
             Some(control_message::Message::CanvasEvent(_)) => {
                 panic!("expected a numbered event and got a canvas event")
             }
@@ -191,6 +197,7 @@ impl Control {
                 | control_message::Message::CanvasEvent(_)
                 | control_message::Message::TakeCanvasScreenshot(_)
                 | control_message::Message::TakeWindowScreenshot(_)
+                | control_message::Message::ScrollCanvas(_)
                 | control_message::Message::NavigateCanvas(_)
                 | control_message::Message::OpenUrl(_)
                 | control_message::Message::Overlays(_)
@@ -241,10 +248,23 @@ impl Control {
                 | control_message::Message::CanvasEvent(_)
                 | control_message::Message::RunCoreAction(_)
                 | control_message::Message::TakeWindowScreenshot(_)
+                | control_message::Message::ScrollCanvas(_)
                 | control_message::Message::NavigateCanvas(_)
                 | control_message::Message::OpenUrl(_)
                 | control_message::Message::Overlays(_)
                 | control_message::Message::OverlayFeedback(_) => {}
+            }
+        }
+    }
+
+    /// The next ask to scroll a canvas handed to this connection, passing over everything before
+    /// it, or `None` if none arrives within `within`.
+    pub fn next_canvas_scroll(&mut self, within: Duration) -> Option<proto::ScrollCanvas> {
+        let deadline = Instant::now() + within;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if let control_message::Message::ScrollCanvas(asked) = self.next_message(left)? {
+                return Some(asked);
             }
         }
     }

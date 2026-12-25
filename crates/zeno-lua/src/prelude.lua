@@ -333,10 +333,17 @@ local canvas = setmetatable_({
     if document == nil then return nil, reason end
     return readonly(document, "a canvas document")
   end,
-  screenshot = function(reference)
-    local shot, reason = raw.screenshot_canvas(pane_id(reference, "zeno.canvas.screenshot"))
+  screenshot = function(reference, opts)
+    local what = "zeno.canvas.screenshot"
+    local shot, reason = raw.screenshot_canvas(pane_id(reference, what), copied(opts, what))
     if shot == nil then return nil, reason end
     return readonly(shot, "a canvas screenshot")
+  end,
+  scroll = function(reference, opts)
+    local what = "zeno.canvas.scroll"
+    local at, reason = raw.scroll_canvas(pane_id(reference, what), copied(opts, what))
+    if at == nil then return nil, reason end
+    return readonly(at, "where a canvas is")
   end,
   reload = function(reference) return raw.canvas_reload(pane_id(reference, "zeno.canvas.reload")) end,
   back = function(reference) return raw.canvas_back(pane_id(reference, "zeno.canvas.back")) end,

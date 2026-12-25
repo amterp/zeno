@@ -1587,6 +1587,9 @@ pub(crate) fn canvas_needs_window(request: &Request) -> Option<&'static str> {
             "canvas screenshot needs a window: the window that draws the canvas takes the picture",
         );
     }
+    if matches!(request.payload, Some(request::Payload::ScrollCanvas(_))) {
+        return Some("canvas scroll needs a window: the window that draws the canvas scrolls it");
+    }
     if matches!(request.payload, Some(request::Payload::ScreenshotWindow(_))) {
         return Some("window screenshot needs a window: the window draws the picture itself");
     }

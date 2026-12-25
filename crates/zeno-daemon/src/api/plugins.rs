@@ -616,6 +616,7 @@ fn run_in_window(
         Heard::RunnerLeft
         | Heard::Screenshot(_)
         | Heard::WindowScreenshot(_)
+        | Heard::Scrolled(_)
         | Heard::Window(_) => unknown(format!(
             "the Zeno window running {action} closed its connection before saying what it did, \
              so it may have run"

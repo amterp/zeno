@@ -1326,7 +1326,40 @@ impl Session {
     pub(crate) fn hand_canvas_screenshot(
         &self,
         pane: &str,
+        full_page: bool,
     ) -> Result<crate::core_actions::Handed, (zeno_verbs::Reason, String)> {
+        let (minor, doing) = if full_page {
+            (proto::version::CANVAS_SCROLLS, "picture a whole page")
+        } else {
+            (proto::version::CANVAS_SCREENSHOTS, "picture a canvas")
+        };
+        let (pane, runner) = self.canvas_runner(pane, minor, doing)?;
+        let ask = proto::TakeCanvasScreenshot { asked: 0, pane, full_page };
+        crate::core_actions::CoreActions::hand_screenshot(&self.core_actions, &runner, ask)
+            .ok_or_else(window_not_sent)
+    }
+
+    /// Hands the app that runs `core.` actions an ask to scroll the canvas `asked` names, or says
+    /// why there is nobody to ask.
+    pub(crate) fn hand_canvas_scroll(
+        &self,
+        mut asked: proto::ScrollCanvas,
+    ) -> Result<crate::core_actions::Handed, (zeno_verbs::Reason, String)> {
+        let (pane, runner) =
+            self.canvas_runner(&asked.pane, proto::version::CANVAS_SCROLLS, "scroll a canvas")?;
+        asked.pane = pane;
+        crate::core_actions::CoreActions::hand_scroll(&self.core_actions, &runner, asked)
+            .ok_or_else(window_not_sent)
+    }
+
+    /// The canvas `pane`'s id, and the app to ask about its page: one that speaks at least
+    /// protocol 1.`minor`, which `doing` needs.
+    fn canvas_runner(
+        &self,
+        pane: &str,
+        minor: u32,
+        doing: &str,
+    ) -> Result<(String, Outbox), (zeno_verbs::Reason, String)> {
         use zeno_verbs::Reason;
 
         if let Some(why) = self.unavailable() {
@@ -1338,30 +1371,26 @@ impl Session {
         if self.panes[index].body.canvas().is_none() {
             return Err((
                 Reason::Invalid,
-                format!("pane {pane} is not a canvas; only a canvas's page can be pictured"),
+                format!(
+                    "pane {pane} is not a canvas; only a canvas has a page to picture or scroll"
+                ),
             ));
         }
-        let runner = self.core_action_runner_speaking(proto::version::CANVAS_SCREENSHOTS);
-        let Some(runner) = runner else {
-            return Err((
-                Reason::NeedsWindow,
-                "a canvas is pictured by the Zeno window that draws it, and no window attached \
-                 to this daemon can; nothing was taken"
-                    .to_string(),
-            ));
-        };
-        let ask =
-            proto::TakeCanvasScreenshot { asked: 0, pane: self.panes[index].record.pane.clone() };
-        crate::core_actions::CoreActions::hand_screenshot(&self.core_actions, &runner, ask)
-            .ok_or_else(|| {
-                (
-                    Reason::Unreachable,
-                    "the Zeno window attached to this daemon could not be sent the ask, as its \
-                     connection had closed or fallen behind; nothing was taken, and asking again \
-                     is safe"
-                        .to_string(),
+        let Some(runner) = self.core_action_runner_speaking(minor) else {
+            let why = if self.core_action_runner_speaking(0).is_some() {
+                format!(
+                    "the Zeno window attached to this daemon is too old to {doing}, so nothing was \
+                     done; update Zeno on the machine it runs on"
                 )
-            })
+            } else {
+                format!(
+                    "only the Zeno window that draws a canvas can {doing}, and none is attached to \
+                     this daemon; nothing was done"
+                )
+            };
+            return Err((Reason::NeedsWindow, why));
+        };
+        Ok((self.panes[index].record.pane.clone(), runner))
     }
 
     /// Hands the workstation's app an ask for a picture of its window `window`, or says why there

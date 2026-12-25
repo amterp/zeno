@@ -88,6 +88,7 @@ const REQUESTS: &[&str] = &[
     "pane.reopenable",
     "pane.restart",
     "pane.screenshot_canvas",
+    "pane.scroll_canvas",
     "pane.send",
     "pane.set_hidden",
     "pane.set_quiet",
@@ -169,8 +170,8 @@ const BUDGET: Budget = Budget { messages: 4096, bytes: 2 * connection::LARGEST_M
 /// told why. The schema's header promises it.
 const FAREWELL_PATIENCE: Duration = Duration::from_secs(5);
 
-/// Plugin calls, canvas screenshots and canvas steps that can wait independently on a daemon's shared link
-/// channel.
+/// Plugin calls, canvas screenshots, scrolls and steps that can wait independently on a daemon's
+/// shared link channel.
 const MAX_CARRIED_WAITING_CALLS: usize = 64;
 
 /// The byte budget a debug build uses instead of [`BUDGET`]'s, when set: the one way a test
@@ -374,6 +375,7 @@ fn waits_on_another_party(request: &api::Request) -> bool {
             Some(api::request::Request::Pane(api::PaneRequest {
                 request: Some(
                     api::pane_request::Request::ScreenshotCanvas(_)
+                        | api::pane_request::Request::ScrollCanvas(_)
                         | api::pane_request::Request::NavigateCanvas(_)
                 ),
             }))
@@ -594,6 +596,9 @@ fn pane_request(
         Pane::ReadCanvas(asked) => pane::canvas::read(shared, caller, correlation, asked),
         Pane::ScreenshotCanvas(asked) => {
             pane::canvas::screenshot(shared, caller, correlation, &asked);
+        }
+        Pane::ScrollCanvas(asked) => {
+            pane::canvas::scroll(shared, caller, correlation, &asked);
         }
         Pane::NavigateCanvas(asked) => {
             pane::canvas::navigate(shared, caller, correlation, asked);

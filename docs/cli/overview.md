@@ -224,9 +224,9 @@ put a `zeno` there already. Either command can drive your pane, through `$ZENO_S
 
 ## With no window
 
-`zeno window` (including `--watch`), the canvas commands other than `screenshot`, and the pane
-verbs below work with no window open. The pane verbs are `new`, `rename`, `color`, `read`, `send`, `wait`, `compact`,
-`compaction`, `restart`, `hide`, `show`, `adopt`, `quiet`, and `close`. The daemon owns the panes
+`zeno window` (including `--watch`), the canvas commands other than `screenshot` and
+`scroll`, and the pane verbs below work with no window open. The pane verbs are `new`, `rename`,
+`color`, `read`, `send`, `wait`, `compact`, `compaction`, `restart`, `hide`, `show`, `adopt`, `quiet`, and `close`. The daemon owns the panes
 and their contents. A pane shown or made with no window open joins the
 next window that opens. When no window answers, these ask the
 daemon holding the panes: the one `$ZENO_DAEMON_SOCKET` names, which

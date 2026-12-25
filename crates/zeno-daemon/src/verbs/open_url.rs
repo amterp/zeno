@@ -36,15 +36,17 @@ pub(super) fn answered(handed: Handed, doing: &str) -> Result<(), (Reason, Strin
             };
             Err((reason, answered.reason))
         }
-        Heard::Ran(_) | Heard::Screenshot(_) | Heard::WindowScreenshot(_) | Heard::RunnerLeft => {
-            Err((
-                Reason::NoAnswer,
-                format!(
-                    "the Zeno window {doing} closed its connection before saying what it did, so it \
+        Heard::Ran(_)
+        | Heard::Screenshot(_)
+        | Heard::WindowScreenshot(_)
+        | Heard::Scrolled(_)
+        | Heard::RunnerLeft => Err((
+            Reason::NoAnswer,
+            format!(
+                "the Zeno window {doing} closed its connection before saying what it did, so it \
                  may have happened"
-                ),
-            ))
-        }
+            ),
+        )),
         Heard::TimedOut => Err((
             Reason::NoAnswer,
             format!(

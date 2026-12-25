@@ -650,15 +650,16 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       in: nil, in: .page, completionHandler: nil)
   }
 
-  func screenshot() async throws -> CanvasScreenshot {
+  func screenshot(fullPage: Bool) async throws -> CanvasScreenshot {
     guard let webView, displayed != nil else {
-      throw CanvasScreenshotRefusal(reason: "the canvas shows no page yet")
+      throw CanvasRefusal(reason: "the canvas shows no page yet")
     }
     guard webView.window != nil, !webView.isHiddenOrHasHiddenAncestor, !webView.bounds.isEmpty
     else {
-      throw CanvasScreenshotRefusal(
+      throw CanvasRefusal(
         reason: "the canvas is not on screen in any window, so it has no picture to take")
     }
+    if fullPage { return try await wholePage(of: webView) }
     let configuration = WKSnapshotConfiguration()
     configuration.afterScreenUpdates = true
     let image: NSImage = try await withCheckedThrowingContinuation { continuation in
@@ -668,22 +669,94 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
         } else {
           let why = error?.localizedDescription ?? "it gave no reason"
           continuation.resume(
-            throwing: CanvasScreenshotRefusal(reason: "the web view took no picture: \(why)"))
+            throwing: CanvasRefusal(reason: "the web view took no picture: \(why)"))
         }
       }
     }
     return try Self.png(of: image)
   }
 
+  /// Drawn from the web view's PDF of the page, because a snapshot leaves everything out of view
+  /// blank. Making one neither scrolls the page nor lays it out again.
+  private func wholePage(of webView: WKWebView) async throws -> CanvasScreenshot {
+    let measured = try? await webView.callAsyncJavaScript(
+      """
+      const page = document.scrollingElement ?? document.documentElement;
+      const overflows = page.scrollWidth > window.innerWidth;
+      return [overflows ? page.scrollWidth : 0, page.scrollHeight];
+      """, arguments: [:], in: nil, contentWorld: world)
+    guard let css = measured as? [Double], css.count == 2, css[1] > 0 else {
+      throw CanvasRefusal(reason: "the web view did not say how large its page is")
+    }
+    // A page no wider than its view takes the view's own width: zoomed, the page counts it in
+    // whole CSS pixels and comes out a pixel short.
+    let size = CGSize(
+      width: max(css[0] * webView.pageZoom, webView.bounds.width),
+      height: css[1] * webView.pageZoom)
+    let scale = webView.window?.backingScaleFactor ?? 1
+    let widthPx = (size.width * scale).rounded(.up)
+    let heightPx = (size.height * scale).rounded(.up)
+    guard widthPx * heightPx <= Self.mostPagePixels else {
+      throw CanvasRefusal(
+        reason: "the whole page is \(Int(widthPx)) by \(Int(heightPx)) px, more than the "
+          + "\(Int(Self.mostPagePixels)) px one picture holds. Scroll it with "
+          + "`zeno canvas scroll` and picture it a view at a time")
+    }
+    let configuration = WKPDFConfiguration()
+    configuration.rect = CGRect(origin: .zero, size: size)
+    let pdf: Data
+    do {
+      pdf = try await webView.pdf(configuration: configuration)
+    } catch {
+      throw CanvasRefusal(
+        reason: "the web view took no picture of its page: \(error.localizedDescription)")
+    }
+    return try await Task.detached {
+      try Self.png(ofPDF: pdf, widthPx: Int(widthPx), heightPx: Int(heightPx), scale: scale)
+    }.value
+  }
+
+  /// Bounds the memory one picture takes, at 4 bytes a pixel, and the time to encode it, which has
+  /// to end before whoever asked stops waiting.
+  private static let mostPagePixels: CGFloat = 64_000_000
+
+  private nonisolated static func png(
+    ofPDF data: Data, widthPx: Int, heightPx: Int, scale: CGFloat
+  ) throws -> CanvasScreenshot {
+    guard let provider = CGDataProvider(data: data as CFData),
+      let page = CGPDFDocument(provider)?.page(at: 1),
+      let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+      let context = CGContext(
+        data: nil, width: widthPx, height: heightPx, bitsPerComponent: 8, bytesPerRow: 0,
+        space: colorSpace, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else {
+      throw CanvasRefusal(reason: "the web view's picture of its page could not be drawn")
+    }
+    let box = page.getBoxRect(.mediaBox)
+    context.setFillColor(.white)
+    context.fill(CGRect(x: 0, y: 0, width: widthPx, height: heightPx))
+    context.scaleBy(x: scale, y: scale)
+    context.translateBy(x: -box.minX, y: -box.minY)
+    context.drawPDFPage(page)
+    guard let image = context.makeImage() else {
+      throw CanvasRefusal(reason: "the web view's picture had no pixels")
+    }
+    return try png(of: image)
+  }
+
   /// The image at its full pixel size, which `NSImage.size` in points would halve on a Retina
   /// display.
   static func png(of image: NSImage) throws -> CanvasScreenshot {
     guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-      throw CanvasScreenshotRefusal(reason: "the web view's picture had no pixels")
+      throw CanvasRefusal(reason: "the web view's picture had no pixels")
     }
+    return try png(of: cgImage)
+  }
+
+  private nonisolated static func png(of cgImage: CGImage) throws -> CanvasScreenshot {
     let bitmap = NSBitmapImageRep(cgImage: cgImage)
     guard let png = bitmap.representation(using: .png, properties: [:]) else {
-      throw CanvasScreenshotRefusal(reason: "the picture could not be encoded as PNG")
+      throw CanvasRefusal(reason: "the picture could not be encoded as PNG")
     }
     return CanvasScreenshot(
       png: png, widthPx: UInt32(clamping: cgImage.width), heightPx: UInt32(clamping: cgImage.height)
@@ -1694,6 +1767,63 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
         "token": showsWeb ? NSNull() : displayed.token as Any, "movement": movement.rawValue,
       ],
       in: nil, in: world)
+  }
+
+  func scroll(to target: CanvasScrollTarget) async throws -> CanvasScrolled {
+    guard let webView, let displayed else {
+      throw CanvasRefusal(reason: "the canvas shows no page yet")
+    }
+    var arguments: [String: Any] = [
+      "token": showsWeb ? NSNull() : displayed.token as Any, "y": NSNull(), "selector": NSNull(),
+      "pages": NSNull(),
+    ]
+    switch target {
+    case .y(let cssPx): arguments["y"] = cssPx
+    case .selector(let selector): arguments["selector"] = selector
+    case .pages(let pages): arguments["pages"] = pages
+    }
+    let answer: Any?
+    do {
+      answer = try await webView.callAsyncJavaScript(
+        """
+        if (token !== null && globalThis.zenoCanvasDocument !== token) return "changed";
+        const page = document.scrollingElement ?? document.documentElement;
+        if (selector !== null) {
+          let found;
+          try { found = document.querySelector(selector); } catch { return "invalid"; }
+          if (!found) return "unmatched";
+          if (found.getClientRects().length === 0) return "undrawn";
+          found.scrollIntoView({block: "start", inline: "nearest", behavior: "instant"});
+        } else {
+          const top = pages !== null ? window.scrollY + pages * window.innerHeight : y;
+          window.scrollTo({
+            left: window.scrollX, top: Math.max(0, Math.min(top, page.scrollHeight)),
+            behavior: "instant",
+          });
+        }
+        return [window.scrollY, page.scrollHeight, window.innerHeight];
+        """,
+        arguments: arguments, in: nil, contentWorld: world)
+    } catch {
+      throw CanvasRefusal(
+        reason: "the web view did not scroll its page: \(error.localizedDescription)")
+    }
+    if let at = answer as? [Double], at.count == 3 {
+      return CanvasScrolled(yCssPx: at[0], heightCssPx: at[1], visibleCssPx: at[2])
+    }
+    let selector = if case .selector(let selector) = target { selector } else { "" }
+    switch answer as? String {
+    case "invalid":
+      throw CanvasRefusal(
+        reason: "'\(selector)' is not top, bottom, a number of pixels or a CSS selector")
+    case "unmatched":
+      throw CanvasRefusal(reason: "nothing on the page matches '\(selector)'; nothing moved")
+    case "undrawn":
+      throw CanvasRefusal(
+        reason: "the page does not draw what '\(selector)' matches; nothing moved")
+    default:
+      throw CanvasRefusal(reason: "the canvas's page changed before it could scroll; ask again")
+    }
   }
 
   func selectAll() {

@@ -197,6 +197,12 @@ fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Optio
              `zeno canvas screenshot`",
         ));
     }
+    if matches!(payload, request::Payload::CanvasScrollAnswered(_)) {
+        return Some(Response::failure(
+            "what came of a scroll is said by the window that draws the canvas. Scroll one with \
+             `zeno canvas scroll`",
+        ));
+    }
     if matches!(payload, request::Payload::WindowScreenshotTaken(_)) {
         return Some(Response::failure(
             "a window's screenshot is sent by the window itself. Ask for one with \
@@ -278,16 +284,20 @@ fn handle(mut request: Request, origin: Origin) -> Response {
         return Response::failure("input is sent from outside the window, with `zeno input`");
     }
     // The window's own requests arrive on its main thread, which is the one that would take the
-    // picture this waits for.
+    // picture or do the scroll this waits for.
     if origin == Origin::Window
         && matches!(
             request.payload,
-            Some(request::Payload::ScreenshotCanvas(_) | request::Payload::ScreenshotWindow(_))
+            Some(
+                request::Payload::ScreenshotCanvas(_)
+                    | request::Payload::ScreenshotWindow(_)
+                    | request::Payload::ScrollCanvas(_)
+            )
         )
     {
         return Response::failure(
-            "a screenshot is asked for from outside the window, with `zeno canvas screenshot` or \
-             `zeno window screenshot`",
+            "a screenshot or a scroll is asked for from outside the window, with `zeno canvas \
+             screenshot`, `zeno window screenshot` or `zeno canvas scroll`",
         );
     }
     // Every other request naming no window means the one in front. A frame is only ever one
@@ -468,6 +478,7 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::AnswerPluginPrompt(_)
             | request::Payload::SearchPluginPrompt(_)
             | request::Payload::CanvasScreenshotTaken(_)
+            | request::Payload::CanvasScrollAnswered(_)
             | request::Payload::WindowScreenshotTaken(_)
             | request::Payload::InputAnswered(_)
     )
@@ -597,6 +608,11 @@ fn route(
         request::Payload::ScreenshotCanvas(asked) => screenshot_canvas(window, &asked, from_pane),
         request::Payload::CanvasScreenshotTaken(answer) => {
             crate::asks::canvas_taken(answer);
+            Response::ok()
+        }
+        request::Payload::ScrollCanvas(asked) => scroll_canvas(window, &asked, from_pane),
+        request::Payload::CanvasScrollAnswered(answer) => {
+            crate::asks::canvas_scrolled(answer);
             Response::ok()
         }
         request::Payload::ScreenshotWindow(proto::ScreenshotWindow {}) => screenshot_window(window),
@@ -4952,10 +4968,30 @@ fn screenshot_canvas(window: WindowId, asked: &proto::ScreenshotCanvas, from: &s
     if let Err(refusal) = session::canvas_navigation::require_canvas(&target.daemon, pane) {
         return Response::failure(refusal);
     }
-    match crate::asks::take_canvas(&target.daemon, pane) {
+    match crate::asks::take_canvas(&target.daemon, pane, asked.full_page) {
         Ok(screenshot) => {
             Response { payload: Some(response::Payload::CanvasScreenshot(screenshot)) }
         }
+        Err(refusal) => Response::failure(refusal),
+    }
+}
+
+/// Asks the window drawing a canvas to scroll its page, and waits to hear where it is now.
+fn scroll_canvas(window: WindowId, asked: &proto::ScrollCanvas, from: &str) -> Response {
+    let to = match canvas::CanvasScroll::parse(&asked.to, asked.by_pages) {
+        Ok(to) => to,
+        Err(refusal) => return Response::failure(refusal),
+    };
+    let target = match canvas_target(window, &asked.daemon_id, &asked.pane_id, from) {
+        Ok(target) => target,
+        Err(refusal) => return *refusal,
+    };
+    let pane = target.pane.as_ref().expect("a canvas target always resolves a pane");
+    if let Err(refusal) = session::canvas_navigation::require_canvas(&target.daemon, pane) {
+        return Response::failure(refusal);
+    }
+    match crate::asks::scroll_canvas(&target.daemon, pane, to) {
+        Ok(scrolled) => Response { payload: Some(response::Payload::CanvasScrolled(scrolled)) },
         Err(refusal) => Response::failure(refusal),
     }
 }

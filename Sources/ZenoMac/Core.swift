@@ -520,7 +520,7 @@ public enum Core {
   /// Answers the core's ask for a picture of a canvas, off the main thread.
   @MainActor
   static func canvasScreenshotTaken(
-    asked: UInt64, _ taken: Result<CanvasScreenshot, CanvasScreenshotRefusal>
+    asked: UInt64, _ taken: Result<CanvasScreenshot, CanvasRefusal>
   ) {
     var answer = Zeno_CanvasScreenshotTaken()
     answer.asked = asked
@@ -537,6 +537,51 @@ public enum Core {
     var request = Zeno_Request()
     request.canvasScreenshotTaken = answer
     sendLater(request) { _ in }
+  }
+
+  /// Answers the core's ask to scroll a canvas, off the main thread.
+  @MainActor
+  static func canvasScrollAnswered(
+    asked: UInt64, _ result: Result<CanvasScrolled, CanvasRefusal>
+  ) {
+    var answer = Zeno_CanvasScrollAnswered()
+    answer.asked = asked
+    switch result {
+    case .success(let at):
+      var scrolled = Zeno_CanvasScrolled()
+      scrolled.yCssPx = at.yCssPx
+      scrolled.heightCssPx = at.heightCssPx
+      scrolled.visibleCssPx = at.visibleCssPx
+      answer.scrolled = scrolled
+    case .failure(let refusal):
+      answer.refusal = refusal.reason
+    }
+    var request = Zeno_Request()
+    request.canvasScrollAnswered = answer
+    sendLater(request) { _ in }
+  }
+
+  /// Does `ask` with the canvas `pane`, which at most one window draws, and only that one has the
+  /// page.
+  @MainActor
+  private static func askShownCanvas<Answer: Sendable>(
+    _ pane: PaneKey, _ ask: (CanvasView) async throws -> Answer
+  ) async -> Result<Answer, CanvasRefusal> {
+    guard
+      let canvas = Windows.all.lazy.compactMap({ ($0 as? CanvasWindow)?.shownCanvas(pane) }).first
+    else {
+      return .failure(
+        CanvasRefusal(
+          reason: "no window shows canvas \(pane.pane): it is hidden, or in a tab no window has "
+            + "open. Show it with `zeno pane show` and ask again"))
+    }
+    do {
+      return .success(try await ask(canvas))
+    } catch let refusal as CanvasRefusal {
+      return .failure(refusal)
+    } catch {
+      return .failure(CanvasRefusal(reason: error.localizedDescription))
+    }
   }
 
   /// Answers the core's ask for a picture of a window, off the main thread.
@@ -3593,6 +3638,8 @@ public enum Core {
     case .emitCanvas: return "emit_canvas"
     case .screenshotCanvas: return "screenshot_canvas"
     case .canvasScreenshotTaken: return "canvas_screenshot_taken"
+    case .scrollCanvas: return "scroll_canvas"
+    case .canvasScrollAnswered: return "canvas_scroll_answered"
     case .screenshotWindow: return "screenshot_window"
     case .windowScreenshotTaken: return "window_screenshot_taken"
     case .sendInput: return "send_input"
@@ -3991,26 +4038,23 @@ public enum Core {
         (window as? CanvasWindow)?.step(canvas: pane, step)
       }
     case .takeCanvasScreenshot(let asked):
-      // The event names no window: the pane is drawn by at most one, and only it has the page.
       let pane = PaneKey(daemon: asked.daemonID, pane: asked.paneID)
-      let canvas = Windows.all.lazy.compactMap { ($0 as? CanvasWindow)?.shownCanvas(pane) }.first
       Task { @MainActor in
-        let taken: Result<CanvasScreenshot, CanvasScreenshotRefusal>
-        if let canvas {
-          do {
-            taken = .success(try await canvas.screenshot())
-          } catch let refusal as CanvasScreenshotRefusal {
-            taken = .failure(refusal)
-          } catch {
-            taken = .failure(CanvasScreenshotRefusal(reason: error.localizedDescription))
-          }
-        } else {
-          taken = .failure(
-            CanvasScreenshotRefusal(
-              reason: "no window shows canvas \(asked.paneID): it is hidden, or in a tab no "
-                + "window has open. Show it with `zeno pane show` and ask again"))
+        let taken = await askShownCanvas(pane) {
+          try await $0.screenshot(fullPage: asked.fullPage)
         }
         canvasScreenshotTaken(asked: asked.asked, taken)
+      }
+    case .scrollCanvasPage(let asked):
+      let pane = PaneKey(daemon: asked.daemonID, pane: asked.paneID)
+      Task { @MainActor in
+        let scrolled = await askShownCanvas(pane) { canvas in
+          guard let target = CanvasScrollTarget(asked.target) else {
+            throw CanvasRefusal(reason: "the ask did not say where to scroll")
+          }
+          return try await canvas.scroll(to: target)
+        }
+        canvasScrollAnswered(asked: asked.asked, scrolled)
       }
     case .takeWindowScreenshot(let asked):
       let window = Windows.named(event.window)?.platformWindow

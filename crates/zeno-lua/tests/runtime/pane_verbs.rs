@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use zeno_lua::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasRead,
-    CanvasScreenshot, Guards, Intent, Kind, Side,
+    CanvasScreenshot, CanvasScrolled, Guards, Intent, Kind, Side,
 };
 use zeno_lua::runtime::{Call, Caller};
 use zeno_lua::testing::{FixtureGroup, FixturePane as Pane, GroupLog, PaneRows};
@@ -612,14 +612,52 @@ fn a_canvas_is_read_with_its_revision_and_a_pane_with_none_gives_a_reason() {
 }
 
 #[test]
+fn a_canvas_scrolls_to_a_place_or_by_pages_and_says_where_it_is() {
+    let mut bench = Bench::running(
+        "zeno.action('scroll', { title = 'Scroll' }, function()
+           local at = zeno.canvas.scroll('otter', { to = '#results' })
+           zeno.canvas.scroll('otter', { to = 1200 })
+           zeno.canvas.scroll('otter', { by = -0.5 })
+           zeno.canvas.scroll('otter', { by = 2 })
+           local _, neither = zeno.canvas.scroll('otter')
+           local _, both = zeno.canvas.scroll('otter', { to = 'top', by = 1 })
+           local _, away = zeno.canvas.scroll('heron', { to = 'top' })
+           local typo = pcall(zeno.canvas.scroll, 'otter', { too = 'top' })
+           return table.concat({ at.y_css_px, at.height_css_px, at.visible_css_px, neither, both,
+             away, tostring(typo) }, '|')
+         end)",
+    );
+    let otter = bench.pane("otter").id.clone();
+    bench.pane("heron");
+    bench.host.recorded().canvas_positions.insert(
+        otter.clone(),
+        CanvasScrolled { y_css_px: 1200.0, height_css_px: 5020.0, visible_css_px: 700.0 },
+    );
+    let outcome = bench.runtime.run_action("subject.scroll", &Call::from(Caller::Cli));
+    assert_eq!(
+        outcome.stdout.trim(),
+        "1200.0|5020.0|700.0|invalid|invalid|needs_window|false",
+        "{outcome:?}"
+    );
+    let asked = |to: &str, by| (otter.clone(), to.to_string(), by);
+    assert_eq!(
+        bench.host.recorded().canvas_scrolls,
+        [asked("#results", None), asked("1200", None), asked("", Some(-0.5)), asked("", Some(2.0))]
+    );
+}
+
+#[test]
 fn a_canvas_screenshot_hands_back_the_png_and_its_size_or_a_reason() {
     let mut bench = Bench::running(
         "zeno.action('shoot', { title = 'Shoot' }, function()
            local shot = zeno.canvas.screenshot('otter')
            local none, why = zeno.canvas.screenshot('heron')
            local kept = pcall(function() shot.png = 'x' end)
+           local whole = zeno.canvas.screenshot('otter', { full_page = true })
+           local _, unknown = pcall(zeno.canvas.screenshot, 'otter', { fullpage = true })
            return table.concat({ #shot.png, shot.png:sub(2, 4), shot.width_px, shot.height_px,
-             tostring(none), why, tostring(kept) }, '|')
+             tostring(none), why, tostring(kept), whole.height_px,
+             tostring(unknown:find('no option fullpage') ~= nil) }, '|')
          end)
          zeno.action('large', { title = 'Large' }, function()
            local shot, why = zeno.canvas.screenshot('otter')
@@ -633,10 +671,14 @@ fn a_canvas_screenshot_hands_back_the_png_and_its_size_or_a_reason() {
         otter.id.clone(),
         CanvasScreenshot { png: png.clone(), width_px: 800, height_px: 600 },
     );
+    bench.host.recorded().canvas_full_pages.insert(
+        otter.id.clone(),
+        CanvasScreenshot { png: png.clone(), width_px: 800, height_px: 9000 },
+    );
     let outcome = bench.runtime.run_action("subject.shoot", &Call::from(Caller::Cli));
     assert_eq!(
         outcome.stdout.trim(),
-        format!("{}|PNG|800|600|nil|needs_window|false", png.len()),
+        format!("{}|PNG|800|600|nil|needs_window|false|9000|true", png.len()),
         "{outcome:?}"
     );
 

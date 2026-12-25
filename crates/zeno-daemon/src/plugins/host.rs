@@ -288,11 +288,28 @@ impl Host for DaemonHost {
     fn screenshot_canvas(
         &self,
         pane: &str,
+        full_page: bool,
     ) -> Result<zeno_lua::host::CanvasScreenshot, zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
-        crate::verbs::canvas::screenshot(&shared, pane).map_err(|(reason, why)| {
+        crate::verbs::canvas::screenshot(&shared, pane, full_page).map_err(|(reason, why)| {
             log::info(
                 "plugin.canvas_screenshot_refused",
+                fields! { "pane" => pane, "reason" => reason.as_str(), "why" => why },
+            );
+            reason
+        })
+    }
+
+    fn scroll_canvas(
+        &self,
+        pane: &str,
+        to: &str,
+        by_pages: Option<f64>,
+    ) -> Result<zeno_lua::host::CanvasScrolled, zeno_verbs::Reason> {
+        let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
+        crate::verbs::canvas::scroll(&shared, pane, to, by_pages).map_err(|(reason, why)| {
+            log::info(
+                "plugin.canvas_scroll_refused",
                 fields! { "pane" => pane, "reason" => reason.as_str(), "why" => why },
             );
             reason

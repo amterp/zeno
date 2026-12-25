@@ -652,12 +652,31 @@ if shot then
 end
 ```
 
+Since Lua API 0.12, `zeno.canvas.screenshot(pane, { full_page = true })` pictures the whole page,
+however much of it is out of view.
+
 A refusal returns `nil, reason`: `no_pane` for a pane this daemon does not run, `invalid` for a
 pane that is not a canvas, `needs_window` when no Zeno window attached to this daemon can take it,
-`cannot` when the window could not (the canvas is hidden or still loading) or the picture is more
-than the plugin's memory (`memory_mib`) holds, and `no_answer` when the window did not answer in
+`cannot` when the window could not (the canvas is hidden or still loading, or the whole page is too
+large for one picture) or the picture is more than the plugin's memory (`memory_mib`) holds, and `no_answer` when the window did not answer in
 time. An offline plugin test has no window, so the call returns
 `nil, "needs_window"` there.
+
+Since Lua API 0.12, `zeno.canvas.scroll(pane, opts)` scrolls a canvas of any kind that this daemon
+runs. Give one of two options. `to` is `"top"`, `"bottom"`, a distance from the top in CSS pixels, or
+a CSS selector whose first match goes to the top of the view. `by` is how many views to move down, or
+up when negative:
+
+```lua
+local at, reason = zeno.canvas.scroll("sage", { to = "#results" })
+zeno.canvas.scroll("sage", { by = 0.5 })
+```
+
+It returns `{ y_css_px, height_css_px, visible_css_px }`: where the view starts now, the page's
+height, and how much of it shows at once. A refusal returns `nil, reason`, with the reasons a
+screenshot gets. `invalid` also means that `to` and `by` were both given or both missing, `cannot`
+that the selector matched nothing, and `no_answer` that the page may have moved. An offline plugin
+test returns `nil, "needs_window"`.
 
 Since Lua API 0.11, `zeno.window.screenshot(window_id)` takes a PNG of a whole window on the same
 terms: its chrome, terminals and canvases, and the panels and sheets over it. It returns
@@ -2060,8 +2079,8 @@ its own, as above. Never build a shell string from one. Have the function only r
 person asked for nothing.
 
 The function gets the `ctx` of a link action, with `ctx.caller == "hover"`. It can wait on
-`zeno.exec`. `ui.pick`, `ui.input`, `ui.confirm`, `zeno.window.screenshot` and
-`zeno.canvas.screenshot` raise. It returns a card with a `title`, `body`, `tone`, `status` or `shortcut`, or nil when it has nothing to
+`zeno.exec`. `ui.pick`, `ui.input`, `ui.confirm`, `zeno.window.screenshot`, `zeno.canvas.screenshot` and
+`zeno.canvas.scroll` raise. It returns a card with a `title`, `body`, `tone`, `status` or `shortcut`, or nil when it has nothing to
 add. A `$1` in that card is literal text.
 
 A table takes the same function as `load`, for a rule that also pins its card, places it, or

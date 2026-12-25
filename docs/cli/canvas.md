@@ -16,6 +16,7 @@ zeno canvas open http://localhost:5173/
 zeno canvas write revised.md --title "Test results"
 zeno canvas read --pane otter --json
 zeno canvas read --pane otter --output report.md
+zeno canvas scroll --pane otter --to bottom
 zeno canvas screenshot --pane otter --out page.png
 zeno pane close --pane otter
 ```
@@ -161,6 +162,7 @@ the durability error and exits 4. Older daemons report this as exit 1.
 ```sh
 zeno canvas screenshot --out page.png
 zeno canvas screenshot --pane otter --out page.png --json
+zeno canvas screenshot --full-page --out page.png
 ```
 
 `screenshot` saves a PNG of what a canvas shows: the visible part of the page, at the display's
@@ -169,6 +171,13 @@ works for every kind of canvas, a URL canvas included. Without `--pane` it pictu
 the calling pane opened, as `write` and `read` do. `--out FILE` is required, and a successful
 screenshot replaces that file with a private one. Text output prints nothing; `--json` prints
 `out`, `width_px`, `height_px` and `size_bytes`.
+
+`--full-page` saves the whole page instead, however much of it is out of view, and leaves the page
+where it was. A header that stays put as the page scrolls appears once. An image or section that
+the page loads only when scrolled to may be missing, and a list that scrolls inside the page shows
+only its part in view. A page of more than 64 million pixels is refused with its size: at 800 points
+wide on a Retina display, that is one 20,000 points long. Scroll such a page and picture it a view at
+a time.
 
 The window that draws the canvas takes the picture from its web view, so it needs no Screen
 Recording permission and works while Zeno is behind other windows. It does need a window: the
@@ -182,6 +191,34 @@ the command runs. From an SSH pane, the file lands on that machine, with nothing
 A screenshot is refused when the pane is not a canvas, when the canvas is still loading or could
 not show its page, and when the window sends no picture within 10 seconds. A picture over 15 MiB
 is refused rather than written.
+
+## Scrolling
+
+```sh
+zeno canvas scroll --to bottom
+zeno canvas scroll --to 1200
+zeno canvas scroll --pane otter --to '#results'
+zeno canvas scroll --by 1
+zeno canvas scroll --by -0.5
+```
+
+`scroll` moves the page of any kind of canvas, a URL canvas included, and prints where it is then,
+such as `1200 of 5020 px`. Without `--pane` it scrolls the one canvas the calling pane opened. Give
+one of these:
+
+- `--to top` or `--to bottom`
+- `--to` with a number, a distance from the top in CSS pixels
+- `--to` with a CSS selector, which puts the first element it matches at the top of the view
+- `--by` with a number of views to move down, or up when negative; fractions work
+
+The page moves at once, with no animation, and stops at its ends. `--json` prints `y_css_px`, where
+the view starts; `height_css_px`, the page's height; and `visible_css_px`, how much of it shows at
+once. A selector that matches nothing is refused, and nothing moves. A list that scrolls inside the
+page is scrolled only by a selector that names something in it, and the numbers printed are the
+page's own.
+
+As for a screenshot, a window must show the canvas. With none, the command exits saying `canvas
+scroll needs a window`.
 
 ## Sending events to HTML canvases
 

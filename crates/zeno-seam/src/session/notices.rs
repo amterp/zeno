@@ -100,6 +100,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         }
         Notice::RunCoreAction(asked) => return run_core_action(daemon, asked),
         Notice::TakeCanvasScreenshot(asked) => return take_canvas_screenshot(daemon, asked),
+        Notice::ScrollCanvas(asked) => return scroll_canvas(daemon, asked),
         Notice::TakeWindowScreenshot(asked) => return take_window_screenshot(daemon, asked),
         Notice::WindowAsked(asked) => return do_for_program(daemon, asked),
         Notice::RemoteLog(time) => return watchdog::remote_log(daemon, time),
@@ -224,7 +225,7 @@ fn take_canvas_screenshot(
         .name(format!("zeno-canvas-screenshot-{daemon}"))
         .spawn(move || {
             let pane = PaneId::new(&asked.ask.pane);
-            let taken = crate::asks::take_canvas(&taking, &pane)
+            let taken = crate::asks::take_canvas(&taking, &pane, asked.ask.full_page)
                 .map(|shot| (shot.png, shot.width_px, shot.height_px));
             asked.answer(taken);
         });
@@ -236,6 +237,36 @@ fn take_canvas_screenshot(
                 "error" => error.to_string(),
                 "impact" => "a program's canvas screenshot was not taken, and the program is \
                              told so once the daemon's wait runs out",
+                "check" => "how many threads this process has; the system refused one",
+            },
+        );
+    }
+}
+
+/// Scrolls a canvas a program asked `daemon` to, off the daemon's reader thread.
+fn scroll_canvas(daemon: &DaemonId, asked: zeno_daemon_client::control::CanvasScrollAsked) {
+    let scrolling = daemon.clone();
+    let spawned =
+        std::thread::Builder::new().name(format!("zeno-canvas-scroll-{daemon}")).spawn(move || {
+            let pane = PaneId::new(&asked.ask.pane);
+            let scrolled =
+                zeno_core::canvas::CanvasScroll::parse(&asked.ask.to, asked.ask.by_pages)
+                    .and_then(|to| crate::asks::scroll_canvas(&scrolling, &pane, to))
+                    .map(|at| zeno_daemon_client::control::ScrolledTo {
+                        y_css_px: at.y_css_px,
+                        height_css_px: at.height_css_px,
+                        visible_css_px: at.visible_css_px,
+                    });
+            asked.answer(scrolled);
+        });
+    if let Err(error) = spawned {
+        log::warn(
+            "canvas_scroll.unstarted",
+            fields! {
+                "daemon" => daemon.to_string(),
+                "error" => error.to_string(),
+                "impact" => "a program's canvas scroll was not done, and the program is told it \
+                             may have been once the daemon's wait runs out",
                 "check" => "how many threads this process has; the system refused one",
             },
         );

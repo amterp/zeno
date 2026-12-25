@@ -385,3 +385,13 @@ entry = "pane.tags"
 field = "zeno.api.PluginActionWhen.selection"
 minor = 17
 entry = "plugin.actions.when.filters"
+
+[[options]]
+field = "zeno.api.ScreenshotCanvas.full_page"
+minor = 17
+entry = "pane.screenshot_canvas.full_page"
+
+[[fields]]
+field = "zeno.api.Answer.canvas_scrolled"
+minor = 17
+entry = "pane.scroll_canvas"

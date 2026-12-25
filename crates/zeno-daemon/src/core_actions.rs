@@ -1,6 +1,6 @@
 //! A program's `core.` actions, which only a window can run: the daemon hands each to one app
 //! that subscribed as running them, and waits for what the window did (`docs/contracts.md`,
-//! section 5.11). A program's ask for a picture of a canvas, to move a URL canvas's page or to
+//! section 5.11). A program's ask for a picture of a canvas, to scroll or move its page or to
 //! open a URL is handed and waited on the same way, from the same numbers.
 //!
 //! The wait is the API connection's own, on its own thread and with no lock held, as a plugin
@@ -50,7 +50,8 @@ enum Wants {
     Action,
     Screenshot,
     WindowScreenshot,
-    /// A canvas's page moved, or a URL opened.
+    Scroll,
+    /// A URL canvas's page moved, or a URL opened.
     Window,
 }
 
@@ -60,6 +61,7 @@ pub(crate) enum Heard {
     Ran(proto::CoreActionRan),
     Screenshot(proto::CanvasScreenshotTaken),
     WindowScreenshot(proto::WindowScreenshotTaken),
+    Scrolled(proto::CanvasScrolled),
     Window(proto::WindowAnswered),
     /// The app's connection closed before it said, so the action may have run.
     RunnerLeft,
@@ -123,6 +125,18 @@ impl CoreActions {
         Self::send(hub, runner, Wants::WindowScreenshot, |asked| {
             ask.asked = asked;
             proto::control_message::Message::TakeWindowScreenshot(ask)
+        })
+    }
+
+    /// Sends `ask` to scroll a canvas's page to `runner`, as [`CoreActions::hand`] sends an action.
+    pub(crate) fn hand_scroll(
+        hub: &Arc<CoreActions>,
+        runner: &Outbox,
+        mut ask: proto::ScrollCanvas,
+    ) -> Option<Handed> {
+        Self::send(hub, runner, Wants::Scroll, |asked| {
+            ask.asked = asked;
+            proto::control_message::Message::ScrollCanvas(ask)
         })
     }
 
@@ -226,6 +240,22 @@ impl CoreActions {
         })
     }
 
+    /// Takes what `connection` says came of a scroll, on the terms [`CoreActions::ran`] takes an
+    /// action's ending.
+    pub(crate) fn scrolled(
+        &self,
+        connection: u64,
+        scrolled: proto::CanvasScrolled,
+    ) -> Result<(), String> {
+        let asked = scrolled.asked;
+        self.end(connection, asked, Heard::Scrolled(scrolled)).map_err(|()| {
+            format!(
+                "canvas scroll {asked} was not asked of this connection, so this one cannot \
+                 answer it; nothing was taken"
+            )
+        })
+    }
+
     /// Takes what `connection` says came of a navigation or a URL, on the terms
     /// [`CoreActions::ran`] takes an action's ending.
     pub(crate) fn window_answered(
@@ -249,6 +279,7 @@ impl CoreActions {
             Heard::Ran(_) => Some(Wants::Action),
             Heard::Screenshot(_) => Some(Wants::Screenshot),
             Heard::WindowScreenshot(_) => Some(Wants::WindowScreenshot),
+            Heard::Scrolled(_) => Some(Wants::Scroll),
             Heard::Window(_) => Some(Wants::Window),
             Heard::RunnerLeft | Heard::TimedOut => None,
         };
