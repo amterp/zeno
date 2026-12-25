@@ -255,19 +255,9 @@ public final class PaneChrome: NSView {
   var isFloating = false {
     didSet {
       guard isFloating != oldValue else { return }
-      // The view's shadow and not its layer's, which AppKit clears when light turns to dark or back.
-      shadow = isFloating ? Self.floatingShadow : nil
       updateTrackingAreas()
       applyAppearance()
     }
-  }
-
-  private static var floatingShadow: NSShadow {
-    let shadow = NSShadow()
-    shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
-    shadow.shadowBlurRadius = 9
-    shadow.shadowOffset = NSSize(width: 0, height: -3)
-    return shadow
   }
 
   /// What lights the side a dragged pane would land on.
@@ -595,20 +585,15 @@ public final class PaneChrome: NSView {
     let headerHeight = showsHeader ? PaneHeaderModel.height : 0
     var headerFrame = CGRect(
       x: area.minX, y: area.maxY - headerHeight, width: area.width, height: headerHeight)
-    if showsHeader, !windowControlArea.isEmpty, let superview {
-      let controls: CGRect
-      if superview is PaneClipView {
-        // TabView expresses windowControlArea relative to this pane's final placement frame in
-        // flipped tile coordinates, so a mid-animation drawer offset inside PaneClipView cannot
-        // skew header clearance.
-        controls = CGRect(
-          x: windowControlArea.minX,
-          y: bounds.height - windowControlArea.maxY,
-          width: windowControlArea.width,
-          height: windowControlArea.height)
-      } else {
-        controls = convert(windowControlArea, from: superview)
-      }
+    if showsHeader, !windowControlArea.isEmpty {
+      // TabView expresses windowControlArea relative to this pane's final placement frame in
+      // flipped tile coordinates, so a mid-animation drawer offset inside PaneClipView cannot
+      // skew header clearance.
+      let controls = CGRect(
+        x: windowControlArea.minX,
+        y: bounds.height - windowControlArea.maxY,
+        width: windowControlArea.width,
+        height: windowControlArea.height)
       if controls.intersects(headerFrame) {
         let insetPoints = min(headerFrame.width, controls.maxX - headerFrame.minX)
         headerFrame.origin.x += insetPoints

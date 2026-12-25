@@ -307,12 +307,13 @@ struct TabViewTests {
     show(view, showing([float(one, 0.125), float(two, 0.25)]), in: store)
     let first = try #require(view.chrome(for: one))
     let second = try #require(view.chrome(for: two))
-    #expect(first.frame == CGRect(x: 100, y: 150, width: 400, height: 300))
-    #expect(first.superview?.subviews.last === second)
+    #expect(
+      view.convert(first.bounds, from: first) == CGRect(x: 100, y: 150, width: 400, height: 300))
+    #expect(view.subviews.last === second.superview)
     #expect(visibleTileFrame() == tileFrame)
 
     show(view, showing([float(two, 0.25), float(one, 0.125)]), in: store)
-    #expect(first.superview?.subviews.last === first)
+    #expect(view.subviews.last === first.superview)
     show(view, showing([float(two, 0.25), float(one, 0.125, minimized: true)]), in: store)
     #expect(view.chrome(for: one) == nil)
     show(view, showing([float(two, 0.25), float(one, 0.125)]), in: store)
