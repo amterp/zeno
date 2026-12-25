@@ -1956,6 +1956,78 @@ fn a_closed_window_with_a_tab_on_a_machine_slow_to_answer_is_kept() {
     );
 }
 
+/// A tab moved to a window after it closed may be on a machine its row does not name. Taking that
+/// machine out of the config says nothing about the tab, which is still running there.
+#[test]
+fn a_closed_window_with_a_tab_on_a_machine_no_longer_configured_is_kept() {
+    let (daemon, devenv) = (Daemon::start_built(), Daemon::start_built());
+    let (mut control, mut far) = (daemon.connect(), devenv.connect());
+    let remote = "t1devenv00";
+    let turn = quiet_session();
+    let (_first, second) = two_windows(&daemon, &daemon.zeno_config());
+    close_window_two(&mut control, &second);
+    drop(turn);
+
+    let turn = quiet_session();
+    one_window(&daemon, &daemon.zeno_config_naming("local", &[("devenv", &devenv)]));
+    make(&mut far, create("p1devenv00", in_new_tab(remote)));
+    until_workspace(&mut control, "the open window to take the devenv's tab", |workspace| {
+        tabs_of(workspace, "window-1").iter().any(|tab| tab == remote)
+    });
+    let to_second = MoveTab {
+        tab_id: remote.to_string(),
+        window: "window-2".to_string(),
+        ..MoveTab::default()
+    };
+    assert_ok(&answer(&in_window("window-1", request::Payload::MoveTab(to_second))));
+    close_tab(&mut control, &second);
+    until_workspace(&mut control, "the closed window to hold the devenv's tab", |workspace| {
+        tabs_of(workspace, "window-2").iter().any(|tab| tab == remote)
+    });
+    quiet(&mut control);
+    drop(turn);
+
+    let _turn = quiet_session();
+    one_window(&daemon, &daemon.zeno_config());
+    let settled = quiet(&mut control);
+    assert!(
+        tabs_of(&settled, "window-2").iter().any(|tab| tab == remote),
+        "forgotten: {settled:?}"
+    );
+    assert_eq!(recorded(&daemon), ["window-1", "window-2"]);
+}
+
+/// The daemon gives a new window the lowest free name, which may be a forgotten one's.
+#[test]
+fn a_window_made_at_the_daemon_with_a_forgotten_windows_name_is_opened_here() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (first, second) = two_windows(&daemon, &daemon.zeno_config());
+    let mut control = daemon.connect();
+    close_window_two(&mut control, &second);
+    close_tab(&mut control, &second);
+    until_workspace(&mut control, "the daemon to forget the closed window", |workspace| {
+        workspace.windows.iter().all(|window| window.window_id != "window-2")
+    });
+    forget_events();
+
+    change(&mut control, Ask::PutWindow(ask::PutWindow { window: Some(bare("window-2", true)) }));
+
+    until("the shell to be asked for the new window", || asked_to_open("window-2"), String::new);
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, "window-2").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }))));
+    let own = |workspace: &WorkspaceSnapshot| {
+        window(workspace, "window-2").open
+            && tabs_of(workspace, "window-2").iter().any(|tab| *tab != first && *tab != second)
+    };
+    until_workspace(&mut control, "the new window to have a tab of its own", own);
+    let settled = quiet(&mut control);
+    assert!(own(&settled), "{settled:?}");
+    assert_eq!(tabs_of(&settled, "window-1"), [first]);
+}
+
 /// Closes `window-2`, and waits until the daemon holds it closed on `tab` alone.
 fn close_window_two(control: &mut Control, tab: &str) {
     until_open_window(control, "window-2", tab);
