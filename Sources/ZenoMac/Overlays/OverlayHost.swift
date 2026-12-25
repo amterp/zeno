@@ -329,6 +329,11 @@ final class OverlayHost {
     }
   }
 
+  /// The messages of a conversation moved, which places nothing unless a card points at one.
+  func messagesMoved() {
+    if wanted.contains(where: { $0.role == .message }) { setNeedsLayout() }
+  }
+
   /// Something a card draws from changed - the theme, the text size, a link card's pin - so
   /// every card is drawn and measured again.
   func refresh() {
