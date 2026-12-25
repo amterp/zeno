@@ -19,6 +19,8 @@ const HOOKS: &str = include_str!(concat!(
 ));
 const REPORTS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/agy-1.5.14/reports.jsonl"));
+const COMPACT_REPORTS: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/agy-1.6.4/reports.jsonl"));
 const TOKEN_STATUS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/agy-1.5.31/statusline.json"));
 const AGY_PEER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/daemon/agy-peer.sh");
@@ -179,7 +181,11 @@ impl AntigravityPane {
 }
 
 fn payload(name: &str) -> Value {
-    REPORTS
+    recorded(REPORTS, name)
+}
+
+fn recorded(reports: &str, name: &str) -> Value {
+    reports
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap())
         .find(|row| row["name"] == name)
@@ -926,6 +932,45 @@ fn antigravity_pre_invocation_hands_over_now_messages_and_leaves_when_idle_unrea
         })
         .collect();
     assert_eq!(bodies, ["after the turn"]);
+}
+
+/// A compaction calls the model too, so its hooks run, and what they add to the conversation is
+/// replaced by the summary a moment later.
+#[test]
+fn antigravity_compacting_leaves_its_messages_unread_and_is_woken_for_them_after() {
+    let mut agent = AntigravityPane::start();
+    let mut client = agent.daemon.api();
+    let start = payload("start");
+    let conversation = conversation(&start).to_string();
+    agent.hook(&start, &conversation);
+    agent.command("frame {number} working");
+    agent.until_state(Working);
+    agent.hook(&payload("pre-invocation"), &conversation);
+
+    let posted = client.ask(post(api::NewPost {
+        operation: "approved".into(),
+        to: vec!["p1".into()],
+        body: "the plan is approved".into(),
+        delivery: proto::Delivery::Now.into(),
+        ..Default::default()
+    }));
+    assert_eq!(posted.outcome(), api::Outcome::Done, "{:?}", posted.answer);
+
+    let compacting = recorded(COMPACT_REPORTS, "compact-pre-invocation");
+    assert_eq!(agent.hook_output(&compacting, &conversation), serde_json::json!({}));
+    assert!(!agent.work.join("wakes").exists(), "woken at work");
+
+    std::fs::write(agent.work.join("first-full.jsonl"), checkpoint(10)).unwrap();
+    agent.hook(&recorded(COMPACT_REPORTS, "compact-stop"), &conversation);
+    agent.command("frame {number} idle");
+    agent.until_state(Idle);
+    let wake = until_some("a wake after the compaction", || {
+        std::fs::read_to_string(agent.work.join("wakes")).ok().filter(|text| text.ends_with('\n'))
+    });
+    assert!(wake.contains(&posted.posted().group), "{wake}");
+
+    let woken = agent.hook_output(&payload("pre-invocation"), &conversation);
+    assert!(injected_system_message(&woken).contains("the plan is approved"), "{woken}");
 }
 
 #[test]
