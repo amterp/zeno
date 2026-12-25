@@ -8,6 +8,7 @@
 //! typed. Input typed meanwhile is refused rather than queued, since it would reach the shell
 //! ahead of the resume.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -86,8 +87,8 @@ impl Timing {
     }
 }
 
-/// Tracks in-flight agent restarts so a daemon handoff can wait for them to finish typing their
-/// resume line without freezing unrelated panes.
+/// The agent restarts under way: a pane takes one at a time, and a daemon handoff waits for them
+/// to finish typing their resume line without freezing unrelated panes.
 #[derive(Debug, Default)]
 pub(crate) struct Restarts {
     state: Mutex<RestartGate>,
@@ -96,7 +97,7 @@ pub(crate) struct Restarts {
 
 #[derive(Debug, Default)]
 struct RestartGate {
-    in_flight: usize,
+    panes: BTreeSet<String>,
     aborted: bool,
 }
 
@@ -116,23 +117,26 @@ pub(crate) enum Drain {
 #[derive(Debug)]
 pub(crate) struct Guard {
     gate: Arc<Restarts>,
+    pane: String,
 }
 
 impl Drop for Guard {
     fn drop(&mut self) {
         let mut state = poison::lock(&self.gate.state, "daemon.restarts.gate");
-        state.in_flight = state.in_flight.saturating_sub(1);
-        if state.in_flight == 0 {
+        state.panes.remove(&self.pane);
+        if state.panes.is_empty() {
             self.gate.done.notify_all();
         }
     }
 }
 
 impl Restarts {
-    pub(crate) fn enter(self: &Arc<Self>) -> Guard {
-        let mut state = poison::lock(&self.state, "daemon.restarts.gate");
-        state.in_flight += 1;
-        Guard { gate: Arc::clone(self) }
+    /// Begins a restart in `pane`. None while another is under way there.
+    pub(crate) fn claim(self: &Arc<Self>, pane: &str) -> Option<Guard> {
+        poison::lock(&self.state, "daemon.restarts.gate")
+            .panes
+            .insert(pane.to_string())
+            .then(|| Guard { gate: Arc::clone(self), pane: pane.to_string() })
     }
 
     /// Resets any prior abort flag as a handoff enters draining, under the session lock.
@@ -155,20 +159,20 @@ impl Restarts {
             if state.aborted {
                 return Drain::Aborted;
             }
-            if state.in_flight == 0 {
+            if state.panes.is_empty() {
                 return Drain::Drained;
             }
             let remaining = deadline.saturating_duration_since(clock::machine_now());
             if remaining.is_zero() {
-                return Drain::TimedOut(state.in_flight);
+                return Drain::TimedOut(state.panes.len());
             }
             let (guard, wait) = self
                 .done
                 .wait_timeout(state, remaining)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             state = guard;
-            if wait.timed_out() && state.in_flight > 0 && !state.aborted {
-                return Drain::TimedOut(state.in_flight);
+            if wait.timed_out() && !state.panes.is_empty() && !state.aborted {
+                return Drain::TimedOut(state.panes.len());
             }
         }
     }
@@ -879,7 +883,9 @@ mod tests {
         let gate = Arc::new(Restarts::default());
         assert_eq!(gate.drain(Duration::from_millis(20)), Drain::Drained);
 
-        let guard = gate.enter();
+        let guard = gate.claim("p1").expect("nothing restarts in p1");
+        assert!(gate.claim("p1").is_none(), "one restart at a time in a pane");
+        assert!(gate.claim("p2").is_some(), "another pane is free");
         assert_eq!(gate.drain(Duration::from_millis(15)), Drain::TimedOut(1));
 
         let dropping = Arc::clone(&gate);
@@ -890,7 +896,7 @@ mod tests {
         assert_eq!(dropping.drain(Duration::from_secs(2)), Drain::Drained);
         worker.join().unwrap();
 
-        let _stuck = gate.enter();
+        let _stuck = gate.claim("p1").expect("the first restart in p1 is over");
         let aborting = Arc::clone(&gate);
         let stopper = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(20));
