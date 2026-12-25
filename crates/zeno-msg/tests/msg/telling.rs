@@ -154,6 +154,25 @@ fn a_notice_about_a_pane_its_recipient_closed_wakes_it_for_nothing() {
     assert!(messaging.woken_for("p1", &again.group));
 }
 
+/// Which panes' next agents are owed a wake is taken as another daemon says it, `None` being a
+/// daemon that does not say: then it is each closed pane somebody left unread messages in.
+#[test]
+fn the_panes_owed_a_wake_are_taken_as_told_and_worked_out_when_not_told() {
+    use std::collections::BTreeSet;
+    let mut messaging = Messaging::new(Memory::default());
+    let notice = ZenoPost::new("the build is red");
+    messaging.tell_as_zeno("p1", "p3", None, &notice, &Open, 10).unwrap();
+    messaging.tell_as_zeno("p2", "p3", None, &notice, &Open, 20).unwrap();
+    let owed = |panes: &[&str]| panes.iter().map(ToString::to_string).collect::<BTreeSet<_>>();
+
+    messaging.adopt_missed(None, |pane| pane != "p2");
+    assert_eq!(messaging.missed(), &owed(&["p2"]), "p1 is open, so its agent is found anyway");
+    messaging.adopt_missed(Some(BTreeSet::new()), |_| false);
+    assert_eq!(messaging.missed(), &owed(&[]), "told that nobody is owed a wake");
+    messaging.adopt_missed(Some(owed(&["p9"])), |_| false);
+    assert_eq!(messaging.missed(), &owed(&["p9"]));
+}
+
 /// Only the recipient's own asking says it knows: a notice about a pane somebody else closed,
 /// one a person closed though its host takes the recipient for the closer, or one that exited
 /// by itself, still wakes it, and so does what the pane's agent posted itself.

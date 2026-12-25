@@ -1011,10 +1011,14 @@ impl Built {
             self.shared.adopt_manifests(std::mem::take(&mut self.app_manifests));
         }
         adopt_panes(link, &self.shared, panes, &self.saved, &mut self.live)?;
+        let mut missed = None;
         if let Some(mut doorbell) = self.live.doorbell.take() {
+            missed = doorbell.missed.take();
             doorbell.restore_waits(&self.shared);
             self.shared.messages().adopt_doorbell(doorbell);
         }
+        let open = self.shared.lock().open_panes();
+        self.shared.messages().adopt_missed(missed, &open);
         // With no manifests from an app, the first load is still compiling on its own thread,
         // and nothing relabels the panes once it lands.
         self.shared.detecting.manifests_within(crate::control::MANIFESTS_PATIENCE);
