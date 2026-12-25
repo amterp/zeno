@@ -61,7 +61,7 @@ instead of the page. DNS was not measured: a script can name a host, through a
 `dns-prefetch` hint or a navigation the view refuses, and whether WebKit then looks that name up
 is unknown. If it does, nothing Zeno sets is known to stop it, and a page could put data into
 the name it asks for. A person can select and copy a canvas's contents and open permitted links
-through the system. The canvas has no editing controls or Find. Use `zeno canvas write` to
+through the system. The canvas has no editing controls. Use `zeno canvas write` to
 replace its document and `zeno canvas read` to get the original bytes. See the
 [WebKit observations](../observations/webkit-21624.1.16.11.4.md) for the network behavior
 measured on macOS 26.4.1.
