@@ -488,10 +488,9 @@ struct FindTests {
     #expect(tab.window.firstResponder === first.content.view)
 
     first.window?.makeFirstResponder(try #require(Self.field(in: first)))
-    bar.step(forward: true)
     _ = try tab.keyboard(on: "p2")
     _ = try tab.keyboard(on: "p1")
-    #expect(bar.holdsKeyboard, "stepping through matches from the field counts as using it")
+    #expect(bar.holdsKeyboard, "a click back into the field is enough")
     bar.close()
     _ = try tab.keyboard(on: "p2")
     _ = try tab.keyboard(on: "p1")
