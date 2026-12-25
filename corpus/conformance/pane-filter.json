@@ -436,6 +436,36 @@
       }
     },
     {
+      "name": "a canvas is in no state, `unknown` included",
+      "why": "A canvas runs no program that could have a state, so asking for the unknown ones means terminals.",
+      "given": {
+        "filter": {
+          "state": "unknown"
+        },
+        "pane": {
+          "kind": "canvas"
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`unknown` matches a terminal nothing is known of",
+      "why": "A canvas runs no program that could have a state, so asking for the unknown ones means terminals.",
+      "given": {
+        "filter": {
+          "state": "unknown"
+        },
+        "pane": {
+          "state": "unknown"
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
       "name": "`parent` is the id of one pane",
       "why": "It picks out the helpers of one agent.",
       "given": {
