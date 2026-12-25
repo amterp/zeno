@@ -1487,6 +1487,8 @@ extension ZenoWindow: ShellWindow {
     roster.panes.contains { $0.key == pane }
   }
 
+  public func agent(_ pane: PaneKey) -> PaneAgent? { agents[pane] }
+
   /// Runs `body` with what it sends naming this window, which need not be the one in front.
   @discardableResult
   func speaking<T>(_ body: () throws -> T) rethrows -> T {

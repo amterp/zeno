@@ -3860,12 +3860,14 @@ public enum Core {
       // unread set, knows what this window is showing, and holds the file's answer about
       // which states are worth interrupting for. Filtering here would be re-deriving it
       // from two halves the shell does not have.
+      let pane = PaneKey(daemon: changed.daemonID, pane: changed.paneID)
       PaneNotifier.shared.apply(
         daemon: changed.daemonID, pane: changed.paneID, state: changed.state,
         label: changed.label, subtitle: changed.subtitle, noteTitle: changed.noteTitle,
         noteBody: changed.noteBody, group: changed.group, count: changed.count,
         from: changed.from, said: changed.said, helpersOf: changed.helpersOf,
-        messageSeq: changed.messageSeq)
+        messageSeq: changed.messageSeq,
+        failed: { Windows.all.contains { $0.agent(pane)?.commandFailed == true } })
     case .presentationChanged(let changed):
       let presentation = Presentation(
         sidebar: changed.sidebar, sidebarWidth: CGFloat(changed.sidebarWidth),
