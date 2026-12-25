@@ -4259,7 +4259,7 @@ fn make_float(
                     };
                     let arriving = session::Arriving::Made { new, keyboard, split: Some(&from) };
                     return relayed(
-                        session::arrive(window, &daemon, &tab, spot, &arriving).map(made_or_ok),
+                        session::arrive(window, &daemon, &tab, &spot, &arriving).map(made_or_ok),
                     );
                 }
                 Ok(false) => tab,
@@ -4353,7 +4353,7 @@ fn split_onto(
     if session::tree_cannot_place(window, &tab, onto).is_none() {
         let spot = spanning::Spot::Beside { pane: beside.clone(), side, ratio };
         let arriving = session::Arriving::Made { new, keyboard, split: from.as_ref() };
-        return relayed(session::arrive(window, onto, &tab, spot, &arriving).map(made_or_ok));
+        return relayed(session::arrive(window, onto, &tab, &spot, &arriving).map(made_or_ok));
     }
     let placement = if let Some(pane) = session::pane_in_part(window, onto, &tab) {
         PanePlacement::Beside { pane, side, ratio, join_zoom: false }
