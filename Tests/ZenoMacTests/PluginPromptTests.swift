@@ -341,6 +341,24 @@ struct PluginPromptTests {
     #expect(asking.answers == [.confirmed(1, "production")])
   }
 
+  @Test(
+    "an accented word confirms however its accents are spelled, in the plugin's own spelling",
+    arguments: [("cafe\u{301}", "caf\u{e9}"), ("caf\u{e9}", "cafe\u{301}")])
+  func anAccentedWord(word: String, typed: String) async throws {
+    let asking = Asking(["fixture.drop": [.confirm(1, "Drop it?", .typed(word))]])
+    asking.run("fixture.drop")
+    await until("the question") { asking.confirming.isShown }
+    asking.typeToConfirm(typed)
+    #expect(asking.confirming.takes(key("\r")))
+    await until("the answer") { asking.answers.count == 1 }
+    let sent = try #require(asking.answers.first)
+    guard case .confirmed(_, let answer) = sent else {
+      Issue.record("expected a yes, got \(sent)")
+      return
+    }
+    #expect(Array(answer.utf8) == Array(word.utf8))
+  }
+
   @Test("a confirm takes its turn with the other questions, and ends with its window")
   func aConfirmTakesItsTurn() async {
     let asking = Asking([
