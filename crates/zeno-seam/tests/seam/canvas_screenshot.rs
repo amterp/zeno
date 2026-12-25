@@ -1,5 +1,5 @@
-//! A picture of a canvas's page, or of a whole window, which only the shell can take: the core hands the shell a
-//! numbered ask and waits for the answer carrying its number, for the CLI over the command
+//! A picture of a canvas's page or of a whole window, or a scroll of a canvas, which only the shell
+//! can do: the core hands the shell a numbered ask and waits for the answer carrying its number, for the CLI over the command
 //! socket and for a program through the daemon's API alike. The shell here is a stand-in that
 //! answers as the real one would, with the bytes a staged answer says.
 
@@ -7,9 +7,10 @@ use std::sync::Mutex;
 
 use prost::Message;
 use zeno::proto::{
-    CanvasScreenshot, CanvasScreenshotTaken, Event, GiveInput, InputAnswered, InputClick,
-    InputGiven, Request, Response, ScreenshotCanvas, ScreenshotWindow, SendInput, WindowScreenshot,
-    WindowScreenshotTaken, event, request, response, send_input,
+    CanvasScreenshot, CanvasScreenshotTaken, CanvasScrollAnswered, CanvasScrolled, Event,
+    GiveInput, InputAnswered, InputClick, InputGiven, Request, Response, ScreenshotCanvas,
+    ScreenshotWindow, ScrollCanvas, ScrollCanvasPage, SendInput, WindowScreenshot,
+    WindowScreenshotTaken, event, request, response, scroll_canvas_page::Target, send_input,
 };
 use zeno_harness::Daemon;
 
@@ -27,6 +28,8 @@ enum Staged {
 
 static STAGED: Mutex<Option<Staged>> = Mutex::new(None);
 static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static WHOLE: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+static SCROLLED: Mutex<Vec<Option<Target>>> = Mutex::new(Vec::new());
 
 extern "C" fn shell(bytes: *const u8, len: usize) {
     // SAFETY: the core guarantees `len` readable bytes for the duration of this callback, per
@@ -39,8 +42,10 @@ extern "C" fn shell(bytes: *const u8, len: usize) {
             return answer_window(asked.asked, event.window);
         }
         Some(event::Payload::GiveInput(asked)) => return answer_input(asked),
+        Some(event::Payload::ScrollCanvasPage(asked)) => return answer_scroll(asked),
         _ => return,
     };
+    WHOLE.lock().unwrap().push(asked.full_page);
     ASKED.lock().unwrap().push(asked.pane_id.clone());
     let staged = STAGED.lock().unwrap().clone().expect("the test staged an answer");
     // Answered from another thread, as the real shell answers once its web view has drawn.
@@ -80,6 +85,32 @@ fn answer_input(asked: GiveInput) {
             },
         };
         zeno::dispatch(&Request::new(request::Payload::InputAnswered(answer)).encode_to_vec());
+    });
+}
+
+/// Finds nothing any selector names, and is at 1200 of 5020 px whatever else it is asked.
+fn answer_scroll(asked: ScrollCanvasPage) {
+    std::thread::spawn(move || {
+        SCROLLED.lock().unwrap().push(asked.target.clone());
+        let answer = match asked.target {
+            Some(Target::Selector(_)) => CanvasScrollAnswered {
+                asked: asked.asked,
+                refusal: "nothing on the page matches".into(),
+                ..Default::default()
+            },
+            _ => CanvasScrollAnswered {
+                asked: asked.asked,
+                scrolled: Some(CanvasScrolled {
+                    y_css_px: 1200.0,
+                    height_css_px: 5020.0,
+                    visible_css_px: 700.0,
+                }),
+                refusal: String::new(),
+            },
+        };
+        zeno::dispatch(
+            &Request::new(request::Payload::CanvasScrollAnswered(answer)).encode_to_vec(),
+        );
     });
 }
 
@@ -157,6 +188,12 @@ fn the_cli_gets_the_shells_picture_of_a_canvas_and_its_refusals_in_its_words() {
     assert_eq!(picture(from_socket(screenshot(""), &opener)).png, PNG);
     assert_eq!(*ASKED.lock().unwrap(), [canvas.clone(), canvas.clone()]);
 
+    WHOLE.lock().unwrap().clear();
+    picture(from_socket(screenshot(&canvas), ""));
+    let whole = ScreenshotCanvas { pane_id: canvas.clone(), full_page: true, ..Default::default() };
+    picture(from_socket(request::Payload::ScreenshotCanvas(whole), ""));
+    assert_eq!(*WHOLE.lock().unwrap(), [false, true]);
+
     stage(Staged::Refusal("the canvas is still loading its page; ask again once it shows"));
     assert_eq!(
         refusal(from_socket(screenshot(&canvas), "")),
@@ -195,13 +232,15 @@ fn a_program_gets_the_picture_through_the_daemon_from_the_window_attached_to_it(
     let ask = |pane: &str| {
         daemon.api().ask(zeno_api::request::Request::Pane(zeno_api::PaneRequest {
             request: Some(zeno_api::pane_request::Request::ScreenshotCanvas(
-                zeno_api::ScreenshotCanvas { pane: pane.into() },
+                zeno_api::ScreenshotCanvas { pane: pane.into(), full_page: true },
             )),
         }))
     };
 
     stage(Staged::Picture(PNG));
+    WHOLE.lock().unwrap().clear();
     let shot = ask(&canvas);
+    assert_eq!(*WHOLE.lock().unwrap(), [true]);
     assert_eq!(shot.outcome(), zeno_api::Outcome::Done, "{:?}", shot.answer);
     let Some(zeno_api::answer::Detail::CanvasScreenshot(taken)) = &shot.answer.detail else {
         panic!("the answer carried no picture: {:?}", shot.answer);
@@ -218,6 +257,71 @@ fn a_program_gets_the_picture_through_the_daemon_from_the_window_attached_to_it(
     let gone = ask("p9nothere");
     assert_eq!(gone.answer.refusal(), zeno_api::Refusal::NotFound, "{:?}", gone.answer);
     assert_eq!(*ASKED.lock().unwrap(), [canvas.clone(), canvas]);
+    zeno::ffi::zeno_set_event_callback(None);
+}
+
+#[test]
+fn a_canvas_scrolls_for_the_cli_and_for_a_program() {
+    let _turn = zeno::testing::fresh_session();
+    SCROLLED.lock().unwrap().clear();
+    zeno::ffi::zeno_set_event_callback(Some(shell));
+    let daemon = Daemon::start_built();
+    let opener = start(&daemon.zeno_config());
+    let canvas = made(answer(open(&opener, false), &opener)).pane_id;
+    let scroll = |pane: &str, to: &str, by_pages| {
+        request::Payload::ScrollCanvas(ScrollCanvas {
+            pane_id: pane.into(),
+            to: to.into(),
+            by_pages,
+            ..ScrollCanvas::default()
+        })
+    };
+
+    let response::Payload::CanvasScrolled(at) =
+        from_socket(scroll(&canvas, "", Some(1.5)), &opener)
+    else {
+        panic!("expected to hear where the page is");
+    };
+    assert_eq!((at.y_css_px, at.height_css_px, at.visible_css_px), (1200.0, 5020.0, 700.0));
+    // With no pane named, the canvas the asking pane opened.
+    assert_eq!(
+        refusal(from_socket(scroll("", "#nowhere", None), &opener)),
+        "nothing on the page matches"
+    );
+
+    let ask =
+        |to: &str| {
+            daemon.api().ask(zeno_api::request::Request::Pane(zeno_api::PaneRequest {
+                request: Some(zeno_api::pane_request::Request::ScrollCanvas(
+                    zeno_api::ScrollCanvas { pane: canvas.clone(), to: to.into(), by_pages: None },
+                )),
+            }))
+        };
+    let scrolled = ask("40");
+    let Some(zeno_api::answer::Detail::CanvasScrolled(at)) = &scrolled.answer.detail else {
+        panic!("the answer did not say where the page is: {:?}", scrolled.answer);
+    };
+    assert_eq!((at.y_css_px, at.height_css_px, at.visible_css_px), (1200.0, 5020.0, 700.0));
+    let refused = ask("#nowhere");
+    assert_eq!(refused.outcome(), zeno_api::Outcome::Refused);
+    assert_eq!(refused.answer.reason, "nothing on the page matches");
+    let nowhere = || Some(Target::Selector("#nowhere".into()));
+    assert_eq!(
+        *SCROLLED.lock().unwrap(),
+        [Some(Target::Pages(1.5)), nowhere(), Some(Target::YCssPx(40.0)), nowhere()]
+    );
+
+    // Refused before the shell is asked.
+    for (pane, to, by_pages) in
+        [(&canvas, "", None), (&canvas, "top", Some(1.0)), (&opener, "top", None)]
+    {
+        refusal(from_socket(scroll(pane, to, by_pages), ""));
+    }
+    let forged = request::Payload::CanvasScrollAnswered(CanvasScrollAnswered::default());
+    assert!(refusal(from_socket(forged, &opener)).contains("said by the window that draws"));
+    let from_window = refusal(answer(scroll(&canvas, "top", None), ""));
+    assert!(from_window.contains("from outside the window"), "{from_window}");
+    assert_eq!(SCROLLED.lock().unwrap().len(), 4);
     zeno::ffi::zeno_set_event_callback(None);
 }
 

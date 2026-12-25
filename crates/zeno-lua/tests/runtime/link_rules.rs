@@ -159,22 +159,29 @@ fn a_preview_function_returns_a_card_nothing_or_a_failure() {
 
 /// Every plugin of the daemon would wait with it, for longer than a preview may take.
 #[test]
-fn a_preview_cannot_wait_for_a_screenshot() {
+fn a_preview_cannot_wait_for_a_window() {
     let mut bench = Bench::new();
     bench.load(&[tracker(
         "zeno.link_rule { id = 'shot', pattern = 'SHOT', url = 'https://tracker.example/',
            preview = function()
              local _, window = pcall(zeno.window.screenshot, 'window-1')
              local _, canvas = pcall(zeno.canvas.screenshot, 'p1')
-             return { title = tostring(window), status = tostring(canvas) }
+             local _, scroll = pcall(zeno.canvas.scroll, 'p1', { to = 'top' })
+             return {
+               title = tostring(window), status = tostring(canvas),
+               body = { markdown = tostring(scroll) },
+             }
            end }",
     )]);
     let ran = bench.runtime.start_link_preview("tracker", "shot", &hover("SHOT", ""));
     let Ran::Done(outcome) = ran else { panic!("{ran:?}") };
     let card = outcome.json.expect("a card");
-    for (shown, verb) in [("title", "zeno.window.screenshot"), ("status", "zeno.canvas.screenshot")]
-    {
-        let said = card[shown].as_str().unwrap();
+    for (said, verb) in [
+        (&card["title"], "zeno.window.screenshot"),
+        (&card["status"], "zeno.canvas.screenshot"),
+        (&card["body"]["markdown"], "zeno.canvas.scroll"),
+    ] {
+        let said = said.as_str().unwrap();
         assert!(said.contains(verb) && said.contains("link preview"), "{said}");
     }
 }

@@ -130,6 +130,7 @@ fn close_in_shell(shared: &Shared, window: &WindowName) -> Result<bool, Ending> 
         | Heard::RunnerLeft
         | Heard::Screenshot(_)
         | Heard::WindowScreenshot(_)
+        | Heard::Scrolled(_)
         | Heard::Window(_) => {
             Err(uncertain(format!("the workstation app did not confirm whether {window} closed")))
         }
@@ -155,7 +156,11 @@ pub(crate) fn screenshot(
             })
         }
         Heard::WindowScreenshot(taken) => Err((Reason::Cannot, taken.refusal)),
-        Heard::Ran(_) | Heard::Window(_) | Heard::Screenshot(_) | Heard::RunnerLeft => Err((
+        Heard::Ran(_)
+        | Heard::Window(_)
+        | Heard::Screenshot(_)
+        | Heard::Scrolled(_)
+        | Heard::RunnerLeft => Err((
             Reason::NoAnswer,
             format!("the app closed its connection before sending a picture of {window}"),
         )),

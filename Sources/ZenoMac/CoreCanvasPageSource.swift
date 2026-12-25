@@ -49,6 +49,17 @@ extension CanvasInfo.Kind {
   }
 }
 
+extension CanvasScrollTarget {
+  init?(_ target: Zeno_ScrollCanvasPage.OneOf_Target?) {
+    switch target {
+    case .yCssPx(let cssPx): self = .y(cssPx: cssPx)
+    case .selector(let selector): self = .selector(selector)
+    case .pages(let pages): self = .pages(pages)
+    case nil: return nil
+    }
+  }
+}
+
 extension CanvasStep {
   init?(_ step: Zeno_CanvasStep) {
     switch step {

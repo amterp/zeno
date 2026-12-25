@@ -26,6 +26,11 @@ pub const PLUGIN_PICK_CHOICES: u32 = 30;
 /// those it does not know, and so would offer the action where its plugin said not to.
 pub const PANE_FILTERS: u32 = 30;
 
+/// An app subscribed as running `core.` actions scrolls canvases (`ControlMessage.ScrollCanvas`)
+/// and pictures a whole page (`TakeCanvasScreenshot.full_page`). An older one would never answer
+/// the first and would picture only the part in view for the second, so it is asked neither.
+pub const CANVAS_SCROLLS: u32 = 30;
+
 /// The first minor whose daemon loads a link rule's preview card (`LoadLinkPreview`).
 pub const LINK_PREVIEW_LOADS: u32 = 29;
 

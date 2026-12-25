@@ -509,7 +509,15 @@ fn the_api_refuses_when_the_canvas_file_cannot_be_read() {
 }
 
 fn screenshot_canvas(pane: &str) -> api::request::Request {
-    on_pane(Request::ScreenshotCanvas(api::ScreenshotCanvas { pane: pane.into() }))
+    picture_canvas(pane, false)
+}
+
+fn picture_canvas(pane: &str, full_page: bool) -> api::request::Request {
+    on_pane(Request::ScreenshotCanvas(api::ScreenshotCanvas { pane: pane.into(), full_page }))
+}
+
+fn scroll_canvas(pane: &str, to: &str, by_pages: Option<f64>) -> api::request::Request {
+    on_pane(Request::ScrollCanvas(api::ScrollCanvas { pane: pane.into(), to: to.into(), by_pages }))
 }
 
 /// Subscribes `control` as an app that runs `core.` actions, which is the app a canvas's
@@ -542,10 +550,10 @@ fn a_canvas_screenshot_is_asked_of_the_attached_app_and_only_it_answers() {
     let asking = std::thread::spawn({
         let mut client = daemon.api();
         let canvas = canvas.clone();
-        move || client.ask(screenshot_canvas(&canvas))
+        move || client.ask(picture_canvas(&canvas, true))
     });
     let asked = app.next_canvas_screenshot(zeno_harness::PATIENCE).expect("the app is asked");
-    assert_eq!(asked.pane, canvas);
+    assert_eq!((asked.pane.as_str(), asked.full_page), (canvas.as_str(), true));
     let taken = |png: &[u8]| {
         session(proto::session_request::Request::CanvasScreenshotTaken(
             proto::CanvasScreenshotTaken {
@@ -591,6 +599,96 @@ fn a_canvas_screenshot_is_asked_of_the_attached_app_and_only_it_answers() {
     let refused = asking.join().unwrap();
     assert_eq!(refused.outcome(), Outcome::Refused, "{:?}", refused.answer);
     assert_eq!(refused.answer.reason, "the canvas is still loading its page");
+}
+
+#[test]
+fn a_canvas_scroll_is_asked_of_the_attached_app_and_answered_with_where_the_page_is() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let mut client = daemon.api();
+    let opened = client.ask(new_canvas(opening("scroll")));
+    let canvas = made(&opened.answer, Outcome::Done).pane.clone();
+
+    refusal(client.ask(scroll_canvas(&canvas, "top", None)), Refusal::NeedsWindow);
+    refusal(client.ask(scroll_canvas("p1", "top", None)), Refusal::Invalid);
+    refusal(client.ask(scroll_canvas("p9nothere", "top", None)), Refusal::NotFound);
+    refusal(client.ask(scroll_canvas(&canvas, "", None)), Refusal::Invalid);
+    refusal(client.ask(scroll_canvas(&canvas, "top", Some(1.0))), Refusal::Invalid);
+
+    let mut app = daemon.connect();
+    runs_core_actions(&mut app);
+    let ask = |to: &'static str, by_pages| {
+        let mut client = daemon.api();
+        let canvas = canvas.clone();
+        std::thread::spawn(move || client.ask(scroll_canvas(&canvas, to, by_pages)))
+    };
+    let asking = ask("", Some(-0.5));
+    let asked = app.next_canvas_scroll(zeno_harness::PATIENCE).expect("the app is asked");
+    assert_eq!(
+        (asked.pane.as_str(), asked.to.as_str(), asked.by_pages),
+        (canvas.as_str(), "", Some(-0.5))
+    );
+    let answered =
+        app.ask(session(proto::session_request::Request::CanvasScrolled(proto::CanvasScrolled {
+            asked: asked.asked,
+            y_css_px: 1200.0,
+            height_css_px: 5020.0,
+            visible_css_px: 700.0,
+            refusal: String::new(),
+        })));
+    assert_eq!(answered.answer.outcome(), proto::Outcome::Done, "{:?}", answered.answer);
+    let scrolled = asking.join().unwrap();
+    assert_eq!(scrolled.outcome(), Outcome::Done, "{:?}", scrolled.answer);
+    assert_eq!(
+        scrolled.answer.detail,
+        Some(Detail::CanvasScrolled(api::CanvasScrolled {
+            y_css_px: 1200.0,
+            height_css_px: 5020.0,
+            visible_css_px: 700.0,
+        }))
+    );
+
+    let asking = ask("#nowhere", None);
+    let asked = app.next_canvas_scroll(zeno_harness::PATIENCE).expect("the app is asked");
+    app.ask(session(proto::session_request::Request::CanvasScrolled(proto::CanvasScrolled {
+        asked: asked.asked,
+        refusal: "nothing on the page matches '#nowhere'".into(),
+        ..Default::default()
+    })));
+    let refused = asking.join().unwrap();
+    assert_eq!(refused.outcome(), Outcome::Refused, "{:?}", refused.answer);
+    assert_eq!(refused.answer.reason, "nothing on the page matches '#nowhere'");
+
+    // A window that leaves without saying may have scrolled.
+    let asking = ask("bottom", None);
+    app.next_canvas_scroll(zeno_harness::PATIENCE).expect("the app is asked");
+    drop(app);
+    assert_eq!(asking.join().unwrap().outcome(), Outcome::Unknown);
+}
+
+/// It would ignore `full_page` and send the part in view, and never answer a scroll.
+#[test]
+fn an_app_older_than_scrolling_is_asked_only_for_the_part_in_view() {
+    let daemon = daemon();
+    let opened = daemon.api().ask(new_canvas(opening("old")));
+    let canvas = made(&opened.answer, Outcome::Done).pane.clone();
+    let mut app = Control::connect_at_minor(daemon.socket_path(), 29);
+    runs_core_actions(&mut app);
+
+    for asked in [picture_canvas(&canvas, true), scroll_canvas(&canvas, "top", None)] {
+        let refused = daemon.api().ask(asked);
+        assert!(refused.answer.reason.contains("too old"), "{:?}", refused.answer);
+        refusal(refused, Refusal::NeedsWindow);
+    }
+    let asking = std::thread::spawn({
+        let mut client = daemon.api();
+        move || client.ask(screenshot_canvas(&canvas))
+    });
+    let asked = app.next_canvas_screenshot(zeno_harness::PATIENCE).expect("the app is asked");
+    assert!(!asked.full_page);
+    drop(app);
+    asking.join().unwrap();
 }
 
 #[test]

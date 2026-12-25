@@ -384,6 +384,26 @@ fn a_canvas_screenshot_is_written_where_the_command_runs_from_the_app_holding_th
     assert!(asked(&elsewhere).is_empty());
 }
 
+#[test]
+fn a_canvas_scroll_prints_where_the_page_is() {
+    let scratch = Scratch::new("scroll");
+    let home = scratch.home();
+    let holder = holding(&first_socket(home, 555), "p-canvas");
+    let scroll = ["canvas", "scroll", "--pane", "p-canvas", "--to", "1200"];
+
+    let (code, printed, errors) = run(&scroll, home, None);
+    assert_eq!((code, printed.trim()), (0, "1200 of 5020 px"), "{errors}");
+    let (code, printed, errors) = run(&[&scroll[..], &["--json"]].concat(), home, None);
+    assert_eq!(code, 0, "{errors}");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(printed.trim()).unwrap(),
+        serde_json::json!({
+            "y_css_px": 1199.6, "height_css_px": 5020.0, "visible_css_px": 700.0,
+        })
+    );
+    assert_eq!(asked(&holder).len(), 2);
+}
+
 /// The points beside the pixels are what a place in the picture is turned into a place in the
 /// window with.
 #[test]
@@ -545,6 +565,13 @@ fn holding(path: &str, pane: &str) -> Receiver<Request> {
                         png: picture_of(&pane),
                         width_px: 640,
                         height_px: 480,
+                    })
+                }
+                (Some(request::Payload::ScrollCanvas(_)), _) => {
+                    response::Payload::CanvasScrolled(zeno_proto::CanvasScrolled {
+                        y_css_px: 1199.6,
+                        height_css_px: 5020.0,
+                        visible_css_px: 700.0,
                     })
                 }
                 (Some(request::Payload::ScreenshotWindow(_)), _) => {

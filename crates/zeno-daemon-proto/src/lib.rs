@@ -280,6 +280,7 @@ fn session_service_name(request: Option<&session_request::Request>) -> &'static 
         Some(session_request::Request::WindowScreenshotTaken(_)) => {
             "session.window_screenshot_taken"
         }
+        Some(session_request::Request::CanvasScrolled(_)) => "session.canvas_scrolled",
         Some(session_request::Request::Workspace(asked)) => {
             workspace_service_name(asked.ask.as_ref())
         }

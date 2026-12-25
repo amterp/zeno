@@ -30,6 +30,57 @@
       }
     },
     {
+      "name": "canvas screenshot --full-page asks for the whole page",
+      "why": "Only the window knows how long the page is, so the choice goes in the request.",
+      "given": {
+        "argv": ["canvas", "screenshot", "--full-page", "--out", "/tmp/page.png"]
+      },
+      "expect": {
+        "request": {"screenshot_canvas": {"full_page": true}},
+        "writes_to": "/tmp/page.png"
+      }
+    },
+    {
+      "name": "canvas scroll takes a place as it was typed",
+      "why": "The words, the pixels and the CSS selector share one flag, and the core tells them apart for the CLI, the API and Lua alike.",
+      "given": {
+        "argv": ["canvas", "scroll", "--pane", "otter", "--to", "#results"]
+      },
+      "expect": {
+        "request": {"scroll_canvas": {"pane_id": "otter", "to": "#results"}}
+      }
+    },
+    {
+      "name": "canvas scroll by a negative number of pages moves up",
+      "why": "A minus sign after `--by` is a number rather than another flag. With no pane named it is the canvas this pane opened.",
+      "given": {
+        "argv": ["canvas", "scroll", "--by", "-0.5"]
+      },
+      "expect": {
+        "request": {"scroll_canvas": {"by_pages": -0.5}}
+      }
+    },
+    {
+      "name": "canvas scroll needs somewhere to go",
+      "why": "There is no scroll a caller most likely means, so none is assumed.",
+      "given": {
+        "argv": ["canvas", "scroll", "--pane", "otter"]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
+    },
+    {
+      "name": "canvas scroll goes to a place or by pages, not both",
+      "why": "Doing one of the two would leave the caller to find out which.",
+      "given": {
+        "argv": ["canvas", "scroll", "--to", "top", "--by", "1"]
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
+      }
+    },
+    {
       "name": "window screenshot names its window beside the request and keeps the path here",
       "why": "The window draws its own picture and sends the bytes back, so only the command knows where they go.",
       "given": {

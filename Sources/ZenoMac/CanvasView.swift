@@ -64,15 +64,32 @@ struct CanvasPageEvent: Equatable {
   let dataJSON: String
 }
 
-/// A PNG of what a canvas's web view shows, at the display's scale.
+/// A PNG of what a canvas's web view shows, or of its whole page, at the display's scale.
 struct CanvasScreenshot: Equatable, Sendable {
   let png: Data
   let widthPx: UInt32
   let heightPx: UInt32
 }
 
-/// Why no picture of a canvas was taken, in words for the program that asked.
-struct CanvasScreenshotRefusal: Error, Equatable {
+/// Where a program asked a canvas's page to scroll to.
+enum CanvasScrollTarget: Equatable, Sendable {
+  /// From the top. Past the end means the end.
+  case y(cssPx: Double)
+  /// The first element this CSS selector matches goes to the top of the view.
+  case selector(String)
+  /// Views to move down, or up when negative.
+  case pages(Double)
+}
+
+/// Where a canvas's page is, how tall it is, and how much of it shows at once.
+struct CanvasScrolled: Equatable, Sendable {
+  let yCssPx: Double
+  let heightCssPx: Double
+  let visibleCssPx: Double
+}
+
+/// Why a canvas was not pictured or scrolled, in words for the program that asked.
+struct CanvasRefusal: Error, Equatable {
   let reason: String
 }
 
@@ -244,7 +261,10 @@ protocol CanvasBrowser: AnyObject {
   func deliver(_ event: CanvasPageEvent)
   /// A picture of the page shown, taken in this process: it needs no Screen Recording
   /// permission, and works while the window is behind others.
-  func screenshot() async throws -> CanvasScreenshot
+  func screenshot(fullPage: Bool) async throws -> CanvasScreenshot
+  /// Scrolls the page shown, at once rather than smoothly, and says where it is then. Throws,
+  /// having moved nothing, for a selector that matches nothing.
+  func scroll(to target: CanvasScrollTarget) async throws -> CanvasScrolled
   /// Cancels an in-flight `load` without disturbing the page already shown.
   func cancelLoad()
   func scrollPosition() async -> NSPoint?
@@ -597,17 +617,27 @@ final class CanvasView: NSView, PaneContent {
   }
 
   /// A picture of the page this canvas shows, once it shows one.
-  func screenshot() async throws -> CanvasScreenshot {
-    guard !closed else { throw CanvasScreenshotRefusal(reason: "the canvas closed") }
+  func screenshot(fullPage: Bool) async throws -> CanvasScreenshot {
+    try await askOfPage { try await browser.screenshot(fullPage: fullPage) }
+  }
+
+  func scroll(to target: CanvasScrollTarget) async throws -> CanvasScrolled {
+    try await askOfPage { try await browser.scroll(to: target) }
+  }
+
+  private func askOfPage<Answer: Sendable>(
+    _ ask: () async throws -> Answer
+  ) async throws -> Answer {
+    guard !closed else { throw CanvasRefusal(reason: "the canvas closed") }
     guard displayed != nil else {
-      throw CanvasScreenshotRefusal(
+      throw CanvasRefusal(
         reason: readFailed
-          ? "the canvas could not show its page, so there is nothing to picture"
+          ? "the canvas could not show its page, so there is no page to picture or scroll"
           : "the canvas is still loading its page; ask again once it shows")
     }
-    let shot = try await browser.screenshot()
-    guard !closed else { throw CanvasScreenshotRefusal(reason: "the canvas closed") }
-    return shot
+    let answer = try await ask()
+    guard !closed else { throw CanvasRefusal(reason: "the canvas closed") }
+    return answer
   }
 
   func receive(_ event: CanvasPageEvent) {

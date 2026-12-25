@@ -916,16 +916,11 @@ impl Session {
                     return Handled::Snapshot(self.subscribe(asker, &subscribe));
                 }
                 S::ReportPresence(report) => self.report_presence(asker.id, &report),
-                S::CoreActionRan(ran) => Reply::ended(self.core_actions.ran(asker.id, ran)),
-                S::CanvasScreenshotTaken(taken) => {
-                    Reply::ended(self.core_actions.screenshot_taken(asker.id, taken))
-                }
-                S::WindowScreenshotTaken(taken) => {
-                    Reply::ended(self.core_actions.window_screenshot_taken(asker.id, taken))
-                }
-                S::WindowAnswered(answered) => {
-                    Reply::ended(self.core_actions.window_answered(asker.id, answered))
-                }
+                answer @ (S::CoreActionRan(_)
+                | S::CanvasScreenshotTaken(_)
+                | S::WindowScreenshotTaken(_)
+                | S::CanvasScrolled(_)
+                | S::WindowAnswered(_)) => self.window_said(asker, answer),
                 S::Shown(shown) => self.shown(shown),
                 S::EnsureQuickTerminal(ensure) => return self.ensure_quick_terminal(ensure),
                 S::WindowFloat(float) => self.window_float(float),
@@ -998,6 +993,26 @@ impl Session {
             _ => Reply::unsupported(),
         };
         Handled::Reply(reply)
+    }
+
+    /// Passes a window's answer to whoever this daemon asked on behalf of.
+    fn window_said(&mut self, asker: &Outbox, answer: session_request::Request) -> Reply {
+        use session_request::Request as S;
+        let actions = &mut self.core_actions;
+        match answer {
+            S::CoreActionRan(ran) => Reply::ended(actions.ran(asker.id, ran)),
+            S::CanvasScreenshotTaken(taken) => {
+                Reply::ended(actions.screenshot_taken(asker.id, taken))
+            }
+            S::WindowScreenshotTaken(taken) => {
+                Reply::ended(actions.window_screenshot_taken(asker.id, taken))
+            }
+            S::CanvasScrolled(scrolled) => Reply::ended(actions.scrolled(asker.id, scrolled)),
+            S::WindowAnswered(answered) => {
+                Reply::ended(actions.window_answered(asker.id, answered))
+            }
+            _ => Reply::unsupported(),
+        }
     }
 
     /// The daemon's state now, with only the plugin overlay rules `asker` can draw.

@@ -1032,7 +1032,7 @@ pub(crate) fn neither(window: &str, daemon: Trouble) -> Trouble {
 
 /// What a refusal for want of a window adds, so a caller learns what still works.
 const WITHOUT_A_WINDOW: &str = "Without one, `zeno window`, `zeno daemons`, the canvas commands other than \
-    `screenshot` and the pane verbs that make, name, read, type into, wait on, compact, clear, restart, mark unread, hide, \
+    `screenshot` and `scroll`, and the pane verbs that make, name, read, type into, wait on, compact, clear, restart, mark unread, hide, \
     show, quiet and close panes on this machine still work, answered by its zeno-daemon or the \
     records beside it; the rest is about what only a window holds: its tabs, its keyboard and what \
     it has on screen.";

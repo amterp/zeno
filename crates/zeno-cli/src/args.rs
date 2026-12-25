@@ -2317,6 +2317,23 @@ enum WithCanvas {
         /// Write the PNG to this local file, replacing it
         #[arg(long, value_name = "FILE", value_parser = reference)]
         out: String,
+        /// Picture the whole page rather than the part in view
+        #[arg(long)]
+        full_page: bool,
+    },
+    /// Scroll a canvas's page, and print where it is now
+    #[command(group = ArgGroup::new("where").required(true))]
+    Scroll {
+        /// Choose the canvas by callsign or ID. Defaults to the one this pane opened
+        #[arg(long, value_parser = reference)]
+        pane: Option<String>,
+        /// Go to the top, the bottom, a distance from the top in CSS pixels, or the first element
+        /// a CSS selector matches, such as '#results'
+        #[arg(long, value_name = "PLACE", group = "where", value_parser = reference)]
+        to: Option<String>,
+        /// Move down by this many views, or up when negative: 1, -0.5
+        #[arg(long, value_name = "PAGES", group = "where", allow_negative_numbers = true)]
+        by: Option<f64>,
     },
     /// Send an event to an HTML canvas
     Emit {
@@ -2948,6 +2965,7 @@ fn canvas(
     environment: &BTreeMap<String, String>,
     here: Option<&Path>,
 ) -> Result<Asking, Failure> {
+    use zeno_proto::CanvasStep;
     use zeno_proto::open_canvas::{Beside, NewTab, Placement};
     let (from, payload) = match doing {
         WithCanvas::Open { document, placement, focus, no_sidebar } => {
@@ -3019,25 +3037,22 @@ fn canvas(
             });
             return Ok(Asking::ReadCanvas { request: Box::new(Request::new(payload)), output });
         }
-        WithCanvas::Screenshot { pane, bare_pane, out } => {
+        WithCanvas::Scroll { pane, to, by } => {
+            return scroll_canvas(pane.as_deref(), to.as_deref(), *by);
+        }
+        WithCanvas::Screenshot { pane, bare_pane, out, full_page } => {
             let out = local_path(out, here, "--out")?;
             let payload = request::Payload::ScreenshotCanvas(zeno_proto::ScreenshotCanvas {
                 pane_id: pane.as_ref().or(bare_pane.as_ref()).cloned().unwrap_or_default(),
+                full_page: *full_page,
                 ..zeno_proto::ScreenshotCanvas::default()
             });
             return Ok(Asking::ScreenshotCanvas { request: Box::new(Request::new(payload)), out });
         }
-        WithCanvas::Reload { pane } | WithCanvas::Back { pane } | WithCanvas::Forward { pane } => {
-            let step = match doing {
-                WithCanvas::Reload { .. } => zeno_proto::CanvasStep::Reload,
-                WithCanvas::Back { .. } => zeno_proto::CanvasStep::Back,
-                _ => zeno_proto::CanvasStep::Forward,
-            };
-            return Ok(send(request::Payload::CanvasNavigate(zeno_proto::CanvasNavigate {
-                pane_id: pane.clone().unwrap_or_default(),
-                step: step.into(),
-                ..zeno_proto::CanvasNavigate::default()
-            })));
+        WithCanvas::Reload { pane } => return Ok(step_canvas(pane.as_deref(), CanvasStep::Reload)),
+        WithCanvas::Back { pane } => return Ok(step_canvas(pane.as_deref(), CanvasStep::Back)),
+        WithCanvas::Forward { pane } => {
+            return Ok(step_canvas(pane.as_deref(), CanvasStep::Forward));
         }
     };
     let request = Box::new(Request::new(payload));
@@ -3045,6 +3060,29 @@ fn canvas(
         Some(from) => Asking::CanvasFrom { request, from },
         None => Asking::Send(request),
     })
+}
+
+fn step_canvas(pane: Option<&str>, step: zeno_proto::CanvasStep) -> Asking {
+    send(request::Payload::CanvasNavigate(zeno_proto::CanvasNavigate {
+        pane_id: pane.unwrap_or_default().to_string(),
+        step: step.into(),
+        ..zeno_proto::CanvasNavigate::default()
+    }))
+}
+
+fn scroll_canvas(
+    pane: Option<&str>,
+    to: Option<&str>,
+    by_pages: Option<f64>,
+) -> Result<Asking, Failure> {
+    let to = to.unwrap_or_default();
+    zeno_core::canvas::CanvasScroll::parse(to, by_pages).map_err(Failure::Refused)?;
+    Ok(send(request::Payload::ScrollCanvas(zeno_proto::ScrollCanvas {
+        pane_id: pane.unwrap_or_default().to_string(),
+        to: to.to_string(),
+        by_pages,
+        ..zeno_proto::ScrollCanvas::default()
+    })))
 }
 
 /// Where `zeno focus` puts the keyboard: a step, a place, or a pane, in that order.

@@ -296,7 +296,8 @@ pub fn check_screenshot(png: &[u8]) -> Result<(), String> {
     if png.len() > MAX_SCREENSHOT_BYTES {
         return Err(format!(
             "the picture is {} bytes, past the {MAX_SCREENSHOT_BYTES}-byte limit for a \
-             screenshot; make the pane or window pictured smaller and ask again",
+             screenshot; make the pane or window pictured smaller, or picture a long page a view \
+             at a time, and ask again",
             png.len()
         ));
     }
@@ -304,6 +305,43 @@ pub fn check_screenshot(png: &[u8]) -> Result<(), String> {
         return Err("the window sent a picture that is not PNG data".into());
     }
     Ok(())
+}
+
+/// Where a scroll takes a canvas's page.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CanvasScroll {
+    /// From the top. Past the end means the end.
+    YCssPx(f64),
+    /// The first element this CSS selector matches goes to the top of the view.
+    Selector(String),
+    /// Views to move down, or up when negative.
+    Pages(f64),
+}
+
+impl CanvasScroll {
+    /// Reads the two ways a caller says where to scroll, of which it gives exactly one.
+    pub fn parse(to: &str, by_pages: Option<f64>) -> Result<Self, String> {
+        let to = to.trim();
+        match (to, by_pages) {
+            ("", None) => {
+                Err("say where to scroll: to a place, or by a number of pages".to_string())
+            }
+            ("", Some(pages)) if pages.is_finite() && pages != 0.0 => Ok(Self::Pages(pages)),
+            ("", Some(pages)) => {
+                Err(format!("a canvas scrolls by a number of pages other than 0, not {pages}"))
+            }
+            (_, Some(_)) => Err("scroll to a place or by a number of pages, not both".to_string()),
+            ("top", None) => Ok(Self::YCssPx(0.0)),
+            ("bottom", None) => Ok(Self::YCssPx(f64::MAX)),
+            (to, None) => match to.parse::<f64>() {
+                Ok(y) if y < 0.0 => Err(format!(
+                    "{to} is above the top of the page; scroll up by a negative number of pages"
+                )),
+                Ok(y) if y.is_finite() => Ok(Self::YCssPx(y)),
+                _ => Ok(Self::Selector(to.to_string())),
+            },
+        }
+    }
 }
 
 pub const MAX_EVENT_NAME_BYTES: usize = 128;

@@ -80,10 +80,21 @@ pub trait Host: Send {
     fn read_canvas(&self, _pane: &str) -> Result<CanvasRead, Reason> {
         Err(Reason::NoPane)
     }
-    /// A PNG of a canvas's page as the window drawing it shows it. `no_pane` for a pane this
+    /// A PNG of a canvas's page as the window drawing it shows it, or of the whole page. `no_pane` for a pane this
     /// daemon does not run, `invalid` for one that is not a canvas, `needs_window` with no Zeno
     /// window to take it, and `cannot` or `no_answer` when the window could not.
-    fn screenshot_canvas(&self, _pane: &str) -> Result<CanvasScreenshot, Reason> {
+    fn screenshot_canvas(&self, _pane: &str, _full_page: bool) -> Result<CanvasScreenshot, Reason> {
+        Err(Reason::NeedsWindow)
+    }
+    /// Scrolls a canvas's page, as [`zeno_core::canvas::CanvasScroll::parse`] reads `to` and
+    /// `by_pages`. `cannot` when the window did not, a selector that matched nothing included,
+    /// and otherwise the reasons a picture of it gets.
+    fn scroll_canvas(
+        &self,
+        _pane: &str,
+        _to: &str,
+        _by_pages: Option<f64>,
+    ) -> Result<CanvasScrolled, Reason> {
         Err(Reason::NeedsWindow)
     }
     /// A PNG of a whole window. `no_window` for one that does not exist or is closed,
@@ -1295,6 +1306,15 @@ pub struct CanvasScreenshot {
     pub png: Vec<u8>,
     pub width_px: u32,
     pub height_px: u32,
+}
+
+/// Where a canvas's page is after a scroll.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CanvasScrolled {
+    pub y_css_px: f64,
+    /// The whole page's height, and how much of it shows at once.
+    pub height_css_px: f64,
+    pub visible_css_px: f64,
 }
 
 /// A picture of a whole window, chrome and terminals included.

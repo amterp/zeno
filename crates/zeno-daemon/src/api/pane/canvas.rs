@@ -165,7 +165,7 @@ pub(in crate::api) fn screenshot(
 ) {
     use zeno_verbs::Reason;
 
-    let answer = match crate::verbs::canvas::screenshot(shared, &asked.pane) {
+    let answer = match crate::verbs::canvas::screenshot(shared, &asked.pane, asked.full_page) {
         Ok(taken) => api::Answer {
             correlation,
             outcome: api::Outcome::Done.into(),
@@ -186,6 +186,30 @@ pub(in crate::api) fn screenshot(
             };
             refused(correlation, refusal, why)
         }
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
+/// Scrolls the page of a canvas this daemon runs.
+pub(in crate::api) fn scroll(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    asked: &api::ScrollCanvas,
+) {
+    let scrolled = crate::verbs::canvas::scroll(shared, &asked.pane, &asked.to, asked.by_pages);
+    let answer = match scrolled {
+        Ok(scrolled) => api::Answer {
+            correlation,
+            outcome: api::Outcome::Done.into(),
+            detail: Some(api::answer::Detail::CanvasScrolled(api::CanvasScrolled {
+                y_css_px: scrolled.y_css_px,
+                height_css_px: scrolled.height_css_px,
+                visible_css_px: scrolled.visible_css_px,
+            })),
+            ..Default::default()
+        },
+        Err(refused) => done_by_a_window(correlation, Err(refused)),
     };
     shared.api.answer(caller.connection, answer);
 }

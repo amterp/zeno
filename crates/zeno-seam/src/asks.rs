@@ -1,5 +1,5 @@
 //! What only the shell can do for somebody outside the window, since it holds the views: take a
-//! picture of a canvas page or a whole window, or give a headless window a click or a key.
+//! picture of a canvas page or a whole window, scroll a canvas page, or give a headless window a click or a key.
 //!
 //! The core hands the shell a numbered ask and waits, on the asker's own thread and with no lock
 //! held, for the answer carrying the same number. An answer that arrives after its asker stopped
@@ -12,6 +12,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
+use zeno_core::canvas::CanvasScroll;
 use zeno_core::composition::DaemonId;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
@@ -42,13 +43,16 @@ impl<Answer> Default for Asks<Answer> {
 }
 
 static CANVASES: LazyLock<Mutex<Asks<proto::CanvasScreenshot>>> = LazyLock::new(Mutex::default);
+static SCROLLS: LazyLock<Mutex<Asks<proto::CanvasScrolled>>> = LazyLock::new(Mutex::default);
 static WINDOWS: LazyLock<Mutex<Asks<proto::WindowScreenshot>>> = LazyLock::new(Mutex::default);
 static INPUTS: LazyLock<Mutex<Asks<proto::InputGiven>>> = LazyLock::new(Mutex::default);
 
-/// Asks the shell for a picture of the canvas `pane` on `daemon`, and waits for it.
+/// Asks the shell for a picture of the canvas `pane` on `daemon`, or of its whole page, and waits
+/// for it.
 pub(crate) fn take_canvas(
     daemon: &DaemonId,
     pane: &PaneId,
+    full_page: bool,
 ) -> Result<proto::CanvasScreenshot, String> {
     let subject = format!("the window drawing canvas {pane}");
     ask(&CANVASES, &subject, PICTURE, |asked| {
@@ -56,6 +60,31 @@ pub(crate) fn take_canvas(
             asked,
             daemon_id: daemon.to_string(),
             pane_id: pane.to_string(),
+            full_page,
+        }))
+    })
+}
+
+/// Asks the shell to scroll the canvas `pane` on `daemon`, and waits to hear where it is now.
+pub(crate) fn scroll_canvas(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    to: CanvasScroll,
+) -> Result<proto::CanvasScrolled, String> {
+    use proto::scroll_canvas_page::Target;
+
+    let subject = format!("the window drawing canvas {pane}");
+    let target = match to {
+        CanvasScroll::YCssPx(y) => Target::YCssPx(y),
+        CanvasScroll::Selector(selector) => Target::Selector(selector),
+        CanvasScroll::Pages(pages) => Target::Pages(pages),
+    };
+    ask(&SCROLLS, &subject, "say where the page is", |asked| {
+        Event::new(event::Payload::ScrollCanvasPage(proto::ScrollCanvasPage {
+            asked,
+            daemon_id: daemon.to_string(),
+            pane_id: pane.to_string(),
+            target: Some(target),
         }))
     })
 }
@@ -123,6 +152,11 @@ pub(crate) fn canvas_taken(answer: proto::CanvasScreenshotTaken) {
     answered(&CANVASES, answer.asked, answer.refusal, answer.screenshot, |shot| {
         zeno_core::canvas::check_screenshot(&shot.png)
     });
+}
+
+/// Tells whoever asked for a scroll what the shell says came of it.
+pub(crate) fn canvas_scrolled(answer: proto::CanvasScrollAnswered) {
+    answered(&SCROLLS, answer.asked, answer.refusal, answer.scrolled, |_| Ok(()));
 }
 
 /// Hands the shell's picture of a window to whoever asked for it.

@@ -131,6 +131,19 @@ fn thresholds_json(thresholds: &zeno_proto::PaneThresholds) -> Value {
     })
 }
 
+fn canvas_scrolled(at: &zeno_proto::CanvasScrolled, json: bool) -> String {
+    if json {
+        json!({
+            "y_css_px": at.y_css_px,
+            "height_css_px": at.height_css_px,
+            "visible_css_px": at.visible_css_px,
+        })
+        .to_string()
+    } else {
+        format!("{:.0} of {:.0} px", at.y_css_px, at.height_css_px)
+    }
+}
+
 /// The menu a click opened, an item to a line, or nothing: a click that opened none is best
 /// judged from a screenshot.
 fn input_given(given: &zeno_proto::InputGiven, json: bool) -> String {
@@ -436,6 +449,7 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
         } else {
             opened.window.clone()
         }),
+        Some(response::Payload::CanvasScrolled(at)) => Ok(canvas_scrolled(at, json)),
         Some(response::Payload::InputGiven(given)) => Ok(input_given(given, json)),
         Some(response::Payload::PaneThresholds(thresholds)) => {
             Ok(pane_thresholds(thresholds, json))
@@ -639,6 +653,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::CanvasRead(_) => "a canvas document",
         response::Payload::CanvasScreenshot(_) => "a canvas screenshot",
         response::Payload::WindowScreenshot(_) => "a window screenshot",
+        response::Payload::CanvasScrolled(_) => "where a canvas's page is",
         response::Payload::InputGiven(_) => "what came of input",
         response::Payload::CanvasRendered(_) => "a rendered canvas",
         response::Payload::CanvasBridgePosted(_) => "where a canvas's post was kept",

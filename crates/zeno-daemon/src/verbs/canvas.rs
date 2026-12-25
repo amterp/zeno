@@ -8,13 +8,14 @@ use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto::{self as proto, pane_request};
 use zeno_lua::host::{
-    Beside, CanvasDocument, CanvasDocumentKind, CanvasRead, CanvasScreenshot, Side,
+    Beside, CanvasDocument, CanvasDocumentKind, CanvasRead, CanvasScreenshot, CanvasScrolled, Side,
 };
 use zeno_verbs::{Detail, Ending, Reason, UseId};
 
 use super::Verbs;
 use super::carry::Carried;
 use crate::canvas::{self, Failure, FailureKind};
+use crate::core_actions::{CORE_ACTION_WAIT, Heard};
 use crate::session::Shared;
 
 /// The refusal of a URL document that `open_urls` denies, as the public API refuses one. Asked
@@ -169,16 +170,15 @@ pub(super) fn write(
     })
 }
 
-/// A picture of the canvas `pane` as its window draws it, taken by the app this daemon hands
+/// A picture of the canvas `pane` as its window draws it, or of its whole page, taken by the app this daemon hands
 /// `core.` actions to. Only a canvas this daemon runs: the app knows each pane by its daemon,
 /// and an ask carried over a link would need the far daemon's app to draw the canvas anyway.
 pub(crate) fn screenshot(
     shared: &Shared,
     pane: &str,
+    full_page: bool,
 ) -> Result<CanvasScreenshot, (Reason, String)> {
-    use crate::core_actions::{CORE_ACTION_WAIT, Heard};
-
-    let handed = shared.lock().hand_canvas_screenshot(pane)?;
+    let handed = shared.lock().hand_canvas_screenshot(pane, full_page)?;
     match handed.wait() {
         Heard::Screenshot(taken) if taken.refusal.is_empty() => {
             zeno_core::canvas::check_screenshot(&taken.png).map_err(|why| (Reason::Cannot, why))?;
@@ -189,7 +189,11 @@ pub(crate) fn screenshot(
             })
         }
         Heard::Screenshot(taken) => Err((Reason::Cannot, taken.refusal)),
-        Heard::Ran(_) | Heard::Window(_) | Heard::WindowScreenshot(_) | Heard::RunnerLeft => Err((
+        Heard::Ran(_)
+        | Heard::Window(_)
+        | Heard::WindowScreenshot(_)
+        | Heard::Scrolled(_)
+        | Heard::RunnerLeft => Err((
             Reason::NoAnswer,
             "the Zeno window taking the picture closed its connection before sending it; \
              nothing was taken"
@@ -200,6 +204,46 @@ pub(crate) fn screenshot(
             format!(
                 "the Zeno window taking the picture did not send it within {} ms; the window \
                  may be stuck, and nothing was taken",
+                CORE_ACTION_WAIT.as_millis()
+            ),
+        )),
+    }
+}
+
+/// Scrolls the page of the canvas `pane`, through the app [`screenshot`] asks and for the same
+/// canvases.
+pub(crate) fn scroll(
+    shared: &Shared,
+    pane: &str,
+    to: &str,
+    by_pages: Option<f64>,
+) -> Result<CanvasScrolled, (Reason, String)> {
+    zeno_core::canvas::CanvasScroll::parse(to, by_pages).map_err(|why| (Reason::Invalid, why))?;
+    let ask =
+        proto::ScrollCanvas { asked: 0, pane: pane.to_string(), to: to.to_string(), by_pages };
+    let handed = shared.lock().hand_canvas_scroll(ask)?;
+    match handed.wait() {
+        Heard::Scrolled(scrolled) if scrolled.refusal.is_empty() => Ok(CanvasScrolled {
+            y_css_px: scrolled.y_css_px,
+            height_css_px: scrolled.height_css_px,
+            visible_css_px: scrolled.visible_css_px,
+        }),
+        Heard::Scrolled(scrolled) => Err((Reason::Cannot, scrolled.refusal)),
+        Heard::Ran(_)
+        | Heard::Window(_)
+        | Heard::Screenshot(_)
+        | Heard::WindowScreenshot(_)
+        | Heard::RunnerLeft => Err((
+            Reason::NoAnswer,
+            "the Zeno window scrolling the canvas closed its connection before saying so; the page \
+             may have moved"
+                .to_string(),
+        )),
+        Heard::TimedOut => Err((
+            Reason::NoAnswer,
+            format!(
+                "the Zeno window scrolling the canvas did not answer within {} ms, so the page may \
+                 have moved; the window may be stuck",
                 CORE_ACTION_WAIT.as_millis()
             ),
         )),
