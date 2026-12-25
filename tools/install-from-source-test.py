@@ -63,7 +63,7 @@ cp "{archive}" "$2" """)
         return subprocess.run(
             [self.repo / "tools/install-from-source", *arguments], text=True, capture_output=True,
             env={"HOME": str(self.root / "home"), "PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin",
-                 "TMPDIR": os.environ.get("TMPDIR", "/tmp")})
+                 "HOMEBREW_PREFIX": str(self.root / "homebrew"), "TMPDIR": os.environ.get("TMPDIR", "/tmp")})
 
     def test_source_without_git_or_rad_reaches_the_installer(self):
         for _ in range(2):
@@ -114,7 +114,7 @@ cp "{archive}" "$2" """)
 
     def test_the_build_gets_the_cargo_of_rustup_whichever_comes_first(self):
         executable(self.repo / "tools/install-main", "cargo")
-        keg = self.root / "homebrew/Cellar/rustup/bin"
+        keg = self.root / "homebrew/opt/rustup/bin"
         (self.bin / "rustup").unlink()
         (self.bin / "cargo").unlink()
         executable(self.bin / "cargo", "echo another cargo")
@@ -128,8 +128,6 @@ cp "{archive}" "$2" """)
                 self.rustup_in(where)
                 if where == keg:
                     shutil.rmtree(self.root / "home/.cargo")
-                    # Homebrew links the rustup of its keg into the directory its own Rust is in.
-                    (self.bin / "rustup").symlink_to(keg / "rustup")
                 ran = self.run_it()
                 self.assertEqual(ran.returncode, 0, ran.stderr)
                 self.assertIn("the cargo of rustup", ran.stdout)
