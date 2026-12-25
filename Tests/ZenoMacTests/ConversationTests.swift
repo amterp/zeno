@@ -690,6 +690,49 @@ struct ConversationTests {
     }
   }
 
+  @Test(
+    "a reply sent above several long unread messages brings the end on screen",
+    arguments: [(messages: 5, lines: 200), (8, 90), (20, 200)])
+  func aReplyAboveLongMessagesReachesTheEnd(messages: Int, lines: Int) async throws {
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "g"),
+      requests: ConversationRecorder().requests)
+    pane.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+    let window = NSWindow(
+      contentRect: pane.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = pane
+    let thread = pane.host.thread
+    func tell(_ rows: [Zeno_ConversationRow]) {
+      var changed = Zeno_ConversationChanged()
+      changed.daemonID = "local"
+      changed.group = "g"
+      changed.rows = rows
+      thread.apply(changed)
+    }
+
+    var unread = Zeno_ConversationRow()
+    unread.unread = true
+    let reply = UInt64(messages + 2)
+    // Uneven heights, which SwiftUI cannot guess from the rows it has drawn.
+    var rows =
+      [tallRow(1), unread]
+      + (2..<reply).map { tallRow($0, lines: lines + Int($0 % 3) * 17) }
+    tell(rows)
+    await until("the thread to open on its unread line") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.seenThrough >= 2
+    }
+    #expect(!thread.atEnd)
+
+    rows.append(tallRow(reply, byYou: true))
+    tell(rows)
+    await until("the reply to bring the end on screen") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.atEnd && thread.seenThrough == reply
+    }
+  }
+
   @Test("a conversation left and shown again opens on its unread line, or at its end")
   func aConversationShownAgainOpensAfresh() async throws {
     let recorder = ConversationRecorder()
