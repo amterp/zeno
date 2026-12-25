@@ -200,6 +200,7 @@ extension MapScreen {
         let shell = try await stage.window(
           MapScene.practice(card),
           over: MapOverlays(banners: [banner], targets: [target], cards: [card.view(on: "target")]))
+        stage.front(shell.window)
         return try await stage.screenshot(of: shell.window)
       }
       let page = card.page
