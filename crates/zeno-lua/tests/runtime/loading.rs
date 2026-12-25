@@ -4,7 +4,7 @@ use serde_json::json;
 use zeno_lua::Limits;
 use zeno_lua::host::{PluginId, PluginSettings, Settings};
 use zeno_lua::loader::{Layer, PluginSource};
-use zeno_lua::runtime::{Call, Caller, Health, LoadOutcome, NotLoaded};
+use zeno_lua::runtime::{Call, Caller, Health, LoadOutcome, NotLoaded, Outcome};
 use zeno_lua::{PLUGIN_API, PLUGIN_API_MINIMUM};
 use zeno_msg::Delivery;
 
@@ -493,16 +493,63 @@ fn a_claimed_built_in_command_is_kept_from_a_package_when_its_plugin_never_loade
     let package = plugin_in(Layer::Package, "widget", init);
     let mut bench = Bench::new();
     bench.runtime.leave_turned_off(PluginId::new("greeter").unwrap());
-    bench.runtime.claim_builtin_commands(["hello".to_string()]);
+    bench.runtime.claim_builtin_commands([greeters_hello()]);
     bench.load(&[plugin_in(Layer::Builtin, "greeter", ""), package.clone()]);
     assert!(bench.runtime.commands().is_empty(), "{:?}", bench.runtime.commands());
 
     let mut listed = package;
     listed.replaces = vec!["hello".to_string()];
     let mut bench = Bench::new();
-    bench.runtime.claim_builtin_commands(["hello".to_string()]);
+    bench.runtime.claim_builtin_commands([greeters_hello()]);
     bench.load(&[listed]);
     assert_eq!(bench.runtime.commands().len(), 1, "listed in `replaces`, it takes the name");
+}
+
+fn greeters_hello() -> String {
+    "hello".to_string()
+}
+
+/// A command whose built-in plugin is not running says so and why, whether the plugin was off from
+/// the start or ran first, and a name nothing claims is still no command.
+#[test]
+fn a_built_in_command_says_why_its_plugin_is_not_running() {
+    let greeter = plugin_in(
+        Layer::Builtin,
+        "greeter",
+        "zeno.command('hello', { summary = 'hi', run = function() print('hi') end })",
+    );
+    let id = PluginId::new("greeter").unwrap();
+    let run = |bench: &mut Bench, name: &str| {
+        bench.runtime.run_command(&[name.to_string()], &Call::from(Caller::Cli))
+    };
+    let refused = |outcome: &Outcome, why: &str| {
+        assert_eq!(outcome.exit, 1, "{outcome:?}");
+        for said in ["`zeno hello`", "`greeter` plugin", why] {
+            assert!(outcome.stderr.contains(said), "{said}: {outcome:?}");
+        }
+    };
+
+    let mut off = Bench::new();
+    let serde_json::Value::Object(root) = json!({ "enabled": false }) else { unreachable!() };
+    let turned_off = PluginSettings { root, ..PluginSettings::default() };
+    off.settings.plugins.insert("greeter".to_string(), turned_off);
+    off.runtime.claim_builtin_commands([greeters_hello()]);
+    off.load(std::slice::from_ref(&greeter));
+    refused(&run(&mut off, "hello"), "`enabled = false` under `[plugins.greeter]` in config.toml");
+    let unknown = run(&mut off, "helo");
+    assert_eq!(unknown.exit, 2);
+    assert!(unknown.stderr.contains("zeno has no command `helo`"), "{unknown:?}");
+
+    let mut stopped = Bench::new();
+    stopped.load(&[greeter]);
+    assert_eq!(run(&mut stopped, "hello").exit, 0);
+    stopped.runtime.disable(&id);
+    refused(&run(&mut stopped, "hello"), "`zeno plugin enable greeter`");
+
+    let mut failed = Bench::new();
+    failed.runtime.claim_builtin_commands([greeters_hello()]);
+    failed.load(&[plugin_in(Layer::Builtin, "greeter", "error('no luck')")]);
+    refused(&run(&mut failed, "hello"), "no luck");
 }
 
 /// `disable --all-user` turns off a user copy that shadowed a built-in plugin, and the built-in
