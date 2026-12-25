@@ -1459,6 +1459,9 @@ pub(crate) struct TerminalPane {
     pub(crate) crash_resume: Option<crate::persist::Resume>,
     /// The agent that left this pane whose shell still owes how it ended.
     pub(crate) left_unsaid: Option<LeftUnsaid>,
+    /// The harness of an agent that has reported its session and that detection has not found:
+    /// what the pane's crash is of, if the agent dies before detection looks.
+    pub(crate) unnamed_agent: Option<String>,
     /// The crash report still being looked for, while the record's crash says one is pending.
     pub(crate) crash_report: Option<crate::crash::ReportSearch>,
     /// The session a resume could not be built for, once that has been logged: later reports
@@ -1816,6 +1819,7 @@ impl Pane {
                 resume_left: None,
                 crash_resume: None,
                 left_unsaid: None,
+                unnamed_agent: None,
                 crash_report: None,
                 resume_missed: None,
                 block: None,

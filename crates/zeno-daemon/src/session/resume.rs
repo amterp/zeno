@@ -85,6 +85,7 @@ pub(super) fn agent_changing(
     let replaced = record.harness.is_some();
     let mut unsaved = replaced && agent_left(record, terminal, pane, agent);
     if agent.is_some() {
+        terminal.unnamed_agent = None;
         // Another agent is here before it was known how the last one ended: not a crash.
         settle_left(record, terminal, None);
         // However the last command in the pane ended, it was not this agent's ending.
@@ -348,13 +349,36 @@ fn settle_left(record: &mut proto::Pane, terminal: &mut TerminalPane, exit: Opti
     true
 }
 
+/// An agent that reported its session and that detection never found has ended with `exit`. It is
+/// written down as crashed if it did; true when that changed `record`. One that quit leaves the
+/// pane as it was.
+fn unnamed_agent_ended(
+    record: &mut proto::Pane,
+    terminal: &mut TerminalPane,
+    exit: Option<Exit>,
+) -> bool {
+    let Some(harness) = terminal.unnamed_agent.take() else { return false };
+    let restarting = terminal.io.discards().is_restarting();
+    let Some(status) = crash::crashed(exit, clock::now_ms(), restarting) else { return false };
+    let resume = terminal.resume.take();
+    terminal.session_id = None;
+    terminal.session_group = None;
+    terminal.context_session = None;
+    let name = record.pane.clone();
+    agent_crashed(record, terminal, &name, harness, status, resume.as_ref());
+    terminal.describe_session(record);
+    true
+}
+
 impl Session {
     /// The shell of the pane at `index` has said how the agent that left it ended, or will not say.
     pub(super) fn agent_ended(&mut self, index: usize, exit: Option<Exit>) {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
         let before_shown = pane.record.shown_state();
-        if !settle_left(&mut pane.record, terminal, exit) {
+        let changed = settle_left(&mut pane.record, terminal, exit)
+            || unnamed_agent_ended(&mut pane.record, terminal, exit);
+        if !changed {
             return;
         }
         state_since::date_idle(before_shown, &mut pane.record, clock::now_ms());
@@ -391,6 +415,14 @@ impl Session {
             return None;
         }
         let id = Some(said).filter(|id| !id.is_empty());
+        if id.is_some() && pane.record.harness.is_none() && pane.record.crash.is_none() {
+            terminal.unnamed_agent = Some(agent.to_string());
+            let one_command =
+                pane.record.command.as_deref().is_none_or(crate::command_status::runs_one_command);
+            terminal.io.screen().program_status.command(|command| {
+                command.unnamed_agent_reported(clock::now_ms(), one_command);
+            });
+        }
         let dropped_prompt = id.is_some()
             && drop_first_prompt_for_other_harness(terminal, manifests.as_deref(), agent);
         // An empty id asks for the session to be forgotten, and the one a pane shows for a
