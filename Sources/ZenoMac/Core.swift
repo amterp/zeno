@@ -3263,9 +3263,13 @@ public enum Core {
     return answer
   }
 
-  static func canvas(_ pane: PaneKey, in window: String) -> CanvasInfo? {
+  static func roster(of window: String) -> Roster? {
     guard let shown = read(window: window, through: dispatcher), shown.hasRoster else { return nil }
-    return Roster(shown.roster).panes.first { $0.key == pane }?.canvas
+    return Roster(shown.roster)
+  }
+
+  static func canvas(_ pane: PaneKey, in window: String) -> CanvasInfo? {
+    roster(of: window)?.panes.first { $0.key == pane }?.canvas
   }
 
   static func unopenedCanvasWindow(_ pane: PaneKey, from window: String) -> String? {
@@ -3629,10 +3633,12 @@ public enum Core {
     /// For a fresh window: the machine its first tab is asked of, and a tab to open onto instead.
     public let daemon: String
     public let tab: String
+    /// Where a person put it, or nil for wherever the core says.
+    public let frame: CGRect?
 
     public init(
       name: String, show: String, fresh: Bool, any: Bool = false, daemon: String = "",
-      tab: String = ""
+      tab: String = "", frame: CGRect? = nil
     ) {
       self.name = name
       self.show = show
@@ -3640,6 +3646,7 @@ public enum Core {
       self.any = any
       self.daemon = daemon
       self.tab = tab
+      self.frame = frame
     }
   }
 

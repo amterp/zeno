@@ -2180,6 +2180,36 @@ final class SidebarTable: NSTableView {
   override func menu(for event: NSEvent) -> NSMenu? {
     rowMenu?(row(at: convert(event.locationInWindow, from: nil)))
   }
+
+  /// The drag of a pane's row, for when it leaves the window. A tab's caption has none.
+  private(set) var dragOut: PaneDragOut?
+
+  override func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+    super.draggingSession(session, willBeginAt: screenPoint)
+    let carried = session.draggingPasteboard
+    dragOut =
+      if carried.string(forType: SidebarView.draggedTab) == nil,
+        let pane = carried.string(forType: PaneDrop.type).flatMap(PaneDrop.pane(fromPayload:)),
+        let source = window?.delegate as? PaneDragSource
+      {
+        PaneDragOut(pane, from: source)
+      } else {
+        nil
+      }
+  }
+
+  override func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+    // Not passed to super: NSTableView declares this and does not implement it.
+    dragOut?.moved(session)
+  }
+
+  override func draggingSession(
+    _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
+  ) {
+    super.draggingSession(session, endedAt: screenPoint, operation: operation)
+    dragOut?.ended(session, operation: operation)
+    dragOut = nil
+  }
 }
 
 extension SidebarView: NSTableViewDataSource, NSTableViewDelegate {

@@ -525,8 +525,14 @@ and lynx", and Show draws them again. A banner you are writing a reply in is nev
 
 You can drop a pane on another pane's edge, a pane row, or a tab caption across machines. The
 dragged pane keeps running on its own machine and moves within the layout. You can also drop a
-pane on an edge in another Zeno window. Dropping on itself, outside any window, on a divider, or
-on empty space does nothing, and `Escape` cancels.
+pane on an edge in another Zeno window. Dropping on itself, on a divider, or on empty space in a
+window does nothing, and `Escape` cancels.
+
+Drop a pane outside every Zeno window, on the desktop or another app, to open it in a new window
+there. Drag it by its header or by its row in the agent list; a tab caption does not do this. Past
+the window's edge, what follows the pointer becomes the new window's outline. The pane keeps running,
+on the machine it was on. If it is the only pane in its window, the window itself moves there, except
+in full screen, where nothing happens.
 
 An exchange rather than an insertion, because an arrangement has no "between": two panes side
 by side can trade places, and there is no other reading of dragging one onto the other. Nothing

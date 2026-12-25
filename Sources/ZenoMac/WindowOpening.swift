@@ -69,7 +69,9 @@ public final class WindowOpening {
       Beep.play()
       return
     }
-    open(arrangement: arrangement, show: asked.show, daemon: asked.daemon, tab: asked.tab)
+    open(
+      arrangement: arrangement, show: asked.show, daemon: asked.daemon, tab: asked.tab,
+      at: asked.frame)
   }
 
   /// Brings the app forward onto the window in front, or opens one when none is open: what a
@@ -96,7 +98,10 @@ public final class WindowOpening {
   }
 
   /// Opens a window onto an arrangement no window here has open.
-  private func open(arrangement: String, show: String, daemon: String = "", tab: String = "") {
+  private func open(
+    arrangement: String, show: String, daemon: String = "", tab: String = "",
+    at frame: CGRect? = nil
+  ) {
     guard let name = Core.open(arrangement: arrangement, show: show, daemon: daemon, tab: tab)
     else {
       Beep.play()
@@ -109,7 +114,7 @@ public final class WindowOpening {
     let window = ZenoWindow(renderer: renderer, executable: executable)
     adopt(window, arrangement: arrangement)
     window.opened(as: name)
-    window.show()
+    window.show(at: frame)
     // Asked for from outside the app as often as from inside it - `zeno window new` in a
     // terminal, a notification about a closed window's agent - and a window opened behind
     // whatever is in front is not one anybody can see they got.

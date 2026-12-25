@@ -758,11 +758,15 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       contents: preview)
     dragging = true
     showHover()
+    dragOut = (window?.delegate as? PaneDragSource).map { PaneDragOut(pane, from: $0) }
     let session = beginDraggingSession(with: [dragged], event: event, source: self)
     // A drop nowhere ends there, as Ghostty's does, rather than sliding back to remind
     // somebody of a drag they already know they abandoned.
     session.animatesToStartingPositionsOnCancelOrFail = false
   }
+
+  /// The drag under way, for when it leaves the window.
+  private(set) var dragOut: PaneDragOut?
 
   var onFloatingDrag: ((NSEvent, FloatingDragPhase) -> Void)? {
     didSet {
@@ -792,6 +796,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
 
   func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
     NSCursor.closedHand.set()
+    dragOut?.moved(session)
   }
 
   func draggingSession(
@@ -799,6 +804,8 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   ) {
     dragging = false
     showHover()
+    dragOut?.ended(session, operation: operation)
+    dragOut = nil
   }
 
   /// An open hand where a press drags the pane, and the arrow on the buttons and where a press
