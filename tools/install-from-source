@@ -38,10 +38,9 @@ else
         need "Install Xcode's Metal compiler: xcodebuild -downloadComponent MetalToolchain"
 fi
 # rust-toolchain.toml picks the compiler only through rustup's own cargo, which is a link to rustup.
-# Homebrew's Rust can come first on PATH, even in the directory a rustup is found in.
-rustup=$(command -v rustup || true)
+# Homebrew's Rust can come first on PATH, and Homebrew leaves its rustup off PATH to avoid a clash.
 rust_dir=
-for dir in "$(dirname "$rustup")" "$(dirname "$(realpath "$rustup" 2>/dev/null)")" "$cargo_bin"; do
+for dir in "$(dirname "$(command -v rustup)")" "$cargo_bin" "${HOMEBREW_PREFIX:-/opt/homebrew}/opt/rustup/bin"; do
     if [ "$dir/cargo" -ef "$dir/rustup" ]; then
         rust_dir=$dir
         break
