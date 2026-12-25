@@ -49,15 +49,52 @@ pub(crate) struct Compaction {
     /// counted as queued, so that a wait for the agent to rest does not end on the state it
     /// had before the compaction began.
     taken_unheard: bool,
+    /// Prompts a person's or a program's request was to be followed by that will not be typed,
+    /// not yet handed on.
+    lost: Vec<Lost>,
 }
 
-/// Which context a pane's agent is in: the generation on its record, and how many sessions its
-/// harness has reported beginning.
-type Context = (u64, u64);
+/// Why a prompt that was to follow a compaction or a clear will not be typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lost {
+    ContextMoved,
+    /// It, or the line it was to follow, was typed or tried and not seen taken.
+    GivenUp,
+    AgentLeft,
+}
+
+impl Lost {
+    /// What happened, as a clause.
+    pub(crate) fn why(self) -> &'static str {
+        match self {
+            Lost::ContextMoved => "its agent's context changed again before the prompt was typed",
+            Lost::GivenUp => "its agent was not seen to take what Zeno typed",
+            Lost::AgentLeft => "its agent left the pane",
+        }
+    }
+}
+
+/// Which context a pane's agent is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Context {
+    /// The generation on the pane's record.
+    generation: u64,
+    /// How many sessions its harness has reported beginning.
+    sessions_begun: u64,
+    /// The session its harness last named.
+    session: Option<String>,
+}
 
 /// The context a prompt owed is for: the one its line produced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// A harness can tell of one clear in several reports, each of which moves the context: Claude
+/// Code runs a hook to forget the old session's facts, another to say the context was cleared and
+/// a third to name the new session, and its statusline names it too, in any order. So where a
+/// clear's harness names its sessions, only the name of another one is another context.
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Produced {
+    /// The line cleared the context rather than compacting it.
+    clears: bool,
     /// The context the line was typed in, once one has been seen.
     typed_in: Option<Context>,
     /// The first other context seen since, which is taken to be the line's own doing: no harness
@@ -66,16 +103,28 @@ struct Produced {
 }
 
 impl Produced {
-    fn saw(&mut self, now: Context) {
-        match self.typed_in {
-            None => self.typed_in = Some(now),
-            Some(typed_in) if self.own.is_none() && now != typed_in => self.own = Some(now),
+    fn saw(&mut self, now: &Context) {
+        match &self.typed_in {
+            None => self.typed_in = Some(now.clone()),
+            Some(typed_in) if self.own.is_none() && !self.same(typed_in, now) => {
+                self.own = Some(now.clone());
+            }
             Some(_) => {}
         }
     }
 
-    fn is(&self, now: Context) -> bool {
-        self.own.or(self.typed_in).is_none_or(|context| context == now)
+    fn is(&self, now: &Context) -> bool {
+        self.own.as_ref().or(self.typed_in.as_ref()).is_none_or(|context| self.same(context, now))
+    }
+
+    fn same(&self, context: &Context, now: &Context) -> bool {
+        let names_sessions = self.typed_in.as_ref().is_some_and(|typed| typed.session.is_some());
+        if self.clears && names_sessions {
+            // Between two sessions a pane can hold neither's name.
+            now.session.is_none() || now.session == context.session
+        } else {
+            (context.generation, context.sessions_begun) == (now.generation, now.sessions_begun)
+        }
     }
 }
 
@@ -282,14 +331,18 @@ impl Compaction {
         false
     }
 
+    fn context(&self, pane: &PaneFacts, generation: u64) -> Context {
+        Context { generation, sessions_begun: self.sessions_begun, session: pane.session.clone() }
+    }
+
     /// The pane is as `pane` says, in the context generation `generation`. A line not yet typed
     /// whose `expect` says otherwise is not typed. A prompt owed is held to the context its line
     /// produced instead, since the line changed the session and the generation by design.
     pub(crate) fn recheck(&mut self, pane: &PaneFacts, generation: u64) {
-        let now = (generation, self.sessions_begun);
+        let now = self.context(pane, generation);
         if let Some(wanted) = &mut self.wanted {
             match &mut wanted.dispatched {
-                Some(produced) => produced.saw(now),
+                Some(produced) => produced.saw(&now),
                 None => {
                     if let Err(word) = wanted.expect.of_the_record().check(pane) {
                         let wanted = self.wanted.take().expect("just matched");
@@ -299,9 +352,10 @@ impl Compaction {
             }
         }
         if let Some(then) = &mut self.follow_up {
-            then.produced.saw(now);
-            if !then.produced.is(now) {
+            then.produced.saw(&now);
+            if !then.produced.is(&now) {
                 let then = self.follow_up.take().expect("just matched");
+                self.lose(then.ticket.as_ref(), Lost::ContextMoved);
                 let nothing = Ending::guard(GuardWord::ContextGeneration);
                 self.end(then.ticket, stopped(then.dispatched, nothing).at(VerbStep::Then));
             }
@@ -346,12 +400,13 @@ impl Compaction {
         }
     }
 
-    /// The line numbered `serial` was typed in the context generation `generation`: past taking
-    /// back, it ends as the typist sees it.
-    pub(crate) fn dispatched(&mut self, serial: u64, generation: u64) {
-        let now = (generation, self.sessions_begun);
+    /// The line numbered `serial` was typed while the pane was as `pane` says, in the context
+    /// generation `generation`: past taking back, it ends as the typist sees it.
+    pub(crate) fn dispatched(&mut self, serial: u64, pane: &PaneFacts, generation: u64) {
+        let now = self.context(pane, generation);
         if let Some(wanted) = self.wanted.as_mut().filter(|wanted| wanted.serial == serial) {
-            wanted.dispatched = Some(Produced { typed_in: Some(now), own: None });
+            wanted.dispatched =
+                Some(Produced { clears: wanted.clears, typed_in: Some(now), own: None });
         }
         if let Some(then) = self.follow_up.as_mut().filter(|then| then.serial == serial) {
             then.dispatched = true;
@@ -370,20 +425,24 @@ impl Compaction {
         generation: u64,
         held: bool,
     ) -> bool {
-        let now = (generation, self.sessions_begun);
+        let now = self.context(pane, generation);
         if let Some(wanted) = self.wanted.as_ref().filter(|wanted| wanted.serial == serial) {
             if held && wanted.expect.of_the_record().check(pane).is_ok() {
                 return true;
             }
             let wanted = self.wanted.take().expect("just matched");
+            if wanted.then.is_some() {
+                self.lose(wanted.ticket.as_ref(), Lost::ContextMoved);
+            }
             self.end(wanted.ticket, Ending::unknown(Reason::Interrupted));
             return false;
         }
         if let Some(then) = self.follow_up.as_ref().filter(|then| then.serial == serial) {
-            if then.produced.is(now) {
+            if then.produced.is(&now) {
                 return true;
             }
             let then = self.follow_up.take().expect("just matched");
+            self.lose(then.ticket.as_ref(), Lost::ContextMoved);
             self.end(then.ticket, Ending::unknown(Reason::Interrupted).at(VerbStep::Then));
         }
         false
@@ -398,7 +457,11 @@ impl Compaction {
             let wanted = self.wanted.take().expect("just matched");
             let compacts = !wanted.clears;
             self.taken_unheard |= compacts;
-            let produced = wanted.dispatched.unwrap_or(Produced { typed_in: None, own: None });
+            let produced = wanted.dispatched.unwrap_or(Produced {
+                clears: wanted.clears,
+                typed_in: None,
+                own: None,
+            });
             match wanted.then {
                 None => self.end(wanted.ticket, Ending::done()),
                 Some(prompt) => {
@@ -432,11 +495,15 @@ impl Compaction {
         if self.wanted.as_ref().is_some_and(|wanted| wanted.serial == serial) {
             let wanted = self.wanted.take().expect("just matched");
             let typed = wanted.dispatched.is_some();
+            if wanted.then.is_some() {
+                self.lose(wanted.ticket.as_ref(), Lost::GivenUp);
+            }
             self.end(wanted.ticket, stopped(typed, Ending::gave_up(Reason::NotReady)));
             return wanted.then;
         }
         if self.follow_up.as_ref().is_some_and(|then| then.serial == serial) {
             let then = self.follow_up.take().expect("just matched");
+            self.lose(then.ticket.as_ref(), Lost::GivenUp);
             let ending = stopped(then.dispatched, Ending::gave_up(Reason::NotReady));
             self.end(then.ticket, ending.at(VerbStep::Then));
         }
@@ -482,6 +549,14 @@ impl Compaction {
 
     /// The agent went: what was wanted of it is not the next one's.
     pub(crate) fn agent_left(&mut self) {
+        let owed = match (&self.wanted, &self.follow_up) {
+            (Some(wanted), _) => wanted.then.as_ref().map(|_| wanted.ticket.clone()),
+            (None, Some(then)) => Some(then.ticket.clone()),
+            (None, None) => None,
+        };
+        if let Some(ticket) = owed {
+            self.lose(ticket.as_ref(), Lost::AgentLeft);
+        }
         self.drop_queued(Reason::NoAgent);
     }
 
@@ -504,6 +579,18 @@ impl Compaction {
     /// What became of the requests that named their use since this was last asked.
     pub(crate) fn take_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
+    }
+
+    /// The prompts lost since this was last asked.
+    pub(crate) fn take_lost(&mut self) -> Vec<Lost> {
+        std::mem::take(&mut self.lost)
+    }
+
+    /// A plugin hears how its request ended, so only another's prompt is noted.
+    fn lose(&mut self, ticket: Option<&Ticket>, lost: Lost) {
+        if ticket.is_none_or(|ticket| ticket.rank != Rank::Plugin) {
+            self.lost.push(lost);
+        }
     }
 
     fn drop_queued(&mut self, reason: Reason) {
@@ -536,7 +623,7 @@ mod tests {
     fn type_now(compaction: &mut Compaction, serial: u64, generation: u64) -> bool {
         let wanted = compaction.starting(serial, clock::now()).is_some();
         if wanted {
-            compaction.dispatched(serial, generation);
+            compaction.dispatched(serial, &pane("s1", generation), generation);
         }
         wanted
     }
@@ -826,6 +913,40 @@ mod tests {
         after.session_began();
         after.recheck(&pane("s3", 3), 3);
         assert_eq!(after.pending(), Pending::Nothing);
+    }
+
+    /// Claude Code's hooks for one clear run side by side.
+    #[test]
+    fn several_reports_of_one_new_session_are_one_context() {
+        let mut compaction = Compaction::default();
+        compaction.ask(clear("/clear", Some("read brief.md"))).unwrap();
+        take(&mut compaction);
+        compaction.session_began();
+        compaction.recheck(&pane("s1", 1), 1);
+        compaction.recheck(&pane("s1", 2), 2);
+        compaction.recheck(&pane("s2", 3), 3);
+        compaction.session_began();
+        compaction.recheck(&pane("s2", 3), 3);
+        assert_eq!(line(&compaction).as_deref(), Some("read brief.md"));
+        assert_eq!(compaction.take_lost(), []);
+
+        compaction.recheck(&pane("s3", 4), 4);
+        assert_eq!(compaction.pending(), Pending::Nothing, "somebody cleared it again");
+        assert_eq!(compaction.take_lost(), [Lost::ContextMoved]);
+    }
+
+    #[test]
+    fn a_plugins_lost_prompt_is_told_by_its_ending_alone() {
+        let mut compaction = Compaction::default();
+        compaction.ask(plugins("u1", clear("/clear", Some("read brief.md")))).unwrap();
+        compaction.agent_left();
+        assert_eq!(compaction.take_lost(), []);
+        compaction.ask(clear("/clear", Some("read brief.md"))).unwrap();
+        compaction.agent_left();
+        assert_eq!(compaction.take_lost(), [Lost::AgentLeft]);
+        compaction.ask(clear("/clear", None)).unwrap();
+        compaction.agent_left();
+        assert_eq!(compaction.take_lost(), [], "nothing was to follow it");
     }
 
     #[test]

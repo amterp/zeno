@@ -14,6 +14,7 @@ mod compacts;
 mod doorbell;
 mod helper_facts;
 mod holding;
+mod lost_prompts;
 mod notices;
 mod parents;
 pub(crate) mod peer;

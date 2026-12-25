@@ -463,12 +463,13 @@ impl Session {
             return Dispatched::NotWanted;
         }
         let generation = self.panes[index].record.context_generation;
+        let facts = record_facts(&self.panes[index].record);
         let Some(terminal) = self.panes[index].body.terminal_mut() else {
             return Dispatched::NotWanted;
         };
         let typed = Dispatched::typed_if(type_it());
         if typed == Dispatched::Typed {
-            terminal.compaction.dispatched(serial, generation);
+            terminal.compaction.dispatched(serial, &facts, generation);
         }
         typed
     }
@@ -572,6 +573,18 @@ impl Session {
             self.pending_changed(index);
         }
         next
+    }
+
+    /// The prompts lost since this was last asked, each with the pane it was for.
+    pub(crate) fn take_lost_prompts(&mut self) -> Vec<(String, compaction::Lost)> {
+        self.panes
+            .iter_mut()
+            .flat_map(|pane| {
+                let name = &pane.record.pane;
+                let lost = pane.body.terminal_mut().map(|terminal| terminal.compaction.take_lost());
+                lost.into_iter().flatten().map(|lost| (name.clone(), lost)).collect::<Vec<_>>()
+            })
+            .collect()
     }
 
     /// Hands on what became of the compactions and clears asked of `pane` as verbs: to the
