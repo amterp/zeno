@@ -2077,6 +2077,74 @@ fn a_window_onto_a_machine_or_tab_nobody_has_is_refused() {
     assert!(asked_for().is_empty(), "the shell was asked for a window");
 }
 
+/// A daemon that is stopping, or bringing its tabs back, says so of one tab at a time, so a window
+/// is without the tab it shows for a moment. It goes back to that tab once it returns.
+#[test]
+fn each_window_still_shows_its_tab_once_its_daemon_has_restarted() {
+    let _turn = zeno::testing::fresh_session();
+    zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let mut daemon = Daemon::start_built();
+    two_windows(&daemon);
+    let chosen = ["window-1", "window-2"].map(|window| {
+        let first = showing_in(window).expect("the window shows a tab");
+        for _ in 0..2 {
+            assert_ok(&answer(&in_window(
+                window,
+                request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+            )));
+        }
+        let middle = listed(window)[1].clone();
+        assert_ok(&answer(&in_window(
+            window,
+            request::Payload::FocusTab(FocusTab { tab_id: middle.clone(), ..FocusTab::default() }),
+        )));
+        until(
+            &format!("{window} to show its second tab"),
+            || showing_in(window).as_deref() == Some(middle.as_str()),
+            || format!("{window} shows {:?}", showing_in(window)),
+        );
+        assert_ne!(middle, first);
+        (window, middle)
+    });
+    // Only what the daemon wrote down comes back.
+    let tabs: Vec<String> = ["window-1", "window-2"].into_iter().flat_map(listed).collect();
+    assert_eq!(tabs.len(), 6);
+    let state = daemon.root().join("daemon.state.json");
+    until(
+        "the daemon to write every tab down",
+        || {
+            std::fs::read_to_string(&state)
+                .is_ok_and(|saved| tabs.iter().all(|tab| saved.contains(tab.as_str())))
+        },
+        || std::fs::read_to_string(&state).unwrap_or_default(),
+    );
+
+    // Stopping closes every tab with the window still connected, where a kill says nothing.
+    // SAFETY: signals the daemon this test started, which is not reaped yet.
+    unsafe { libc::kill(daemon.pid().cast_signed(), libc::SIGTERM) };
+    daemon.wait_for_exit();
+    let tabs_listed = || ["window-1", "window-2"].map(|window| listed(window).len());
+    until(
+        "both windows to lose their tabs",
+        || tabs_listed() == [0, 0],
+        || format!("the windows list {:?} tabs", tabs_listed()),
+    );
+    daemon.restart();
+
+    until(
+        "both windows to hold their tabs on the restarted daemon",
+        || tabs_listed() == [3, 3],
+        || format!("the windows list {:?} tabs", tabs_listed()),
+    );
+    for (window, tab) in &chosen {
+        until(
+            &format!("{window} to show the tab it showed before"),
+            || showing_in(window).as_ref() == Some(tab),
+            || format!("{window} shows {:?} of {:?}", showing_in(window), listed(window)),
+        );
+    }
+}
+
 /// The first window open onto the daemon's one tab, and a second opened beside it onto a tab it
 /// asked for. Answers the two tabs, first window's first.
 fn two_windows(daemon: &Daemon) -> (String, String) {
