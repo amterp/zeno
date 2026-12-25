@@ -12,7 +12,7 @@ import AppKit
 ///
 /// A question ends when it is answered, when Escape dismisses it, when its window closes, or when
 /// its daemon's connection is lost. It outlasts losing the keyboard, so somebody can go and look up
-/// what it asks for.
+/// what it asks for. Text typed for a plugin that never got it stays up to be copied or discarded.
 @MainActor
 final class PluginPrompts {
   private let panel: PickerPanel
@@ -20,6 +20,7 @@ final class PluginPrompts {
   private weak var window: NSWindow?
   private let willShow: () -> Void
   private let refused: (String) -> Void
+  private let copy: (String) -> Void
   /// Told how an action ended: `.done` or `.failed`, never a question.
   typealias Ended = @MainActor (Core.PluginActionStep) -> Void
 
@@ -27,6 +28,14 @@ final class PluginPrompts {
   private struct Question {
     let prompt: Core.PluginPrompt
     let ended: Ended?
+    /// What was typed in answer, once the plugin turned out not to have got it. The action has
+    /// ended by then.
+    var unsent: Unsent?
+  }
+
+  private struct Unsent {
+    let text: String
+    let reason: String
   }
 
   private var shown: Question?
@@ -41,16 +50,22 @@ final class PluginPrompts {
   private var windowHasClosed = false
 
   /// `willShow` is called as a question goes up, `openLink` with a link pressed in one and the
-  /// daemon that asked it, and `refused` with why an action failed.
+  /// daemon that asked it, `copy` with text the person copies out of a question, and `refused`
+  /// with why an action failed.
   init(
     window: NSWindow, panel: PickerPanel = PickerPanel(), confirming: ConfirmPanel = ConfirmPanel(),
     willShow: @escaping () -> Void = {}, openLink: @escaping (URL, String) -> Void = { _, _ in },
+    copy: @escaping (String) -> Void = { text in
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(text, forType: .string)
+    },
     refused: @escaping (String) -> Void
   ) {
     self.window = window
     self.panel = panel
     self.confirming = confirming
     self.willShow = willShow
+    self.copy = copy
     self.refused = refused
     panel.closesOnLosingTheKeyboard = false
     panel.onQuery = { [weak self] query in self?.list(query) ?? [] }
@@ -104,14 +119,17 @@ final class PluginPrompts {
     let open = [shown].compactMap { $0 } + queued
     shown = nil
     queued = []
-    for question in open { send(.windowClosed, to: question) }
+    for question in open where question.unsent == nil { send(.windowClosed, to: question) }
   }
 
   /// The connection to a daemon ended, and the daemon ended its questions with it.
   func connectionLost(to daemonID: String) {
-    var lost = queued.filter { $0.prompt.daemonID == daemonID }
-    queued.removeAll { $0.prompt.daemonID == daemonID }
-    if let asked = shown, asked.prompt.daemonID == daemonID {
+    let isLost = { (question: Question) in
+      question.prompt.daemonID == daemonID && question.unsent == nil
+    }
+    var lost = queued.filter(isLost)
+    queued.removeAll(where: isLost)
+    if let asked = shown, isLost(asked) {
       lost.append(asked)
       shown = nil
       close(returningKeyboard: panel.holdsKeyboard || confirming.holdsKeyboard)
@@ -132,9 +150,9 @@ final class PluginPrompts {
     switch step {
     case .done:
       ended?(step)
-    case .failed(let reason):
+    case .failed(let reason), .undelivered(let reason):
       if let ended {
-        ended(step)
+        ended(.failed(reason))
       } else if !windowHasClosed {
         refused(reason)
       }
@@ -155,6 +173,12 @@ final class PluginPrompts {
     let heading = PickerPanel.Heading(title: prompt.title, source: prompt.plugin)
     // Somebody typing in another window by now keeps their keyboard.
     let takingKeyboard = window.isKeyWindow
+    if let unsent = question.unsent {
+      confirming.show(
+        Self.keeping(unsent), over: window, heading: heading, dismissLabel: "Discard",
+        takingKeyboard: takingKeyboard)
+      return
+    }
     switch prompt.asks {
     case .pick(let pick):
       ticked = Set(pick.multiple ? pick.options.indices.filter { pick.options[$0].selected } : [])
@@ -168,6 +192,19 @@ final class PluginPrompts {
         takingKeyboard: takingKeyboard)
     case .confirm(let confirm):
       confirming.show(confirm, over: window, heading: heading, takingKeyboard: takingKeyboard)
+    }
+  }
+
+  /// Offers text the plugin never got, with a button that copies it.
+  private static func keeping(_ unsent: Unsent) -> Zeno_PluginConfirm {
+    .with {
+      $0.body = [
+        .with { $0.paragraph.runs = [.with { $0.text = unsent.reason }] },
+        .with { $0.code.text = unsent.text },
+      ]
+      $0.label = "Copy"
+      $0.tone = .warning
+      $0.returnConfirms = true
     }
   }
 
@@ -203,11 +240,29 @@ final class PluginPrompts {
   private func answer(_ answer: Core.PluginAnswer) {
     guard let question = shown else { return }
     shown = nil
-    send(answer, to: question)
+    if let unsent = question.unsent {
+      if case .confirmed = answer { copy(unsent.text) }
+    } else {
+      send(answer, to: question)
+    }
     showNext()
   }
 
   private func send(_ answer: Core.PluginAnswer, to question: Question) {
-    Core.answerPluginPrompt(question.prompt, answer) { self.took($0, ended: question.ended) }
+    Core.answerPluginPrompt(question.prompt, answer) { step in
+      if case .undelivered(let reason) = step, case .given(let text) = answer,
+        case .input = question.prompt.asks, !text.isEmpty, !self.windowHasClosed
+      {
+        self.keep(Unsent(text: text, reason: reason), of: question)
+      } else {
+        self.took(step, ended: question.ended)
+      }
+    }
+  }
+
+  private func keep(_ unsent: Unsent, of question: Question) {
+    question.ended?(.failed(unsent.reason))
+    queued.insert(Question(prompt: question.prompt, ended: nil, unsent: unsent), at: 0)
+    showNext()
   }
 }

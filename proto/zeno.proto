@@ -888,6 +888,12 @@ message SearchPluginPrompt {
   PluginPick pick = 2;
 }
 
+// The plugin never got an AnswerPluginPrompt, as when it stopped or reloaded while its question was
+// open. A handler that got its answer and then failed is a Failure.
+message PluginAnswerUndelivered {
+  string reason = 1;
+}
+
 message PluginPromptMatches {
   // Positions in the pick's options, in the order to list them. Those of one section are together.
   repeated uint32 options = 1;
@@ -3377,6 +3383,7 @@ message Response {
     ActionsList actions = 72;
     PluginPrompt plugin_prompt = 92;
     PluginPromptMatches plugin_prompt_matches = 93;
+    PluginAnswerUndelivered plugin_answer_undelivered = 161;
     PaneLinkOpening pane_link_opening = 94;
     Adopted adopted = 95;
     ContextMenuActions context_menu_actions = 96;

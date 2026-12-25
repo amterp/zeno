@@ -1246,6 +1246,8 @@ public enum Core {
     case done(text: String, json: String?)
     case asks(PluginPrompt)
     case failed(String)
+    /// The plugin never got the answer to its question.
+    case undelivered(String)
 
     init(_ answer: Zeno_Response.OneOf_Payload?) {
       switch answer {
@@ -1264,6 +1266,7 @@ public enum Core {
           PluginPrompt(
             daemonID: prompt.daemonID, id: prompt.id, plugin: prompt.plugin, title: prompt.title,
             asks: asks))
+      case .pluginAnswerUndelivered(let undelivered): self = .undelivered(undelivered.reason)
       case .failure(let failure): self = .failed(failure.reason)
       case .unanswered(let unanswered): self = .failed(unanswered.reason)
       default: self = .failed("Zeno did not receive an action result.")

@@ -3766,7 +3766,12 @@ fn answer_plugin_prompt(answered: proto::AnswerPluginPrompt) -> Response {
     };
     match session::answer_plugin_prompt(&daemon, answered.id, answer) {
         Ok(step) => plugin_action_stepped(&daemon, step).unwrap_or_else(Response::failure),
-        Err(refusal) => plugin_action_refused(refusal),
+        Err(Refusal::Unanswered { detail, .. }) => Response::unanswered(detail),
+        Err(refusal) => Response {
+            payload: Some(response::Payload::PluginAnswerUndelivered(
+                proto::PluginAnswerUndelivered { reason: refusal.to_string() },
+            )),
+        },
     }
 }
 
