@@ -45,7 +45,7 @@ fn a_second_message_updates_the_asking_preview_without_moving_it() {
     assert_eq!(first.group, "g");
     assert_eq!(first.alert, "message");
     assert!(first.since_ms > 0);
-    post(&mut control, "a", "@human", "second message");
+    post(&mut control, "a", "@human", "second **message**");
     until(
         "the second preview",
         || {
