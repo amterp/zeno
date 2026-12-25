@@ -1,7 +1,7 @@
 id = "claude"
-version = "2026.12.24.2"
+version = "2026.12.25.1"
 min_engine_version = 25
-updated_at = "2026-12-24T00:00:00Z"
+updated_at = "2026-12-25T00:00:00Z"
 aliases = ["claude-code"]
 
 # The lower rule starts at the left edge. Draft continuations and status lines are indented.
@@ -253,6 +253,18 @@ shows = "a menu opened from its prompt"
 # /hooks' own submenus too: an event's matchers ("PreToolUse - Matchers"), and a matcher's
 # hooks ("PreToolUse - Matcher: Bash").
 regex = ['(?i)esc\s+to\s+cancel', '(?im)\A\s*(hooks|manage mcp servers|memory|\w+ - matchers|\w+ - matcher: .*)[ \t]*$']
+
+# The same menus from 2.1.358, which draws them under a ▔ border and closes them with "esc to close",
+# or "esc to go back" from a hook opened in /hooks. The key is whichever one the person bound
+# (docs/observations/claude-code-2.1.358.md, section 4).
+[[rules]]
+id = "own_panel"
+state = "unknown"
+priority = 1160
+region = "panel"
+skip_state_update = true
+shows = "a menu opened from its prompt"
+regex = ['(?i)\A\s*(?:hooks|\w+ hook|mcp servers|memory)[ \t]*\n', '(?i)\S\s+to\s+(?:close|go\s+back)\s*\z']
 
 [[rules]]
 id = "live_blocked_form"

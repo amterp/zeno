@@ -41,5 +41,16 @@ footer says how to select, navigate and cancel, at 42 it is "enter to select · 
 only "esc to cancel". Its first row under the horizontal rule is "Ask · " and the question's header
 at each width.
 
-The `/hooks`, `/mcp` and `/memory` menus end in "n to close" rather than the "esc to cancel" of
-earlier versions. They were recorded at 20 and 28 columns only.
+## 4. Its own menus close with "esc to close", or with the key the person bound
+
+Recorded with `tools/detection-capture.py --harness claude-menus --size` at 20, 28, 40 and 100 columns and 50
+rows, with a config of its own and no credentials. The corpus holds the screens at 20, 28 and 100
+columns.
+
+`/hooks`, `/mcp` and `/memory` draw a `▔` border where earlier versions drew a horizontal rule, and end in
+"esc to close" where those said "esc to cancel". A hook opened from `/hooks` ends in "esc to go back". The
+titles are "Hooks", "Command hook", "MCP servers" and "Memory". This is so at every width. A narrow
+pane leaves out the navigation hints and wraps the footer.
+
+The footer names the key bound to `confirm:no` in `keybindings.json`. Recorded with a person's own
+bindings, which bind `n` too, the same menus said "n to close" and "n to go back".
