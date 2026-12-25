@@ -2918,7 +2918,7 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
     for pane in tabView.onScreen {
       guard let conversation = tabView.chrome(for: pane)?.content as? ConversationPaneView,
         conversation.group == group, let hosting = conversation.host.hosting,
-        let rect = conversation.host.thread.messageRects[number]
+        let rect = conversation.host.rect(ofMessage: number)
       else { continue }
       return (.view(hosting, rect: rect), covers(over: pane, in: root))
     }
