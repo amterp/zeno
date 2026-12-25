@@ -1464,9 +1464,13 @@ mod tests {
         let window = zeno_proto::Window { daemons: vec![silent], ..Default::default() };
         let mut local = crate::render::Local::default();
         let patience = Duration::from_millis(50);
+        let began = Instant::now();
         inspect_window_within(&window, None, &BTreeMap::new(), &mut local, patience);
+        let took = began.elapsed();
         let _ = std::fs::remove_dir_all(&directory);
         assert!(local.troubled_plugins.is_empty());
+        // Well over the patience, for a busy machine, and under the 5 s a handshake is given.
+        assert!(took < Duration::from_secs(3), "it took {took:?}");
     }
 
     /// A package plugin says which package and commit it came from, where the daemon knows.
