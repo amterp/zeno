@@ -1,0 +1,14 @@
+id = "pane-dropped-outside-windows"
+question = "What does dropping a dragged pane outside every Zeno window do?"
+tags = ["macos", "panes", "windows"]
+paths = ["Sources/ZenoMac/PaneDragOut.swift", "Sources/ZenoMac/PaneHeader.swift", "Sources/ZenoMac/Sidebar.swift", "docs/configuration.md"]
+
+[[revisions]]
+id = "lrnl70gw"
+date = 2026-12-25
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "It opens a new window at the pointer that holds the pane, still running on its own machine. A drag of the pane's header and of its agent list row both do this; a tab caption does not. The new window draws the pane at about the size it had. A pane alone in its tab takes that tab with it. When the pane is all its window has, that window moves to the pointer and no new one opens, except in full screen, where nothing happens."
+why = "Opening a second window for a window's only pane would leave an empty window behind, or close one window to open an identical one. Moving the window gives the same result with nothing to clean up. A full-screen window cannot be moved to a point, and leaving full screen is more than a drop asks for. Keeping the tab of a pane that is alone in it keeps the tab's name and color."

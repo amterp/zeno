@@ -415,6 +415,7 @@ public enum PaneRefusal {
   public static let reopen = "No pane was reopened"
   public static let move = "The pane was not moved"
   public static let moveToNewTab = "The pane was not moved to a new tab"
+  public static let openInNewWindow = "The pane was not opened in a new window"
   public static let compact = "The agent was not compacted"
   public static let clear = "The agent's context was not cleared"
   public static let markUnread = "The pane was not marked unread"

@@ -484,10 +484,13 @@ public final class ZenoWindow: NSObject {
   ///
   /// The screens go with the question because only this layer can ask the platform for them.
   /// Where the window lands is the core's answer: a rectangle saved on a display that is gone
-  /// comes back fitted to one that is here.
-  public func show() {
+  /// comes back fitted to one that is here. `frame` is a place a person has just chosen, which
+  /// comes before any other.
+  public func show(at frame: CGRect? = nil) {
     let screens = NSScreen.screens.map(\.visibleFrame)
-    let restoring = speaking { Core.windowFrame(screens: screens) }
+    let restoring =
+      frame.map { Core.WindowFrame(rect: $0, fullScreen: false) }
+      ?? speaking { Core.windowFrame(screens: screens) }
     if let saved = restoring.rect {
       let rect = Self.atLeastSmallest(saved, screens: screens)
       window.setFrame(rect, display: false)
@@ -509,7 +512,7 @@ public final class ZenoWindow: NSObject {
     // rectangle at all and a restored one may have been fitted to a different display, so
     // without this the core would hold neither until somebody moved the window. Nobody moved
     // it here, so a frame the workstation's daemon records for it stands.
-    placed = window.frame
+    placed = frame == nil ? window.frame : nil
     reportFrame()
     // After that report, so the rectangle the window comes back out to is on the record before
     // the space takes it. The delegate reports the full-screen itself.
@@ -1682,6 +1685,20 @@ extension ZenoWindow: WorkspaceRefusalWindow {
       tell(TabRefusal.move, reason)
     }
   }
+}
+
+extension ZenoWindow: PaneDragSource {
+  var isFullScreen: Bool { fullScreen }
+
+  func windowSize(for pane: PaneKey) -> CGSize {
+    guard let drawn = tabView.chrome(for: pane)?.bounds.size else { return window.frame.size }
+    let around = CGSize(
+      width: window.frame.width - tabView.bounds.width,
+      height: window.frame.height - tabView.bounds.height)
+    return CGSize(width: drawn.width + around.width, height: drawn.height + around.height)
+  }
+
+  func move(topLeft: CGPoint) { window.setFrameTopLeftPoint(topLeft) }
 }
 
 extension ZenoWindow: PlacedWindow {
