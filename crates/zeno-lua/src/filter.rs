@@ -70,6 +70,10 @@ impl FilterSubject for Seen<'_> {
         self.pane.record.decorations.iter().any(|held| held.key == key)
     }
 
+    fn has_tag(&self, name: &str) -> bool {
+        self.pane.record.tags.iter().any(|held| held.name == name)
+    }
+
     fn home(&self) -> Option<&str> {
         Some(&self.world.machine.home)
     }
@@ -120,6 +124,15 @@ mod tests {
                         .map(|key| zeno_api::PaneDecoration {
                             key: key.as_str().unwrap_or_default().into(),
                             ..zeno_api::PaneDecoration::default()
+                        })
+                        .collect(),
+                    tags: of["tags"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|name| zeno_api::PaneTag {
+                            plugin: "shop".into(),
+                            name: name.as_str().unwrap_or_default().into(),
                         })
                         .collect(),
                     ..zeno_api::Pane::default()

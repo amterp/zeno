@@ -190,6 +190,33 @@ fn a_fixture_turn_supplies_the_episode_a_plugin_reads() {
     );
 }
 
+#[test]
+fn a_tag_a_plugin_sets_is_one_its_filters_match() {
+    passes(
+        "zeno.on('pane.opened', function(ev)
+           local pane = zeno.pane(ev.pane)
+           if pane.name == 'shop' then pane:tag('deployable') end
+         end)
+         zeno.action('unmark', { title = 'Unmark' }, function()
+           for _, pane in ipairs(zeno.panes()) do pane:untag('deployable') end
+         end)
+         zeno.action('list', { title = 'List' }, function()
+           local names = {}
+           for _, pane in ipairs(zeno.panes{ tag = 'deployable' }) do
+             names[#names + 1] = pane.name .. ' by ' .. pane.tags[1].plugin
+           end
+           return table.concat(names, ', ')
+         end)",
+        "t.case('tags', function()
+           t.pane{ name = 'shop' }
+           t.pane{ name = 'notes' }
+           assert(t.run_action('list').stdout:match('^shop by %S+$'))
+           t.run_action('unmark')
+           t.eq(t.run_action('list').stdout, '')
+         end)",
+    );
+}
+
 const REMEMBERS: &str = "zeno.on('pane.opened', function(ev)
     zeno.store:set('opened', (zeno.store:get('opened') or 0) + 1)
     local pane = zeno.pane(ev.pane)

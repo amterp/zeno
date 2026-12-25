@@ -260,6 +260,8 @@ const PANE_METHODS: &[Item] = items![
     V01 "config" "()" "Settings resolved for this plugin and pane.";
     V01 "decorate" "(key, spec)" "Put a badge, subtitle or status on the pane.";
     V01 "undecorate" "(key)" "Remove a decoration.";
+    V12 "tag" "(name)" "Mark the pane for a pane filter's `tag`. Never drawn, not saved, and gone when the plugin unloads.";
+    V12 "untag" "(name)" "Take off a tag this plugin set.";
     V02 "set_record" "(namespace, key, value, [opts])" "Publish a record for this pane.";
     V01 "delete_record" "(namespace, key)" "Remove a record for this pane.";
     V02 "emit" "(namespace, name, [value])" "Send a typed event about this pane.";
@@ -654,6 +656,7 @@ const RECORDS: &[Record] = &[
             V02 "directory" "string" "Match a pane in this directory or under it. `~/` is the home of the plugin's machine.";
             V02 "parent" "string" "Match the helpers of the pane with this ID.";
             V02 "helper" "boolean" "Whether the pane is a helper.";
+            V12 "tag" "string" "Match a tag any plugin set on the pane.";
         ],
     },
     Record {

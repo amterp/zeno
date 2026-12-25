@@ -233,7 +233,7 @@ pub trait Host: Send {
     fn call(&self, plugin: &PluginId, operation: &str, intent: Intent) -> Called;
     /// Takes back an operation's queued work. A try it stops ends `cancelled`.
     fn cancel(&self, plugin: &PluginId, operation: &str);
-    /// Queues a record, an event or a decoration and returns at once. Returns the cap it broke,
+    /// Queues a record, an event, a decoration or a tag and returns at once. Returns the cap it broke,
     /// if it broke one. Never calls back into the runtime.
     fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
 }

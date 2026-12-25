@@ -863,6 +863,10 @@ list of tables matches when any one of them does:
     zeno.panes{ harness = { "claude", "codex" }, directory = "~/src/shop", floating = false }
     zeno.panes{ { state = "blocked" }, { quiet = false, daemon = "remote" } }
 
+To choose the panes yourself, mark each with `pane:tag("deployable")` and filter on
+`tag = "deployable"`. Tags are never drawn, and go when the plugin unloads or the daemon restarts, so
+set them again as the plugin loads. `pane:untag` takes one off.
+
 The Lua API reference lists the fields under "Pane filter". `zeno.watch(kinds, fn)` is the same for
 no pane: `fn()` runs once each time, and `watch:run()` takes no pane.
 

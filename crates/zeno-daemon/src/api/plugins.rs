@@ -69,7 +69,7 @@ impl Api {
         let published = book.plugins.entry(plugin.clone()).or_default();
         let now = clock.monotonic();
         let result = match publication {
-            Publication::Decoration { .. } => Ok(None),
+            Publication::Decoration { .. } | Publication::Tag { .. } => Ok(None),
             Publication::Event { namespace, name, pane, value, at_ms } => {
                 let value = api_value(&value)?;
                 published.rate.take(true, now).map(|()| {
@@ -404,6 +404,7 @@ fn when(when: zeno_daemon_proto::PluginActionWhen) -> api::PluginActionWhen {
         directory: when.directory,
         parent: when.parent,
         helper: when.helper,
+        tag: when.tag,
         alternatives: when.alternatives.into_iter().map(self::when).collect(),
     }
 }

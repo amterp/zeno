@@ -962,6 +962,8 @@ message PluginActionWhen {
   // Others like this one, with no alternatives of their own. Any one matching is
   // enough.
   repeated PluginActionWhen alternatives = 13;
+  // A tag any plugin set on the pane.
+  optional string tag = 14;
 }
 
 message OmniBarPane {

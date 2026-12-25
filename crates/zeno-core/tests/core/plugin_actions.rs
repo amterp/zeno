@@ -21,7 +21,7 @@ fn pane_filter_conformance() {
         let of = given.get("pane").ok_or_else(|| CaseError::new("`pane` is missing"))?;
         let mut described = json!({
             "id": "p1", "agent": of["harness"], "cwd": of["directory"], "parent": of["parent"],
-            "quiet": of["quiet"],
+            "quiet": of["quiet"], "tags": of["tags"],
         });
         if of["kind"] == "canvas" {
             described["canvas"] = json!({ "revision": 1, "kind": "markdown", "title": "" });

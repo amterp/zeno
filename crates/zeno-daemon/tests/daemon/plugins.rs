@@ -2042,6 +2042,54 @@ zeno.command("mark", {
     });
 }
 
+/// The plugin is turned off while the pane it tagged stays open.
+#[test]
+fn a_tag_reaches_windows_and_the_api_and_goes_with_its_plugin() {
+    let init = r#"
+zeno.action("mark", { pane = "required" }, function(ctx) assert(ctx.pane:tag("deployable")) end)
+zeno.action("count", {}, function() return tostring(#zeno.panes{ tag = "deployable" }) end)
+"#;
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", init)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    make(&mut control, create("shop", in_new_tab("t1")));
+    make(&mut control, create("notes", in_new_tab("t2")));
+    let run = |control: &mut Control, action: &str, pane: Option<&str>| {
+        let request = session(S::RunPluginAction(proto::RunPluginAction {
+            action: action.into(),
+            pane: pane.map(str::to_string),
+            ..Default::default()
+        }));
+        expect(control, request, proto::Outcome::Done)
+    };
+    run(&mut control, "fixture.mark", Some("shop"));
+    let count = run(&mut control, "fixture.count", None);
+    let Some(proto::answer::Detail::PluginActionOutcome(outcome)) = count.answer.detail else {
+        panic!("expected an action outcome, got {:?}", count.answer);
+    };
+    assert_eq!(outcome.stdout, "1");
+    let tagged = |control: &mut Control| {
+        let panes = snapshot(control).panes;
+        let tags = panes.iter().flat_map(|pane| {
+            pane.tags.iter().map(|tag| (pane.pane.clone(), tag.plugin.clone(), tag.name.clone()))
+        });
+        tags.collect::<Vec<_>>()
+    };
+    let tag = ("shop".to_string(), "fixture".to_string(), "deployable".to_string());
+    assert_eq!(tagged(&mut control), [tag]);
+    let mut api = daemon.api();
+    let subscribed = api.subscribe(&[api::Topic::Panes]);
+    let shop = subscribed.snapshot().panes.iter().find(|pane| pane.pane == "shop").unwrap();
+    assert_eq!(shop.tags[0].name, "deployable");
+
+    plugins(
+        &mut control,
+        S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false }),
+    );
+    until_some("the tag to go with its plugin", || tagged(&mut control).is_empty().then_some(()));
+}
+
 /// Each daemon's copy of the plugin answers with that daemon's own word.
 fn where_it_ran(word: &str) -> String {
     format!(

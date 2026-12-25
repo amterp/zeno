@@ -155,6 +155,10 @@ impl FilterSubject for ActionMenuContext<'_> {
     fn has_decoration(&self, key: &str) -> bool {
         self.pane.is_some_and(|pane| pane.decorations.iter().any(|held| held.key == key))
     }
+
+    fn has_tag(&self, name: &str) -> bool {
+        self.pane.is_some_and(|pane| pane.tags.iter().any(|held| held == name))
+    }
 }
 
 impl ActionPaneKind {
