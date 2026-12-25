@@ -110,10 +110,12 @@ private func openBox(
 }
 
 private func question(
-  _ seq: UInt64, answerable: Bool = true, answeredBy: String = ""
+  _ seq: UInt64, answerable: Bool = true, answeredBy: String = "", from author: String = ""
 ) -> Zeno_ConversationRow {
   var row = Zeno_ConversationRow()
   row.message.seq = seq
+  row.message.author = author
+  row.message.authorName = author.isEmpty ? "" : "pane-of-\(author)"
   row.message.answers = ["Run it now", "Skip it"]
   row.message.answerable = answerable
   row.message.answeredBy = answeredBy
@@ -416,15 +418,67 @@ struct ConversationTests {
     ]
     host.thread.apply(changed)
 
-    #expect(host.thread.newestQuestion == 42, "answered, unanswerable and plain rows are skipped")
     #expect(host.box.tabToAnswers())
-    #expect(host.thread.answerFocus == AnswerFocus(question: 42, index: 0))
+    #expect(
+      host.thread.answerFocus == AnswerFocus(question: 42, index: 0),
+      "answered, unanswerable and plain rows are skipped")
 
     changed.rows = [question(43, answeredBy: "otter")]
     host.thread.apply(changed)
     host.thread.answerFocus = nil
     #expect(!host.box.tabToAnswers(), "Tab is text with no question to answer")
     #expect(host.thread.answerFocus == nil)
+  }
+
+  @Test("Tab leaves a reply already begun with whoever it is for")
+  func tabKeepsTheRecipient() {
+    let host = ConversationHost(requests: ConversationRecorder().requests)
+    var changed = Zeno_ConversationChanged()
+    changed.daemonID = "local"
+    changed.group = "review"
+    func show(_ rows: [Zeno_ConversationRow]) {
+      changed.rows = rows
+      host.thread.apply(changed)
+      host.thread.answerFocus = nil
+    }
+    func write(_ text: String, to recipients: [String]) {
+      var box = Zeno_MessageBoxChanged()
+      box.daemonID = "local"
+      box.group = "review"
+      box.draft.text = text
+      box.draft.to = recipients.map { name in
+        .with {
+          $0.name = name
+          $0.shown = name
+        }
+      }
+      host.box.apply(box)
+    }
+    var plain = Zeno_ConversationRow()
+    plain.message.seq = 40
+    plain.message.author = "alpha"
+    plain.message.authorName = "pane-of-alpha"
+
+    show([plain, question(41, from: "beta")])
+    write("Onto main", to: ["pane-of-alpha"])
+    #expect(host.box.tabToAnswers(), "Tab is not typed into the reply either")
+    #expect(host.thread.answerFocus == nil, "beta's question would take alpha's reply")
+
+    write("Onto main", to: [])
+    #expect(host.box.tabToAnswers())
+    #expect(host.thread.answerFocus == nil, "a message to nobody in particular is not beta's")
+
+    write(" \n", to: ["pane-of-alpha"])
+    #expect(host.box.tabToAnswers())
+    #expect(host.thread.answerFocus == AnswerFocus(question: 41, index: 0), "nothing is written")
+
+    show([question(39, from: "alpha"), question(41, from: "beta")])
+    write("Onto main", to: ["pane-of-alpha"])
+    #expect(host.box.tabToAnswers())
+    #expect(host.thread.answerFocus == AnswerFocus(question: 39, index: 0))
+
+    show([plain])
+    #expect(!host.box.tabToAnswers(), "with no question waiting, Tab is text")
   }
 
   @Test("the send chord on an answer's button sends the box; in the field the field takes it")
