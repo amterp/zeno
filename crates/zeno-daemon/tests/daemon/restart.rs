@@ -269,6 +269,38 @@ fn a_restarted_agent_that_has_not_reported_keeps_its_session_and_restarts_again(
     assert_eq!(session_and_resume(&mut control), kept, "after the second restart");
 }
 
+/// Three people, or one impatient one: the first request restarts the agent, and each of the
+/// others is told that a restart is under way, whether it came before the agent ended or after
+/// its resume was typed.
+#[test]
+fn restarts_of_one_pane_at_once_restart_it_once_and_refuse_the_rest_as_under_way() {
+    let (daemon, mut control) = reported(&[], "--model opus", "s-thrice");
+    let at_once: Vec<_> = (0..3)
+        .map(|_| {
+            let mut asking = daemon.connect();
+            std::thread::spawn(move || asking.ask(restart("p1", &[])).answer)
+        })
+        .collect();
+    let answers: Vec<_> = at_once.into_iter().map(|asked| asked.join().unwrap()).collect();
+    let (done, refused): (Vec<_>, Vec<_>) =
+        answers.iter().partition(|answer| answer.outcome() == proto::Outcome::Done);
+    assert_eq!(done.len(), 1, "{answers:?}");
+    assert!(
+        refused.iter().all(|answer| answer.reason.ends_with("agent is already restarting")),
+        "{refused:?}"
+    );
+
+    daemon.until_agent("p1", proto::AgentState::Idle);
+    assert_eq!(session_and_resume(&mut control), (Some("s-thrice".to_string()), true));
+}
+
+#[test]
+fn a_restart_asked_before_the_resumed_agent_is_found_is_refused_as_under_way() {
+    let (_daemon, mut control) = restarted_into_nothing("s-early");
+    let refused = expect(&mut control, restart("p1", &[]), proto::Outcome::Refused);
+    assert!(refused.answer.reason.ends_with("agent is already restarting"), "{refused:?}");
+}
+
 /// The session a restarted agent kept leaves with it, as any agent's does.
 #[test]
 fn a_restarted_agent_that_quits_before_reporting_takes_its_session_with_it() {
