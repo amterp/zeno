@@ -533,8 +533,8 @@ local steps = {
     actions = demo_actions("Ask me"),
     body = function(s)
       if s.moment == "run" and s.message_out_of_sight then
-        return agent(s) .. " is blocked until you answer, and its question is out of sight. Open "
-          .. "it from Needs You in the sidebar, then pick an answer."
+        return agent(s) .. " is blocked until you answer, and its question is out of sight. In "
+          .. "the Window menu, choose Conversations, then @human, to open it and pick an answer."
       end
       if s.moment == "run" then
         return agent(s) .. " is blocked until you answer. Pick an answer under its question."
@@ -1089,7 +1089,7 @@ local function open_canvas(s)
   local anchor, side, ratio = canvas_placement(s)
   canvas_job = op
   s.canvas, s.canvas_cs = nil, nil
-  s.status = "Opening a canvas beside " .. (s.agent_cs or "the demo agent") .. "..."
+  s.status = "Opening a canvas..."
   local asked = zeno.canvas.open {
     operation = op,
     kind = "html",
