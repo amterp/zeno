@@ -170,8 +170,7 @@ fn reach_replayed_canvas(window: &str, first: &str) -> (String, OverlaysChanged)
             .iter()
             .any(|card| title(card) == "3/10  Zoom one pane" && card.generation != generation)
     });
-    show(window, &unzoom);
-    assert_ok(&press(window, &unzoom, card(&unzoom, "3/10  Zoom one pane"), "skip"));
+    press_shown(window, &unzoom, "3/10  Zoom one pane", "skip");
     let floating = until_cards(window, |cards| has(cards, "4/10  Float "));
     zoom_gesture(window, "practice-unzoom");
     show(window, &floating);
@@ -370,9 +369,7 @@ fn the_tour_credits_keyboard_gestures_and_leaves_with_its_window() {
     });
 
     let welcome = until_cards(&practice, |cards| has(cards, "Welcome to Zeno"));
-    show(&practice, &welcome);
-    let begin = card(&welcome, "Welcome to Zeno");
-    assert_ok(&press(&practice, &welcome, begin, "begin"));
+    press_shown(&practice, &welcome, "Welcome to Zeno", "begin");
 
     // Bound to the pane the person was on, which the plugin names by the daemon's identity and
     // the window by its alias: a card whose anchor stayed untranslated would have no target here.
@@ -551,13 +548,7 @@ fn the_tours_demo_takes_a_canvas_reply_and_a_banner_answer() {
     let answered = until_offered(&practice, "8/10  Answer from anywhere", "continue");
     press_shown(&practice, &answered, "8/10  Answer from anywhere", "continue");
     let programmable = until_cards(&practice, |cards| has(cards, "9/10  Built to be programmable"));
-    show(&practice, &programmable);
-    assert_ok(&press(
-        &practice,
-        &programmable,
-        card(&programmable, "9/10  Built to be programmable"),
-        "pause",
-    ));
+    press_shown(&practice, &programmable, "9/10  Built to be programmable", "pause");
     until_cards(&practice, <[OverlayCardView]>::is_empty);
 }
 
@@ -594,8 +585,7 @@ fn demo_after_floating_the_practice_pane(daemon: &Daemon) -> (String, OverlaysCh
         "3/10  Zoom one pane",
         "4/10  Float ",
     ] {
-        show(&practice, &shown);
-        assert_ok(&press(&practice, &shown, card(&shown, &pressing), button));
+        press_shown(&practice, &shown, &pressing, button);
         shown = until_cards(&practice, |cards| has(cards, next));
         pressing = next.to_string();
         button = "skip";
@@ -853,9 +843,25 @@ fn leave_helper_step(window: &str) {
     press_shown(window, &helped, "6/10  Helpers and agent messaging", "continue");
 }
 
+/// Presses a button on a card of `changed`, and waits until that card is replaced or gone, as
+/// every button of the tour makes it. A press on a card already replaced reaches nobody, so a
+/// test that went on at once could find the old card and press that.
 fn press_shown(window: &str, changed: &OverlaysChanged, step: &str, button: &str) {
     show(window, changed);
-    assert_ok(&press(window, changed, card(changed, step), button));
+    let pressed = card(changed, step);
+    assert_ok(&press(window, changed, pressed, button));
+    until(
+        &format!("{window} to be told of a card in place of the one whose {button} was pressed"),
+        || {
+            last_changed(window).is_some_and(|changed| {
+                changed
+                    .cards
+                    .iter()
+                    .all(|card| (&card.id, card.generation) != (&pressed.id, pressed.generation))
+            })
+        },
+        || format!("it was last told {:?}", last_changed(window)),
+    );
 }
 
 fn title(card: &OverlayCardView) -> &str {
