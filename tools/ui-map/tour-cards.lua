@@ -21,13 +21,14 @@ local function json(value)
 end
 
 -- The callsign of each pane by its id, those open in the practice tab, the canvas's page, and the
--- hidden helper.
-local names, open, page, helper
+-- hidden helper, and the question waiting for an answer.
+local names, open, page, helper, question
 
 local function show(name)
   local spec = t.overlays()[1].spec
   local at = spec.at.pane ~= t.null and names[spec.at.pane] or nil
-  print(json { name = name, spec = spec, pane = at, panes = open, page = page, helper = helper })
+  print(json { name = name, spec = spec, pane = at, panes = open, page = page, helper = helper,
+    question = question })
 end
 
 local function pane(callsign, fields)
@@ -39,7 +40,7 @@ local function pane(callsign, fields)
 end
 
 local function started()
-  names, open, page, helper = {}, { "otter" }, nil, nil
+  names, open, page, helper, question = {}, { "otter" }, nil, nil, nil
   local otter = pane("otter", { state = "idle" })
   t.run_action("start", {}, { interactive = true })
   local asked = t.expect_intent { intent = "window.new" }
@@ -84,14 +85,15 @@ t.case("every step, taken as a person takes it", function()
   }
   t.overlay_applied("guide")
   show("agents-starting")
+  press("run")
   local maple = pane("maple")
   t.finish(t.expect_intent { intent = "new" }, "done", { pane = maple.id, callsign = "maple" })
-  t.expect_intent { intent = "close" }
-  open = { "otter", "maple" }
+  open = { "otter", "birch", "maple" }
   show("agents")
 
-  press("continue")
+  press("skip")
   show("helpers-starting")
+  press("run")
   local ember = pane("ember", { parent = maple.id, hidden = true, quiet = true })
   t.finish(t.expect_intent { intent = "new" }, "done", { pane = ember.id, callsign = "ember" })
   t.expect_intent { intent = "post" }
@@ -109,18 +111,27 @@ t.case("every step, taken as a person takes it", function()
 
   press("continue")
   show("canvas-opening")
+  press("run")
   local cedar = pane("cedar", { canvas = { kind = "html" } })
   local opened = t.expect_intent { intent = "canvas_open" }
   t.finish(opened, "done", { pane = cedar.id, callsign = "cedar" })
-  open, page = { "otter", "maple", "cedar" }, opened.document.body
+  open, page = { "otter", "birch", "maple", "cedar" }, opened.document.body
   show("canvas")
-  open, page = { "otter", "maple" }, nil
+  open, page = { "otter", "birch", "maple" }, nil
 
   press("skip")
   t.expect_intent { intent = "close" }
+  show("answer-starting")
+  press("run")
+  local asked = t.expect_intent { intent = "post" }
+  t.group { group = "asked", members = { "@human", "@zeno" } }
+  t.post { group = "asked", author = "@zeno", to = { "@human" }, via_plugin = "tour", body = asked.body }
+  question = { body = asked.body, options = asked.options }
   show("answer")
-  local question = t.expect_intent { intent = "post" }
-  t.answer_post(question.operation, { answer = "Approve" })
+  t.answer_post(asked.operation, { answer = "Approve" })
+  question = nil
+  show("answered")
+  press("continue")
   show("programmable")
   press("spotlight")
   show("programmable-spotlight")
@@ -134,9 +145,23 @@ t.case("every step, taken as a person takes it", function()
 end)
 
 t.case("a demo agent that cannot start", function()
-  started()
+  local otter = started()
   press("begin")
-  for _ = 1, 4 do press("skip") end
+  local birch = pane("birch", { state = "idle" })
+  open = { "otter", "birch" }
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-practice", layout = {
+        axis = "columns", ratio = 0.5, first = { pane = otter.id, daemon = "local" },
+        second = { pane = birch.id, daemon = "local" },
+      } } } },
+    },
+  }
+  press("skip")
+  t.finish(t.expect_intent { intent = "workspace.batch" }, "done")
+  for _ = 1, 3 do press("skip") end
+  press("run")
   t.finish(t.expect_intent { intent = "new" }, "refused", { reason = "cannot" })
   show("agents-failed")
 end)
