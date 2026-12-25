@@ -23,6 +23,7 @@ use crate::clock::{Clock, TEST_CLOCK};
 use crate::control::Control;
 use crate::relay::{Holding, Relay};
 use crate::relay_daemon::DaemonPump;
+use crate::scratch::{ROOT, copy_program, scratch_home, sweep_once};
 use crate::until::{PATIENCE, until, until_within, wait_over};
 
 /// How long a spawned daemon may take to answer its first request.
@@ -30,9 +31,6 @@ use crate::until::{PATIENCE, until, until_within, wait_over};
 /// herdr's figure when the suite chose to run a real daemon per test (`docs/testing.md`).
 /// `./dev --perf` checks this budget on a quiet machine.
 pub const FIRST_ANSWER_BUDGET: Duration = Duration::from_millis(25);
-
-/// A socket path must fit `sockaddr_un.sun_path`, 104 bytes on macOS, so the root stays short.
-const ROOT: &str = "/tmp/zeno-test";
 
 /// The adapters this checkout ships, whose `harnesses/` a test daemon detects Zeno's own
 /// harness directories from, as an installed daemon does from the ones beside it.
@@ -166,7 +164,7 @@ pub fn built_linux_daemons() -> PathBuf {
             let profile = native.parent().expect("a daemon is in a profile directory");
             let target = profile.parent().expect("a profile directory is in a target directory");
             let name = profile.file_name().expect("a profile directory has a name");
-            let carried = PathBuf::from(format!("{ROOT}/linux-daemons-{}", std::process::id()));
+            let carried = scratch_home("linux-daemons");
             for (build, triple) in [
                 ("linux-x86_64", "x86_64-unknown-linux-musl"),
                 ("linux-aarch64", "aarch64-unknown-linux-musl"),
@@ -184,7 +182,6 @@ pub fn built_linux_daemons() -> PathBuf {
                     [(daemon, "zeno-daemon"), (target.join(triple).join(name).join("zeno"), "zeno")]
                 {
                     let link = directory.join(name);
-                    let _ = std::fs::remove_file(&link);
                     std::os::unix::fs::symlink(&built, &link).expect("the test root is writable");
                 }
             }
@@ -447,6 +444,7 @@ impl Daemon {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
+        sweep_once();
         // A leftover root from a killed run would hand this test someone else's socket.
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("home")).unwrap_or_else(|error| {
@@ -1044,7 +1042,7 @@ pub fn daemon_in_app(binary: impl AsRef<Path>, app: &Path) -> PathBuf {
     let executables = app.join("Contents/MacOS");
     std::fs::create_dir_all(&executables).expect("the app's parent is writable");
     let executable = executables.canonicalize().expect("just made").join("zeno-daemon");
-    std::fs::copy(binary, &executable).expect("the daemon can be copied");
+    copy_program(binary.as_ref(), &executable);
     executable
 }
 
@@ -1056,7 +1054,7 @@ pub fn daemon_in_bundle(binary: impl AsRef<Path>, app: &Path) -> PathBuf {
     let main = main_of(&helper).expect("the helper is where a bundle keeps it");
     std::fs::create_dir_all(main.parent().expect("it is in a directory"))
         .expect("the app's parent is writable");
-    std::fs::copy(binary, main).expect("the daemon can be copied");
+    copy_program(binary.as_ref(), &main);
     helper
 }
 

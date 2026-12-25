@@ -8,8 +8,6 @@
 //!
 //! A real daemon, because `attached_here` is true when a window is really following one.
 
-use std::path::PathBuf;
-
 use prost::Message;
 use zeno::proto::{OpenWindow, ReadDaemons, Request, Response, Startup, request, response};
 use zeno::testing::assert_ok;
@@ -119,7 +117,6 @@ fn answer(payload: request::Payload) -> Response {
 }
 
 fn scratch(name: &str) -> String {
-    let path = PathBuf::from(format!("/tmp/zeno-test/{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
+    let path = zeno_harness::scratch_home(name);
     path.to_string_lossy().into_owned()
 }

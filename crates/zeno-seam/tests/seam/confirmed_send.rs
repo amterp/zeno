@@ -434,10 +434,7 @@ fn refused(response: &Response) -> String {
 
 /// A directory this test owns, beside the daemon roots rather than inside one.
 fn scratch(name: &str) -> PathBuf {
-    let path = PathBuf::from(format!("/tmp/zeno-test/{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("the harness root should be writable");
-    path
+    zeno_harness::scratch_home(name)
 }
 
 /// A program that draws the first of what it is handed and silently drops the rest.

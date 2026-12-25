@@ -1,7 +1,6 @@
 //! An app config reload with two real daemons and an isolated Zeno home.
 
 use std::fs;
-use std::path::PathBuf;
 
 use prost::Message;
 use zeno::proto::{ReloadConfig, Request, Response, Startup, request::Payload};
@@ -11,8 +10,7 @@ use zeno_harness::{Daemon, until};
 
 #[test]
 fn a_reload_pushes_the_schedules_for_each_daemon_and_keeps_the_last_good_config() {
-    let home = PathBuf::from(format!("/tmp/zeno-test/config-sched-{}", std::process::id()));
-    fs::create_dir_all(&home).unwrap();
+    let home = zeno_harness::scratch_home("config-sched");
     // SAFETY: this binary has one test, and it sets its environment before starting any daemons
     // or calling into the seam.
     unsafe {

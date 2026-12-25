@@ -120,10 +120,7 @@ fn attached_sockets() -> Vec<String> {
 
 /// A config directory this test owns, so nothing here can resolve to a real one.
 fn scratch_config_home() -> PathBuf {
-    let path = PathBuf::from(format!("/tmp/zeno-test/named-daemon-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("the harness root should be writable");
-    path
+    zeno_harness::scratch_home("named-daemon")
 }
 
 fn answer(payload: request::Payload) -> Response {
