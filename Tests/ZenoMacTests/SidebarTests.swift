@@ -3510,12 +3510,14 @@ private final class DropHighlightTable: NSTableView {
   }
 }
 
-private final class FakeDraggingInfo: NSObject, NSDraggingInfo {
+final class FakeDraggingInfo: NSObject, NSDraggingInfo {
   private let source: Any?
   private let pasteboard: NSPasteboard
+  let draggingLocation: NSPoint
 
-  init(source: Any?, items: [(NSPasteboard.PasteboardType, String)]) {
+  init(source: Any?, items: [(NSPasteboard.PasteboardType, String)], at location: NSPoint = .zero) {
     self.source = source
+    draggingLocation = location
     let pb = NSPasteboard.withUniqueName()
     pb.clearContents()
     let item = NSPasteboardItem()
@@ -3529,7 +3531,6 @@ private final class FakeDraggingInfo: NSObject, NSDraggingInfo {
 
   var draggingDestinationWindow: NSWindow? { nil }
   var draggingSourceOperationMask: NSDragOperation { .move }
-  var draggingLocation: NSPoint { .zero }
   var draggedImageLocation: NSPoint { .zero }
   var draggedImage: NSImage? { nil }
   var draggingPasteboard: NSPasteboard { pasteboard }
