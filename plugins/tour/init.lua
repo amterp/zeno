@@ -31,6 +31,9 @@ end
 local ANSWERS = { "Approve", "Keep 24h", "Ask later" }
 
 local generation
+-- What the card on show says. Publishing it again unchanged would only replace the card under
+-- the person's pointer, and a press on a replaced card reaches nobody.
+local shown_spec
 local starting = false
 local pending_bring_back
 local next_op = 0
@@ -41,6 +44,12 @@ local cue_count = 0
 -- What each in-flight intent the tour asked for does once it ends, by operation.
 local waiting = {}
 local agent_job
+-- The second practice pane being opened, for a person who skipped the step that asks for it.
+local second_job
+-- The changes that put the practice panes back where a step needs them, while they are under way,
+-- and whether another step opened meanwhile.
+local arranging
+local arrange_again = false
 local helper_job
 local canvas_job
 local helper_fallback
@@ -144,8 +153,9 @@ local function agent_ready(s)
   return s.agent_live and is_open(s.agent)
 end
 
--- Takes down whatever the tour made that the step `to` does not show. `to` of 0 takes down
--- everything, as a pause does.
+-- Takes down whatever the tour made for a demo that the step `to` does not show. `to` of 0 takes
+-- down all of it, as a pause does. The second practice pane stays, whoever opened it: by then the
+-- person may be using it.
 local function teardown(s, to)
   cancel_audit_fallback()
   if to ~= 6 then
@@ -166,9 +176,13 @@ local function teardown(s, to)
     if pane then pane:undecorate("tour") end
     s.decorated = nil
   end
-  if s.agent_live and (to < 5 or to > 10) then
-    cue(to == FINISH and "stop" or "reset")
-    s.agent, s.agent_live = nil, nil
+  if s.agent and (to < 5 or to > 10) then
+    if s.agent_live then
+      cue(to == FINISH and "stop" or "reset")
+    else
+      close_pane(s.agent)
+    end
+    s.leaving, s.agent, s.agent_live = s.agent, nil, nil
   end
 end
 
@@ -288,10 +302,57 @@ local function floats_here(s, pane_id)
   return floating and (floating.tab == s.tab or floating.window == s.window) or false
 end
 
+-- The tab whose tiles hold the pane, of every window.
+local function tab_holding(pane_id)
+  for _, window in ipairs(zeno.windows()) do
+    for _, tab in ipairs(zeno.tabs(window.id)) do
+      if holds(tab.layout, pane_id) then return tab.id, window.id end
+    end
+  end
+  return nil
+end
+
+-- Where an open pane is to the practice tab: "tiled" in it, "floating" over it, "elsewhere", or
+-- nil while the window has not said.
+local function place(s, pane_id)
+  local pane = zeno.pane(pane_id)
+  if not pane then return nil end
+  if pane.floating then return floats_here(s, pane_id) and "floating" or "elsewhere" end
+  if holds(practice_layout(s), pane_id) then return "tiled" end
+  if pane.hidden or tab_holding(pane_id) then return "elsewhere" end
+  return nil
+end
+
+local function tiles(node, found)
+  if not node then return found end
+  if node.pane then
+    found[#found + 1] = node.pane
+    return found
+  end
+  return tiles(node.second, tiles(node.first, found))
+end
+
+-- The practice pane beside the first one: the one the person's split made, or any other they
+-- have there now.
+local function second_pane(s)
+  if s.pane2 ~= s.pane and is_open(s.pane2) and place(s, s.pane2) ~= "elsewhere" then
+    return s.pane2
+  end
+  for _, pane_id in ipairs(tiles(practice_layout(s), {})) do
+    local pane = zeno.pane(pane_id)
+    if pane and not pane.canvas and pane_id ~= s.pane and pane_id ~= s.agent
+        and pane_id ~= s.leaving then
+      return pane_id
+    end
+  end
+  return nil
+end
+
 -- The pane the person zoomed or floated where the step asks for the first one, or the first one
 -- itself when it floats over the whole window. Neither credits the step, and no event tells a
 -- plugin about them.
 local function mistaken(s)
+  if arranging then return nil end
   if s.step == 3 and not s.zoomed then
     for _, tab in ipairs(zeno.tabs(s.window)) do
       for _, pane_id in ipairs(tab.id == s.tab and tab.zoomed or {}) do
@@ -658,18 +719,32 @@ end
 
 local watch_for_mistakes
 
+local function same(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+  for key, value in pairs(a) do
+    if not same(value, b[key]) then return false end
+  end
+  for key in pairs(b) do
+    if a[key] == nil then return false end
+  end
+  return true
+end
+
 local function present(s)
   local ok, reason = zeno.store:set("tour", s)
   if not ok then
     pause()
     return failure(reason or "Could not save tour progress.")
   end
-  local id, why = ui.overlay("guide", build_spec(s))
-  if not id then
-    pause()
-    return failure(why or "Could not show the tour card.")
+  local spec = build_spec(s)
+  if not generation or not same(spec, shown_spec) then
+    local id, why = ui.overlay("guide", spec)
+    if not id then
+      pause()
+      return failure(why or "Could not show the tour card.")
+    end
+    generation, shown_spec = id, spec
   end
-  generation = id
   mistake_shown = mistaken(s)
   watch_for_mistakes()
   return nil
@@ -710,6 +785,63 @@ local function demo_failed(s, detail)
   s.status = detail .. " Try again, or Skip to go on."
 end
 
+-- How many points the layout gives a pane, each way, in a node of the size given.
+local function pane_points(node, pane, width_points, height_points)
+  if not node then return 0, 0 end
+  if node.pane then
+    if node.pane == pane then return width_points, height_points end
+    return 0, 0
+  end
+  local columns = node.axis == "columns"
+  for _, side in ipairs({ "first", "second" }) do
+    if holds(node[side], pane) then
+      local share = side == "first" and node.ratio or 1 - node.ratio
+      return pane_points(node[side], pane, columns and width_points * share or width_points,
+        columns and height_points or height_points * share)
+    end
+  end
+  return 0, 0
+end
+
+local DEFAULT_WINDOW_WIDTH_POINTS = 960
+local DEFAULT_WINDOW_HEIGHT_POINTS = 600
+local DEFAULT_SIDEBAR_WIDTH_POINTS = 200
+local TITLE_BAR_HEIGHT_POINTS = 28
+
+-- The size of a pane in the practice tab, in points.
+local function practice_points(s, pane)
+  local window = find_window(s.window)
+  local frame = window and window.frame or {}
+  local width_points = frame.w or DEFAULT_WINDOW_WIDTH_POINTS
+  if window and window.sidebar then
+    width_points = width_points - (window.sidebar_width_points or DEFAULT_SIDEBAR_WIDTH_POINTS)
+  end
+  local height_points = (frame.h or DEFAULT_WINDOW_HEIGHT_POINTS) - TITLE_BAR_HEIGHT_POINTS
+  return pane_points(practice_layout(s), pane, width_points, height_points)
+end
+
+local AGENT_MIN_WIDTH_POINTS = 200
+local AGENT_MIN_HEIGHT_POINTS = 200
+
+-- Where the demo agent opens. Under the second pane it takes no width from any pane, which leaves
+-- the canvas its room in a small window. One whose pane outlived it, as after a daemon restart,
+-- takes that pane's place.
+local function agent_placement(s)
+  local former = is_open(s.agent) and s.agent or nil
+  if former and place(s, former) == "tiled" then
+    return { beside = former, split = "right" }, former
+  end
+  local second = second_pane(s)
+  if second and place(s, second) == "tiled" then
+    local width_points, height_points = practice_points(s, second)
+    local stacks = height_points / 2 >= AGENT_MIN_HEIGHT_POINTS
+      or width_points / 2 < AGENT_MIN_WIDTH_POINTS
+    return { beside = second, split = stacks and "down" or "right" }, former
+  end
+  if place(s, s.pane) == "tiled" then return { beside = s.pane, split = "right" }, former end
+  return { tab = s.tab }, former
+end
+
 local function agent_made(e)
   local job = agent_job
   agent_job = nil
@@ -727,27 +859,14 @@ local function agent_made(e)
     and tab_in_window(s.window, s.tab)
   if not wanted then return close_pane(e.pane) end
   s.agent, s.agent_cs, s.agent_live = e.pane, e.callsign, true
-  -- The demo agent takes the place of the plain shell beside the first pane, and the first
-  -- pane goes back into the split if it was left floating.
-  if job.replace and job.replace ~= e.pane
-      and (holds(practice_layout(s), job.replace) or floats_here(s, job.replace)) then
-    close_pane(job.replace)
-  end
-  s.pane2 = e.pane
-  local first_pane = zeno.pane(s.pane)
-  if first_pane and first_pane.floating then
-    zeno.pane.move(s.pane, {
-      operation = operation_id("tile"), floating = false,
-    })
-  end
+  if job.former then close_pane(job.former) end
   s.status = nil
   if s.step == job.step then job.fn(s) end
   present_logged(s)
 end
 
 -- Runs `fn(s)` with the demo agent running, starting it first when it is not. The agent runs in
--- a new pane, because a plugin cannot type into a plain shell, and that pane takes the place of
--- the second practice pane.
+-- a new pane, because a plugin cannot type into a plain shell.
 local function with_agent(s, step, fn)
   if agent_ready(s) then return fn(s) end
   if agent_job then
@@ -761,17 +880,15 @@ local function with_agent(s, step, fn)
   end
   cue("idle")
   local dir = demo_dir()
-  local replace = s.pane2 ~= s.pane and is_open(s.pane2) and s.pane2 or nil
-  local tiled = replace and holds(practice_layout(s), replace)
-  if not tiled and not floats_here(s, replace) then replace = nil end
+  local at, former = agent_placement(s)
   local op = operation_id("agent")
-  agent_job = { step = step, fn = fn, replace = replace }
+  agent_job = { step = step, fn = fn, former = former }
   s.status = "Starting an offline demo agent..."
   local asked = zeno.pane.new {
     operation = op,
-    tab = not tiled and s.tab or nil,
-    beside = tiled and replace or nil,
-    split = tiled and "right" or nil,
+    tab = at.tab,
+    beside = at.beside,
+    split = at.split,
     run = 'exec /bin/sh "$ZENO_TOUR_DIR/agent.sh" "$ZENO_TOUR_DIR"',
     env = {
       ZENO_TOUR_DIR = dir,
@@ -887,39 +1004,36 @@ end
 
 local CANVAS_MIN_WIDTH_POINTS = 224
 local TERMINAL_MIN_WIDTH_POINTS = 120
-local DEFAULT_WINDOW_WIDTH_POINTS = 960
-local DEFAULT_SIDEBAR_WIDTH_POINTS = 200
+local CANVAS_MIN_HEIGHT_POINTS = 320
 local TERMINAL_SHARE = 0.4
 
-local function pane_width_points(node, pane, width_points)
-  if not node then return 0 end
-  if node.pane then return node.pane == pane and width_points or 0 end
-  if node.axis == "columns" then
-    return pane_width_points(node.first, pane, width_points * node.ratio)
-      + pane_width_points(node.second, pane, width_points * (1 - node.ratio))
-  end
-  return pane_width_points(node.first, pane, width_points)
-    + pane_width_points(node.second, pane, width_points)
-end
-
+-- Which pane the canvas splits, on which side, and the share that pane keeps. It goes beside the
+-- demo agent where the page has room there, and otherwise takes its room from the wider of the
+-- two practice panes that are tall enough for it.
 local function canvas_placement(s)
-  local window = find_window(s.window)
   local layout = practice_layout(s)
-  local width_points = (window and window.frame and window.frame.w) or DEFAULT_WINDOW_WIDTH_POINTS
-  if window and window.sidebar then
-    width_points = width_points - (window.sidebar_width_points or DEFAULT_SIDEBAR_WIDTH_POINTS)
-  end
-  local agent_points = pane_width_points(layout, s.agent, width_points)
-  if not holds(layout, s.agent) or agent_points * (1 - TERMINAL_SHARE) >= CANVAS_MIN_WIDTH_POINTS then
+  if not holds(layout, s.agent) then return s.agent, "right", TERMINAL_SHARE end
+  local agent_width_points, agent_height_points = practice_points(s, s.agent)
+  local first_width_points, first_height_points = practice_points(s, s.pane)
+  local agent_tall = agent_height_points >= CANVAS_MIN_HEIGHT_POINTS
+  if agent_tall and agent_width_points * (1 - TERMINAL_SHARE) >= CANVAS_MIN_WIDTH_POINTS then
     return s.agent, "right", TERMINAL_SHARE
   end
-  local first_points = pane_width_points(layout, s.pane, width_points)
-  local anchor = first_points > agent_points and s.pane or s.agent
-  local anchor_points = math.max(first_points, agent_points)
+  local first_tall = first_height_points >= CANVAS_MIN_HEIGHT_POINTS
+  local on_first = first_width_points > agent_width_points
+  if first_tall ~= agent_tall
+      and math.min(first_width_points, agent_width_points)
+        >= CANVAS_MIN_WIDTH_POINTS + TERMINAL_MIN_WIDTH_POINTS then
+    on_first = first_tall
+  end
+  local anchor, other = s.agent, s.pane
+  local anchor_points = agent_width_points
+  if on_first then
+    anchor, other, anchor_points = s.pane, s.agent, first_width_points
+  end
   if anchor_points < CANVAS_MIN_WIDTH_POINTS + TERMINAL_MIN_WIDTH_POINTS then
     return anchor, "down", TERMINAL_SHARE
   end
-  local other = anchor == s.agent and s.pane or s.agent
   local split, anchor_first = parting(layout, anchor, other)
   local side = split and split.axis == "columns" and anchor_first and "left" or "right"
   return anchor, side, math.min(TERMINAL_SHARE, 1 - CANVAS_MIN_WIDTH_POINTS / anchor_points)
@@ -1020,25 +1134,157 @@ local demos = { [5] = audit, [6] = start_helper, [7] = open_canvas, [8] = ask }
 local function run_demo(s)
   s.moment = "run"
   s.status = nil
+  if arranging then return end
   with_agent(s, s.step, demos[s.step])
 end
 
--- Opens a step at its first moment, with the demo agent there and idle, so that the step's button
--- answers at once. A question still open cannot be asked afresh, so its step goes on from there.
-local function enter(s)
-  if s.recover or not demos[s.step] then return end
-  if s.step == 8 and s.question then return run_demo(s) end
-  s.moment = "read"
-  with_agent(s, s.step, function() cue("idle") end)
+-- What each step needs of the practice window --------------------------------------------------
+
+local provide
+
+local function second_failed(s)
+  return "Could not open a second pane. Split " .. callsign(s.pane, "the first pane")
+    .. " yourself, or Skip to go on."
 end
 
-local function go(s, to)
+local function second_made(e)
+  second_job = nil
+  local s = zeno.store:get("tour")
+  local wanted = s and generation and not s.recover and s.step >= 2 and s.step <= 4
+  if e.outcome ~= "done" or not e.pane then
+    if wanted then
+      s.status = second_failed(s)
+      present_logged(s)
+    end
+    return
+  end
+  if not wanted or not tab_in_window(s.window, s.tab) then return close_pane(e.pane) end
+  s.pane2, s.status = e.pane, nil
+  -- Step 2 asks the person to go back to the first pane, so the keyboard has to be off it.
+  if s.step == 2 then
+    zeno.pane.focus(e.pane, { operation = operation_id("second_focus") })
+  end
+  present_logged(s)
+end
+
+local function open_second_pane(s)
+  s.status = "Opening a second pane..."
+  if second_job then return end
+  local op = operation_id("second")
+  second_job = op
+  local asked = zeno.pane.new { operation = op, beside = s.pane, split = "right" }
+  if not when_ended(asked, op, second_made) then
+    second_job = nil
+    s.status = second_failed(s)
+  end
+end
+
+-- The changes that put the practice panes back as every step expects to find them: tiled in the
+-- practice tab, none hidden by a zoom, with the sizes the person gave them.
+local function rearrangement(s, credited)
+  local changes = {}
+  if not tab_in_window(s.window, s.tab) then return changes end
+  for _, tab in ipairs(zeno.tabs(s.window)) do
+    if tab.id == s.tab and tab.zoomed and #tab.zoomed > 0 then
+      changes[1] = { "tab.unzoom", s.tab }
+    end
+  end
+  local second = s.step > 1 and second_pane(s) or nil
+  for _, pane_id in ipairs({ s.pane, second }) do
+    local where = is_open(pane_id) and place(s, pane_id)
+    if where == "floating" then
+      changes[#changes + 1] = { "pane.move", pane_id, floating = false }
+    elseif where == "elsewhere" then
+      changes[#changes + 1] = { "pane.move", pane_id, tab = s.tab }
+    end
+  end
+  -- The split the person just made on step 1 moves the keyboard to its new pane by itself.
+  if s.step == 2 and second and not credited then
+    local focused = zeno.pane.focused()
+    if focused and focused.pane == s.pane then
+      changes[#changes + 1] = { "pane.focus", second }
+    end
+  end
+  return changes
+end
+
+local function log_not_arranged(reason)
+  zeno.log.warn("tour.panes_not_arranged", {
+    reason = reason,
+    impact = "The step's card may ask for a pane that is floating, zoomed away or in another tab.",
+    solution = "Tile the practice panes by hand, or press Back and then Skip to try again.",
+  })
+end
+
+local function arranged(e)
+  arranging = nil
+  if e.outcome ~= "done" then log_not_arranged(e.message or e.reason or e.outcome) end
+  local again = arrange_again
+  arrange_again = false
+  local s = zeno.store:get("tour")
+  if not s or not generation or s.recover or not steps[s.step] then return end
+  provide(s, again)
+  present_logged(s)
+end
+
+-- Gives the step on show the panes it needs. A step that finds them as it needs them asks for
+-- nothing.
+function provide(s, rearrange, credited)
+  if rearrange then
+    if arranging then
+      arrange_again = true
+      return
+    end
+    local changes = rearrangement(s, credited)
+    if #changes > 0 then
+      local op = operation_id("arrange")
+      arranging = op
+      local asked = zeno.workspace.batch(changes, { operation = op })
+      local began, reason = when_ended(asked, op, arranged)
+      if began then return end
+      arranging = nil
+      log_not_arranged(reason)
+    end
+  end
+  if demos[s.step] then
+    if s.moment == "run" then return run_demo(s) end
+    with_agent(s, s.step, function() cue("idle") end)
+  elseif s.step >= 2 and s.step <= 4 then
+    local second = second_pane(s)
+    if second then
+      s.pane2 = second
+    elseif place(s, s.pane) == "tiled" then
+      open_second_pane(s)
+    end
+  end
+end
+
+-- Follows the first pane to a tab of the practice window when the practice tab closed behind it.
+local function follow_first_pane(s)
+  if tab_in_window(s.window, s.tab) then return end
+  local tab, window = tab_holding(s.pane)
+  if window ~= s.window then return end
+  s.tab = tab
+  remember_window_tabs(s)
+end
+
+-- Opens a step at its first moment, with the panes it needs there, and the demo agent idle, so
+-- that the step's button answers at once. A question still open cannot be asked afresh, so its
+-- step goes on from there. `credited` says the person's own action finished the step before.
+local function enter(s, credited)
+  if s.recover or not steps[s.step] then return end
+  follow_first_pane(s)
+  s.zoomed = nil
+  if demos[s.step] then s.moment = s.step == 8 and s.question and "run" or "read" end
+  provide(s, true, credited)
+end
+
+local function go(s, to, credited)
   teardown(s, to)
   s.step = to
-  s.zoomed = nil
   s.moment = nil
   s.status = nil
-  enter(s)
+  enter(s, credited)
 end
 
 local function replay(s)
@@ -1046,7 +1292,9 @@ local function replay(s)
     if helper_job then return end
     teardown(s, 5)
   end
-  run_demo(s)
+  s.moment = "run"
+  s.status = nil
+  provide(s, true)
 end
 
 local function close_practice_tabs(s)
@@ -1312,7 +1560,11 @@ local function widening(layout, s, wide, narrow)
 
   local canvas_first = holds(split.first, s.canvas)
   local inner = canvas_first and split.first or split.second
-  if inner.axis == "rows" then
+  -- A pane above or below spans the same width, so the canvas's own divider is further in.
+  while inner.axis == "rows" do
+    inner = holds(inner.first, s.canvas) and inner.first or inner.second
+  end
+  if inner.pane then
     return nil, "The canvas shares a column with a terminal. Widening either terminal would also resize the canvas."
   end
   local edge_pane = canvas_first and inner.first or inner.second
@@ -1420,13 +1672,7 @@ local function on_step_signal(s, e)
     if button == "restart" then
       teardown(s, 0)
       forget_question(s)
-      -- The practice tab goes back to the one pane the tour started with, so the split on
-      -- step 1 makes the only second pane again.
-      if s.agent and s.agent ~= s.pane and is_open(s.agent) then close_pane(s.agent) end
-      if s.pane2 and s.pane2 ~= s.pane and s.pane2 ~= s.agent and is_open(s.pane2) then
-        close_pane(s.pane2)
-      end
-      s.step, s.pane2, s.agent, s.agent_cs, s.zoomed, s.status = 0, nil, nil, nil, nil, nil
+      s.step, s.pane2, s.agent_cs, s.zoomed, s.status = 0, nil, nil, nil, nil
       s.ttl_hours, s.asked_ttl = nil, nil
       return true
     end
@@ -1453,7 +1699,7 @@ local function on_step_signal(s, e)
     if s.step == 3 and not s.zoomed then
       s.zoomed = true
     else
-      go(s, s.step + 1)
+      go(s, s.step + 1, true)
     end
   else
     return false
@@ -1466,6 +1712,7 @@ zeno.on("ui.feedback", function(e)
   local s = zeno.store:get("tour")
   if not s then return pause() end
   if closing_window == s.window then return end
+  if e.signal == "ended" then shown_spec = nil end
 
   if e.signal == "ended" and e.reason == "target_gone" and steps[s.step] and not s.recover then
     if is_open(s.pane) and is_practice_window(s) then

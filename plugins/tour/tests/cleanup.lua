@@ -1,16 +1,5 @@
 local t = require("zeno.test")
 
-local function place_second(pane)
-  t.workspace {
-    windows = {
-      { id = "window-1", tabs = { { id = "tab-work" } } },
-      { id = "window-2", tabs = {
-        { id = "tab-practice", layout = { pane = pane.id, daemon = "local" } },
-      } },
-    },
-  }
-end
-
 -- The split the person makes on step 1, as the layout has it before the window reports that the
 -- keyboard moved to the new pane.
 local function split_made(first, second, window, tab)
@@ -21,6 +10,24 @@ local function split_made(first, second, window, tab)
         axis = "columns", ratio = 0.5,
         first = { pane = first.id, daemon = "local" },
         second = { pane = second.id, daemon = "local" },
+      } } } },
+    },
+  }
+end
+
+-- The demo agent as it opens, under the second pane.
+local function agent_placed(first, second, agent)
+  t.workspace {
+    windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-practice", layout = {
+        axis = "columns", ratio = 0.5,
+        first = { pane = first.id, daemon = "local" },
+        second = {
+          axis = "rows", ratio = 0.5,
+          first = { pane = second.id, daemon = "local" },
+          second = { pane = agent.id, daemon = "local" },
+        },
       } } } },
     },
   }
@@ -46,15 +53,13 @@ local function at_act_two()
   local birch = t.pane { callsign = "birch" }
   split_made(otter, birch)
   t.overlay_applied("guide")
-  place_second(birch)
   for _ = 1, 3 do t.overlay_action("guide", "skip") end
   local made = t.expect_intent { intent = "new" }
   local maple = t.pane { callsign = "maple" }
   t.finish(made, "done", { pane = maple.id, callsign = "maple" })
-  t.eq(t.expect_intent { intent = "close" }.pane, birch.id)
-  place_second(maple)
+  agent_placed(otter, birch, maple)
   t.expect_no_intent()
-  return otter, maple
+  return otter, maple, birch
 end
 
 local function to_helper(maple)
@@ -128,7 +133,7 @@ t.case("a helper that starts after the tour moved on is closed at once", functio
 end)
 
 t.case("Pause takes down the canvas and the demo agent, and Resume offers the canvas again", function()
-  local _, maple = at_act_two()
+  local _, maple, birch = at_act_two()
   local cedar = to_canvas(to_helper(maple))
   t.eq(title(), "7/10  Interactive canvases")
   t.overlay_action("guide", "pause")
@@ -142,10 +147,9 @@ t.case("Pause takes down the canvas and the demo agent, and Resume offers the ca
   resume_ok()
   t.eq(title(), "7/10  Interactive canvases")
   local agent = t.expect_intent { intent = "new" }
-  t.eq(agent.placement, { beside = maple.id, split = "right" })
+  t.eq(agent.placement, { beside = birch.id, split = "down" })
   local rowan = t.pane { callsign = "rowan" }
   t.finish(agent, "done", { pane = rowan.id, callsign = "rowan" })
-  t.eq(t.expect_intent { intent = "close" }.pane, maple.id)
   t.expect_no_intent()
   t.overlay_action("guide", "run")
   local reopened = t.expect_intent { intent = "canvas_open" }
@@ -153,14 +157,14 @@ t.case("Pause takes down the canvas and the demo agent, and Resume offers the ca
 end)
 
 t.case("a canvas the person closes can be opened again and does not end the tour", function()
-  local _, maple = at_act_two()
+  local otter, maple = at_act_two()
   local cedar = to_canvas(to_helper(maple))
   t.close(cedar)
   t.overlay_feedback("guide", { signal = "ended", reason = "target_gone" })
   t.eq(title(), "7/10  Interactive canvases")
   t.expect_no_intent()
   t.overlay_action("guide", "run")
-  t.eq(t.expect_intent { intent = "canvas_open" }.beside.pane, maple.id)
+  t.eq(t.expect_intent { intent = "canvas_open" }.beside.pane, otter.id)
 end)
 
 t.case("the canvas takes room from the wider practice pane", function()
@@ -184,6 +188,46 @@ t.case("the canvas takes room from the wider practice pane", function()
   t.eq(canvas.beside, { pane = first.id, side = "left", ratio_percent = 40 })
   t.expect_no_intent()
 end)
+
+-- The demo agent opens under the second pane, so a small window leaves the canvas no room beside
+-- the agent, and it takes the full height beside the first pane.
+for _, example in ipairs({
+  { name = "beside even panes", ratio = 0.5,
+    want = { on = "first", side = "left", ratio_percent = 40 } },
+  { name = "beside a narrowed second pane", ratio = 0.75,
+    want = { on = "first", side = "left", ratio_percent = 40 } },
+  { name = "beside a narrowed first pane", ratio = 0.25,
+    want = { on = "agent", side = "right", ratio_percent = 40 } },
+  { name = "beside an agent as tall as the window", ratio = 0.4, second_closed = true,
+    want = { on = "agent", side = "right", ratio_percent = 40 } },
+}) do
+  t.case("the canvas has room " .. example.name, function()
+    local otter, maple, birch = at_act_two()
+    local helper = to_helper(maple)
+    t.workspace {
+      windows = {
+        { id = "window-1", tabs = { { id = "tab-work" } } },
+        { id = "window-2", tabs = { { id = "tab-practice", layout = {
+          axis = "columns", ratio = example.ratio,
+          first = { pane = otter.id, daemon = "local" },
+          second = example.second_closed and { pane = maple.id, daemon = "local" } or {
+            axis = "rows", ratio = 0.5,
+            first = { pane = birch.id, daemon = "local" },
+            second = { pane = maple.id, daemon = "local" },
+          },
+        } } } },
+      },
+    }
+    t.overlay_action("guide", "skip")
+    t.eq(t.expect_intent { intent = "close" }.pane, helper.id)
+    t.overlay_action("guide", "run")
+    local want = example.want
+    t.eq(t.expect_intent { intent = "canvas_open" }.beside, {
+      pane = want.on == "first" and otter.id or maple.id,
+      side = want.side, ratio_percent = want.ratio_percent,
+    })
+  end)
+end
 
 t.case("a question skipped stays the one question, and only ending the tour forgets it", function()
   local _, maple = at_act_two()
@@ -306,14 +350,13 @@ t.case("a demo agent that starts after Back closes only its own pane", function(
   local birch = t.pane { callsign = "birch" }
   split_made(otter, birch)
   t.overlay_applied("guide")
-  t.update_pane(otter, { floating = { scope = "tab" } })
   for _ = 1, 3 do t.overlay_action("guide", "skip") end
   local made = t.expect_intent { intent = "new" }
   t.overlay_action("guide", "back")
   local late = t.pane { callsign = "maple" }
   t.finish(made, "done", { pane = late.id, callsign = "maple" })
   t.eq(t.expect_intent { intent = "close" }.pane, late.id)
-  -- Neither the second pane nor the floating first pane was touched.
+  -- Neither practice pane was touched.
   t.expect_no_intent()
   t.eq(title(), "4/10  Float otter over this tab")
 end)
@@ -347,19 +390,15 @@ t.case("a helper's reply leaves the notice that the demo agent is starting again
   t.eq(t.overlays()[1].spec.card.status, "Starting an offline demo agent...")
 end)
 
-t.case("Restart closes the demo agent, so the practice tab holds the first pane alone", function()
-  local _, maple = at_act_two()
+t.case("Restart leaves the person's second pane open", function()
+  at_act_two()
   for _, button in ipairs({ "skip", "skip", "skip", "skip", "next", "skip_finish" }) do
     t.overlay_action("guide", button)
   end
   t.intents()
   t.overlay_action("guide", "restart")
   t.eq(title(), "Welcome to Zeno")
-  local closed = {}
-  for _, intent in ipairs(t.intents()) do
-    if intent.intent == "close" then closed[#closed + 1] = intent.pane end
-  end
-  t.eq(closed, { maple.id })
+  t.expect_no_intent()
 end)
 
 t.case("the tour will not bind to a tab moved into the practice window", function()
