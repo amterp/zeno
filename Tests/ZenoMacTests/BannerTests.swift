@@ -359,6 +359,21 @@ struct BannerTests {
     #expect(spaced == [[" "], ["r"], [" "], ["n"], [], []])
   }
 
+  @MainActor
+  @Test("a paragraph of thousands of code spans is drawn")
+  func aParagraphOfManyCodeSpansIsDrawn() {
+    let runs = (0..<3000).flatMap { index in
+      var name = Zeno_MarkdownRun()
+      name.text = "file\(index)"
+      name.code = true
+      var space = Zeno_MarkdownRun()
+      space.text = " "
+      return [name, space]
+    }
+    let view = NSHostingView(rootView: BannerMarkdown.text(runs).frame(width: 400))
+    #expect(view.fittingSize.height > 1000)
+  }
+
   @Test("a code span has one chip on each line it is on, wider than its text on both sides")
   func codeChipsFollowTheirSpans() {
     let line = { (y: CGFloat, x: CGFloat, width: CGFloat) in

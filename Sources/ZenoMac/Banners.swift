@@ -289,13 +289,19 @@ enum BannerMarkdown {
   }
 
   static func text(_ runs: [Zeno_MarkdownRun], codeInk: Color? = nil) -> Text {
-    var whole = Text(verbatim: "")
-    for (index, piece) in pieces(runs, codeInk: codeInk).enumerated() {
+    let pieces = pieces(runs, codeInk: codeInk).enumerated().map { index, piece in
       let isCode = piece.inlinePresentationIntent?.contains(.code) == true
-      let text = isCode ? Text(piece).customAttribute(CodeSpanAttribute(span: index)) : Text(piece)
-      whole = Text("\(whole)\(text)")
+      return isCode ? Text(piece).customAttribute(CodeSpanAttribute(span: index)) : Text(piece)
     }
-    return whole
+    return joined(pieces[...])
+  }
+
+  /// `texts` as one, halved at each step: SwiftUI draws a text inside a text by recursion, and one
+  /// level for each of a few thousand runs overflows the stack.
+  private static func joined(_ texts: ArraySlice<Text>) -> Text {
+    guard texts.count > 1 else { return texts.first ?? Text(verbatim: "") }
+    let middle = texts.startIndex + texts.count / 2
+    return Text("\(joined(texts[..<middle]))\(joined(texts[middle...]))")
   }
 }
 
