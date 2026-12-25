@@ -817,6 +817,8 @@ struct ConversationThreadView: View {
   /// The row that was first when "Load earlier" was chosen, to stay on once the page lands, or
   /// the end once the human has sent something since.
   @State private var keeping: String?
+  /// The scroll to the end still under way.
+  @State private var reachingEnd: Task<Void, Never>?
   /// Which question's answer holds the keyboard, if one does.
   @FocusState private var answerFocus: AnswerFocus?
 
@@ -879,11 +881,13 @@ struct ConversationThreadView: View {
       .onChange(of: thread.bringing) { _, message in
         guard let message else { return }
         thread.bringing = nil
+        reachingEnd?.cancel()
         proxy.scrollTo("m:\(message)", anchor: .top)
       }
       .onChange(of: thread.answerFocus) { _, wanted in
         guard let wanted else { return }
         thread.answerFocus = nil
+        reachingEnd?.cancel()
         proxy.scrollTo("m:\(wanted.question)")
         // A row scrolled to this turn may not be drawn yet, and an undrawn button cannot take
         // the keyboard.
@@ -922,20 +926,42 @@ struct ConversationThreadView: View {
     switch scrolling {
     case .open(let row):
       scrolledFor = thread.opening
-      proxy.scrollTo(row, anchor: .top)
+      show(row, in: after, with: proxy)
     case .keep(let row):
       keeping = nil
-      proxy.scrollTo(row, anchor: .top)
+      show(row, in: after, with: proxy)
     case .yours:
       let pageLanded = before.first != after.first
       keeping = keeping == nil || pageLanded ? nil : ThreadScroll.end
-      proxy.scrollTo(ThreadScroll.end, anchor: .bottom)
+      show(ThreadScroll.end, in: after, with: proxy)
     case .follow(let row):
-      proxy.scrollTo(row, anchor: .top)
+      show(row, in: after, with: proxy)
     case nil:
       break
     }
   }
+
+  private func show(_ row: String, in rows: [String], with proxy: ScrollViewProxy) {
+    reachingEnd?.cancel()
+    guard row == ThreadScroll.end, let last = rows.last else {
+      proxy.scrollTo(row, anchor: .top)
+      return
+    }
+    // Straight to the end past long rows not drawn yet, SwiftUI stops where it guesses the end is,
+    // draws nothing there, and takes a second ask as already done. By way of the last row it draws
+    // that one, and finds the end below it.
+    proxy.scrollTo(last, anchor: .top)
+    reachingEnd = Task {
+      for _ in 0..<Self.endRetries {
+        try? await Task.sleep(for: Self.endRetryDelay)
+        guard !Task.isCancelled, !thread.atEnd else { return }
+        proxy.scrollTo(ThreadScroll.end, anchor: .bottom)
+      }
+    }
+  }
+
+  private static let endRetries = 10
+  private static let endRetryDelay = Duration.milliseconds(50)
 }
 
 /// Where a conversation's thread scrolls when its rows change: on opening, to the first message
