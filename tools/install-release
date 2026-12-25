@@ -95,7 +95,11 @@ if [[ -e "$app" || -L "$app" ]]; then
         fail "Cannot read the version of $app."
     [[ $installed =~ ^([0-9]+\.[0-9]+\.[0-9]+)([-+].*)?$ ]] || fail "Unknown installed version $installed."
     current=${BASH_REMATCH[1]}
-    if [[ $current == "$version" ]]; then
+    if [[ $current == "$version" && $installed != "$version" ]]; then
+        echo "Zeno $installed counts as the same version as the newest $track release, $version, so nothing was changed."
+        echo "The next $track release with a higher version replaces it."
+        exit 0
+    elif [[ $current == "$version" ]]; then
         echo "Zeno $installed is already at the newest $track release, $version."
         exit 0
     elif [[ $(printf '%s\n' "$current" "$version" | sort -V | tail -1) == "$current" ]]; then
