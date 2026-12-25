@@ -724,7 +724,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     ofPDF data: Data, widthPx: Int, heightPx: Int, scale: CGFloat
   ) throws -> CanvasScreenshot {
     guard let provider = CGDataProvider(data: data as CFData),
-      let page = CGPDFDocument(provider)?.page(at: 1),
+      let document = CGPDFDocument(provider), document.numberOfPages > 0,
       let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
       let context = CGContext(
         data: nil, width: widthPx, height: heightPx, bitsPerComponent: 8, bytesPerRow: 0,
@@ -732,12 +732,23 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     else {
       throw CanvasRefusal(reason: "the web view's picture of its page could not be drawn")
     }
-    let box = page.getBoxRect(.mediaBox)
     context.setFillColor(.white)
     context.fill(CGRect(x: 0, y: 0, width: widthPx, height: heightPx))
     context.scaleBy(x: scale, y: scale)
-    context.translateBy(x: -box.minX, y: -box.minY)
-    context.drawPDFPage(page)
+    // WebKit cuts anything taller than 14,400 points, the most a PDF page holds, into several.
+    var bottom = CGFloat(heightPx) / scale
+    for number in 1...document.numberOfPages {
+      guard let page = document.page(at: number) else {
+        throw CanvasRefusal(reason: "the web view's picture of its page is missing a part")
+      }
+      let box = page.getBoxRect(.mediaBox)
+      bottom -= box.height
+      context.saveGState()
+      context.translateBy(x: -box.minX, y: bottom - box.minY)
+      context.clip(to: box)
+      context.drawPDFPage(page)
+      context.restoreGState()
+    }
     guard let image = context.makeImage() else {
       throw CanvasRefusal(reason: "the web view's picture had no pixels")
     }
