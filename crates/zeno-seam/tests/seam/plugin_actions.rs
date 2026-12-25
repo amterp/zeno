@@ -508,11 +508,13 @@ fn window_with_the_plugin() -> Daemon {
     let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
     let daemon = Daemon::start_with_plugins(zeno_harness::built_daemon(), &[("fixture", files)]);
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let mut log = crate::workspace::following_log(&daemon);
     assert_ok(&dispatch(request::Payload::Startup(Startup {
         config_path: daemon.zeno_config().to_string_lossy().into_owned(),
         ..Startup::default()
     })));
     assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
+    crate::workspace::until_plugins_pushed(&mut log);
     until(
         "the action to run and name p1 as its caller",
         || matches!(run("fixture.whoami").payload, Some(response::Payload::Ok(ok)) if ok.note == "p1"),
