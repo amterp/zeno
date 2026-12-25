@@ -2,7 +2,7 @@
   "concept": "detection.recordedScreens",
   "source": "recorded",
   "regenerate": "python3 tools/detection-capture.py [--harness H] [--size COLUMNSxROWS] [--only PHASES] <dir> && cargo run -q -p zeno-detect --example render_capture -- <dir> (prints the cases; scrub before committing) Codex 0.173.0's empty and half-typed composers were saved with `zeno pane capture` after asking for the word ready in a 100-column, 30-row pane. The directory and displayed clock are generic. Codex 0.174.0's were recorded with this script's codex draft and turn phases in /tmp/capture, at 100x30 and at 40x24, where the footer wraps as it does in a narrow helper pane; the clock after the turn is generic. The 40-column fresh prompt is left out: Codex's title still spun when it was taken. Its screens at work were recorded the same way with the steer phase, run through a wrapper that adds -c 'tui.terminal_title=[\"project-name\"]', so the title carries no spinner and the screen alone says Codex is working.",
-  "why": "herdr's own tests hold screens its authors typed; these are screens a real agent painted, at a named version, read the way the daemon will read them: the raw bytes Claude Code wrote to a 100x30 pseudo-terminal (or the size a case names), rendered by zeno-vt, with the title from the terminal and progress from the OSC 9 scanner. Each case's expected state is what the agent was doing when the screen was taken - known from the script driving it - never this engine's verdict; a menu opened from the prompt is instead a screen to wait out, which leaves the state as it was, so a case failing after a manifest re-sync or a new agent version is the regression it exists to catch. Codex 0.154.0's screens were recorded the same way, read-only and asking before commands, with the same scrubbing. Codex 0.160.0's screens before a session starts were recorded with its home in the capture directory and a model provider nothing listens at, so they reached no account; the update dialog's newer version is one Codex was told of, not a release. Codex 0.167.0's lists opened from its composer were recorded the same way, which /new's question of where the new conversation runs needs no turn to show. Its compaction screens were recorded logged in, with one short turn and a `/compact` on gpt-6.1-terra at low effort, and the capture folder written /tmp/capture (corpus/codex-0.167.0/compact-and-resume.txt). Claude Code 2.1.299's were recorded with one short turn on Haiku; the last ends on a Bash command longer than the pane, whose row, cut off with an ellipsis, read as the spinner until the spinner's timerless pattern was narrowed to words. The first recording caught one: Claude Code 2.1.283 animates its title with half-circles, which herdr v0.8.0's bundled claude manifest read as idle. The capture directory's path (it held the recording machine's user name) is scrubbed to /tmp/capture, in the 2.1.288 plan cases too, where the recording machine's own statusline drew it, and in the menus the MCP servers' names, a home directory, an imported memory file's path and a hook's command are made generic; no rule reads them. Claude Code 2.1.299's screens before a first session were recorded with its config in the capture directory and no credentials: the API key it was asked about is not one, with a base URL nothing listens at, so they reached no account. Claude Code 2.1.302's feedback-draft box is the exception: it was read back from a live pane with `zeno pane read` rather than recorded, so its case's screen is that read's text, typed as drawn, and the read may have cut off the rows under the prompt (corpus/claude-code-2.1.302/feedback-draft.txt). Claude Code 2.1.302's background-shell screens were read back from a live pane the same way, by the session itself from a background shell (corpus/claude-code-2.1.302/background-shells.txt). Claude Code 2.1.301's tip box was read back from a live pane the same way, from a session of another project, so everything that named it is replaced and only the frame is as drawn (corpus/claude-code-2.1.301/tip-box.txt). Claude Code 2.1.346's screens were saved with `zeno pane capture` from sessions started for the purpose, then cropped, with the folder and the session's name made generic (corpus/claude-code-2.1.346/status-line-rule.txt). Claude Code 2.1.347's were saved the same way from one Haiku session, with the folder and the session's name made generic; the narrow and short ones by setting the size of the terminal Claude Code saw (corpus/claude-code-2.1.347/progress.txt). Codex 0.177.4's composer screens came from its TUI in a scratch PTY after a turn against a local Responses stub. The MCP status provider used a row gap in the 100-column capture. The 40-column capture used the provider's usual spacing. The clock is generic. Codex 0.177.4's resume picker came from the same scratch thread, resumed from another directory with its UUID. Escape selected the original directory. The clock is generic. Claude Code 2.1.354's sessions, killed mid-turn and resumed, were read from a 170x40 tmux pane with `tmux capture-pane`, run with `--setting-sources project` so no status line of the user's was drawn; the folder, the sessions' ids and the titles are generic, and the rows above the first command are cut.",
+  "why": "herdr's own tests hold screens its authors typed; these are screens a real agent painted, at a named version, read the way the daemon will read them: the raw bytes Claude Code wrote to a 100x30 pseudo-terminal (or the size a case names), rendered by zeno-vt, with the title from the terminal and progress from the OSC 9 scanner. Each case's expected state is what the agent was doing when the screen was taken - known from the script driving it - never this engine's verdict; a menu opened from the prompt is instead a screen to wait out, which leaves the state as it was, so a case failing after a manifest re-sync or a new agent version is the regression it exists to catch. Codex 0.154.0's screens were recorded the same way, read-only and asking before commands, with the same scrubbing. Codex 0.160.0's screens before a session starts were recorded with its home in the capture directory and a model provider nothing listens at, so they reached no account; the update dialog's newer version is one Codex was told of, not a release. Codex 0.167.0's lists opened from its composer were recorded the same way, which /new's question of where the new conversation runs needs no turn to show. Its compaction screens were recorded logged in, with one short turn and a `/compact` on gpt-6.1-terra at low effort, and the capture folder written /tmp/capture (corpus/codex-0.167.0/compact-and-resume.txt). Claude Code 2.1.299's were recorded with one short turn on Haiku; the last ends on a Bash command longer than the pane, whose row, cut off with an ellipsis, read as the spinner until the spinner's timerless pattern was narrowed to words. The first recording caught one: Claude Code 2.1.283 animates its title with half-circles, which herdr v0.8.0's bundled claude manifest read as idle. The capture directory's path (it held the recording machine's user name) is scrubbed to /tmp/capture, in the 2.1.288 plan cases too, where the recording machine's own statusline drew it, and in the menus the MCP servers' names, a home directory, an imported memory file's path and a hook's command are made generic; no rule reads them. Claude Code 2.1.299's screens before a first session were recorded with its config in the capture directory and no credentials: the API key it was asked about is not one, with a base URL nothing listens at, so they reached no account. Claude Code 2.1.302's feedback-draft box is the exception: it was read back from a live pane with `zeno pane read` rather than recorded, so its case's screen is that read's text, typed as drawn, and the read may have cut off the rows under the prompt (corpus/claude-code-2.1.302/feedback-draft.txt). Claude Code 2.1.302's background-shell screens were read back from a live pane the same way, by the session itself from a background shell (corpus/claude-code-2.1.302/background-shells.txt). Claude Code 2.1.301's tip box was read back from a live pane the same way, from a session of another project, so everything that named it is replaced and only the frame is as drawn (corpus/claude-code-2.1.301/tip-box.txt). Claude Code 2.1.346's screens were saved with `zeno pane capture` from sessions started for the purpose, then cropped, with the folder and the session's name made generic (corpus/claude-code-2.1.346/status-line-rule.txt). Claude Code 2.1.347's were saved the same way from one Haiku session, with the folder and the session's name made generic; the narrow and short ones by setting the size of the terminal Claude Code saw (corpus/claude-code-2.1.347/progress.txt). Codex 0.177.4's composer screens came from its TUI in a scratch PTY after a turn against a local Responses stub. The MCP status provider used a row gap in the 100-column capture. The 40-column capture used the provider's usual spacing. The clock is generic. Codex 0.177.4's resume picker came from the same scratch thread, resumed from another directory with its UUID. Escape selected the original directory. The clock is generic. Claude Code 2.1.354's sessions, killed mid-turn and resumed, were read from a 170x40 tmux pane with `tmux capture-pane`, run with `--setting-sources project` so no status line of the user's was drawn; the folder, the sessions' ids and the titles are generic, and the rows above the first command are cut. Claude Code 2.1.358's and Codex 0.180.0's dialogs in panes 20 to 42 columns wide were recorded with this script's --size, 50 rows tall; the folder in each trust dialog and the plan in Claude Code's banner are generic.",
   "cases": [
     {
       "expect": {
@@ -1890,6 +1890,389 @@
       },
       "name": "claude 2.1.358: browser sign-in from /login, in a narrow pane",
       "why": "The first login method chosen in the /login menu: still a menu somebody opened, so the state stays what it was."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "\n────────────────────────────────\n Trust this folder?\n\n │ /private/tmp/projects/a-proj\n │ ect-with-a-name-long-enough-\n │ to-wrap-in-a-narro\n\n Files here can run code\n without asking.\n Learn more\n\n ❯ No, exit\n   Yes, I trust this folder\n\n enter to confirm · esc to\n cancel\n",
+        "title": "",
+        "typed": "\n────────────────────────────────\n Trust this folder?\n\n   /private/tmp/projects/a-proj\n   ect-with-a-name-long-enough-\n   to-wrap-in-a-narro\n\n Files here can run code\n without asking.\n Learn more\n\n ❯ No, exit\n   Yes, I trust this folder\n\n enter to confirm · esc to\n cancel"
+      },
+      "name": "claude 2.1.358: folder trust dialog, in a 32-column pane",
+      "why": "Claude Code asks whether to trust a folder it has not seen, \"No, exit\" selected."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "\n────────────────────────────────\n  WARNING: Claude Code running\n  in Bypass Permissions mode\n\n  In Bypass Permissions mode,\n  Claude Code will not ask for\n  your approval before\n  running potentially\n  dangerous commands.\n  This mode should only be\n  used in a sandboxed\n  container/VM that has\n  restricted internet access\n  and can easily be restored\n  if damaged.\n\n  By proceeding, you accept\n  all responsibility for\n  actions taken while running\n  in Bypass Permissions mode.\n\n  https://code.claude.com/docs\n  /en/security\n\n  ❯ No, exit\n    Yes, I accept\n\n  enter to confirm · esc to\n  cancel\n",
+        "title": "",
+        "typed": "\n────────────────────────────────\n  WARNING: Claude Code running\n  in Bypass Permissions mode\n\n  In Bypass Permissions mode,\n  Claude Code will not ask for\n  your approval before\n  running potentially\n  dangerous commands.\n  This mode should only be\n  used in a sandboxed\n  container/VM that has\n  restricted internet access\n  and can easily be restored\n  if damaged.\n\n  By proceeding, you accept\n  all responsibility for\n  actions taken while running\n  in Bypass Permissions mode.\n\n  https://code.claude.com/docs\n  /en/security\n\n  ❯ No, exit\n    Yes, I accept\n\n  enter to confirm · esc to\n  cancel"
+      },
+      "name": "claude 2.1.358: bypass permissions warning, in a 32-column pane",
+      "why": "Started in bypass mode, Claude Code asks to have its risks accepted, \"No, exit\" selected."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "\n────────────────────────────\n Trust this folder?\n\n │ /private/tmp/projects/a-\n │ project-with-a-name-long\n │ -enough-to-wrap-in-a-nar\n │ ro\n\n Files here can run code\n without asking.\n Learn more\n\n ❯ No, exit\n   Yes, I trust this folder\n\n enter to confirm · esc to\n cancel\n",
+        "title": "",
+        "typed": "\n────────────────────────────\n Trust this folder?\n\n   /private/tmp/projects/a-\n   project-with-a-name-long\n   -enough-to-wrap-in-a-nar\n   ro\n\n Files here can run code\n without asking.\n Learn more\n\n ❯ No, exit\n   Yes, I trust this folder\n\n enter to confirm · esc to\n cancel"
+      },
+      "name": "claude 2.1.358: folder trust dialog, in a 28-column pane",
+      "why": "Claude Code asks whether to trust a folder it has not seen, \"No, exit\" selected."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "\n────────────────────────────\n  WARNING: Claude Code\n  running in Bypass\n  Permissions mode\n\n  In Bypass Permissions\n  mode, Claude Code will\n  not ask for your\n  approval before running\n  potentially dangerous\n  commands.\n  This mode should only be\n  used in a sandboxed\n  container/VM that has\n  restricted internet\n  access and can easily be\n  restored if damaged.\n\n  By proceeding, you\n  accept all\n  responsibility for\n  actions taken while\n  running in Bypass\n  Permissions mode.\n\n  https://code.claude.com/\n  docs/en/security\n\n  ❯ No, exit\n    Yes, I accept\n\n  enter to confirm · esc\n  to cancel\n",
+        "title": "",
+        "typed": "\n────────────────────────────\n  WARNING: Claude Code\n  running in Bypass\n  Permissions mode\n\n  In Bypass Permissions\n  mode, Claude Code will\n  not ask for your\n  approval before running\n  potentially dangerous\n  commands.\n  This mode should only be\n  used in a sandboxed\n  container/VM that has\n  restricted internet\n  access and can easily be\n  restored if damaged.\n\n  By proceeding, you\n  accept all\n  responsibility for\n  actions taken while\n  running in Bypass\n  Permissions mode.\n\n  https://code.claude.com/\n  docs/en/security\n\n  ❯ No, exit\n    Yes, I accept\n\n  enter to confirm · esc\n  to cancel"
+      },
+      "name": "claude 2.1.358: bypass permissions warning, in a 28-column pane",
+      "why": "Started in bypass mode, Claude Code asks to have its risks accepted, \"No, exit\" selected."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "\n────────────────────────\n Trust this folder?\n\n │ /private/tmp/project\n │ s/a-project-with-a-n\n │ ame-long-enough-to-w\n │ rap-in-a-narro\n\n Files here can run\n code without asking.\n Learn more\n\n ❯ No, exit\n   Yes, I trust this\n   folder\n\n enter to confirm · esc\n to cancel\n",
+        "title": "",
+        "typed": "\n────────────────────────\n Trust this folder?\n\n   /private/tmp/project\n   s/a-project-with-a-n\n   ame-long-enough-to-w\n   rap-in-a-narro\n\n Files here can run\n code without asking.\n Learn more\n\n ❯ No, exit\n   Yes, I trust this\n   folder\n\n enter to confirm · esc\n to cancel"
+      },
+      "name": "claude 2.1.358: folder trust dialog, in a 24-column pane",
+      "why": "Claude Code asks whether to trust a folder it has not seen, \"No, exit\" selected."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "Welcome to Claude\nCode v2.1.358\n\n Security notes:\n\n 1. Claude can make\n    mistakes.\n    You're\n    responsible for\n    Claude's actions\n    and should\n    always\n    review them,\n    especially when\n    running code.\n\n 2. Due to prompt\n    injection risks,\n    only use it\n    with code you\n    trust\n    Learn more:\n    https://code.cla\n    ude.com/docs/en/\n    security\n\n Press Enter to\n continue\n",
+        "title": "",
+        "typed": "Welcome to Claude\nCode v2.1.358\n\n Security notes:\n\n 1. Claude can make\n    mistakes.\n    You're\n    responsible for\n    Claude's actions\n    and should\n    always\n    review them,\n    especially when\n    running code.\n\n 2. Due to prompt\n    injection risks,\n    only use it\n    with code you\n    trust\n    Learn more:\n    https://code.cla\n    ude.com/docs/en/\n    security\n\n Press Enter to\n continue"
+      },
+      "name": "claude 2.1.358: security notes, in a 20-column pane",
+      "why": "Claude Code's security notes, waiting for Return."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude\n           Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6\n▝▜██████▀  API Usage\n ▝▝   ▝▝   Billing\n           /…/claude\n           -startup-\n           20\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Login\n\n  Claude Code can\n  be used with\n  your Claude\n  subscription or\n  billed based on\n  API usage\n  through your\n  Console account.\n\n  Select login\n  method:\n\n  ❯ 1. Claude\n       account\n       with subscr\n       iption ·\n       Individual,\n       Team, or\n       Enterprise\n    2. Anthropic\n       Console\n       account ·\n       API usage\n       billing\n    3. 3rd-party\n       platform ·\n       Bedrock,\n       Microsoft\n       Foundry,\n       Google\n       Vertex AI\n\n  esc to cancel\n",
+        "title": "✳ Claude Code",
+        "typed": "\n           Claude\n           Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6\n▝▜██████▀  API Usage\n ▝▝   ▝▝   Billing\n           /…/claude\n           -startup-\n           20\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Login\n\n  Claude Code can\n  be used with\n  your Claude\n  subscription or\n  billed based on\n  API usage\n  through your\n  Console account.\n\n  Select login\n  method:\n\n  ❯ 1. Claude\n       account\n       with subscr\n       iption ·\n       Individual,\n       Team, or\n       Enterprise\n    2. Anthropic\n       Console\n       account ·\n       API usage\n       billing\n    3. 3rd-party\n       platform ·\n       Bedrock,\n       Microsoft\n       Foundry,\n       Google\n       Vertex AI\n\n  esc to cancel"
+      },
+      "name": "claude 2.1.358: the /login menu, in a 20-column pane",
+      "why": "/login opened from the prompt: nobody is waiting on anybody, and the state stays what it was."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "",
+        "screen": "Welcome to Claude\nCode v2.1.358\n\n Claude Code can be\n used with your\n Claude subscription\n or billed based on\n API usage through\n your Console\n account.\n\n Select login\n method:\n\n ❯ 1. Claude account\n      with\n      subscription ·\n      Individual,\n      Team, or\n      Enterprise\n   2. Anthropic\n      Console\n      account · API\n      usage billing\n   3. 3rd-party\n      platform ·\n      Bedrock,\n      Microsoft\n      Foundry,\n      Google Vertex\n      AI\n",
+        "title": "",
+        "typed": "Welcome to Claude\nCode v2.1.358\n\n Claude Code can be\n used with your\n Claude subscription\n or billed based on\n API usage through\n your Console\n account.\n\n Select login\n method:\n\n ❯ 1. Claude account\n      with\n      subscription ·\n      Individual,\n      Team, or\n      Enterprise\n   2. Anthropic\n      Console\n      account · API\n      usage billing\n   3. 3rd-party\n      platform ·\n      Bedrock,\n      Microsoft\n      Foundry,\n      Google Vertex\n      AI"
+      },
+      "name": "claude 2.1.358: login method picker, in a 20-column pane",
+      "why": "A fresh install with no API key asks how to log in before any session starts."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude Code v2.1.358\n ▐▛███▛█   Opus 5.6 with high effort\n▝▜██████▀  Claude Max\n ▝▝   ▝▝   /…/narrow/claude-session-42\n\n\n❯ Use the AskUserQuestion tool    18:12:23\n  to ask me one question, which\n  color theme the new dashboard\n  should use, with the options\n  Dark, Light and System. Do\n  nothing else.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n──────────────────────────────────────────\n  Ask · Color theme\n\n  │ Which color theme should the new\n  │ dashboard use?\n  ❯ 1. Dark\n       Always show the dashboard with a\n       dark background and light text.\n    2. Light\n       Always show the dashboard with a\n       light background and dark text.\n    3. System\n       Follow the operating system's\n       light or dark setting.\n    4. Type something else\n\n  enter to select · esc to cancel\n",
+        "title": "✳ Dashboard color theme question",
+        "typed": "\n           Claude Code v2.1.358\n ▐▛███▛█   Opus 5.6 with high effort\n▝▜██████▀  Claude Max\n ▝▝   ▝▝   /…/narrow/claude-session-42\n\n\n❯ Use the AskUserQuestion tool    18:12:23\n  to ask me one question, which\n  color theme the new dashboard\n  should use, with the options\n  Dark, Light and System. Do\n  nothing else.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n──────────────────────────────────────────\n  Ask · Color theme\n\n    Which color theme should the new\n    dashboard use?\n  ❯ 1. Dark\n       Always show the dashboard with a\n       dark background and light text.\n    2. Light\n       Always show the dashboard with a\n       light background and dark text.\n    3. System\n       Follow the operating system's\n       light or dark setting.\n    4. Type something else\n\n  enter to select · esc to cancel"
+      },
+      "name": "claude 2.1.358: question form, in a 42-column pane",
+      "why": "Claude Code's AskUserQuestion form waiting for an answer."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6 with\n▝▜██████▀  high …\n ▝▝   ▝▝   Claude Max\n           /…/claude-session\n           -28\n\n\n❯ Use the           18:14:02\n  AskUserQuestion\n  tool to ask me\n  one question,\n  which color\n  theme the new\n  dashboard should\n  use, with the\n  options Dark,\n  Light and\n  System. Do\n  nothing else.\n\n\n────────────────────────────\n  Ask · Color theme\n\n  │ Which color theme\n  │ should the new\n  │ dashboard use?\n  ❯ 1. Dark\n       The dashboard\n       always uses a dark\n       background with\n       light text.\n    2. Light\n       The dashboard\n       always uses a light\n       background with\n       dark text.\n    3. System\n       The dashboard\n       follows the\n       operating system's\n       light or dark\n       setting.\n    4. Type something else\n\n  esc to cancel\n",
+        "title": "✳ Dashboard color theme question",
+        "typed": "\n           Claude Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6 with\n▝▜██████▀  high …\n ▝▝   ▝▝   Claude Max\n           /…/claude-session\n           -28\n\n\n❯ Use the           18:14:02\n  AskUserQuestion\n  tool to ask me\n  one question,\n  which color\n  theme the new\n  dashboard should\n  use, with the\n  options Dark,\n  Light and\n  System. Do\n  nothing else.\n\n\n────────────────────────────\n  Ask · Color theme\n\n    Which color theme\n    should the new\n    dashboard use?\n  ❯ 1. Dark\n       The dashboard\n       always uses a dark\n       background with\n       light text.\n    2. Light\n       The dashboard\n       always uses a light\n       background with\n       dark text.\n    3. System\n       The dashboard\n       follows the\n       operating system's\n       light or dark\n       setting.\n    4. Type something else\n\n  esc to cancel"
+      },
+      "name": "claude 2.1.358: question form, in a 28-column pane",
+      "why": "Claude Code's AskUserQuestion form waiting for an answer."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6 with\n▝▜██████▀  high …\n ▝▝   ▝▝   Claude Max\n           /…/claude-session\n           -28\n\n\n❯ Use the           18:14:02\n  AskUserQuestion\n  tool to ask me\n  one question,\n  which color\n  theme the new\n  dashboard should\n  use, with the\n  options Dark,\n  Light and\n  System. Do\n  nothing else.\n\n⏺ Declined to answer\n  Claude's questions:\n  ⎿  · Which color theme\n     should the new\n     dashboard use? (Dark /\n     Light / System)\n\n❯ Write no plan     18:14:13\n  and no file.\n  Call the\n  ExitPlanMode\n  tool right away.\n· ToolSearch select:Exi…\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n   Exit plan mode?\n\n   Claude wants to exit\n   plan mode\n\n   ❯ 1. Yes, and switch\n        to default (ask\n        each time) for\n        this session\n     2. No\n\n   enter to confirm · esc\n   to cancel\n",
+        "title": "✳ Dashboard color theme question",
+        "typed": "\n           Claude Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6 with\n▝▜██████▀  high …\n ▝▝   ▝▝   Claude Max\n           /…/claude-session\n           -28\n\n\n❯ Use the           18:14:02\n  AskUserQuestion\n  tool to ask me\n  one question,\n  which color\n  theme the new\n  dashboard should\n  use, with the\n  options Dark,\n  Light and\n  System. Do\n  nothing else.\n\n⏺ Declined to answer\n  Claude's questions:\n  ⎿  · Which color theme\n     should the new\n     dashboard use? (Dark /\n     Light / System)\n\n❯ Write no plan     18:14:13\n  and no file.\n  Call the\n  ExitPlanMode\n  tool right away.\n· ToolSearch select:Exi…\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n   Exit plan mode?\n\n   Claude wants to exit\n   plan mode\n\n   ❯ 1. Yes, and switch\n        to default (ask\n        each time) for\n        this session\n     2. No\n\n   enter to confirm · esc\n   to cancel"
+      },
+      "name": "claude 2.1.358: plan mode's dialog with no plan written, in a 28-column pane",
+      "why": "Claude Code asking whether to leave plan mode, having written no plan."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  Hooks need review\n  1 hook is new or\n  changed.\n  Hooks can run\n  outside the sandbox\n  after you trust\n  them.\n\n\n› 1. Review hooks\n  2. Trust all and\n     continue\n  3. Continue without\n     trusting (hooks\n     won't run)\n\n  enter confirm · esc\n  skip\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+        "title": "",
+        "typed": "\n  Hooks need review\n  1 hook is new or\n  changed.\n\n\n\n\n\n\n› 1. Review hooks\n  2. Trust all and\n     continue\n  3. Continue without\n     trusting (hooks\n     won't run)\n\n  enter           esc\n"
+      },
+      "name": "codex 0.180.0: hooks review dialog, in a 24-column pane",
+      "why": "Codex asks about hooks it has not seen before it takes a prompt, its composer drawn above the dialog."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  Folder access\n  /private/tmp/pro\n  jects/a-project-\n  with-a-name-long\n  -enough-to-wrap-\n  in-a-narr\n\n  Trust this\n  folder? Codex\n  can read, edit,\n  and run files\n  here, subject to\n  your permission\n  settings. Folder\n  settings can run\n  code\n  automatically,\n  even without a\n  model request.\n  Continue only if\n  you trust these\n  files. Your\n  trust decision\n  will be saved.\n\n› 1. Trust and\n     continue\n  2. Back to Agent\n     Command Center\n\n  enter continue ·\n  esc back\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+        "title": "",
+        "typed": "\n  Folder access\n\n\n\n\n\n\n  Trust this\n  folder? Codex\n  can read, edit,\n  and run files\n  here, subject to\n  your permission\n  settings. Folder\n  settings can run\n  code\n  automatically,\n  even without a\n  model request.\n  Continue only if\n  you trust these\n  files. Your\n  trust decision\n  will be saved.\n\n› 1. Trust and\n     continue\n  2. Back to Agent\n     Command Center\n\n  enter\n  esc"
+      },
+      "name": "codex 0.180.0: folder trust dialog, in a 20-column pane",
+      "why": "Codex asks whether to trust a folder it has not seen, its composer drawn above the dialog."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  Hooks need revie\n  1 hook is new or\n  changed.\n  Hooks can run\n  outside the\n  sandbox after\n  you trust them.\n\n\n› 1. Review hooks\n  2. Trust all and\n     continue\n  3. Continue\n     without\n     trusting (hooks\n     won't run)\n\n  enter confirm ·\n  esc skip\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+        "title": "",
+        "typed": "\n  Hooks need revie\n  1 hook is new or\n  changed.\n\n\n\n\n\n\n› 1. Review hooks\n  2. Trust all and\n     continue\n  3. Continue\n     without\n     trusting (hooks\n     won't run)\n\n  enter\n  esc"
+      },
+      "name": "codex 0.180.0: hooks review dialog, in a 20-column pane",
+      "why": "Codex asks about hooks it has not seen before it takes a prompt, its composer drawn above the dialog."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  Update available ·\n  0.180.0 → 99.0.0\n  Release notes:\n  https://github.com/o\n  penai/codex/releases\n  /latest\n\n› 1. Update now (runs\n     `brew upgrade\n     --cask codex`)\n  2. Skip\n  3. Skip until next\n     version\n\n  enter continue · esc\n  skip\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+        "title": "",
+        "typed": "\n  Update available\n\n\n\n\n\n\n› 1. Update now (runs\n     `brew upgrade\n     --cask codex`)\n  2. Skip\n  3. Skip until next\n     version\n\n  enter            esc\n"
+      },
+      "name": "codex 0.180.0: update dialog, in a 24-column pane",
+      "why": "Codex offers to update before it starts, its composer drawn above the dialog."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  Update available\n  · 0.180.0 →\n  99.0.0\n  Release notes:\n  https://github.c\n  om/openai/codex/\n  releases/latest\n\n› 1. Update now\n     (runs `brew\n     upgrade --cask\n     codex`)\n  2. Skip\n  3. Skip until next\n     version\n\n  enter continue ·\n  esc skip\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+        "title": "",
+        "typed": "\n  Update available\n\n\n\n\n\n\n\n› 1. Update now\n     (runs `brew\n     upgrade --cask\n     codex`)\n  2. Skip\n  3. Skip until next\n     version\n\n  enter\n  esc"
+      },
+      "name": "codex 0.180.0: update dialog, in a 20-column pane",
+      "why": "Codex offers to update before it starts, its composer drawn above the dialog."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "  Welcome to Codex, OpenAI's command-line coding agent\n\n  Choose how you want to use Codex.\n\n> 1. Sign in with ChatGPT\n     Usage included with Plus, Pro, Business, and Enterprise plans\n\n  2. Sign in with Device Code\n     Sign in from another device with a one-time code\n\n  3. Sign in another way\n     Use an API key or another provider\n\n  Press enter to continue\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+        "title": "",
+        "typed": "  Welcome to Codex, OpenAI's command-line coding agent\n\n  Choose how you want to use Codex.\n\n     Sign in with ChatGPT\n\n\n  2. Sign in with Device Code\n\n\n  3. Sign in another way\n\n\n        enter"
+      },
+      "name": "codex 0.180.0: sign-in screen",
+      "why": "A Codex with no login and no other provider asks how to sign in before anything else."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "  Welcome to Codex, OpenAI's\ncommand-line coding agent\n\n  Choose how you want to use\nCodex.\n\n> 1. Sign in with ChatGPT\n     Usage included with Plus,\nPro, Business, and Enterprise\nplans\n\n  2. Sign in with Device Code\n     Sign in from another device\nwith a one-time code\n\n  3. Sign in another way\n     Use an API key or another\nprovider\n\n  Press enter to continue\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+        "title": "",
+        "typed": "  Welcome to Codex, OpenAI's\ncommand-line coding agent\n\n  Choose how you want to use\nCodex.\n\n     Sign in with ChatGPT\n\n\n\n\n  2. Sign in with Device Code\n\n\n\n  3. Sign in another way\n\n\n\n        enter"
+      },
+      "name": "codex 0.180.0: sign-in screen, in a 32-column pane",
+      "why": "A Codex with no login and no other provider asks how to sign in before anything else."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "  Welcome to Codex, OpenAI's\ncommand-line coding agent\n\n  Choose how you want to use\nCodex.\n\n> 1. Sign in with ChatGPT\n     Usage included with\nPlus, Pro, Business, and\nEnterprise plans\n\n  2. Sign in with Device\nCode\n     Sign in from another\ndevice with a one-time code\n\n  3. Sign in another way\n     Use an API key or\nanother provider\n\n  Press enter to continue\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+        "title": "",
+        "typed": "  Welcome to Codex, OpenAI's\ncommand-line coding agent\n\n  Choose how you want to use\nCodex.\n\n     Sign in with ChatGPT\n\n\n\n\n  2. Sign in with Device\nCode\n\n\n\n  3. Sign in another way\n\n\n\n        enter"
+      },
+      "name": "codex 0.180.0: sign-in screen, in a 28-column pane",
+      "why": "A Codex with no login and no other provider asks how to sign in before anything else."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "  Welcome to Codex,\nOpenAI's command-line\ncoding agent\n\n  Choose how you want to\nuse Codex.\n\n> 1. Sign in with\nChatGPT\n     Usage included with\nPlus, Pro, Business, and\nEnterprise plans\n\n  2. Sign in with Device\nCode\n     Sign in from\nanother device with a\none-time code\n\n  3. Sign in another way\n     Use an API key or\nanother provider\n\n  Press enter to\ncontinue\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+        "title": "",
+        "typed": "  Welcome to Codex,\nOpenAI's command-line\ncoding agent\n\n  Choose how you want to\nuse Codex.\n\n     Sign in with\nChatGPT\n\n\n\n\n  2. Sign in with Device\nCode\n\n\n\n\n  3. Sign in another way\n\n\n\n        enter\n"
+      },
+      "name": "codex 0.180.0: sign-in screen, in a 24-column pane",
+      "why": "A Codex with no login and no other provider asks how to sign in before anything else."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "  Welcome to Codex,\nOpenAI's\ncommand-line coding\nagent\n\n  Choose how you\nwant to use Codex.\n\n> 1. Sign in with\nChatGPT\n     Usage included\nwith Plus, Pro,\nBusiness, and\nEnterprise plans\n\n  2. Sign in with\nDevice Code\n     Sign in from\nanother device with\na one-time code\n\n  3. Sign in another\nway\n     Use an API key\nor another provider\n\n  Press enter to\ncontinue\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+        "title": "",
+        "typed": "  Welcome to Codex,\nOpenAI's\ncommand-line coding\nagent\n\n  Choose how you\nwant to use Codex.\n\n     Sign in with\nChatGPT\n\n\n\n\n\n  2. Sign in with\nDevice Code\n\n\n\n\n  3. Sign in another\nway\n\n\n\n        enter\n"
+      },
+      "name": "codex 0.180.0: sign-in screen, in a 20-column pane",
+      "why": "A Codex with no login and no other provider asks how to sign in before anything else."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  >_ OpenAI Codex (v0.1…\n     …w/codex-pickers-24\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Where should the new\n  conversation run?\n\n\n› 1. Use current Git\n     worktree\n  2. Create new Git\n     worktree\n\n  enter select · esc\n  back\n",
+        "title": "codex-pickers-24",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Where should the new\n  conversation run?\n\n\n› 1. Use current Git\n     worktree\n  2. Create new Git\n     worktree\n\n  enter          esc\n"
+      },
+      "name": "codex 0.180.0: /new asking where the new conversation runs, in a 24-column pane",
+      "why": "/new in a git repository asks whether the new conversation keeps this worktree: the command waits on the answer."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  >_ OpenAI Codex (v0.1…\n     …w/codex-pickers-24\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Select Model and\n  Effort\n\n\n› 1. GPT-6.3 Astra\n  2. GPT-6.2 Sol\n  3. GPT-6.2 Astra\n  4. GPT-6.1 Terra\n  5. GPT-6.1 Sol\n  6. GPT-6 Astra\n  7. GPT-6 Sol\n  8. GPT-6 Luna\n↓\n  enter select · esc\n  back\n",
+        "title": "codex-pickers-24",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Select Model and\n  Effort\n\n\n› 1. GPT-6.3 Astra\n  2. GPT-6.2 Sol\n  3. GPT-6.2 Astra\n  4. GPT-6.1 Terra\n  5. GPT-6.1 Sol\n  6. GPT-6 Astra\n  7. GPT-6 Sol\n  8. GPT-6 Luna\n↓\n  enter          esc\n"
+      },
+      "name": "codex 0.180.0: the model picker, in a 24-column pane",
+      "why": "/model opened from the composer, under the same footer as /new's question: a picker somebody opened, so the state stays what it was."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  >_ OpenAI Codex (v0.1…\n     …w/codex-pickers-24\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Update Model\n  Permissions\n\n\n› 1. Ask for approval\n     (current)\n  2. Approve for me\n  3. Full Access\n  4. Read Only\n\n  enter select · esc\n  back\n",
+        "title": "codex-pickers-24",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Update Model\n  Permissions\n\n\n› 1. Ask for approval\n     (current)\n  2. Approve for me\n  3. Full Access\n  4. Read Only\n\n  enter          esc\n"
+      },
+      "name": "codex 0.180.0: the permissions picker, in a 24-column pane",
+      "why": "/permissions opened from the composer: a picker somebody opened, so the state stays what it was."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  >_ OpenAI Codex (…\n     /private/…/…-20\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Where should the\n  new conversation\n  run?\n\n\n› 1. Use current Git\n     worktree\n  2. Create new Git\n     worktree\n\n  enter select · esc\n  back\n",
+        "title": "codex-pickers-20",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Where should the\n  new conversation\n  run?\n\n\n› 1. Use current Git\n     worktree\n  2. Create new Git\n     worktree\n\n  enter          esc\n"
+      },
+      "name": "codex 0.180.0: /new asking where the new conversation runs, in a 20-column pane",
+      "why": "/new in a git repository asks whether the new conversation keeps this worktree: the command waits on the answer."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  >_ OpenAI Codex (…\n     /private/…/…-20\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Select Model and\n  Effort\n\n\n› 1. GPT-6.3 Astra\n  2. GPT-6.2 Sol\n  3. GPT-6.2 Astra\n  4. GPT-6.1 Terra\n  5. GPT-6.1 Sol\n  6. GPT-6 Astra\n  7. GPT-6 Sol\n  8. GPT-6 Luna\n↓\n  enter select · esc\n  back\n",
+        "title": "codex-pickers-20",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Select Model and\n  Effort\n\n\n› 1. GPT-6.3 Astra\n  2. GPT-6.2 Sol\n  3. GPT-6.2 Astra\n  4. GPT-6.1 Terra\n  5. GPT-6.1 Sol\n  6. GPT-6 Astra\n  7. GPT-6 Sol\n  8. GPT-6 Luna\n↓\n  enter          esc\n"
+      },
+      "name": "codex 0.180.0: the model picker, in a 20-column pane",
+      "why": "/model opened from the composer, under the same footer as /new's question: a picker somebody opened, so the state stays what it was."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  >_ OpenAI Codex (…\n     /private/…/…-20\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Update Model\n  Permissions\n\n\n› 1. Ask for\n     approval\n     (current)\n  2. Approve for me\n  3. Full Access\n  4. Read Only\n\n  enter select · esc\n  back\n",
+        "title": "codex-pickers-20",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  Update Model\n  Permissions\n\n\n› 1. Ask for\n     approval\n     (current)\n  2. Approve for me\n  3. Full Access\n  4. Read Only\n\n  enter          esc\n"
+      },
+      "name": "codex 0.180.0: the permissions picker, in a 20-column pane",
+      "why": "/permissions opened from the composer: a picker somebody opened, so the state stays what it was."
     }
   ]
 }
