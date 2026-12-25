@@ -938,3 +938,98 @@ pub(crate) fn not_reopened(name: &str, since: u64) {
         })));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use zeno_core::attention::ConversationTarget;
+    use zeno_core::mirror::BackendEvent;
+    use zeno_core::mirror::backend::PaneKind;
+    use zeno_harness::Daemon as TestDaemon;
+    use zeno_harness::requests::{beside, create, in_new_tab, make};
+
+    use super::*;
+
+    /// Closes tab t3 of four, with the keyboard in it on a conversation opened from p1, and says
+    /// where the keyboard goes. `batches` is what the window's mirror hears of t3 between one look
+    /// at it and the next, which is up to the machine's load.
+    fn keyboard_after_closing(beside_it: &[&str], batches: &[&[BackendEvent]]) -> String {
+        let _turn = crate::testing::fresh_session();
+        let daemon = TestDaemon::start_built();
+        let mut control = daemon.connect();
+        for (pane, tab) in [("p1", "t1"), ("p2", "t2"), ("talk", "t3"), ("p4", "t4")] {
+            make(&mut control, create(pane, in_new_tab(tab)));
+        }
+        for pane in beside_it {
+            make(&mut control, create(pane, beside("talk", zeno_daemon_proto::Side::Left)));
+        }
+        crate::testing::open_window(&daemon.zeno_config());
+        let (window, local) = (WindowId::default(), DaemonId::new("local"));
+        zeno_harness::until(
+            "the window to hold every pane",
+            || {
+                let session = poison::lock(&SESSION, "session");
+                let mirror = poison::lock(&session.backends[&local].mirror, "mirror");
+                mirror.panes().count() == 4 + beside_it.len()
+                    && session.windows[window].composition.tabs().count() == 4
+            },
+            || "it does not".to_string(),
+        );
+
+        // Held throughout, so that nothing else looks at the mirror between two batches.
+        let mut session = poison::lock(&SESSION, "session");
+        let hear = |session: &Session, event: BackendEvent| {
+            poison::lock(&session.backends[&local].mirror, "mirror").apply(event);
+        };
+        let mut talk = poison::lock(&session.backends[&local].mirror, "mirror")
+            .pane(&PaneId::new("talk"))
+            .expect("the daemon made it")
+            .clone();
+        talk.kind = PaneKind::Conversation(ConversationTarget {
+            daemon: "local".into(),
+            group: "g".into(),
+        });
+        hear(&session, BackendEvent::PaneChanged(talk));
+        for pane in ["p1", "talk"] {
+            session.point_keyboard_at(window, &local, &PaneId::new(pane)).expect("it is held");
+            let at = session.keyboard_key(window).expect("the keyboard is on it");
+            session.windows[window].focus_history.visited(at);
+        }
+        for batch in batches {
+            for event in *batch {
+                hear(&session, event.clone());
+            }
+            session.reconcile(&local);
+        }
+        session.keyboard_key(window).expect("the keyboard is somewhere").pane.to_string()
+    }
+
+    fn tab_closed() -> BackendEvent {
+        BackendEvent::TabClosed(TabId::new("t3"))
+    }
+
+    fn closed(pane: &str) -> BackendEvent {
+        BackendEvent::PaneClosed(PaneId::new(pane), None, None)
+    }
+
+    #[test]
+    fn a_conversation_alone_in_its_tab_gives_the_keyboard_back_however_the_news_is_cut() {
+        for batches in
+            [&[&[tab_closed()][..], &[closed("talk")]][..], &[&[tab_closed(), closed("talk")]]]
+        {
+            assert_eq!(keyboard_after_closing(&[], batches), "p1", "{batches:?}");
+        }
+    }
+
+    /// The daemon closes the tab, then its panes one at a time, so the conversation is the last
+    /// one left for a moment.
+    #[test]
+    fn a_conversation_closed_with_its_whole_tab_does_not_however_the_news_is_cut() {
+        for batches in [
+            &[&[tab_closed()][..], &[closed("p3")], &[closed("talk")]][..],
+            &[&[tab_closed(), closed("p3")], &[closed("talk")]],
+            &[&[tab_closed(), closed("p3"), closed("talk")]],
+        ] {
+            assert_eq!(keyboard_after_closing(&["p3"], batches), "p4", "{batches:?}");
+        }
+    }
+}
