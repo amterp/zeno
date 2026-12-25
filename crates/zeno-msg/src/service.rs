@@ -835,8 +835,8 @@ pub struct Messaging<S: Store> {
     /// them as new, not as still unread. Not kept, since all it changes is that word.
     told_nothing: BTreeMap<String, BTreeSet<String>>,
     /// The panes a post reached with no agent in them, and those that closed with messages unread,
-    /// until an agent is found there. Not kept: after a restart, an agent resumed in one is rung
-    /// for the next post.
+    /// until an agent is found there. Handed to a daemon taking over, and not written down: after
+    /// a restart, an agent resumed in one is rung for the next post.
     missed: BTreeSet<String>,
     next_ticket: u64,
     /// What the store last took, so a request that changed nothing costs no sync.
@@ -5213,6 +5213,26 @@ impl<S: Store> Messaging<S> {
     /// The panes whose agents are to be rung once found, for messages no agent there was rung for.
     pub fn missed(&self) -> &BTreeSet<String> {
         &self.missed
+    }
+
+    /// Takes up the panes whose agents another daemon owed a wake, as it handed them over. `None`
+    /// from one too old to say, and then they are the panes that are not `open` in which somebody
+    /// has messages unread. An open pane is left out: the agent that comes to it is found and rung
+    /// without being owed. Nothing is saved, since the handoff may yet fail.
+    pub fn adopt_missed(&mut self, missed: Option<BTreeSet<String>>, open: impl Fn(&str) -> bool) {
+        if let Some(missed) = missed {
+            self.missed = missed;
+            return;
+        }
+        let closed: BTreeSet<String> = self
+            .participants
+            .values()
+            .filter_map(|participant| participant.pane.clone())
+            .filter(|pane| !open(pane))
+            .collect();
+        for pane in closed {
+            self.owe_the_agent_that_reopens(&pane);
+        }
     }
 
     /// Stops looking for an agent in `panes`: none can be rung in them.

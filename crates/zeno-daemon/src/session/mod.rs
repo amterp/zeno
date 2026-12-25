@@ -60,7 +60,7 @@ use settings::harness_has_resume;
 use verbs::close_facts;
 pub(crate) use verbs::{Asking, Bound, Queueing, Refused, compact_lines, then_prompt};
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
@@ -1548,6 +1548,10 @@ impl Session {
     pub(crate) fn finding(&self, asked: pane_request::Find) -> Result<Finding, Reply> {
         let pane = Self::need_terminal(self.find_pane(&asked.pane)?)?;
         Ok(Finding { io: Arc::clone(&pane.io), text: asked.text })
+    }
+
+    pub(crate) fn open_panes(&self) -> BTreeSet<String> {
+        self.panes.iter().map(|pane| pane.record.pane.clone()).collect()
     }
 
     fn pane_index(&self, pane: &str) -> Option<usize> {
