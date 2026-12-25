@@ -247,6 +247,18 @@ fn a_pane_blocked_before_the_window_opened_is_reached() {
     let went = focus_asking();
     assert_eq!(went.pane_id, "p2", "went to {went:?}");
     assert_eq!(keyboard().1, "p2");
+
+    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..WindowFocus::default()
+    })));
+    assert_eq!(read_asking().pane_id, "p2", "a look is not an answer to its dialog");
+    daemon.set_agent_state("p2", AgentState::Working);
+    until(
+        "the pane to stop asking once it works again",
+        || read_asking() == zeno::proto::Asking::default(),
+        || format!("{:?} still asks", read_asking()),
+    );
 }
 
 /// A blocked pane's entry carries what it says it is blocked on, so a window that holds no roster
