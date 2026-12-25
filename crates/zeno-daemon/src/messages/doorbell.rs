@@ -1451,6 +1451,7 @@ fn run(shared: &Weak<Shared>, round: &Round) {
         }
         // Before the next look, so a wait it ends wakes its agent on the same pass.
         sleep = sleep.min(waits::look(&shared, &mut waits));
+        super::lost_prompts::look(&shared, &parents);
         sleep = sleep.min(crate::attention::look(&shared));
         if !sleep.is_zero() {
             round.end(begun);

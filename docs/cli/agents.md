@@ -429,7 +429,12 @@ A later compaction replaces a prompt still waiting along with the compaction, an
 compaction the daemon gives up typing takes its prompt with it. This can happen if a dialog opens,
 the line exceeds the terminal's canonical input limit, or Claude Code folds the whole command into
 a paste placeholder. The daemon log gives the reason and says whether it dropped the prompt.
-A restart or other departure of the agent also drops a queued compaction and its prompt.
+A restart or other departure of the agent also drops a queued compaction and its prompt, and a
+prompt is dropped if the agent's context changes again before it is typed.
+
+When a prompt given with `--then` is dropped, the daemon logs `daemon.compact.prompt_lost` with the
+reason, and `@zeno` tells the pane's parent. A pane with no parent has nobody to tell, so only the
+log says so. A plugin hears it from the ending of its own request.
 
 A message for the agent waits for both. Once the compaction has been typed, and while one waits at
 an agent at rest, a wake for a message - an urgent one included - is held until the prompt to
