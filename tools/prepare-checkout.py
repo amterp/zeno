@@ -102,7 +102,10 @@ def output(*command: str | Path) -> str:
 
 # The build cache
 
-CACHE_PROBE_TIMEOUT_SECONDS = 3
+# A healthy cache on a machine with far more work than cores has taken more than 3 seconds, most
+# of it starting the probe's own process, so that is when to say what is being waited for.
+CACHE_PROBE_NOTICE_SECONDS = 3
+CACHE_PROBE_TIMEOUT_SECONDS = 30
 
 
 def probe_cache(cache: Path) -> int:
@@ -140,7 +143,12 @@ def check_cache(cache: Path) -> None:
         "  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=zeno.cache GIT_CONFIG_VALUE_0= ./dev"
     )
     try:
-        _, error = probe.communicate(timeout=CACHE_PROBE_TIMEOUT_SECONDS)
+        try:
+            _, error = probe.communicate(timeout=CACHE_PROBE_NOTICE_SECONDS)
+        except subprocess.TimeoutExpired:
+            print(f"Waiting up to {CACHE_PROBE_TIMEOUT_SECONDS} seconds for the build cache to respond: {cache}",
+                  file=sys.stderr, flush=True)
+            _, error = probe.communicate(timeout=CACHE_PROBE_TIMEOUT_SECONDS - CACHE_PROBE_NOTICE_SECONDS)
     except (subprocess.TimeoutExpired, KeyboardInterrupt) as interrupted:
         probe.kill()
         probe.stderr.close()
