@@ -1051,3 +1051,50 @@ fn a_test_answers_a_confirm_with_true_or_the_text_it_asks_for() {
         "#,
     );
 }
+
+#[test]
+fn a_test_answers_a_pick_of_several_with_a_list() {
+    passes(
+        r#"
+        zeno.action("restart", { title = "Restart", interactive = true }, function()
+          local ids = ui.pick{
+            title = "Which?", multiple = true,
+            options = { "pricing", { id = "api", label = "API", detail = "changed", selected = true } },
+          }
+          return ids and #ids .. ":" .. table.concat(ids, ",") or "nil"
+        end)
+        zeno.action("color", { title = "Color", interactive = true }, function()
+          return ui.pick{ title = "Color", options = { "red", "blue" } }
+        end)
+        "#,
+        r#"
+        local function restart() return t.run_action("restart", {}, { interactive = true }) end
+        t.case("a pick of several", function()
+          local asked = restart()
+          t.eq(asked.prompt, {
+            id = asked.prompt.id, kind = "pick", title = "Which?", multiple = true,
+            options = {
+              { id = "pricing", label = "pricing" },
+              { id = "api", label = "API", detail = "changed", selected = true },
+            },
+          })
+          t.eq(t.answer_prompt({ "api", "pricing" }).stdout, "2:pricing,api")
+          restart()
+          t.eq(t.answer_prompt({}).stdout, "0:")
+          restart()
+          t.eq(t.dismiss_prompt().stdout, "nil")
+        end)
+        t.case("the wrong shape of answer", function()
+          restart()
+          local ok, problem = pcall(t.answer_prompt, "api")
+          assert(not ok and tostring(problem):find("a list of the ids", 1, true), problem)
+          t.dismiss_prompt()
+          local asked = t.run_action("color", {}, { interactive = true })
+          t.eq(asked.prompt.options, { "red", "blue" })
+          ok, problem = pcall(t.answer_prompt, { "red" })
+          assert(not ok and tostring(problem):find("one answer, not a list", 1, true), problem)
+          t.eq(t.answer_prompt("red").stdout, "red")
+        end)
+        "#,
+    );
+}

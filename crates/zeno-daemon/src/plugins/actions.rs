@@ -8,7 +8,7 @@ use zeno_core::link_rules::MAX_ACTION_ARGS_BYTES;
 use zeno_core::mirror::backend::PaneId;
 use zeno_core::overlay::{self, DraftCard, Limits};
 use zeno_core::plugin_action::{ActionTab, ActionWindow};
-use zeno_core::plugin_prompt::{PluginAsks, PluginReply};
+use zeno_core::plugin_prompt::{Pick, PluginAsks, PluginReply};
 use zeno_daemon_proto as proto;
 use zeno_lua::command::{ActionSpec, PaneUse, Param};
 use zeno_lua::loader::Layer;
@@ -382,7 +382,7 @@ pub(super) fn prompt(prompt: zeno_lua::prompt::Prompt) -> proto::PluginPrompt {
         },
         title: prompt.asks.title,
         asks: Some(match prompt.asks.kind {
-            PluginAsks::Pick { options } => Asks::Pick(proto::PluginPick { options }),
+            PluginAsks::Pick(pick) => Asks::Pick(pick_to_wire(pick)),
             PluginAsks::Input { placeholder } => Asks::Input(proto::PluginInput { placeholder }),
             PluginAsks::Confirm(confirm) => Asks::Confirm(proto::PluginConfirm {
                 markdown: confirm.markdown,
@@ -394,10 +394,32 @@ pub(super) fn prompt(prompt: zeno_lua::prompt::Prompt) -> proto::PluginPrompt {
     }
 }
 
+fn pick_to_wire(pick: Pick) -> proto::PluginPick {
+    // A window from before 1.30 reads names alone.
+    if pick.is_plain() {
+        let options = pick.options.into_iter().map(|option| option.id).collect();
+        return proto::PluginPick { options, ..Default::default() };
+    }
+    let choices = pick
+        .options
+        .into_iter()
+        .map(|option| proto::PluginPickOption {
+            id: option.id,
+            label: option.label,
+            detail: option.detail,
+            section: option.section,
+            selected: option.selected,
+        })
+        .collect();
+    proto::PluginPick { options: Vec::new(), choices, multiple: pick.multiple }
+}
+
 /// The first protocol minor whose window can show a question.
 pub(super) fn shown_since(asks: &PluginAsks) -> u32 {
     match asks {
-        PluginAsks::Pick { .. } | PluginAsks::Input { .. } => 0,
+        PluginAsks::Input { .. } => 0,
+        PluginAsks::Pick(pick) if pick.is_plain() => 0,
+        PluginAsks::Pick(_) => proto::version::PLUGIN_PICK_CHOICES,
         PluginAsks::Confirm(_) => proto::version::PLUGIN_CONFIRMS,
     }
 }
@@ -406,6 +428,9 @@ pub(super) fn shown_since(asks: &PluginAsks) -> u32 {
 pub(super) fn reply(asked: &proto::AnswerPluginPrompt) -> Option<PluginReply> {
     if asked.confirmed {
         return Some(PluginReply::Confirmed { typed: asked.answer.clone().unwrap_or_default() });
+    }
+    if let Some(picked) = &asked.picked {
+        return Some(PluginReply::Picked(picked.ids.clone()));
     }
     asked.answer.clone().map(PluginReply::Text)
 }
@@ -460,7 +485,7 @@ mod tests {
                 layer,
                 asks: Asks {
                     title: "Start again?".into(),
-                    kind: PluginAsks::Pick { options: vec!["yes".into()] },
+                    kind: PluginAsks::Pick(Pick::one_of(["yes".into()])),
                 },
             })
             .plugin

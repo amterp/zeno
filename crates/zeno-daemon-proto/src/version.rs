@@ -18,6 +18,10 @@ pub const PROTOCOL: Version = Version { major: 1, minor: 30 };
 /// tell the person that the action failed and leave its handler waiting.
 pub const PLUGIN_CONFIRMS: u32 = 30;
 
+/// The first minor whose window shows a `ui.pick` that takes several options, or that says more of
+/// one than its name (`PluginPick.choices`).
+pub const PLUGIN_PICK_CHOICES: u32 = 30;
+
 /// The first minor whose daemon loads a link rule's preview card (`LoadLinkPreview`).
 pub const LINK_PREVIEW_LOADS: u32 = 29;
 

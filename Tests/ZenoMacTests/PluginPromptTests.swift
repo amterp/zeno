@@ -39,6 +39,98 @@ struct PluginPromptTests {
     #expect(asking.answers.isEmpty)
   }
 
+  // A pick of several. Its ticks are the window's until Return, so what a filter hides stays ticked.
+
+  @Test("a pick of several lists its sections and details, with the plugin's own choices ticked")
+  func aPickOfSeveralIsListed() async {
+    let asking = Asking(["fixture.restart": [.services(1)]])
+    asking.run("fixture.restart")
+    await until("the question") { asking.panel.isShown }
+    #expect(
+      asking.panel.lines == [
+        .heading("Suggested"), .row(0), .row(1), .heading("All services"), .row(2),
+      ])
+    #expect(asking.panel.rows.map(\.title) == ["Checkout", "Pricing", "Accounts"])
+    #expect(asking.panel.rows.map(\.aside) == ["changed in the last commit", "", ""])
+    #expect(asking.panel.rows.map(\.isTicked) == [true, true, false])
+    #expect(asking.panel.selection.index == 0)
+  }
+
+  @Test("Tab ticks the highlighted row, a filter keeps every tick, and Return answers with them")
+  func ticksOutlastAFilter() async {
+    let asking = Asking(["fixture.restart": [.services(1)]])
+    asking.run("fixture.restart")
+    await until("the question") { asking.panel.isShown }
+    asking.press(#selector(NSResponder.moveDown(_:)))
+    asking.press(#selector(NSResponder.insertTab(_:)))
+    #expect(asking.panel.rows.map(\.isTicked) == [true, false, false])
+    #expect(asking.panel.selection.index == 1, "the highlight stays where it was")
+
+    asking.type("Acc")
+    #expect(asking.panel.lines == [.heading("All services"), .row(0)])
+    asking.press(#selector(NSResponder.insertTab(_:)))
+    asking.type("")
+    #expect(asking.panel.rows.map(\.isTicked) == [true, false, true])
+
+    asking.type("zebra")
+    asking.press(#selector(NSResponder.insertNewline(_:)))
+    await until("the answer") { asking.answers.count == 1 }
+    #expect(asking.answers == [.picked(1, ["checkout-api", "accounts"])])
+    #expect(!asking.panel.isShown)
+  }
+
+  @Test("a click ticks a row and leaves the list open, and one on a heading does nothing")
+  func aClickTicks() async {
+    let asking = Asking(["fixture.restart": [.services(1)]])
+    asking.run("fixture.restart")
+    await until("the question") { asking.panel.isShown }
+    asking.panel.click(line: 3)
+    #expect(asking.panel.rows.map(\.isTicked) == [true, true, false])
+    asking.panel.click(line: 4)
+    #expect(asking.panel.rows.map(\.isTicked) == [true, true, true])
+    #expect(asking.panel.selection.index == 2)
+    #expect(asking.panel.isShown)
+  }
+
+  @Test(
+    "accepting with nothing ticked answers with none, which is not dismissing",
+    arguments: [true, false])
+  func nothingTicked(accepted: Bool) async {
+    let asking = Asking(["fixture.restart": [.services(1)]])
+    asking.run("fixture.restart")
+    await until("the question") { asking.panel.isShown }
+    asking.panel.click(line: 1)
+    asking.panel.click(line: 2)
+    asking.press(
+      accepted
+        ? #selector(NSResponder.insertNewline(_:)) : #selector(NSResponder.cancelOperation(_:)))
+    await until("the answer") { asking.answers.count == 1 }
+    #expect(asking.answers == [accepted ? .picked(1, []) : .dismissed(1)])
+  }
+
+  @Test("one question's ticks are not the next one's")
+  func ticksStartAnew() async {
+    let asking = Asking(["fixture.restart": [.services(1), .services(2)]])
+    asking.run("fixture.restart")
+    await until("the question") { asking.panel.isShown }
+    asking.panel.click(line: 4)
+    asking.press(#selector(NSResponder.insertNewline(_:)))
+    await until("the second question") { asking.panel.isShown && asking.answers.count == 1 }
+    #expect(asking.panel.rows.map(\.isTicked) == [true, true, false])
+  }
+
+  @Test("a pick of one answers with the id, shows no checkbox, and starts where the core says")
+  func aPickOfOneAnswersWithItsID() async {
+    let asking = Asking(["fixture.restart": [.services(1, multiple: false)]], highlighting: 2)
+    asking.run("fixture.restart")
+    await until("the question") { asking.panel.isShown }
+    #expect(asking.panel.rows.map(\.isTicked) == [nil, nil, nil])
+    #expect(asking.panel.selection.index == 2)
+    asking.press(#selector(NSResponder.insertNewline(_:)))
+    await until("the answer") { asking.answers.count == 1 }
+    #expect(asking.answers == [.given(1, "accounts")])
+  }
+
   @Test(
     "an input answers with the line typed, and an empty one counts",
     arguments: [("40", "40"), ("", ""), ("pasted\nover lines\n", "pasted over lines")])
@@ -385,6 +477,7 @@ private enum Confirming: Sendable {
 /// What a handler does next: asks, or fails. One with no step left has finished.
 private enum HandlerStep: Sendable {
   case pick(UInt64, String, [String])
+  case services(UInt64, multiple: Bool = true)
   case input(UInt64, String, String, daemon: String = "local")
   case confirm(UInt64, String, Confirming)
   case failure(String)
@@ -397,7 +490,18 @@ private enum HandlerStep: Sendable {
     case .pick(let id, let title, let options):
       prompt.id = id
       prompt.title = title
-      prompt.pick.options = options
+      prompt.pick.options = options.map { option($0, $0) }
+    case .services(let id, let multiple):
+      prompt.id = id
+      prompt.title = "Restart which services?"
+      prompt.pick.multiple = multiple
+      prompt.pick.options = [
+        option(
+          "checkout-api", "Checkout", detail: "changed in the last commit", section: "Suggested",
+          selected: multiple),
+        option("pricing", "Pricing", section: "Suggested", selected: multiple),
+        option("accounts", "Accounts", section: "All services"),
+      ]
     case .input(let id, let title, let placeholder, let daemon):
       prompt.daemonID = daemon
       prompt.id = id
@@ -429,14 +533,28 @@ private enum HandlerStep: Sendable {
 
   var id: UInt64? {
     switch self {
-    case .pick(let id, _, _), .input(let id, _, _, _), .confirm(let id, _, _): id
+    case .pick(let id, _, _), .services(let id, _), .input(let id, _, _, _), .confirm(let id, _, _):
+      id
     case .failure: nil
     }
   }
 }
 
+private func option(
+  _ id: String, _ label: String, detail: String = "", section: String = "", selected: Bool = false
+) -> Zeno_PluginPickOption {
+  .with {
+    $0.id = id
+    $0.label = label
+    $0.detail = detail
+    $0.section = section
+    $0.selected = selected
+  }
+}
+
 private enum Answer: Hashable {
   case given(UInt64, String)
+  case picked(UInt64, [String])
   case confirmed(UInt64, String)
   case dismissed(UInt64)
   case closed(UInt64)
@@ -472,7 +590,7 @@ private final class Asking {
     var keyboardMoves: [KeyboardMove] = []
   }
 
-  init(_ actions: [String: [HandlerStep]], holding held: String? = nil) {
+  init(_ actions: [String: [HandlerStep]], holding held: String? = nil, highlighting: UInt32 = 0) {
     let gate = self.gate
     core = RecordingDispatcher { request in
       switch request.payload {
@@ -487,9 +605,11 @@ private final class Asking {
         return nil
       case .searchPluginPrompt(let search):
         var matches = Zeno_PluginPromptMatches()
-        matches.options = search.options.indices
-          .filter { search.query.isEmpty || search.options[$0].contains(search.query) }
+        let options = search.pick.options
+        matches.options = options.indices
+          .filter { search.query.isEmpty || options[$0].label.contains(search.query) }
           .map(UInt32.init)
+        if !matches.options.isEmpty { matches.highlighted = highlighting }
         return .pluginPromptMatches(matches)
       default:
         return nil
@@ -514,6 +634,7 @@ private final class Asking {
     core.requests.compactMap { request in
       guard case .answerPluginPrompt(let answered) = request.payload else { return nil }
       if answered.windowClosed { return .closed(answered.id) }
+      if answered.hasPicked { return .picked(answered.id, answered.picked.ids) }
       if answered.confirmed { return .confirmed(answered.id, answered.answer) }
       return answered.hasAnswer ? .given(answered.id, answered.answer) : .dismissed(answered.id)
     }

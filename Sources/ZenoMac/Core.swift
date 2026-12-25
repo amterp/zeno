@@ -1170,7 +1170,7 @@ public enum Core {
   /// What a plugin's action asks the person, with `ui.pick`, `ui.input` or `ui.confirm`.
   struct PluginPrompt: Equatable, Sendable {
     enum Asks: Equatable, Sendable {
-      case pick([String])
+      case pick(Zeno_PluginPick)
       case input(placeholder: String)
       case confirm(Zeno_PluginConfirm)
     }
@@ -1184,6 +1184,8 @@ public enum Core {
 
   enum PluginAnswer: Equatable, Sendable {
     case given(String)
+    /// The ids ticked in a pick that takes several.
+    case picked([String])
     /// Yes to a confirm, with what was typed in its field.
     case confirmed(typed: String)
     case dismissed
@@ -1203,7 +1205,7 @@ public enum Core {
       case .pluginPrompt(let prompt):
         let asks: PluginPrompt.Asks
         switch prompt.asks {
-        case .pick(let pick): asks = .pick(pick.options)
+        case .pick(let pick): asks = .pick(pick)
         case .input(let input): asks = .input(placeholder: input.placeholder)
         case .confirm(let confirm): asks = .confirm(confirm)
         case nil:
@@ -1247,6 +1249,7 @@ public enum Core {
     answered.id = prompt.id
     switch answer {
     case .given(let text): answered.answer = text
+    case .picked(let ids): answered.picked.ids = ids
     case .confirmed(let typed):
       answered.confirmed = true
       answered.answer = typed
@@ -1258,17 +1261,22 @@ public enum Core {
     sendLater(request) { then(PluginActionStep($0)) }
   }
 
-  /// The options of a pick that match `query`, best first, as positions in `options`.
-  static func searchPluginPrompt(query: String, options: [String]) -> [Int] {
+  /// The options of a pick that match `query`, as positions in its own, in the order to list them;
+  /// and which of those listed to highlight.
+  static func searchPluginPrompt(
+    query: String, pick: Zeno_PluginPick
+  ) -> (listed: [Int], highlighted: Int?) {
     var search = Zeno_SearchPluginPrompt()
     search.query = query
-    search.options = options
+    search.pick = pick
     var request = Zeno_Request()
     request.searchPluginPrompt = search
     guard case .pluginPromptMatches(let matches) = send(request) else {
-      return Array(options.indices)
+      return (Array(pick.options.indices), 0)
     }
-    return matches.options.map(Int.init)
+    return (
+      matches.options.map(Int.init), matches.hasHighlighted ? Int(matches.highlighted) : nil
+    )
   }
 
   public struct OmniBarPane: Equatable, Sendable {

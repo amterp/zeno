@@ -775,6 +775,27 @@ a menu, can ask. In any other, each call raises.
         if name and pane then pane:store():set("name", name) end
       end)
 
+`ui.pick` takes a list of strings, or of tables that say more about each option. With
+`multiple = true` the person ticks any number of them, with Tab or a click, and Return accepts:
+
+    zeno.action("restart", { title = "Restart services", interactive = true }, function()
+      local ids = ui.pick{
+        title = "Restart which services?",
+        multiple = true,
+        options = {
+          { id = "checkout-api", label = "Checkout", detail = "changed in the last commit",
+            section = "Suggested", selected = true },
+          { id = "accounts", section = "All services" },
+        },
+      }
+      if not ids or #ids == 0 then return end
+      -- ...
+    end)
+
+It returns the ids ticked, in the order you listed them: `{}` when the person accepts with nothing
+ticked, and nil when they dismiss it. Only `id` is required. Without `multiple`, it returns one id,
+and `selected` marks the option it starts on.
+
 `ui.confirm` is for something the person should read before it happens:
 
     zeno.action("drop", { title = "Drop the database", interactive = true }, function()
@@ -795,7 +816,8 @@ button, except when `tone` is `error` and there is nothing to type: that takes a
 Command-Return.
 
 A test runs one with `t.run_action(name, args, { interactive = true })`, and answers it with
-`t.answer_prompt` or `t.dismiss_prompt`. `t.answer_prompt(true)` confirms a `ui.confirm`, and
+`t.answer_prompt` or `t.dismiss_prompt`. `t.answer_prompt{ "accounts" }` answers a pick of several
+with the ids ticked. `t.answer_prompt(true)` confirms a `ui.confirm`, and
 `t.answer_prompt("production")` types that text and confirms.
 
 A verb called with `await = true` suspends an action's or a command's handler until the try ends,

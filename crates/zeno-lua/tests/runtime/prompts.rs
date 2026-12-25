@@ -1,7 +1,7 @@
 //! `ui.pick`, `ui.input` and `ui.confirm`: an action's handler suspended on a question for the person.
 
 use zeno_core::overlay::Tone;
-use zeno_core::plugin_prompt::{Confirm, PluginAsks, PluginReply};
+use zeno_core::plugin_prompt::{Confirm, Pick, PickOption, PluginAsks, PluginReply};
 use zeno_lua::prompt::{MOST_WAITING, Prompt};
 use zeno_lua::runtime::{Call, Caller, Outcome, Ran};
 
@@ -66,7 +66,7 @@ fn a_pick_gives_the_handler_the_option_picked_and_nil_when_dismissed() {
     assert_eq!(prompt.asks.title, "Which color?");
     assert_eq!(
         prompt.asks.kind,
-        PluginAsks::Pick { options: vec!["red".to_string(), "green".to_string()] }
+        PluginAsks::Pick(Pick::one_of(["red".to_string(), "green".to_string()]))
     );
     assert_eq!(bench.runtime.prompts(), std::slice::from_ref(&prompt));
     let answered = bench.runtime.answer_prompt(prompt.id, Some(text("green")));
@@ -196,7 +196,7 @@ end)
 
     let (exit, wrong) = said(bench.runtime.start_action("subject.wrong", &at_window()));
     assert_eq!(exit, 1);
-    assert!(wrong.contains("`options` must hold 1 to 256 strings"), "{wrong}");
+    assert!(wrong.contains("`options` must hold 1 to 256 options"), "{wrong}");
     assert!(bench.runtime.prompts().is_empty());
 }
 
@@ -223,6 +223,106 @@ fn asking_raises_for_a_caller_that_cannot_show_the_question() {
     assert_eq!(outcome.exit, 1);
     assert!(outcome.stderr.contains("only an action run from a window"), "{outcome:?}");
     assert!(bench.runtime.prompts().is_empty());
+}
+
+const RESTARTS: &str = r"
+zeno.action('restart', { title = 'Restart', interactive = true }, function()
+  local ids = ui.pick{
+    title = 'Restart which?',
+    multiple = true,
+    options = {
+      { id = 'checkout-api', label = 'Checkout', detail = 'changed', section = 'Suggested',
+        selected = true },
+      { id = 'accounts', section = 'All services' },
+      'pricing',
+    },
+  }
+  return ids and '[' .. table.concat(ids, ' ') .. ']' or 'dismissed'
+end)
+zeno.action('one', { title = 'One', interactive = true }, function()
+  return tostring(ui.pick{
+    title = 'Which?', options = { { id = 'a', label = 'Alpha' }, { id = 'b', selected = true } },
+  })
+end)
+";
+
+fn picked(ids: &[&str]) -> PluginReply {
+    PluginReply::Picked(ids.iter().map(ToString::to_string).collect())
+}
+
+#[test]
+fn a_pick_of_several_gives_the_ids_ticked_in_the_order_they_were_offered() {
+    let mut bench = Bench::running(RESTARTS);
+    let prompt = asked(bench.runtime.start_action("subject.restart", &at_window()));
+    let options = vec![
+        PickOption {
+            id: "checkout-api".to_string(),
+            label: "Checkout".to_string(),
+            detail: "changed".to_string(),
+            section: "Suggested".to_string(),
+            selected: true,
+        },
+        PickOption { section: "All services".to_string(), ..PickOption::plain("accounts") },
+        PickOption::plain("pricing"),
+    ];
+    assert_eq!(prompt.asks.kind, PluginAsks::Pick(Pick { options, multiple: true }));
+    bench.runtime.answer_prompt(prompt.id, None);
+
+    for (reply, given) in [
+        (Some(picked(&["pricing", "checkout-api"])), "[checkout-api pricing]"),
+        (Some(picked(&[])), "[]"),
+        (None, "dismissed"),
+        // Answers it never offered.
+        (Some(picked(&["pricing", "payroll"])), "dismissed"),
+        (Some(text("pricing")), "dismissed"),
+    ] {
+        let prompt = asked(bench.runtime.start_action("subject.restart", &at_window()));
+        let ran = bench.runtime.answer_prompt(prompt.id, reply.clone());
+        assert_eq!(said(ran), (0, given.to_string()), "{reply:?}");
+    }
+}
+
+#[test]
+fn a_pick_of_one_gives_the_id_and_not_the_label() {
+    let mut bench = Bench::running(RESTARTS);
+    for (reply, given) in [
+        (Some(text("a")), "a"),
+        (Some(text("Alpha")), "nil"),
+        (Some(picked(&["a"])), "nil"),
+        (None, "nil"),
+    ] {
+        let prompt = asked(bench.runtime.start_action("subject.one", &at_window()));
+        let ran = bench.runtime.answer_prompt(prompt.id, reply.clone());
+        assert_eq!(said(ran), (0, given.to_string()), "{reply:?}");
+    }
+}
+
+#[test]
+fn a_pick_says_what_is_wrong_with_its_options() {
+    for (opts, problem) in [
+        ("{ options = 'red' }", "`options` must be a list of strings or tables"),
+        ("{ options = { 1 } }", "an option must be a string, or a table with an `id`"),
+        ("{ options = { { label = 'Red' } } }", "an option needs an `id`"),
+        ("{ options = { { id = '' } } }", "`id` must be a string of 1 to 512 bytes"),
+        ("{ options = { { id = 'a', detail = 3 } } }", "`detail` must be a string"),
+        ("{ options = { { id = 'a', hint = 'x' } } }", "`hint` is not a field an option takes"),
+        ("{ options = { { id = 'a', selected = 1 } } }", "`selected` must be true or false"),
+        ("{ options = { 'a', { id = 'a', label = 'A' } } }", "the option `a` is listed twice"),
+        ("{ multiple = 'yes', options = { 'a' } }", "`multiple` must be true or false"),
+        (
+            "{ options = { { id = 'a', selected = true }, { id = 'b', selected = true } } }",
+            "only one option may be `selected` without `multiple = true`",
+        ),
+    ] {
+        let mut bench = Bench::running(&format!(
+            "zeno.action('ask', {{ title = 'Ask', interactive = true }}, function()
+               return ui.pick({opts})
+             end)"
+        ));
+        let (exit, error) = said(bench.runtime.start_action("subject.ask", &at_window()));
+        assert_eq!(exit, 1, "{opts}");
+        assert!(error.contains(problem), "{opts}: {error}");
+    }
 }
 
 const CONFIRMS: &str = r"

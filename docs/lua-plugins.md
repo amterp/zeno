@@ -2199,10 +2199,10 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
 8. **Decorations**. Built on daemon 1.20 and API 0.8. The shell draws badges, subtitles and statuses.
 9. **Tracked posts and prompts.** With Lua API 0.8 and daemon 1.21, `zeno.post` can track a
    person's reply. The publishing plugin receives `msg.answered` on its daemon, even when a
-   linked daemon keeps the conversation. `ui.pick` and `ui.input` require daemon 1.20,
-   and `ui.confirm` daemon and window 1.30.
-   An action's handler is suspended on its question and resumed with the answer, and the
-   question goes back to the control connection that ran the action. Up to 8 of a plugin's
+   linked daemon keeps the conversation. `ui.pick` and `ui.input` require daemon 1.20.
+   `ui.confirm`, and a `ui.pick` with `multiple` or with tables for options, require daemon and
+   window 1.30. An action's handler is suspended on its question and resumed with the answer, and
+   the question goes back to the control connection that ran the action. Up to 8 of a plugin's
    handlers wait at once, a reload ends them, and a connection that closes dismisses what it was
    shown. The window that ran the action shows it. An action carried to a linked machine cannot
    ask, so asking raises there (`docs/contracts.md`, section 5.9); a window never

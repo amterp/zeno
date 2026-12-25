@@ -5,8 +5,8 @@
 use prost::Message;
 use zeno::proto::{
     AnswerPluginPrompt, CloseWindow, ContextMenuAction, ContextMenuKind, FocusPane, OpenWindow,
-    OverlayCardTone, PluginPrompt, ReadContextMenuActions, ReadWindow, Request, Response,
-    RunAction, SearchOmniBar, SearchPluginPrompt, Startup, markdown_block, omni_bar_item,
+    OverlayCardTone, PluginPicked, PluginPrompt, ReadContextMenuActions, ReadWindow, Request,
+    Response, RunAction, SearchOmniBar, SearchPluginPrompt, Startup, markdown_block, omni_bar_item,
     plugin_prompt, request, response,
 };
 use zeno::testing::assert_ok;
@@ -22,6 +22,15 @@ zeno.action("ask", { title = "Ask", interactive = true }, function()
   local color = ui.pick{ title = "Which color?", options = { "red", "green" } }
   local name = ui.input{ title = "Name it", placeholder = "a name" }
   return (color or "none") .. " " .. (name or "none")
+end)
+zeno.action("colors", { title = "Colors", interactive = true }, function()
+  local ids = ui.pick{
+    title = "Which colors?", multiple = true,
+    options = {
+      { id = "r", label = "Red", detail = "warm", section = "Suggested", selected = true }, "green",
+    },
+  }
+  return #ids .. ": " .. table.concat(ids, " ")
 end)
 zeno.action("restart", { title = "Restart", interactive = true }, function()
   return tostring(ui.confirm{
@@ -256,6 +265,7 @@ fn plugin_menus_filter_and_run_on_the_clicked_pane_or_tab() {
         plugins,
         [
             "fixture.ask".into(),
+            "fixture.colors".into(),
             "fixture.private-panes".into(),
             "fixture.restart".into(),
             "fixture.whoami".into()
@@ -274,14 +284,15 @@ fn a_question_comes_back_to_the_window_and_each_answer_brings_what_follows_it() 
     let Some(plugin_prompt::Asks::Pick(offered)) = &pick.asks else {
         panic!("a pick asked {:?}", pick.asks);
     };
-    assert_eq!(offered.options, ["red", "green"]);
+    let labels: Vec<_> = offered.options.iter().map(|option| option.label.as_str()).collect();
+    assert_eq!(labels, ["red", "green"]);
     let narrowed = dispatch(request::Payload::SearchPluginPrompt(SearchPluginPrompt {
         query: "gre".to_string(),
-        options: offered.options.clone(),
+        pick: Some(offered.clone()),
     }));
     assert!(
         matches!(&narrowed.payload, Some(response::Payload::PluginPromptMatches(matches))
-            if matches.options == [1]),
+            if matches.options == [1] && matches.highlighted == Some(0)),
         "{narrowed:?}"
     );
 
@@ -327,6 +338,32 @@ fn a_confirm_reaches_the_window_ready_to_draw_and_its_yes_reaches_the_handler() 
     let refused = from_socket(yes.clone());
     assert!(reason(&refused).contains("answers it in the window"), "{refused:?}");
     assert_eq!(note(dispatch(yes)), "true");
+}
+
+#[test]
+fn a_pick_of_several_reaches_the_window_whole_and_what_was_ticked_reaches_the_handler() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = window_with_the_plugin();
+
+    for (ticked, given) in
+        [(vec!["green".to_string(), "r".to_string()], "2: r green"), (vec![], "0: ")]
+    {
+        let asked = question(run("fixture.colors"));
+        let Some(plugin_prompt::Asks::Pick(pick)) = &asked.asks else {
+            panic!("a pick asked {:?}", asked.asks);
+        };
+        assert!(pick.multiple);
+        let red = &pick.options[0];
+        assert_eq!((red.id.as_str(), red.label.as_str()), ("r", "Red"));
+        assert_eq!((red.detail.as_str(), red.section.as_str()), ("warm", "Suggested"));
+        assert!(red.selected && !pick.options[1].selected);
+        let ticked = answer_to_ticks(&asked, ticked);
+        assert_eq!(note(dispatch(request::Payload::AnswerPluginPrompt(ticked))), given);
+    }
+}
+
+fn answer_to_ticks(asked: &PluginPrompt, ids: Vec<String>) -> AnswerPluginPrompt {
+    AnswerPluginPrompt { picked: Some(PluginPicked { ids }), ..answer_to(asked, None) }
 }
 
 #[test]

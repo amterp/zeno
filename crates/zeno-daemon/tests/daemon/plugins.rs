@@ -2611,7 +2611,8 @@ fn an_action_asks_the_person_through_the_connection_that_ran_it() {
     assert_eq!(
         pick.asks,
         Some(proto::plugin_prompt::Asks::Pick(proto::PluginPick {
-            options: vec!["red".to_string(), "green".to_string()]
+            options: vec!["red".to_string(), "green".to_string()],
+            ..Default::default()
         }))
     );
     expect(&mut other, answer_prompt(pick.id, Some("red")), proto::Outcome::Refused);
@@ -2684,6 +2685,72 @@ fn a_confirm_is_a_yes_only_with_the_word_it_asks_for() {
         let answered = expect(&mut window, answer(asked.id, "production"), proto::Outcome::Done);
         assert_eq!(printed(answered.answer.detail), given);
     }
+}
+
+const PICKING_INIT: &str = r#"
+zeno.action("restart", { title = "Restart", interactive = true }, function()
+  local ids = ui.pick{
+    title = "Which?", multiple = true,
+    options = { { id = "api", label = "API", section = "Suggested", selected = true }, "pricing" },
+  }
+  return ids and "[" .. table.concat(ids, " ") .. "]" or "nil"
+end)
+"#;
+
+#[test]
+fn a_pick_of_several_tells_none_ticked_from_dismissed() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", PICKING_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("fixture", files)]);
+    let mut window = daemon.connect();
+    for (picked, given) in
+        [(Some(vec!["pricing", "api"]), "[api pricing]"), (Some(vec![]), "[]"), (None, "nil")]
+    {
+        let asked = question(run_from_omni(&mut window, "fixture.restart"));
+        let Some(proto::plugin_prompt::Asks::Pick(pick)) = &asked.asks else {
+            panic!("a pick asked {:?}", asked.asks);
+        };
+        assert!(pick.multiple && pick.options.is_empty(), "{pick:?}");
+        let choices: Vec<_> = pick
+            .choices
+            .iter()
+            .map(|choice| (choice.id.as_str(), choice.label.as_str(), choice.selected))
+            .collect();
+        assert_eq!(choices, [("api", "API", true), ("pricing", "pricing", false)]);
+        assert_eq!(pick.choices[0].section, "Suggested");
+        let answer = proto::AnswerPluginPrompt {
+            id: asked.id,
+            picked: picked.map(|ids| proto::PluginPicked {
+                ids: ids.into_iter().map(str::to_string).collect(),
+            }),
+            ..Default::default()
+        };
+        let answer = session(proto::session_request::Request::AnswerPluginPrompt(answer));
+        let answered = expect(&mut window, answer, proto::Outcome::Done);
+        assert_eq!(printed(answered.answer.detail), given);
+    }
+}
+
+/// It reads a pick's options as names, and one that says more of them has none it could read.
+#[test]
+fn a_window_too_old_to_tick_options_is_told_to_update_and_still_shows_a_plain_pick() {
+    let init = format!("{PICKING_INIT}{ASKING_INIT}");
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", init.as_str())];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("fixture", files)]);
+    let mut old = Control::connect_at_minor(daemon.socket_path(), 29);
+    question(run_from_omni(&mut old, "fixture.ask"));
+    let run = proto::RunPluginAction {
+        action: "fixture.restart".to_string(),
+        caller: proto::PluginCaller::Omni.into(),
+        ..Default::default()
+    };
+    let refused = expect(
+        &mut old,
+        session(proto::session_request::Request::RunPluginAction(run)),
+        proto::Outcome::Refused,
+    );
+    assert!(refused.answer.reason.contains("update Zeno"), "{refused:?}");
 }
 
 /// A window from before `ui.confirm` would fail to read the question and leave its handler
