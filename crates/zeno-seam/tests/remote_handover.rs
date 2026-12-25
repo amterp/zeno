@@ -205,9 +205,7 @@ impl Drop for Finally<'_> {
 
 /// A home this test owns, so nothing here can resolve to a real one.
 fn scratch_home() -> PathBuf {
-    let path = PathBuf::from(format!("/tmp/zeno-test/remote-handover-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("the harness root should be writable");
+    let path = zeno_harness::scratch_home("remote-handover");
     // SAFETY: the first thing the one test here does, so no thread of this binary has read the
     // environment yet. The seam reads it on the first request rather than at load.
     unsafe {

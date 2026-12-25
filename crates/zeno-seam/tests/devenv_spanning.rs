@@ -518,9 +518,7 @@ impl Drop for Finally<'_> {
 fn scratch_home() -> PathBuf {
     static HOME: OnceLock<PathBuf> = OnceLock::new();
     let made = || {
-        let path = PathBuf::from(format!("/tmp/zeno-test/devenv-spanning-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("the harness root should be writable");
+        let path = zeno_harness::scratch_home("devenv-spanning");
         // SAFETY: the first thing each test here does, and the others wait for it, so no thread
         // of this binary has read the environment yet. The seam reads it on the first request
         // rather than at load.

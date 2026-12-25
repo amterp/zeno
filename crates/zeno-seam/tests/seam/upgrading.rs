@@ -166,10 +166,7 @@ fn fake_installer(directory: &Path) -> PathBuf {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let path = PathBuf::from(format!("/tmp/zeno-test/{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("the scratch directory can be made");
-    path
+    zeno_harness::scratch_home(name)
 }
 
 /// The name of the tab holding `pane`, as the daemon holds it.

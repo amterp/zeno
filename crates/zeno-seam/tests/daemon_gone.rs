@@ -78,9 +78,7 @@ fn first_pane() -> Option<String> {
 fn scratch_home() -> &'static Path {
     static HOME: OnceLock<PathBuf> = OnceLock::new();
     HOME.get_or_init(|| {
-        let path = PathBuf::from(format!("/tmp/zeno-test/daemon-gone-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("the harness root should be writable");
+        let path = zeno_harness::scratch_home("daemon-gone");
         // SAFETY: the first thing the test here does, so no thread of this binary has read the
         // environment yet. The seam reads it on the first request rather than at load.
         unsafe {

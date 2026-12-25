@@ -557,9 +557,7 @@ impl Drop for Finally<'_> {
 
 /// A home this test owns, so nothing here can resolve to a real one.
 fn scratch_home() -> PathBuf {
-    let path = PathBuf::from(format!("/tmp/zeno-test/devenv-window-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("the harness root should be writable");
+    let path = zeno_harness::scratch_home("devenv-window");
     // SAFETY: both tests hold fresh_session's turn before setting this binary's shared home.
     // The seam reads it on the first request rather than at load.
     unsafe {

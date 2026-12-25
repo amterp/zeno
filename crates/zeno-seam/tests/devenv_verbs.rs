@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard, Once};
 use std::time::{Duration, Instant};
 
 use prost::Message;
@@ -70,7 +70,7 @@ end)
 "#;
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-static SCRATCH_HOME: OnceLock<PathBuf> = OnceLock::new();
+static POINTED_AT_HOME: Once = Once::new();
 
 fn devenv() -> (String, Vec<String>) {
     let host = std::env::var("ZENO_DEVENV_HOST").expect(
@@ -86,19 +86,14 @@ fn devenv() -> (String, Vec<String>) {
 }
 
 fn scratch_home() -> PathBuf {
-    let path = SCRATCH_HOME
-        .get_or_init(|| {
-            let path = PathBuf::from(format!("/tmp/zeno-test/devenv-verbs-{}", std::process::id()));
-            // SAFETY: initialized once before any test in this binary starts a daemon or calls
-            // into `zeno::dispatch`.
-            unsafe {
-                std::env::set_var("ZENO_HOME", &path);
-            }
-            path
-        })
-        .clone();
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("the harness root should be writable");
+    let path = zeno_harness::scratch_home("devenv-verbs");
+    POINTED_AT_HOME.call_once(|| {
+        // SAFETY: done once before any test in this binary starts a daemon or calls into
+        // `zeno::dispatch`.
+        unsafe {
+            std::env::set_var("ZENO_HOME", &path);
+        }
+    });
     path
 }
 
