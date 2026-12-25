@@ -405,8 +405,9 @@ pub(super) fn give_the_keyboard_back(
 }
 
 impl Session {
-    /// The conversations the keyboard is on whose tabs have closed. A daemon says that a tab closed
-    /// before it says what became of the pane, and moving or hiding the pane begins the same way.
+    /// The conversations the keyboard is on that had a tab to themselves which has closed. A daemon
+    /// says that a tab closed before it says what became of the pane, and moving or hiding the pane
+    /// begins the same way.
     pub(super) fn conversations_losing_their_tab(
         &self,
         daemon: &DaemonId,
@@ -422,7 +423,10 @@ impl Session {
             let is_conversation =
                 mirror.pane(&pane.pane).is_some_and(|held| held.kind.conversation().is_some())
                     || window.conversations.values().any(|shown| shown.pane == pane);
-            is_conversation.then(|| LeavingConversation {
+            let is_alone =
+                window.composition.tab(tab).is_some_and(|tab| tab.daemons().count() == 1)
+                    && !mirror.panes().any(|held| &held.tab == tab && held.id != pane.pane);
+            (is_conversation && is_alone).then(|| LeavingConversation {
                 pane,
                 tab: tab.clone(),
                 history: window.focus_history.clone(),
