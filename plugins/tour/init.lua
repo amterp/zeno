@@ -864,6 +864,8 @@ local function agent_placement(s)
   return { tab = s.tab }, former
 end
 
+local STARTING_AGENT = "Starting an offline demo agent..."
+
 local function agent_made(e)
   local job = agent_job
   agent_job = nil
@@ -905,7 +907,7 @@ local function with_agent(s, step, fn)
   local at, former = agent_placement(s)
   local op = operation_id("agent")
   agent_job = { step = step, fn = fn, former = former }
-  s.status = "Starting an offline demo agent..."
+  s.status = STARTING_AGENT
   local asked = zeno.pane.new {
     operation = op,
     tab = at.tab,
@@ -1253,8 +1255,11 @@ end
 -- nothing.
 function provide(s, rearrange, credited)
   if rearrange then
+    -- Until the panes are back, the card of a demo has no agent to point at.
+    local waits_for_agent = demos[s.step] and not agent_ready(s)
     if arranging then
       arrange_again = true
+      if waits_for_agent then s.status = STARTING_AGENT end
       return
     end
     local changes = rearrangement(s, credited)
@@ -1263,7 +1268,10 @@ function provide(s, rearrange, credited)
       arranging = op
       local asked = zeno.workspace.batch(changes, { operation = op })
       local began, reason = when_ended(asked, op, arranged)
-      if began then return end
+      if began then
+        if waits_for_agent then s.status = STARTING_AGENT end
+        return
+      end
       arranging = nil
       log_not_arranged(reason)
     end
