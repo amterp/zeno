@@ -878,6 +878,9 @@ struct ConversationThreadView: View {
       }
       // A group left and shown again can come back with the rows it had, which changes no id.
       .onChange(of: thread.opening) { _, _ in scroll(proxy, from: [], to: rows.map(\.id)) }
+      // Somebody scrolling away has the last word, also once the end has been on screen.
+      .onChange(of: thread.atEnd) { _, atEnd in if atEnd { reachingEnd?.cancel() } }
+      .onScrollPhaseChange { _, phase in if phase == .interacting { reachingEnd?.cancel() } }
       .onChange(of: thread.bringing) { _, message in
         guard let message else { return }
         thread.bringing = nil
