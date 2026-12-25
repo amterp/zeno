@@ -87,6 +87,36 @@ pub fn leading(blocks: &[Block], lines: usize) -> (Vec<Block>, bool) {
     (kept, cut)
 }
 
+/// `blocks` as text with no markup: a line for each line drawn, a list's items keeping their
+/// bullets or numbers and a table's cells apart.
+pub fn plain(blocks: &[Block]) -> String {
+    blocks.iter().map(plain_block).collect::<Vec<_>>().join("\n")
+}
+
+fn plain_block(block: &Block) -> String {
+    match block {
+        Block::Paragraph(runs) => plain_runs(runs),
+        Block::Code(code) => code.text.clone(),
+        Block::Table(table) => {
+            let row = |row: &Vec<Vec<Run>>| {
+                row.iter().map(|cell| plain_runs(cell)).collect::<Vec<_>>().join(" | ")
+            };
+            table.rows.iter().map(row).collect::<Vec<_>>().join("\n")
+        }
+        Block::List(list) => {
+            let item = |(index, item): (u64, &Vec<Block>)| match list.start {
+                Some(start) => format!("{}. {}", start.saturating_add(index), plain(item)),
+                None => format!("• {}", plain(item)),
+            };
+            (0..).zip(&list.items).map(item).collect::<Vec<_>>().join("\n")
+        }
+    }
+}
+
+fn plain_runs(runs: &[Run]) -> String {
+    runs.iter().map(|run| run.text.as_str()).collect()
+}
+
 fn take_blocks(blocks: &[Block], budget: &mut usize) -> Vec<Block> {
     let mut kept = Vec::new();
     for block in blocks {
