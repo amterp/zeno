@@ -25,9 +25,9 @@ pub(crate) enum Command {
     Drag {
         #[command(flatten)]
         from: Point,
-        #[arg(value_name = "TO_X")]
+        #[arg(value_name = "TO_X", allow_negative_numbers = true)]
         to_x: f64,
-        #[arg(value_name = "TO_Y")]
+        #[arg(value_name = "TO_Y", allow_negative_numbers = true)]
         to_y: f64,
         /// How many moves to make on the way
         #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(2..=200))]
