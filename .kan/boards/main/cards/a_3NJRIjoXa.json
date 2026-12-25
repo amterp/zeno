@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
   "comments": [
     {
       "id": "c_3NJSHiBj1",
       "body": "2026-12-24: agent-approved. It fixes a defect (test 1), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1798154511864
+    },
+    {
+      "id": "c_3NOvOvx0u",
+      "body": "2026-12-24: done, on the integration branch. Reaches main with the pull request for this round.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798167547497
     }
   ],
   "created_at_millis": 1798154474326,
   "creator": "Alexander Terp",
   "description": "The canvas page says \"Press `cmd+f` in a canvas to search the page's text\". The limits page says \"The canvas has no editing controls or Find.\" Check which is true, and correct the other.\n\nRaised from tooling feedback a_3MiQ7Zisw (2026-12-24).",
   "id": "a_3NJRIjoXa",
-  "position": "b8P",
+  "position": "YeQ",
   "provenance": "agent-approved",
   "title": "The CLI limits page says a canvas has no Find, though cmd+f searches it",
   "type": "docs",
-  "updated_at_millis": 1798154511864,
+  "updated_at_millis": 1798167547804,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1798154474326}
+    {"field":"column","value":"backlog-lo","at":1798154474326},
+    {"field":"column","value":"done","at":1798167547804}
   ]
 }

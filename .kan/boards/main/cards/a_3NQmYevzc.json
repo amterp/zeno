@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-lua-action-can",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1798171974336,
+  "creator": "Alexander Terp",
+  "description": "`plugin_actions::a_lua_action_can_create_excluded_panes_that_the_omni_bar_can_find` in `zeno-seam` failed once on a busy Mac on 2026-12-24 with \"The plugin was reloaded or stopped while its handler waited\", then passed in the next four runs. The cause is not known. A plugin reloaded while its handler waits may be a fault in Zeno rather than in the test.",
+  "id": "a_3NQmYevzc",
+  "position": "b8X",
+  "provenance": "agent-approved",
+  "title": "🎲 a_lua_action_can_create_excluded_panes_that_the_omni_bar_can_find failed once",
+  "type": "bug",
+  "updated_at_millis": 1798171974336,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798171974336}
+  ]
+}

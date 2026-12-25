@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NPEKkeQD",
+      "body": "2026-12-24: fixed and reviewed, on the integration branch. Reaches main with the pull request for this round.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798168275260
+    }
+  ],
   "created_at_millis": 1797918222695,
   "creator": "Alexander Terp",
   "description": "`ProblemsChanged` is sent when a problem comes or goes (`announce_problems`, `crates/zeno-seam/src/session/problems.rs`). A window opened after that is not sent the list, so it can miss a warning the other windows show until some problem changes.\n\nFound by reading the code on 2026-12-21, while fixing the same fault for agent states; not reproduced in a running Zeno. The function `tell_window_each_state` in `session/attention.rs`, which `open` calls, is the pattern to follow.\n\nDone when a window opened or reopened while a problem stands shows it, with a test that opens a window late.",
   "id": "a_3LiJJv8lj",
-  "position": "b4E",
+  "position": "YeL",
   "provenance": "agent-approved",
   "title": "A window opened late is not told the problems that are already standing",
   "type": "bug",
-  "updated_at_millis": 1797918222695,
+  "updated_at_millis": 1798168275716,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797918222695}
+    {"field":"column","value":"backlog-hi","at":1797918222695},
+    {"field":"column","value":"done","at":1798168275716}
   ]
 }
