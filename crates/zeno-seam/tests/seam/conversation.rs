@@ -13,12 +13,12 @@ use crate::group_messages::{
 use crate::unreachable::until_heard;
 use prost::Message;
 use zeno::proto::{
-    CloseConversation, ClosePane, CloseWindow, ConversationChanged, ConversationMembersChanged,
-    ConversationSeen, Event, FocusAsking, FocusPane, HidePane, LeaveGroup, LoadEarlier,
-    MessageBoxChanged, MoveTab, OpenPaneLink, OpenWindow, PauseGroup, PickConversationAnswer,
-    PostFromConversation, Quitting, ReadWindow, ReopenPane, Request, Response, SaveDraft,
-    SetPaneColor, ShowConversation, Startup, ViewChanged, WindowFocus, ZoomPane, conversation_row,
-    event, post_outcome, request, response,
+    CloseConversation, ClosePane, CloseTab, CloseWindow, ConversationChanged,
+    ConversationMembersChanged, ConversationSeen, Event, FocusAsking, FocusPane, HidePane,
+    LeaveGroup, LoadEarlier, MessageBoxChanged, MoveTab, OpenPaneLink, OpenWindow, PauseGroup,
+    PickConversationAnswer, PostFromConversation, Quitting, ReadWindow, ReopenPane, Request,
+    Response, SaveDraft, SetPaneColor, ShowConversation, Startup, ViewChanged, WindowFocus,
+    ZoomPane, conversation_row, event, post_outcome, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -621,6 +621,42 @@ fn hiding_a_conversation_is_not_leaving_it() {
 
     until_shown("window-1", "");
     assert_eq!(view("window-1").keyboard_pane_id, "p3");
+}
+
+/// The tab was closed, and not the conversation left, so the keyboard goes to the tab beside it as
+/// after closing any other.
+#[test]
+fn closing_a_tab_with_a_conversation_and_the_pane_it_was_opened_from_is_not_leaving_it() {
+    let mut open = Open::built();
+    for (pane, tab) in [("p2", "t2"), ("p3", "t3"), ("p4", "t4")] {
+        make(&mut open.control, create(pane, in_new_tab(tab)));
+    }
+    keyboard_on("p1");
+    keyboard_on("p3");
+    let conversation = open_group("window-1", "g");
+    until_shown("window-1", "g");
+    assert_eq!(view("window-1").keyboard_pane_id, conversation.pane_id);
+
+    assert_ok(&answer(request::Payload::CloseTab(CloseTab::default())));
+
+    until_shown("window-1", "");
+    // What the daemon says of a later pane comes after all it had to say of the closed tab.
+    make(&mut open.control, create("p5", in_new_tab("t5")));
+    until(
+        "the window to list p5",
+        || lists("p5"),
+        || format!("the view is {:?}", view("window-1")),
+    );
+    let keyboard = view("window-1").keyboard_pane_id;
+    assert!(["p2", "p4"].contains(&keyboard.as_str()), "the keyboard went to {keyboard}");
+}
+
+fn lists(pane: &str) -> bool {
+    let read = answer(request::Payload::ReadWindow(ReadWindow::default()));
+    let Some(response::Payload::Window(window)) = read.payload else {
+        panic!("reading the window answered {read:?}");
+    };
+    window.panes.iter().any(|listed| listed.pane_id == pane)
 }
 
 /// The pane menu and a program close a conversation as they close any pane.
