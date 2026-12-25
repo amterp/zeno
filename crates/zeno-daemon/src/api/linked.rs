@@ -1069,6 +1069,14 @@ impl Reaching {
             .as_ref()
             .is_some_and(|features| features.requests.iter().any(|served| served == request))
     }
+
+    /// Whether its daemon reads the request option `option`, by its Welcome's features.
+    pub(crate) fn takes(&self, option: &str) -> bool {
+        self.machine
+            .features
+            .as_ref()
+            .is_some_and(|features| features.options.iter().any(|taken| taken == option))
+    }
 }
 
 #[cfg(test)]

@@ -52,6 +52,9 @@ pub enum Delivered {
     /// A program asked for a picture of a canvas, on a connection that subscribed as running
     /// `core.` actions.
     TakeCanvasScreenshot(CanvasScreenshotAsked),
+    /// A program asked for a canvas's page to be scrolled, on a connection that subscribed as
+    /// running `core.` actions.
+    ScrollCanvas(CanvasScrollAsked),
     /// A program asked for a picture of a window, on a connection that subscribed as running
     /// `core.` actions.
     TakeWindowScreenshot(WindowScreenshotAsked),
@@ -110,6 +113,40 @@ impl CanvasScreenshotAsked {
             },
         };
         let request = session(session_request::Request::CanvasScreenshotTaken(answer));
+        drop(self.answer_on.send(request, false));
+    }
+}
+
+/// A program's ask to scroll a canvas's page, answered as a [`CanvasScreenshotAsked`] is.
+#[derive(Debug, Clone)]
+pub struct CanvasScrollAsked {
+    pub ask: proto::ScrollCanvas,
+    answer_on: Requests,
+}
+
+/// Where a canvas's page is after a scroll.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrolledTo {
+    pub y_css_px: f64,
+    pub height_css_px: f64,
+    pub visible_css_px: f64,
+}
+
+impl CanvasScrollAsked {
+    /// Sends where the page is now, or why it did not move.
+    pub fn answer(self, scrolled: Result<ScrolledTo, String>) {
+        let asked = self.ask.asked;
+        let answer = match scrolled {
+            Ok(at) => proto::CanvasScrolled {
+                asked,
+                y_css_px: at.y_css_px,
+                height_css_px: at.height_css_px,
+                visible_css_px: at.visible_css_px,
+                refusal: String::new(),
+            },
+            Err(refusal) => proto::CanvasScrolled { asked, refusal, ..Default::default() },
+        };
+        let request = session(session_request::Request::CanvasScrolled(answer));
         drop(self.answer_on.send(request, false));
     }
 }
@@ -184,6 +221,38 @@ impl WindowAsked {
     }
 }
 
+/// What a program asked of the window, when `message` is that.
+fn asked_of_the_window(
+    message: control_message::Message,
+    answer_on: &Requests,
+) -> Option<Delivered> {
+    use control_message::Message;
+
+    let on = answer_on.clone();
+    Some(match message {
+        Message::RunCoreAction(ask) => {
+            Delivered::RunCoreAction(CoreActionAsked { ask, answer_on: on })
+        }
+        Message::TakeCanvasScreenshot(ask) => {
+            Delivered::TakeCanvasScreenshot(CanvasScreenshotAsked { ask, answer_on: on })
+        }
+        Message::ScrollCanvas(ask) => {
+            Delivered::ScrollCanvas(CanvasScrollAsked { ask, answer_on: on })
+        }
+        Message::TakeWindowScreenshot(ask) => {
+            Delivered::TakeWindowScreenshot(WindowScreenshotAsked { ask, answer_on: on })
+        }
+        Message::NavigateCanvas(ask) => window_asked(WindowAsk::NavigateCanvas(ask), answer_on),
+        Message::OpenUrl(ask) => window_asked(WindowAsk::OpenUrl(ask), answer_on),
+        Message::Answer(_)
+        | Message::Event(_)
+        | Message::LogLine(_)
+        | Message::CanvasEvent(_)
+        | Message::Overlays(_)
+        | Message::OverlayFeedback(_) => return None,
+    })
+}
+
 fn window_asked(ask: WindowAsk, answer_on: &Requests) -> Delivered {
     Delivered::WindowAsked(WindowAsked { ask, answer_on: answer_on.clone() })
 }
@@ -203,6 +272,12 @@ impl PartialEq for CanvasScreenshotAsked {
 }
 
 impl Eq for CanvasScreenshotAsked {}
+
+impl PartialEq for CanvasScrollAsked {
+    fn eq(&self, other: &CanvasScrollAsked) -> bool {
+        self.ask == other.ask
+    }
+}
 
 impl PartialEq for WindowScreenshotAsked {
     fn eq(&self, other: &WindowScreenshotAsked) -> bool {
@@ -920,30 +995,17 @@ fn read_messages(
                     deliver(Delivered::CanvasEvent(event), requests);
                 }
             }
-            Some(control_message::Message::RunCoreAction(ask)) => {
-                let asked = CoreActionAsked { ask, answer_on: requests.clone() };
-                deliver(Delivered::RunCoreAction(asked), requests);
-            }
-            Some(control_message::Message::TakeCanvasScreenshot(ask)) => {
-                let asked = CanvasScreenshotAsked { ask, answer_on: requests.clone() };
-                deliver(Delivered::TakeCanvasScreenshot(asked), requests);
-            }
-            Some(control_message::Message::TakeWindowScreenshot(ask)) => {
-                let asked = WindowScreenshotAsked { ask, answer_on: requests.clone() };
-                deliver(Delivered::TakeWindowScreenshot(asked), requests);
-            }
-            Some(control_message::Message::NavigateCanvas(ask)) => {
-                deliver(window_asked(WindowAsk::NavigateCanvas(ask), requests), requests);
-            }
-            Some(control_message::Message::OpenUrl(ask)) => {
-                deliver(window_asked(WindowAsk::OpenUrl(ask), requests), requests);
-            }
             Some(control_message::Message::Overlays(stream)) => {
                 deliver(Delivered::Overlays(Box::new(stream)), requests);
             }
             Some(control_message::Message::OverlayFeedback(feedback)) => {
                 if let Some(notice) = proto::overlay::notice(&feedback) {
                     deliver(Delivered::OverlayFeedback(notice), requests);
+                }
+            }
+            Some(message) => {
+                if let Some(asked) = asked_of_the_window(message, requests) {
+                    deliver(asked, requests);
                 }
             }
             None => {}

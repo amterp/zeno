@@ -360,6 +360,7 @@ fn a_pane_whose_process_exits_closes_and_says_how() {
             | proto::control_message::Message::RunCoreAction(_)
             | proto::control_message::Message::TakeCanvasScreenshot(_)
             | proto::control_message::Message::TakeWindowScreenshot(_)
+            | proto::control_message::Message::ScrollCanvas(_)
             | proto::control_message::Message::NavigateCanvas(_)
             | proto::control_message::Message::OpenUrl(_)
             | proto::control_message::Message::CanvasEvent(_)

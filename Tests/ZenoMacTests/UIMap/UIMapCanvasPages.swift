@@ -167,8 +167,11 @@ final class MapBrowser: CanvasBrowser {
 
   func step(_ step: CanvasStep) {}
   func deliver(_ event: CanvasPageEvent) {}
-  func screenshot() async throws -> CanvasScreenshot {
-    throw CanvasScreenshotRefusal(reason: "not asked for by the map")
+  func screenshot(fullPage: Bool) async throws -> CanvasScreenshot {
+    throw CanvasRefusal(reason: "not asked for by the map")
+  }
+  func scroll(to target: CanvasScrollTarget) async throws -> CanvasScrolled {
+    throw CanvasRefusal(reason: "not asked for by the map")
   }
   func cancelLoad() {}
   func scrollPosition() async -> NSPoint? { nil }

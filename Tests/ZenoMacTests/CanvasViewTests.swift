@@ -834,30 +834,49 @@ struct CanvasViewTests {
     let canvas = makeCanvas(source, browser)
     defer { canvas.tearDown() }
 
-    await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.screenshot() }
+    await #expect(throws: CanvasRefusal.self) { try await canvas.screenshot(fullPage: false) }
     canvas.request(1)
     await until("the fetch") { source.requested.contains(1) }
     browser.holdNavigation = true
     try source.answer(1, with: page(1, kind: .html))
     await until("the page to load") { browser.isLoading }
-    await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.screenshot() }
+    await #expect(throws: CanvasRefusal.self) { try await canvas.screenshot(fullPage: false) }
     #expect(browser.screenshots == 0)
 
     try browser.finishNavigation()
     await until("the page to show") { canvas.title == "Page 1" }
-    #expect(try await canvas.screenshot() == browser.shot)
+    #expect(try await canvas.screenshot(fullPage: false) == browser.shot)
     #expect(browser.screenshots == 1)
+    #expect(try await canvas.screenshot(fullPage: true) == browser.fullShot)
+    #expect(browser.screenshots == 2)
 
     // A canvas closed while its picture is being taken does not hand that picture out.
     browser.holdScreenshot = true
-    let taking = Task { try await canvas.screenshot() }
-    await until("the picture to start") { browser.screenshots == 2 }
+    let taking = Task { try await canvas.screenshot(fullPage: false) }
+    await until("the picture to start") { browser.screenshots == 3 }
     canvas.tearDown()
     browser.finishScreenshot()
-    await #expect(throws: CanvasScreenshotRefusal.self) { try await taking.value }
+    await #expect(throws: CanvasRefusal.self) { try await taking.value }
 
-    await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.screenshot() }
-    #expect(browser.screenshots == 2)
+    await #expect(throws: CanvasRefusal.self) { try await canvas.screenshot(fullPage: false) }
+    #expect(browser.screenshots == 3)
+  }
+
+  @Test("a scroll is refused until the page shows, then says where the browser's page is")
+  func scrollWaitsForThePage() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+
+    await #expect(throws: CanvasRefusal.self) { try await canvas.scroll(to: .pages(1)) }
+    canvas.request(1)
+    await until("the fetch") { source.requested.contains(1) }
+    try source.answer(1, with: page(1, kind: .html))
+    await until("the page to show") { canvas.title == "Page 1" }
+    let at = try await canvas.scroll(to: .selector("#a"))
+    #expect(at == CanvasScrolled(yCssPx: 5, heightCssPx: 900, visibleCssPx: 300))
+    #expect(browser.scrolls == [.selector("#a")])
   }
 
   @Test("the browser sees only the latest HTML when a revision arrives during rule installation")
@@ -1811,11 +1830,19 @@ private final class TestCanvasBrowser: CanvasBrowser {
   func deliver(_ event: CanvasPageEvent) { delivered.append(event) }
 
   var shot = CanvasScreenshot(png: Data([0x89, 0x50, 0x4E, 0x47]), widthPx: 2, heightPx: 1)
+  var fullShot = CanvasScreenshot(png: Data([0x89, 0x50, 0x4E, 0x47]), widthPx: 2, heightPx: 9)
+  var scrolls: [CanvasScrollTarget] = []
+  func scroll(to target: CanvasScrollTarget) async throws -> CanvasScrolled {
+    scrolls.append(target)
+    return CanvasScrolled(yCssPx: 5, heightCssPx: 900, visibleCssPx: 300)
+  }
+
   var screenshots = 0
   var holdScreenshot = false
   private var screenshotReply: CheckedContinuation<Void, Never>?
-  func screenshot() async throws -> CanvasScreenshot {
+  func screenshot(fullPage: Bool) async throws -> CanvasScreenshot {
     screenshots += 1
+    if fullPage { return fullShot }
     if holdScreenshot { await withCheckedContinuation { screenshotReply = $0 } }
     return shot
   }

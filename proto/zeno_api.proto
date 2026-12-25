@@ -973,6 +973,10 @@ message PaneRequest {
     // "pane.navigate_canvas", since 0.15: answered DONE once the window is told, REFUSED, or
     // UNKNOWN when the window did not say.
     NavigateCanvas navigate_canvas = 25;
+    // "pane.scroll_canvas", since 0.17: answered with CanvasScrolled, REFUSED,
+    // NEEDS_WINDOW when no Zeno window is attached to draw the canvas, or UNKNOWN when the window
+    // did not say.
+    ScrollCanvas scroll_canvas = 26;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
@@ -1144,10 +1148,32 @@ message ReadCanvas {
   string pane = 1;
 }
 
-// Since 0.14. A PNG of a canvas's page as the window drawing it shows it: the part in view, at
-// the display's scale. Only a canvas this daemon runs.
+// Since 0.14. A PNG of a canvas's page as the window drawing it shows it, at the display's
+// scale: the part in view, or the whole page with `full_page`. Only a canvas this daemon runs.
 message ScreenshotCanvas {
   string pane = 1;
+  // Since 0.17. The whole page. Refused when the page is too large for one picture, or when the
+  // window is older than this daemon and cannot take one.
+  bool full_page = 2;
+}
+
+// Since 0.17. Scrolls a canvas's page. Give exactly one of `to` and `by_pages`, or it is refused
+// INVALID. Only a canvas this daemon runs.
+message ScrollCanvas {
+  string pane = 1;
+  // `top`, `bottom`, a distance from the top in CSS pixels, or a CSS selector, whose first match
+  // goes to the top of the view. A selector that matches nothing is refused and nothing moves.
+  string to = 2;
+  // How many views to move down, or up when negative. Fractions are allowed.
+  optional double by_pages = 3;
+}
+
+// Since 0.17. Where a canvas's page is after a scroll, which stops at the page's ends.
+message CanvasScrolled {
+  double y_css_px = 1;
+  // The whole page's height, and how much of it shows at once.
+  double height_css_px = 2;
+  double visible_css_px = 3;
 }
 
 // Since 0.15. Moves the page of a URL canvas. Any other pane is refused INVALID, and a canvas
@@ -1628,6 +1654,8 @@ message Answer {
     CanvasScreenshot canvas_screenshot = 80;
     // Since 0.16. "workspace.screenshot_window".
     WindowScreenshot window_screenshot = 81;
+    // Since 0.17. "pane.scroll_canvas".
+    CanvasScrolled canvas_scrolled = 87;
     // Since 0.15. "pane.reopenable".
     ReopenablePanes reopenable = 74;
     // Since 0.15. "pane.adopt".

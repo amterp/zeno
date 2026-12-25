@@ -323,7 +323,17 @@ fn described_canvas(payload: &request::Payload) -> Option<Value> {
             "read_canvas": fields([("pane_id", said(&read.pane_id))])
         }),
         request::Payload::ScreenshotCanvas(asked) => json!({
-            "screenshot_canvas": fields([("pane_id", said(&asked.pane_id))])
+            "screenshot_canvas": fields([
+                ("pane_id", said(&asked.pane_id)),
+                ("full_page", asked.full_page.then_some(json!(true))),
+            ])
+        }),
+        request::Payload::ScrollCanvas(asked) => json!({
+            "scroll_canvas": fields([
+                ("pane_id", said(&asked.pane_id)),
+                ("to", said(&asked.to)),
+                ("by_pages", asked.by_pages.map(|pages| json!(pages))),
+            ])
         }),
         request::Payload::ScreenshotWindow(zeno_proto::ScreenshotWindow {}) => {
             json!({ "screenshot_window": {} })

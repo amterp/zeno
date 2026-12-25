@@ -559,13 +559,31 @@ did not load, with the script's URL as `source`.
 ### pane.screenshot_canvas
 
 Since 0.14. Returns a PNG of a canvas's page with its `width_px` and `height_px`, taken by the Zeno
-window that draws it: the part in view, at the display's pixel scale. The window needs no Screen
+window that draws it: the part in view, at the display's pixel scale. Since 0.17, `full_page` asks
+for the whole page, and Welcome lists `pane.screenshot_canvas.full_page` in `features.options`. A page
+too large for one picture is refused with its size, and a window older than daemon protocol 1.30
+gives NEEDS_WINDOW rather than a picture of the part in view. The window needs no Screen
 Recording permission. The daemon asks the app attached to the canvas's daemon and waits up to 10
 seconds for the picture. It refuses a missing pane as NOT_FOUND, a terminal as INVALID, no attached
 app as NEEDS_WINDOW, and a window that cannot be reached or does not answer in time as
 UNAVAILABLE. A window that cannot take the picture, because the canvas is hidden or still loading,
 is refused with its reason. A request naming a pane on another machine is carried to the daemon
 running it. Welcome advertises `pane.screenshot_canvas`.
+
+### pane.scroll_canvas
+
+Since 0.17. Scrolls the page of any kind of canvas and answers with `CanvasScrolled`: `y_css_px`,
+where the view starts now, `height_css_px`, the page's height, and `visible_css_px`, how much of it
+shows at once. Give one of two fields. `to` is `top`, `bottom`, a distance from the top in CSS
+pixels, or a CSS selector whose first match goes to the top of the view. `by_pages` is how many views
+to move down, or up when negative. The page stops at its ends.
+
+Giving neither field or both is refused INVALID, as is a pane that is not a canvas. A missing pane is
+NOT_FOUND, and a canvas with no attached window, or only one older than daemon protocol 1.30,
+NEEDS_WINDOW. A selector that matches nothing is refused with that reason, and nothing moves. When
+the window does not say within 10 seconds what it did, the answer is UNKNOWN, since the page may have
+moved. A request naming a pane on another machine is carried to the daemon running it. Welcome
+advertises `pane.scroll_canvas`.
 
 ### pane.navigate_canvas
 

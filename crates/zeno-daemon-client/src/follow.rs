@@ -30,8 +30,8 @@ use zeno_daemon_proto::version::PANE_KINDS;
 use zeno_daemon_proto::{self as proto, answer};
 
 use crate::control::{
-    CanvasScreenshotAsked, Control, CoreActionAsked, Delivered, Pending, Requests, WindowAsked,
-    WindowScreenshotAsked,
+    CanvasScreenshotAsked, CanvasScrollAsked, Control, CoreActionAsked, Delivered, Pending,
+    Requests, WindowAsked, WindowScreenshotAsked,
 };
 use crate::convert;
 use crate::input::Input;
@@ -53,7 +53,7 @@ pub type Notify = Arc<dyn Fn(Notice) + Send + Sync>;
 pub type OverlayNotify = Arc<dyn Fn(u64, proto::OverlayStream) + Send + Sync>;
 
 /// One thing worth telling the window or the run log about.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
     /// The mirror was rebuilt from a snapshot. Carries what that changed: on a first
     /// connection the whole session, on a reconnect usually nothing. `unreadable` counts tabs
@@ -89,6 +89,8 @@ pub enum Notice {
     /// A program asked the daemon for a picture of a canvas, delivered as
     /// [`Notice::RunCoreAction`] is.
     TakeCanvasScreenshot(CanvasScreenshotAsked),
+    /// A program asked the daemon to scroll a canvas, delivered as [`Notice::RunCoreAction`] is.
+    ScrollCanvas(CanvasScrollAsked),
     /// A program asked the daemon for a picture of a window, delivered as
     /// [`Notice::RunCoreAction`] is.
     TakeWindowScreenshot(WindowScreenshotAsked),
@@ -957,6 +959,7 @@ fn delivery(
         }
         Delivered::RunCoreAction(asked) => notify(Notice::RunCoreAction(asked)),
         Delivered::TakeCanvasScreenshot(asked) => notify(Notice::TakeCanvasScreenshot(asked)),
+        Delivered::ScrollCanvas(asked) => notify(Notice::ScrollCanvas(asked)),
         Delivered::TakeWindowScreenshot(asked) => notify(Notice::TakeWindowScreenshot(asked)),
         Delivered::WindowAsked(asked) => notify(Notice::WindowAsked(asked)),
         Delivered::Overlays(stream) => {

@@ -50,7 +50,7 @@ a pane's detection explained rule by rule, against a manifest not yet saved too,
 manifest replays against with no Zeno running, a harness written as a variant of another that extends its manifest and is reported for by its hooks, packages of harnesses, plugins and themes fetched only from repositories a person names and pinned to a commit, and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
 whole with `zeno canvas write` and kept through a restart, a reopen and a daemon replacement, an HTML canvas's page
 posting a message to the agent that opened it and running a plugin's action through `window.zeno`, an HTML canvas's
-script errors shown above its page and printed by `zeno canvas read --json`, a canvas's page saved as a PNG by `zeno canvas screenshot`
+script errors shown above its page and printed by `zeno canvas read --json`, a canvas's page scrolled by `zeno canvas scroll` and saved as a PNG, all of it or the part in view, by `zeno canvas screenshot`
 with no Screen Recording permission and a whole window, terminals included, by `zeno window screenshot`, a canvas that shows the web page at a URL, with a
 strip to navigate it, cookies it keeps, and a `localhost` page on an SSH machine forwarded to it, and commands a daemon
 runs at a set time or on a cron schedule, kept on disk through a restart and a reboot, each with its last exit code

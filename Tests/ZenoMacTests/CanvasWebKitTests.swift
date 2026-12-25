@@ -434,7 +434,9 @@ struct CanvasWebKitTests {
         "<style>html, body { margin: 0; height: 100%; background: #ff0000 !important; }</style>",
       scripts: false)
     defer { canvas.close() }
-    await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.browser.screenshot() }
+    await #expect(throws: CanvasRefusal.self) {
+      try await canvas.browser.screenshot(fullPage: false)
+    }
 
     // Never ordered front, which is as far behind other windows as a window can be.
     let window = NSWindow(
@@ -446,7 +448,7 @@ struct CanvasWebKitTests {
     canvas.browser.view.frame = content.bounds
     content.addSubview(canvas.browser.view)
 
-    let shot = try await canvas.browser.screenshot()
+    let shot = try await canvas.browser.screenshot(fullPage: false)
     #expect(shot.png.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
     let bitmap = try #require(NSBitmapImageRep(data: shot.png))
     #expect(bitmap.pixelsWide == Int(shot.widthPx))
@@ -466,7 +468,96 @@ struct CanvasWebKitTests {
     parking.isHidden = true
     content.addSubview(parking)
     parking.addSubview(canvas.browser.view)
-    await #expect(throws: CanvasScreenshotRefusal.self) { try await canvas.browser.screenshot() }
+    await #expect(throws: CanvasRefusal.self) {
+      try await canvas.browser.screenshot(fullPage: false)
+    }
+  }
+
+  /// A page 1000 CSS px tall in a view 300 pt tall: red, then green from 700 down.
+  private static let tallPage = """
+    <style>html, body { margin: 0; scroll-behavior: smooth; }</style>
+    <div style="height: 700px; background: #ff0000"></div>
+    <div id="end" style="height: 300px; background: #00ff00"></div>
+    <div id="hidden" style="display: none"></div>
+    """
+
+  private func inWindow(_ canvas: LoadedCanvas) throws -> NSWindow {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let content = try #require(window.contentView)
+    canvas.browser.view.frame = content.bounds
+    content.addSubview(canvas.browser.view)
+    return window
+  }
+
+  @Test("a full-page picture holds what is out of view and leaves the page where it was")
+  func fullPageScreenshotHoldsTheWholePage() async throws {
+    let canvas = try await LoadedCanvas(html: Self.tallPage, scripts: false)
+    defer { canvas.close() }
+    let window = try inWindow(canvas)
+    defer { window.close() }
+    let scale = window.backingScaleFactor
+
+    for zoom in [1.0, 1.5] {
+      canvas.browser.setZoom(zoom)
+      let before = try await canvas.browser.scroll(to: .y(cssPx: 100))
+      let shot = try await canvas.browser.screenshot(fullPage: true)
+      #expect(shot.widthPx == UInt32(400 * scale), "at zoom \(zoom)")
+      #expect(shot.heightPx == UInt32(1000 * zoom * scale), "at zoom \(zoom)")
+      let bitmap = try #require(NSBitmapImageRep(data: shot.png))
+      #expect(bitmap.pixelsHigh == Int(shot.heightPx))
+      for (share, red) in [(0.02, true), (0.68, true), (0.72, false), (0.98, false)] {
+        let color = try #require(
+          bitmap.colorAt(x: bitmap.pixelsWide / 2, y: Int(Double(bitmap.pixelsHigh) * share))?
+            .usingColorSpace(.sRGB))
+        #expect((color.redComponent > 0.8) == red, "\(color) at \(share), zoom \(zoom)")
+        #expect((color.greenComponent > 0.8) == !red, "\(color) at \(share), zoom \(zoom)")
+      }
+      #expect(await canvas.browser.scrollPosition() == NSPoint(x: 0, y: before.yCssPx))
+    }
+  }
+
+  @Test("a page too large for one picture is refused by its size")
+  func fullPageScreenshotHasALimit() async throws {
+    let canvas = try await LoadedCanvas(
+      html: "<div style='height: 400000px'></div>", scripts: false)
+    defer { canvas.close() }
+    let window = try inWindow(canvas)
+    defer { window.close() }
+    let refusal = await #expect(throws: CanvasRefusal.self) {
+      try await canvas.browser.screenshot(fullPage: true)
+    }
+    #expect(refusal?.reason.contains("zeno canvas scroll") == true)
+  }
+
+  @Test("a scroll lands at once, stops at the page's ends, and says where the page is")
+  func scrollsToAPlaceOrByPages() async throws {
+    let canvas = try await LoadedCanvas(html: Self.tallPage, scripts: false)
+    defer { canvas.close() }
+    let window = try inWindow(canvas)
+    defer { window.close() }
+    let browser = canvas.browser
+
+    let steps: [(CanvasScrollTarget, Double)] = [
+      (.pages(1), 300), (.pages(0.5), 450), (.pages(-1), 150), (.y(cssPx: 40.0), 40),
+      (.y(cssPx: .greatestFiniteMagnitude), 700), (.pages(3), 700), (.pages(-9), 0),
+      (.selector("#end"), 700), (.y(cssPx: 0), 0),
+    ]
+    for (target, y) in steps {
+      let at = try await browser.scroll(to: target)
+      #expect(at == CanvasScrolled(yCssPx: y, heightCssPx: 1000, visibleCssPx: 300), "\(target)")
+    }
+
+    _ = try await browser.scroll(to: .y(cssPx: 120))
+    for selector in ["#nowhere", "1200px", "#hidden"] {
+      let refusal = await #expect(throws: CanvasRefusal.self) {
+        try await browser.scroll(to: .selector(selector))
+      }
+      #expect(refusal?.reason.contains(selector) == true)
+    }
+    #expect(await browser.scrollPosition() == NSPoint(x: 0, y: 120))
   }
 
   @Test("the canvas browser exposes the JavaScript dialog callbacks to WebKit")

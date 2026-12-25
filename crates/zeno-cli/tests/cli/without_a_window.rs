@@ -1938,6 +1938,13 @@ fn windowless_canvas_screenshot_is_refused_and_writes_nothing() {
 }
 
 #[test]
+fn windowless_canvas_scroll_is_refused() {
+    let here = Here::new(Daemon::start_built());
+    let reason = refused_with(&here.zeno(&["canvas", "scroll", "--pane", "p1", "--to", "top"]), 1);
+    assert!(reason.contains("canvas scroll needs a window"), "{reason}");
+}
+
+#[test]
 fn windowless_window_screenshot_is_refused_and_writes_nothing() {
     let here = Here::new(Daemon::start_built());
     let out = here.daemon.root().join("window.png");

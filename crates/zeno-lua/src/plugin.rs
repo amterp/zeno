@@ -780,7 +780,7 @@ impl Suspending {
     fn refuse_in_a_hover(suspending: Option<&Suspending>, verb: &str) -> mlua::Result<()> {
         match suspending {
             Some(running) if running.caller == crate::runtime::Caller::Hover => {
-                Err(wrong(format!("{verb}: a link preview cannot take a screenshot")))
+                Err(wrong(format!("{verb}: a link preview cannot wait for a window")))
             }
             _ => Ok(()),
         }
@@ -2492,6 +2492,19 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
 
 #[allow(clippy::too_many_lines)]
 /// `true`, or nil and the reason it was not done.
+/// Refuses an option `what` does not take, which it would otherwise ignore.
+fn only_options(what: &str, opts: &Table, takes: &[&str]) -> mlua::Result<()> {
+    for pair in opts.pairs::<Value, Value>() {
+        let (key, _) = pair?;
+        let known = key.as_string().is_some_and(|key| takes.iter().any(|taken| *key == **taken));
+        if !known {
+            let key = key.to_string()?;
+            return Err(wrong(format!("{what}: no option {key}; it takes {}", takes.join(", "))));
+        }
+    }
+    Ok(())
+}
+
 fn done_or_reason(lua: &Lua, done: Result<(), zeno_verbs::Reason>) -> mlua::Result<(Value, Value)> {
     match done {
         Ok(()) => Ok((Value::Boolean(true), Value::Nil)),
@@ -3480,12 +3493,16 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "screenshot_canvas",
-        located(lua, move |lua, pane: String| {
-            Suspending::refuse_in_a_hover(
-                this.state().suspending.as_ref(),
-                "zeno.canvas.screenshot",
-            )?;
-            match this.env.host().screenshot_canvas(&pane) {
+        located(lua, move |lua, (pane, opts): (String, Table)| {
+            let what = "zeno.canvas.screenshot";
+            Suspending::refuse_in_a_hover(this.state().suspending.as_ref(), what)?;
+            only_options(what, &opts, &["full_page"])?;
+            let full_page = match opts.get("full_page")? {
+                Value::Nil => false,
+                Value::Boolean(full_page) => full_page,
+                _ => return Err(wrong(format!("{what}: full_page is true or false"))),
+            };
+            match this.env.host().screenshot_canvas(&pane, full_page) {
                 // A picture this plugin's memory cannot hold would stop the plugin, where a reason
                 // lets it carry on.
                 Ok(shot)
@@ -3501,6 +3518,48 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     table.set("png", lua.create_string(&shot.png)?)?;
                     table.set("width_px", shot.width_px)?;
                     table.set("height_px", shot.height_px)?;
+                    Ok((Value::Table(table), Value::Nil))
+                }
+                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "scroll_canvas",
+        located(lua, move |lua, (pane, opts): (String, Table)| {
+            let what = "zeno.canvas.scroll";
+            Suspending::refuse_in_a_hover(this.state().suspending.as_ref(), what)?;
+            only_options(what, &opts, &["to", "by"])?;
+            let to = match opts.get("to")? {
+                Value::Nil => String::new(),
+                Value::String(to) => to.to_str()?.to_string(),
+                Value::Integer(y_css_px) => y_css_px.to_string(),
+                Value::Number(y_css_px) => y_css_px.to_string(),
+                _ => {
+                    return Err(wrong(format!(
+                        "{what}: to is \"top\", \"bottom\", a number of CSS pixels or a CSS selector"
+                    )));
+                }
+            };
+            let by_pages = match opts.get("by")? {
+                Value::Nil => None,
+                #[allow(clippy::cast_precision_loss)]
+                Value::Integer(pages) => Some(pages as f64),
+                Value::Number(pages) => Some(pages),
+                _ => return Err(wrong(format!("{what}: by is a number of pages"))),
+            };
+            let scrolled = match zeno_core::canvas::CanvasScroll::parse(&to, by_pages) {
+                Ok(_) => this.env.host().scroll_canvas(&pane, &to, by_pages),
+                Err(_) => Err(zeno_verbs::Reason::Invalid),
+            };
+            match scrolled {
+                Ok(at) => {
+                    let table = lua.create_table()?;
+                    table.set("y_css_px", at.y_css_px)?;
+                    table.set("height_css_px", at.height_css_px)?;
+                    table.set("visible_css_px", at.visible_css_px)?;
                     Ok((Value::Table(table), Value::Nil))
                 }
                 Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),

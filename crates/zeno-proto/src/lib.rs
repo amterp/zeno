@@ -141,6 +141,7 @@ pub fn only_reads(payload: &request::Payload) -> bool {
             | request::Payload::ReadCanvas(_)
             | request::Payload::ScreenshotCanvas(_)
             | request::Payload::CanvasScreenshotTaken(_)
+            | request::Payload::CanvasScrollAnswered(_)
             | request::Payload::ScreenshotWindow(_)
             | request::Payload::WindowScreenshotTaken(_)
             | request::Payload::CanvasPage(_)
@@ -201,6 +202,7 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::ReadCanvas(read) => pane(&read.pane_id),
         Payload::EmitCanvas(asked) => pane(&asked.pane_id),
         Payload::ScreenshotCanvas(asked) => pane(&asked.pane_id),
+        Payload::ScrollCanvas(asked) => pane(&asked.pane_id),
         Payload::CanvasPage(page) => pane(&page.pane_id),
         Payload::CanvasBridgeCall(call) => pane(&call.pane_id),
         Payload::ReportCanvasScriptErrors(report) => pane(&report.pane_id),
@@ -276,6 +278,7 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::ReadCanvas(read) => vec![&mut read.pane_id],
         Payload::EmitCanvas(asked) => vec![&mut asked.pane_id],
         Payload::ScreenshotCanvas(asked) => vec![&mut asked.pane_id],
+        Payload::ScrollCanvas(asked) => vec![&mut asked.pane_id],
         Payload::CanvasNavigate(navigate) => vec![&mut navigate.pane_id],
         Payload::CopyMode(copy) => vec![&mut copy.pane_id],
         Payload::CreateTab(create) => vec![&mut create.pane_id],

@@ -2,7 +2,7 @@ use conformance::{CaseError, Conformance, Outcome};
 use serde_json::{Value, json};
 use zeno_core::canvas::{
     self, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasPolicy, CanvasPolicyMode,
-    ScriptError, ScriptErrorKind, ScriptErrors,
+    CanvasScroll, ScriptError, ScriptErrorKind, ScriptErrors,
 };
 
 #[test]
@@ -415,4 +415,28 @@ fn script_errors_are_held_to_a_count_and_a_size() {
 
     let said = ScriptErrors { errors: Vec::new(), truncated: true }.held();
     assert!(said.truncated, "a sender that already cut its list is believed");
+}
+
+#[test]
+fn a_scroll_is_to_one_place_or_by_pages() {
+    let to = |place: &str| CanvasScroll::parse(place, None);
+    assert_eq!(to("top"), Ok(CanvasScroll::YCssPx(0.0)));
+    assert_eq!(to("bottom"), Ok(CanvasScroll::YCssPx(f64::MAX)));
+    assert_eq!(to("1200.5"), Ok(CanvasScroll::YCssPx(1200.5)));
+    // Rust reads these two as numbers, and a page can have elements of either name.
+    for selector in ["#results > h2", "nan", "infinity"] {
+        assert_eq!(to(selector), Ok(CanvasScroll::Selector(selector.into())));
+    }
+    assert_eq!(CanvasScroll::parse("", Some(-0.5)), Ok(CanvasScroll::Pages(-0.5)));
+    for (place, pages) in [
+        ("", None),
+        (" ", None),
+        ("-5", None),
+        ("top", Some(1.0)),
+        ("", Some(0.0)),
+        ("", Some(f64::NAN)),
+        ("", Some(f64::INFINITY)),
+    ] {
+        assert!(CanvasScroll::parse(place, pages).is_err(), "{place:?} {pages:?}");
+    }
 }

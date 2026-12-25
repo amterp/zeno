@@ -129,6 +129,12 @@ pub struct Recorded {
     /// The pictures `zeno.canvas.screenshot` is given, by pane ID. A pane with none is answered
     /// `needs_window`, as a plugin test has no window to take one.
     pub canvas_screenshots: BTreeMap<String, crate::host::CanvasScreenshot>,
+    /// The pictures it is given with `full_page`, on the same terms.
+    pub canvas_full_pages: BTreeMap<String, crate::host::CanvasScreenshot>,
+    /// Where `zeno.canvas.scroll` is told a pane's page is, on the same terms.
+    pub canvas_positions: BTreeMap<String, crate::host::CanvasScrolled>,
+    /// What it asked for, as the pane ID, `to` and `by`.
+    pub canvas_scrolls: Vec<(String, String, Option<f64>)>,
     /// The pictures `zeno.window.screenshot` is given, by window ID, on the same terms.
     pub window_screenshots: BTreeMap<String, crate::host::WindowScreenshot>,
     pub canvas_events: Vec<Json>,
@@ -173,6 +179,9 @@ impl Default for Recorded {
             group_logs: BTreeMap::new(),
             forwards: Some(Vec::new()),
             canvas_screenshots: BTreeMap::new(),
+            canvas_full_pages: BTreeMap::new(),
+            canvas_positions: BTreeMap::new(),
+            canvas_scrolls: Vec::new(),
             window_screenshots: BTreeMap::new(),
             overlays: super::overlays::Overlays::default(),
             canvas_events: Vec::new(),
@@ -624,8 +633,27 @@ impl Host for RecordingHost {
         self.recorded().canvases.get(pane).cloned().ok_or(Reason::NoPane)
     }
 
-    fn screenshot_canvas(&self, pane: &str) -> Result<crate::host::CanvasScreenshot, Reason> {
-        self.recorded().canvas_screenshots.get(pane).cloned().ok_or(Reason::NeedsWindow)
+    fn screenshot_canvas(
+        &self,
+        pane: &str,
+        full_page: bool,
+    ) -> Result<crate::host::CanvasScreenshot, Reason> {
+        let recorded = self.recorded();
+        let taken =
+            if full_page { &recorded.canvas_full_pages } else { &recorded.canvas_screenshots };
+        taken.get(pane).cloned().ok_or(Reason::NeedsWindow)
+    }
+
+    fn scroll_canvas(
+        &self,
+        pane: &str,
+        to: &str,
+        by_pages: Option<f64>,
+    ) -> Result<crate::host::CanvasScrolled, Reason> {
+        let mut recorded = self.recorded();
+        let at = recorded.canvas_positions.get(pane).copied().ok_or(Reason::NeedsWindow)?;
+        recorded.canvas_scrolls.push((pane.to_string(), to.to_string(), by_pages));
+        Ok(at)
     }
 
     fn screenshot_window(&self, window: &str) -> Result<crate::host::WindowScreenshot, Reason> {
