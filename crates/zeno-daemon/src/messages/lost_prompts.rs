@@ -1,5 +1,5 @@
-//! A prompt that was to follow a compaction or a clear (`zeno pane clear --then`) and will not be
-//! typed. Whoever asked was answered when the line was queued, and the agent sits idle as if it had
+//! A prompt that was to follow a compaction or a clear (`zeno pane clear --then`) and was given
+//! up. Whoever asked was answered when the line was queued, and the agent sits idle as if it had
 //! finished, so the loss is logged and the pane's parent is told.
 //!
 //! The parent rather than the asker, since a request through a window does not say which pane it
@@ -33,24 +33,38 @@ pub(crate) fn look(shared: &Arc<Shared>, parents: &Parents) {
             Some(parent) if panes.exists(parent) => vec![parent.to_string()],
             _ => parents::tells(&shared.messages().service, &panes, parents, &pane),
         };
+        let why = lost.why.clause();
         log::warn(
             "daemon.compact.prompt_lost",
             fields! {
                 "pane" => pane,
-                "why" => lost.why(),
+                "why" => why,
+                "typed" => lost.typed,
                 "tells" => parents.join(","),
-                "impact" => "the prompt that was to follow a compaction or a clear is not typed, \
-                             so the agent waits at its prompt with nothing to do",
+                "impact" => if lost.typed {
+                    "the prompt that was to follow a compaction or a clear was typed and not seen \
+                     taken, so the agent may be at work on it or waiting with nothing to do"
+                } else {
+                    "the prompt that was to follow a compaction or a clear is not typed, so the \
+                     agent waits at its prompt with nothing to do"
+                },
                 "check" => "what the pane shows, then `zeno pane send` or `zeno msg post` to give \
-                            its agent the prompt again",
+                            its agent the prompt again if it has not taken it",
             },
         );
-        let body = format!(
-            "The prompt that was to follow a compaction or a clear in {pane} was not typed: {}. \
-             Its agent has not been given it. `zeno pane read --pane {pane}` shows the pane, and \
-             `zeno msg post --to {pane}` can give its agent the work.",
-            lost.why()
-        );
+        let body = if lost.typed {
+            format!(
+                "The prompt that was to follow a compaction or a clear in {pane} was typed, but \
+                 Zeno cannot say it was taken: {why}. Its agent may be at work on it, so look \
+                 with `zeno pane read --pane {pane}` before you give it the work again."
+            )
+        } else {
+            format!(
+                "The prompt that was to follow a compaction or a clear in {pane} was not typed: \
+                 {why}. Its agent has not been given it. `zeno pane read --pane {pane}` shows the \
+                 pane, and `zeno msg post --to {pane}` can give its agent the work."
+            )
+        };
         for parent in parents {
             let delivered = delivering(shared, &panes, |service| {
                 service.tell_alone_as_zeno(&parent, &ZenoPost::new(&body), &panes, now_ms())

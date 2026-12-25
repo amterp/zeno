@@ -54,22 +54,37 @@ pub(crate) struct Compaction {
     lost: Vec<Lost>,
 }
 
-/// Why a prompt that was to follow a compaction or a clear will not be typed.
+/// A prompt that was to follow a compaction or a clear, given up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Lost {
+pub(crate) struct Lost {
+    pub(crate) why: LostWhy,
+    /// The prompt itself was typed, so its agent may have taken it all the same.
+    pub(crate) typed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LostWhy {
     ContextMoved,
-    /// It, or the line it was to follow, was typed or tried and not seen taken.
-    GivenUp,
+    /// The pane was not as the request expected when its line was to be typed or taken.
+    Unexpected,
+    LineNotTaken,
+    PromptNotTaken,
+    OutOfTime,
     AgentLeft,
 }
 
-impl Lost {
+impl LostWhy {
     /// What happened, as a clause.
-    pub(crate) fn why(self) -> &'static str {
+    pub(crate) fn clause(self) -> &'static str {
         match self {
-            Lost::ContextMoved => "its agent's context changed again before the prompt was typed",
-            Lost::GivenUp => "its agent was not seen to take what Zeno typed",
-            Lost::AgentLeft => "its agent left the pane",
+            LostWhy::ContextMoved => "its agent's context changed again",
+            LostWhy::Unexpected => "the pane was no longer as the request expected",
+            LostWhy::LineNotTaken => {
+                "its agent was not seen to take the compaction or clear before it"
+            }
+            LostWhy::PromptNotTaken => "its agent was not seen to take it",
+            LostWhy::OutOfTime => "its agent was not ready for it in time",
+            LostWhy::AgentLeft => "its agent left the pane",
         }
     }
 }
@@ -346,6 +361,7 @@ impl Compaction {
                 None => {
                     if let Err(word) = wanted.expect.of_the_record().check(pane) {
                         let wanted = self.wanted.take().expect("just matched");
+                        self.lose_with(&wanted, LostWhy::Unexpected);
                         self.end(wanted.ticket, Ending::guard(word));
                     }
                 }
@@ -355,7 +371,7 @@ impl Compaction {
             then.produced.saw(&now);
             if !then.produced.is(&now) {
                 let then = self.follow_up.take().expect("just matched");
-                self.lose(then.ticket.as_ref(), Lost::ContextMoved);
+                self.lose_prompt(&then, LostWhy::ContextMoved);
                 let nothing = Ending::guard(GuardWord::ContextGeneration);
                 self.end(then.ticket, stopped(then.dispatched, nothing).at(VerbStep::Then));
             }
@@ -396,6 +412,7 @@ impl Compaction {
             .is_some_and(|wanted| wanted.serial == serial && wanted.dispatched.is_none())
         {
             let wanted = self.wanted.take().expect("just matched");
+            self.lose_with(&wanted, LostWhy::Unexpected);
             self.end(wanted.ticket, Ending::guard(word));
         }
     }
@@ -431,9 +448,7 @@ impl Compaction {
                 return true;
             }
             let wanted = self.wanted.take().expect("just matched");
-            if wanted.then.is_some() {
-                self.lose(wanted.ticket.as_ref(), Lost::ContextMoved);
-            }
+            self.lose_with(&wanted, LostWhy::Unexpected);
             self.end(wanted.ticket, Ending::unknown(Reason::Interrupted));
             return false;
         }
@@ -442,7 +457,7 @@ impl Compaction {
                 return true;
             }
             let then = self.follow_up.take().expect("just matched");
-            self.lose(then.ticket.as_ref(), Lost::ContextMoved);
+            self.lose_prompt(&then, LostWhy::ContextMoved);
             self.end(then.ticket, Ending::unknown(Reason::Interrupted).at(VerbStep::Then));
         }
         false
@@ -495,15 +510,13 @@ impl Compaction {
         if self.wanted.as_ref().is_some_and(|wanted| wanted.serial == serial) {
             let wanted = self.wanted.take().expect("just matched");
             let typed = wanted.dispatched.is_some();
-            if wanted.then.is_some() {
-                self.lose(wanted.ticket.as_ref(), Lost::GivenUp);
-            }
+            self.lose_with(&wanted, LostWhy::LineNotTaken);
             self.end(wanted.ticket, stopped(typed, Ending::gave_up(Reason::NotReady)));
             return wanted.then;
         }
         if self.follow_up.as_ref().is_some_and(|then| then.serial == serial) {
             let then = self.follow_up.take().expect("just matched");
-            self.lose(then.ticket.as_ref(), Lost::GivenUp);
+            self.lose_prompt(&then, LostWhy::PromptNotTaken);
             let ending = stopped(then.dispatched, Ending::gave_up(Reason::NotReady));
             self.end(then.ticket, ending.at(VerbStep::Then));
         }
@@ -521,11 +534,13 @@ impl Compaction {
                 .is_some_and(|wanted| wanted.dispatched.is_none() && due(wanted.give_up_at))
             {
                 let wanted = self.wanted.take().expect("just matched");
+                self.lose_with(&wanted, LostWhy::OutOfTime);
                 self.end(wanted.ticket, Ending::gave_up(Reason::NotReady));
             }
             if self.follow_up.as_ref().is_some_and(|then| !then.dispatched && due(then.give_up_at))
             {
                 let then = self.follow_up.take().expect("just matched");
+                self.lose_prompt(&then, LostWhy::OutOfTime);
                 self.end(then.ticket, Ending::gave_up(Reason::NotReady).at(VerbStep::Then));
             }
         }
@@ -549,13 +564,11 @@ impl Compaction {
 
     /// The agent went: what was wanted of it is not the next one's.
     pub(crate) fn agent_left(&mut self) {
-        let owed = match (&self.wanted, &self.follow_up) {
-            (Some(wanted), _) => wanted.then.as_ref().map(|_| wanted.ticket.clone()),
-            (None, Some(then)) => Some(then.ticket.clone()),
-            (None, None) => None,
-        };
-        if let Some(ticket) = owed {
-            self.lose(ticket.as_ref(), Lost::AgentLeft);
+        if let Some(wanted) = self.wanted.clone() {
+            self.lose_with(&wanted, LostWhy::AgentLeft);
+        }
+        if let Some(then) = self.follow_up.clone() {
+            self.lose_prompt(&then, LostWhy::AgentLeft);
         }
         self.drop_queued(Reason::NoAgent);
     }
@@ -584,6 +597,17 @@ impl Compaction {
     /// The prompts lost since this was last asked.
     pub(crate) fn take_lost(&mut self) -> Vec<Lost> {
         std::mem::take(&mut self.lost)
+    }
+
+    /// `wanted` ends, and the prompt that was to follow it is never typed.
+    fn lose_with(&mut self, wanted: &Wanted, why: LostWhy) {
+        if wanted.then.is_some() {
+            self.lose(wanted.ticket.as_ref(), Lost { why, typed: false });
+        }
+    }
+
+    fn lose_prompt(&mut self, then: &FollowUp, why: LostWhy) {
+        self.lose(then.ticket.as_ref(), Lost { why, typed: then.dispatched });
     }
 
     /// A plugin hears how its request ended, so only another's prompt is noted.
@@ -932,7 +956,40 @@ mod tests {
 
         compaction.recheck(&pane("s3", 4), 4);
         assert_eq!(compaction.pending(), Pending::Nothing, "somebody cleared it again");
-        assert_eq!(compaction.take_lost(), [Lost::ContextMoved]);
+        assert_eq!(compaction.take_lost(), [untyped(LostWhy::ContextMoved)]);
+    }
+
+    fn untyped(why: LostWhy) -> Lost {
+        Lost { why, typed: false }
+    }
+
+    #[test]
+    fn a_prompt_goes_with_a_line_its_guard_stopped() {
+        let guarded = || {
+            let mut compaction = Compaction::default();
+            let asked = clear("/clear", Some("read brief.md"));
+            compaction.ask(Asked { expect: in_generation(1), ..asked }).unwrap();
+            compaction
+        };
+        let mut moved = guarded();
+        moved.recheck(&pane("s2", 2), 2);
+        assert_eq!(moved.take_lost(), [untyped(LostWhy::Unexpected)]);
+
+        let mut failed = guarded();
+        failed.fail(serial_of(&failed), GuardWord::ContextGeneration);
+        assert_eq!(failed.take_lost(), [untyped(LostWhy::Unexpected)]);
+    }
+
+    #[test]
+    fn a_prompt_typed_and_not_seen_taken_may_have_been_taken() {
+        let mut compaction = Compaction::default();
+        compaction.ask(clear("/clear", Some("read brief.md"))).unwrap();
+        take(&mut compaction);
+        let prompt = serial_of(&compaction);
+        assert!(type_now(&mut compaction, prompt, 1));
+        compaction.given_up(prompt);
+        let lost = Lost { why: LostWhy::PromptNotTaken, typed: true };
+        assert_eq!(compaction.take_lost(), [lost]);
     }
 
     #[test]
@@ -943,7 +1000,7 @@ mod tests {
         assert_eq!(compaction.take_lost(), []);
         compaction.ask(clear("/clear", Some("read brief.md"))).unwrap();
         compaction.agent_left();
-        assert_eq!(compaction.take_lost(), [Lost::AgentLeft]);
+        assert_eq!(compaction.take_lost(), [untyped(LostWhy::AgentLeft)]);
         compaction.ask(clear("/clear", None)).unwrap();
         compaction.agent_left();
         assert_eq!(compaction.take_lost(), [], "nothing was to follow it");
