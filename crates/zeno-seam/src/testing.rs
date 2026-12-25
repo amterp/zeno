@@ -176,7 +176,8 @@ pub fn refuse_next_tree_write_to(daemon: &str) {
 /// moved into it - read every part's copy one generation behind what it holds, as a window does
 /// when a newer write lands between reading the copies and writing the change. The parts then
 /// refuse the change as worked out from an older tree, which is how a test reaches what the window
-/// does about that without racing for it.
+/// does about that without racing for it. Called twice, the read after that one is stale too, as
+/// when a second write lands before the window has asked again.
 pub fn read_next_spanning_write_stale() {
     session::read_next_spanning_write_stale();
 }
