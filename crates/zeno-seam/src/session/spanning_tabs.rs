@@ -959,32 +959,39 @@ pub(super) fn rearrange(
     tab: &TabId,
     change: &spanning::Change,
 ) -> Option<Result<Outcome, Refusal>> {
-    let (writes, read) = match worked_out(window, tab, change)? {
+    let (writes, mut read) = match worked_out(window, tab, change)? {
         Ok(worked_out) => worked_out,
         Err(refusal) => return Some(Err(refusal)),
     };
+    let mut answered = write_trees(tab, writes);
     // Every part refused, which is what a part says when a newer write landed after its copy was
     // read: another window's, or this one's own catch-up as it attached. Merged again from the
-    // copies as they are now and asked once more, so a person pressing a key in that moment gets
+    // copies as they are now and asked again, so a person pressing a key in that moment gets
     // the change rather than a refusal they can do nothing with. Only when nothing was taken: a
     // part that took the change holds it, and the merge carries it to the rest, where doing it
     // again would step a resize twice or zoom back out.
-    let refusal = match write_trees(tab, writes) {
-        Err(refusal) if !matches!(refusal, Refusal::Unanswered { .. }) => refusal,
-        answered => return Some(answered),
-    };
-    let Ok((writes, now)) = worked_out(window, tab, change)? else {
-        return Some(Err(refusal));
-    };
-    if now == read {
-        return Some(Err(refusal));
+    for _ in 0..STALE_TREE_RETRIES {
+        let Err(refusal) = &answered else { break };
+        if matches!(refusal, Refusal::Unanswered { .. }) {
+            break;
+        }
+        let Ok((writes, now)) = worked_out(window, tab, change)? else { break };
+        if now == read {
+            break;
+        }
+        log::info(
+            "tab.layout.rearrange_retried",
+            fields! { "tab" => tab.to_string(), "refused" => refusal.to_string() },
+        );
+        read = now;
+        answered = write_trees(tab, writes);
     }
-    log::info(
-        "tab.layout.rearrange_retried",
-        fields! { "tab" => tab.to_string(), "refused" => refusal.to_string() },
-    );
-    Some(write_trees(tab, writes))
+    Some(answered)
 }
+
+/// How many times a change refused as worked out from an old tree is worked out again. One change
+/// can leave several writes on their way to the same tab, and each can land just before a retry.
+const STALE_TREE_RETRIES: usize = 5;
 
 /// What a part of a tab had said when a change was worked out: its generation and the panes it
 /// holds, which are what a part checks a write against.
@@ -998,10 +1005,7 @@ fn worked_out(
     change: &spanning::Change,
 ) -> Option<Result<(Vec<spanning::Write>, Read), Refusal>> {
     let mut session = poison::lock(&SESSION, "session");
-    let stale = session.stale_reads > 0;
-    if stale {
-        session.stale_reads -= 1;
-    }
+    let behind = session.take_stale_read();
     let mirrors = session.mirrors();
     let mirror = |machine: &DaemonId| mirrors.get(machine).map(|held| &**held);
     let held = session.windows[window].composition.tab(tab)?;
@@ -1017,10 +1021,8 @@ fn worked_out(
         |machine| attaching.contains(machine),
     );
     session.windows[window].count_departed(&mut settled, &session.backends);
-    if stale {
-        for part in &mut parts {
-            part.generation = part.generation.saturating_sub(1);
-        }
+    for part in &mut parts {
+        part.generation = part.generation.saturating_sub(behind);
     }
     let read = parts
         .iter()
@@ -1271,18 +1273,22 @@ pub(crate) fn arrive(
         && matches!(spot, spanning::Spot::Beside { .. });
     let lock = join_zoom.then(|| super::zoom::write_lock(tab));
     let _zoom_write = lock.as_ref().map(|lock| poison::lock(lock, "tab zoom write"));
-    let Arrival { at, mut writes, read, mut pending } =
+    let Arrival { at, mut writes, mut read, mut pending } =
         arrival(window, daemon, tab, &pane, spot.clone(), join_zoom)?;
     // The pane's own machine refused, which is what it says when a newer write landed after its
     // copy was read: another window's, or this one's own catch-up. Nothing was placed, so the
-    // pane it was to be is placed once more, on the tree as the copies hold it now, as a
+    // pane it was to be is placed again, on the tree as the copies hold it now, as a
     // rearrangement is ([`rearrange`]). A pane id minted for it was never used, so it is kept.
     let mut placed = place(window, daemon, &pane, at, arriving);
-    if let Err(refusal) = &placed
-        && !matches!(refusal, Refusal::Unanswered { .. })
-        && let Ok(retry) = arrival(window, daemon, tab, &pane, spot, join_zoom)
-        && retry.read != read
-    {
+    for _ in 0..STALE_TREE_RETRIES {
+        let Err(refusal) = &placed else { break };
+        if matches!(refusal, Refusal::Unanswered { .. }) {
+            break;
+        }
+        let Ok(retry) = arrival(window, daemon, tab, &pane, spot.clone(), join_zoom) else { break };
+        if retry.read == read {
+            break;
+        }
         log::info(
             "tab.layout.arrive_retried",
             fields! {
@@ -1293,6 +1299,7 @@ pub(crate) fn arrive(
         );
         pending = retry.pending.or(pending);
         writes = retry.writes;
+        read = retry.read;
         placed = place(window, daemon, &pane, retry.at, arriving);
     }
     if matches!(placed, Err(Refusal::Unanswered { .. }))
@@ -1347,10 +1354,7 @@ fn arrival(
 ) -> Result<Arrival, Refusal> {
     let mut session = poison::lock(&SESSION, "session");
     let (worked_out, read, hidden, metadata, new_part) = {
-        let stale = session.stale_reads > 0;
-        if stale {
-            session.stale_reads -= 1;
-        }
+        let behind = session.take_stale_read();
         let held = session.windows[window].composition.tab(tab).ok_or_else(|| {
             Refusal::NotThere(format!(
                 "this window holds no tab called {tab}, so nothing was placed in it. Either it \
@@ -1367,10 +1371,8 @@ fn arrival(
             |machine| session.supports_floats(machine),
             |_| false,
         );
-        if stale {
-            for part in &mut parts {
-                part.generation = part.generation.saturating_sub(1);
-            }
+        for part in &mut parts {
+            part.generation = part.generation.saturating_sub(behind);
         }
         let read: Read = parts
             .iter()

@@ -387,9 +387,9 @@ pub(crate) struct Session {
     /// since the suite runs only daemons built from this commit (`crate::testing`).
     before_spanning: BTreeSet<DaemonId>,
 
-    /// How many changes to a spanning tab a test has asked to read every part's copy one
-    /// generation behind what it holds, as a window does when a newer write lands between reading
-    /// the copies and writing the change (`crate::testing`).
+    /// How many generations behind what it holds a test has asked the next change to a spanning
+    /// tab to read every part's copy, one fewer each time, as a window does when that many newer
+    /// writes land between reading the copies and writing the change (`crate::testing`).
     stale_reads: u32,
 
     /// Machines whose next write of a tab's tree a test has the window treat as refused, as a part
@@ -600,6 +600,13 @@ pub(crate) fn reset() {
 }
 
 impl Session {
+    /// How many generations behind a test has this read of a tab's copies be.
+    fn take_stale_read(&mut self) -> u64 {
+        let behind = self.stale_reads;
+        self.stale_reads = behind.saturating_sub(1);
+        behind.into()
+    }
+
     /// Starts following a daemon, or leaves the one already being followed alone.
     ///
     /// The endpoint and the socket path are both passed because they are different things.
