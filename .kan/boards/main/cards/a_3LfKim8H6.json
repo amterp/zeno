@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NOvLJtPG",
+      "body": "2026-12-24: done, on the integration branch. Reaches main with the pull request for this round.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798167545259
+    }
+  ],
   "created_at_millis": 1797911126697,
   "creator": "Alexander Terp",
   "description": "`tools/install-main` run from a shell whose `ZENO_HOME` names another home reopens the upgraded app in the home it was running in, but still asks the caller's home's daemon for its version, before and after the swap.\n\n- After the swap it waits 90 seconds for a handover it cannot see, then warns that the window's daemon is not the new version, which is false.\n- Before the swap it can miss that the running daemon is ahead of the installed app, as after a rollback, and build a version the reopened app does not hand over to.\n\nThe swap script could print the home it reopened, and the check before it could look the running app's home up in the same way.\n\nFrom review on 2026-12-21.",
   "id": "a_3LfKim8H6",
-  "position": "b7O",
+  "position": "YeU",
   "provenance": "agent-approved",
   "title": "install-main checks the daemon of the caller's home, not of the Zeno it replaces",
   "type": "bug",
-  "updated_at_millis": 1797911126697,
+  "updated_at_millis": 1798167545637,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797911126697}
+    {"field":"column","value":"backlog-lo","at":1797911126697},
+    {"field":"column","value":"done","at":1798167545637}
   ]
 }

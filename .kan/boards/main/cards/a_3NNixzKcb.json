@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-message-may-be",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1798164686386,
+  "creator": "Alexander Terp",
+  "description": "a_3MBpVEWZ6 fixed messages lost to a typed `/compact`: the hook handed the message to the model call that writes the summary. A compaction Antigravity starts by itself in the middle of a turn may lose one the same way. Nobody has recorded that.\n\nRecord an automatic compaction first, then fix it if it loses a message.",
+  "id": "a_3NNixzKcb",
+  "position": "b8V",
+  "provenance": "agent-approved",
+  "title": "A message may be lost when Antigravity compacts by itself mid-turn",
+  "type": "bug",
+  "updated_at_millis": 1798164686386,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798164686386}
+  ]
+}

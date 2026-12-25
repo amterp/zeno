@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NPEI7C15",
+      "body": "2026-12-24: fixed and reviewed, on the integration branch. Reaches main with the pull request for this round.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798168273638
+    }
+  ],
   "created_at_millis": 1797918222223,
   "creator": "Alexander Terp",
   "description": "Select a second tab, then end the daemon (a crash, or `kill` of its process). The window reconnects within a few seconds and every pane is there, but the window shows its first tab instead of the one that was selected. A second window does the same with its own tabs.\n\nFour of four in a headless Zeno on 2026-12-21, with the tab selected for at least five seconds before the daemon ended.\n\nDone when each window still shows the tab it showed before its daemon went away, if that tab came back.",
   "id": "a_3LiJJ9kJa",
-  "position": "b4D",
+  "position": "YeN",
   "provenance": "agent-approved",
   "title": "After the daemon restarts, a window goes to its first tab",
   "type": "bug",
-  "updated_at_millis": 1797918222223,
+  "updated_at_millis": 1798168274140,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797918222223}
+    {"field":"column","value":"backlog-hi","at":1797918222223},
+    {"field":"column","value":"done","at":1798168274140}
   ]
 }

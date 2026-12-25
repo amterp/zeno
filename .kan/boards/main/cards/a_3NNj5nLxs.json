@@ -1,0 +1,30 @@
+{
+  "_v": 4,
+  "alias": "a-harness-manifest",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3NPnp2qF3",
+      "body": "2026-12-24: more than a convenience. The table in Rust breaks harness-catalog, where the owner ruled that Rust implements no specific harness, and the gate's names_no_harness test refuses it. So the fix for a_3MryVUOcJ is backed out until this key is approved. Changed recommendation: approve `own_arguments` in the manifest, beside `own_processes`, which already does the same for a helper that runs under another name.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798169639442
+    }
+  ],
+  "created_at_millis": 1798164691227,
+  "creator": "Alexander Terp",
+  "description": "Claude Code runs its own binary again as a computer-use helper, and Zeno took that for the agent. The fix keeps one entry in `HELPER_ARGUMENTS` in `crates/zeno-detect/src/identify.rs`, so a harness added by a user cannot do the same.\n\nProposed: `own_arguments = [\"--computer-use-helper\"]` at the top of `manifest.toml`, meaning \"this binary with one of these as its first argument is a helper, not a session\".\n\nNeeds the owner: it is a new public key. Recommendation: wait until a second harness needs it.",
+  "id": "a_3NNj5nLxs",
+  "position": "YzK",
+  "provenance": "ai-proposed",
+  "title": "A harness manifest cannot say which of its processes are helpers",
+  "type": "enhancement",
+  "updated_at_millis": 1798169639817,
+  "history": [
+    {"field":"column","value":"ideas","at":1798164691227},
+    {"field":"column","value":"backlog-hi","at":1798169639817}
+  ]
+}

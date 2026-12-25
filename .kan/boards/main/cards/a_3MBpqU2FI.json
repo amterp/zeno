@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBpqweYT",
@@ -24,19 +24,26 @@
       "body": "2026-12-22: approved. The owner said yes to all four parts. Build 1 and 2 first.",
       "author": "Alexander Terp",
       "created_at_millis": 1797993278234
+    },
+    {
+      "id": "c_3NQmWEByQ",
+      "body": "2026-12-24: built and reviewed, on the integration branch. Reaches main with the pull request for this round.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798171972628
     }
   ],
   "created_at_millis": 1797988588061,
   "creator": "Alexander Terp",
   "description": "A right-click action that should appear only on panes in one directory cannot say so. Shown `directory` alone, the owner asked for more: \"think through a few more things ... that would naturally make sense in a primitive sense for context-aware right-clicking menus\".\n\n`when` and the filter of `zeno.panes` describe the same thing, a kind of pane, with two different lists. `when` lacks `directory`, `parent` and `helper`; the filter lacks `floating`, `hidden`, `quiet`, `daemon` and `has_decoration`. `when` is checked in the core as a menu opens, so nothing in it can run Lua or read a file.\n\nTo build, 1 and 2 first:\n1. **One pane filter for both.** Everything either list has works in both places, with one meaning.\n2. **Tags.** A plugin puts a tag on a pane, which is never drawn, and `when = { tag = \"deployable\" }` matches it. The plugin works out anything it likes ahead of time, such as whether the directory holds a `Cargo.toml`. This replaces the workaround of an empty badge.\n3. **Selected text.** `when = { selection = true }` matches when text is selected, and the handler receives the text. It makes actions such as \"Send selection to an agent\" possible.\n4. **Any of several conditions.** `when` may be a list of tables, and matches when one of them does.\n\nLeft out until something needs them: name patterns, the running command, and the file or link under the pointer, which link rules cover.\n\nWhere: `ActionWhen` in `crates/zeno-core/src/plugin_action.rs`, and `crates/zeno-lua/src/filter.rs`.\n\nRaised from tooling feedback a_3M5x8zrgZ (2026-12-22).",
   "id": "a_3MBpqU2FI",
-  "position": "YzN",
+  "position": "YeE",
   "provenance": "approved",
   "title": "A plugin action's `when` takes the same pane filter as `zeno.panes`, and more of the context",
   "type": "enhancement",
-  "updated_at_millis": 1797993278234,
+  "updated_at_millis": 1798171973456,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797988588061},
-    {"field":"column","value":"backlog-hi","at":1797993278057}
+    {"field":"column","value":"backlog-hi","at":1797993278057},
+    {"field":"column","value":"done","at":1798171973456}
   ]
 }

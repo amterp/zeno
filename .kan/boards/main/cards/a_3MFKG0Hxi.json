@@ -5,27 +5,34 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Mrs0ZDpz",
       "body": "On go-public, tools/install-main no longer takes --bundle: it builds and hands the result to tools/install-bundle, which is bash. tools/install-release needs neither Rad nor gh, so the last item under Out of scope is done. The draft on wip/install-from-source needs rebasing onto that.",
       "author": "Alexander Terp",
       "created_at_millis": 1798088768830
+    },
+    {
+      "id": "c_3NMWgJuXB",
+      "body": "2026-12-24: built and reviewed in 1be0765f3, on the integration branch. Reaches main with the pull request for this round.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798161830716
     }
   ],
   "created_at_millis": 1797996906947,
   "creator": "Alexander Terp",
   "description": "Somebody the owner trusts should be able to take the source, read it, run one command and get Zeno. Today that needs Rad installed by hand, and nothing lists the other requirements. Most people will be handed the release ZIP instead, which already works, so keep this small.\n\n## Start from the draft\n\nThe local branch `wip/install-from-source` has a draft: `tools/rad`, `tools/install-from-source`, their test, and README and AGENTS.md changes. Its tests pass. No full build through it has finished, and the gate has not run. Review it as you would anyone's change.\n\n## Done when\n\n- `tools/rad` fetches the build named in `deps/rad.pin`, checks its checksum and caches it, as `tools/zig` does for Zig. `./dev` and `tools/install-main` stay in Rad: porting about 2,800 lines would gain a user nothing.\n- `tools/install-from-source` lists everything the Mac lacks at once, with how to get each: Apple Silicon, macOS 26.4, Xcode with Swift 6.2, Xcode's Metal compiler and rustup. Then it has `tools/install-main` build and install the commit checked out.\n- It works in a clone, and in a ZIP of the source with no git repository.\n- Running it again on newer source updates Zeno and keeps agents running.\n- The README covers both ways to install, and says how somebody without repository access updates.\n- AGENTS.md says how to make a source ZIP: `git archive`, which leaves out the history and ignored files that zipping the folder would include.\n\n## What the draft already worked out\n\n- The Metal compiler is a separate download in Xcode 26 (`xcodebuild -downloadComponent MetalToolchain`).\n- The build reads the source through git, so a ZIP needs a repository made in it first.\n- `./dev` is started through `env rad`, so the fetched Rad has to be on the PATH rather than called by its path.\n- A build with no Developer ID is signed ad hoc, so macOS asks for Zeno's permissions again after each update. The README says so.\n\n## Verify\n\nBuild from a `git archive` ZIP with no Rad on the PATH, empty Rad and Zig caches, and no signing identity. Pass `--app` with a scratch path, so that the installed Zeno is not replaced. Record the time and disk it took in the README.\n\nA Mac that has never built Zeno would be a better test. Use a macOS VM if one is at hand. Otherwise say on the card that it is untested, and the first person to try it is the test.\n\n## Out of scope\n\nMoving the repository to an organization, and removing Rad and `gh` from `tools/install-release`, which only people with repository access can use.",
   "id": "a_3MFKG0Hxi",
-  "position": "Zx",
+  "position": "Yee",
   "provenance": "approved",
   "title": "Build and install Zeno from source with one command and no Rad",
   "type": "feature",
-  "updated_at_millis": 1798088768830,
+  "updated_at_millis": 1798161831056,
   "history": [
     {"field":"column","value":"next","at":1797996906947},
     {"field":"column","value":"in-progress","at":1797997175337},
-    {"field":"column","value":"next","at":1797997451618}
+    {"field":"column","value":"next","at":1797997451618},
+    {"field":"column","value":"done","at":1798161831056}
   ]
 }

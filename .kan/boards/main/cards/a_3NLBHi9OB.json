@@ -1,0 +1,36 @@
+{
+  "_v": 4,
+  "alias": "the-older-daemon",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NLBJO6kd",
+      "body": "2026-12-24: agent-approved. Fixes a defect (test 1) in a test's own cleanup, and changes nothing a user sees.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798158625985
+    },
+    {
+      "id": "c_3NOvJPu3K",
+      "body": "2026-12-24: done, on the integration branch. Reaches main with the pull request for this round.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798167544075
+    }
+  ],
+  "created_at_millis": 1798158625112,
+  "creator": "Alexander Terp",
+  "description": "Each run of `crates/zeno-seam/tests/older_daemon.rs` leaves `/tmp/zeno-test/older-daemon-\u003cpid\u003e` behind. It holds up to five\nstand-in app bundles (`Installed.app`, `Next.app`, `Third.app` and others), each with its own 96 MB copy of the debug\ndaemon. On 2026-12-24 one Mac held 211 of them, 21 GB in all, after about four days.\n\n`scratch_home()` keeps the directory in a `static OnceLock`, which is never dropped, and removes only a directory left by\nthe same pid.\n\nRemove it when the test binary ends, and on the next start remove those whose process is gone, so that a killed run is\ncleaned up too. Hard-linking the daemon into each bundle where the filesystem allows it, or copying it only once, would\nalso shrink a run. Check whether other roots under `/tmp/zeno-test` are left the same way: that Mac had 2,578 of them.",
+  "id": "a_3NLBHi9OB",
+  "position": "YeW",
+  "provenance": "agent-approved",
+  "title": "The older-daemon test leaves about 480 MB in /tmp/zeno-test on every run",
+  "type": "bug",
+  "updated_at_millis": 1798167544420,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798158625112},
+    {"field":"column","value":"done","at":1798167544420}
+  ]
+}

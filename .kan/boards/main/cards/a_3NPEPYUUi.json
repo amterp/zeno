@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "reopening-a-closed-tab",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1798168278603,
+  "creator": "Alexander Terp",
+  "description": "Panes of a closed tab now come back into one tab, beside their old neighbors (a_3MvqCWlWC). The record of a closed pane holds only its neighbors, so a 2x2 grid reopened newest first comes back with its halves swapped, and a divider can come back in the middle.\n\nAn exact rebuild needs the closed tab's split tree saved with the panes, which changes a persisted format. Recommendation: wait until somebody misses it.",
+  "id": "a_3NPEPYUUi",
+  "position": "b1J",
+  "provenance": "ai-proposed",
+  "title": "Reopening a closed tab's panes does not rebuild a grid exactly",
+  "type": "enhancement",
+  "updated_at_millis": 1798168278603,
+  "history": [
+    {"field":"column","value":"ideas","at":1798168278603}
+  ]
+}
