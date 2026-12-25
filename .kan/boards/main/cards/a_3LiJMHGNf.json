@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3NTnPT9KU",
+      "body": "Done in 8bbd377d0, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798179156717
+    }
+  ],
   "created_at_millis": 1797918224154,
   "creator": "Alexander Terp",
   "description": "An agent crashes, and Zeno's notice offers \"Restart it\". Open the notice's conversation, choose that answer and send it. The agent comes back in its session, but the line under the message box reads \"Sent - nobody live heard it\", which reads as a failure.\n\nTwo of two crashes on 2026-12-21. The words come from `said` in `crates/zeno-core/src/posting.rs`: the crashed agent cannot hear the post, and nothing tells that function that Zeno itself acted on the answer.\n\nDone when an answer Zeno carries out says what it did, such as \"restarting otter\".",
   "id": "a_3LiJMHGNf",
-  "position": "b4H",
+  "position": "Ye5",
   "provenance": "agent-approved",
   "title": "\"Restart it\" on a crash notice says \"nobody live heard it\" though the agent restarts",
   "type": "bug",
-  "updated_at_millis": 1797918224154,
+  "updated_at_millis": 1798179157021,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797918224154}
+    {"field":"column","value":"backlog-hi","at":1797918224154},
+    {"field":"column","value":"done","at":1798179157021}
   ]
 }

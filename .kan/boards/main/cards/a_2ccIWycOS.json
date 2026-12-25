@@ -42,6 +42,12 @@
       "body": "2026-12-15: passed 20 times under the same load as a_3GoWIoMgL's runs on d52d5a008. The test already waits for the followed join and prints the refusal's reason (c8db68c03), which is what the card asked for first. Not covered: macOS's first-exec assessment of a freshly built daemon binary, since these runs reused one build. Left open for a captured refusal.",
       "author": "Alexander Terp",
       "created_at_millis": 1797371089310
+    },
+    {
+      "id": "c_3NUlaTGjl",
+      "body": "2026-12-25: read the test and the handoff code, and searched four gate logs from this wave. No new sighting. The refusal's reason has printed since October, so the next sighting should say why.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181469930
     }
   ],
   "created_at_millis": 1791254541353,
@@ -52,7 +58,7 @@
   "provenance": "agent-approved",
   "title": "🎲 a_followed_log_prints_each_entry_as_it_lands_across_a_handover saw its handover refused",
   "type": "bug",
-  "updated_at_millis": 1797371089310,
+  "updated_at_millis": 1798181469930,
   "history": [
     {"field":"column","value":"backlog-hi","at":1791254541353},
     {"field":"column","value":"in-progress","at":1792242026077},

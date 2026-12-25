@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBpfnoV6",
@@ -18,13 +18,19 @@
       "body": "2026-12-22: approved. The owner answered \"yep sounds good\", with the limit now in the description. First of the tour cards, since the others change what a step sets up.",
       "author": "Alexander Terp",
       "created_at_millis": 1797990904110
+    },
+    {
+      "id": "c_3NUi0m5Ga",
+      "body": "Done in 23dd8dc96, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181332483
     }
   ],
   "created_at_millis": 1797988581152,
   "creator": "Alexander Terp",
   "description": "Each tour step inherits whatever the last one left. Skip does not perform the action it skips, and nothing puts back panes the person moved, floated, zoomed or closed. After floating the wrong pane and pressing Skip, the owner said: \"i wonder if each step should have a specific `state` associated with it, and if you go between states, it just loads that exact state so you can't go awry?\"\n\nEach step declares only what it needs to work: for example that a second pane exists, that `mole` is tiled, or that the demo agent is running. One function brings the practice tab to that on Next, Skip, Back, Replay, Restart and resume, and changes nothing the step did not declare.\n\nThe owner agreed on 2026-12-22, with that limit: \"ideally minimally so. might be jarring if the user has played around a little by e.g. resizing a pane, and then the next step undoes it. so ideally each state load is only minimal to what the step actually needs\". So a resized split, a renamed pane or an extra pane stays as the person left it, unless the step cannot run with it. The one-off repairs in later steps, such as a_3KHgFJxSG, could then go.\n\nTo settle:\n- It must touch only panes the tour made, and never close one the person opened or is using.\n- A step completed properly should already match, so nothing visibly jumps.\n- What happens when the person closes a tour pane partway through a step.\n\nTest it by entering every step from every other step, and from layouts messed up on purpose. Also check that a split the person resized keeps its size through Next, Skip and Back wherever the step does not need it changed.\n\nRaised from tooling feedback a_3M56K70QQ (2026-12-22).",
   "id": "a_3MBpfLPux",
-  "position": "YzXV",
+  "position": "Ydp",
   "provenance": "approved",
   "related": [
     "a_3MBpXxjgc",
@@ -32,9 +38,10 @@
   ],
   "title": "Tour: put right only what each step needs, on Next, Skip and Back",
   "type": "enhancement",
-  "updated_at_millis": 1797990904110,
+  "updated_at_millis": 1798181332903,
   "history": [
     {"field":"column","value":"ideas","at":1797988581152},
-    {"field":"column","value":"backlog-hi","at":1797990903890}
+    {"field":"column","value":"backlog-hi","at":1797990903890},
+    {"field":"column","value":"done","at":1798181332903}
   ]
 }

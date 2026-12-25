@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MBpete4S",
@@ -25,18 +25,25 @@
       "body": "2026-12-22: approved. The owner agreed to the `message` role (\"number four sounds okay\").",
       "author": "Alexander Terp",
       "created_at_millis": 1797991765285
+    },
+    {
+      "id": "c_3NUi2tGWk",
+      "body": "Done in ae3557067, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798181333794
     }
   ],
   "created_at_millis": 1797988580585,
   "creator": "Alexander Terp",
   "description": "Step 8's card says \"Pick an answer in the message banner\", but it points at the middle of the title bar while the banner is at the top right. It also covers the demo agent's output. The owner: \"this should probably point at the banner?\"\n\nAdd an overlay role named `message`, which names a message by its group and entry number, as `zeno.msg.history` does. A banner is only one place a window draws a message, so the window points at wherever it draws this one now: its banner, its line in an open conversation, or its row under Needs You. When it draws the message nowhere, the overlay is suspended, as it is for any target off screen.\n\nOn step 8 the card sits beside or below the banner and never covers its answer buttons. Its text matches where the message is, since the banner may be closed or held back by Do Not Disturb.\n\nWhere: `Target` and `Role` in `crates/zeno-core/src/overlay/spec.rs`, `Sources/ZenoMac/Overlays` and step 8 in `plugins/tour/init.lua`. Record the role in Fencil: the owner agreed to pointing at the message rather than at a banner.\n\nRaised from tooling feedback a_3M5AQCbLU (2026-12-22).",
   "id": "a_3MBpeQ2xQ",
-  "position": "Yzi",
+  "position": "Ydn",
   "provenance": "approved",
   "title": "Let an overlay point at a message, and use it on tour step 8",
   "type": "enhancement",
-  "updated_at_millis": 1797991765285,
+  "updated_at_millis": 1798181334184,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797988580585}
+    {"field":"column","value":"backlog-hi","at":1797988580585},
+    {"field":"column","value":"done","at":1798181334184}
   ]
 }

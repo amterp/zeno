@@ -5,28 +5,35 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "done",
   "comments": [
     {
       "id": "c_3KInsAmDR",
       "body": "Agent-approved as a defect fix. The CLI describes the wrong kind of pane. A protocol change is outside this card.",
       "author": "Alexander Terp",
       "created_at_millis": 1797709668341
+    },
+    {
+      "id": "c_3NTnSksiO",
+      "body": "Done in 718d3d03a, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798179158742
     }
   ],
   "created_at_millis": 1797709667996,
   "creator": "Alexander Terp",
   "description": "In 0.38.0 after Close practice window, zeno pane reopen --list described krill, the tour HTML canvas, as “a shell”. Reopening it restored the Auth Refresh Audit HTML document. The window reported kind canvas and zeno canvas read returned the page.\n\ncrates/zeno-cli/src/render.rs maps every blank agent to a shell. The daemon’s persist::ClosedPane::record does not carry a canvas flag. Use accurate neutral wording for ambiguous entries if needed. Keep this fix to the display text. Check an agent that reopens as a shell, a plain shell and a canvas.",
   "id": "a_3KInrMhXE",
-  "position": "b73",
+  "position": "Ye1",
   "provenance": "agent-approved",
   "tags": [
     "first-use-audit"
   ],
   "title": "Stop calling a closed canvas a shell in pane reopen --list",
   "type": "bug",
-  "updated_at_millis": 1797709668342,
+  "updated_at_millis": 1798179159047,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797709667996}
+    {"field":"column","value":"backlog-lo","at":1797709667996},
+    {"field":"column","value":"done","at":1798179159047}
   ]
 }

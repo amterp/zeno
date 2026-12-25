@@ -12,6 +12,12 @@
       "body": "2026-12-24: agent-approved for parts 1 and 2 only. They fix a defect and add no interface. Part 3 is a new verb, so it fails test 3 and waits for the owner. Recommended: build 1 and 2, then see whether anybody still needs 3.",
       "author": "Alexander Terp",
       "created_at_millis": 1798154510456
+    },
+    {
+      "id": "c_3NTnTWfaw",
+      "body": "Parts 1 and 2 are done: a closed window that holds no tabs is forgotten, and plain zeno window counts closed windows on one line. Part 3, a verb that closes a window for good, stays open. What is left for it is a closed window that still holds idle shells.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798179159228
     }
   ],
   "created_at_millis": 1798154472013,
@@ -22,7 +28,7 @@
   "provenance": "agent-approved",
   "title": "Closed windows pile up, and nothing forgets one",
   "type": "bug",
-  "updated_at_millis": 1798154510456,
+  "updated_at_millis": 1798179159228,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798154472013}
   ]

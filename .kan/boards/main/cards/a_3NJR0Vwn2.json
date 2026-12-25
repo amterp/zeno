@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "done",
   "comments": [
     {
       "id": "c_3NJS9Eqa1",
       "body": "2026-12-24: approved. The owner asked for it, saw it played in a mock and chose to build it.",
       "author": "Alexander Terp",
       "created_at_millis": 1798154506606
+    },
+    {
+      "id": "c_3NSZzmNI2",
+      "body": "Done in 7da51eba2, with tests, and reviewed by a fresh reviewer. Not released yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798176257788
     }
   ],
   "created_at_millis": 1798154463109,
   "creator": "Alexander Terp",
   "description": "Closing a floating pane animates and opening one does not, so it pops in with no sense of where it came from.\n\n- `push`: a new float grows out of its left edge, its text sliding in with it. That is today's closing motion run backwards.\n- Floating a pane that was in a split: it travels from its place to the floating frame while its neighbor fills the gap.\n- `bloom`: the closing fade and scale run backwards.\n- `instant` and Reduce Motion stay instant. Resize each terminal once, not on every frame.\n\nWhere: `PaneAnimationAction` in `Sources/ZenoMac/PaneAnimation.swift` leaves out splits that float. `Sources/ZenoMac/TabView.swift` draws the closing one.\n\nRaised from tooling feedback a_3MfaKF4v9 (2026-12-24).",
   "id": "a_3NJR0Vwn2",
-  "position": "a5",
+  "position": "YeB",
   "provenance": "approved",
   "title": "Animate a floating pane as it opens, the closing motion run backwards",
   "type": "enhancement",
-  "updated_at_millis": 1798154506606,
+  "updated_at_millis": 1798176258124,
   "history": [
-    {"field":"column","value":"next","at":1798154463109}
+    {"field":"column","value":"next","at":1798154463109},
+    {"field":"column","value":"done","at":1798176258124}
   ]
 }

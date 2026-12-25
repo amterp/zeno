@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "keyboard-keys-still",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1798181471173,
+  "creator": "Alexander Terp",
+  "description": "A program that dies without turning kitty keyboard mode off leaves its shell in it. Then Ctrl+Shift+Tab, for one, reaches zsh as `ESC[9;6u` and leaves `;6u` at the prompt. `zeno pane send` already allows for this (a_2zD8ELrH8); keys a person types do not.\n\nQuestion to settle first: fish asks for kitty keys itself and has to keep them, so Zeno would need to tell a shell that wants the mode from one that was left in it.\n\nFound while investigating a_3MBpl0BpL.",
+  "id": "a_3NUlcFgrY",
+  "position": "b1K",
+  "provenance": "ai-proposed",
+  "title": "Keyboard keys still use a dead program's kitty mode at a shell prompt",
+  "type": "bug",
+  "updated_at_millis": 1798181471173,
+  "history": [
+    {"field":"column","value":"ideas","at":1798181471173}
+  ]
+}
