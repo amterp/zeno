@@ -1722,6 +1722,88 @@ fn a_clears_prompt_is_typed_after_its_harness_reports_the_new_session() {
     p1.until_heard_line("read brief.md");
 }
 
+/// Claude Code runs its hooks for a clear side by side, and its statusline beside them, so what
+/// each reports of the one new session arrives in any order. None of them is another session.
+#[test]
+fn a_clears_prompt_is_typed_whatever_order_its_harness_reports_the_new_session_in() {
+    let report = |report: proto::pane_request::Report| proto::pane_request::Report {
+        pane: "p1".to_string(),
+        ..report
+    };
+    let named =
+        || proto::pane_request::Report { harness: "claude".to_string(), ..Default::default() };
+    let forgotten = report(proto::pane_request::Report { clear: true, ..Default::default() });
+    let cleared = report(proto::pane_request::Report {
+        context_change: proto::ContextChangeKind::Cleared.into(),
+        ..named()
+    });
+    let session =
+        |id: &str| report(proto::pane_request::Report { session: Some(id.to_string()), ..named() });
+    let statusline = |id: &str| {
+        report(proto::pane_request::Report { context_session: Some(id.to_string()), ..named() })
+    };
+    let after = [&forgotten, &cleared, &session("s-2"), &statusline("s-2")].map(Clone::clone);
+    for order in [[0, 1, 2, 3], [1, 0, 2, 3], [2, 1, 0, 3], [3, 2, 1, 0], [3, 0, 1, 2]] {
+        let mut p1 = Pane::with_an_agent();
+        let tell = |p1: &mut Pane, said: &proto::pane_request::Report| {
+            let said = pane(proto::pane_request::Request::Report(said.clone()));
+            p1.control.ask(said);
+        };
+        tell(&mut p1, &session("s-1"));
+        tell(&mut p1, &statusline("s-1"));
+        assert_eq!(p1.clear_then(Some("read brief.md")), proto::Outcome::Done);
+        p1.until_heard_line("/clear");
+        p1.until_painted();
+
+        for said in order {
+            tell(&mut p1, &after[said]);
+        }
+
+        let pending = p1.record().pending;
+        let kept = [i32::from(proto::PanePending::FollowUp)];
+        assert_eq!(pending, kept, "the prompt was dropped by reports in the order {order:?}");
+        p1.daemon.advance(SETTLE);
+        p1.daemon.advance(QUIET);
+        p1.until_heard_line("read brief.md");
+    }
+}
+
+/// Whoever asked for the clear was answered when it was queued, so a prompt that is then not
+/// typed is told to the helper's parent.
+#[test]
+fn a_clears_prompt_that_is_not_typed_is_told_to_the_helpers_parent() {
+    let mut p1 = Pane::with_an_agent();
+    let command = p1.daemon.agent_path().display().to_string();
+    let create = proto::pane_request::Create {
+        command: Some(command),
+        ..helper("p2", "p1", among_helpers("t2", "p1's helpers"))
+    };
+    make(&mut p1.control, create);
+    p1.daemon.until_agent_started("p2", proto::AgentState::Idle);
+    p1.daemon.set_agent_state("p2", proto::AgentState::Working);
+    let clear = proto::pane_request::Clear {
+        pane: "p2".to_string(),
+        then: Some("read brief.md".to_string()),
+        guards: None,
+    };
+    let clear = pane(proto::pane_request::Request::Clear(clear));
+    expect(&mut p1.control, clear, proto::Outcome::Done);
+
+    p1.daemon.type_into("p2", "quit");
+
+    let mut log = following(&p1.daemon);
+    until_some("the lost prompt to be logged", || {
+        let here = p1.daemon.advance(QUIET);
+        let lost = [r#""event":"daemon.compact.prompt_lost""#, r#""tells":"p1""#];
+        (log.count_logged(here, &lost) == 1).then_some(())
+    });
+    until_some("the parent to be told", || {
+        p1.daemon.advance(QUIET);
+        let woken = |line: &String| line.starts_with("[zeno]") && line.contains("from @zeno");
+        p1.heard().iter().any(woken).then_some(())
+    });
+}
+
 /// A clear guarded by the context it was asked in is not refused by the new context it began
 /// itself, though the harness reports that context before the typist looks again.
 #[test]
