@@ -29,6 +29,7 @@ MAX_INJECTED_BYTES = 40_000
 # The SessionStart hook's timeout in hooks.json, less a margin for Python's own start.
 HOOK_SECONDS = 4.5
 HEADER_RE = re.compile(r"^--- (\S+) #(\d+) \| ")
+COMPACT_RE = re.compile(r"\s*/compact(?:\s|$)")
 
 
 def decode_stdout(raw):
@@ -231,8 +232,16 @@ def hook_report(daemon, payload, seen, sampled_at):
 
     if not (args or state):
         return ""
+    # The model call of a compaction runs this hook too. Messages handed to it would count as read
+    # and then go with the context being replaced, so they stay unread and wake the agent after.
+    asked = payload.get("lastUserInput")
+    compacting = isinstance(asked, str) and COMPACT_RE.match(asked) is not None
     ok, messages = send(
-        daemon, payload["cwd"], args, state, read_messages=(event == "PreInvocation")
+        daemon,
+        payload["cwd"],
+        args,
+        state,
+        read_messages=(event == "PreInvocation" and not compacting),
     )
     if not ok:
         if event == "SessionStart" and known and changed:
