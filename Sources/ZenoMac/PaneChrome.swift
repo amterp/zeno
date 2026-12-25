@@ -280,6 +280,7 @@ public final class PaneChrome: NSView {
   var overlay: NSView? {
     didSet {
       oldValue?.removeFromSuperview()
+      if oldValue !== overlay { returnKeyboardToOverlay = nil }
       if let overlay { addSubview(overlay, positioned: .above, relativeTo: copyModeOverlay) }
       needsLayout = true
     }
@@ -291,6 +292,17 @@ public final class PaneChrome: NSView {
     let field = (responder as? NSText)?.delegate as? NSView
     let focused = field ?? (responder as? NSView)
     return focused?.isDescendant(of: overlay) ?? false
+  }
+
+  /// Puts the keyboard back in the overlay, and says whether it went there. Set by the overlay as
+  /// it takes the keyboard, and dropped once somebody clicks the pane's content instead, so that
+  /// leaving the pane and coming back finds the keyboard where it was.
+  var returnKeyboardToOverlay: (@MainActor () -> Bool)?
+
+  /// Gives this pane the keyboard: its overlay when that had it last, or else its content.
+  func takeKeyboard(in window: NSWindow) {
+    if overlayHasFocus || returnKeyboardToOverlay?() == true { return }
+    content.focus(in: window)
   }
 
   /// The number a numbered chord would reach this pane by, drawn over it while one is being
@@ -315,6 +327,7 @@ public final class PaneChrome: NSView {
     addSubview(header)
     addSubview(content.view)
     content.onClick = { [weak self] in
+      self?.returnKeyboardToOverlay = nil
       guard let self, let paneID = self.paneID else { return }
       Core.invoked(by: .pointer) { self.onFocusRequested?(paneID) }
     }
