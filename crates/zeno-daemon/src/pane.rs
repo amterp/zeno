@@ -327,6 +327,8 @@ struct Typed {
     input: Option<Moment>,
     /// Typed input that could be a prompt: any but the pointer's.
     prompted: Option<Moment>,
+    /// The `prompted` of the last chore the agent was seen to take.
+    chore_taken: Option<Moment>,
     /// Text somebody other than the doorbell typed. The doorbell presses Return again over its
     /// ring only while nobody has, since the screen may not show it yet.
     someones_text: Option<Moment>,
@@ -786,9 +788,20 @@ impl PaneIo {
         poison::lock(&self.typed, "daemon.pane.typed").input
     }
 
-    /// When input that could be a prompt was last typed or sent: any but the pointer's.
+    /// The agent took a rename Zeno typed. The wait for the pane to go quiet is for whoever may
+    /// still be typing, and nobody is unless something else was typed since.
+    pub(crate) fn chore_taken(&self) {
+        let mut typed = poison::lock(&self.typed, "daemon.pane.typed");
+        if typed.by == TypedBy::Chore {
+            typed.chore_taken = typed.prompted;
+        }
+    }
+
+    /// When input that could be a prompt was last typed or sent: any but the pointer's, and none
+    /// if that was a chore the agent has taken ([`Self::chore_taken`]).
     pub(crate) fn prompted_at(&self) -> Option<Moment> {
-        poison::lock(&self.typed, "daemon.pane.typed").prompted
+        let typed = poison::lock(&self.typed, "daemon.pane.typed");
+        typed.prompted.filter(|_| typed.prompted != typed.chore_taken)
     }
 
     /// When the program last wrote output.

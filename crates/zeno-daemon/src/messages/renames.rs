@@ -58,6 +58,7 @@ impl Line for Rename {
 
     fn taken(shared: &Shared, pane: &str, rename: &Requested) {
         if record_typed(shared, pane, rename) {
+            shared.lock().session_name_taken(pane);
             log::info("session.name.taken_by_session", fields! { "pane" => pane });
         }
     }
