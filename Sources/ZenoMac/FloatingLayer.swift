@@ -3,31 +3,22 @@ import AppKit
 /// The panes floating above a tab's tiles, or above whichever tab a window shows: where each is
 /// drawn, which is in front, and the drag that moves or resizes one.
 ///
-/// It holds no surfaces. Its owner puts each float's view in it and says which view is whose;
-/// this places them and follows the pointer.
+/// Not a view: a float's view stays where a tile's is and only its place in the order changes, so
+/// that a pane being floated or tiled keeps the keyboard and whatever is half typed into it.
 @MainActor
-final class FloatingLayer: NSView {
+final class FloatingLayer {
   /// The floats drawn here, from the back. A minimized one is not among them.
   private(set) var floats: [FloatingPane] = []
 
-  /// The view drawn for a float: its pane's chrome, or its placeholder while it is unreachable.
-  var view: (PaneKey) -> NSView? = { _ in nil }
+  /// What the floats are laid out in, and what a drag is measured in.
+  weak var area: NSView?
 
-  /// Asks for a float's new bounds, as fractions of this layer, and hears why not when refused.
+  /// Asks for a float's new bounds, as fractions of the area, and hears why not when refused.
   var onBounds: ((PaneKey, CGRect, @escaping @MainActor @Sendable (String?) -> Void) -> Void)?
 
   var refused: (String, String) -> Void = { _, _ in }
-  var windowControlArea: CGRect = .zero
 
   private var drag: FloatingDrag?
-
-  override var isFlipped: Bool { true }
-
-  /// Only a float takes a click here, so the tiles underneath stay reachable between them.
-  override func hitTest(_ point: NSPoint) -> NSView? {
-    let hit = super.hitTest(point)
-    return hit === self ? nil : hit
-  }
 
   /// Takes the floats to draw. A drag of a pane that no longer floats here ends.
   func show(_ floats: [FloatingPane]) {
@@ -39,38 +30,16 @@ final class FloatingLayer: NSView {
     drag = nil
   }
 
-  /// Puts each float's view in the order of the stack, once every one of them is in this layer.
-  func restack() {
-    let overlays = floats.compactMap { view($0.key) }
-    guard !subviews.elementsEqual(overlays, by: { $0 === $1 }) else { return }
-    for overlay in overlays {
-      addSubview(overlay, positioned: .above, relativeTo: nil)
-    }
+  /// Where a drag has a float for now, or where the float says.
+  func frame(of float: FloatingPane, in bounds: CGRect) -> CGRect {
+    if let drag, drag.pane == float.key { return drag.preview }
+    return float.frame(in: bounds)
   }
-
-  override func layout() {
-    super.layout()
-    place()
-  }
-
-  /// Sizes each float's view: where a drag has it for now, or where the float says.
-  func place() {
-    for float in floats {
-      let held = view(float.key)
-      held?.frame =
-        drag.flatMap { $0.pane == float.key ? $0.preview : nil } ?? float.frame(in: bounds)
-      (held as? PaneChrome)?.windowControlArea = windowControlArea
-      held?.needsLayout = true
-    }
-    onPlaced?()
-  }
-
-  /// Called after the floats are placed, a drag's every step included.
-  var onPlaced: (() -> Void)?
 
   func track(pane: PaneKey, event: NSEvent, phase: FloatingDragPhase, edges: FloatEdges) {
-    let at = convert(event.locationInWindow, from: nil)
-    let area = bounds
+    guard let view = self.area else { return }
+    let at = view.convert(event.locationInWindow, from: nil)
+    let area = view.bounds
     guard area.width > 0, area.height > 0 else { return }
     if phase == .start {
       guard let float = floats.first(where: { $0.key == pane }) else { return }
@@ -81,13 +50,13 @@ final class FloatingLayer: NSView {
     guard var drag, !drag.committing, drag.pane == pane else { return }
     guard drag.area == area else {
       self.drag = nil
-      needsLayout = true
+      view.needsLayout = true
       return
     }
     drag.preview = edges.adjusted(
       drag.frame, dx: at.x - drag.start.x, dy: at.y - drag.start.y, in: area)
     self.drag = drag
-    needsLayout = true
+    view.needsLayout = true
     guard phase == .end else { return }
     guard drag.preview != drag.frame, let onBounds else {
       self.drag = nil
@@ -103,7 +72,7 @@ final class FloatingLayer: NSView {
     onBounds(pane, normalized) { [weak self] why in
       guard let self, self.drag?.id == id else { return }
       self.drag = nil
-      self.needsLayout = true
+      self.area?.needsLayout = true
       if let why { self.refused("Could not move floating pane", why) }
     }
   }
