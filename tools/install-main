@@ -17,8 +17,9 @@ args:
     dry_run n bool                        # Say what would happen, and change nothing.
     yes y bool                            # Replace the app without asking.
 
-// A release bundle builds everything twice over, debug and release, plus both Linux daemons.
-FREE_GIB_NEEDED = 25
+// Everything is built twice over, debug and release, plus both Linux daemons: with empty caches
+// that took 7.8 GB at most. README.md gives this figure too.
+FREE_GIB_NEEDED = 10
 
 fn fail(lines):
     print_err(red(lines[0]))
