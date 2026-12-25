@@ -35,11 +35,11 @@ final class ConfirmPanel: NSObject, NSTextFieldDelegate {
 
   func show(
     _ asked: Zeno_PluginConfirm, over window: NSWindow, heading: PickerPanel.Heading,
-    takingKeyboard: Bool = true
+    dismissLabel: String = "Cancel", takingKeyboard: Bool = true
   ) {
     parent = window
     isShown = true
-    question = ConfirmQuestion(asked, heading: heading)
+    question = ConfirmQuestion(asked, heading: heading, dismissLabel: dismissLabel)
     field.stringValue = ""
     field.setAccessibilityLabel("Type \(asked.typeToConfirm) to confirm")
     // Made anew for each question: its style depends on the window it opens over, and its views
@@ -169,14 +169,16 @@ final class ConfirmPanel: NSObject, NSTextFieldDelegate {
 final class ConfirmQuestion: ObservableObject {
   let asked: Zeno_PluginConfirm
   let heading: PickerPanel.Heading
+  let dismissLabel: String
   @Published var typed = ""
 
   init(
     _ asked: Zeno_PluginConfirm = .init(),
-    heading: PickerPanel.Heading = .init(title: "", source: "")
+    heading: PickerPanel.Heading = .init(title: "", source: ""), dismissLabel: String = "Cancel"
   ) {
     self.asked = asked
     self.heading = heading
+    self.dismissLabel = dismissLabel
   }
 
   var canConfirm: Bool { answer != nil }
@@ -279,7 +281,7 @@ private struct ConfirmContent: View {
 
   private var buttons: some View {
     TrailingRows(spacingPt: 8) {
-      ConfirmButton(label: "Cancel", chord: "esc", isMain: false, action: onDismiss)
+      ConfirmButton(label: question.dismissLabel, chord: "esc", isMain: false, action: onDismiss)
       ConfirmButton(
         label: question.asked.label, chord: question.asked.returnConfirms ? "↩" : "⌘↩",
         isMain: true, action: onConfirm

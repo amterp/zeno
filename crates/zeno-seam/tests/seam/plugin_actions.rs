@@ -10,7 +10,7 @@ use zeno::proto::{
     plugin_prompt, request, response,
 };
 use zeno::testing::assert_ok;
-use zeno_harness::requests::{create, in_new_tab, make};
+use zeno_harness::requests::{create, expect, in_new_tab, make, session};
 use zeno_harness::{Daemon, until};
 
 const MANIFEST: &str = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
@@ -121,7 +121,6 @@ fn a_lua_action_measures_a_local_canvas_toggle() {
     use std::time::Duration;
 
     use zeno_daemon_proto::{self as proto, session_request::Request as S};
-    use zeno_harness::requests::session;
 
     use crate::workspace::{in_window, one_window, quiet, quiet_session, read_window};
 
@@ -368,7 +367,24 @@ fn a_question_comes_back_to_the_window_and_each_answer_brings_what_follows_it() 
     assert_eq!(note(answer(&input, None)), "none none");
 
     let again = answer(&input, Some("late"));
-    assert!(reason(&again).contains("that question is not open"), "{again:?}");
+    assert!(undelivered(&again).contains("did not get your answer"), "{again:?}");
+}
+
+#[test]
+fn an_answer_to_a_plugin_turned_off_meanwhile_is_told_as_undelivered() {
+    use zeno_daemon_proto::{
+        self as proto,
+        session_request::{DisablePlugin, Request as S},
+    };
+
+    let _turn = zeno::testing::fresh_session();
+    let daemon = window_with_the_plugin();
+    let pick = question(run("fixture.ask"));
+    let off = S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false });
+    expect(&mut daemon.connect(), session(off), proto::Outcome::Done);
+
+    let late = answer(&pick, Some("red"));
+    assert!(undelivered(&late).contains("stopped or reloaded"), "{late:?}");
 }
 
 #[test]
@@ -549,6 +565,13 @@ fn reason(response: &Response) -> &str {
     match &response.payload {
         Some(response::Payload::Failure(failure)) => &failure.reason,
         other => panic!("not refused: {other:?}"),
+    }
+}
+
+fn undelivered(response: &Response) -> &str {
+    match &response.payload {
+        Some(response::Payload::PluginAnswerUndelivered(answer)) => &answer.reason,
+        other => panic!("not undelivered: {other:?}"),
     }
 }
 

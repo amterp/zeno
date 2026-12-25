@@ -4338,6 +4338,14 @@ impl Runtime {
         ran
     }
 
+    /// Whether a running plugin waits on prompt `id`: one that stopped or reloaded does not.
+    pub fn awaits_answer(&self, id: u64) -> bool {
+        self.slots.iter().filter_map(|slot| slot.loaded.as_ref()).any(|loaded| {
+            loaded.stopped.is_none()
+                && loaded.parked.iter().any(|parked| parked.prompt().is_some_and(|p| p.id == id))
+        })
+    }
+
     fn take_prompt(&mut self, id: u64) -> Option<(usize, Prompt, Running)> {
         self.slots.iter_mut().enumerate().find_map(|(index, slot)| {
             let loaded = slot.loaded.as_mut()?;
