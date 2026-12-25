@@ -732,10 +732,12 @@ This machine's daemon follows a group kept on a devenv as `review@devenv`. A pan
 
 The human posts from a conversation's message box, or with `zeno msg post` from any shell of
 their own, which sends the same request. A question in the conversation draws its answers as
-buttons while it is asked of the human and unanswered. Tab from the message box reaches the newest
-one's, and Space or Return picks one, which fills the box as the banner's pick fills its reply:
-⌘↩ posts the answer with anything written. An answered question says who answered it and with
-which answer, or that they answered in words.
+buttons while it is asked of the human and unanswered. Tab from an empty message box reaches the
+newest one's, and Space or Return picks one, which fills the box as the banner's pick fills its reply:
+⌘↩ posts the answer with anything written. Once something is written, Tab reaches only a question from
+somebody the message is addressed to, so a reply begun for one agent never goes to another; click an
+answer to answer anybody else. An answered question says who answered it and with which answer, or that
+they answered in words.
 
 Open Conversations in the Window menu to see every group you're in. Right-click an agent's row
 or pane and open Conversations to see the groups you share with that agent. Each group offers

@@ -104,22 +104,27 @@ final class ConversationThread: ObservableObject {
     shown.group.isEmpty ? nil : ConversationGroup(daemon: shown.daemonID, group: shown.group)
   }
 
-  /// The latest question the human may answer, which Tab from the message box reaches; older
-  /// ones take a click.
-  var newestQuestion: UInt64? { newestQuestionMessage?.seq }
-
-  /// Who asked it, for the message box to say whose answers Tab reaches.
-  var newestQuestionAuthor: String? { newestQuestionMessage?.author }
-
-  private var newestQuestionMessage: Zeno_ConversationMessage? {
-    for row in shown.rows.reversed() {
-      if case .message(let message) = row.kind, message.answerable, message.answeredBy.isEmpty,
+  /// The questions the human may answer now, newest first.
+  private var openQuestions: [Zeno_ConversationMessage] {
+    shown.rows.reversed().compactMap { row in
+      guard case .message(let message) = row.kind, message.answerable, message.answeredBy.isEmpty,
         !message.answers.isEmpty
-      {
-        return message
-      }
+      else { return nil }
+      return message
     }
-    return nil
+  }
+
+  var hasOpenQuestion: Bool { !openQuestions.isEmpty }
+
+  /// The question whose answers Tab from the message box reaches; the others take a click.
+  /// Picking an answer addresses the box to whoever asked, so once something is written, only a
+  /// question from somebody it is already addressed to.
+  func questionTabReaches(from draft: Zeno_MessageBoxDraft) -> Zeno_ConversationMessage? {
+    guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      return openQuestions.first
+    }
+    let recipients = Set(draft.to.map(\.name))
+    return openQuestions.first { recipients.contains($0.authorName) }
   }
 
   /// Counts the times a group came on screen, so the thread opens each one on its unread line:
@@ -292,7 +297,8 @@ final class MessageBox: ObservableObject {
   var requests: ConversationRequests
   /// Puts the keyboard in the field, for Reply.
   var onFocus: () -> Void = {}
-  /// Gives the keyboard to the newest question's answers, if there is one to answer.
+  /// Gives the keyboard to a question's answers, and says whether Tab was used up: false leaves it
+  /// to be typed.
   var tabToAnswers: () -> Bool = { false }
   /// What the field holds now, with its cursor in scalars; nil while it is composing or absent.
   var fieldContents: () -> (text: String, cursor: Int)? = { nil }
@@ -526,7 +532,7 @@ final class ConversationHost {
     thread.onSeen = { [weak self] group, through, atEnd in
       self?.requests.seen(group, through, atEnd)
     }
-    box.tabToAnswers = { [weak self] in self?.focusNewestQuestion() ?? false }
+    box.tabToAnswers = { [weak self] in self?.tabFromBox() ?? false }
     box.fieldContents = { [weak self] in
       guard let hosting = self?.hosting, let field = Self.field(in: hosting),
         !field.hasMarkedText()
@@ -621,12 +627,14 @@ final class ConversationHost {
     }
   }
 
-  /// Gives the keyboard to the first answer of the newest question the human may answer: Tab
-  /// in the message box. False when there is none, and Tab is text.
-  func focusNewestQuestion() -> Bool {
-    guard let question = thread.newestQuestion else { return false }
-    thread.answerFocus = AnswerFocus(question: question, index: 0)
-    return true
+  /// Tab in the message box. With a question waiting that this reply may not reach, it does
+  /// nothing: a tab typed there would look like a press that missed.
+  private func tabFromBox() -> Bool {
+    if let question = thread.questionTabReaches(from: box.draft) {
+      thread.answerFocus = AnswerFocus(question: question.seq, index: 0)
+      return true
+    }
+    return thread.hasOpenQuestion
   }
 }
 
@@ -1338,14 +1346,15 @@ struct PaneRule: View {
   }
 }
 
-/// Says that Tab reaches a question's answers while one waits for the person.
+/// Says whose answers Tab reaches, while it reaches any.
 struct AnswerHint: View {
   @ObservedObject var thread: ConversationThread
+  @ObservedObject var box: MessageBox
 
   @Environment(\.paneLook) private var look
 
   var body: some View {
-    if let author = thread.newestQuestionAuthor {
+    if let author = thread.questionTabReaches(from: box.draft)?.author {
       Text("Tab reaches \(author)'s answers").font(.caption).foregroundStyle(look.dimText)
     }
   }
@@ -1390,7 +1399,7 @@ struct MessageBoxView: View {
         .toggleStyle(.checkbox)
         .disabled(box.pending)
         .help(thread.shown.header.againstHelp)
-        AnswerHint(thread: thread)
+        AnswerHint(thread: thread, box: box)
         Spacer()
         Button(action: { box.send() }) {
           HStack(spacing: 6) {

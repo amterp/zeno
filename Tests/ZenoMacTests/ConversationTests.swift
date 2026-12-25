@@ -463,6 +463,7 @@ struct ConversationTests {
     write("Onto main", to: ["pane-of-alpha"])
     #expect(host.box.tabToAnswers(), "Tab is not typed into the reply either")
     #expect(host.thread.answerFocus == nil, "beta's question would take alpha's reply")
+    #expect(host.thread.questionTabReaches(from: host.box.draft) == nil)
 
     write("Onto main", to: [])
     #expect(host.box.tabToAnswers())
@@ -476,6 +477,7 @@ struct ConversationTests {
     write("Onto main", to: ["pane-of-alpha"])
     #expect(host.box.tabToAnswers())
     #expect(host.thread.answerFocus == AnswerFocus(question: 39, index: 0))
+    #expect(host.thread.questionTabReaches(from: host.box.draft)?.author == "alpha")
 
     show([plain])
     #expect(!host.box.tabToAnswers(), "with no question waiting, Tab is text")
