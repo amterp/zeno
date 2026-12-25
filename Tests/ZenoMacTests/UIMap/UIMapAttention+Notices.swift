@@ -95,6 +95,8 @@ private struct NativeNotifications: View {
     pane("An agent is blocked", "blocked", about: "otter · atlas · claude", "Fix checkout totals"),
     pane("An agent is stuck", "stuck", about: "heron · Release build"),
     pane("An agent finished", "done", about: "lynx · atlas · claude", "Review the cart API"),
+    pane("A command finished", "done", about: "moth · atlas · zsh", "npm run build"),
+    pane("A command failed", "done", about: "moth · atlas · zsh", "npm run build", failed: true),
     pane(
       "A program notified you", "notified", about: "moth · atlas · zsh",
       note: ("Backup", "Copied 18,204 files in 4 minutes")),
@@ -108,13 +110,13 @@ private struct NativeNotifications: View {
 
   private static func pane(
     _ kind: String, _ state: String, about label: String, _ subtitle: String = "",
-    note: (title: String, body: String) = ("", "")
+    note: (title: String, body: String) = ("", ""), failed: Bool = false
   ) -> Said {
     Said(
       id: kind, title: PaneNotification.title(label: label, paneID: "p1"),
       subtitle: PaneNotification.subtitle(
         state: state, subtitle: subtitle, noteTitle: note.title),
-      body: PaneNotification.body(state: state, noteBody: note.body))
+      body: PaneNotification.body(state: state, noteBody: note.body, failed: failed))
   }
 
   private static func message(

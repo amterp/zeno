@@ -144,6 +144,26 @@ extension MapScreen {
           ]))
     },
     MapScreen(
+      id: "messaging.new-below", group: "Conversations", title: "More new messages below",
+      when: "You open a group with more unread messages than fit. A button takes you to the first "
+        + "one you have not seen.",
+      sources: threadFiles, leadsTo: ["messaging.unread"]
+    ) { stage in
+      let unread = (1...16).map { step in
+        Talk.message(
+          step % 3 == 0 ? "lynx" : "heron", to: ["you"], at: mapTimeMs(11, 20 + step),
+          text("Step \(step) of the build passed."))
+      }
+      return try await stage.picture(
+        of: Talk(
+          rows: [
+            Talk.day(),
+            Talk.message(
+              "heron", to: ["you"], at: mapTimeMs(9, 4), text("Starting the release build.")),
+            Talk.unread,
+          ] + unread))
+    },
+    MapScreen(
       id: "messaging.special-authors", group: "Conversations",
       title: "Posts from Zeno, a page and a program",
       when:

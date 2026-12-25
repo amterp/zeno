@@ -76,14 +76,26 @@ extension MapScreen {
 
   private static func question(
     _ name: String, _ title: String, when: String, plugin: String, asks heading: String,
-    _ asks: Core.PluginPrompt.Asks, typing: String = "", leadsTo: [String] = []
+    _ asks: Core.PluginPrompt.Asks, typing: String = "", leadsTo: [String] = [],
+    then act: @escaping @MainActor (MapStage, ZenoWindow) async throws -> Void = { _, _ in }
   ) -> MapScreen {
     MapScreen(
       id: "palettes.\(name)", group: "A plugin's question", title: title, when: when,
-      sources: ["Sources/ZenoMac/PluginPrompts.swift", "Sources/ZenoMac/PickerPanel.swift"],
+      sources: [
+        "Sources/ZenoMac/PluginPrompts.swift", "Sources/ZenoMac/PickerPanel.swift",
+        "Sources/ZenoMac/ConfirmPanel.swift",
+      ],
       leadsTo: leadsTo
     ) { stage in
-      stage.answerFromCore()
+      stage.answerFromCore { request in
+        guard case .answerPluginPrompt = request.payload else { return nil }
+        return .pluginAnswerUndelivered(
+          .with {
+            $0.reason =
+              "The plugin that asked this has stopped or reloaded, so it did not get your answer. "
+              + "Run its action again."
+          })
+      }
       let shell = stage.window(scene)
       stage.front(shell.window)
       let prompts = PluginPrompts(window: shell.window) { _ in }
@@ -93,8 +105,41 @@ extension MapScreen {
           Core.PluginPrompt(
             daemonID: MapScene.laptop, id: 1, plugin: plugin, title: heading, asks: asks)))
       if !typing.isEmpty { try stage.type(typing, over: shell.window) }
+      try await act(stage, shell)
       return try await stage.pictureWithOverlays(of: shell.window)
     }
+  }
+
+  /// A list several can be ticked in, under headings, with something beside each.
+  private static func pickSeveral(ticked: Set<String>) -> Core.PluginPrompt.Asks {
+    let options = [
+      ("cart-discounts", "merged 2 days ago", "Merged"),
+      ("fix-flaky-login-test", "merged last week", "Merged"),
+      ("release/2.3", "merged in October", "Merged"),
+      ("checkout-totals", "3 commits ahead", "Not merged"),
+      ("cart-api-review", "11 commits ahead", "Not merged"),
+    ]
+    return .pick(
+      .with { pick in
+        pick.multiple = true
+        pick.options = options.map { label, detail, section in
+          .with {
+            ($0.id, $0.label, $0.detail, $0.section) = (label, label, detail, section)
+            $0.selected = ticked.contains(label)
+          }
+        }
+      })
+  }
+
+  private static func confirm(
+    _ label: String, _ body: Zeno_MarkdownBlock..., tone: Zeno_OverlayCardTone = .neutral,
+    returnConfirms: Bool = true, typing word: String = ""
+  ) -> Core.PluginPrompt.Asks {
+    .confirm(
+      .with {
+        ($0.label, $0.body, $0.tone) = (label, body, tone)
+        ($0.returnConfirms, $0.typeToConfirm) = (returnConfirms, word)
+      })
   }
 
   private static func pick(_ labels: [String]) -> Core.PluginPrompt.Asks {
@@ -148,6 +193,62 @@ extension MapScreen {
         when: "You typed an answer and have not sent it.", plugin: "worktrees",
         asks: "Name the new branch", .input(placeholder: "branch-name"),
         typing: "cart-discounts"),
+      question(
+        "plugin-answer-kept", "An answer the plugin never got",
+        when: "You send an answer after the plugin stopped or reloaded. What you typed is kept for "
+          + "you to copy or discard.",
+        plugin: "worktrees", asks: "Name the new branch", .input(placeholder: "branch-name"),
+        typing: "cart-discounts"
+      ) { stage, shell in
+        try stage.submit(over: shell.window)
+        try await stage.turn(milliseconds: 300)
+      },
+      question(
+        "plugin-pick-several", "Choose several from a list",
+        when: "A plugin's action lets you choose more than one. Some come ticked, and they are "
+          + "grouped under headings.",
+        plugin: "worktrees", asks: "Delete which branches?",
+        pickSeveral(ticked: ["cart-discounts", "fix-flaky-login-test"]),
+        leadsTo: ["palettes.plugin-pick-several-none", "palettes.plugin-confirm-type"]),
+      question(
+        "plugin-pick-several-none", "None chosen",
+        when: "Nothing is ticked in a list that takes several.", plugin: "worktrees",
+        asks: "Delete which branches?", pickSeveral(ticked: []),
+        leadsTo: ["palettes.plugin-pick-several"]),
+      question(
+        "plugin-confirm", "Yes or no",
+        when: "A plugin's action asks before it does something. Return says yes and Escape no.",
+        plugin: "deploys", asks: "Deploy atlas 2.4 to staging?",
+        confirm(
+          "Deploy",
+          MapMarkdown.text("Staging runs **2.3.9** now. The deploy takes about 4 minutes."))),
+      question(
+        "plugin-confirm-danger", "Yes or no, with a warning",
+        when: "A plugin asks before something it cannot undo. Return alone does not say yes.",
+        plugin: "worktrees", asks: "Discard the changes in 3 files?",
+        confirm(
+          "Discard",
+          MapMarkdown.text("These have changes that no commit holds:"),
+          MapMarkdown.bullets("`src/cart/total.ts`", "`src/cart/discounts.ts`", "`README.md`"),
+          tone: .error, returnConfirms: false)),
+      question(
+        "plugin-confirm-type", "Type a word to confirm",
+        when: "A plugin wants you to type a name before its button works.",
+        plugin: "deploys", asks: "Delete the staging database?",
+        confirm(
+          "Delete database",
+          MapMarkdown.text("This deletes **18,204** orders. There is no backup from today."),
+          tone: .error, returnConfirms: false, typing: "atlas-staging"),
+        leadsTo: ["palettes.plugin-confirm-typed"]),
+      question(
+        "plugin-confirm-typed", "The word typed",
+        when: "You typed the name, so the button works.",
+        plugin: "deploys", asks: "Delete the staging database?",
+        confirm(
+          "Delete database",
+          MapMarkdown.text("This deletes **18,204** orders. There is no backup from today."),
+          tone: .error, returnConfirms: false, typing: "atlas-staging"),
+        typing: "atlas-staging"),
     ]
   }
 
@@ -207,6 +308,17 @@ extension MapStage {
     field.currentEditor()?.selectedRange = NSRange(location: text.utf16.count, length: 0)
     field.delegate?.controlTextDidChange?(
       Notification(name: NSControl.textDidChangeNotification, object: field))
+  }
+}
+
+extension MapStage {
+  /// Presses Return in the field of the panel open over a window.
+  func submit(over window: NSWindow) throws {
+    let panel = try #require(window.childWindows?.last, "no panel is open")
+    let field = try #require(
+      panel.contentView?.descendants(NSTextField.self).first { $0.isEditable })
+    _ = field.delegate?.control?(
+      field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
   }
 }
 
@@ -296,7 +408,7 @@ enum MapPanes {
   }
 
   private static let pluginActions: [Zeno_OmniBarPluginAction] = [
-    ("tour.start", "Take the Tour", "tour"), ("worktrees.open", "Open a Worktree", "worktrees"),
+    ("tour.start", "Start Zeno Tour", "tour"), ("worktrees.open", "Open a Worktree", "worktrees"),
   ].map { action in
     .with {
       ($0.id, $0.title, $0.sourceTitle, $0.daemonID) = (action.0, action.1, action.2, "laptop")

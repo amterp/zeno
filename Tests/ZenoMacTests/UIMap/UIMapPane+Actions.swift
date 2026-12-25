@@ -53,6 +53,37 @@ extension MapScreen {
     drop("right", "Drop on the right", at: CGPoint(x: 0.9, y: 0.5)),
     drop("up", "Drop above", at: CGPoint(x: 0.5, y: 0.9)),
     drop("down", "Drop below", at: CGPoint(x: 0.5, y: 0.1)),
+    MapScreen(
+      id: "panes.drag-out", group: drags, title: "Dragged out of the window",
+      when: "You drag a pane by its header past the edge of its window. What follows the pointer "
+        + "turns into the window you would get.",
+      sources: ["Sources/ZenoMac/PaneDragOut.swift"], leadsTo: ["panes.drop-right"]
+    ) { stage in
+      let panes = [
+        MapPane("p1", "otter", MapScene.claude("working")),
+        MapPane("p2", "heron", MapScene.claude("idle")),
+      ]
+      let shell = stage.panes(panes, widthPt: 700, heightPt: 400)
+      let outline = stage.inTheme {
+        PaneDragOut.outline(size: shell.windowSize(for: panes[1].key), label: "heron")
+      }
+      let window = try await stage.picture(of: shell.window)
+      let desktop = CGSize(width: window.size.width + 420, height: window.size.height + 180)
+      let base = try stage.paint(sizePt: desktop) { bounds in
+        NSColor.underPageBackgroundColor.setFill()
+        bounds.fill()
+        window.draw(
+          in: NSRect(
+            x: 24, y: bounds.height - 24 - window.size.height, width: window.size.width,
+            height: window.size.height))
+      }
+      return try stage.adding(
+        dragged: outline,
+        at: CGPoint(
+          x: desktop.width - 24 - outline.size.width / 2,
+          y: desktop.height - 24 - outline.size.height / 2),
+        to: base)
+    },
   ]
 
   /// Two panes with the first held over a side of the second. `share` is measured from the bottom
