@@ -683,6 +683,58 @@
       }
     },
     {
+      "name": "`tag` is one of the pane's tags",
+      "why": "A plugin marks the panes its own actions, or another plugin's, are for.",
+      "given": {
+        "filter": {
+          "tag": "deployable"
+        },
+        "pane": {
+          "tags": [
+            "mine",
+            "deployable"
+          ]
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
+      "name": "`tag` matches no other tag",
+      "why": "A plugin marks the panes its own actions, or another plugin's, are for.",
+      "given": {
+        "filter": {
+          "tag": "deploy"
+        },
+        "pane": {
+          "tags": [
+            "deployable"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "`tag` is not a decoration's key",
+      "why": "A tag is never drawn, and a decoration is.",
+      "given": {
+        "filter": {
+          "tag": "pr"
+        },
+        "pane": {
+          "decorations": [
+            "pr"
+          ]
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
       "name": "`daemon = \"local\"`, asked of its own pane on local",
       "why": "`local` is the machine with the windows, wherever the plugin runs, and `owned` is the plugin's own.",
       "given": {
@@ -915,7 +967,7 @@
         }
       },
       "expect": {
-        "refused": "zeno.panes: `color` is not a filter. The filters are owned, harness, state, kind, directory, parent, helper, floating, hidden, quiet, daemon and has_decoration"
+        "refused": "zeno.panes: `color` is not a filter. The filters are owned, harness, state, kind, directory, parent, helper, floating, hidden, quiet, daemon, has_decoration and tag"
       }
     },
     {

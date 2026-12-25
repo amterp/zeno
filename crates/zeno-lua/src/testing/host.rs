@@ -11,6 +11,7 @@ use zeno_verbs::asked::{self, Bindings, Change, Effect, Standing};
 use zeno_verbs::{Ending, Reason, Rules, UseId, lines};
 
 use super::FixtureWorld;
+use super::fixtures::Tag;
 use super::io::{Execs, Files, Processes, SpawnFixtureEvent};
 use crate::host::{
     Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
@@ -891,6 +892,18 @@ impl RecordingHost {
                     return Err(Refused::because("too_many_decorations"));
                 }
                 recorded.decorations.push(Drawn { plugin: plugin.clone(), pane, key, decoration });
+            }
+            Publication::Tag { pane, name, on } => {
+                let held = recorded.world.panes.iter_mut().find(|held| held.id == pane);
+                let tags = &mut held.ok_or_else(|| Refused::because("no_pane"))?.tags;
+                let tag = Tag { plugin: plugin.to_string(), name };
+                if !on {
+                    tags.retain(|held| *held != tag);
+                } else if !tags.contains(&tag) {
+                    let own = tags.iter().filter(|held| held.plugin == tag.plugin).count();
+                    caps::check_tags(own, tags.len())?;
+                    tags.push(tag);
+                }
             }
         }
         Ok(())

@@ -2962,6 +2962,8 @@ message PluginActionWhen {
   // Since 1.30. Others like this one, with no alternatives of their own. Any one matching is
   // enough.
   repeated PluginActionWhen alternatives = 13;
+  // Since 1.30. A tag any plugin set on the pane.
+  optional string tag = 14;
 }
 
 enum PluginPaneUse {
@@ -4115,6 +4117,14 @@ message Pane {
   uint64 window_float_rev = 61;
   // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 62;
+  // Since 1.30. What plugins marked it with, for a filter to match. Never drawn.
+  repeated PaneTag tags = 63;
+}
+
+message PaneTag {
+  // The plugin that set it.
+  string plugin = 1;
+  string name = 2;
 }
 
 // Since 1.23. A pane floating over a window, as the daemon that runs the pane keeps it. Where in

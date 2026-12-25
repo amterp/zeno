@@ -488,6 +488,29 @@ fn a_call_that_is_refused_returns_an_intent_and_a_publication_nil_and_its_reason
 }
 
 #[test]
+fn a_ninth_tag_and_one_that_is_not_a_line_are_refused() {
+    let mut bench = Bench::running(
+        "zeno.on('pane.opened', function(ev) \
+           local pane = zeno.pane(ev.pane) \
+           for n = 1, 8 do assert(pane:tag('t' .. n)) end \
+           assert(pane:tag('t1')) \
+           print(pane:tag('t9')) \
+           assert(pane:untag('t1')) \
+           print(pane:tag('t9')) \
+           print(pcall(pane.tag, pane, '')) \
+           print(pcall(pane.tag, pane, 'two\\nlines')) \
+         end)",
+    );
+    bench.pane("otter");
+    let printed = bench.printed();
+    assert_eq!(printed[..2], ["nil\ttoo_many_tags", "true"], "{:?}", errors(&bench));
+    for refused in &printed[2..] {
+        assert!(refused.contains("pane:tag: a tag is one line of 1 to 64 bytes"), "{refused}");
+    }
+    assert_eq!(printed.len(), 4);
+}
+
+#[test]
 fn a_decoration_keeps_the_color_it_names_as_the_shell_stores_one() {
     let mut bench = Bench::running(
         "zeno.on('pane.opened', function(ev) \

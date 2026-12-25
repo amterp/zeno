@@ -596,6 +596,7 @@ fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
         state_source: "",
         program_status: zeno_core::mirror::ProgramStatuses::default(),
         decorations: Vec::new(),
+        tags: Vec::new(),
     }
 }
 

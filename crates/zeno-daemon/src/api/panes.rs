@@ -62,6 +62,11 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         name_from_session: record.name_from_session,
         last_state: api::PaneState::Unspecified.into(),
         kind: kind(record),
+        tags: record
+            .tags
+            .iter()
+            .map(|tag| api::PaneTag { plugin: tag.plugin.clone(), name: tag.name.clone() })
+            .collect(),
         decorations: record
             .decorations
             .iter()

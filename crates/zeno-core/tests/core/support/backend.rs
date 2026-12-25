@@ -272,6 +272,7 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
         state_source: "",
         program_status: zeno_core::mirror::ProgramStatuses::default(),
         decorations: Vec::new(),
+        tags: collect(given, "tags", |tag| tag.as_str().unwrap_or_default().into()),
     }
 }
 

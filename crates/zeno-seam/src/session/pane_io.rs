@@ -532,6 +532,7 @@ fn when_message(filter: &PaneFilter) -> crate::proto::PluginActionWhen {
         directory: test.directory,
         parent: test.parent,
         helper: test.helper,
+        tag: test.tag,
         alternatives: Vec::new(),
     });
     let first = tests.next().unwrap_or_default();

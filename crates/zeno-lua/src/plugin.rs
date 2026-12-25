@@ -3913,6 +3913,21 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set(
+        "tag",
+        located(lua, move |lua, (pane, name, on): (String, String, bool)| {
+            let what = if on { "pane:tag" } else { "pane:untag" };
+            if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
+                return Err(wrong(format!("{what}: a tag is one line of 1 to 64 bytes")));
+            }
+            match this.env.host().publish(this.id(), Publication::Tag { pane, name, on }) {
+                Ok(()) => Ok(done(Value::Boolean(true))),
+                Err(reason) => refused(lua, reason),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
         "emit",
         located(
             lua,

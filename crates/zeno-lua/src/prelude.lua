@@ -156,6 +156,8 @@ function pane_methods:store() return store_for(self.pane) end
 function pane_methods:config() return readonly(raw.config(self.pane), "a plugin's settings") end
 function pane_methods:decorate(key, spec) return raw.decorate(self.pane, key, spec, false) end
 function pane_methods:undecorate(key) return raw.decorate(self.pane, key, nil, true) end
+function pane_methods:tag(name) return raw.tag(self.pane, name, true) end
+function pane_methods:untag(name) return raw.tag(self.pane, name, false) end
 function pane_methods:set_record(namespace, key, value, opts)
   return raw.record(namespace, key, self.pane, value, opts, false)
 end
