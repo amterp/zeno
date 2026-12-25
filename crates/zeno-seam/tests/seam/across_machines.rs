@@ -3620,7 +3620,8 @@ fn drawn_root_ratio() -> Option<f32> {
 
 /// A change worked out from copies older than the parts hold by the time it is written, as when
 /// the window's own catch-up lands first, is refused by every part. The window merges again from
-/// the copies as they are now and asks once more, so a divider dragged in that moment still moves.
+/// the copies as they are now and asks again, as often as more writes land meanwhile, so a divider
+/// dragged in that moment still moves.
 #[test]
 fn a_change_every_part_refuses_as_stale_is_worked_out_again_and_written() {
     let _turn = zeno::testing::fresh_session();
@@ -3630,6 +3631,7 @@ fn a_change_every_part_refuses_as_stale_is_worked_out_again_and_written() {
         ("[[~A@laptop/~B@laptop 0.50]|X 0.50]", 2),
     );
 
+    zeno::testing::read_next_spanning_write_stale();
     zeno::testing::read_next_spanning_write_stale();
     assert_ok(&answer(request::Payload::SetSplitRatio(SetSplitRatio {
         tab_id: SPANNING_TAB.to_string(),
@@ -3694,7 +3696,8 @@ fn a_pane_placed_beside_another_machines_is_made_when_that_machine_refuses_the_t
 
 /// A pane made in a tab spanning machines from copies older than its own machine holds by the time
 /// it is placed, as when another write lands first, is refused there. Nothing was made, so the
-/// window works its place out again from the copies as they are now and places it once more.
+/// window works its place out again from the copies as they are now, as often as more writes land
+/// meanwhile, and places it.
 #[test]
 fn a_pane_placed_from_a_stale_tree_is_worked_out_again_and_made() {
     let _turn = zeno::testing::fresh_session();
@@ -3704,6 +3707,7 @@ fn a_pane_placed_from_a_stale_tree_is_worked_out_again_and_made() {
         ("[[~A@laptop/~B@laptop 0.50]|X 0.50]", 2),
     );
 
+    zeno::testing::read_next_spanning_write_stale();
     zeno::testing::read_next_spanning_write_stale();
     let below = made(answer(request::Payload::SplitPane(SplitPane {
         pane_id: SPAN_X.to_string(),
