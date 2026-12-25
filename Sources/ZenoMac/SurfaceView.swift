@@ -119,9 +119,12 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     let match: SurfaceLink
     let preview: String?
     let revision: UInt64?
+    /// Its rule's card is shown at the pointer, in place of `preview`.
+    var hasCard = false
   }
   private var capturedLink: CapturedLink? {
     didSet {
+      if oldValue?.hasCard == true, capturedLink?.hasCard != true { linkMatches.pointerLeft() }
       showHoveredLink()
     }
   }
@@ -256,7 +259,9 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     surface.onCustomLinkHover = { [weak self] match in
       guard let self else { return }
       guard let match else {
-        linkMatches.pointerLeft()
+        // Late word from the renderer, which has no say over a link found while the program has
+        // the mouse.
+        if !isCurrent(capturedLink) { linkMatches.pointerLeft() }
         guard hoveringCustomLink || capturedLink != nil else { return }
         hoveringCustomLink = false
         surfaceHoverLink = nil
@@ -760,13 +765,20 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
       capturedLink = nil
       return
     }
-    if capturedLink?.match == match && isCurrent(capturedLink) { return }
+    if let shown = capturedLink, shown.match == match, isCurrent(shown),
+      // Output or a scroll may have ended the card with its match still under the pointer.
+      !shown.hasCard || linkMatches.live != nil
+    {
+      return
+    }
     switch match {
     case .url(let link) where LinkPolicy.isWebLink(link):
       capturedLink = CapturedLink(match: match, preview: link.url, revision: nil)
     case .custom(let custom):
+      let hasCard = hoverCard(custom)
       capturedLink = CapturedLink(
-        match: match, preview: Core.linkPreview(custom), revision: surface.linkRuleRevision)
+        match: match, preview: hasCard ? nil : Core.linkPreview(custom),
+        revision: surface.linkRuleRevision, hasCard: hasCard)
     case .url:
       capturedLink = nil
     }
