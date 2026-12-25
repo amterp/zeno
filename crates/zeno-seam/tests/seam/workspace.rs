@@ -17,6 +17,8 @@ use zeno::proto::{
     response,
 };
 use zeno::testing::assert_ok;
+use zeno_core::composition::Holders;
+use zeno_core::composition::holding::from_toml;
 use zeno_daemon_proto::workspace_request::{self as ask, Ask};
 use zeno_daemon_proto::workspace_snapshot as wire;
 use zeno_daemon_proto::{self as daemon_proto, WorkspaceSnapshot, session_request};
@@ -1796,6 +1798,193 @@ fn a_window_closed_at_the_daemon_while_zeno_was_not_running_is_shut_at_launch() 
     let settled = quiet(&mut control);
     assert!(!window(&settled, "window-2").open, "the launch undid a close made at the daemon");
     assert_eq!(tabs_of(&settled, "window-2"), [second]);
+}
+
+/// A closed window whose last tab goes is forgotten here and at the daemon: reopening it could
+/// only make a window with nothing of its own in it. Nor can a tab be given to it any more.
+#[test]
+fn a_closed_window_is_forgotten_once_its_last_tab_goes() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (first, second) = two_windows(&daemon, &daemon.zeno_config());
+    let mut control = daemon.connect();
+    close_window_two(&mut control, &second);
+
+    close_tab(&mut control, &second);
+
+    until_workspace(&mut control, "the daemon to forget the closed window", |workspace| {
+        workspace.windows.iter().all(|window| window.window_id != "window-2")
+    });
+    assert_eq!(recorded(&daemon), ["window-1"]);
+    let moved = answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab {
+            tab_id: first,
+            window: "window-2".to_string(),
+            ..MoveTab::default()
+        }),
+    ));
+    assert!(matches!(moved.payload, Some(response::Payload::Failure(_))), "{moved:?}");
+}
+
+/// The same for one whose last tab went while Zeno was not running.
+#[test]
+fn a_closed_window_emptied_while_zeno_was_not_running_is_forgotten_at_launch() {
+    let turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.zeno_config();
+    let (_first, second) = two_windows(&daemon, &config);
+    let mut control = daemon.connect();
+    close_window_two(&mut control, &second);
+    drop(turn);
+
+    let _turn = quiet_session();
+    close_tab(&mut control, &second);
+    one_window(&daemon, &config);
+
+    until_workspace(&mut control, "the daemon to forget the closed window", |workspace| {
+        workspace.windows.iter().all(|window| window.window_id != "window-2")
+    });
+    assert_eq!(recorded(&daemon), ["window-1"]);
+}
+
+/// A daemon that stops closes its tabs one at a time, and answers again before it has brought
+/// them back. Its closed windows' tabs are missing in both moments and are not gone.
+#[test]
+fn a_closed_window_keeps_its_tabs_while_their_daemon_restarts() {
+    let _turn = quiet_session();
+    let mut daemon = Daemon::start_built();
+    let (_first, second) = two_windows(&daemon, &daemon.zeno_config());
+    let mut control = daemon.connect();
+    close_window_two(&mut control, &second);
+    let state = daemon.root().join("daemon.state.json");
+    let saved = || std::fs::read_to_string(&state).unwrap_or_default();
+    until("the daemon to write the tab down", || saved().contains(second.as_str()), saved);
+
+    let stop = session(session_request::Request::Stop(session_request::Stop {}));
+    assert_eq!(control.ask(stop).outcome(), daemon_proto::Outcome::Done);
+    daemon.wait_for_exit();
+    let hold = daemon.root().join("restore.hold");
+    std::fs::write(&hold, "").expect("the harness root is writable");
+    daemon.set_environment("ZENO_DAEMON_RESTORE_HOLD", hold.to_str());
+    let mut control = daemon.restart_restoring();
+    until(
+        "the window to reach the daemon again",
+        || crate::unreachable::health_of("local") == "connected",
+        || crate::unreachable::health_of("local"),
+    );
+    // A change here has the two accounts compared while the tabs are missing.
+    report_frame("window-1", rect(5.0, 6.0, 640.0, 480.0), None);
+    quiet(&mut control);
+    assert_eq!(recorded(&daemon), ["window-1", "window-2"], "forgotten during the restore");
+
+    std::fs::remove_file(&hold).expect("the hold can be let go");
+    until(
+        "the daemon to bring its tabs back",
+        || {
+            let said = zeno_harness::requests::snapshot(&mut control);
+            !said.restoring && said.tabs.iter().any(|tab| tab.tab == second)
+        },
+        String::new,
+    );
+    let settled = quiet(&mut control);
+    assert_eq!(tabs_of(&settled, "window-2"), [second]);
+    assert_eq!(recorded(&daemon), ["window-1", "window-2"]);
+}
+
+/// A machine that has yet to answer at launch may hold a closed window's tab, so the window is
+/// kept until it has, and is forgotten once it has said that the tab is gone.
+#[test]
+fn a_closed_window_with_a_tab_on_a_machine_slow_to_answer_is_kept() {
+    let turn = quiet_session();
+    let (daemon, devenv) = (Daemon::start_built(), Daemon::start_built());
+    let link = Arc::new(crate::respawn::Cuttable::default());
+    let relay =
+        zeno_harness::Relay::start(devenv.root(), devenv.socket_path(), Arc::clone(&link) as _);
+    let config = daemon.zeno_config_naming("local", &[("devenv", &devenv)]);
+    let direct = std::fs::read_to_string(&config).expect("the config reads back");
+    let relayed = direct
+        .replace(&*devenv.socket_path().to_string_lossy(), &relay.socket_path().to_string_lossy());
+    assert_ne!(direct, relayed, "the config does not name the devenv's socket");
+    std::fs::write(&config, relayed).expect("the config can be written");
+
+    let (_first, second) = two_windows(&daemon, &config);
+    let (mut control, mut far) = (daemon.connect(), devenv.connect());
+    let remote = "t1devenv00";
+    make(&mut far, create("p1devenv00", in_new_tab(remote)));
+    let holds = |workspace: &WorkspaceSnapshot, name: &str| {
+        tabs_of(workspace, name).iter().any(|tab| tab == remote)
+    };
+    let joined = until_workspace(&mut control, "a window to take the devenv's tab", |workspace| {
+        holds(workspace, "window-1") || holds(workspace, "window-2")
+    });
+    if holds(&joined, "window-1") {
+        let to_second = MoveTab {
+            tab_id: remote.to_string(),
+            window: "window-2".to_string(),
+            ..MoveTab::default()
+        };
+        assert_ok(&answer(&in_window("window-1", request::Payload::MoveTab(to_second))));
+    }
+    close_tab(&mut control, &second);
+    close_window_two(&mut control, remote);
+    drop(turn);
+
+    let _turn = quiet_session();
+    link.cut(true);
+    one_window(&daemon, &config);
+    let unanswered = quiet(&mut control);
+    assert_ne!(crate::unreachable::health_of("devenv"), "connected");
+    assert_eq!(tabs_of(&unanswered, "window-2"), [remote], "forgotten before the devenv answered");
+    assert_eq!(recorded(&daemon), ["window-1", "window-2"], "forgotten before the devenv answered");
+
+    link.cut(false);
+    until(
+        "the window to reach the devenv",
+        || crate::unreachable::health_of("devenv") == "connected",
+        || crate::unreachable::health_of("devenv"),
+    );
+    let answered = quiet(&mut control);
+    assert_eq!(tabs_of(&answered, "window-2"), [remote], "forgotten though its tab is there");
+    assert_eq!(recorded(&daemon), ["window-1", "window-2"], "forgotten though its tab is there");
+
+    close_tab(&mut far, remote);
+    until(
+        "the emptied window to be forgotten",
+        || recorded(&daemon) == ["window-1"],
+        || format!("{:?}", recorded(&daemon)),
+    );
+}
+
+/// Closes `window-2`, and waits until the daemon holds it closed on `tab` alone.
+fn close_window_two(control: &mut Control, tab: &str) {
+    until_open_window(control, "window-2", tab);
+    quiet(control);
+    assert_ok(&answer(&in_window("window-2", request::Payload::CloseWindow(CloseWindow {}))));
+    until_workspace(control, "the window to be closed", |workspace| {
+        !window(workspace, "window-2").open
+    });
+    assert_eq!(tabs_of(&quiet(control), "window-2"), [tab.to_string()]);
+}
+
+fn close_tab(control: &mut Control, tab: &str) {
+    let close = daemon_proto::tab_request::Close { tab: tab.to_string() };
+    let close = daemon_proto::TabRequest {
+        request: Some(daemon_proto::tab_request::Request::Close(close)),
+    };
+    let asked = control.ask(daemon_proto::request::Service::Tab(close));
+    assert_eq!(asked.outcome(), daemon_proto::Outcome::Done, "{}", asked.answer.reason);
+}
+
+/// The record of which window holds each tab, as the next launch would read it.
+fn holders(daemon: &Daemon) -> Holders {
+    let text = std::fs::read_to_string(daemon.root().join("holding/tabs.toml"));
+    from_toml(&text.unwrap_or_default()).expect("the record reads back")
+}
+
+/// The windows in that record.
+fn recorded(daemon: &Daemon) -> Vec<String> {
+    holders(daemon).windows().map(|window| window.name.to_string()).collect()
 }
 
 pub(crate) fn window_events(window: &str, is: impl Fn(&event::Payload) -> bool) -> usize {
