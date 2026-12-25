@@ -19,6 +19,9 @@ mod systemd;
 /// What a shell reports for a command the person interrupted: 128 + SIGINT.
 const INTERRUPTED: i32 = 130;
 
+/// The signals that stop a process rather than end it. Their numbers differ between systems.
+const STOPS: [i32; 4] = [libc::SIGTSTP, libc::SIGSTOP, libc::SIGTTIN, libc::SIGTTOU];
+
 /// How old a command's exit status may be when detection sees its agent gone and still be that
 /// agent's. Detection looks at an agent's process every few seconds, so the status arrives
 /// first, by up to that long.
@@ -43,14 +46,15 @@ const REPORT_WRITTEN_EARLY_MS: u64 = 5_000;
 const REPORT_BYTES_MAX: u64 = 8 * 1024 * 1024;
 
 /// The exit status of an agent that crashed, given how the last command in its pane ended. An
-/// agent that quit (0), one the person interrupted, and one Zeno's own restart ended or
-/// another agent replaced did not crash; nor did one whose shell said nothing, or said it too
-/// long ago to be about this agent.
+/// agent that quit (0), one the person interrupted, one stopped with Ctrl-Z, and one Zeno's own
+/// restart ended or another agent replaced did not crash; nor did one whose shell said nothing,
+/// or said it too long ago to be about this agent.
 pub(crate) fn crashed(exit: Option<Exit>, now_ms: u64, ended_by_zeno: bool) -> Option<i32> {
     let exit = exit?;
     let fresh = now_ms.saturating_sub(exit.at_ms) <= EXIT_IS_THE_AGENTS_FOR_MS;
-    (fresh && !ended_by_zeno && exit.status != 0 && exit.status != INTERRUPTED)
-        .then_some(exit.status)
+    let stopped = STOPS.iter().any(|signal| exit.status == 128 + signal);
+    let abnormal = exit.status != 0 && exit.status != INTERRUPTED && !stopped;
+    (fresh && !ended_by_zeno && abnormal).then_some(exit.status)
 }
 
 /// The signal an exit status says ended the command, by name, or by number for one with no
@@ -223,6 +227,15 @@ mod tests {
         assert_eq!(crashed(None, 1_400, false), None, "its shell said nothing");
         let stale = 1_001 + EXIT_IS_THE_AGENTS_FOR_MS;
         assert_eq!(crashed(exit(139, 1_000), stale, false), None, "some earlier command's");
+    }
+
+    /// Ctrl-Z in an agent gives its shell the terminal back, as its end does, with 128 plus the
+    /// signal that stopped it.
+    #[test]
+    fn a_stopped_agent_did_not_crash() {
+        for signal in STOPS {
+            assert_eq!(crashed(exit(128 + signal, 1_000), 1_400, false), None, "signal {signal}");
+        }
     }
 
     #[test]

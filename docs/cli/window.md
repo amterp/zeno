@@ -548,8 +548,9 @@ hide unread keys (see `zeno docs limits`).
 
 `crashed` is a pane whose agent ended with a signal or a nonzero exit status that Zeno did not
 cause: a segmentation fault, a kill from outside, an error exit. The row says how, as
-`crashed · exit 139 (SIGSEGV)`. Quitting an agent, Ctrl-C (exit 130) and `zeno pane restart` are
-not crashes. Zeno learns the status from the command a pane was made to run (`pane new --run`)
+`crashed · exit 139 (SIGSEGV)`. Quitting an agent, Ctrl-C (exit 130), Ctrl-Z and
+`zeno pane restart` are not crashes. An agent that dies within seconds of starting reads `crashed`
+if its harness had reported a session. Zeno learns the status from the command a pane was made to run (`pane new --run`)
 and from a shell with Ghostty's shell integration, so an agent typed at a shell without it reads
 `unknown` when it dies, as before. Nothing restarts a crashed agent unasked. The state lasts
 until an agent starts in the pane, somebody types into it, or `zeno pane restart` resumes the

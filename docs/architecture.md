@@ -385,10 +385,13 @@ with no agent, and a run sat dead for four hours. Detection sees an agent leave 
 needs the exit status, which belongs to the agent's parent. Two parents report it. The script a pane's command runs
 under writes a private OSC 7579 with `$?` when the command ends, and a shell with Ghostty's integration ends every
 command with OSC 133 D and its status. When detection sees the agent gone and a status at most 15 seconds old is
-nonzero and not 130, and Zeno's own restart did not end the agent, the daemon puts `crash` on the pane's record:
-the status, the signal's name when it is 128 plus a signal, and the harness. An agent typed at a shell without the
-integration has nobody reporting its status and reads `unknown`, since guessing a crash from a screen would call
-every quit one. Only for a signal that leaves a crash report or a core dump, such as SIGSEGV or
+nonzero, is not 130 and does not mean Ctrl-Z stopped the agent, and Zeno's own restart did not end the agent, the
+daemon puts `crash` on the pane's record: the status, the signal's name when it is 128 plus a signal, and the harness.
+On a busy machine detection can see the agent gone before its shell has reported the status, so the pane waits up to 5
+seconds for it, where the command line runs nothing but the agent. An agent can also report its session and die before
+detection finds it. The status said within 15 seconds of that report is taken as that agent's. An agent typed at a
+shell without the integration has nobody reporting its status and reads `unknown`, since guessing a crash from a
+screen would call every quit one. Only for a signal that leaves a crash report or a core dump, such as SIGSEGV or
 SIGABRT, does the daemon look for one. On macOS it looks in `~/Library/Logs/DiagnosticReports` for
 a crash report whose PID matches the agent's. The report of the crash that prompted this arrived 19
 seconds after it, so the daemon looks for up to 60 seconds. On Linux, when the kernel pipes dumps to

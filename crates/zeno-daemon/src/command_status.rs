@@ -104,6 +104,9 @@ pub(crate) struct Command {
     /// ended.
     run_running: bool,
     owed: Owed,
+    /// Until when a status said is that of an agent detection has not found, which reported its
+    /// session.
+    unnamed_agent_until_ms: Option<u64>,
     settings: CommandSettings,
 }
 
@@ -123,6 +126,10 @@ pub(crate) enum Owed {
 /// How long a shell may take to say how its agent ended. It says so as soon as it runs again, so
 /// one that takes longer has gone too, or runs behind a connection that has.
 pub(crate) const STATUS_OWED_FOR_MS: u64 = 5_000;
+
+/// How long after an agent's report detection may still not have found it. One that lives longer
+/// is found, so a status said later is some other program's, such as a script that ran the agent.
+const UNNAMED_AGENT_FOR_MS: u64 = 15_000;
 
 /// What a pane's shell has said of how the agent that left it ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +156,7 @@ impl Default for Command {
             exit: None,
             run_running: false,
             owed: Owed::Nothing,
+            unnamed_agent_until_ms: None,
             settings: CommandSettings::default(),
         }
     }
@@ -250,14 +258,14 @@ impl Command {
         if let Some(exit) = self.take_exit() {
             return Ending::Said(exit);
         }
-        let typed = matches!(
-            &self.phase,
-            Phase::Running(run) if run.agent
-                && run.source == StateSource::Osc133
-                && runs_one_command(&run.command)
-        );
-        let its_own = self.run_running && run_is_one_command;
-        if !typed && !its_own {
+        let owes = match &self.phase {
+            // A shell that is itself the pane's command says so of each line typed in it.
+            Phase::Running(run) if run.source == StateSource::Osc133 => {
+                run.agent && runs_one_command(&run.command)
+            }
+            _ => self.run_running && run_is_one_command,
+        };
+        if !owes {
             return Ending::Unsaid;
         }
         self.owed = Owed::Until { ms: now_ms.saturating_add(STATUS_OWED_FOR_MS) };
@@ -275,6 +283,28 @@ impl Command {
 
     pub(crate) fn forget_owed_status(&mut self) {
         self.owed = Owed::Nothing;
+        self.unnamed_agent_until_ms = None;
+    }
+
+    /// An agent has reported its session from a pane where detection has found none. It can end
+    /// before detection next looks, so its status is handed on as it is said, which is now if it
+    /// has ended already. Not where more than the agent runs, as in [`Command::agent_left`].
+    pub(crate) fn unnamed_agent_reported(&mut self, now_ms: u64, run_is_one_command: bool) {
+        let alone = match &self.phase {
+            Phase::Running(run) if run.source == StateSource::Osc133 => {
+                runs_one_command(&run.command)
+            }
+            _ => run_is_one_command,
+        };
+        if !alone || self.owed != Owed::Nothing {
+            return;
+        }
+        match self.exit.take() {
+            Some(exit) => self.owed = Owed::Settled(Some(exit)),
+            None => {
+                self.unnamed_agent_until_ms = Some(now_ms.saturating_add(UNNAMED_AGENT_FOR_MS));
+            }
+        }
     }
 
     /// Forgets a wait [`Command::owed_status`] has said the end of, and not one begun since.
@@ -294,7 +324,11 @@ impl Command {
 
     /// The command ended, with the status now in `exit` if its shell said one.
     fn settle_owed(&mut self) {
-        if matches!(self.owed, Owed::Until { .. }) {
+        let unnamed = match (self.unnamed_agent_until_ms.take(), self.exit) {
+            (Some(until_ms), Some(exit)) => exit.at_ms <= until_ms,
+            _ => false,
+        };
+        if unnamed || matches!(self.owed, Owed::Until { .. }) {
             self.owed = Owed::Settled(self.exit.take());
         }
     }
@@ -443,6 +477,7 @@ impl Command {
         // run script has said how its command ended.
         if source == StateSource::Osc133 {
             self.exit = None;
+            self.unnamed_agent_until_ms = None;
         }
         self.phase = Phase::Running(Running {
             started_ms: now_ms,
@@ -843,6 +878,45 @@ mod tests {
         assert_eq!(command.agent_left(30, true), Ending::Unsaid, "the next command runs");
         end(&mut command, Some(1), 40);
         assert_eq!(command.owed_status(40), Owed::Nothing);
+    }
+
+    #[test]
+    fn an_agent_nobody_named_is_owed_the_status_said_soon_after_its_report() {
+        let said = |status| Owed::Settled(Some(status));
+        let mut command = Command::default();
+        command.run_started();
+        command.unnamed_agent_reported(1_000, true);
+        command.run_ended(3, 2_000);
+        assert_eq!(command.owed_status(2_000), said(Exit { status: 3, at_ms: 2_000 }));
+
+        let mut before_its_report = Command::default();
+        before_its_report.run_started();
+        before_its_report.run_ended(3, 900);
+        before_its_report.unnamed_agent_reported(1_000, true);
+        assert_eq!(before_its_report.owed_status(1_000), said(Exit { status: 3, at_ms: 900 }));
+
+        let mut a_script_after = Command::default();
+        a_script_after.run_started();
+        a_script_after.unnamed_agent_reported(1_000, true);
+        a_script_after.run_ended(3, 1_001 + UNNAMED_AGENT_FOR_MS);
+        assert_eq!(a_script_after.owed_status(20_000), Owed::Nothing);
+
+        let mut more_than_it = Command::default();
+        more_than_it.run_started();
+        more_than_it.unnamed_agent_reported(1_000, false);
+        more_than_it.run_ended(3, 2_000);
+        assert_eq!(more_than_it.owed_status(2_000), Owed::Nothing);
+    }
+
+    /// `zeno pane new --run fish`, with an agent in a longer line typed at that fish.
+    #[test]
+    fn a_shell_run_as_the_panes_command_owes_no_status_for_a_line_typed_in_it() {
+        let mut command = Command::default();
+        command.run_started();
+        let line = "claude; false".to_string();
+        command.shell(&Shell::CommandStart { command: line }, 1_000);
+        command.runs_agent();
+        assert_eq!(command.agent_left(2_000, true), Ending::Unsaid);
     }
 
     #[test]
