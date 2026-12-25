@@ -92,10 +92,11 @@ impl Started {
     }
 }
 
-/// The command names the built-in plugins register, claimed before any has loaded: one turned
-/// off, replaced or failed from the start registers nothing, and its commands must still not be
-/// a package's to take without `replaces`. A test holds this to the plugins in the repository.
-pub(crate) const BUILTIN_COMMANDS: &[&str] = &["watch"];
+/// The commands the built-in plugins register, each with its plugin, claimed before any has loaded:
+/// one turned off, replaced or failed from the start registers nothing, its commands must still not
+/// be a package's to take without `replaces`, and running one says which plugin is off. A test holds
+/// this to the plugins in the repository.
+pub(crate) const BUILTIN_COMMANDS: &[(&str, &str)] = &[("watch", "watch")];
 
 pub(crate) const ASK_TIMED_OUT: &str =
     "this daemon's plugins did not answer within 30 s; the queued request's outcome is unknown";
@@ -806,9 +807,9 @@ mod builtin_commands {
     use zeno_lua::loader::{Layer, PluginSource};
     use zeno_lua::testing::Harness;
 
-    /// Every command a built-in plugin registers is one the daemon claims for them.
+    /// Every command a built-in plugin registers is one the daemon claims for it, and no other.
     #[test]
-    fn the_claimed_names_cover_every_built_in_command() {
+    fn the_claimed_commands_are_those_the_built_in_plugins_register() {
         let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
         let mut registered = Vec::new();
         for entry in std::fs::read_dir(&plugins).expect("the repository's plugins/") {
@@ -820,14 +821,17 @@ mod builtin_commands {
                 .unwrap_or_else(|error| panic!("{}: {error}", directory.display()));
             let harness = Harness::new(&source)
                 .unwrap_or_else(|error| panic!("{}: {error}", directory.display()));
-            registered.extend(harness.command_names());
+            let plugin = source.id().to_string();
+            registered
+                .extend(harness.command_names().into_iter().map(|name| (name, plugin.clone())));
         }
-        for name in registered {
-            assert!(
-                super::BUILTIN_COMMANDS.contains(&name.as_str()),
-                "a built-in plugin registers `{name}`, which BUILTIN_COMMANDS does not claim"
-            );
-        }
+        let mut claimed: Vec<(String, String)> = super::BUILTIN_COMMANDS
+            .iter()
+            .map(|(command, plugin)| (command.to_string(), plugin.to_string()))
+            .collect();
+        registered.sort();
+        claimed.sort();
+        assert_eq!(claimed, registered, "BUILTIN_COMMANDS is not what the plugins register");
     }
 }
 
