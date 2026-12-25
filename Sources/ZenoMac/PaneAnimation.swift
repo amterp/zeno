@@ -48,7 +48,10 @@ struct PaneAnimationTiming {
 enum PaneAnimationAction: Equatable {
   case split(DropSide)
   case close(PaneKey)
-  case resize(PaneKey)
+  /// The panes already here go from where they are drawn to where the new layout has them: a
+  /// resize or a zoom. `moved` is the pane the action was about, which is
+  /// drawn over the others.
+  case rearrange(moved: PaneKey? = nil)
 
   init?(_ request: Zeno_Request) {
     switch request.payload {
@@ -57,30 +60,36 @@ enum PaneAnimationAction: Equatable {
       self = .split(side)
     case .closePane(let close):
       self = .close(PaneKey(daemon: close.daemonID, pane: close.paneID))
-    case .resizePane(let resize):
-      self = .resize(PaneKey(daemon: resize.daemonID, pane: resize.paneID))
+    case .resizePane, .zoomPane:
+      self = .rearrange()
+    case .runAction(let run) where Self.rearranging.contains(run.action):
+      self = .rearrange(moved: PaneKey(daemon: run.daemonID, pane: run.pane))
     default:
       return nil
     }
   }
+
+  private static let rearranging: Set<String> = [
+    "core.zoom", "core.add_pane_to_zoom", "core.remove_pane_from_zoom", "core.unzoom_tab",
+  ]
 }
 
 struct PaneLayoutEdit {
   enum Change {
     case split(PaneKey, beside: PaneKey, DropSide, parent: [Bool])
     case close(PaneKey, DropSide?, parent: [Bool]?)
-    case resize
+    case rearrange(sameSplits: Bool)
   }
 
   let change: Change
 
   /// Matches requests to published layouts. A split inserts a parent at a leaf, and a close
-  /// removes a leaf and promotes its sibling. Comparing paths also excludes moves and zooms.
+  /// removes a leaf and promotes its sibling. Comparing paths keeps either from being mistaken
+  /// for a layout that changed some other way meanwhile.
   init?(action: PaneAnimationAction, old: PaneTree?, new: PaneTree?, in area: CGRect) {
-    guard let old else { return nil }
-    let oldPaths = old.tilePaths
+    let oldPaths = old?.tilePaths ?? [:]
     let newPaths = new?.tilePaths ?? [:]
-    let oldDividers = old.frames(in: area).dividers
+    let oldDividers = old?.frames(in: area).dividers ?? []
     let newDividers = new?.frames(in: area).dividers ?? []
 
     switch action {
@@ -118,14 +127,12 @@ struct PaneLayoutEdit {
       else { return nil }
       change = .close(key, DropSide(axis: divider.axis, second: second), parent: parent)
 
-    case .resize(let key):
-      guard oldPaths == newPaths, oldPaths[key] != nil, oldDividers.count == newDividers.count,
-        zip(oldDividers, newDividers).allSatisfy({ old, new in
-          old.path == new.path && old.axis == new.axis
-        }),
-        oldDividers != newDividers
-      else { return nil }
-      change = .resize
+    case .rearrange:
+      change = .rearrange(
+        sameSplits: oldPaths == newPaths && oldDividers.count == newDividers.count
+          && zip(oldDividers, newDividers).allSatisfy { old, new in
+            old.path == new.path && old.axis == new.axis
+          })
     }
   }
 
@@ -139,6 +146,8 @@ struct PaneLayoutEdit {
       return path == parent ? nil : path
     case .close(_, let side?, let parent?) where path.starts(with: parent):
       return parent + [!side.isSecond] + path.dropFirst(parent.count)
+    case .rearrange(sameSplits: false):
+      return nil
     default:
       return path
     }
@@ -219,7 +228,9 @@ struct PaneAnimationFrame: Equatable {
   var opacity: CGFloat = 1
   var contentOrigin: CGPoint = .zero
 
-  static func bloom(in rect: CGRect, anchor: CGPoint) -> PaneAnimationFrame {
+  static func bloom(
+    in rect: CGRect, anchor: CGPoint = CGPoint(x: 0.5, y: 0.5)
+  ) -> PaneAnimationFrame {
     let missingWidth = rect.width * 0.04
     let missingHeight = rect.height * 0.04
     return PaneAnimationFrame(
@@ -273,7 +284,11 @@ class PaneClipView: NSView {
 
   required init?(coder: NSCoder) { fatalError("zeno builds its views in code") }
 
+  /// Set on a pane drawn only until a motion ends, which is no longer one to click.
+  var ignoresClicks = false
+
   override func hitTest(_ point: NSPoint) -> NSView? {
+    guard !ignoresClicks else { return nil }
     let hit = super.hitTest(point)
     return hit === self ? nil : hit
   }

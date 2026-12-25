@@ -144,7 +144,7 @@ messages = true                # a message for you from an agent (`zeno docs msg
 done = true                    # an agent that finished while nobody was looking
 muted = false                  # silences all five, without forgetting which you wanted
 
-[animation]                    # pane splits, closes, and keyboard resizes on macOS
+[animation]                    # how panes open, close, resize and zoom on macOS
 style = "push"                  # "push", "bloom", or "instant"
 push_ms = 200
 bloom_ms = 100
@@ -850,15 +850,16 @@ remembers the answer - System Settings > Notifications > Zeno is where to change
 Zeno run as a bare binary out of `.build` has no bundle identifier to be granted permission
 against and notifies nothing; it says so in the run log, and `./dev --bundle` is the fix.
 
-`[animation]` sets how pane splits, closes, and keyboard resizes look on macOS. `push` slides
-pane edges and carries the text with each pane's top-left corner. `bloom` applies the layout
-immediately and fades a pane in or out while scaling between 96% and full size. `instant` applies
-the change immediately.
+`[animation]` sets how panes open, close, resize from the keyboard, and zoom on macOS. `push` slides
+pane edges and carries the text with each pane's top-left corner. A zoomed pane grows over its
+neighbors and shrinks back over them. `bloom` applies the layout immediately and fades the pane in or
+out while scaling between 96% and full size. `instant` applies the change immediately.
 
 `push_ms` and `bloom_ms` take whole milliseconds from 0 to 4,294,967,295. A zero duration makes
 that style immediate. Saving the file applies the settings without restarting. With macOS
-Reduce Motion on, all changes are immediate. Divider drags, window resizes, tab switches, and
-initial placement are immediate in every style.
+Reduce Motion on, all changes are immediate. Divider drags, window resizes, tab switches,
+minimizing a floating pane, changes made with the `zeno` command, and initial placement are immediate
+in every style.
 
 `[plugin_ui]` limits the overlays plugins, `zeno ui overlay` and API clients put over a window.
 Cards inside a window or pane share a stack per corner or edge. A stack taller than

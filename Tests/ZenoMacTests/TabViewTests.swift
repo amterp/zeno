@@ -773,7 +773,7 @@ struct TabViewTests {
 }
 
 @MainActor
-private final class RecordingPaneContent: NSView, PaneContent {
+final class RecordingPaneContent: NSView, PaneContent {
   var view: NSView { self }
   var onClick: (@MainActor () -> Void)?
   var onMenu: (@MainActor () -> NSMenu?)?
@@ -857,7 +857,7 @@ struct PaneAnimationTests {
     }
     fixture.show(split(0.4))
     let action = UUID()
-    fixture.tab.beginPaneAnimation(.resize(local("a")), id: action)
+    fixture.tab.beginPaneAnimation(.rearrange(), id: action)
     fixture.show(split(0.5))
     fixture.tab.endPaneAnimation(id: action)
     fixture.advance(by: 0.05)
@@ -865,7 +865,7 @@ struct PaneAnimationTests {
     let drawn = clip.frame
     #expect(drawn != split(0.5).frames(in: fixture.tab.bounds).panes[1].frame)
     let next = UUID()
-    fixture.tab.beginPaneAnimation(.resize(local("a")), id: next)
+    fixture.tab.beginPaneAnimation(.rearrange(), id: next)
     fixture.show(split(0.6))
     fixture.tab.endPaneAnimation(id: next)
     #expect(clip.frame == drawn)
@@ -934,7 +934,7 @@ struct PaneAnimationTests {
     fixture.show(.split(axis: .rows, ratio: 0.5, first: a, second: b))
     #expect(fixture.departures.count == 2)
     fixture.advance(by: 0.15)
-    fixture.tab.beginPaneAnimation(.resize(local("a")), id: UUID())
+    fixture.tab.beginPaneAnimation(.rearrange(), id: UUID())
     fixture.show(.split(axis: .rows, ratio: 0.6, first: a, second: b))
     fixture.advance(by: 0.06)
     #expect(fixture.departures.isEmpty)
@@ -981,7 +981,7 @@ struct PaneAnimationTests {
     fixture.show(split(0.5))
     #expect(clip.frame == frame(0.5))
 
-    fixture.tab.beginPaneAnimation(.resize(local("a")), id: action)
+    fixture.tab.beginPaneAnimation(.rearrange(), id: action)
     fixture.show(split(0.6))
     #expect(clip.frame == frame(0.5))
     fixture.tab.dividerDrag(true)
@@ -1041,7 +1041,7 @@ struct PaneAnimationTests {
 }
 
 @MainActor
-private final class AnimationFixture {
+final class AnimationFixture {
   private let parking = NSView()
   private lazy var store = PaneSurfaces(
     parkedIn: parking,
@@ -1063,12 +1063,29 @@ private final class AnimationFixture {
 
   init(style: PaneAnimationSettings.Style = .push) { self.style = style }
 
-  func show(_ tree: PaneTree, tab name: String = "animation-tab") {
-    let contents = WindowContents(tab: name, tree: tree, keyboard: nil)
-    let keys = Set(tree.leaves.map(\.key))
-    store.release(everythingBut: keys)
-    tab.apply(contents) { store.park(everythingBut: keys) }
+  /// `covered` names the panes a zoom leaves out of the tree, which are alive all the same.
+  func show(
+    _ tree: PaneTree, tab name: String = "animation-tab", floating: [FloatingPane] = [],
+    over window: [FloatingPane] = [], zoomed: Set<String> = [], covered: [String] = [],
+    keyboard: String? = nil
+  ) {
+    let contents = WindowContents(
+      tab: name, tree: tree, keyboard: keyboard.map(local), floating: floating,
+      windowFloating: window, zoomedCount: zoomed.count, zoomedPaneIDs: zoomed)
+    let keys = Set(contents.leaves.map(\.key))
+    store.release(everythingBut: keys.union(covered.map(local)))
+    tab.apply(contents) { store.park(everythingBut: keys.union($0)) }
   }
+
+  /// Shows a layout as the answer to `action`.
+  func perform(_ action: PaneAnimationAction, _ show: () -> Void) {
+    let id = UUID()
+    tab.beginPaneAnimation(action, id: id)
+    show()
+    tab.endPaneAnimation(id: id)
+  }
+
+  var parked: Set<PaneKey> { store.parked }
 
   func clip(_ pane: String) throws -> PaneClipView {
     try #require(tab.chrome(for: local(pane))?.superview as? PaneClipView)
