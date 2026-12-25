@@ -384,7 +384,8 @@ Claude Code, which cuts that at 10,000 characters, gets a longer batch as feedba
 draws it as a hook error, OpenCode after completed tool calls (`tool.execute.after`) appended to the
 tool's output, and Antigravity before each model call (`PreInvocation`) as an `injectSteps`
 `systemMessage` (capped at 40,000 UTF-8 bytes with a `zeno msg log` pointer to stay below
-Antigravity's step limit). They count as read only once the report has printed them, so a hook that
+Antigravity's step limit). Antigravity's hook hands over nothing while a `/compact` runs, since the
+compaction would replace it, and the agent is woken for it afterwards. Messages count as read only once the report has printed them, so a hook that
 gives up before then leaves them unread. A group whose unread posts all wait for idle is left
 unread, and the agent is rung for it once idle. A sub-agent's hook reads nothing, since the messages
 are the main session's. While a pane's hooks have read in the last five minutes and its agent is not
