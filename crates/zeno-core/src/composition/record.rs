@@ -558,6 +558,9 @@ impl Composition {
     pub fn let_go(&mut self, tab: &TabId) {
         self.held.remove(tab);
         self.placed.remove(tab);
+        if self.awaited.as_ref().is_some_and(|(_, awaited)| awaited == tab) {
+            self.awaited = None;
+        }
         let was_at = self.showing_at();
         self.tabs.retain(|held| &held.id != tab);
         self.settle_showing(was_at);
@@ -890,7 +893,9 @@ impl Composition {
     fn settle_awaited(&mut self, daemon: &DaemonId, mirror: &Mirror, was_showing: Option<TabId>) {
         let is_here = |tab: &TabId| self.tabs.iter().any(|held| &held.id == tab);
         if let Some(gone) = was_showing.filter(|tab| !is_here(tab))
-            && self.awaited.is_none()
+            // While one daemon stops, the tabs a window falls back to go missing in turn, and the
+            // first is the one somebody chose.
+            && self.awaited.as_ref().is_none_or(|(machine, _)| machine != daemon)
             && !mirror.is_complete()
         {
             self.awaited = Some((daemon.clone(), gone));
@@ -1025,6 +1030,43 @@ mod tests {
         composition.show(&TabId::new("t1"));
         composition.reconcile(&local, &restoring(&["t1", "t2", "t3"]));
         assert_eq!(composition.showing().map(TabId::as_str), Some("t1"));
+    }
+
+    #[test]
+    fn a_tab_moved_away_while_the_daemon_brings_it_back_is_not_gone_back_to() {
+        let local = DaemonId::new("local");
+        let mut composition = with_tabs(&["t1", "t2"]);
+        for tab in ["t1", "t2"] {
+            composition.hold(TabId::new(tab));
+        }
+        composition.show(&TabId::new("t2"));
+
+        composition.reconcile(&local, &restoring(&["t1"]));
+        composition.let_go(&TabId::new("t2"));
+        composition.hold(TabId::new("t2"));
+        composition.reconcile(&local, &restoring(&["t1", "t2"]));
+        assert_eq!(composition.showing().map(TabId::as_str), Some("t1"));
+    }
+
+    #[test]
+    fn a_machine_that_never_came_back_does_not_keep_a_window_from_its_tab_on_another() {
+        let (local, remote) = (DaemonId::new("local"), DaemonId::new("devenv"));
+        let mut composition = with_tabs(&["t1", "t2"]);
+        composition.attach_daemon(Daemon {
+            id: remote.clone(),
+            endpoint: Endpoint::Local { socket_path: None },
+        });
+        composition.open_region(&remote, TabId::new("t3"));
+        for tab in ["t1", "t2", "t3"] {
+            composition.hold(TabId::new(tab));
+        }
+        composition.show(&TabId::new("t3"));
+
+        composition.reconcile(&remote, &restoring(&[]));
+        assert_eq!(composition.showing().map(TabId::as_str), Some("t2"));
+        composition.reconcile(&local, &restoring(&["t1"]));
+        composition.reconcile(&local, &restoring(&["t1", "t2"]));
+        assert_eq!(composition.showing().map(TabId::as_str), Some("t2"));
     }
 
     #[test]
