@@ -1,5 +1,1740 @@
 {
- "commit": "a5cf2975e4d7ea2019d57685e74542042e38c680",
+ "commit": "ab4fcd057b5659d336590d607ac3f0032564714f",
+ "update": {
+  "since": "a5cf2975e4d7ea2019d57685e74542042e38c680",
+  "pictures": {
+   "window.busy": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.no-sidebar": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.narrow": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.one-pane": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.fifteen-panes": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.many-tabs": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.too-narrow": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.wide-list": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.two-machines": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.floating": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.floating-minimized": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.floating-over-window": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.quick-terminal": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.chord-numbers": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.split-midway": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.close-midway": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.split-bloom": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.theme-custom": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.theme-split": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.tab-loading": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.placeholder": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.machine-lost": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.machine-lost-no-sidebar": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "window.status": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.every-state": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.blocked": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.blocked-selected": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.stuck": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.done": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.crashed": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.crashed-exit": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.command-error": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.long-text": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.long-text-narrow": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.wide": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.all-marks": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.progress": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.progress-start": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.progress-failed": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.progress-blocked-selected": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.tooltip-stuck": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.tooltip-crashed": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.helpers-open": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.helper-selected": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.tabs": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.hidden-open": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.conversation": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.zoomed": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.zoom-selection": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.needs-you-scrolling": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.needs-you-narrow": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "sidebar.needs-you-looking": {
+    "what": "new",
+    "atMs": 1798189358857
+   },
+   "panes.every-state": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.header-narrow": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.short": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.focus": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.asking-pair": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.colors": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.zoomed": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.zoomed-pair": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.zoom-selection": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.drop-left": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.drop-right": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.drop-up": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.drop-down": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.drag-out": {
+    "what": "new",
+    "atMs": 1798189358857
+   },
+   "panes.find-empty": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.find-matches": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.find-step": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.find-none": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.find-narrow": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.opposite-appearance": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "panes.held-paste": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "canvas.markdown": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "canvas.diff": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "canvas.image": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "canvas.empty": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "canvas.find": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "canvas.find-match": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "canvas.find-none": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "canvas.blocked-offline": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-short": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-in-window": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-in-group": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-long": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-table": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-yesterday": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-from-canvas": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-unloaded": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-question": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-recommended": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-picked": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-picked-note": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-typing": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-newer-waiting": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-sending": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-refused": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-unknown": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.zeno-helpers-running": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.zeno-helper-blocked": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.zeno-group-held-up": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.zeno-crashed": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.zeno-long-wait": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banners-folded": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banners-many": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banners-expanded": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banners-one-held": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.banner-short-window": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-tones": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-title-only": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-body": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-buttons": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-many-buttons": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-status": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-long-title": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-choices": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-choices-only": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-text-reply": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-choice-picked": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-sending": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-refused": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-uncertain": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-orphaned": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-other-window": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-on-pane": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-spotlight": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-on-header": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-on-row": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-on-tab": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.ring-only": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.cards-in-pane": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.cards-stacked": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.cards-stack-open": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.cards-and-message": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.card-at-message": {
+    "what": "new",
+    "atMs": 1798189358857
+   },
+   "attention.link-preview": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.link-pinned": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-config-refused": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-config-long": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-font-missing": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-font-proportional": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-daemons-changed": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-pane-taken-over": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-pane-connection-lost": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-pane-not-painting": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-pane-not-reading": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-pane-unconfirmed": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-ssh-slow": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-daemon-unreached": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-daemon-restarted": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-daemon-kept-old": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-app-gone": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problem-other-install": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problems-in-window": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problems-several": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problems-short-window": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.problems-sidebar-hidden": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.machine-disconnected": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.link-opened-in-window": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.link-opened-again": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.link-opened-long": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "attention.native-notifications": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.group": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.messages": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.one-to-one": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.long": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.new-below": {
+    "what": "new",
+    "atMs": 1798189358857
+   },
+   "messaging.special-authors": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.narrow": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.very-narrow": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.question": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.question-picked": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.question-answered": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.question-for-another": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.question-narrow": {
+    "what": "new",
+    "atMs": 1798189358857
+   },
+   "messaging.not-fetched": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "messaging.box-unknown": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "palettes.omni-bar": {
+    "what": "changed",
+    "atMs": 1798189358857
+   },
+   "palettes.omni-bar-panes": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.omni-bar-one-pane": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.omni-bar-actions": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.omni-bar-more-actions": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.omni-bar-split": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.omni-bar-none": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.omni-bar-long": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-pick": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-pick-typed": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-pick-none": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-pick-long": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-text": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-text-typed": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-answer-kept": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-pick-several": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-pick-several-none": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-confirm": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-confirm-danger": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-confirm-type": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.plugin-confirm-typed": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "dialogs.close-agent": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.close-agent-no-session": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.close-pane-with-helpers": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.close-named-long": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.close-tab-one-agent": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.close-tab": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.quit": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.quit-one": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.quit-found-running": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.quit-empty": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.quit-no-machines": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.restart-agent": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.restart-no-session": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.delete-group": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.rename-pane": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.rename-named-pane": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.rename-tab": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.custom-color": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.custom-color-refused": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.paste": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.paste-long": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.open-link": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.link-failed": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.image-paste-failed": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.file-drop-failed": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.clear-website-data": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.upgrade-elsewhere": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.upgrade-checkout": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.upgrade-no-installer": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.upgrade-unknown-place": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.name-taken": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.machine-unreachable": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.window-status": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.page-alert": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.page-alert-again": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.page-confirm": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.page-prompt": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.welcome": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-welcome": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-split": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-sidebar": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-zoom": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-zoomed": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour-zoomed-other": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour-omni-bar": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-floated-other": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour-floated-in-window": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour-agents-opening": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour-agents-starting": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-agents": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-agents-done": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour-agents-failed": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-helpers-starting": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-helpers": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-helpers-replied": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-helpers-overdue": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-canvas-opening": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-canvas": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-canvas-replied": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour-answer-starting": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour-answer": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-answer-hidden": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour-answered": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour-programmable": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-programmable-spotlight": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-snippet": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-snippet-run": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-finish": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-closing": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-pane-closed": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-tab-moved": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour-select-a-pane": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "menus.help": {
+    "what": "changed",
+    "atMs": 1798189358858
+   }
+  },
+  "strings": {
+   "panes.drag.out": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "attention.native.failed": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "messaging.thread.new-below": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "messaging.sent.to-zeno": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "messaging.sent.to-zeno-words": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "messaging.sent.to-zeno-woke": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "messaging.sent.no-answer-changed": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "messaging.sent.no-answer-read": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.none-match": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.none-selected": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.selected": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.hint-select": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.accept-none": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.accept": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.ticked": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.not-ticked": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.type-to-confirm": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.cancel": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.undelivered": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.undelivered-handover": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.copy": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "palettes.question.discard": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "dialogs.link.from-quick-plugin": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "dialogs.upgrade.other-place": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.refused.new-window": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "dialogs.reason.daemon-refused": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "dialogs.reason.no-new-window": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "dialogs.reason.new-window-tab-lost": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "dialogs.reason.action-selection": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "dialogs.reason.action-selection-large": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.split-body": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.sidebar-body": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.zoom-body": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.zoom-body-zoomed": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.zoom-body-other": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.omni": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.omni-body": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.omni-body-window": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.omni-body-other": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.agents-body-none": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.agents-start": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.agents-body": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.agents-body-done": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.helpers-body": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.helpers-start": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.helpers-body-run": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.helpers-body-done": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.canvas-body-none": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.canvas-open": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.canvas-body": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.canvas-body-done": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.canvas-opening": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.answer-body-none": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.answer-start": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.answer-body": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.tour.answer-body-hidden": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.answer-body-done": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.tour.second-opening": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.canvas.risk-detail": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.fail.go-on": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.fail.helper": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.fail.helper-reason": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.fail.canvas": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.fail.canvas-reason": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.fail.canvas-build": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.fail.question": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.fail.question-reason": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.fail.second-pane": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.demo.audit-line-1": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.title": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.demo.box": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.demo.audit-line-2": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.audit-line-3": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.audit-line-4": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.audit-line-5": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.audit-line-6": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.audit-line-7": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.demo.helper-line-1": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.helper-line-2": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.helper-line-3": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.helper-line-4": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.demo.woken-line-1": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.woken-line-2": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.canvas-line-1": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.canvas-line-2": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.demo.ask-line-1": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.ask-line-2": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.ask-line-3": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.ask-status-1": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.demo.ask-line-4": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.ask-line-5": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.answered-line-1": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.answered-line-3": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.answered-line-4": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.reset-line-1": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.reviewer-150": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.reviewer-title": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.demo.reviewer-151": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.reviewer-status-1": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "setup.demo.reviewer-153": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "setup.demo.reviewer-status-2": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "menus.help.tour": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "config.config.unknown-key": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "config.config.did-you-mean": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "config.config.release-track": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "agents.helper.lost-prompt": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "agents.helper.lost-prompt-typed": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "agents.helper.lost-prompt.context-moved": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "agents.helper.lost-prompt.unexpected": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "agents.helper.lost-prompt.first-not-taken": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "agents.helper.lost-prompt.not-taken": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "agents.helper.lost-prompt.out-of-time": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "agents.helper.lost-prompt.agent-left": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.help.canvas-scroll": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.window.closed-windows": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.window.not-in-sidebar": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.window.list.counts-asking": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.window.list.counts-one-asking": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.pane-reopen.shell": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.not-drawn": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.window-too-old": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.nothing-to-picture": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.scrolled": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.scroll-needs-window": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.scroll-zero": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.scroll-above": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.scroll-no-match": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.scroll-not-drawn": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.scroll-bad-place": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.scroll-moved-on": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.scroll-unanswered": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.no-page": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.full-page-old": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.canvas.full-page-large": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.plugin.not-running": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.plugin.not-running-off": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.plugin.not-running-failed": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.plugin.not-running-stopped": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.unreachable": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.already-running": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.old-macos": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.wrong-chip": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.bad-track": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.not-downloaded": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.not-unpacked": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.not-signed": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.not-notarized": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.current": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.ahead": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.same-numbers": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.following": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.downloading": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.plan-quit": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.put-back": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.not-copied": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.not-writable": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.daemon-newer": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.fewer-panes": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.daemon-unsure": {
+    "what": "changed",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.keep-old": {
+    "what": "new",
+    "atMs": 1798189358858
+   },
+   "cli.upgrade.daemon-stays": {
+    "what": "new",
+    "atMs": 1798189358858
+   }
+  }
+ },
  "screens": {
   "window.busy": [
    "Sources/ZenoMac/ZenoWindow.swift",
@@ -446,6 +2181,10 @@
    "Sources/ZenoMac/NeedsYouStrip.swift",
    "Sources/ZenoMac/NeedsYou.swift"
   ],
+  "sidebar.needs-you-looking": [
+   "Sources/ZenoMac/NeedsYouStrip.swift",
+   "Sources/ZenoMac/NeedsYou.swift"
+  ],
   "panes.every-state": [
    "Sources/ZenoMac/PaneHeader.swift",
    "Sources/ZenoMac/PaneChrome.swift"
@@ -564,6 +2303,9 @@
   "panes.drop-down": [
    "Sources/ZenoMac/PaneDrag.swift",
    "Sources/ZenoMac/PaneChrome.swift"
+  ],
+  "panes.drag-out": [
+   "Sources/ZenoMac/PaneDragOut.swift"
   ],
   "panes.find-empty": [
    "Sources/ZenoMac/FindBar.swift"
@@ -924,6 +2666,11 @@
    "Sources/ZenoMac/Overlays/OverlayHost.swift",
    "Sources/ZenoMac/Banners.swift"
   ],
+  "attention.card-at-message": [
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift",
+   "Sources/ZenoMac/Banners.swift"
+  ],
   "attention.link-preview": [
    "Sources/ZenoMac/Overlays/OverlayCard.swift",
    "Sources/ZenoMac/Overlays/OverlayHost.swift",
@@ -1079,6 +2826,9 @@
   "messaging.unread": [
    "Sources/ZenoMac/Conversation.swift"
   ],
+  "messaging.new-below": [
+   "Sources/ZenoMac/Conversation.swift"
+  ],
   "messaging.special-authors": [
    "Sources/ZenoMac/Conversation.swift"
   ],
@@ -1104,6 +2854,10 @@
    "Sources/ZenoMac/AnswerButtons.swift"
   ],
   "messaging.question-for-another": [
+   "Sources/ZenoMac/Conversation.swift",
+   "Sources/ZenoMac/AnswerButtons.swift"
+  ],
+  "messaging.question-narrow": [
    "Sources/ZenoMac/Conversation.swift",
    "Sources/ZenoMac/AnswerButtons.swift"
   ],
@@ -1221,27 +2975,68 @@
   ],
   "palettes.plugin-pick": [
    "Sources/ZenoMac/PluginPrompts.swift",
-   "Sources/ZenoMac/PickerPanel.swift"
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
   ],
   "palettes.plugin-pick-typed": [
    "Sources/ZenoMac/PluginPrompts.swift",
-   "Sources/ZenoMac/PickerPanel.swift"
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
   ],
   "palettes.plugin-pick-none": [
    "Sources/ZenoMac/PluginPrompts.swift",
-   "Sources/ZenoMac/PickerPanel.swift"
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
   ],
   "palettes.plugin-pick-long": [
    "Sources/ZenoMac/PluginPrompts.swift",
-   "Sources/ZenoMac/PickerPanel.swift"
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
   ],
   "palettes.plugin-text": [
    "Sources/ZenoMac/PluginPrompts.swift",
-   "Sources/ZenoMac/PickerPanel.swift"
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
   ],
   "palettes.plugin-text-typed": [
    "Sources/ZenoMac/PluginPrompts.swift",
-   "Sources/ZenoMac/PickerPanel.swift"
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
+  ],
+  "palettes.plugin-answer-kept": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
+  ],
+  "palettes.plugin-pick-several": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
+  ],
+  "palettes.plugin-pick-several-none": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
+  ],
+  "palettes.plugin-confirm": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
+  ],
+  "palettes.plugin-confirm-danger": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
+  ],
+  "palettes.plugin-confirm-type": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
+  ],
+  "palettes.plugin-confirm-typed": [
+   "Sources/ZenoMac/PluginPrompts.swift",
+   "Sources/ZenoMac/PickerPanel.swift",
+   "Sources/ZenoMac/ConfirmPanel.swift"
   ],
   "palettes.shortcuts": [
    "Sources/ZenoMac/ShortcutsPanel.swift",
@@ -1592,7 +3387,32 @@
    "Sources/ZenoMac/Overlays/OverlayCard.swift",
    "Sources/ZenoMac/Overlays/OverlayHost.swift"
   ],
+  "setup.tour-zoomed": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-zoomed-other": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
   "setup.tour-omni-bar": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-floated-other": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-floated-in-window": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-agents-opening": [
    "plugins/tour/init.lua",
    "Sources/ZenoMac/Overlays/OverlayCard.swift",
    "Sources/ZenoMac/Overlays/OverlayHost.swift"
@@ -1603,6 +3423,11 @@
    "Sources/ZenoMac/Overlays/OverlayHost.swift"
   ],
   "setup.tour-agents": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-agents-done": [
    "plugins/tour/init.lua",
    "Sources/ZenoMac/Overlays/OverlayCard.swift",
    "Sources/ZenoMac/Overlays/OverlayHost.swift"
@@ -1642,7 +3467,27 @@
    "Sources/ZenoMac/Overlays/OverlayCard.swift",
    "Sources/ZenoMac/Overlays/OverlayHost.swift"
   ],
+  "setup.tour-canvas-replied": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-answer-starting": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
   "setup.tour-answer": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-answer-hidden": [
+   "plugins/tour/init.lua",
+   "Sources/ZenoMac/Overlays/OverlayCard.swift",
+   "Sources/ZenoMac/Overlays/OverlayHost.swift"
+  ],
+  "setup.tour-answered": [
    "plugins/tour/init.lua",
    "Sources/ZenoMac/Overlays/OverlayCard.swift",
    "Sources/ZenoMac/Overlays/OverlayHost.swift"
@@ -1844,57 +3689,57 @@
   ]
  },
  "pictures": {
-  "window.busy": "180751a375f9",
-  "window.no-sidebar": "a19568d52f18",
-  "window.narrow": "28dd6b249a03",
-  "window.one-pane": "0423792cdd80",
+  "window.busy": "57955676a319",
+  "window.no-sidebar": "02c54b1bc3c1",
+  "window.narrow": "4ac7aac09131",
+  "window.one-pane": "ee4020746eb9",
   "window.empty": "a49526c3330d",
   "window.empty-unbound": "f217524f595c",
   "window.empty-connecting": "f62000a61406",
   "window.empty-connecting-several": "6ee273131568",
-  "window.fifteen-panes": "b92e08bd5db7",
-  "window.many-tabs": "c2d6c7897863",
-  "window.too-narrow": "d779d38a080e",
-  "window.wide-list": "d1f55112f4aa",
-  "window.two-machines": "f80f108b4258",
-  "window.floating": "655283343b12",
-  "window.floating-minimized": "de126ae3637d",
-  "window.floating-over-window": "52574b054757",
-  "window.quick-terminal": "28b8f80b58ca",
-  "window.chord-numbers": "e7654b17434d",
-  "window.split-midway": "37b16910ab04",
-  "window.close-midway": "7f600a579bc2",
-  "window.split-bloom": "fcfff42ef0da",
-  "window.theme-custom": "de37867024d5",
-  "window.theme-split": "ace43b3d575d",
-  "window.tab-loading": "23ebc1beea3f",
-  "window.placeholder": "855270b7d7d6",
-  "window.machine-lost": "0bb7d348213a",
-  "window.machine-lost-no-sidebar": "140788b4fcdc",
-  "window.status": "18bb16946a40",
-  "sidebar.every-state": "fd32e2f40aa7",
+  "window.fifteen-panes": "7fce657b853b",
+  "window.many-tabs": "4c6d519b005a",
+  "window.too-narrow": "29df6abf7909",
+  "window.wide-list": "12be632dd946",
+  "window.two-machines": "656510bd3892",
+  "window.floating": "9993f0893c84",
+  "window.floating-minimized": "26dff8e34c2a",
+  "window.floating-over-window": "4311dac68c51",
+  "window.quick-terminal": "f5c0ddeae1bc",
+  "window.chord-numbers": "f01d2a363529",
+  "window.split-midway": "f74e5b244c4c",
+  "window.close-midway": "1128a422fd2a",
+  "window.split-bloom": "30bc72f2e527",
+  "window.theme-custom": "6c8543284b45",
+  "window.theme-split": "1996e2305b8c",
+  "window.tab-loading": "46b893be1c6b",
+  "window.placeholder": "6d34c29734d1",
+  "window.machine-lost": "1006f5486a52",
+  "window.machine-lost-no-sidebar": "485916c8dc8a",
+  "window.status": "bc19f07a78fb",
+  "sidebar.every-state": "9287a677f30c",
   "sidebar.working": "d3f74c43df15",
   "sidebar.working-selected": "e2c80fbb77c4",
-  "sidebar.blocked": "8be55823645a",
-  "sidebar.blocked-selected": "3af68670d1cf",
-  "sidebar.stuck": "f705e797e1c8",
+  "sidebar.blocked": "68db635c6fb7",
+  "sidebar.blocked-selected": "509a1984ebda",
+  "sidebar.stuck": "879537b1d132",
   "sidebar.waiting": "272a460190f8",
   "sidebar.waiting-unnamed": "ffb1a6b23949",
-  "sidebar.done": "22c4d807cb34",
+  "sidebar.done": "da9b55f99367",
   "sidebar.idle": "3902c2ed5dc6",
-  "sidebar.crashed": "2ca573922a6b",
-  "sidebar.crashed-exit": "9155b2d98bc1",
+  "sidebar.crashed": "69da4089c010",
+  "sidebar.crashed-exit": "61abeb043f89",
   "sidebar.unknown": "61d69a310a4b",
   "sidebar.unreachable": "2033246ffb29",
   "sidebar.command-running": "772fdd97959c",
   "sidebar.command-done": "f26777c68e96",
-  "sidebar.command-error": "8a005a636b6b",
+  "sidebar.command-error": "ac87b894a9b5",
   "sidebar.shell": "dea2e6e28198",
   "sidebar.titled": "6ab66ee28eaa",
   "sidebar.named": "ab105d7ca99f",
-  "sidebar.long-text": "bf3dd982ddcc",
-  "sidebar.long-text-narrow": "76a6d7c89207",
-  "sidebar.wide": "78c5f358ed33",
+  "sidebar.long-text": "2014882291ba",
+  "sidebar.long-text-narrow": "4ab188e22271",
+  "sidebar.wide": "1aef242ad64d",
   "sidebar.plugin-subtitle": "bd135f3e79da",
   "sidebar.context-levels": "4f55d7189ff5",
   "sidebar.models": "a43be071c254",
@@ -1904,36 +3749,36 @@
   "sidebar.unreadable": "e3907d70c204",
   "sidebar.program-status": "6408762f6757",
   "sidebar.badges": "37514f1162af",
-  "sidebar.all-marks": "6228687125b6",
-  "sidebar.progress": "23a9f47bf48f",
-  "sidebar.progress-start": "cb40830fea5d",
-  "sidebar.progress-failed": "59c6192126ea",
-  "sidebar.progress-blocked-selected": "4d3147bf8fdf",
+  "sidebar.all-marks": "d8f1e69ca5fd",
+  "sidebar.progress": "5add9807b22e",
+  "sidebar.progress-start": "bcacd321af93",
+  "sidebar.progress-failed": "7fe798c8f438",
+  "sidebar.progress-blocked-selected": "b5a19ffbb9f8",
   "sidebar.tooltip-working": "56b5529f1212",
-  "sidebar.tooltip-stuck": "61f3056179cb",
-  "sidebar.tooltip-crashed": "9723d23941e7",
+  "sidebar.tooltip-stuck": "322dbf9ef603",
+  "sidebar.tooltip-crashed": "e782c09cee29",
   "sidebar.tooltip-silent-adapter": "7b755e4c344f",
   "sidebar.helpers-folded": "fad45b91243c",
-  "sidebar.helpers-open": "7ab009631ce1",
+  "sidebar.helpers-open": "1ff8b4a73abd",
   "sidebar.helpers-many": "96e78632cad7",
-  "sidebar.helper-selected": "1f7d4cd049db",
+  "sidebar.helper-selected": "69de15e4de30",
   "sidebar.tooltip-helper": "7604870f5780",
-  "sidebar.tabs": "ccef41d0e72c",
+  "sidebar.tabs": "8c9cdc2befaf",
   "sidebar.tab-folded": "94206dc9916e",
   "sidebar.tab-colors": "1454ab2b2a30",
   "sidebar.long-tab-names": "e42760da3209",
   "sidebar.many-panes": "095249c26df1",
-  "sidebar.hidden-open": "7c33e01078f6",
+  "sidebar.hidden-open": "ded177b2a149",
   "sidebar.hidden-folded": "80a53b7cd186",
   "sidebar.tooltip-hidden": "3e28a3fe0f01",
   "sidebar.tooltip-folded-tab": "c415a88c1f97",
   "sidebar.canvas": "25c6f63083fc",
-  "sidebar.conversation": "c21a4092ac9e",
+  "sidebar.conversation": "54c61e7703aa",
   "sidebar.messages": "d2bd188569ca",
   "sidebar.floating": "09b9b7eae363",
   "sidebar.quick-terminal": "0b681034c785",
-  "sidebar.zoomed": "68a79984234c",
-  "sidebar.zoom-selection": "2f48c061c8d3",
+  "sidebar.zoomed": "5b3f0e16e923",
+  "sidebar.zoom-selection": "48127f98a2da",
   "sidebar.two-machines": "96962dbf6287",
   "sidebar.machine-empty": "2dd44c091007",
   "sidebar.machine-connections": "88fc66c86bcb",
@@ -1945,11 +3790,12 @@
   "sidebar.drag-tab": "2dad3c32a88e",
   "sidebar.needs-you-one": "64ffef563b0d",
   "sidebar.needs-you-many": "8a43777e356a",
-  "sidebar.needs-you-scrolling": "e3c0ee289345",
+  "sidebar.needs-you-scrolling": "57fc0eea9eff",
   "sidebar.needs-you-folded": "cf639300e7b3",
-  "sidebar.needs-you-narrow": "f8efef1d524c",
+  "sidebar.needs-you-narrow": "82985ef29db7",
   "sidebar.needs-you-elsewhere": "958a9af464ae",
-  "panes.every-state": "59697c451efc",
+  "sidebar.needs-you-looking": "50095028ab66",
+  "panes.every-state": "8feca9a03d45",
   "panes.header-working": "9c1ffcc844bb",
   "panes.header-blocked": "3c7395555274",
   "panes.header-stuck": "b344cdd16601",
@@ -1965,25 +3811,26 @@
   "panes.header-progress": "14c7d596504b",
   "panes.header-progress-failed": "a5b2efacbbfa",
   "panes.header-plugin-progress": "90c9beeb4e7c",
-  "panes.header-narrow": "1f5cd6c0dbee",
+  "panes.header-narrow": "4698802b0479",
   "panes.header-hover": "aa27b0cb0337",
   "panes.header-menu-hover": "bc5857aa51db",
-  "panes.short": "022d4aa10837",
-  "panes.focus": "a6080f737cd6",
-  "panes.asking-pair": "e7f2ad26ca68",
-  "panes.colors": "99a6ccba91d6",
-  "panes.zoomed": "49469cfc8804",
-  "panes.zoomed-pair": "4dbf070f185e",
-  "panes.zoom-selection": "1ead6c47f2c3",
-  "panes.drop-left": "3dd5424f7bc6",
-  "panes.drop-right": "1e7daf9d0a51",
-  "panes.drop-up": "cd9b53bd5ac3",
-  "panes.drop-down": "885152a89e72",
-  "panes.find-empty": "67716632f230",
-  "panes.find-matches": "b68126a6ab0c",
-  "panes.find-step": "dc12e8f22cc8",
-  "panes.find-none": "d767d7abc3ed",
-  "panes.find-narrow": "05d6cf9b40e6",
+  "panes.short": "6f51b3d4be22",
+  "panes.focus": "6ef65b6a2967",
+  "panes.asking-pair": "f796269889d9",
+  "panes.colors": "cdeb28a8f9eb",
+  "panes.zoomed": "4204f72f59b5",
+  "panes.zoomed-pair": "d23b4c8923b8",
+  "panes.zoom-selection": "a125e331894f",
+  "panes.drop-left": "41ea205cbef3",
+  "panes.drop-right": "af801b012680",
+  "panes.drop-up": "b0d481a0d8fd",
+  "panes.drop-down": "d2b0f60e6e43",
+  "panes.drag-out": "1f5588c8e447",
+  "panes.find-empty": "bf972a7ea7c2",
+  "panes.find-matches": "44f3a60b801f",
+  "panes.find-step": "364945fd5b0d",
+  "panes.find-none": "6b7ebb6315d2",
+  "panes.find-narrow": "72f58ee6b873",
   "panes.copy-start": "be6ab83687fd",
   "panes.copy-characters": "3d7fb1bea778",
   "panes.copy-lines": "abdc6115eff5",
@@ -1994,16 +3841,16 @@
   "panes.copying-files": "68ecaca256dc",
   "panes.opened-link": "911b08a2d398",
   "panes.opened-links": "33fab69f703d",
-  "panes.opposite-appearance": "cba032f68fa7",
-  "panes.held-paste": "a3b3b323d6cb",
-  "canvas.markdown": "f571dcf79dd5",
-  "canvas.diff": "1dcf1b0ba8b1",
-  "canvas.image": "48d794108d05",
-  "canvas.empty": "8ed7df41ccfa",
-  "canvas.find": "18231f897b0e",
-  "canvas.find-match": "8e1df322c1fa",
-  "canvas.find-none": "7f29ad376d18",
-  "canvas.blocked-offline": "4e5f7814a857",
+  "panes.opposite-appearance": "f0ba3d2a3686",
+  "panes.held-paste": "67bde7d06f24",
+  "canvas.markdown": "1bcce2bbe524",
+  "canvas.diff": "11ef15237d46",
+  "canvas.image": "bd4a5e0da694",
+  "canvas.empty": "64003e0e0b5f",
+  "canvas.find": "d5b1311682f6",
+  "canvas.find-match": "1dd86116cd2a",
+  "canvas.find-none": "6bcdaebe7261",
+  "canvas.blocked-offline": "a10f0d4027e6",
   "canvas.web": "4b31ffffdabf",
   "canvas.web-history": "d593dc426029",
   "canvas.web-loading": "dcfd1b41c539",
@@ -2022,115 +3869,118 @@
   "canvas.no-rules": "1c771e675dbc",
   "canvas.undrawable": "207a17fcaaa9",
   "canvas.stopped": "6e1af5f08127",
-  "attention.banner-short": "29467c150615",
-  "attention.banner-in-window": "396aa6dcaf73",
-  "attention.banner-in-group": "8c90cdb5b735",
-  "attention.banner-long": "01243c164fd8",
-  "attention.banner-table": "e0fb369648b2",
-  "attention.banner-yesterday": "ad11595520f7",
-  "attention.banner-from-canvas": "49d8243b6b33",
-  "attention.banner-unloaded": "8a7d14864334",
-  "attention.banner-question": "9fb05b812efb",
-  "attention.banner-recommended": "4868bddde5f9",
-  "attention.banner-picked": "29dd3426ebca",
-  "attention.banner-picked-note": "a1e1af7424e9",
-  "attention.banner-typing": "bdb53c525c6d",
-  "attention.banner-newer-waiting": "aedc82bcebfa",
-  "attention.banner-sending": "f17f7032193c",
-  "attention.banner-refused": "77c6b80b3299",
-  "attention.banner-unknown": "efe59c347cb6",
-  "attention.zeno-helpers-running": "9ad19a5deda4",
-  "attention.zeno-helper-blocked": "0c39dbc38ccd",
-  "attention.zeno-group-held-up": "5c74b6bb2cb3",
-  "attention.zeno-crashed": "f41775551c94",
-  "attention.zeno-long-wait": "cd37a328821f",
-  "attention.banners-folded": "7c6c5a67f9a2",
-  "attention.banners-many": "dc7778eb8faf",
-  "attention.banners-expanded": "a6793df32a88",
-  "attention.banners-one-held": "082d45bf4024",
-  "attention.banner-short-window": "9d15c112b4ad",
-  "attention.card-tones": "0e074be258b3",
-  "attention.card-title-only": "4cdf91bad39a",
-  "attention.card-body": "cdb8c28c6e2c",
-  "attention.card-buttons": "68bfbf05a8d9",
-  "attention.card-many-buttons": "605faa3dce89",
-  "attention.card-status": "b1a1f213fa49",
-  "attention.card-long-title": "7ba201dd2e71",
-  "attention.card-choices": "197f4f7eb88f",
-  "attention.card-choices-only": "bc47952e75a8",
-  "attention.card-text-reply": "565bb2878283",
-  "attention.card-choice-picked": "67e8a60c38eb",
-  "attention.card-sending": "6b90b8f2f4aa",
-  "attention.card-refused": "b666c9deb28c",
-  "attention.card-uncertain": "4ed48790a9bd",
-  "attention.card-orphaned": "f5fd4356aeca",
-  "attention.card-other-window": "bb10572d99f3",
-  "attention.card-on-pane": "d03a5d775bd6",
-  "attention.card-spotlight": "2abd44ed7c18",
-  "attention.card-on-header": "417c02bdb900",
-  "attention.card-on-row": "ac545a9996b8",
-  "attention.card-on-tab": "11afe1102887",
-  "attention.ring-only": "f7b5637a0c25",
-  "attention.cards-in-pane": "0f96dadecb6f",
-  "attention.cards-stacked": "3b8757b5f795",
-  "attention.cards-stack-open": "5dce44e3c89b",
-  "attention.cards-and-message": "6b7f0b99786b",
-  "attention.link-preview": "88e58b3ed713",
-  "attention.link-pinned": "761fcfe5b9c9",
-  "attention.problem-config-refused": "27eafaaff188",
+  "attention.banner-short": "9693fd257b03",
+  "attention.banner-in-window": "dbe1847496f2",
+  "attention.banner-in-group": "ba094c593672",
+  "attention.banner-long": "09f8168cb7bb",
+  "attention.banner-table": "cc97265faa27",
+  "attention.banner-yesterday": "2beda281e345",
+  "attention.banner-from-canvas": "92e58ec8303d",
+  "attention.banner-unloaded": "42e21a1673a7",
+  "attention.banner-question": "7378bb8a4fcf",
+  "attention.banner-recommended": "7cb440bf04e7",
+  "attention.banner-picked": "fdc69a1c1d9c",
+  "attention.banner-picked-note": "1f6f37235586",
+  "attention.banner-typing": "8aab73d431d4",
+  "attention.banner-newer-waiting": "b62a6fb430df",
+  "attention.banner-sending": "000397712fa6",
+  "attention.banner-refused": "e15b64d5a9c7",
+  "attention.banner-unknown": "8942a684cce7",
+  "attention.zeno-helpers-running": "596e2b10c2a6",
+  "attention.zeno-helper-blocked": "9730ae23be50",
+  "attention.zeno-group-held-up": "164256e4e10b",
+  "attention.zeno-crashed": "0b89080967d8",
+  "attention.zeno-long-wait": "193b6e03d7ec",
+  "attention.banners-folded": "d48cff36014c",
+  "attention.banners-many": "4f5aa0d2d7bb",
+  "attention.banners-expanded": "c5c11bfee65c",
+  "attention.banners-one-held": "1b144b25a50f",
+  "attention.banner-short-window": "4db4f5a0b2cc",
+  "attention.card-tones": "76954b5550fa",
+  "attention.card-title-only": "f7f718a9997f",
+  "attention.card-body": "95abb68f23b5",
+  "attention.card-buttons": "45a6f2cdd8cd",
+  "attention.card-many-buttons": "a29c87d155bf",
+  "attention.card-status": "ad1ac68511c4",
+  "attention.card-long-title": "db491b8b430c",
+  "attention.card-choices": "d003514fdc32",
+  "attention.card-choices-only": "5b1c56fb237f",
+  "attention.card-text-reply": "e56561031974",
+  "attention.card-choice-picked": "306273caf07a",
+  "attention.card-sending": "fabd7e163d5d",
+  "attention.card-refused": "bc65012b6b94",
+  "attention.card-uncertain": "772c49ed9a5b",
+  "attention.card-orphaned": "042383195a57",
+  "attention.card-other-window": "d9dda26ece7f",
+  "attention.card-on-pane": "24ac2db8a121",
+  "attention.card-spotlight": "bf58118acd96",
+  "attention.card-on-header": "ce768e81a5bd",
+  "attention.card-on-row": "0f529f67d8e6",
+  "attention.card-on-tab": "9bfa3f370a43",
+  "attention.ring-only": "7f192fb7b696",
+  "attention.cards-in-pane": "4ab20b5c4c00",
+  "attention.cards-stacked": "2e36b4929546",
+  "attention.cards-stack-open": "22c32c035473",
+  "attention.cards-and-message": "5bc8841805b7",
+  "attention.card-at-message": "49dc48903f2c",
+  "attention.link-preview": "7d18870ac30d",
+  "attention.link-pinned": "ea8572d9669c",
+  "attention.problem-config-refused": "d43628cbfbc8",
   "attention.problem-config-unreadable": "452f12662f94",
-  "attention.problem-config-long": "31ed855312fb",
-  "attention.problem-font-missing": "e2e3c62d9ca2",
-  "attention.problem-font-proportional": "089b9f15748a",
-  "attention.problem-daemons-changed": "73d98e0b435d",
-  "attention.problem-pane-taken-over": "6f1954ecf13f",
-  "attention.problem-pane-connection-lost": "46b85bbbb026",
-  "attention.problem-pane-not-painting": "d06a3150f123",
-  "attention.problem-pane-not-reading": "59883252876a",
-  "attention.problem-pane-unconfirmed": "a43410edb473",
-  "attention.problem-ssh-slow": "b7852416f90b",
-  "attention.problem-daemon-unreached": "a87868022ede",
-  "attention.problem-daemon-restarted": "02907417d8eb",
-  "attention.problem-daemon-kept-old": "f83ed5e60c4b",
-  "attention.problem-app-gone": "fbf3d7fb1267",
-  "attention.problem-other-install": "5d5c27d37f2c",
+  "attention.problem-config-long": "048506ca0f93",
+  "attention.problem-font-missing": "1b6e9bdadeee",
+  "attention.problem-font-proportional": "38cd742c632b",
+  "attention.problem-daemons-changed": "2fd6a2ebc24f",
+  "attention.problem-pane-taken-over": "475a5d0e091e",
+  "attention.problem-pane-connection-lost": "b3b109cf28c4",
+  "attention.problem-pane-not-painting": "8f5fe33f2de2",
+  "attention.problem-pane-not-reading": "65cf646a5711",
+  "attention.problem-pane-unconfirmed": "4102dac46710",
+  "attention.problem-ssh-slow": "da1172cf5f43",
+  "attention.problem-daemon-unreached": "e9251f3c4571",
+  "attention.problem-daemon-restarted": "15b12c630be8",
+  "attention.problem-daemon-kept-old": "b7926bda46a0",
+  "attention.problem-app-gone": "f2e3100b8cc7",
+  "attention.problem-other-install": "61f6465eead8",
   "attention.problem-hotkey-taken": "9d577f3e28e9",
   "attention.problem-hotkeys-several": "ae6b5d9f089a",
-  "attention.problems-in-window": "7ad7854931c3",
-  "attention.problems-several": "aaeb8adfd2e5",
+  "attention.problems-in-window": "ef8f72ff90ea",
+  "attention.problems-several": "d7fb09571f5b",
   "attention.problems-dismissed": "93d0829d74f4",
   "attention.problems-dismissed-warnings": "b0a501623445",
-  "attention.problems-short-window": "73f9a2f1df4b",
-  "attention.problems-sidebar-hidden": "a3871c3a5bfa",
-  "attention.machine-disconnected": "08950f4de116",
-  "attention.link-opened-in-window": "2230044427de",
+  "attention.problems-short-window": "d3d5fbdd3786",
+  "attention.problems-sidebar-hidden": "af14cd0e8431",
+  "attention.machine-disconnected": "a1f7a2ee7bce",
+  "attention.link-opened-in-window": "05e74bdd14ca",
   "attention.link-opened": "989231092297",
-  "attention.link-opened-again": "16c0b3275908",
-  "attention.link-opened-long": "cc2995b0c06f",
-  "attention.native-notifications": "732790bd9a56",
-  "messaging.group": "500b068124ee",
-  "messaging.messages": "b90a94b296d7",
-  "messaging.one-to-one": "c6babc86e56b",
+  "attention.link-opened-again": "6b079a18ff1a",
+  "attention.link-opened-long": "43008b76579c",
+  "attention.native-notifications": "12be181292dd",
+  "messaging.group": "c7cfd3bde2e0",
+  "messaging.messages": "79b1d6a9ef1b",
+  "messaging.one-to-one": "605f7f9a6d54",
   "messaging.empty": "bccd01c9854a",
   "messaging.loading": "f3866f88268e",
-  "messaging.long": "887a993dd175",
+  "messaging.long": "b6b046500cbf",
   "messaging.folded": "833a26200ba4",
   "messaging.unread": "aa1e98a50c67",
-  "messaging.special-authors": "fd5424bf8d6a",
+  "messaging.new-below": "fa293f24e873",
+  "messaging.special-authors": "00615e440901",
   "messaging.changes": "5d6b749a6f8d",
-  "messaging.narrow": "57ca1c9a5f74",
-  "messaging.very-narrow": "f5d4b8c47b25",
-  "messaging.question": "3f08ad64afa9",
-  "messaging.question-picked": "4cd6985a5a01",
-  "messaging.question-answered": "90767bc23e7a",
-  "messaging.question-for-another": "6668773fe34e",
+  "messaging.narrow": "eaf5fd9590d4",
+  "messaging.very-narrow": "503b51ced411",
+  "messaging.question": "9da253439eff",
+  "messaging.question-picked": "643df33b03c5",
+  "messaging.question-answered": "ab4d4a9b421b",
+  "messaging.question-for-another": "d3cf83318ca2",
+  "messaging.question-narrow": "20f138f7e8ef",
   "messaging.members": "fcbdd748a554",
   "messaging.held-up": "7d1430a35aa7",
   "messaging.members-gone": "4ffa164ce13d",
   "messaging.paused": "2c7be1a891c1",
   "messaging.other-machine": "7cd7a6881983",
   "messaging.unreachable": "0ba602efc3bf",
-  "messaging.not-fetched": "e968cb661cf4",
+  "messaging.not-fetched": "d4dfaddcb170",
   "messaging.deleted": "fc234a4ca715",
   "messaging.unavailable": "edd2d9f59139",
   "messaging.box-empty": "d88dd5c0f825",
@@ -2142,65 +3992,72 @@
   "messaging.box-sent": "4f26baf38224",
   "messaging.box-nobody-heard": "3f8e09ef5a69",
   "messaging.box-refused": "2b86488c9fe8",
-  "messaging.box-unknown": "61492863fa29",
+  "messaging.box-unknown": "734c7674509c",
   "messaging.box-long": "5a332059ef60",
   "messaging.menu": "0de276c1b793",
   "messaging.menu-group": "642bef285345",
   "messaging.menu-empty": "2c8d5a3d2820",
-  "palettes.omni-bar": "8c419d1087ff",
-  "palettes.omni-bar-panes": "8090d79cd914",
-  "palettes.omni-bar-one-pane": "31f1359648b5",
-  "palettes.omni-bar-actions": "4746cca38baf",
-  "palettes.omni-bar-more-actions": "cbee00269de0",
-  "palettes.omni-bar-split": "ae72132f15af",
-  "palettes.omni-bar-none": "59815119e317",
-  "palettes.omni-bar-long": "bdf64ac9691b",
-  "palettes.plugin-pick": "cec00c6b3c58",
-  "palettes.plugin-pick-typed": "f8f68109ccae",
-  "palettes.plugin-pick-none": "4d82dd7e29d6",
-  "palettes.plugin-pick-long": "52158b4165b5",
-  "palettes.plugin-text": "e18a787f1811",
-  "palettes.plugin-text-typed": "713c7035b9a8",
+  "palettes.omni-bar": "8b48049c9107",
+  "palettes.omni-bar-panes": "12acfba6adf3",
+  "palettes.omni-bar-one-pane": "4486d2d08c3c",
+  "palettes.omni-bar-actions": "5f969784a7c4",
+  "palettes.omni-bar-more-actions": "ca70d27111e5",
+  "palettes.omni-bar-split": "094554e20c88",
+  "palettes.omni-bar-none": "8ab6c8cd4238",
+  "palettes.omni-bar-long": "2b4949165c55",
+  "palettes.plugin-pick": "596f5e2d2975",
+  "palettes.plugin-pick-typed": "fb6866712c8d",
+  "palettes.plugin-pick-none": "5aa7a7e98410",
+  "palettes.plugin-pick-long": "9293c3816dee",
+  "palettes.plugin-text": "e2449aa2e5ba",
+  "palettes.plugin-text-typed": "c83dad2d3514",
+  "palettes.plugin-answer-kept": "a2b9a6cc4267",
+  "palettes.plugin-pick-several": "810bbdc6ec63",
+  "palettes.plugin-pick-several-none": "1304b04032d6",
+  "palettes.plugin-confirm": "cfc1330afddf",
+  "palettes.plugin-confirm-danger": "a44aa685377e",
+  "palettes.plugin-confirm-type": "3e5a101c82b0",
+  "palettes.plugin-confirm-typed": "4fe2df0caf47",
   "palettes.shortcuts": "d254ec4f8943",
   "palettes.shortcuts-unbound": "e1ac365769c9",
-  "dialogs.close-agent": "67ccb2cde9f4",
-  "dialogs.close-agent-no-session": "38fdb96fdf3f",
-  "dialogs.close-pane-with-helpers": "45ff7eafd579",
-  "dialogs.close-named-long": "554294467c6d",
-  "dialogs.close-tab-one-agent": "10448b5570d8",
-  "dialogs.close-tab": "105cbaa6ef5b",
-  "dialogs.quit": "c80c1707e8ea",
-  "dialogs.quit-one": "03fae6c5b358",
-  "dialogs.quit-found-running": "c5dac7b22b4b",
-  "dialogs.quit-empty": "9d2edfcf231c",
-  "dialogs.quit-no-machines": "3f85837cf132",
-  "dialogs.restart-agent": "735ccb9e9e48",
-  "dialogs.restart-no-session": "e84e0805aedc",
-  "dialogs.delete-group": "c5c67ebfff14",
-  "dialogs.rename-pane": "82ad39cf8c3c",
-  "dialogs.rename-named-pane": "1cdbeceac068",
-  "dialogs.rename-tab": "4e18753453e3",
-  "dialogs.custom-color": "4d16f27e43cf",
-  "dialogs.custom-color-refused": "0633d6735b78",
-  "dialogs.paste": "7d7ee92601c7",
-  "dialogs.paste-long": "0455e92bf908",
-  "dialogs.open-link": "39f6b35f7419",
-  "dialogs.link-failed": "0be7700bc63a",
-  "dialogs.image-paste-failed": "4e11b80ab7e5",
-  "dialogs.file-drop-failed": "8c2522719d81",
-  "dialogs.clear-website-data": "c9cdb0b31b5e",
-  "dialogs.upgrade-elsewhere": "0d69e6045572",
-  "dialogs.upgrade-checkout": "89f53e6ebe08",
-  "dialogs.upgrade-no-installer": "e3230128b9b4",
-  "dialogs.upgrade-unknown-place": "1416c6b228a0",
-  "dialogs.name-taken": "aa00641ea8eb",
-  "dialogs.machine-unreachable": "19cf72baf144",
-  "dialogs.window-status": "8d201840fa4e",
-  "dialogs.page-alert": "b20fd8578190",
-  "dialogs.page-alert-again": "d75a18bee3d3",
-  "dialogs.page-confirm": "02271b0dd787",
-  "dialogs.page-prompt": "40d4602536a2",
-  "setup.welcome": "1698f38202fe",
+  "dialogs.close-agent": "69e2ee89704a",
+  "dialogs.close-agent-no-session": "bc02e1c08dfd",
+  "dialogs.close-pane-with-helpers": "c7bb18111241",
+  "dialogs.close-named-long": "fdbfd0138686",
+  "dialogs.close-tab-one-agent": "ba21a316d669",
+  "dialogs.close-tab": "1b307c84f6a3",
+  "dialogs.quit": "5ee592ca9c23",
+  "dialogs.quit-one": "a05b0c4633bc",
+  "dialogs.quit-found-running": "963d80c59ad1",
+  "dialogs.quit-empty": "1cb071ace1c8",
+  "dialogs.quit-no-machines": "dce745d4996d",
+  "dialogs.restart-agent": "6ae5be122ea0",
+  "dialogs.restart-no-session": "c5152219542b",
+  "dialogs.delete-group": "5603d3ef7977",
+  "dialogs.rename-pane": "fb11177c5581",
+  "dialogs.rename-named-pane": "bf056235c8ef",
+  "dialogs.rename-tab": "3d930bbf057b",
+  "dialogs.custom-color": "fe96ceb93c5c",
+  "dialogs.custom-color-refused": "46957dedff45",
+  "dialogs.paste": "d5db8abdd435",
+  "dialogs.paste-long": "3a769844d839",
+  "dialogs.open-link": "87d0a648f97f",
+  "dialogs.link-failed": "9b896e584cc9",
+  "dialogs.image-paste-failed": "1e76954a188c",
+  "dialogs.file-drop-failed": "981f5c99bc68",
+  "dialogs.clear-website-data": "31e186f96b8c",
+  "dialogs.upgrade-elsewhere": "e00e59a6641d",
+  "dialogs.upgrade-checkout": "778b1f6d7cd3",
+  "dialogs.upgrade-no-installer": "5fa53cfea985",
+  "dialogs.upgrade-unknown-place": "267c38b641bd",
+  "dialogs.name-taken": "cfd766888bef",
+  "dialogs.machine-unreachable": "648acdfd24f3",
+  "dialogs.window-status": "eabbbfe5c0be",
+  "dialogs.page-alert": "de847f56642d",
+  "dialogs.page-alert-again": "7f7ae26fe3d4",
+  "dialogs.page-confirm": "57c6f16ede84",
+  "dialogs.page-prompt": "705d1cc1f06b",
+  "setup.welcome": "23eaa84674a5",
   "setup.permissions": "6d9879fc9370",
   "setup.permissions-refused": "692e3f405dd1",
   "setup.permissions-changed": "668ba35f9f02",
@@ -2236,30 +4093,40 @@
   "setup.shortcuts-no-tour": "bd975d0867b4",
   "setup.shortcuts-restart": "209ba5be0002",
   "setup.shortcuts-custom": "602d64775648",
-  "setup.tour-welcome": "3911b1efb63f",
-  "setup.tour-split": "971bbbcace6e",
-  "setup.tour-sidebar": "83676e67ad0e",
-  "setup.tour-zoom": "c326977b2cf7",
-  "setup.tour-omni-bar": "563d0202595e",
-  "setup.tour-agents-starting": "18b114e02c79",
-  "setup.tour-agents": "57f9f4e490d7",
-  "setup.tour-agents-failed": "cc243e0c6644",
-  "setup.tour-helpers-starting": "0c6f0106f113",
-  "setup.tour-helpers": "347e3b59c96f",
-  "setup.tour-helpers-replied": "9bed94725fc3",
-  "setup.tour-helpers-overdue": "6c340dfe0cfb",
-  "setup.tour-canvas-opening": "e05c7fc0ff55",
-  "setup.tour-canvas": "7aa65d1ef71a",
-  "setup.tour-answer": "32cdd9f27af4",
-  "setup.tour-programmable": "5a02a6f6a6c1",
-  "setup.tour-programmable-spotlight": "bc0faa998941",
-  "setup.tour-snippet": "41a6dc68eca1",
-  "setup.tour-snippet-run": "cdaf4cd9e9a5",
-  "setup.tour-finish": "2ca70d62c362",
-  "setup.tour-closing": "96c987f47344",
-  "setup.tour-pane-closed": "6d3a95de5ad9",
-  "setup.tour-tab-moved": "339b5ae1e91b",
-  "setup.tour-select-a-pane": "a19fb2a840b4",
+  "setup.tour-welcome": "0b5c3455cf2d",
+  "setup.tour-split": "08e7a3ecb542",
+  "setup.tour-sidebar": "430967c9e37b",
+  "setup.tour-zoom": "05dcd4f09e3a",
+  "setup.tour-zoomed": "ad52ae3065ad",
+  "setup.tour-zoomed-other": "2e63e4d3b0b8",
+  "setup.tour-omni-bar": "68e3f1039566",
+  "setup.tour-floated-other": "84b3e121b814",
+  "setup.tour-floated-in-window": "136e6435d8e3",
+  "setup.tour-agents-opening": "a532a26b613f",
+  "setup.tour-agents-starting": "91e5ea77615e",
+  "setup.tour-agents": "2f324b673cf0",
+  "setup.tour-agents-done": "b5fc89ce7044",
+  "setup.tour-agents-failed": "1dbe1165edff",
+  "setup.tour-helpers-starting": "31ed2669ec49",
+  "setup.tour-helpers": "7583f7633ca8",
+  "setup.tour-helpers-replied": "38441fcd29aa",
+  "setup.tour-helpers-overdue": "de97e4162e5e",
+  "setup.tour-canvas-opening": "d93f8e55d41d",
+  "setup.tour-canvas": "c7550ad6381e",
+  "setup.tour-canvas-replied": "bfb76b105f19",
+  "setup.tour-answer-starting": "006b5b391015",
+  "setup.tour-answer": "0ed0338bf6f3",
+  "setup.tour-answer-hidden": "6a41113f419e",
+  "setup.tour-answered": "90df2096fc68",
+  "setup.tour-programmable": "1eb26b6f2d13",
+  "setup.tour-programmable-spotlight": "1a2dc7c32811",
+  "setup.tour-snippet": "46220b02493a",
+  "setup.tour-snippet-run": "4b9f3fe3a044",
+  "setup.tour-finish": "5bb9361493d2",
+  "setup.tour-closing": "f3995b5db808",
+  "setup.tour-pane-closed": "ad2541d8472c",
+  "setup.tour-tab-moved": "1cb7792ffc6b",
+  "setup.tour-select-a-pane": "229c1aad96ea",
   "menus.app": "7628a2fe369b",
   "menus.edit": "27c3d5f1034c",
   "menus.window": "69355e15c97a",
@@ -2276,7 +4143,7 @@
   "menus.pane-closed": "78bfac334f64",
   "menus.pane-closed-empty": "845a4c17f670",
   "menus.view": "f175c04220b1",
-  "menus.help": "9006cc90686f",
+  "menus.help": "62936fea7218",
   "menus.agent-pane": "bdaad7111a22",
   "menus.agent-pane-conversations": "4365eec7afec",
   "menus.split-onto-machine": "0fff172b1e51",
@@ -2449,6 +4316,7 @@
   "panes.link.opened-from": "309543e8e259",
   "panes.link.opened-more": "ea8c7f485505",
   "panes.link.opened-icon": "7a1e0a3de96a",
+  "panes.drag.out": "52dca68f34b9",
   "canvas.strip.back": "76900f1bfd16",
   "canvas.strip.forward": "f1c65e14817e",
   "canvas.strip.reload": "bdc090ec61e3",
@@ -2527,6 +4395,7 @@
   "attention.native.blocked": "dc1d6b3d8bd5",
   "attention.native.stuck": "804386ce0f39",
   "attention.native.done": "6036aa0d08fb",
+  "attention.native.failed": "372e641ca7c2",
   "attention.native.notified": "ee9bdca5eeeb",
   "attention.native.fallback": "db4113f70adb",
   "attention.native.messages": "b9e6774909cf",
@@ -2688,6 +4557,7 @@
   "messaging.thread.folded-help": "24f643d8e82e",
   "messaging.thread.folded-times": "ba318cc195ce",
   "messaging.thread.unread": "1b9f384c1436",
+  "messaging.thread.new-below": "885674ab8b62",
   "messaging.thread.to": "0c5935596f24",
   "messaging.thread.to-you": "86679ce65a60",
   "messaging.thread.show-all": "2150d8df37e4",
@@ -2736,10 +4606,15 @@
   "messaging.sent.unreachable": "06015d9aee22",
   "messaging.sent.nobody": "e59af4274b2d",
   "messaging.sent.for-human": "e4b544b802d7",
+  "messaging.sent.to-zeno": "f5222db2552f",
+  "messaging.sent.to-zeno-words": "f9b71e06b63e",
+  "messaging.sent.to-zeno-woke": "0bacd7ee15e5",
   "messaging.sent.kept-unanswered": "73c451d316fd",
   "messaging.sent.kept": "b43b20e5a543",
   "messaging.sent.maybe": "5ef2bd321994",
   "messaging.sent.no-answer": "568fa3076326",
+  "messaging.sent.no-answer-changed": "7f6fbcae1d3a",
+  "messaging.sent.no-answer-read": "5ccbd095c84b",
   "messaging.sent.no-daemon": "903948fd14c9",
   "messaging.sent.disconnected": "7c9577ab2e77",
   "messaging.sent.empty": "09061e0c6fbf",
@@ -2765,6 +4640,20 @@
   "palettes.omni.hidden": "e564b4081d7a",
   "palettes.question.placeholder": "0356067be574",
   "palettes.question.search": "49c266baaaa7",
+  "palettes.question.none-match": "2df01a03ff43",
+  "palettes.question.none-selected": "557832355c85",
+  "palettes.question.selected": "529aacfdfd2b",
+  "palettes.question.hint-select": "8570302a444d",
+  "palettes.question.accept-none": "cce9ea24f2a2",
+  "palettes.question.accept": "8bdc5e84d42d",
+  "palettes.question.ticked": "d7cbbb688b2e",
+  "palettes.question.not-ticked": "5ad0f897690e",
+  "palettes.question.type-to-confirm": "bc6f3eccd839",
+  "palettes.question.cancel": "19766ed6ccb2",
+  "palettes.question.undelivered": "6f3b68da00bd",
+  "palettes.question.undelivered-handover": "d3eb226915ae",
+  "palettes.question.copy": "e21f935f11d7",
+  "palettes.question.discard": "eb1a70e39274",
   "palettes.shortcuts.title": "d38dd274b356",
   "palettes.shortcuts.newer": "459899509fa4",
   "palettes.shortcuts.editing": "fab4539d26e0",
@@ -2841,6 +4730,7 @@
   "dialogs.link.from-message": "2ae18324dcf6",
   "dialogs.link.from-card": "4d020fdbc42f",
   "dialogs.link.from-quick": "e7a6488fd7f5",
+  "dialogs.link.from-quick-plugin": "491e3ba6977a",
   "dialogs.link.opens-in": "7ab4e4db452f",
   "dialogs.link.unknown-app": "dc9fac55416e",
   "dialogs.link.confirm": "61fb677d3203",
@@ -2868,7 +4758,7 @@
   "dialogs.upgrade.headless": "47938838a6d4",
   "dialogs.upgrade.unknown-place": "ae40c41ee117",
   "dialogs.upgrade.not-bundle": "574415f72d7b",
-  "dialogs.upgrade.other-place": "701ab649fec3",
+  "dialogs.upgrade.other-place": "ff0f60b4fa25",
   "dialogs.upgrade.no-installer": "f4eb7ad52110",
   "dialogs.upgrade.no-way": "d859e1979446",
   "dialogs.upgrade.no-daemon": "e566d410566d",
@@ -2881,6 +4771,7 @@
   "dialogs.refused.show-helpers": "6d5aa4a1eb75",
   "dialogs.refused.hide-helpers": "e8b80670fb86",
   "dialogs.refused.split": "530be2cc86aa",
+  "dialogs.refused.new-window": "03e174e68fd4",
   "dialogs.refused.close": "705672a214b6",
   "dialogs.refused.reopen": "aee7d6632abb",
   "dialogs.refused.move": "8a0c19a4c445",
@@ -2910,7 +4801,7 @@
   "dialogs.reason.no-keyboard": "334e22832d37",
   "dialogs.reason.no-tab": "6cb4f318d062",
   "dialogs.reason.keyboard-moved": "61736fd6b471",
-  "dialogs.reason.daemon-refused": "99e5ced9cbd5",
+  "dialogs.reason.daemon-refused": "45a1369048cf",
   "dialogs.reason.daemon-silent": "e72f880e48dc",
   "dialogs.reason.pane-unconfirmed": "654ef21bb9af",
   "dialogs.reason.pane-gone": "41dda8ced40a",
@@ -2925,6 +4816,8 @@
   "dialogs.reason.focus-hidden": "e35063e6de8e",
   "dialogs.reason.move-no-daemon": "a36e6f287f20",
   "dialogs.reason.move-gone": "c4d10aff7bb6",
+  "dialogs.reason.no-new-window": "b940b447988b",
+  "dialogs.reason.new-window-tab-lost": "4e94ffaacf33",
   "dialogs.reason.move-machines": "4a7d23d3aea2",
   "dialogs.reason.carrier-away": "be275ad99925",
   "dialogs.reason.carrier-old": "eb0976067bdf",
@@ -3004,6 +4897,8 @@
   "dialogs.reason.action-no-result": "9a84153cc47e",
   "dialogs.reason.action-lost": "02c65259b6f1",
   "dialogs.reason.action-status": "d7d94333b5ec",
+  "dialogs.reason.action-selection": "53c172847f08",
+  "dialogs.reason.action-selection-large": "b431e2a24bac",
   "dialogs.reason.action-no-daemon": "971ab3594596",
   "dialogs.reason.action-detached": "2107b18d2c00",
   "dialogs.reason.action-unavailable": "dc7838fae946",
@@ -3167,29 +5062,45 @@
   "setup.tour.replay": "c8dae6371b33",
   "setup.tour.step": "adf4fa4c672f",
   "setup.tour.split": "4fefc22e2c4d",
-  "setup.tour.split-body": "59ccd0024652",
+  "setup.tour.split-body": "7d4298b7bcd4",
   "setup.tour.sidebar": "fab98e40b39f",
-  "setup.tour.sidebar-body": "51ea49f3b2d2",
+  "setup.tour.sidebar-body": "4f1f854cb54b",
   "setup.tour.zoom": "de0a2a1a7708",
-  "setup.tour.zoom-body": "732b51f6a030",
-  "setup.tour.omni": "423d42a9ded9",
-  "setup.tour.omni-body": "d913bc346ecd",
+  "setup.tour.zoom-body": "eea0a027e0e3",
+  "setup.tour.zoom-body-zoomed": "fee4de956461",
+  "setup.tour.zoom-body-other": "815e706347a9",
+  "setup.tour.omni": "2c3b8dd917e7",
+  "setup.tour.omni-body": "bb55d67520de",
+  "setup.tour.omni-body-window": "1c11c09060b4",
+  "setup.tour.omni-body-other": "3febe6d7f7c6",
   "setup.tour.agents": "683405b6708a",
-  "setup.tour.agents-body-none": "c69585ab6a95",
-  "setup.tour.agents-body": "71a49277be98",
+  "setup.tour.agents-body-none": "480f01d86f99",
+  "setup.tour.agents-start": "aed725fe3a93",
+  "setup.tour.agents-body": "f2b90d0aab28",
+  "setup.tour.agents-body-done": "63a1737417d7",
   "setup.tour.agents-starting": "36830da4b161",
   "setup.tour.helpers": "d2d67f099ec1",
-  "setup.tour.helpers-body": "145b794c4adc",
+  "setup.tour.helpers-body": "34b902b251b1",
+  "setup.tour.helpers-start": "dc0156b14aad",
+  "setup.tour.helpers-body-run": "383dafecee0f",
+  "setup.tour.helpers-body-done": "f857e894664b",
   "setup.tour.helpers-starting": "f2dcf6afbf4f",
   "setup.tour.helpers-checking": "4d916779aa26",
   "setup.tour.helpers-replied": "c64950414a78",
   "setup.tour.helpers-overdue": "b47e1bca4eec",
   "setup.tour.canvas": "eccee34432e2",
-  "setup.tour.canvas-body": "895850702157",
-  "setup.tour.canvas-opening": "75c212420883",
+  "setup.tour.canvas-body-none": "848bcfcad2e5",
+  "setup.tour.canvas-open": "65d0ffea0f4b",
+  "setup.tour.canvas-body": "d00ef33c8ed2",
+  "setup.tour.canvas-body-done": "d93d67c95923",
+  "setup.tour.canvas-opening": "c611eeae7441",
   "setup.tour.answer": "c5464e684afc",
-  "setup.tour.answer-body-none": "b7063a93afec",
-  "setup.tour.answer-body": "4cbd48b76e36",
+  "setup.tour.answer-body-none": "33216075c6bf",
+  "setup.tour.answer-start": "c69dfdc674dc",
+  "setup.tour.answer-body": "c6060d99d4dc",
+  "setup.tour.answer-body-hidden": "402e62485981",
+  "setup.tour.answer-body-done": "d03b612e63de",
+  "setup.tour.second-opening": "91911595c580",
   "setup.tour.programmable": "20593973b757",
   "setup.tour.programmable-body": "eb2a0b87b3b7",
   "setup.tour.spotlight": "69bbc188e14f",
@@ -3223,11 +5134,9 @@
   "setup.canvas.subtitle": "93d6691e4cd7",
   "setup.canvas.ttl": "69d08d2f5f58",
   "setup.canvas.low": "ba13e1e74457",
-  "setup.canvas.low-detail": "9794e2baa855",
   "setup.canvas.medium": "17b2d4b0499f",
-  "setup.canvas.medium-detail": "67edbcd01752",
   "setup.canvas.high": "4682a7f79721",
-  "setup.canvas.high-detail": "39eaeaa85e55",
+  "setup.canvas.risk-detail": "9fd80141ed2e",
   "setup.canvas.reply": "798a267f3e88",
   "setup.canvas.sending": "286a3af7348e",
   "setup.canvas.sent": "07b235848dde",
@@ -3263,57 +5172,66 @@
   "setup.recover.cancel": "19766ed6ccb2",
   "setup.fail.starting": "fb67b4ec8657",
   "setup.fail.closing": "ff831dd4f0e8",
-  "setup.fail.in-progress": "fbe6e3668bca",
   "setup.fail.none": "7bc868fe87c2",
   "setup.fail.spotlight": "04d75e2dfd03",
   "setup.fail.unavailable": "c25d2bcb8dd4",
   "setup.fail.window": "44fe8720f2c1",
   "setup.fail.save": "85f4853eff5a",
   "setup.fail.card": "4e9e7271e0b6",
-  "setup.fail.go-on": "dc8de3eb0653",
+  "setup.fail.go-on": "ad01073e30b8",
   "setup.fail.agent": "929ac206a618",
   "setup.fail.agent-reason": "1362ae04e2a7",
   "setup.fail.agent-write": "468a85456835",
-  "setup.fail.helper": "4d09d099850c",
-  "setup.fail.helper-reason": "b7994e2d6cc2",
-  "setup.fail.canvas": "518037b9143b",
-  "setup.fail.canvas-reason": "0499658a8f8b",
-  "setup.fail.canvas-build": "6b37be18906d",
-  "setup.fail.question": "78a909febc38",
-  "setup.fail.question-reason": "77ee58493b48",
-  "setup.demo.audit-line-1": "f802bbdade6f",
-  "setup.demo.audit-line-2": "8e2f2624292f",
+  "setup.fail.helper": "da96e4fc443f",
+  "setup.fail.helper-reason": "1e55b359cb01",
+  "setup.fail.canvas": "76a78e90e7ee",
+  "setup.fail.canvas-reason": "4220d2b71176",
+  "setup.fail.canvas-build": "60195c3c988c",
+  "setup.fail.question": "c6d0206136f5",
+  "setup.fail.question-reason": "f65230ba4c08",
+  "setup.fail.second-pane": "2aa5eea32201",
+  "setup.demo.audit-line-1": "a49c30053a01",
+  "setup.demo.title": "1509cf814db9",
+  "setup.demo.box": "2aaf1c787714",
+  "setup.demo.audit-line-2": "1c6683db33e9",
   "setup.demo.audit-status-1": "33cdf9e885e1",
-  "setup.demo.audit-line-3": "5310b5b4ba0c",
+  "setup.demo.audit-line-3": "724a3486befd",
   "setup.demo.audit-status-2": "bfe11e1df3cb",
-  "setup.demo.audit-line-4": "61673b202283",
+  "setup.demo.audit-line-4": "f00c455c6c84",
   "setup.demo.audit-status-3": "45c96a1afd1c",
-  "setup.demo.audit-line-5": "41a9d68e15a4",
-  "setup.demo.audit-line-6": "9a9ff8bb6526",
+  "setup.demo.audit-line-5": "3022835d0d78",
+  "setup.demo.audit-line-6": "115722dd610e",
+  "setup.demo.audit-line-7": "6b1e19d54b85",
   "setup.demo.audit-status-4": "94b6b06fed51",
-  "setup.demo.helper-line-1": "c0dd16489816",
-  "setup.demo.helper-line-2": "7e6bd571bd21",
-  "setup.demo.helper-line-3": "65826ca084eb",
+  "setup.demo.helper-line-1": "7431554d2344",
+  "setup.demo.helper-line-2": "82d8a933c331",
+  "setup.demo.helper-line-3": "a2618915daf4",
+  "setup.demo.helper-line-4": "427dadbd6ae4",
   "setup.demo.helper-status-1": "c11c0a5a07ba",
-  "setup.demo.woken-line-1": "5aa0c20ab4bb",
-  "setup.demo.woken-line-2": "3017de51487a",
+  "setup.demo.woken-line-1": "b9e745d4bb20",
+  "setup.demo.woken-line-2": "990ec9920f2f",
   "setup.demo.woken-status-1": "d4279704813a",
-  "setup.demo.canvas-line-1": "a75ee8fc9a2c",
+  "setup.demo.canvas-line-1": "0c4ce1d6b463",
+  "setup.demo.canvas-line-2": "a6b9585e7e81",
   "setup.demo.canvas-status-1": "8ecb00f769ea",
-  "setup.demo.ask-line-1": "11510944d9f0",
-  "setup.demo.ask-line-2": "8046eb248bf8",
-  "setup.demo.ask-line-3": "e3d919dfbebb",
-  "setup.demo.ask-line-4": "c1ed4d26f9c8",
-  "setup.demo.ask-line-5": "c3aeceb8635f",
-  "setup.demo.answered-line-1": "11f86661ab54",
+  "setup.demo.ask-line-1": "3c6fd38190ef",
+  "setup.demo.ask-line-2": "ec5a00e1610b",
+  "setup.demo.ask-line-3": "568413581591",
+  "setup.demo.ask-status-1": "63b96268ea75",
+  "setup.demo.ask-line-4": "8b0ef0bd7a7b",
+  "setup.demo.ask-line-5": "3f1b0ddca32b",
+  "setup.demo.answered-line-1": "77b0fc6302e1",
   "setup.demo.answered-line-2": "6ae55d41b729",
-  "setup.demo.answered-line-3": "b3e242409e94",
-  "setup.demo.answered-line-4": "43702cbf53c7",
+  "setup.demo.answered-line-3": "baad217feb4b",
+  "setup.demo.answered-line-4": "8b897223c9fd",
   "setup.demo.answered-status-1": "bf104927d1fe",
-  "setup.demo.reset-line-1": "1703095b1be0",
-  "setup.demo.reviewer-150": "e83536ee0817",
-  "setup.demo.reviewer-151": "e2376c482fb9",
-  "setup.demo.reviewer-153": "3e2b0a874f78",
+  "setup.demo.reset-line-1": "ff8ad24258f0",
+  "setup.demo.reviewer-150": "9b45bd646437",
+  "setup.demo.reviewer-title": "dab572f93351",
+  "setup.demo.reviewer-151": "107c8e33ded2",
+  "setup.demo.reviewer-status-1": "9bf956578c80",
+  "setup.demo.reviewer-153": "0946c5aa155f",
+  "setup.demo.reviewer-status-2": "eb8b62cc7174",
   "setup.demo.reviewer-155": "6dec394d2f1b",
   "menus.app.upgrade": "6a6156c15c25",
   "menus.app.quit": "5ce3892470c6",
@@ -3437,7 +5355,7 @@
   "menus.help.title": "b79cac926e0b",
   "menus.help.set-up-zeno": "4537d90fc427",
   "menus.help.show-shortcuts": "d38dd274b356",
-  "menus.help.tour": "b86a2fa13b94",
+  "menus.help.tour": "59d9e8e73d1a",
   "menus.plugins.title": "9514b7ff4860",
   "menus.pane-menu.copy": "e21f935f11d7",
   "menus.pane-menu.paste": "f3380f7b44bd",
@@ -3470,7 +5388,9 @@
   "config.config.kept-running": "6e742a6dbbc2",
   "config.config.daemon-waits": "463275a5ecb9",
   "config.config.files": "bbabd0ef8915",
-  "config.config.unknown-key": "045942a52c98",
+  "config.config.unknown-key": "57d2278a37e8",
+  "config.config.did-you-mean": "49982fa9b5a0",
+  "config.config.release-track": "a820260ba176",
   "config.config.not-block": "e6b2927f8eed",
   "config.config.not-string": "00c292e1b203",
   "config.config.not-list": "be4828df4539",
@@ -3786,6 +5706,14 @@
   "agents.helper.idle.wait-declared": "bfa3b0605c02",
   "agents.helper.idle.wait-on-screen": "cfa308b67ad8",
   "agents.helper.idle.unknown": "22d09c0e64f2",
+  "agents.helper.lost-prompt": "d2c0046f5df1",
+  "agents.helper.lost-prompt-typed": "148d999c0031",
+  "agents.helper.lost-prompt.context-moved": "c74bf3704039",
+  "agents.helper.lost-prompt.unexpected": "a683d9e801dc",
+  "agents.helper.lost-prompt.first-not-taken": "039f9e781269",
+  "agents.helper.lost-prompt.not-taken": "5ecc16bc2751",
+  "agents.helper.lost-prompt.out-of-time": "a3b4377eb40f",
+  "agents.helper.lost-prompt.agent-left": "8b9160b837d1",
   "agents.stall.unread": "353bd41100d7",
   "agents.stall.interrupted": "06cf164a3293",
   "agents.stall.why.unreachable": "b96d32bce09f",
@@ -3995,6 +5923,7 @@
   "cli.help.canvas-write": "eeaaf8a8e94b",
   "cli.help.canvas-read": "3233275198d7",
   "cli.help.canvas-screenshot": "18f43357e344",
+  "cli.help.canvas-scroll": "fc4e12414b94",
   "cli.help.canvas-emit": "c701bd969fe9",
   "cli.help.canvas-reload": "aa35fb2cc9b0",
   "cli.help.canvas-back": "6216043b2729",
@@ -4163,10 +6092,14 @@
   "cli.window.machine.plugin": "b73b353f047f",
   "cli.window.machine.stale-adapter": "e0531bb19b5a",
   "cli.window.machine.unchecked-adapter": "1cae28a4937e",
+  "cli.window.closed-windows": "b7d5db4d8297",
+  "cli.window.not-in-sidebar": "b6c6c84ddbc1",
   "cli.window.list.none-listening": "5f5c979355b7",
   "cli.window.list.none-open": "a079d6538ac9",
   "cli.window.list.none-closed": "3c01482040ad",
   "cli.window.list.counts": "de93f8058543",
+  "cli.window.list.counts-asking": "b6dddb53a1cf",
+  "cli.window.list.counts-one-asking": "1fbe3ead56ca",
   "cli.window.close.two-names": "2eb19f84738e",
   "cli.window.close.last": "00a115d2f142",
   "cli.window.close.still-open": "48aac3a9b229",
@@ -4272,7 +6205,7 @@
   "cli.pane-reopen.with-named-parent": "eaaee733546e",
   "cli.pane-reopen.agent-resumed": "cc4a50f344bf",
   "cli.pane-reopen.agent-as-shell": "b7d871b54822",
-  "cli.pane-reopen.shell": "1b7870670d63",
+  "cli.pane-reopen.shell": "02d9c2bf22fc",
   "cli.pane-reopen.nothing": "320ef82ac9b3",
   "cli.pane-reopen.nothing-here": "f5c990181f2c",
   "cli.pane-reopen.unknown": "8b7518059c9c",
@@ -4326,7 +6259,21 @@
   "cli.canvas.focus-needs-window": "c70d8f0e8574",
   "cli.canvas.daemon-needs-window": "234ad0996f7c",
   "cli.canvas.urls-denied": "68fe552751dd",
-  "cli.canvas.not-drawn": "02dffec45965",
+  "cli.canvas.not-drawn": "5d65a2dbb27f",
+  "cli.canvas.window-too-old": "3a3e8dbeff8c",
+  "cli.canvas.nothing-to-picture": "6a4cd77a3b52",
+  "cli.canvas.scrolled": "7c5fb7f85fbd",
+  "cli.canvas.scroll-needs-window": "21a61511aee5",
+  "cli.canvas.scroll-zero": "6df06eb7792b",
+  "cli.canvas.scroll-above": "316226744467",
+  "cli.canvas.scroll-no-match": "4ee40b6839af",
+  "cli.canvas.scroll-not-drawn": "aec7806d37b4",
+  "cli.canvas.scroll-bad-place": "a0a4aaf94f82",
+  "cli.canvas.scroll-moved-on": "1145093b413b",
+  "cli.canvas.scroll-unanswered": "6e7fcf6ad9fa",
+  "cli.canvas.no-page": "532ee1158822",
+  "cli.canvas.full-page-old": "9e05ca18a8fe",
+  "cli.canvas.full-page-large": "691803dc437b",
   "cli.open.empty": "b50e988c9d4b",
   "cli.open.no-scheme": "eba941817462",
   "cli.open.file": "206277ac2f56",
@@ -4576,6 +6523,10 @@
   "cli.plugin-logs.none-at-all": "9c9fb8fc8920",
   "cli.plugin-reload.unknown": "238682f380d6",
   "cli.plugin-reload.not-loaded": "89246a3f0879",
+  "cli.plugin.not-running": "e820eccbb679",
+  "cli.plugin.not-running-off": "10daec88c2e0",
+  "cli.plugin.not-running-failed": "6ccef7681ced",
+  "cli.plugin.not-running-stopped": "6729f793ce4a",
   "cli.action.needs-window": "e889b619dad1",
   "cli.action.bad-argument": "4f0df6e152f8",
   "cli.action.ambiguous": "ee86b02fa1b3",
@@ -4640,21 +6591,37 @@
   "cli.reload.old-link-rules": "bf78c0f194f0",
   "cli.upgrade.not-started": "3a31817e14f9",
   "cli.upgrade.not-installed": "a1bc65707b00",
-  "cli.upgrade.current": "51227ff86fc7",
-  "cli.upgrade.downloading": "0223308ce292",
+  "cli.upgrade.unreachable": "96e8e5135651",
+  "cli.upgrade.already-running": "10d43487501f",
+  "cli.upgrade.old-macos": "4c07a3c0a525",
+  "cli.upgrade.wrong-chip": "3dc7023c6519",
+  "cli.upgrade.bad-track": "a4012adc12bc",
+  "cli.upgrade.not-downloaded": "4d5b374e7c2a",
+  "cli.upgrade.not-unpacked": "704e85cbda4b",
+  "cli.upgrade.not-signed": "2d7020b257f7",
+  "cli.upgrade.not-notarized": "db3dc7004491",
+  "cli.upgrade.current": "0496fba2ebb6",
+  "cli.upgrade.ahead": "f98be4018c28",
+  "cli.upgrade.same-numbers": "f7350d56b2f4",
+  "cli.upgrade.following": "78a7e7819b86",
+  "cli.upgrade.downloading": "ea0d25d11e49",
   "cli.upgrade.confirm": "c904d9d35e34",
-  "cli.upgrade.kept-staged": "f4a0a45342df",
-  "cli.upgrade.plan-quit": "19b0b9b20bd1",
+  "cli.upgrade.plan-quit": "44f4459d105e",
   "cli.upgrade.plan-agents": "552eeb356214",
   "cli.upgrade.plan-headless": "7c591abdf2b4",
   "cli.upgrade.did-not-quit": "83dd6a5f966e",
-  "cli.upgrade.put-back": "c44d3a4933bb",
+  "cli.upgrade.put-back": "15ff7b315750",
+  "cli.upgrade.not-copied": "3d5256bc3a7f",
+  "cli.upgrade.not-writable": "0d2735c9c32f",
+  "cli.upgrade.daemon-newer": "db877b3256a8",
   "cli.upgrade.done": "437642c57bc9",
   "cli.upgrade.handed-over": "c3ec85ff8564",
-  "cli.upgrade.fewer-panes": "18945649846d",
-  "cli.upgrade.daemon-unsure": "efa1830a0779",
+  "cli.upgrade.fewer-panes": "676a31829658",
+  "cli.upgrade.daemon-unsure": "cf5b42b23b42",
   "cli.upgrade.previous": "4277cb8364b3",
   "cli.upgrade.roll-back": "aea11e37b5d5",
+  "cli.upgrade.keep-old": "f1eb7e18a711",
+  "cli.upgrade.daemon-stays": "9fa8ae98d114",
   "cli.setup.hidden": "96a5c9a6f8e7",
   "cli.setup.no-config": "b5e23ebc489a",
   "cli.setup.no-theme": "833ee0150fe1",
