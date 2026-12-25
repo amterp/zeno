@@ -345,3 +345,28 @@ entry = "forward.list"
 field = "zeno.api.Answer.window_screenshot"
 minor = 16
 entry = "workspace.screenshot_window"
+
+[[fields]]
+field = "zeno.api.PluginActionWhen.owned"
+minor = 17
+entry = "plugin.actions.when.filters"
+
+[[fields]]
+field = "zeno.api.PluginActionWhen.directory"
+minor = 17
+entry = "plugin.actions.when.filters"
+
+[[fields]]
+field = "zeno.api.PluginActionWhen.parent"
+minor = 17
+entry = "plugin.actions.when.filters"
+
+[[fields]]
+field = "zeno.api.PluginActionWhen.helper"
+minor = 17
+entry = "plugin.actions.when.filters"
+
+[[fields]]
+field = "zeno.api.PluginActionWhen.alternatives"
+minor = 17
+entry = "plugin.actions.when.filters"

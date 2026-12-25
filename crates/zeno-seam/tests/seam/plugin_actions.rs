@@ -39,11 +39,14 @@ zeno.action("restart", { title = "Restart", interactive = true }, function()
 end)
 zeno.action("pane_target", {
   menus = { "pane", "agent_row" }, pane = "required",
-  when = { kind = "terminal", quiet = false },
+  when = { { kind = "canvas" }, { kind = "terminal", quiet = false, owned = true, helper = false } },
 }, function(ctx) return ctx.pane.pane end)
 zeno.action("tab_target", {
   menus = { "tab" }, when = { hidden = false, daemon = "local" },
 }, function(ctx) return ctx.tab .. "@" .. ctx.daemon end)
+zeno.action("never_under", {
+  menus = { "pane" }, when = { { directory = "/nowhere" }, { helper = true }, { owned = false } },
+}, function() end)
 zeno.action("never", { menus = { "omni", "pane" }, when = { kind = "canvas" } }, function() end)
 zeno.action("private-panes", { title = "Open scratch panes" }, function()
   local shell = zeno.pane.new{operation = "scratch", hidden = true, show_in_sidebar = false, await = true}

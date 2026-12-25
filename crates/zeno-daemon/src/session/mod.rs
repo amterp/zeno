@@ -1005,6 +1005,7 @@ impl Session {
         let mut snapshot = self.snapshot();
         if let Some(actions) = &mut snapshot.plugin_actions {
             crate::overlays::filter_rules(actions, self.overlay_features(asker.id));
+            crate::plugins::actions::hide_unreadable(actions, asker.protocol_minor);
         }
         Reply { detail: Some(Box::new(Detail::Snapshot(snapshot))), ..Reply::done() }
     }
@@ -1239,6 +1240,7 @@ impl Session {
         let mut snapshot = self.snapshot();
         if let Some(actions) = &mut snapshot.plugin_actions {
             crate::overlays::filter_rules(actions, features);
+            crate::plugins::actions::hide_unreadable(actions, asker.protocol_minor);
         }
         Reply { detail: Some(Box::new(Detail::Snapshot(snapshot))), ..Reply::done() }
     }

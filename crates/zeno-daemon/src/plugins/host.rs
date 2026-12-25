@@ -218,6 +218,9 @@ impl Host for DaemonHost {
             messages.plugin_groups(&mut world);
             world.person.in_reach = messages.helper_facts.person_in_reach;
         }
+        if shared.lock().workspace().is_none() {
+            world.workstation = crate::messages::human_home_elsewhere(&shared);
+        }
         world.machine = self.machine.clone();
         world.machines.push(MachineStatus {
             daemon: self.machine.daemon.clone(),

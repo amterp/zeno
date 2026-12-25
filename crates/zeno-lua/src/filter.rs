@@ -1,153 +1,152 @@
-//! The pane filter `zeno.panes`, `zeno.watch_panes` and `zeno.again` share
-//! (`docs/contracts.md`, section 5.3).
+//! Holds a pane filter against a pane as a plugin's handler sees it.
 
 use zeno_api::pane::Kind;
+use zeno_core::AgentState;
+use zeno_core::pane_filter::FilterSubject;
+use zeno_core::plugin_action::ActionPaneKind;
 
-use crate::host::{Json, Pane};
+use crate::host::{Pane, World};
 
-const FILTERS: &str = "owned, harness, state, kind, directory, parent and helper";
-
-/// Which panes are meant: every field given must match.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Filter {
-    owned: Option<bool>,
-    harness: Option<String>,
-    state: Option<String>,
-    kind: Option<String>,
-    /// The parent's pane id.
-    parent: Option<String>,
-    /// Whether the pane has a parent.
-    helper: Option<bool>,
-    /// A directory the pane's is, or is under. `~/` stands for the home of the plugin's machine.
-    directory: Option<String>,
+/// A pane in the world a handler sees.
+pub(crate) struct Seen<'a> {
+    pub(crate) pane: &'a Pane,
+    pub(crate) world: &'a World,
 }
 
-impl Filter {
-    /// Reads a filter a plugin wrote. `what` names the call, for the error.
-    pub(crate) fn parse(what: &str, given: &Json) -> Result<Filter, String> {
-        let fields = match given {
-            Json::Null => return Ok(Filter::default()),
-            Json::Object(fields) => fields,
-            _ => return Err(format!("{what}: expected a table of filters")),
-        };
-        let mut filter = Filter::default();
-        for (name, value) in fields {
-            let text = || match value {
-                Json::String(text) => Ok(Some(text.clone())),
-                _ => Err(format!("{what}: the filter `{name}` must be a string, and is {value}")),
-            };
-            let flag = || match value {
-                Json::Bool(flag) => Ok(Some(*flag)),
-                _ => Err(format!(
-                    "{what}: the filter `{name}` must be true or false, and is {value}"
-                )),
-            };
-            match name.as_str() {
-                "owned" => filter.owned = flag()?,
-                "harness" => filter.harness = text()?,
-                "state" => filter.state = text()?,
-                "kind" => filter.kind = text()?,
-                "parent" => filter.parent = text()?,
-                "helper" => filter.helper = flag()?,
-                "directory" => filter.directory = text()?,
-                other => {
-                    return Err(format!(
-                        "{what}: `{other}` is not a filter. The filters are {FILTERS}"
-                    ));
-                }
-            }
+impl FilterSubject for Seen<'_> {
+    fn kind(&self) -> Option<ActionPaneKind> {
+        self.pane.record.kind.as_ref().map(|kind| match kind {
+            Kind::Terminal(_) => ActionPaneKind::Terminal,
+            Kind::Canvas(_) => ActionPaneKind::Canvas,
+            Kind::Conversation(_) => ActionPaneKind::Conversation,
+        })
+    }
+
+    fn harness(&self) -> Option<&str> {
+        self.pane.record.harness.as_deref()
+    }
+
+    fn state(&self) -> Option<AgentState> {
+        Some(AgentState::from_backend(&self.pane.state_word()))
+    }
+
+    fn directory(&self) -> Option<&str> {
+        Some(&self.pane.record.directory)
+    }
+
+    fn owned(&self) -> bool {
+        self.pane.owned
+    }
+
+    fn on_workstation(&self) -> bool {
+        match &self.world.workstation {
+            None => self.pane.owned,
+            Some(machine) => !self.pane.owned && self.pane.machine == *machine,
         }
-        Ok(filter)
     }
 
-    /// Whether `pane` is one of the panes meant. `home` is what `~/` in a directory stands for.
-    pub(crate) fn matches(&self, pane: &Pane, home: &str) -> bool {
-        let is = |wanted: &Option<String>, held: Option<&str>| {
-            wanted.as_deref().is_none_or(|wanted| held == Some(wanted))
-        };
-        let record = &pane.record;
-        let kind = record.kind.as_ref().map(|kind| match kind {
-            Kind::Terminal(_) => "terminal",
-            Kind::Canvas(_) => "canvas",
-            Kind::Conversation(_) => "conversation",
-        });
-        self.owned.is_none_or(|owned| pane.owned == owned)
-            && is(&self.harness, record.harness.as_deref())
-            && self.state.as_deref().is_none_or(|state| pane.state_word() == state)
-            && is(&self.kind, kind)
-            && is(&self.parent, record.parent.as_deref())
-            && self.helper.is_none_or(|helper| record.parent.is_some() == helper)
-            && self.directory.as_deref().is_none_or(|wanted| under(&record.directory, wanted, home))
+    fn runs_on(&self, daemon: &str) -> bool {
+        self.pane.machine == daemon
+            || self.pane.record.source.as_ref().is_some_and(|source| source.daemon == daemon)
     }
-}
 
-fn under(directory: &str, wanted: &str, home: &str) -> bool {
-    let expanded = match wanted.strip_prefix("~/") {
-        Some(below_home) => format!("{home}/{below_home}"),
-        None => wanted.to_string(),
-    };
-    let wanted = expanded.strip_suffix('/').unwrap_or(&expanded);
-    directory == wanted
-        || directory.strip_prefix(wanted).is_some_and(|below| below.starts_with('/'))
+    fn parent(&self) -> Option<Option<&str>> {
+        Some(self.pane.record.parent.as_deref())
+    }
+
+    fn floating(&self) -> Option<bool> {
+        Some(self.pane.floating.is_some())
+    }
+
+    fn hidden(&self) -> Option<bool> {
+        Some(self.pane.record.hidden)
+    }
+
+    fn quiet(&self) -> Option<bool> {
+        Some(self.pane.record.quiet)
+    }
+
+    fn has_decoration(&self, key: &str) -> bool {
+        self.pane.record.decorations.iter().any(|held| held.key == key)
+    }
+
+    fn home(&self) -> Option<&str> {
+        Some(&self.world.machine.home)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use conformance::{CaseError, Conformance, fields};
+    use serde_json::{Value as Json, json};
+    use zeno_core::pane_filter::PaneFilter;
 
     use super::*;
+    use crate::host::Machine;
 
-    fn pane() -> Pane {
-        Pane {
-            record: zeno_api::Pane {
-                pane: "p1".to_string(),
-                directory: "/home/test/src/zeno".to_string(),
-                harness: Some("claude".to_string()),
-                state: zeno_api::PaneState::Idle.into(),
-                parent: Some("p0".to_string()),
-                ..zeno_api::Pane::default()
-            },
-            owned: true,
-            machine: String::new(),
-            floating: None,
-        }
-    }
-
-    fn matches(filter: &Json) -> bool {
-        Filter::parse("zeno.panes", filter).expect("a filter").matches(&pane(), "/home/test")
-    }
-
+    /// The same cases a menu answers in zeno-core's tests.
     #[test]
-    fn every_field_given_must_match() {
-        assert!(matches(&Json::Null));
-        assert!(matches(&json!({})));
-        assert!(matches(&json!({ "owned": true, "harness": "claude", "state": "idle" })));
-        assert!(!matches(&json!({ "owned": true, "harness": "codex" })));
-        assert!(!matches(&json!({ "owned": false })));
-        assert!(matches(&json!({ "parent": "p0", "helper": true })));
-        assert!(!matches(&json!({ "parent": "p9" })));
-        assert!(!matches(&json!({ "helper": false })));
-        assert!(!matches(&json!({ "kind": "canvas" })));
-    }
-
-    #[test]
-    fn a_directory_matches_itself_and_what_is_under_it() {
-        assert!(matches(&json!({ "directory": "/home/test/src/zeno" })));
-        assert!(matches(&json!({ "directory": "/home/test/src/" })));
-        assert!(matches(&json!({ "directory": "~/src" })));
-        assert!(!matches(&json!({ "directory": "/home/test/src/mus" })));
-        assert!(!matches(&json!({ "directory": "~/other" })));
-    }
-
-    #[test]
-    fn an_unknown_filter_names_the_filters() {
-        let error = Filter::parse("zeno.panes", &json!({ "color": "red" })).unwrap_err();
-        assert_eq!(
-            error,
-            "zeno.panes: `color` is not a filter. The filters are owned, harness, state, kind, \
-             directory, parent and helper"
-        );
-        assert!(Filter::parse("zeno.panes", &json!({ "owned": "yes" })).is_err());
-        assert!(Filter::parse("zeno.panes", &json!([1])).is_err());
+    fn pane_filter_conformance() {
+        let corpus = Conformance::load("pane-filter.json");
+        let ran = corpus.run(|given| {
+            let filter = match PaneFilter::parse("zeno.panes", &given["filter"]) {
+                Ok(filter) => filter,
+                Err(refused) => return Ok(fields([("refused", Some(json!(refused)))])),
+            };
+            let of = given.get("pane").ok_or_else(|| CaseError::new("`pane` is missing"))?;
+            let text = |name: &str| of[name].as_str().map(str::to_owned);
+            let flag = |name: &str| of[name].as_bool().unwrap_or_default();
+            let machine = text("on").unwrap_or_else(|| "local".into());
+            let owned = of["owned"].as_bool().unwrap_or(true);
+            let state = text("state").unwrap_or_else(|| "unknown".into()).to_uppercase();
+            let state = zeno_api::PaneState::from_str_name(&format!("PANE_STATE_{state}"));
+            let pane = Pane {
+                record: zeno_api::Pane {
+                    pane: "p1".into(),
+                    directory: text("directory").unwrap_or_default(),
+                    harness: text("harness"),
+                    state: state.ok_or_else(|| CaseError::new("an unknown `state`"))?.into(),
+                    parent: text("parent"),
+                    hidden: flag("hidden"),
+                    quiet: flag("quiet"),
+                    kind: Some(match text("kind").as_deref() {
+                        Some("canvas") => Kind::Canvas(zeno_api::Canvas::default()),
+                        _ => Kind::Terminal(zeno_api::Terminal::default()),
+                    }),
+                    decorations: of["decorations"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|key| zeno_api::PaneDecoration {
+                            key: key.as_str().unwrap_or_default().into(),
+                            ..zeno_api::PaneDecoration::default()
+                        })
+                        .collect(),
+                    ..zeno_api::Pane::default()
+                },
+                owned,
+                floating: flag("floating").then_some(crate::workspace::PaneFloat {
+                    scope: crate::workspace::FloatScope::Tab,
+                    window: None,
+                    tab: None,
+                    rect: None,
+                    minimized: None,
+                    order: None,
+                }),
+                machine: machine.clone(),
+            };
+            let plugin_is_local = owned == (machine == "local");
+            let world = World {
+                machine: Machine { home: "/home/test".into(), ..Machine::default() },
+                workstation: (!plugin_is_local).then(|| "local".to_string()),
+                ..World::default()
+            };
+            let matches = filter.matches(&Seen { pane: &pane, world: &world });
+            Ok(fields([("matches", Some(json!(matches)))]))
+        });
+        assert_eq!(ran, corpus.cases.len());
+        assert!(ran > 0);
+        let nothing = PaneFilter::parse("zeno.panes", &Json::Null).unwrap();
+        assert_eq!(nothing, PaneFilter::default());
     }
 }

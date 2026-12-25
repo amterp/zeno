@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use mlua::Function;
 
 use crate::breaker::Breaker;
-use crate::filter::Filter;
+use zeno_core::pane_filter::PaneFilter;
+
+use crate::filter::Seen;
 use crate::host::{Json, Kind, Observation, Subject, World};
 use crate::plugin::Pattern;
 
@@ -24,7 +26,7 @@ struct Asked {
     /// Other panes whose change runs this one again.
     panes: BTreeSet<String>,
     /// Filters, each with the panes it matched when it was last compared.
-    filters: Vec<(Filter, BTreeSet<String>)>,
+    filters: Vec<(PaneFilter, BTreeSet<String>)>,
 }
 
 /// A run of a watch is for one pane, or for none when the watch has no filter.
@@ -33,7 +35,7 @@ type Run = Option<String>;
 pub(crate) struct Watch {
     patterns: Vec<Pattern>,
     /// None for `zeno.watch`, which runs once and for no pane.
-    filter: Option<Filter>,
+    filter: Option<PaneFilter>,
     pub(crate) label: String,
     pub(crate) at: String,
     pub(crate) func: Function,
@@ -46,16 +48,15 @@ pub(crate) struct Watch {
     retry_at_ms: BTreeMap<Run, BTreeSet<u64>>,
 }
 
-fn matching(filter: &Filter, world: &World) -> BTreeSet<String> {
-    let home = world.machine.home.as_str();
-    let matched = world.panes.iter().filter(|pane| filter.matches(pane, home));
+fn matching(filter: &PaneFilter, world: &World) -> BTreeSet<String> {
+    let matched = world.panes.iter().filter(|pane| filter.matches(&Seen { pane, world }));
     matched.map(|pane| pane.record.pane.clone()).collect()
 }
 
 impl Watch {
     pub(crate) fn new(
         patterns: Vec<Pattern>,
-        filter: Option<Filter>,
+        filter: Option<PaneFilter>,
         label: String,
         at: String,
         func: Function,
@@ -86,10 +87,10 @@ impl Watch {
     pub(crate) fn runs_for(&self, pane: Option<&str>, world: &World) -> bool {
         match (&self.filter, pane) {
             (None, None) => true,
-            (Some(filter), Some(pane)) => world
+            (Some(filter), Some(id)) => world
                 .panes
                 .iter()
-                .any(|open| open.record.pane == pane && filter.matches(open, &world.machine.home)),
+                .any(|pane| pane.record.pane == id && filter.matches(&Seen { pane, world })),
             _ => false,
         }
     }
@@ -162,8 +163,7 @@ impl Watch {
         match (&self.filter, about) {
             (Some(filter), Some(pane)) => {
                 let open = world.panes.iter().find(|open| open.record.pane == pane);
-                let matches_now =
-                    open.is_some_and(|open| filter.matches(open, &world.machine.home));
+                let matches_now = open.is_some_and(|pane| filter.matches(&Seen { pane, world }));
                 let was_matching = self.matching.contains(pane);
                 if matches_now && !was_matching {
                     self.matching.insert(pane.to_string());
@@ -256,7 +256,7 @@ impl Watch {
     pub(crate) fn again_filter(
         &mut self,
         run: &Run,
-        filter: Filter,
+        filter: PaneFilter,
         world: &World,
     ) -> Result<(), String> {
         let asked = self.asked.entry(run.clone()).or_default();

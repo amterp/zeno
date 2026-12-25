@@ -13,6 +13,7 @@ use zeno_core::diagnostics::LogLevel;
 use zeno_core::diagnostics::poison;
 use zeno_core::diagnostics::sink::RECORD_KEYS;
 use zeno_core::overlay::{Rejection, RejectionCode};
+use zeno_core::pane_filter::PaneFilter;
 use zeno_msg::{GroupDefaults, PolicyFields};
 use zeno_verbs::{
     Episode, EpisodeWant, Expect, Field, Holding, PaneFacts, Scalar, Unless, Verb, Want, admits,
@@ -25,13 +26,13 @@ use crate::convert::{
     json_to_lua, lua_to_json, lua_to_json_beside, map_to_lua, mark_array, readonly_source,
 };
 use crate::duration;
-use crate::filter::Filter;
+use crate::filter::Seen;
 use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
 use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock,
     Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
-    JsonMap, Kind, Observation, PanePlacement, PaneRead, PluginId, PluginIdentity, ProcessId,
+    JsonMap, Kind, Observation, Pane, PanePlacement, PaneRead, PluginId, PluginIdentity, ProcessId,
     Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World, caps, pane_facts,
 };
 use crate::loader::PluginSource;
@@ -2744,7 +2745,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 .map(|kind| listener_pattern(what, kind))
                 .collect::<mlua::Result<Vec<_>>>()?;
             let filter = if with_panes {
-                Some(Filter::parse(what, &json_arg(what, &filter)?).map_err(wrong)?)
+                Some(PaneFilter::parse(what, &json_arg(what, &filter)?).map_err(wrong)?)
             } else {
                 None
             };
@@ -2812,7 +2813,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             let pane = opts.string("pane")?;
             let filter = match opts.take("panes") {
-                Some(filter) => Some(Filter::parse(what, &filter).map_err(wrong)?),
+                Some(filter) => Some(PaneFilter::parse(what, &filter).map_err(wrong)?),
                 None => None,
             };
             opts.done()?;
@@ -3128,14 +3129,16 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |lua, filter: Value| {
             let what = "zeno.panes";
             let filter = match &filter {
-                Value::Nil => Filter::default(),
-                Value::Table(_) => Filter::parse(what, &json_arg(what, &filter)?).map_err(wrong)?,
+                Value::Nil => PaneFilter::default(),
+                Value::Table(_) => {
+                    PaneFilter::parse(what, &json_arg(what, &filter)?).map_err(wrong)?
+                }
                 _ => return Err(wrong("zeno.panes: expected a table of filters")),
             };
             let world = this.world();
             let panes = lua.create_table()?;
-            for pane in world.panes.iter().filter(|pane| filter.matches(pane, &world.machine.home))
-            {
+            let seen = |pane: &&Pane| filter.matches(&Seen { pane, world: &world });
+            for pane in world.panes.iter().filter(seen) {
                 let pane = serde_json::to_value(pane).map_err(mlua::Error::external)?;
                 panes.raw_push(json_to_lua(lua, &pane)?)?;
             }

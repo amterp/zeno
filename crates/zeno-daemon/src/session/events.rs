@@ -358,6 +358,7 @@ impl Session {
                     &mut actions,
                     self.overlay_features.get(&subscriber.id).copied().unwrap_or_default(),
                 );
+                crate::plugins::actions::hide_unreadable(&mut actions, subscriber.protocol_minor);
                 let event = proto::Event {
                     seq: self.seq,
                     event: Some(Payload::PluginActionsChanged(actions)),

@@ -36,11 +36,11 @@ fn check_refuses_an_invalid_action_menu_spec() {
         (r#"menus = { "toolbar" }"#, "unknown menu `toolbar`"),
         (r#"menus = { "omni", [3] = "pane" }"#, "zeno.action"),
         (r#"run_on = "remote""#, "`run_on` must be"),
-        (r#"when = { direction = "east" }"#, "`when` has `direction`"),
-        (r#"when = { quiet = "yes" }"#, "`quiet` must be true or false"),
-        (r#"when = { kind = "shell" }"#, "unknown `kind`"),
-        (r#"when = { state = { "idle", "waitingish" } }"#, "unknown `state`"),
-        (r#"when = { harness = { "codex", 1 } }"#, "`harness` must be"),
+        (r#"when = { direction = "east" }"#, "`direction` is not a filter"),
+        (r#"when = { quiet = "yes" }"#, "the filter `quiet` must be true or false"),
+        (r#"when = { kind = "shell" }"#, "`shell` is not a kind of pane"),
+        (r#"when = { state = { "idle", "waitingish" } }"#, "`waitingish` is not a state"),
+        (r#"when = { harness = { "codex", 1 } }"#, "the filter `harness` must be"),
     ] {
         let mut source = toy();
         source.files.insert(

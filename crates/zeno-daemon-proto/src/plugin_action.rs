@@ -1,54 +1,86 @@
 use zeno_core::AgentState;
 use zeno_core::composition::{DaemonId, WindowName};
 use zeno_core::mirror::backend::PaneId;
-use zeno_core::plugin_action::{ActionPaneKind, ActionTab, ActionWhen, ActionWindow};
+use zeno_core::pane_filter::{PaneFilter, PaneTest};
+use zeno_core::plugin_action::{ActionPaneKind, ActionTab, ActionWindow};
 
 use crate::{PluginActionStrings, PluginActionTab, PluginActionWhen, PluginActionWindow};
 
-impl From<ActionWhen> for PluginActionWhen {
-    fn from(when: ActionWhen) -> Self {
-        Self {
-            kind: when.kind.map(|kind| kind.as_str().to_owned()),
-            harness: when.harness.map(|values| PluginActionStrings { values }),
-            state: when.state.map(|states| PluginActionStrings {
-                values: states.into_iter().map(|state| state.as_str().to_owned()).collect(),
-            }),
-            floating: when.floating,
-            hidden: when.hidden,
-            quiet: when.quiet,
-            daemon: when.daemon,
-            has_decoration: when.has_decoration,
-        }
+impl From<PaneFilter> for PluginActionWhen {
+    fn from(filter: PaneFilter) -> Self {
+        let mut tests = filter.into_tests().into_iter().map(test_to_wire);
+        let first = tests.next().unwrap_or_default();
+        Self { alternatives: tests.collect(), ..first }
     }
 }
 
-impl TryFrom<PluginActionWhen> for ActionWhen {
+fn test_to_wire(test: PaneTest) -> PluginActionWhen {
+    PluginActionWhen {
+        kind: test.kind.map(|kind| kind.as_str().to_owned()),
+        harness: test.harness.map(|values| PluginActionStrings { values }),
+        state: test.state.map(|states| PluginActionStrings {
+            values: states.into_iter().map(|state| state.as_str().to_owned()).collect(),
+        }),
+        floating: test.floating,
+        hidden: test.hidden,
+        quiet: test.quiet,
+        daemon: test.daemon,
+        has_decoration: test.has_decoration,
+        owned: test.owned,
+        directory: test.directory,
+        parent: test.parent,
+        helper: test.helper,
+        alternatives: Vec::new(),
+    }
+}
+
+impl TryFrom<PluginActionWhen> for PaneFilter {
     type Error = ();
 
-    fn try_from(when: PluginActionWhen) -> Result<Self, Self::Error> {
-        let kind = when.kind.map(|kind| ActionPaneKind::parse(&kind).ok_or(())).transpose()?;
-        let state = when
-            .state
-            .map(|states| {
-                states
-                    .values
-                    .iter()
-                    .map(|word| {
-                        AgentState::ALL.into_iter().find(|state| state.as_str() == word).ok_or(())
-                    })
-                    .collect::<Result<_, _>>()
-            })
-            .transpose()?;
-        Ok(Self {
-            kind,
-            harness: when.harness.map(|list| list.values),
-            state,
-            floating: when.floating,
-            hidden: when.hidden,
-            quiet: when.quiet,
-            daemon: when.daemon,
-            has_decoration: when.has_decoration,
+    fn try_from(mut when: PluginActionWhen) -> Result<Self, Self::Error> {
+        let others = std::mem::take(&mut when.alternatives);
+        let tests = std::iter::once(when).chain(others).map(test_from_wire);
+        PaneFilter::any_of(tests.collect::<Result<_, _>>()?).ok_or(())
+    }
+}
+
+fn test_from_wire(when: PluginActionWhen) -> Result<PaneTest, ()> {
+    let state = when
+        .state
+        .map(|states| {
+            states
+                .values
+                .iter()
+                .map(|word| {
+                    AgentState::ALL.into_iter().find(|state| state.as_str() == word).ok_or(())
+                })
+                .collect::<Result<_, _>>()
         })
+        .transpose()?;
+    Ok(PaneTest {
+        kind: when.kind.map(|kind| ActionPaneKind::parse(&kind).ok_or(())).transpose()?,
+        harness: when.harness.map(|list| list.values),
+        state,
+        directory: when.directory,
+        owned: when.owned,
+        daemon: when.daemon,
+        parent: when.parent,
+        helper: when.helper,
+        floating: when.floating,
+        hidden: when.hidden,
+        quiet: when.quiet,
+        has_decoration: when.has_decoration,
+    })
+}
+
+impl PluginActionWhen {
+    /// Whether a reader from before 1.30, which knows fewer of these fields, reads this whole.
+    pub fn is_whole_before_filters(&self) -> bool {
+        self.owned.is_none()
+            && self.directory.is_none()
+            && self.parent.is_none()
+            && self.helper.is_none()
+            && self.alternatives.is_empty()
     }
 }
 
