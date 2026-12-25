@@ -237,6 +237,8 @@ fn agent_crashed(
         harness,
         resumes: resume.is_some(),
     });
+    // An earlier finish nobody has seen would show beside the crash, and outlast it.
+    record.finished_unseen = false;
 }
 
 /// Forgets what the agent that has left `pane` said about itself, saying whether it had a resume,
@@ -344,7 +346,6 @@ fn settle_left(record: &mut proto::Pane, terminal: &mut TerminalPane, exit: Opti
     let resume = terminal.resume_left.take_if(|kept| !kept.restarted).map(|kept| kept.resume);
     let name = record.pane.clone();
     agent_crashed(record, terminal, &name, left.harness, status, resume.as_ref());
-    record.finished_unseen = false;
     terminal.describe_session(record);
     true
 }
