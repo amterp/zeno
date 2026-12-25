@@ -237,10 +237,14 @@ def fill(trial):
     return panes
 
 
+# What the stand-in agent prints as it finishes a task.
+TASK_DONE = "now says when no harbor"
+
+
 def have_it_work(trial, callsign):
     """Give an agent a short task, and wait until Zeno has seen it finish."""
     def told():
-        return text_of(trial, callsign).count("now says when no harbor")
+        return text_of(trial, callsign).count(TASK_DONE)
     before = told()
     trial.zeno("pane", "send", "--pane", callsign, "quick", "--enter")
     trial.wait(f"the agent in {callsign} to work", lambda: told() > before, 30)

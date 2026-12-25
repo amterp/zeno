@@ -39,6 +39,10 @@ class Compared(unittest.TestCase):
     def restarted(self):
         return tool.lost_by_restart(self.before, self.after)
 
+    def test_the_stand_in_still_says_what_the_upgrade_waits_for(self):
+        stand_in = Path(__file__).with_name("qa") / "stand-in/stand-in"
+        self.assertIn(tool.TASK_DONE, stand_in.read_text())
+
     def test_nothing_is_lost_when_nothing_changed(self):
         self.assertEqual((self.taken_over(), self.restarted()), ([], []))
 
