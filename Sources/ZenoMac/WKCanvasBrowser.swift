@@ -146,6 +146,40 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     // the menu gets its shortcuts and any remaining key reaches KeyboardWindow.sendEvent.
     override func performKeyEquivalent(with event: NSEvent) -> Bool { false }
 
+    // WebKit claims every drag over a web view, whatever it carries, so the pane around this one
+    // never hears of a dragged pane. A pane is Zeno's to place and no page's to read.
+
+    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+      paneTaking(info)?.draggingEntered(info) ?? super.draggingEntered(info)
+    }
+
+    override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
+      paneTaking(info)?.draggingUpdated(info) ?? super.draggingUpdated(info)
+    }
+
+    override func draggingExited(_ info: NSDraggingInfo?) {
+      if let info, let pane = paneTaking(info) {
+        pane.draggingExited(info)
+      } else {
+        super.draggingExited(info)
+      }
+    }
+
+    override func prepareForDragOperation(_ info: NSDraggingInfo) -> Bool {
+      paneTaking(info)?.prepareForDragOperation(info) ?? super.prepareForDragOperation(info)
+    }
+
+    override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+      paneTaking(info)?.performDragOperation(info) ?? super.performDragOperation(info)
+    }
+
+    /// The pane this view is drawn in, when what is dragged is a pane.
+    private func paneTaking(_ info: NSDraggingInfo) -> PaneChrome? {
+      guard info.draggingPasteboard.types?.contains(PaneDrop.type) == true else { return nil }
+      return sequence(first: self as NSView, next: \.superview).lazy
+        .compactMap { $0 as? PaneChrome }.first
+    }
+
     /// WebKit's own menu, which a page allowed the network gets, offers downloads that pass
     /// through no navigation decision. A canvas keeps no downloads, so the items go.
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
