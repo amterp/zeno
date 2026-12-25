@@ -11,6 +11,8 @@
 
 use std::cmp::Reverse;
 
+use crate::plugin_prompt::Pick;
+
 /// The most panes a search answers with. A person reads the first few rows, and a search with
 /// hundreds of panes behind it should not send them all on every keystroke. Actions are never
 /// cut: there are only as many as the menu holds, and `>` alone is how somebody browses them.
@@ -92,23 +94,55 @@ pub fn rank(query: &str, panes: &[PaneCandidate], actions: &[ActionCandidate]) -
         .collect()
 }
 
-/// The options of a plugin's `ui.pick` that match `query`, best first, as positions in `options`.
+/// The options of a pick that are listed for what somebody typed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ListedOptions {
+    /// Positions in the pick's own options, in the order they are listed.
+    pub options: Vec<usize>,
+    /// Which of `options` to highlight, so that Return picks it.
+    pub highlighted: Option<usize>,
+}
+
+/// The options of a plugin's `ui.pick` whose label or detail match `query`.
 ///
-/// An option typed whole comes first, so Return picks it whatever longer option also holds those
-/// words. Ties keep the plugin's order, and an empty query lists every option in it.
-pub fn rank_options(query: &str, options: &[String]) -> Vec<usize> {
+/// Options with no section come first, where no other section's heading stands over them. Then
+/// each section, in the order the plugin first names it, with its best matches first. Ties keep
+/// the plugin's order, and an empty query lists every option.
+///
+/// The best match in any section is the one highlighted, and an option typed whole is the best
+/// whatever longer option also holds those words. With nothing typed it is the option the plugin
+/// selected, where only one may be picked, or else the first.
+pub fn list_options(query: &str, pick: &Pick) -> ListedOptions {
     let needle = query.trim().to_lowercase();
     let tokens: Vec<&str> = needle.split_whitespace().collect();
-    let mut ranked: Vec<(bool, u32, usize)> = options
-        .iter()
-        .enumerate()
-        .filter_map(|(index, option)| {
-            let score = if tokens.is_empty() { 0 } else { total(&tokens, &[(option, 100)])? };
-            Some((option.to_lowercase() == needle, score, index))
-        })
-        .collect();
-    ranked.sort_by_key(|&(whole, score, _)| Reverse((whole, score)));
-    ranked.into_iter().map(|(_, _, index)| index).collect()
+    let mut sections = vec![""];
+    // (section, match, position)
+    let mut ranked: Vec<(usize, (bool, u32), usize)> = Vec::new();
+    for (index, option) in pick.options.iter().enumerate() {
+        let section =
+            sections.iter().position(|named| *named == option.section).unwrap_or_else(|| {
+                sections.push(&option.section);
+                sections.len() - 1
+            });
+        let score = if tokens.is_empty() {
+            Some(0)
+        } else {
+            total(&tokens, &[(&option.label, 100), (&option.detail, 50)])
+        };
+        if let Some(score) = score {
+            ranked.push((section, (option.label.to_lowercase() == needle, score), index));
+        }
+    }
+    ranked.sort_by_key(|&(section, matched, _)| (section, Reverse(matched)));
+    let highlighted = if tokens.is_empty() {
+        let selected = |&(_, _, index): &(usize, (bool, u32), usize)| pick.options[index].selected;
+        let chosen = if pick.multiple { None } else { ranked.iter().position(selected) };
+        chosen.or((!ranked.is_empty()).then_some(0))
+    } else {
+        // The first of equals, which `max_by_key` would give the last of.
+        (0..ranked.len()).min_by_key(|&row| Reverse(ranked[row].1))
+    };
+    ListedOptions { options: ranked.into_iter().map(|(_, _, index)| index).collect(), highlighted }
 }
 
 /// A pane whose callsign is the query, then one whose callsign starts with it, then one whose

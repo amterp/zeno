@@ -1605,7 +1605,7 @@ typed. How the answer finds the plugin:
   dropped when the pane is forgotten or the home drops the record. A plugin with a different
   identity (5.1) cannot receive it.
 
-**`ui.pick{ title, options }`**, **`ui.input{ title, placeholder }`** and, since Lua API 0.12,
+**`ui.pick{ title, options, multiple }`**, **`ui.input{ title, placeholder }`** and, since Lua API 0.12,
 **`ui.confirm{ title, body, confirm, tone, type_to_confirm }`** ask the person something now and
 return the answer, or nil when they dismiss it. A confirm's answer is `true`. They work inside an action or command
 handler whose `ctx.interactive` is true, which is when a person started it from a window: the omni
@@ -1619,6 +1619,16 @@ bar, a key or a menu. Anywhere else they raise an error.
   sends the action to that machine's daemon itself, so the prompt and its answer travel on the
   window's own connection to it. An action carried from one daemon to another has no window to
   ask, and asking raises in its handler.
+- An option of a pick is a string, or, since Lua API 0.12, a table: `id`, `label` (the id unless
+  given), `detail` shown beside the label, the `section` it is listed under, and `selected`. A string
+  is an option with only an `id`. What is typed narrows the list by label and detail. Sections keep
+  the order they are first named in, and options with none come before them. A pick holds at most
+  256 options, whose ids differ.
+- A pick returns the id of the one picked, and starts on the option marked `selected`. Marking two is
+  an error. With `multiple = true` the options have checkboxes, those marked `selected` start ticked,
+  and the pick returns a list of the ids ticked, in the order the options were given. The list is
+  empty when the person accepts with nothing ticked, which dismissing is not: that is nil. Tab or a
+  click ticks an option, narrowing the list unticks nothing, and Return accepts.
 - A confirm shows `body.markdown` under its title and two buttons, Cancel and the one named by
   `confirm`. `tone` takes an overlay card's names and defaults to `neutral`. With
   `type_to_confirm`, the button stays off until the person has typed that text exactly, and the

@@ -3,7 +3,8 @@
 use conformance::{CaseError, Conformance, fields};
 use serde_json::{Value, json};
 use zeno_core::input::Action;
-use zeno_core::omni_bar::{ActionCandidate, Hit, PaneCandidate, rank, rank_options};
+use zeno_core::omni_bar::{ActionCandidate, Hit, PaneCandidate, list_options, rank};
+use zeno_core::plugin_prompt::{Pick, PickOption};
 
 #[test]
 fn omni_bar_conformance() {
@@ -14,15 +15,18 @@ fn omni_bar_conformance() {
             .and_then(Value::as_str)
             .ok_or_else(|| CaseError::new("`query` is missing"))?;
         if given.get("options").is_some() {
-            let options: Vec<String> = list(given, "options")?
-                .iter()
-                .map(|option| option.as_str().unwrap_or_default().to_owned())
-                .collect();
-            let hits: Vec<String> = rank_options(query, &options)
+            let pick = Pick {
+                options: list(given, "options")?.iter().map(option).collect(),
+                multiple: given.get("multiple") == Some(&json!(true)),
+            };
+            let listed = list_options(query, &pick);
+            let hits: Vec<String> = listed
+                .options
                 .into_iter()
-                .map(|index| format!("option:{}", options[index]))
+                .map(|index| format!("option:{}", pick.options[index].id))
                 .collect();
-            return Ok(fields([("hits", Some(json!(hits)))]));
+            let highlighted = listed.highlighted.map(|row| json!(hits[row]));
+            return Ok(fields([("hits", Some(json!(hits))), ("highlighted", highlighted)]));
         }
         let panes: Vec<PaneCandidate> = list(given, "panes")?.iter().map(pane).collect();
         let actions: Vec<ActionCandidate> = list(given, "actions")?
@@ -81,5 +85,17 @@ fn pane(value: &Value) -> PaneCandidate {
         state: text(value, "state"),
         subtitle: text(value, "subtitle"),
         place: text(value, "place"),
+    }
+}
+
+fn option(given: &Value) -> PickOption {
+    match given.as_str() {
+        Some(name) => PickOption::plain(name),
+        None => PickOption {
+            detail: text(given, "detail"),
+            section: text(given, "section"),
+            selected: given.get("selected") == Some(&json!(true)),
+            ..PickOption::plain(text(given, "id"))
+        },
     }
 }

@@ -26,7 +26,7 @@ use zeno_core::names::Minter;
 use zeno_core::overlay::{self, Card, Limits, Tone};
 use zeno_core::pane_text::{PaneMatches, PaneText, Scope};
 use zeno_core::plugin_action::ActionTab;
-use zeno_core::plugin_prompt::{Confirm, PluginAsks, PluginReply};
+use zeno_core::plugin_prompt::{Confirm, Pick, PickOption, PluginAsks, PluginReply};
 use zeno_daemon_proto::{
     self as proto, answer, pane_request, placement, plugin_prompt, request::Service,
     session_request, tab_request,
@@ -126,9 +126,7 @@ impl DaemonBackend {
             }
             Some(answer::Detail::PluginPrompt(prompt)) => {
                 let asks = match prompt.asks {
-                    Some(plugin_prompt::Asks::Pick(pick)) => {
-                        PluginAsks::Pick { options: pick.options }
-                    }
+                    Some(plugin_prompt::Asks::Pick(pick)) => PluginAsks::Pick(pick_from_wire(pick)),
                     Some(plugin_prompt::Asks::Input(input)) => {
                         PluginAsks::Input { placeholder: input.placeholder }
                     }
@@ -1041,14 +1039,20 @@ impl BackendChannel for DaemonBackend {
         answer: PluginAnswer,
     ) -> Result<PluginActionStep, Refusal> {
         let window_closed = answer == PluginAnswer::WindowClosed;
-        let (answer, confirmed) = match answer {
-            PluginAnswer::Given(PluginReply::Text(text)) => (Some(text), false),
-            PluginAnswer::Given(PluginReply::Confirmed { typed }) => (Some(typed), true),
-            PluginAnswer::Dismissed | PluginAnswer::WindowClosed => (None, false),
-        };
-        self.step_plugin_action(session_request::Request::AnswerPluginPrompt(
-            proto::AnswerPluginPrompt { id, answer, confirmed, window_closed },
-        ))
+        let mut answered =
+            proto::AnswerPluginPrompt { id, window_closed, ..proto::AnswerPluginPrompt::default() };
+        match answer {
+            PluginAnswer::Given(PluginReply::Text(text)) => answered.answer = Some(text),
+            PluginAnswer::Given(PluginReply::Picked(ids)) => {
+                answered.picked = Some(proto::PluginPicked { ids });
+            }
+            PluginAnswer::Given(PluginReply::Confirmed { typed }) => {
+                answered.answer = Some(typed);
+                answered.confirmed = true;
+            }
+            PluginAnswer::Dismissed | PluginAnswer::WindowClosed => {}
+        }
+        self.step_plugin_action(session_request::Request::AnswerPluginPrompt(answered))
     }
 
     fn run_lua(&self, script: &LuaScript) -> Result<LuaRan, Refusal> {
@@ -1373,4 +1377,23 @@ impl InputSink for DaemonInput {
     fn description(&self) -> &str {
         &self.description
     }
+}
+
+/// A daemon names the options alone when the pick says nothing more of them.
+fn pick_from_wire(pick: proto::PluginPick) -> Pick {
+    if pick.choices.is_empty() {
+        return Pick { multiple: pick.multiple, ..Pick::one_of(pick.options) };
+    }
+    let options = pick
+        .choices
+        .into_iter()
+        .map(|choice| PickOption {
+            id: choice.id,
+            label: choice.label,
+            detail: choice.detail,
+            section: choice.section,
+            selected: choice.selected,
+        })
+        .collect();
+    Pick { options, multiple: pick.multiple }
 }

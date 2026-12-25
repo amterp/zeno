@@ -6,7 +6,7 @@ use std::time::Duration;
 use mlua::chunk::ChunkMode;
 use mlua::{Function, HookTriggers, Lua, Table, Value, Variadic, VmState};
 use zeno_core::diagnostics::poison;
-use zeno_core::plugin_prompt::PluginAsks;
+use zeno_core::plugin_prompt::{Pick, PluginAsks};
 
 use super::harness::{Answer, EndingFields, Finishing, Harness, ending};
 use super::{CaseReport, SpawnFixtureEvent};
@@ -189,9 +189,10 @@ fn ran_table(lua: &Lua, ran: &Ran) -> mlua::Result<Table> {
     asked.set("id", prompt.id)?;
     asked.set("title", prompt.asks.title.as_str())?;
     match &prompt.asks.kind {
-        PluginAsks::Pick { options } => {
+        PluginAsks::Pick(pick) => {
             asked.set("kind", "pick")?;
-            asked.set("options", options.clone())?;
+            asked.set("options", options_table(lua, pick)?)?;
+            asked.set("multiple", pick.multiple.then_some(true))?;
         }
         PluginAsks::Input { placeholder } => {
             asked.set("kind", "input")?;
@@ -212,6 +213,26 @@ fn ran_table(lua: &Lua, ran: &Ran) -> mlua::Result<Table> {
     let table = lua.create_table()?;
     table.set("prompt", asked)?;
     Ok(table)
+}
+
+/// A pick's options as a plugin may write them: names alone, or a table each.
+fn options_table(lua: &Lua, pick: &Pick) -> mlua::Result<Table> {
+    let listed = lua.create_table()?;
+    for option in &pick.options {
+        if pick.is_plain() {
+            listed.raw_push(option.id.as_str())?;
+            continue;
+        }
+        let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
+        let table = lua.create_table()?;
+        table.set("id", option.id.as_str())?;
+        table.set("label", option.label.as_str())?;
+        table.set("detail", said(&option.detail))?;
+        table.set("section", said(&option.section))?;
+        table.set("selected", option.selected.then_some(true))?;
+        listed.raw_push(table)?;
+    }
+    Ok(listed)
 }
 
 /// The prompt a test names by the table `t.run_action` returned for it, or none for the newest.
@@ -1194,11 +1215,15 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             let answer = match &answer {
                 Value::Boolean(true) => Answer::Yes,
                 Value::String(text) => Answer::Text(text.to_string_lossy()),
+                Value::Table(ids) => Answer::Picked(
+                    ids.clone().sequence_values::<String>().collect::<mlua::Result<_>>()?,
+                ),
                 _ => {
                     return Err(failed(
                         lua,
-                        "t.answer_prompt: expected the option picked or the text typed, or true \
-                         for a `ui.confirm`; `t.dismiss_prompt` dismisses one",
+                        "t.answer_prompt: expected the option picked or the text typed, a list \
+                         of ids for a `ui.pick` that takes several, or true for a `ui.confirm`; \
+                         `t.dismiss_prompt` dismisses one",
                     ));
                 }
             };

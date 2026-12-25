@@ -67,7 +67,12 @@ struct QuickTerminalTests {
             $0.daemonID = "local"
             $0.id = 7
             $0.title = "Open card?"
-            $0.pick.options = ["Open"]
+            $0.pick.options = [
+              .with {
+                $0.id = "open"
+                $0.label = "Open"
+              }
+            ]
           })
       })
     Core.finishLinkRegistration(

@@ -6,12 +6,57 @@ use crate::overlay::Tone;
 /// What a question asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginAsks {
-    /// One of `options`.
-    Pick { options: Vec<String> },
+    Pick(Pick),
     /// A line of text.
-    Input { placeholder: String },
+    Input {
+        placeholder: String,
+    },
     /// A yes, or nothing.
     Confirm(Confirm),
+}
+
+/// A question answered with one of its options, or with any number of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pick {
+    pub options: Vec<PickOption>,
+    pub multiple: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PickOption {
+    /// What the plugin is given when this one is picked.
+    pub id: String,
+    pub label: String,
+    /// Said beside the label, dimmer. Empty when there is nothing to add.
+    pub detail: String,
+    /// The heading it is listed under. Empty for none.
+    pub section: String,
+    /// Ticked when the question opens, or highlighted where only one may be picked.
+    pub selected: bool,
+}
+
+impl PickOption {
+    /// One that is only its name.
+    pub fn plain(name: impl Into<String>) -> PickOption {
+        let id = name.into();
+        PickOption { label: id.clone(), id, ..PickOption::default() }
+    }
+
+    fn is_plain(&self) -> bool {
+        *self == PickOption::plain(self.id.as_str())
+    }
+}
+
+impl Pick {
+    /// One of `names`, with nothing else said about any of them.
+    pub fn one_of(names: impl IntoIterator<Item = String>) -> Pick {
+        Pick { options: names.into_iter().map(PickOption::plain).collect(), multiple: false }
+    }
+
+    /// Whether a list of names says everything this asks.
+    pub fn is_plain(&self) -> bool {
+        !self.multiple && self.options.iter().all(PickOption::is_plain)
+    }
 }
 
 /// A question whose only answers are yes and dismissing it.
@@ -44,6 +89,8 @@ impl Confirm {
 pub enum PluginReply {
     /// The option picked or the line typed.
     Text(String),
+    /// The ids ticked in a pick that takes several, which may be none.
+    Picked(Vec<String>),
     /// Yes to a confirm, with what was typed in its field.
     Confirmed { typed: String },
 }

@@ -33,6 +33,8 @@ pub enum Answer {
     Dismissed,
     /// The option picked, or the text typed.
     Text(String),
+    /// The options ticked in a pick that takes several.
+    Picked(Vec<String>),
     /// Yes to a confirm, with nothing typed.
     Yes,
 }
@@ -1649,12 +1651,20 @@ impl Harness {
         let Some(id) = id.or_else(|| prompts.last().map(|prompt| prompt.id)) else {
             return Err("no handler is waiting on the person".to_string());
         };
-        let confirms = prompts
-            .iter()
-            .any(|prompt| prompt.id == id && matches!(prompt.asks.kind, PluginAsks::Confirm(_)));
+        let asked = prompts.iter().find(|prompt| prompt.id == id).map(|prompt| &prompt.asks.kind);
+        let takes_several = matches!(asked, Some(PluginAsks::Pick(pick)) if pick.multiple);
         let reply = match answer {
             Answer::Dismissed => None,
-            Answer::Text(typed) if confirms => Some(PluginReply::Confirmed { typed }),
+            Answer::Picked(ids) if takes_several => Some(PluginReply::Picked(ids)),
+            Answer::Picked(_) => {
+                return Err("t.answer_prompt: this prompt takes one answer, not a list".into());
+            }
+            Answer::Text(_) if takes_several => {
+                return Err("t.answer_prompt: this pick takes a list of the ids ticked".into());
+            }
+            Answer::Text(typed) if matches!(asked, Some(PluginAsks::Confirm(_))) => {
+                Some(PluginReply::Confirmed { typed })
+            }
             Answer::Text(text) => Some(PluginReply::Text(text)),
             Answer::Yes => Some(PluginReply::Confirmed { typed: String::new() }),
         };
