@@ -44,11 +44,15 @@ class FromSource(unittest.TestCase):
         executable(self.bin / "xcodebuild", "exit 0")
         executable(self.bin / "swift", "echo 'Apple Swift version 6.2.3 (swiftlang)'")
         executable(self.bin / "xcrun", "exit 0")
-        executable(self.bin / "rustup", "exit 0")
+        self.rustup_in(self.bin)
         executable(self.bin / "curl", f"""
 echo fetched >> "{self.root}/fetches"
 while [[ $1 != -o ]]; do shift; done
 cp "{archive}" "$2" """)
+
+    def rustup_in(self, directory):
+        executable(directory / "rustup", "echo the cargo of rustup")
+        (directory / "cargo").symlink_to("rustup")
 
     def pin(self, checksum):
         (self.repo / "deps").mkdir(exist_ok=True)
@@ -107,6 +111,28 @@ cp "{archive}" "$2" """)
             self.assertIn(wanted, ran.stderr)
         self.assertFalse((self.repo / ".git").exists())
         self.assertFalse((self.root / "fetches").exists())
+
+    def test_the_build_gets_the_cargo_of_rustup_whichever_comes_first(self):
+        executable(self.repo / "tools/install-main", "cargo")
+        keg = self.root / "homebrew/Cellar/rustup/bin"
+        (self.bin / "rustup").unlink()
+        (self.bin / "cargo").unlink()
+        executable(self.bin / "cargo", "echo another cargo")
+
+        ran = self.run_it()
+        self.assertEqual(ran.returncode, 1, "no rustup")
+        self.assertIn("https://rustup.rs", ran.stderr)
+
+        for where in (self.root / "home/.cargo/bin", keg):
+            with self.subTest(where=where):
+                self.rustup_in(where)
+                if where == keg:
+                    shutil.rmtree(self.root / "home/.cargo")
+                    # Homebrew links the rustup of its keg into the directory its own Rust is in.
+                    (self.bin / "rustup").symlink_to(keg / "rustup")
+                ran = self.run_it()
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                self.assertIn("the cargo of rustup", ran.stdout)
 
     def test_a_rad_that_does_not_match_its_pin_is_not_run(self):
         self.pin("0" * 64)
