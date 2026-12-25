@@ -171,9 +171,17 @@ struct ZoomMotionTests {
     #expect(fixture.departures.isEmpty)
   }
 
-  @Test("fades the zoomed pane in, and its picture out", arguments: [true, false])
+  @Test(
+    "fades the zoomed pane in as it grows, and its picture out as it shrinks",
+    arguments: [true, false])
   func blooms(zooming: Bool) throws {
     let fixture = AnimationFixture(style: .bloom)
+    func expectPartway(_ frame: CGRect) {
+      let full = fixture.tab.bounds
+      #expect(frame.width > full.width * 0.96 && frame.width < full.width)
+      #expect(frame.height > full.height * 0.96 && frame.height < full.height)
+      #expect(abs(frame.midX - full.midX) < 0.01 && abs(frame.midY - full.midY) < 0.01)
+    }
     let tiled = columns("a", "b")
     let zoom = { fixture.show(leaf("a"), zoomed: ["a"], covered: ["b"]) }
     fixture.show(tiled)
@@ -183,6 +191,7 @@ struct ZoomMotionTests {
       #expect(clip.alphaValue == 0)
       fixture.advance(by: 0.05)
       #expect(clip.alphaValue > 0 && clip.alphaValue < 1)
+      expectPartway(clip.frame)
       #expect(!fixture.parked.contains(local("b")))
       fixture.advance(by: 0.06)
       #expect(clip.alphaValue == 1 && clip.frame == fixture.tab.bounds)
@@ -195,6 +204,7 @@ struct ZoomMotionTests {
       #expect(try fixture.clip("a").frame == fixture.target("a", in: tiled))
       fixture.advance(by: 0.05)
       #expect(picture.alphaValue < 1)
+      expectPartway(picture.frame)
       fixture.advance(by: 0.06)
     }
     #expect(fixture.departures.isEmpty)

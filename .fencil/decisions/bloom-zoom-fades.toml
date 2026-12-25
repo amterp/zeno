@@ -12,3 +12,15 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = "The zoomed pane fades in at full size over its neighbors. Unzooming applies the split layout at once and fades out a picture of the full-size pane over it. No pane slides or scales."
 why = "Bloom fades the pane that changed and never moves pane edges, which is what sets it apart from push. Fading a picture while unzooming lets the terminal take its smaller size once, underneath. Rejected: growing the pane from its place in the split, which is push's motion with a fade added."
+
+[[revisions]]
+id = "o177tblc"
+base = "gb63bv3s"
+date = 2026-12-25
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The zoomed pane fades in over its neighbors while growing from 96% to full size around its center. Unzooming applies the split layout at once, and a picture of the full-size pane shrinks to 96% over it while fading out. No pane slides between its place in the split and full size."
+why = "Bloom fades and slightly scales the pane that changed and never moves the edges between panes, which is what sets it apart from push, and a zoom looks like every other bloom. Fading a picture while unzooming lets the terminal take its smaller size once, underneath. Rejected: growing the pane from its place in the split, which is push's motion with a fade added."
+change = "The zoomed pane scales between 96% and full size as it fades, as bloom's other panes do. The earlier answer said that it did not scale."
