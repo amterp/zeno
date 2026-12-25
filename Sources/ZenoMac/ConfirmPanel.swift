@@ -120,7 +120,7 @@ final class ConfirmPanel: NSObject, NSTextFieldDelegate {
     }
     let surface = ChromePalette.current(for: parent.effectiveAppearance).list
     panel.appearance = parent.effectiveAppearance
-    panel.backgroundColor = surface.background.color
+    panel.wear(surface)
     field.delegate = self
     field.isBordered = false
     field.drawsBackground = false

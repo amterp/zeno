@@ -235,11 +235,11 @@ struct OmniBarTests {
     }
     wear(background: "#101010", foreground: "#f0f0f0")
     zeno.showOmniBar(nil)
-    let dark = try #require(panel).backgroundColor
+    let dark = try #require(panel?.contentView?.layer?.backgroundColor)
     let darkText = bar.field.textColor
 
     wear(background: "#fdf6e3", foreground: "#073642")
-    #expect(panel?.backgroundColor != dark)
+    #expect(panel?.contentView?.layer?.backgroundColor != dark)
     #expect(bar.field.textColor != darkText)
     #expect(panel?.appearance?.name == .aqua)
     #expect(zeno.omniBar.isShown)
