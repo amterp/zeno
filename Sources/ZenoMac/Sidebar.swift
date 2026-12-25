@@ -1863,7 +1863,11 @@ public final class SidebarView: NSView {
     let below = min(
       strip.height(forWidth: bounds.width, limit: (bounds.height * Self.stripShare).rounded(.down)),
       max(0, bounds.height - height - windowHeaderHeightPoints))
-    strip.frame = CGRect(x: 0, y: height, width: bounds.width, height: below)
+    let stripFrame = CGRect(x: 0, y: height, width: bounds.width, height: below)
+    if strip.frame != stripFrame {
+      strip.frame = stripFrame
+      onRowsMoved?()
+    }
     scroll.frame = CGRect(
       x: 0, y: height + below, width: bounds.width,
       height: max(0, bounds.height - height - below - windowHeaderHeightPoints))
@@ -2021,6 +2025,7 @@ public final class SidebarView: NSView {
     guard let changed = SidebarModel.changes(from: previous, to: fresh) else {
       redrawCount += fresh.count
       table.reloadData()
+      onRowsMoved?()
       return
     }
     redrawCount += changed.redraw.count
@@ -2032,6 +2037,7 @@ public final class SidebarView: NSView {
       context.duration = 0
       table.noteHeightOfRows(withIndexesChanged: changed.remeasure)
     }
+    onRowsMoved?()
   }
 
   /// Draws the strip from the asking list and what the list was last given, and gives it the room.
@@ -2048,10 +2054,11 @@ public final class SidebarView: NSView {
   /// listed under it somewhere to be seen.
   static let stripShare: CGFloat = 0.45
 
-  /// Called as the list scrolls, which moves its rows without laying out the window.
-  var onListScrolled: (() -> Void)?
+  /// Called when a scroll, or a row or card that came, went or changed height, moved what the
+  /// sidebar draws without laying out the window.
+  var onRowsMoved: (() -> Void)?
 
-  @objc private func listScrolled() { onListScrolled?() }
+  @objc private func listScrolled() { onRowsMoved?() }
 
   /// Where the row listing `pane` is, as part of the table drawing it, or nil when no row does.
   func overlayRow(pane: PaneKey) -> (view: NSView, rect: CGRect)? {

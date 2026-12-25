@@ -1920,7 +1920,7 @@ struct SidebarTests {
     _ = sidebar.drawnRows
     let tall = try #require(sidebar.overlayRow(pane: key)).rect.height
     var moves = 0
-    sidebar.onListScrolled = { moves += 1 }
+    sidebar.onRowsMoved = { moves += 1 }
 
     sidebar.apply(roster: alone, agents: agents)
 

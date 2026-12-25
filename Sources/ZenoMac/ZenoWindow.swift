@@ -2825,7 +2825,7 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
     overlays.onOpenLink = { [weak self] url, daemon in self?.open(cardLink: url, daemon: daemon) }
     split.onLaidOut = { [weak self] in self?.overlays.setNeedsLayout() }
     tabView.onGeometryChanged = { [weak self] in self?.overlays.setNeedsLayout() }
-    sidebar.onListScrolled = { [weak self] in self?.overlays.setNeedsLayout() }
+    sidebar.onRowsMoved = { [weak self] in self?.overlays.setNeedsLayout() }
   }
 
   /// The panes' area, below the band the traffic lights take when the sidebar is folded away.
