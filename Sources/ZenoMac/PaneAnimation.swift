@@ -252,6 +252,18 @@ struct PaneAnimationFrame: Equatable {
 class PaneClipView: NSView {
   override var isFlipped: Bool { true }
 
+  /// Under the pane while it floats, as a view of its own because this one clips. Whoever orders
+  /// the panes puts it straight behind this view.
+  private(set) var shadowView: PaneShadowView?
+
+  var castsShadow = false {
+    didSet {
+      guard castsShadow != oldValue else { return }
+      shadowView?.removeFromSuperview()
+      shadowView = castsShadow ? PaneShadowView(frame: frame) : nil
+    }
+  }
+
   override init(frame: CGRect) {
     super.init(frame: frame)
     autoresizesSubviews = false
@@ -273,6 +285,8 @@ class PaneClipView: NSView {
     let visibleBounds = CGRect(origin: .zero, size: size ?? image.rect.size)
     if bounds != visibleBounds { bounds = visibleBounds }
     if alphaValue != image.opacity { alphaValue = image.opacity }
+    shadowView?.frame = image.rect
+    shadowView?.alphaValue = image.opacity
     if layer?.backgroundColor != background { layer?.backgroundColor = background }
     if let content = subviews.first, content.frame.origin != image.contentOrigin {
       content.setFrameOrigin(image.contentOrigin)
@@ -283,6 +297,32 @@ class PaneClipView: NSView {
     PaneAnimationFrame(
       rect: frame, opacity: alphaValue, contentOrigin: subviews.first?.frame.origin ?? .zero)
   }
+}
+
+/// The shadow a floating pane casts, from a rectangle its pane covers.
+@MainActor
+final class PaneShadowView: NSView {
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+    // The view's shadow and not its layer's, which AppKit clears when light turns to dark or back.
+    let cast = NSShadow()
+    cast.shadowColor = NSColor.black.withAlphaComponent(0.45)
+    cast.shadowBlurRadius = 9
+    cast.shadowOffset = NSSize(width: 0, height: -3)
+    shadow = cast
+  }
+
+  required init?(coder: NSCoder) { fatalError("zeno builds its views in code") }
+
+  override var wantsUpdateLayer: Bool { true }
+
+  override func updateLayer() {
+    layer?.backgroundColor =
+      ChromePalette.current(for: effectiveAppearance).pane.background.color.cgColor
+  }
+
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 @MainActor

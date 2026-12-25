@@ -59,13 +59,17 @@ struct WindowFloatTests {
     let (view, store, started) = tabView()
     show(view, contents(tab: "t1", tile: "a", over: [float("over")]), in: store)
     let chrome = try #require(view.chrome(for: local("over")))
-    #expect(chrome.frame == CGRect(x: 100, y: 150, width: 400, height: 300))
+    #expect(
+      view.convert(chrome.bounds, from: chrome)
+        == CGRect(x: 100, y: 150, width: 400, height: 300))
     #expect(chrome.isFloating)
 
     show(view, contents(tab: "t2", tile: "b", keyboard: "over", over: [float("over")]), in: store)
 
     #expect(view.chrome(for: local("over")) === chrome)
-    #expect(chrome.frame == CGRect(x: 100, y: 150, width: 400, height: 300))
+    #expect(
+      view.convert(chrome.bounds, from: chrome)
+        == CGRect(x: 100, y: 150, width: 400, height: 300))
     #expect(chrome.isFocused)
     #expect(view.chrome(for: local("a")) == nil)
     #expect(started.count == 3)
@@ -139,6 +143,67 @@ struct WindowFloatTests {
     #expect(chrome.superview?.superview === view)
     #expect(!chrome.isFloating)
     #expect(started.count == 2)
+  }
+
+  // The contents below name no keyboard, so nothing hands it back to a pane that lost it.
+  @MainActor
+  @Test("keeps the keyboard and half-typed text as it is floated, carried to a tab, and tiled")
+  func floatingKeepsAComposition() throws {
+    let (view, store, _) = tabView()
+    let window = NSWindow(
+      contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+    window.contentView = view
+    let tiled = WindowContents(
+      tab: "t1", tree: .split(axis: .columns, ratio: 0.5, first: leaf("a"), second: leaf("b")),
+      keyboard: nil)
+    show(view, tiled, in: store)
+    let terminal = try #require(view.chrome(for: local("b"))?.terminal)
+    #expect(window.makeFirstResponder(terminal))
+    terminal.setMarkedText(
+      "かん", selectedRange: NSRange(location: 2, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+
+    for contents in stops(from: tiled) {
+      show(view, contents, in: store)
+      #expect(window.firstResponder === terminal)
+      #expect(terminal.markedRange().length == 2)
+    }
+  }
+
+  @MainActor
+  @Test("keeps the keyboard in Find as it is floated, carried to a tab, and tiled")
+  func floatingKeepsFind() throws {
+    let (view, store, _) = tabView()
+    let window = NSWindow(
+      contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+    window.contentView = view
+    let tiled = WindowContents(
+      tab: "t1", tree: .split(axis: .columns, ratio: 0.5, first: leaf("a"), second: leaf("b")),
+      keyboard: nil)
+    show(view, tiled, in: store)
+    let chrome = try #require(view.chrome(for: local("b")))
+    let bar = FindBar()
+    #expect(window.makeFirstResponder(chrome.content.view))
+    bar.toggle(over: chrome)
+    #expect(bar.holdsKeyboard)
+    let field = window.firstResponder
+
+    for contents in stops(from: tiled) {
+      show(view, contents, in: store)
+      #expect(bar.holdsKeyboard)
+      #expect(window.firstResponder === field)
+    }
+  }
+
+  /// `b` floated over its tab, over the window, seen from another tab, and back in its tiles.
+  private func stops(from tiled: WindowContents) -> [WindowContents] {
+    [
+      contents(tab: "t1", tile: "a", floating: [float("b")], over: []),
+      contents(tab: "t1", tile: "a", over: [float("b")]),
+      contents(tab: "t2", tile: "c", over: [float("b")]),
+      contents(tab: "t1", tile: "a", over: [float("b")]),
+      tiled,
+    ]
   }
 
   @Test("is listed in the agent list under no tab, and found by its key")

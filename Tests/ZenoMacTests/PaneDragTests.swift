@@ -297,13 +297,16 @@ private func mouse() -> NSEvent {
   chrome.isFloating = true
   window.displayIfNeeded()
   let layer = try #require(chrome.layer)
-  #expect(layer.shadowOpacity > 0)
+  let cast = PaneShadowView(frame: chrome.frame)
+  window.contentView?.addSubview(cast, positioned: .below, relativeTo: chrome)
+  window.displayIfNeeded()
+  #expect(cast.layer?.shadowOpacity ?? 0 > 0)
 
   window.appearance = NSAppearance(named: .aqua)
   window.displayIfNeeded()
 
-  #expect(layer.shadowOpacity > 0)
-  #expect(layer.shadowRadius > 0)
+  #expect(cast.layer?.shadowOpacity ?? 0 > 0)
+  #expect(cast.layer?.shadowRadius ?? 0 > 0)
   #expect(layer.borderWidth > 0)
   let edge = try #require(
     layer.borderColor.flatMap(NSColor.init(cgColor:))?.usingColorSpace(NSColorSpace.sRGB))

@@ -31,9 +31,9 @@ public final class TabView: NSView {
   private(set) var topFloat: FloatingPane?
   private(set) var lastMinimizedFloat: FloatingPane?
   /// The tab's own floats, which leave the screen with it.
-  private let floatingLayer = FloatingLayer(frame: .zero)
+  private let floatingLayer = FloatingLayer()
   /// The panes floating over the window whichever tab it shows, in front of the tab's own.
-  private let windowFloatingLayer = FloatingLayer(frame: .zero)
+  private let windowFloatingLayer = FloatingLayer()
   var onFloatingBounds:
     ((PaneKey, String, CGRect, @escaping @MainActor @Sendable (String?) -> Void) -> Void)?
   var onWindowFloatBounds:
@@ -70,12 +70,9 @@ public final class TabView: NSView {
     self.surfaces = surfaces
     super.init(frame: frame)
     wantsLayer = true
-    addSubview(floatingLayer)
-    addSubview(windowFloatingLayer)
     for layer in [floatingLayer, windowFloatingLayer] {
-      layer.view = { [weak self] key in self?.chrome(for: key) ?? self?.placeholders[key] }
+      layer.area = self
       layer.refused = { [weak self] heading, reason in self?.refused(heading, reason) }
-      layer.onPlaced = { [weak self] in self?.onGeometryChanged?() }
     }
     floatingLayer.onBounds = { [weak self] pane, bounds, then in
       guard let self, let tab = self.tab, let ask = self.onFloatingBounds else {
@@ -130,12 +127,12 @@ public final class TabView: NSView {
     return surfaces.chrome(for: key)
   }
 
-  /// The floating panes drawn over `key`: every float over a tile, and the floats in front of a
-  /// float.
+  /// The part of the window each floating pane over `key` covers: every float over a tile, and
+  /// the floats in front of a float.
   func panes(over key: PaneKey) -> [NSView] {
     let order = floats.map(\.key)
     let above = order.firstIndex(of: key).map { order[($0 + 1)...] } ?? order[...]
-    return above.compactMap { chrome(for: $0) ?? placeholders[$0] }
+    return above.compactMap { tiles[$0] }
       .filter { !$0.isHiddenOrHasHiddenAncestor }
   }
 
@@ -161,8 +158,8 @@ public final class TabView: NSView {
     let sameTab = contents.tab == tab
     let nextTree = contents.tree ?? (sameTab && contents.floating.isEmpty ? tree : nil)
     let prepared = prepareAnimation(for: contents, tree: nextTree, sameTab: sameTab)
-    if prepared != nil {
-      animation = nil
+    if let prepared {
+      animation = prepared
     } else if animation != nil,
       !sameTab || zoomedPaneIDs != contents.zoomedPaneIDs
         || tileFrames(tree) != tileFrames(nextTree)
@@ -194,7 +191,7 @@ public final class TabView: NSView {
         needsLayout = true
         layoutSubtreeIfNeeded()
       }
-      if let prepared { startAnimation(prepared) }
+      startAnimation()
       return
     }
     // A tab no machine has described keeps its tiles while the window's floats change over it.
@@ -211,9 +208,8 @@ public final class TabView: NSView {
     let fresh = takePanes(
       (tree?.leaves ?? []) + floats.flatMap { $0.leaf.leaves }, machines: contents.machines,
       layers: layers, zoomed: contents.zoomedCount > 0)
-    keepTiles(Set((tree?.leaves.map(\.key) ?? []) + (tree?.placeholders.map(\.key) ?? [])))
-    floatingLayer.restack()
-    windowFloatingLayer.restack()
+    keepTiles(Set(showing).union(placeholders.keys))
+    restack()
     // Laid out before the surfaces are made, so each one is handed a view that already has
     // the size it will keep.
     needsLayout = true
@@ -225,7 +221,7 @@ public final class TabView: NSView {
     // A view that did not describe the tab names no keyboard on a tile, which is not the same
     // as the keyboard having left it.
     if described || contents.keyboard != nil { apply(keyboard: contents.keyboard) }
-    if let prepared { startAnimation(prepared) }
+    startAnimation()
   }
 
   /// Puts the tab's panes in it, and says which of them still need a surface.
@@ -250,7 +246,8 @@ public final class TabView: NSView {
       let floating = layer != nil
       taken.chrome.header.zoomed = zoomed && !floating
       taken.chrome.header.allowsZoomSelection = !floating && !zoomed
-      let parent: NSView = layer ?? tile(for: leaf.key)
+      let parent = tile(for: leaf.key)
+      parent.castsShadow = floating
       let moved = taken.chrome.superview !== parent
       if moved {
         parent.addSubview(taken.chrome)
@@ -285,22 +282,19 @@ public final class TabView: NSView {
       view.removeFromSuperview()
       placeholders[key] = nil
     }
-    var added = false
     for placeholder in wanted {
       let view = placeholders[placeholder.key] ?? PlaceholderView(placeholder)
       if placeholders[placeholder.key] == nil {
         view.refused = { [weak self] heading, reason in self?.refused(heading, reason) }
         placeholders[placeholder.key] = view
-        added = true
       }
       view.show(placeholder)
-      let parent: NSView = layers[placeholder.key] ?? tile(for: placeholder.key)
+      let parent = tile(for: placeholder.key)
+      parent.castsShadow = layers[placeholder.key] != nil
       if view.superview !== parent {
         parent.addSubview(view, positioned: .below, relativeTo: nil)
       }
     }
-    // Behind the placeholders as it is behind the panes, so a placeholder drawn over it hides it.
-    if added, let empty { addSubview(empty, positioned: .below, relativeTo: nil) }
   }
 
   /// Points the keyboard at a pane, and says so on screen.
@@ -326,9 +320,15 @@ public final class TabView: NSView {
     }
     empty?.frame = bounds
     for layer in [floatingLayer, windowFloatingLayer] {
-      layer.frame = bounds
-      layer.windowControlArea = windowControlArea
-      layer.place()
+      for float in layer.floats {
+        let frame = layer.frame(of: float, in: bounds)
+        if let chrome = chrome(for: float.key) {
+          place(chrome, key: float.key, in: frame)
+          chrome.windowControlArea = controlArea(in: frame)
+        } else if let placeholder = placeholders[float.key] {
+          place(placeholder, key: float.key, in: frame)
+        }
+      }
     }
     guard let tree, let tab else {
       while let divider = dividers.popLast() { divider.removeFromSuperview() }
@@ -341,10 +341,11 @@ public final class TabView: NSView {
 
     while dividers.count < frames.dividers.count {
       let divider = DividerView(frame: .zero)
-      addSubview(divider, positioned: .below, relativeTo: floatingLayer)
+      addSubview(divider)
       divider.onDragState = { [weak self] active in self?.dividerDrag(active) }
       dividers.append(divider)
     }
+    restack()
     while dividers.count > frames.dividers.count {
       dividers.removeLast().removeFromSuperview()
     }
@@ -354,10 +355,7 @@ public final class TabView: NSView {
       guard let chrome = chrome(for: key) else { continue }
       place(chrome, key: key, in: placement.frame)
       chrome.header.isTopRow = placement.frame.minY <= bounds.minY + 0.5
-      chrome.windowControlArea =
-        windowControlArea.isEmpty
-        ? .zero
-        : windowControlArea.offsetBy(dx: -placement.frame.minX, dy: -placement.frame.minY)
+      chrome.windowControlArea = controlArea(in: placement.frame)
     }
     for (placement, key) in zip(frames.placeholders, tree.placeholders.map(\.key)) {
       if let placeholder = placeholders[key] { place(placeholder, key: key, in: placement.frame) }
@@ -380,17 +378,56 @@ public final class TabView: NSView {
     }
   }
 
+  /// The window's own buttons, as a pane placed at `frame` sees them.
+  private func controlArea(in frame: CGRect) -> CGRect {
+    windowControlArea.isEmpty
+      ? .zero : windowControlArea.offsetBy(dx: -frame.minX, dy: -frame.minY)
+  }
+
+  /// Puts everything drawn here in order, from the back. Reordered in place rather than taken out
+  /// and put back, which would cost a pane the keyboard and its half-typed text.
+  private func restack() {
+    let floating = floats.map(\.key)
+    let floatingKeys = Set(floating)
+    var order: [NSView] = empty.map { [$0] } ?? []
+    order += subviews.filter { view in
+      tiles.contains { $0.value === view && !floatingKeys.contains($0.key) }
+    }
+    order += dividers
+    let departures = animation?.departures ?? []
+    order += departures.filter { $0.place == .overTiles }.map(\.view)
+    for key in floating {
+      order += departures.filter { $0.place == .behindFloat(key) }.map(\.view)
+      guard let tile = tiles[key] else { continue }
+      if let shadow = tile.shadowView { order.append(shadow) }
+      order.append(tile)
+    }
+    for departure in departures {
+      switch departure.place {
+      case .front: order.append(departure.view)
+      case .behindFloat(let key) where !floatingKeys.contains(key): order.append(departure.view)
+      case .behindFloat, .overTiles: break
+      }
+    }
+    let placed = Set(order.map(ObjectIdentifier.init))
+    order.insert(
+      contentsOf: subviews.filter { view in
+        !placed.contains(ObjectIdentifier(view)) && !(view is PaneShadowView)
+      }, at: empty == nil ? 0 : 1)
+    if !subviews.elementsEqual(order, by: { $0 === $1 }) { subviews = order }
+  }
+
   private func tile(for key: PaneKey) -> PaneClipView {
     if let tile = tiles[key] { return tile }
     let tile = PaneClipView(frame: .zero)
-    let above: NSView = dividers.first.map { $0 as NSView } ?? floatingLayer
-    addSubview(tile, positioned: .below, relativeTo: above)
+    addSubview(tile)
     tiles[key] = tile
     return tile
   }
 
   private func keepTiles(_ keys: Set<PaneKey>) {
     for (key, tile) in tiles where !keys.contains(key) {
+      tile.castsShadow = false
       tile.removeFromSuperview()
       tiles[key] = nil
     }
@@ -446,20 +483,17 @@ extension TabView {
     {
       return nil
     }
-    let closingFloat: (PaneKey, FloatingLayer)? =
-      if case .close(let key) = action, sameTab,
-        let former = [floatingLayer, windowFloatingLayer].first(where: {
-          $0.floats.contains(where: { $0.key == key })
-        }),
+    let closingFloat: PaneKey? =
+      if case .close(let key) = action, sameTab, floats.contains(where: { $0.key == key }),
         !(contents.floating + contents.windowFloating).contains(where: { $0.key == key }),
         !tileFrames(nextTree).keys.contains(key)
       {
-        (key, former)
+        key
       } else {
         nil
       }
     let edit: PaneLayoutEdit?
-    if let (key, _) = closingFloat {
+    if let key = closingFloat {
       edit = PaneLayoutEdit(closingFloat: key)
     } else if sameTab || (contents.tab == nil && nextTree == nil) {
       edit = PaneLayoutEdit(action: action, old: tree, new: nextTree, in: bounds)
@@ -478,7 +512,7 @@ extension TabView {
     let startedSeconds = animationTimeSeconds()
     var panes: [PaneKey: PaneTrack] = [:]
     var dividerTracks: [[Bool]: PaneTrack] = [:]
-    var departures = animation?.departures.filter { $0.view.superview != nil } ?? []
+    var departures = animation?.departures ?? []
 
     for (key, destination) in newTiles {
       let to = PaneAnimationFrame(rect: destination)
@@ -516,7 +550,7 @@ extension TabView {
       if let pane: NSView = chrome(for: key) ?? placeholders[key] {
         let tile = tiles[key]
         let from = tile?.drawn ?? PaneAnimationFrame(rect: pane.frame)
-        let original = oldTiles[key] ?? pane.frame
+        let original = oldTiles[key] ?? tile?.frame ?? pane.frame
         let drawer = side ?? .left
         let to =
           style == .push
@@ -529,10 +563,11 @@ extension TabView {
             view: DepartingPaneView(snapshotOf: pane),
             track: PaneTrack(from: from, to: to, scale: style == .bloom),
             timing: timing, startedSeconds: startedSeconds,
-            contentSize: pane.bounds.size, layer: closingFloat?.1,
-            above: closingFloat.flatMap { key, layer in
-              layer.floats.drop(while: { $0.key != key }).dropFirst().first?.key
-            }))
+            contentSize: pane.bounds.size,
+            place: closingFloat == nil
+              ? .overTiles
+              : floats.drop(while: { $0.key != key }).dropFirst().first
+                .map { .behindFloat($0.key) } ?? .front))
       }
       if style == .push, let parent, let side, let former = currentDividers[parent],
         let original = oldTiles[key],
@@ -557,18 +592,11 @@ extension TabView {
       paneBackground: ChromePalette.current(for: effectiveAppearance).pane.background.color.cgColor)
   }
 
-  private func startAnimation(_ prepared: TabAnimation) {
-    animation = prepared
-    for departure in prepared.departures where departure.view.superview == nil {
-      if let layer = departure.layer {
-        let upper: NSView? = departure.above.flatMap { chrome(for: $0) ?? placeholders[$0] }
-        layer.addSubview(
-          departure.view, positioned: upper == nil ? .above : .below, relativeTo: upper)
-      } else {
-        addSubview(departure.view, positioned: .below, relativeTo: floatingLayer)
-      }
-    }
-    drawAnimation(progress: 0, at: prepared.startedSeconds, prepared)
+  /// Draws what `apply` prepared from its first frame, once the new layout is in place.
+  private func startAnimation() {
+    guard let animation, animation.drawnAtSeconds == nil else { return }
+    restack()
+    drawAnimation(progress: 0, at: animation.startedSeconds)
     if animationLink == nil, window != nil {
       let clock = PaneAnimationClock(tab: self)
       let link = displayLink(target: clock, selector: #selector(PaneAnimationClock.tick(_:)))
@@ -583,15 +611,14 @@ extension TabView {
     if progress == 1 || reduceMotion() {
       finishAnimation()
     } else {
-      drawAnimation(progress: progress, at: timeSeconds, animation)
+      drawAnimation(progress: progress, at: timeSeconds)
     }
   }
 
   func finishAnimation() {
     if let animation {
       let animatedKeys = Array(animation.panes.keys)
-      drawAnimation(progress: 1, at: .infinity, animation)
-      for departure in animation.departures { departure.view.removeFromSuperview() }
+      drawAnimation(progress: 1, at: .infinity)
       self.animation = nil
       needsLayout = true
       for key in animatedKeys { chrome(for: key)?.needsLayout = true }
@@ -600,9 +627,9 @@ extension TabView {
     animationLink = nil
   }
 
-  private func drawAnimation(
-    progress: CGFloat, at timeSeconds: TimeInterval, _ animation: TabAnimation
-  ) {
+  private func drawAnimation(progress: CGFloat, at timeSeconds: TimeInterval) {
+    guard var animation else { return }
+    animation.drawnAtSeconds = timeSeconds
     defer { onGeometryChanged?() }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -621,16 +648,18 @@ extension TabView {
       divider.frame = track.frame(at: progress).rect
       window?.invalidateCursorRects(for: divider)
     }
-    for departure in animation.departures {
+    animation.departures.removeAll { departure in
       let progress = departure.timing.progress(at: timeSeconds - departure.startedSeconds)
-      if progress == 1 {
+      guard progress < 1 else {
         departure.view.removeFromSuperview()
-        continue
+        return true
       }
       departure.view.show(
         departure.track.frame(at: progress),
         scaledFrom: departure.track.scale ? departure.contentSize : nil)
+      return false
     }
+    self.animation = animation
     CATransaction.commit()
   }
 }
@@ -662,8 +691,13 @@ private struct PaneDeparture {
   let timing: PaneAnimationTiming
   let startedSeconds: TimeInterval
   let contentSize: CGSize
-  weak var layer: FloatingLayer?
-  var above: PaneKey?
+  var place = Place.overTiles
+
+  enum Place: Equatable {
+    case overTiles
+    case behindFloat(PaneKey)
+    case front
+  }
 }
 
 private struct TabAnimation {
@@ -671,8 +705,9 @@ private struct TabAnimation {
   let startedSeconds: TimeInterval
   let panes: [PaneKey: PaneTrack]
   let dividers: [[Bool]: PaneTrack]
-  let departures: [PaneDeparture]
+  var departures: [PaneDeparture]
   let paneBackground: CGColor
+  var drawnAtSeconds: TimeInterval?
 }
 
 @MainActor
