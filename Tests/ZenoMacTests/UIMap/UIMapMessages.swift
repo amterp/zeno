@@ -90,9 +90,7 @@ private func shownMidnight(daysAgo: Int) -> Date {
 /// What the core says when a post is refused, or its answer never comes.
 enum MapSendFailure {
   static let refused = "devenv is not connected, so nothing was sent; it is reconnecting on its own"
-  static let unanswered =
-    "laptop did not answer (no answer came in time); it may still have done it, in which case the "
-    + "group leaves the window's list of the human's groups"
+  static let unanswered = "laptop did not answer (no answer came in time)"
   static let unknown =
     unanswered + ". It may have been posted; it was not sent again, since a second send could "
     + "post it twice. Open the conversation to see whether it landed."
