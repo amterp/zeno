@@ -1130,6 +1130,34 @@ extension SurfaceGUITests {
 }
 
 extension SurfaceGUITests {
+  /// libghostty keeps the size of a surface whose size was changed, whatever a new config says.
+  @MainActor
+  @Test("a new font size reaches a surface sized by hand, which keeps its difference")
+  func aNewFontSizeReachesASurfaceSizedByHand() async throws {
+    let renderer = try sharedRenderer()
+    defer { renderer.apply(appearance: Appearance()) }
+    renderer.apply(appearance: Appearance(fontSize: 12))
+    let views = (0..<2).map { _ in NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300)) }
+    let sized = try renderer.makeSurface(in: views[0], command: "/bin/sleep 10")
+    let plain = try renderer.makeSurface(in: views[1], command: "/bin/sleep 10")
+    for surface in [sized, plain] { surface.setSize(width: 800, height: 600) }
+    #expect(sized.setFontSizeOffset(4).isEmpty)
+    let small = sized.cellSize.columns
+
+    renderer.apply(appearance: Appearance(fontSize: 20))
+
+    try await answered("the sized surface to take the new size") {
+      sized.cellSize.columns < small
+    }
+    #expect(sized.cellSize.columns < plain.cellSize.columns, "it lost its difference")
+    #expect(sized.setFontSizeOffset(0).isEmpty)
+    try await answered("the reset to reach the configured size") {
+      sized.cellSize.columns == plain.cellSize.columns
+    }
+  }
+}
+
+extension SurfaceGUITests {
   /// AppKit reports a window's occlusion only when it changes, so a window that opened behind
   /// others has never reported it and its terminals still take themselves for visible.
   @MainActor
