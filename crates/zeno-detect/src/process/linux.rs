@@ -57,7 +57,7 @@ pub(super) fn with_environment<T>(pid: u32, read: impl FnOnce(&[u8]) -> Option<T
 
 #[cfg(target_os = "linux")]
 pub(super) fn placed(pid: u32) -> Option<Placed> {
-    let stat = stat_fields(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)?;
+    let stat = live_stat(pid)?;
     let parent = u32::try_from(stat.parent).ok()?;
     Some(Placed {
         process: Process {
@@ -141,7 +141,7 @@ fn task_children(pid: u32, tid: u32) -> Vec<u32> {
 
 #[cfg(target_os = "linux")]
 fn live_member(group: u32, pid: u32) -> Option<Member> {
-    let stat = stat_fields(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)?;
+    let stat = live_stat(pid)?;
     (u32::try_from(stat.group).ok()? == group).then(|| Member {
         pid,
         parent: u32::try_from(stat.parent).ok(),
@@ -149,10 +149,19 @@ fn live_member(group: u32, pid: u32) -> Option<Member> {
     })
 }
 
+/// `None` for a process that has ended, though its `/proc` entry stays until its parent collects it,
+/// which a stopped or busy shell does late.
+#[cfg(target_os = "linux")]
+fn live_stat(pid: u32) -> Option<Stat> {
+    stat_fields(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+        .filter(|stat| !stat.ended)
+}
+
 struct Stat {
     comm: String,
     parent: i32,
     group: i32,
+    ended: bool,
 }
 
 /// `pid (comm) state ppid pgrp ...`, where comm may itself hold spaces and parentheses - so it
@@ -161,7 +170,15 @@ fn stat_fields(stat: &str) -> Option<Stat> {
     let close = stat.rfind(')')?;
     let comm = stat.get(1 + stat.find('(')?..close)?.to_string();
     let fields: Vec<&str> = stat.get(close + 2..)?.split_whitespace().collect();
-    Some(Stat { comm, parent: fields.get(1)?.parse().ok()?, group: fields.get(2)?.parse().ok()? })
+    // A process whose first thread has ended reads `Z` too while its other threads run on, and
+    // counts them here.
+    let threads: u32 = fields.get(17).and_then(|count| count.parse().ok()).unwrap_or(0);
+    Some(Stat {
+        comm,
+        parent: fields.get(1)?.parse().ok()?,
+        group: fields.get(2)?.parse().ok()?,
+        ended: matches!(fields.first(), Some(&("Z" | "X" | "x"))) && threads <= 1,
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -294,5 +311,38 @@ mod tests {
         let stat = stat_fields("123 (name with ) paren) S 1 456 789 0 456").unwrap();
         assert_eq!((stat.parent, stat.group), (1, 456), "the parent is the field before the group");
         assert_eq!(stat.comm, "name with ) paren");
+    }
+
+    #[test]
+    fn a_process_has_ended_once_it_is_a_zombie_with_no_thread_left_running() {
+        let ended = |state: &str, threads: u32| {
+            let line = format!(
+                "123 (claude) {state} 1 456 789 0 456 4 0 0 0 0 0 0 0 0 20 0 {threads} 0 9 0 0"
+            );
+            stat_fields(&line).unwrap().ended
+        };
+        assert!(ended("Z", 1));
+        assert!(!ended("Z", 3), "its first thread has ended and two run on");
+        assert!(!ended("S", 1));
+        assert!(!ended("T", 1), "stopped");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_child_nobody_has_collected_is_not_there() {
+        use std::os::unix::process::CommandExt as _;
+
+        let mut sleep = std::process::Command::new("sleep");
+        let mut child = sleep.arg("60").process_group(0).spawn().unwrap();
+        let pid = child.id();
+        assert!(placed(pid).is_some() && leader(pid).is_some());
+        child.kill().unwrap();
+        let ended = (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            placed(pid).is_none()
+        });
+        assert!(std::path::Path::new(&format!("/proc/{pid}/stat")).exists(), "still a zombie");
+        assert!(ended && leader(pid).is_none());
+        child.wait().unwrap();
     }
 }
