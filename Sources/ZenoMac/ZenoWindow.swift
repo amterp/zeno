@@ -508,6 +508,8 @@ public final class ZenoWindow: NSObject {
         "screens": screens.map(described).joined(separator: " "),
       ])
     window.makeKeyAndOrderFront(nil)
+    // AppKit reports occlusion only when it changes, and a window that opens covered never does.
+    surfaces.window(visible: window.occlusionState.contains(.visible))
     // Where it actually opened, rather than where it wished to. A first launch has no saved
     // rectangle at all and a restored one may have been fitted to a different display, so
     // without this the core would hold neither until somebody moved the window. Nobody moved
