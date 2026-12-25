@@ -125,7 +125,7 @@
     "kind": "body",
     "text": "Renderer check. Keyboard input is disconnected.",
     "when": "The window was opened as a renderer check, which no pane's input reaches.",
-    "source": "Sources/ZenoMac/ZenoWindow.swift:1151"
+    "source": "Sources/ZenoMac/ZenoWindow.swift:1185"
   },
   {
     "id": "window.quick-terminal.title",

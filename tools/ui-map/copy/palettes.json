@@ -22,7 +22,7 @@
     "kind": "label",
     "text": "floating over the window",
     "when": "The omni bar lists a pane that floats over the window.",
-    "source": "crates/zeno-seam/src/omni_bar.rs:25"
+    "source": "crates/zeno-seam/src/omni_bar.rs:26"
   },
   {
     "id": "palettes.omni.other-window",
@@ -38,7 +38,7 @@
     "kind": "label",
     "text": "hidden",
     "when": "The omni bar lists a hidden pane.",
-    "source": "crates/zeno-seam/src/omni_bar.rs:38"
+    "source": "crates/zeno-seam/src/omni_bar.rs:37"
   },
   {
     "id": "palettes.question.placeholder",
@@ -46,7 +46,7 @@
     "kind": "placeholder",
     "text": "Type to narrow the list",
     "when": "A plugin's action asks you to choose from a list.",
-    "source": "Sources/ZenoMac/PluginPrompts.swift:134"
+    "source": "Sources/ZenoMac/PluginPrompts.swift:186"
   },
   {
     "id": "palettes.question.search",
@@ -54,7 +54,122 @@
     "kind": "label",
     "text": "Search",
     "when": "VoiceOver reads the omni bar's field.",
-    "source": "Sources/ZenoMac/PickerPanel.swift:140"
+    "source": "Sources/ZenoMac/PickerPanel.swift:170"
+  },
+  {
+    "id": "palettes.question.none-match",
+    "group": "Questions from plugins",
+    "kind": "state",
+    "text": "No matches",
+    "when": "Nothing in the omni bar or in a list a plugin offers matches what you typed.",
+    "source": "Sources/ZenoMac/PickerPanel.swift:135"
+  },
+  {
+    "id": "palettes.question.none-selected",
+    "group": "Questions from plugins",
+    "kind": "state",
+    "text": "None selected",
+    "when": "A plugin asks you to choose several and nothing is ticked.",
+    "source": "Sources/ZenoMac/PickerPanel.swift:521"
+  },
+  {
+    "id": "palettes.question.selected",
+    "group": "Questions from plugins",
+    "kind": "state",
+    "text": "{count} selected",
+    "when": "A plugin asks you to choose several and some are ticked.",
+    "source": "Sources/ZenoMac/PickerPanel.swift:40"
+  },
+  {
+    "id": "palettes.question.hint-select",
+    "group": "Questions from plugins",
+    "kind": "hint",
+    "text": "⇥ select",
+    "when": "Beside the count of what is ticked. Tab ticks the row.",
+    "source": "Sources/ZenoMac/PickerPanel.swift:40",
+    "assembled": true
+  },
+  {
+    "id": "palettes.question.accept-none",
+    "group": "Questions from plugins",
+    "kind": "button",
+    "text": "↩ accept none",
+    "when": "A plugin asks you to choose several and nothing is ticked.",
+    "source": "Sources/ZenoMac/PickerPanel.swift:525",
+    "assembled": true
+  },
+  {
+    "id": "palettes.question.accept",
+    "group": "Questions from plugins",
+    "kind": "button",
+    "text": "↩ accept {count}",
+    "when": "A plugin asks you to choose several and some are ticked.",
+    "source": "Sources/ZenoMac/PickerPanel.swift:98",
+    "assembled": true
+  },
+  {
+    "id": "palettes.question.ticked",
+    "group": "Questions from plugins",
+    "kind": "tooltip",
+    "text": "selected",
+    "when": "VoiceOver reads the ticked box of a row.",
+    "source": "Sources/ZenoMac/PickerPanel.swift:40"
+  },
+  {
+    "id": "palettes.question.not-ticked",
+    "group": "Questions from plugins",
+    "kind": "tooltip",
+    "text": "not selected",
+    "when": "VoiceOver reads the empty box of a row.",
+    "source": "Sources/ZenoMac/PickerPanel.swift:628"
+  },
+  {
+    "id": "palettes.question.type-to-confirm",
+    "group": "Questions from plugins",
+    "kind": "label",
+    "text": "Type {word} to confirm",
+    "when": "A plugin asks you to confirm something by typing a word.",
+    "source": "Sources/ZenoMac/ConfirmPanel.swift:44"
+  },
+  {
+    "id": "palettes.question.cancel",
+    "group": "Questions from plugins",
+    "kind": "button",
+    "text": "Cancel",
+    "when": "A plugin asks you to confirm something. Its other button carries the words the plugin chose.",
+    "source": "Sources/ZenoMac/ConfirmPanel.swift:38"
+  },
+  {
+    "id": "palettes.question.undelivered",
+    "group": "Questions from plugins",
+    "kind": "error",
+    "text": "The plugin that asked this has stopped or reloaded, so it did not get your answer. Run its action again.",
+    "when": "You answer a question after its plugin has gone.",
+    "source": "crates/zeno-daemon/src/plugins/worker.rs:1129"
+  },
+  {
+    "id": "palettes.question.undelivered-handover",
+    "group": "Questions from plugins",
+    "kind": "error",
+    "text": "Zeno is handing its panes to a newer version, so the plugin did not get your answer. Run its action again in a moment.",
+    "when": "You answer a question while Zeno upgrades.",
+    "source": "crates/zeno-daemon/src/plugins/worker.rs:1137"
+  },
+  {
+    "id": "palettes.question.copy",
+    "group": "Questions from plugins",
+    "kind": "button",
+    "text": "Copy",
+    "when": "What you typed never reached the plugin. Zeno keeps it for you to copy.",
+    "source": "Sources/ZenoMac/PluginPrompts.swift:205"
+  },
+  {
+    "id": "palettes.question.discard",
+    "group": "Questions from plugins",
+    "kind": "button",
+    "text": "Discard",
+    "when": "What you typed never reached the plugin. Zeno keeps it for you to copy.",
+    "source": "Sources/ZenoMac/PluginPrompts.swift:178"
   },
   {
     "id": "palettes.shortcuts.title",

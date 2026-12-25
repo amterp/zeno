@@ -77,7 +77,7 @@
     "kind": "agent-message",
     "text": ". Also unread in {groups}. Read all: zeno msg read",
     "when": "Added to a wake when the agent also has unread messages in other groups.",
-    "source": "crates/zeno-daemon/src/messages/doorbell.rs:580"
+    "source": "crates/zeno-daemon/src/messages/doorbell.rs:611"
   },
   {
     "id": "agents.wake.via",
@@ -85,7 +85,7 @@
     "kind": "agent-message",
     "text": "{author} via {via}",
     "when": "Names the author in a carried message that a program, plugin or pane posted for them.",
-    "source": "crates/zeno-daemon/src/messages/doorbell.rs:1036"
+    "source": "crates/zeno-daemon/src/messages/doorbell.rs:1064"
   },
   {
     "id": "agents.read.message-start",
@@ -245,7 +245,7 @@
     "kind": "agent-message",
     "text": "[zeno] truncated to fit Antigravity's hook limit; read the full messages with `zeno msg log --group {group} --since {number}`",
     "when": "Messages handed to Antigravity at its next step are too long for its hook.",
-    "source": "extras/harnesses/agy/plugin/report.py:63"
+    "source": "extras/harnesses/agy/plugin/report.py:64"
   },
   {
     "id": "agents.read.agy-truncated-any",
@@ -253,7 +253,7 @@
     "kind": "agent-message",
     "text": "[zeno] truncated to fit Antigravity's hook limit; read the full messages with `zeno msg log --group <group>`",
     "when": "Messages handed to Antigravity are too long, and which groups they are from cannot be told.",
-    "source": "extras/harnesses/agy/plugin/report.py:54"
+    "source": "extras/harnesses/agy/plugin/report.py:55"
   },
   {
     "id": "agents.read.answer-body",
@@ -261,7 +261,7 @@
     "kind": "agent-message",
     "text": "Answer: {answer}",
     "when": "The person answers a question from the banner. This is the message the agent gets.",
-    "source": "crates/zeno-core/src/posting.rs:176"
+    "source": "crates/zeno-core/src/posting.rs:191"
   },
   {
     "id": "agents.start.title",
@@ -437,7 +437,7 @@
     "kind": "agent-message",
     "text": "/compact {what to keep}",
     "when": "Typed into Claude Code when its context is compacted.",
-    "source": "extras/harnesses/claude/manifest.toml:101"
+    "source": "extras/harnesses/claude/manifest.toml:109"
   },
   {
     "id": "agents.compaction.command-codex",
@@ -461,7 +461,7 @@
     "kind": "agent-message",
     "text": "/clear",
     "when": "Typed into Claude Code when its context is cleared.",
-    "source": "extras/harnesses/claude/manifest.toml:104"
+    "source": "extras/harnesses/claude/manifest.toml:112"
   },
   {
     "id": "agents.session.clear-codex",
@@ -485,7 +485,7 @@
     "kind": "agent-message",
     "text": "/rename {name}",
     "when": "Typed into Claude Code when its pane is renamed.",
-    "source": "extras/harnesses/claude/manifest.toml:97"
+    "source": "extras/harnesses/claude/manifest.toml:105"
   },
   {
     "id": "agents.session.rename-codex",
@@ -541,7 +541,7 @@
     "kind": "agent-message",
     "text": "Helper {callsign} exited with status {status} before Zeno found an agent. Its pane is still open so you can check what happened.",
     "when": "A helper's command ends before any agent starts in its pane.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:83"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:84"
   },
   {
     "id": "agents.helper.waiting",
@@ -686,6 +686,70 @@
     "text": "its turn may have ended on an error, or it stopped without saying so",
     "when": "Why a helper went idle, when Zeno knows of no reason.",
     "source": "plugins/helpers/init.lua:84"
+  },
+  {
+    "id": "agents.helper.lost-prompt",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "The prompt that was to follow a compaction or a clear in {helper} was not typed: {why}. Its agent has not been given it. `zeno pane read --pane {helper}` shows the pane, and `zeno msg post --to {helper}` can give its agent the work.",
+    "when": "A helper was compacted or cleared, and the prompt meant to follow never reached it.",
+    "source": "crates/zeno-daemon/src/messages/lost_prompts.rs:64"
+  },
+  {
+    "id": "agents.helper.lost-prompt-typed",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "The prompt that was to follow a compaction or a clear in {helper} was typed, but Zeno cannot say it was taken: {why}. Its agent may be at work on it, so look with `zeno pane read --pane {helper}` before you give it the work again.",
+    "when": "A helper was compacted or cleared, and Zeno did not see it take the prompt meant to follow.",
+    "source": "crates/zeno-daemon/src/messages/lost_prompts.rs:58"
+  },
+  {
+    "id": "agents.helper.lost-prompt.context-moved",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "its agent's context changed again",
+    "when": "Why the prompt did not follow: the helper was cleared or compacted again.",
+    "source": "crates/zeno-daemon/src/compaction.rs:80"
+  },
+  {
+    "id": "agents.helper.lost-prompt.unexpected",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "the pane was no longer as the request expected",
+    "when": "Why the prompt did not follow: the pane had changed.",
+    "source": "crates/zeno-daemon/src/compaction.rs:81"
+  },
+  {
+    "id": "agents.helper.lost-prompt.first-not-taken",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "its agent was not seen to take the compaction or clear before it",
+    "when": "Why the prompt did not follow: the compaction or clear itself did not happen.",
+    "source": "crates/zeno-daemon/src/compaction.rs:83"
+  },
+  {
+    "id": "agents.helper.lost-prompt.not-taken",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "its agent was not seen to take it",
+    "when": "Why Zeno is unsure: the prompt stayed where it was typed.",
+    "source": "crates/zeno-daemon/src/compaction.rs:85"
+  },
+  {
+    "id": "agents.helper.lost-prompt.out-of-time",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "its agent was not ready for it in time",
+    "when": "Why the prompt did not follow: the helper stayed busy.",
+    "source": "crates/zeno-daemon/src/compaction.rs:86"
+  },
+  {
+    "id": "agents.helper.lost-prompt.agent-left",
+    "group": "A helper needs its parent",
+    "kind": "agent-message",
+    "text": "its agent left the pane",
+    "when": "Why the prompt did not follow: the agent ended.",
+    "source": "crates/zeno-daemon/src/compaction.rs:87"
   },
   {
     "id": "agents.stall.unread",
@@ -861,7 +925,7 @@
     "kind": "agent-message",
     "text": "a compaction is queued ahead of it",
     "when": "A wake waits behind a compaction.",
-    "source": "crates/zeno-daemon/src/messages/doorbell.rs:1566"
+    "source": "crates/zeno-daemon/src/messages/doorbell.rs:1636"
   },
   {
     "id": "agents.held.after-compaction",
@@ -869,7 +933,7 @@
     "kind": "agent-message",
     "text": "the prompt after compaction is queued ahead of it",
     "when": "A wake waits behind the prompt that follows a compaction.",
-    "source": "crates/zeno-daemon/src/messages/doorbell.rs:1564"
+    "source": "crates/zeno-daemon/src/messages/doorbell.rs:1634"
   },
   {
     "id": "agents.held.both",
@@ -973,7 +1037,7 @@
     "kind": "agent-message",
     "text": "its transcript viewer",
     "when": "Names what covers the prompt: Claude Code's transcript is open.",
-    "source": "extras/harnesses/claude/manifest.toml:225"
+    "source": "extras/harnesses/claude/manifest.toml:233"
   },
   {
     "id": "agents.held.shows.claude-menu",
@@ -981,7 +1045,7 @@
     "kind": "agent-message",
     "text": "a menu opened from its prompt",
     "when": "Names what covers the prompt: a Claude Code menu is open.",
-    "source": "extras/harnesses/claude/manifest.toml:244"
+    "source": "extras/harnesses/claude/manifest.toml:252"
   },
   {
     "id": "agents.held.shows.claude-login",
@@ -989,7 +1053,7 @@
     "kind": "agent-message",
     "text": "its /login menu",
     "when": "Names what covers the prompt: Claude Code's login menu is open.",
-    "source": "extras/harnesses/claude/manifest.toml:360"
+    "source": "extras/harnesses/claude/manifest.toml:365"
   },
   {
     "id": "agents.held.shows.claude-bug-report",
@@ -997,7 +1061,7 @@
     "kind": "agent-message",
     "text": "Claude Code's box for a bug report it drafted (1 to review, 2 to send, 0 to dismiss)",
     "when": "Names what covers the prompt: Claude Code offers a bug report.",
-    "source": "extras/harnesses/claude/manifest.toml:375"
+    "source": "extras/harnesses/claude/manifest.toml:393"
   },
   {
     "id": "agents.held.shows.claude-heads-up",
@@ -1005,7 +1069,7 @@
     "kind": "agent-message",
     "text": "a selection in Claude Code's Heads up banner",
     "when": "Names what covers the prompt: something is selected in Claude Code's banner.",
-    "source": "extras/harnesses/claude/manifest.toml:397"
+    "source": "extras/harnesses/claude/manifest.toml:431"
   },
   {
     "id": "agents.held.shows.claude-model",
@@ -1013,7 +1077,7 @@
     "kind": "agent-message",
     "text": "its /model menu",
     "when": "Names what covers the prompt: Claude Code's model menu is open.",
-    "source": "extras/harnesses/claude/manifest.toml:441"
+    "source": "extras/harnesses/claude/manifest.toml:475"
   },
   {
     "id": "agents.held.shows.codex-model",
@@ -1021,7 +1085,7 @@
     "kind": "agent-message",
     "text": "its /model picker",
     "when": "Names what covers the prompt: Codex's model picker is open.",
-    "source": "extras/harnesses/codex/manifest.toml:241"
+    "source": "extras/harnesses/codex/manifest.toml:255"
   },
   {
     "id": "agents.held.shows.codex-permissions",
@@ -1029,7 +1093,7 @@
     "kind": "agent-message",
     "text": "its /permissions picker",
     "when": "Names what covers the prompt: Codex's permissions picker is open.",
-    "source": "extras/harnesses/codex/manifest.toml:250"
+    "source": "extras/harnesses/codex/manifest.toml:264"
   },
   {
     "id": "agents.held.shows.codex-mcp",
@@ -1037,7 +1101,7 @@
     "kind": "agent-message",
     "text": "MCP server startup",
     "when": "Names what covers the prompt: Codex is starting its MCP servers.",
-    "source": "extras/harnesses/codex/manifest.toml:301"
+    "source": "extras/harnesses/codex/manifest.toml:316"
   },
   {
     "id": "agents.held.shows.agy-survey-quota",
