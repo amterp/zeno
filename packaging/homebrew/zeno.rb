@@ -1,5 +1,6 @@
 # Zeno's Homebrew cask, kept in github.com/amterp/zeno as packaging/homebrew/zeno.rb
-# and copied to amterp/homebrew-tap by ./release, so change it there.
+# and copied to amterp/homebrew-tap by ./release promote, so change it there. The one
+# in the tap names the stable release, and the one here the newest, which may be a nightly.
 #
 # It is kept with the app because a new bundle layout moves the `binary` path. The
 # release script also reads it to tell which release is under way.

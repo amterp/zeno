@@ -66,6 +66,7 @@ scroll_multiplier = 1.5        # scales what the trackpad or wheel reported
 hide_pointer_while_typing = true  # until the mouse moves; off by default, as in Ghostty
 clipboard_write = "deny"       # allow (the default) | deny: may a program set the clipboard
 open_urls = "deny"             # allow (the default) | deny: may programs open URLs
+release_track = "nightly"      # stable (the default) | nightly: which releases an upgrade installs
 canvas_policy = "offline"      # unrestricted (the default) | offline | no-scripts: an HTML canvas
 name_sessions = false          # the default true: naming a pane names its agent's session
 resume_agents = false          # the default true: a restart brings an agent back in its session
@@ -569,6 +570,16 @@ public API.
 A cmd-click on a custom URL rule obeys the setting because the rule builds its destination from a
 template. Clicking a URL printed in the terminal opens the address you clicked. Existing URL
 canvases follow `canvas_policy` when loading pages.
+
+<a id="release-tracks"></a>`release_track` decides which releases **Upgrade zeno** and `zeno upgrade`
+install. Every release starts as a nightly, and one that holds up for several days is promoted to
+stable, as the same download. `"stable"`, the default, installs only promoted ones. `"nightly"`
+installs the newest release, promoted or not. The next upgrade follows the saved setting, with no
+relaunch. Changing back to `"stable"` installs nothing older: Zeno stays at its version until a newer
+one is promoted.
+Zeno 0.39.2 and earlier do not know this setting and refuse the whole file over it, so upgrade past
+0.39.2 before adding it. `tools/install-release --track nightly`, from a checkout, installs a nightly
+over such a version. Homebrew's cask follows stable.
 
 `canvas_policy`
 decides what an HTML canvas may do. `"unrestricted"`, the default, runs the document's scripts and
@@ -1453,7 +1464,7 @@ drawn when it is unreachable or holds no panes, carries the same swatch.
 **Saving the file is enough.** Zeno watches it and reads it again, and `cmd+shift+,` or
 Reload Configuration asks for the same thing when you would rather say so yourself - the
 watcher dispatches that action rather than being a second way in. Colours, fonts, the cursor,
-the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`, `open_urls`, `canvas_policy`,
+the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`, `open_urls`, `canvas_policy`, `release_track`,
 `[notifications]`, `[telemetry]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `persist_scrollback`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
 reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]`
 reaches panes opened afterwards too, and for the same shape of reason: the daemon takes it when

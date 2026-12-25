@@ -286,6 +286,10 @@ that ran the command.
 installer in a new tab on the Mac. In those cases the CLI prints the new pane's callsign. After
 an upgrade, the app updates remote daemons when they reconnect.
 
+The upgrade is to the newest release on the track that `release_track` in `config.toml` names:
+`"stable"`, the default, or `"nightly"`, which has every release as soon as it is out. An app ahead
+of its track, as after changing from nightly to stable, is left as it is.
+
 The installer needs only what macOS comes with. It checks for a newer release only when you ask. If
 the installed version is current or newer, the app stays open. Otherwise the installer downloads
 the release from GitHub, checks who signed it, moves the old app aside and opens the replacement.
@@ -308,7 +312,8 @@ either way, under `--json` as `{"error": "..."}`, so stdout holds the answer or 
 A few verbs have no page of their own, because `--help` says all there is: `zeno pane rename`
 names a pane, `zeno tab close` closes a tab, `zeno reload` reads the config again, and
 `zeno config check` says whether
-every setting in it would apply, with no window (exit 1 when one would not), `zeno sidebar` shows
+every setting in it would apply, with no window (exit 1 when one would not; `--json` adds the
+`release_track` an upgrade would follow, or null when that setting is refused), `zeno sidebar` shows
 or hides the agent list, `zeno font larger`, `smaller` and `reset` size the text of the pane the
 keyboard is on, and `zeno completions <shell>` prints a completion script. `zeno docs` lists these pages.
 

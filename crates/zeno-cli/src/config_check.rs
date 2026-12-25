@@ -9,7 +9,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use zeno_core::config::{self, Config, ReadError, Surroundings};
+use zeno_core::config::{self, Config, ReadError, ReleaseTrack, Surroundings};
 
 use crate::Trouble;
 
@@ -56,6 +56,7 @@ pub(crate) fn run(
                 json!({
                     "path": path, "exists": false, "applies": true, "refused": null,
                     "sections": [], "plugin_settings_checked": false,
+                    "release_track": ReleaseTrack::default().name(),
                 })
                 .to_string()
             } else {
@@ -117,6 +118,7 @@ fn said(path: &Path, read: &Result<Config, String>, plugins_checked: bool, json:
             })).collect::<Vec<_>>(),
             // A refused file may be refused before its plugin settings are read.
             "plugin_settings_checked": read.as_ref().ok().map(|_| plugins_checked),
+            "release_track": read.as_ref().ok().map(|config| config.release_track.name()),
         })
         .to_string();
     }

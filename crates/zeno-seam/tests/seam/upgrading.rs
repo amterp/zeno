@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use prost::Message;
 use zeno::proto::{
-    OpenWindow, ReadWindow, Request, Response, Startup, UpgradeZeno, request, response,
+    OpenWindow, ReadWindow, ReloadConfig, Request, Response, Startup, UpgradeZeno, request,
+    response,
 };
 use zeno_harness::requests::{create, in_new_tab, make, shape, snapshot, until_text};
 use zeno_harness::{Control, Daemon, until};
@@ -33,7 +34,7 @@ fn an_upgrade_runs_the_shells_line_in_a_tab_of_its_own() {
     };
     let record = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == made.pane_id);
     let record = record.expect("the upgrade's pane is on the daemon here");
-    assert_eq!(record.command.as_deref(), Some(line.as_str()));
+    assert_eq!(record.command.as_deref(), Some(format!("{line} --track stable").as_str()));
     assert_eq!(tab_label(&mut control, &made.pane_id).as_deref(), Some("⬆️ Upgrade Zeno"));
     assert_eq!(keyboard_pane(), made.pane_id, "the keyboard did not follow the upgrade");
     until(
@@ -41,7 +42,37 @@ fn an_upgrade_runs_the_shells_line_in_a_tab_of_its_own() {
         || std::fs::read_to_string(&ran).is_ok_and(|text| !text.is_empty()),
         || format!("{} was never written", ran.display()),
     );
-    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "--yes\n");
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), "--yes --track stable\n");
+}
+
+/// The track is read when the upgrade is asked for, so saving the file is enough to change it.
+#[test]
+fn an_upgrade_follows_the_track_the_config_names_now() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    until_text(&mut control, "p1", "$");
+    let scratch = scratch("upgrade-track");
+    let line = format!("'{}' --yes", fake_installer(&scratch).display());
+    open_window(&daemon, &line, "");
+
+    let mut asked_with = Vec::new();
+    for track in ["nightly", "stable"] {
+        daemon.zeno_config_with(&format!("release_track = \"{track}\""));
+        let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig::default()));
+        assert!(
+            !matches!(reloaded.payload, Some(response::Payload::Failure(_))),
+            "the config was refused: {reloaded:?}"
+        );
+        let made = match answer(request::Payload::UpgradeZeno(UpgradeZeno::default())).payload {
+            Some(response::Payload::Made(made)) => made.pane_id,
+            other => panic!("an upgrade answered {other:?}"),
+        };
+        let record = snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == made);
+        asked_with.extend(record.and_then(|pane| pane.command));
+    }
+    assert_eq!(asked_with, ["nightly", "stable"].map(|track| format!("{line} --track {track}")));
 }
 
 /// An earlier upgrade's pane outlives the app it upgraded, so the next upgrade runs beside it

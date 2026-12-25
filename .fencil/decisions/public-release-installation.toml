@@ -17,3 +17,17 @@ Releases are public on GitHub, and each is published as the latest. ./release re
 why = '''
 The upgrade has to work on a Mac with no gh, GitHub account or Rad. Running `brew upgrade` from the menu was the alternative. It fails for somebody who did not install with Homebrew, and it deletes the old app, where the bundled installer keeps it to go back to. A checksum fetched from the same GitHub release as the ZIP adds nothing to the signature: whoever could replace one could replace the other. Without auto_updates, Homebrew goes by its own record and replaces an app that has already upgraded itself.
 '''
+
+[[revisions]]
+id = "i37xfw6f"
+base = "t1d2uhv6"
+date = 2026-12-24
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Releases are public on GitHub. ./release publishes each as a prerelease, refuses a private repository, and checks that the release downloads with no GitHub login. `./release promote` makes one the latest release and only then pushes its cask to amterp/homebrew-tap, so Homebrew follows stable. A person installs with Homebrew or with tools/install-release, which installs the newest release of the track asked for (release-track-setting). The app menu and `zeno upgrade` run the installer inside the app, for a Homebrew install too. The installer uses only what macOS comes with. It trusts a download that Zeno's Developer ID signed, that Apple notarized and whose version is the one asked for; it compares no checksum. The cask sets auto_updates, so that Homebrew leaves alone an app that has upgraded itself. The muster cask is disabled and names zeno as its replacement. This replaces private-release-installation."
+why = '''
+The upgrade has to work on a Mac with no gh, GitHub account or Rad. Running `brew upgrade` from the menu was the alternative. It fails for somebody who did not install with Homebrew, and it deletes the old app, where the bundled installer keeps it to go back to. A checksum fetched from the same GitHub release as the ZIP adds nothing to the signature: whoever could replace one could replace the other. Without auto_updates, Homebrew goes by its own record and replaces an app that has already upgraded itself.
+'''
+change = "Releases are published as nightlies, and promotion does what publishing did for the latest release and the tap."

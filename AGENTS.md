@@ -42,7 +42,7 @@ behind, a question's answers, offered with `--option`, drawn as buttons under it
 where Tab reaches them and no digit picks one, a group's conversation drawn in its own pane with what was for you standing out, what each member is doing and why it has not read, and a message box that posts as you and is left with
 Esc, a conversation with one agent on that agent's row, every group you are in opened, left or deleted from a
 Conversations menu on an agent's right-click and in the Window menu, compacting an agent's context when asked or once it is full enough, and telling it to compact itself before that, at thresholds set by harness, directory or pane, restarting an agent in its session from its
-notice, its menus or the CLI, upgrading Zeno from its latest GitHub release through its menu or `zeno upgrade`, installing a
+notice, its menus or the CLI, upgrading Zeno to its newest stable or nightly GitHub release through its menu or `zeno upgrade`, installing a
 harness's adapter through the harness's own plugin command, which also tells each agent its callsign and
 Zeno's verbs as its session starts and gives it the `zeno` skill, with `zeno window` saying whose adapter is not reporting,
 a pane's detection explained rule by rule, against a manifest not yet saved too, and its screen captured to a file a
@@ -306,7 +306,9 @@ Dock launch gets rather than the pane's. Build first with `./dev -b`.
 change on a Mac somebody is using. `zeno window screenshot` pictures its window and `zeno input` clicks and types in
 it, which only a headless Zeno allows (`docs/cli/headless.md`).
 
-**`tools/install-release` installs the latest GitHub release**, and is what `zeno upgrade` and the app menu run.
+**`tools/install-release` installs the newest GitHub release of a track**, and is what `zeno upgrade` and the app
+menu run. They pass it the track `release_track` in `config.toml` names, `stable` or `nightly`. Run by hand without
+`--track`, it asks the installed Zeno for that setting.
 It downloads the ZIP with `curl`, checks that Zeno's own Developer ID signed the app, that Apple notarized it and
 that it is the version asked for, then hands it to `tools/install-bundle`, which replaces the app. A bundle ships both.
 They are bash and use only what macOS comes with, since a person's Mac has neither `gh` nor Rad. Use `--dry-run` to
@@ -345,21 +347,28 @@ another name. On a machine whose keychain is locked, `ZENO_NOTARY_KEY`, `ZENO_NO
 
 A release is Apple Silicon only. Both `--notarize` and `tools/install-release` check the architecture.
 
-**`./release minor` cuts a release** (or `major`, or `patch`), all of it on this Mac; GitHub only hosts
+**`./release minor` cuts a nightly release** (or `major`, or `patch`), all of it on this Mac; GitHub only hosts
 the tag and the ZIP. Write `packaging/release-notes/<version>.md` first. Docker has to be running, and the
 keychain has to hold the Developer ID and the `notarytool` profile, with `codesign` allowed to use the
 Developer ID's private key without asking. The script checks all of that before the gate, with a trial
 signature for the last. It bumps the version, updates protocol baselines, runs `./dev`, `./dev --linux` and
 `./dev --contract`, commits, builds and notarizes the app, and checks the signature, notarization and version of
 what is in the ZIP. Only then does it push the commit it built to main and as the tag, upload the ZIP to a draft
-release, download and check that, and publish it. Last, it downloads the release again with no GitHub login, as a
-stranger would, and pushes the cask to [the Homebrew tap](https://github.com/amterp/homebrew-tap). Run it again after
+release, download and check that, and publish it as a GitHub prerelease. Last, it downloads the release again with no
+GitHub login, as a stranger would. Run it again after
 an interruption and it picks up where it stopped: the cask in this repository says which release is under way, and
 `.build/release-<version>/` holds the ZIP and says which commit was gated and built. Without that record the gate
 runs again. Running the script authorizes the pushes.
 
 `./release patch --prepare` stops before the first push, and the same command without the flag publishes what it
 built. It refuses to if anything but the board has changed on main since.
+
+**`./release promote 0.40.0` makes a published nightly the stable release** (Fencil: `release-tracks`), with the ZIP
+people already ran. It runs `tools/upgrade-test` from the current stable release first and stops if that fails. Then it
+makes the release GitHub's latest, with the notes of every version since the last stable one, checks the public
+download, moves origin's `stable` branch to the tag, and pushes the cask to
+[the Homebrew tap](https://github.com/amterp/homebrew-tap). Run it again after an interruption and it does what is left.
+The owner confirms each promotion.
 
 **`tools/upgrade-test` upgrades one Zeno to another and says what was lost.** By default it takes the published ZIPs
 of the stable release and the newest nightly; name two versions, or two apps on disk with `--old-app` and `--new-app`.
@@ -547,7 +556,7 @@ regenerates on demand; a normal build does it only when the schema's hash change
   `harness-catalog`) - and `extras/api-client-go`, a client of the API generated from its published schema,
   which the gate neither builds nor runs.
 - `packaging/` is everything that exists only so that Zeno can leave this machine: the icon and its source, the
-  signing entitlements, the Homebrew cask, which `./release` copies to the tap, and `release-notes/<version>.md`,
+  signing entitlements, the Homebrew cask, which `./release promote` copies to the tap, and `release-notes/<version>.md`,
   which it puts above the install instructions.
 - `licenses/` is what the bundle carries about software that is not ours. `THIRD-PARTY.md` is generated by
   `tools/licenses.py` from the dependency graph and the gate fails when it stops describing what the binaries

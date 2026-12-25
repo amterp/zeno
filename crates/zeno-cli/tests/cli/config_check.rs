@@ -64,6 +64,22 @@ impl Drop for Scratch {
     }
 }
 
+/// The installer asks this for the track to install from.
+#[test]
+fn the_json_names_the_release_track() {
+    let scratch = Scratch::new();
+    let track = || {
+        let (_, said) = scratch.check(&["--json"]);
+        let answer: Value = serde_json::from_str(&said).expect("one JSON answer");
+        answer["release_track"].clone()
+    };
+    assert_eq!(track(), "stable", "with no file");
+    scratch.write("release_track = \"nightly\"\n");
+    assert_eq!(track(), "nightly");
+    scratch.write("release_track = \"beta\"\n");
+    assert_eq!(track(), Value::Null, "a refused file names no track");
+}
+
 #[test]
 fn a_file_that_applies_whole_exits_zero() {
     let scratch = Scratch::new();

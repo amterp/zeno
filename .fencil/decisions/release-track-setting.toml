@@ -1,0 +1,17 @@
+id = "release-track-setting"
+question = "How does a person choose between nightly and stable releases, and how does the installer find the newest one?"
+tags = ["release", "config"]
+paths = ["crates/zeno-core/src/config.rs", "crates/zeno-seam/src/handler.rs", "tools/install-release"]
+
+[[revisions]]
+id = "g0vtm0ei"
+date = 2026-12-24
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+`release_track` in config.toml is "stable", the default, or "nightly". The core adds `--track <name>` to the installer command when an upgrade is asked for, so the saved setting counts at once and the shell knows nothing of tracks. Run by hand without `--track`, tools/install-release asks the installed Zeno through `zeno config check --json`, and takes stable when it cannot answer.
+
+Stable is what GitHub's releases/latest redirects to. Nightly is the highest version in the public releases.atom feed whose ZIP can be downloaded. An app ahead of its track is left alone.'''
+why = "The installer is bash that runs on Macs with nothing else installed, so it cannot parse TOML and its includes itself. The two GitHub pages have no hourly limit, where the REST API answers 60 unauthenticated requests an hour from one address, which an office shares. A release under way has a tag before it has a ZIP, so the feed alone is not enough."

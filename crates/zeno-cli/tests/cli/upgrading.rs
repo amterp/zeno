@@ -21,7 +21,7 @@ fn an_upgrade_from_a_local_pane_runs_the_installer_and_returns_its_status() {
 
     let (code, out, errors) = zeno(&["upgrade"], &socket, "p1");
     assert_eq!(code, 23, "`zeno upgrade` returned {code}: {errors}");
-    assert_eq!(out, "--yes p1 test-credential\n");
+    assert_eq!(out, "--yes --track stable p1 test-credential\n");
     assert_eq!(errors, "installer stderr\n");
     assert_eq!(snapshot(&mut control).panes.len(), 1);
 }
@@ -66,7 +66,7 @@ fn fake_installer(directory: &Path) -> std::path::PathBuf {
     let installer = directory.join("install-release");
     zeno_harness::write_script(
         &installer,
-        "echo \"$1 $ZENO_PANE $GH_TOKEN\"\necho 'installer stderr' >&2\nexit 23\n",
+        "echo \"$* $ZENO_PANE $GH_TOKEN\"\necho 'installer stderr' >&2\nexit 23\n",
     );
     installer
 }

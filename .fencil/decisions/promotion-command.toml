@@ -1,0 +1,17 @@
+id = "promotion-command"
+question = "What does promoting a nightly to stable do, and what carries the stable version?"
+tags = ["release"]
+paths = ["release", "tools/upgrade-test", "packaging/homebrew/zeno.rb"]
+
+[[revisions]]
+id = "bjpqkc8v"
+date = 2026-12-24
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+`./release promote <version>` does it, in the release script so that it shares the lock and checks. It refuses a version that is unpublished, incomplete or older than stable, then runs tools/upgrade-test from stable to it and stops if that fails. One GitHub edit clears the prerelease mark, makes the release Latest and writes the notes of every version since the last stable one. After checking the public download it moves origin's `stable` branch forward to the tag and pushes the cask to the Homebrew tap. Each step looks at what is done already, so running it again finishes an interrupted promotion.
+
+The tap names the stable release. The cask in this repository names the newest release, nightly or not.'''
+why = "People on stable skip the nightlies between two stable versions, and daily use only tries each nightly's upgrade to the next, so promotion is where the longer upgrade has to be tried. The repository's cask is how ./release knows which release is under way, so it must follow every release. Homebrew has one cask for Zeno, and somebody who installs with it has not asked for nightlies."
