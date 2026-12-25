@@ -1739,7 +1739,8 @@ local function watch_question(signal)
     local s = showing(8)
     if not s or not s.message then return end
     local active = zeno.tab.active(s.window)
-    if not active or active.id ~= s.tab then return end
+    -- Coming back to a card still out of sight tells the tour nothing new, so it goes on looking.
+    if not active or active.id ~= s.tab then return watch_question("suspended") end
     s.message_out_of_sight = true
     present_logged(s)
   end)

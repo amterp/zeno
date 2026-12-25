@@ -508,7 +508,18 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   t.overlay_feedback("guide", { signal = "visible", window = "window-2" })
   t.advance("2s")
   t.eq(t.overlays()[1].spec.at.role, "message")
+  -- In another tab the question is only elsewhere, and no more is said of it on the way back.
+  local function look_at(tab)
+    t.workspace { windows = {
+      { id = "window-1", tabs = { { id = "tab-work" } } },
+      { id = "window-2", tabs = { { id = "tab-practice" }, { id = "tab-other" } }, active_tab = tab },
+    } }
+  end
+  look_at("tab-other")
   t.overlay_feedback("guide", { signal = "suspended", reason = "hidden" })
+  t.advance("5s")
+  t.eq(t.overlays()[1].spec.at.role, "message")
+  look_at("tab-practice")
   t.advance("2s")
   t.eq(t.overlays()[1].spec.at.role, "window.chrome")
   has(markdown(), "Needs You")
