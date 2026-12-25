@@ -2118,8 +2118,10 @@ remember nothing has nowhere to keep an arrangement, so it leaves the daemon's w
 
 A closed window that holds nothing is dropped from that record, and then forgotten at the daemon. A tab counts as
 gone only when every machine Zeno follows is connected, has finished restoring and is not stopping, because a tab
-missing from any other machine's account may still be there. A closed window this install has never shown is
-kept, since the program that made it may be about to give it a tab.
+missing from any other machine's account may still be there. For the same reason a window is kept while the
+daemon places one of its tabs on a machine Zeno no longer follows. A closed window this install has never shown is
+kept too, since the program that made it may be about to give it a tab. The daemon may give a forgotten window's
+name to the next window it makes, which is then a new window here as well.
 
 Frames at the daemon are in logical points from the primary display's top left, which a shell on any platform can
 report. The arrangement file keeps the platform's own rectangle. Zeno lets macOS move and restore open windows
