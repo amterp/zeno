@@ -415,7 +415,11 @@ impl Session {
             return None;
         }
         let id = Some(said).filter(|id| !id.is_empty());
-        if id.is_some() && pane.record.harness.is_none() && pane.record.crash.is_none() {
+        // A report can also arrive late, from the agent whose ending the pane already waits on.
+        let nobody_known = pane.record.harness.is_none()
+            && pane.record.crash.is_none()
+            && terminal.left_unsaid.is_none();
+        if id.is_some() && nobody_known {
             terminal.unnamed_agent = Some(agent.to_string());
             let one_command =
                 pane.record.command.as_deref().is_none_or(crate::command_status::runs_one_command);

@@ -100,6 +100,8 @@ pub(crate) struct Command {
     /// is taken. Kept whether or not the command was shown: an agent's is hidden, and its status
     /// is what tells a crash from a quit.
     exit: Option<Exit>,
+    /// What `exit` is the status of.
+    exit_of: ExitOf,
     /// Whether the script running the pane's own command has said it starts it and not yet how it
     /// ended.
     run_running: bool,
@@ -140,6 +142,18 @@ pub(crate) enum Ending {
     Unsaid,
 }
 
+/// What a status said was the status of.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum ExitOf {
+    /// The command the pane was made to run.
+    #[default]
+    Run,
+    /// A line typed at a shell, and whether it ran one command.
+    Line { one_command: bool },
+    /// A line its shell did not name, or that started before this daemon had the pane.
+    UnknownLine,
+}
+
 /// The status a command ended with, and when the daemon heard it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Exit {
@@ -154,6 +168,7 @@ impl Default for Command {
             begun: false,
             phase: Phase::Idle,
             exit: None,
+            exit_of: ExitOf::default(),
             run_running: false,
             owed: Owed::Nothing,
             unnamed_agent_until_ms: None,
@@ -241,6 +256,7 @@ impl Command {
     pub(crate) fn run_ended(&mut self, status: i32, now_ms: u64) {
         self.run_running = false;
         self.exit = Some(Exit { status, at_ms: now_ms });
+        self.exit_of = ExitOf::Run;
         self.settle_owed();
     }
 
@@ -290,20 +306,28 @@ impl Command {
     /// before detection next looks, so its status is handed on as it is said, which is now if it
     /// has ended already. Not where more than the agent runs, as in [`Command::agent_left`].
     pub(crate) fn unnamed_agent_reported(&mut self, now_ms: u64, run_is_one_command: bool) {
+        if self.owed != Owed::Nothing {
+            return;
+        }
+        if let Some(exit) = self.exit {
+            let its_own = match self.exit_of {
+                ExitOf::Run => run_is_one_command,
+                ExitOf::Line { one_command } => one_command,
+                ExitOf::UnknownLine => crate::crash::signal_name(exit.status).is_some(),
+            };
+            if its_own {
+                self.owed = Owed::Settled(self.exit.take());
+            }
+            return;
+        }
         let alone = match &self.phase {
             Phase::Running(run) if run.source == StateSource::Osc133 => {
                 runs_one_command(&run.command)
             }
             _ => run_is_one_command,
         };
-        if !alone || self.owed != Owed::Nothing {
-            return;
-        }
-        match self.exit.take() {
-            Some(exit) => self.owed = Owed::Settled(Some(exit)),
-            None => {
-                self.unnamed_agent_until_ms = Some(now_ms.saturating_add(UNNAMED_AGENT_FOR_MS));
-            }
+        if alone {
+            self.unnamed_agent_until_ms = Some(now_ms.saturating_add(UNNAMED_AGENT_FOR_MS));
         }
     }
 
@@ -360,6 +384,14 @@ impl Command {
                 // with their first prompt, after a pane's run script has said its command's.
                 if let Some(status) = *exit_code {
                     self.exit = Some(Exit { status, at_ms: now_ms });
+                    self.exit_of = match &self.phase {
+                        Phase::Running(run)
+                            if run.source == StateSource::Osc133 && !run.command.is_empty() =>
+                        {
+                            ExitOf::Line { one_command: runs_one_command(&run.command) }
+                        }
+                        _ => ExitOf::UnknownLine,
+                    };
                 }
                 let unnamed = matches!(&self.phase, Phase::Running(run) if run.command.is_empty());
                 self.end(*exit_code, now_ms);
@@ -906,6 +938,22 @@ mod tests {
         more_than_it.unnamed_agent_reported(1_000, false);
         more_than_it.run_ended(3, 2_000);
         assert_eq!(more_than_it.owed_status(2_000), Owed::Nothing);
+    }
+
+    #[test]
+    fn a_line_that_ended_before_its_agents_report_is_judged_as_one_still_running_is() {
+        let reported_after = |line: &str, status| {
+            let mut command = Command::default();
+            command.shell(&Shell::CommandStart { command: line.to_string() }, 0);
+            command.shell(&Shell::CommandEnd { exit_code: Some(status) }, 900);
+            command.unnamed_agent_reported(1_000, true);
+            command.owed_status(1_000)
+        };
+        let said = |status| Owed::Settled(Some(Exit { status, at_ms: 900 }));
+        assert_eq!(reported_after("claude", 1), said(1));
+        assert_eq!(reported_after("claude; false", 1), Owed::Nothing);
+        assert_eq!(reported_after("", 1), Owed::Nothing, "the shell named no line");
+        assert_eq!(reported_after("", 137), said(137));
     }
 
     /// `zeno pane new --run fish`, with an agent in a longer line typed at that fish.
