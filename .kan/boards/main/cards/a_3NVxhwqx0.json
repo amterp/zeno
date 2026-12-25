@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-card-that-asks",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1798184319261,
+  "creator": "Alexander Terp",
+  "description": "A 440 pt overlay card that asks for an answer grows by one line, \"Sending...\", when Send is pressed. It then no longer fits the 35% of the window height a stack may take, and is drawn again at 300 pt. The note needs two lines there and its field stays one line tall. It is still clipped 1.5 seconds later.\n\nSeen in a 1100x760 window; at 1600x1000 nothing shrinks. The UI map shows it as `attention.card-sending`, `-refused` and `-uncertain`. Where: `OverlayHost.crowded()`, and `field()` in `Sources/ZenoMac/OverlayReply.swift`.\n\nDone when sending an answer changes neither the card's width nor what can be read of the note.",
+  "id": "a_3NVxhwqx0",
+  "position": "b8Z",
+  "provenance": "agent-approved",
+  "title": "A card that asks shrinks when Send is pressed, and clips the note",
+  "type": "bug",
+  "updated_at_millis": 1798184319261,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798184319261}
+  ]
+}

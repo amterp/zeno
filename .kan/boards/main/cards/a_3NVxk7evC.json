@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "small-wording-faults",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3NWSuu2iF",
+      "body": "One more: while step 5's card says \"Starting an offline demo agent...\", its body still says that the agent is \"idle for now\" and offers to start it. The UI map shows it as `setup.tour-agents-opening`.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798185518805
+    }
+  ],
+  "created_at_millis": 1798184320611,
+  "creator": "Alexander Terp",
+  "description": "- Problem notices (`attention.problem-*`) print raw backticks, where banners and cards draw code as chips.\n- \"6 pane(s)\" in the notice about another install, and \"1 panes, 1 tabs\" in `zeno window list`.\n- The tour, when its agent fails to start, still says that it \"is an offline demo agent, idle for now\" above a status saying that it could not start.\n- The tour, when the helper is overdue, says that its message wakes the agent, above \"has not replied\".\n- Help says \"Zeno Tour\", the omni bar says \"Start Zeno Tour\", and resuming with no tour says \"Run Start Zeno Tour to begin.\"\n- The tour says \"tile\" once, in \"Select a tile in this practice window\", and pane everywhere else.\n- `canvas.blocked-offline` draws code in Courier rather than the monospaced font Zeno uses.",
+  "id": "a_3NVxk7evC",
+  "position": "b8c",
+  "provenance": "agent-approved",
+  "title": "Small wording faults that the UI map shows",
+  "type": "bug",
+  "updated_at_millis": 1798185518805,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798184320611}
+  ]
+}
