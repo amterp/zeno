@@ -75,8 +75,12 @@ public enum ConfirmSheet {
       contentRect: NSRect(x: 0, y: 0, width: 420, height: 10),
       styleMask: [.titled], backing: .buffered, defer: false)
 
-    let heading = NSTextField(labelWithString: question)
+    let heading = NSTextField(wrappingLabelWithString: question)
     heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+    heading.isSelectable = false
+    heading.preferredMaxLayoutWidth = 380
+    heading.maximumNumberOfLines = 4
+    heading.cell?.truncatesLastVisibleLine = true
 
     let detail = NSTextField(wrappingLabelWithString: body)
     detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
