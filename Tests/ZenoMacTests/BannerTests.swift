@@ -318,18 +318,14 @@ struct BannerTests {
     var plain = Zeno_MarkdownRun()
     plain.text = "read "
 
-    let text = BannerMarkdown.attributed([plain, link, strong])
+    let pieces = BannerMarkdown.pieces([plain, link, strong])
 
-    #expect(String(text.characters) == "read the MIPnow")
-    let runs = text.runs.map {
-      (String(text[$0.range].characters), $0.link, $0.inlinePresentationIntent)
-    }
-    #expect(runs.count == 3)
-    #expect(runs[1].1 == URL(string: "https://example.com/mip"))
-    #expect(runs[2].2 == .stronglyEmphasized)
+    #expect(pieces.map { String($0.characters) } == ["read ", "the MIP", "now"])
+    #expect(pieces[1].link == URL(string: "https://example.com/mip"))
+    #expect(pieces[2].inlinePresentationIntent == .stronglyEmphasized)
   }
 
-  @Test("an inline code span is monospaced on a tint, and the runs around it keep their styles")
+  @Test("an inline code span is monospaced in its own ink, with room for its chip on both sides")
   func codeSpansStandOut() {
     func run(_ text: String, _ style: (inout Zeno_MarkdownRun) -> Void = { _ in })
       -> Zeno_MarkdownRun
@@ -339,28 +335,44 @@ struct BannerTests {
       style(&run)
       return run
     }
-    let tint = Color.orange
     let ink = Color.purple
-    let text = BannerMarkdown.attributed(
+    let pieces = BannerMarkdown.pieces(
       [
         run("ask "), run("otter") { $0.code = true }, run(" with ", { $0.emphasis = true }),
         run("--option") { $0.code = true }, run(" now") { $0.strong = true },
         run("docs") { $0.link = "https://example.com/docs" },
-      ], code: .init(background: tint, text: ink))
+      ], codeInk: ink)
 
-    let runs = text.runs.map {
-      (
-        String(text[$0.range].characters), $0.inlinePresentationIntent, $0.swiftUI.backgroundColor,
-        $0.link, $0.swiftUI.foregroundColor
-      )
+    #expect(
+      pieces.map { String($0.characters) }
+        == ["ask ", "otter", " with ", "--option", " now", "docs"])
+    #expect(
+      pieces.map(\.inlinePresentationIntent)
+        == [nil, .code, .emphasized, .code, .stronglyEmphasized, nil])
+    #expect(pieces.map(\.swiftUI.foregroundColor) == [nil, ink, nil, ink, nil, nil])
+    #expect(pieces[5].link == URL(string: "https://example.com/docs"))
+    let spaced = pieces.map { piece in
+      piece.runs.filter { $0.swiftUI.kern == CodeChip.paddingPt }.map {
+        String(piece[$0.range].characters)
+      }
     }
-    #expect(runs.map(\.0) == ["ask ", "otter", " with ", "--option", " now", "docs"])
-    #expect(runs[1].1 == .code && runs[1].2 == tint && runs[1].4 == ink)
-    #expect(runs[3].1 == .code && runs[3].2 == tint && runs[3].4 == ink)
-    #expect(runs[0].1 == nil && runs[0].2 == nil && runs[0].4 == nil)
-    #expect(runs[2].1 == .emphasized && runs[2].2 == nil)
-    #expect(runs[4].1 == .stronglyEmphasized && runs[4].2 == nil)
-    #expect(runs[5].3 == URL(string: "https://example.com/docs") && runs[5].2 == nil)
+    #expect(spaced == [[" "], ["r"], [" "], ["n"], [], []])
+  }
+
+  @Test("a code span has one chip on each line it is on, wider than its text on both sides")
+  func codeChipsFollowTheirSpans() {
+    let line = { (y: CGFloat, x: CGFloat, width: CGFloat) in
+      CGRect(x: x, y: y, width: width, height: 16)
+    }
+    // Kerning the last letter lays it out apart from the rest of its span.
+    let boxes = CodeChip.boxes([
+      .init(span: 1, line: 0, box: line(0, 30, 40)), .init(span: 1, line: 0, box: line(0, 70, 11)),
+      .init(span: 2, line: 0, box: line(0, 81, 20)),
+      .init(span: 2, line: 1, box: line(16, 0, 50)),
+    ])
+    #expect(boxes.map(\.minX) == [27, 78, -3])
+    #expect(boxes.map(\.maxX) == [81, 101, 50])
+    #expect(boxes[1].maxY < boxes[2].minY, "the two lines of one span do not touch")
   }
 
   @MainActor
