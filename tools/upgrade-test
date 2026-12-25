@@ -1,0 +1,461 @@
+#!/usr/bin/env python3
+"""Upgrades one Zeno to another and says what the person using it would have lost.
+
+It fills the older app with tabs, splits, shells, stand-in agents and a canvas, starts the newer app in
+its place, and compares. Then it restarts the newer daemon and compares what comes back from disk. Both
+apps run headless in a home of their own, away from the installed Zeno.
+"""
+
+import argparse
+import json
+import os
+import plistlib
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+RELEASES = "https://github.com/amterp/zeno/releases"
+SIGNED_BY_ZENO = ('anchor apple generic and identifier "dev.amterp.zeno" and '
+                  'certificate leaf[subject.OU] = "CV4835A2BN"')
+STAND_IN = Path(__file__).resolve().parent / "qa/stand-in"
+VERSION = re.compile(r"\d+\.\d+\.\d+")
+# A new app's first run waits for macOS to check its files.
+SLOW_S = 90
+SCROLLBACK_LINES = 300
+# Every shell says its pid as it starts, so a pane whose shell was replaced has a second one here.
+ZSHRC = """\
+PROMPT='%1~ %# '
+export PATH="{bin}:$PATH"
+echo $$ >> ~/pids/$ZENO_PANE
+"""
+
+
+class Problem(Exception):
+    """The test could not be carried out, which says nothing about the upgrade."""
+
+
+class Lost(Exception):
+    """What the upgrade changed, a line each."""
+
+
+def by_number(version):
+    return [int(part) for part in VERSION.match(version)[0].split(".")]
+
+
+# The two apps.
+
+def fetch(*args):
+    command = ["curl", "-q", "--proto", "=https", "--fail", "--location", "--silent", "--show-error", "--retry", "3",
+               "--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60", *map(str, args)]
+    ran = subprocess.run(command, capture_output=True, text=True)
+    if ran.returncode:
+        raise Problem(f"could not fetch {args[-1]}: {ran.stderr.strip()}")
+    return ran.stdout
+
+
+def newest_stable():
+    page = fetch("--head", "--output", "/dev/null", "--write-out", "%{url_effective}", f"{RELEASES}/latest")
+    return page.rpartition("/v")[2]
+
+
+def newest_nightly():
+    tags = set(re.findall(r'/releases/tag/v(\d+\.\d+\.\d+)"', fetch(f"{RELEASES}.atom")))
+    if not tags:
+        raise Problem(f"{RELEASES}.atom names no release")
+    return max(tags, key=by_number)
+
+
+def released_app(version, directory):
+    """The app in a release's ZIP, once Zeno's own signature on it has been checked."""
+    print(f"downloading Zeno {version}", flush=True)
+    archive = f"Zeno-{version}-arm64.zip"
+    directory.mkdir()
+    fetch("--output", directory / archive, f"{RELEASES}/download/v{version}/{archive}")
+    subprocess.run(["ditto", "-x", "-k", directory / archive, directory], check=True)
+    app = directory / "Zeno.app"
+    checked = subprocess.run(["codesign", "--verify", "--deep", "--strict", f"-R={SIGNED_BY_ZENO}", app],
+                             capture_output=True, text=True)
+    if checked.returncode:
+        raise Problem(f"{archive} does not hold an app signed by Zeno's developer: {checked.stderr.strip()}")
+    if version_of(app) != version:
+        raise Problem(f"{archive} holds Zeno {version_of(app)}")
+    return app
+
+
+def version_of(app):
+    try:
+        return plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
+    except (OSError, KeyError, plistlib.InvalidFileException) as error:
+        raise Problem(f"{app} is not a Zeno.app: {error}") from error
+
+
+# One home and the Zeno running in it.
+
+class Trial:
+    def __init__(self, root):
+        self.root = root
+        self.home, self.zeno_home, self.bin = root / "home", root / "zeno", root / "bin"
+        self.app_path = root / "app/Zeno.app"
+        self.socket = self.zeno_home / "daemon/release.sock"
+        self.app = None
+        for directory in (self.home / "pids", self.home / "harbor/tides", self.zeno_home / "harnesses", self.bin,
+                          self.app_path.parent):
+            directory.mkdir(parents=True)
+        (self.home / ".zshrc").write_text(ZSHRC.format(bin=self.bin))
+        shutil.copytree(STAND_IN, self.zeno_home / "harnesses/stand-in")
+        (self.bin / "stand-in").symlink_to(self.zeno_home / "harnesses/stand-in/stand-in")
+        (self.bin / "python3").symlink_to(Path(sys.executable).resolve())
+
+    def environment(self):
+        """Built from nothing: whatever the caller runs in must not name another Zeno to this one."""
+        user = os.environ["USER"]
+        return {"HOME": str(self.home), "USER": user, "LOGNAME": user, "SHELL": "/bin/zsh", "LANG": "en_US.UTF-8",
+                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": tempfile.gettempdir(), "ZENO_HOME": str(self.zeno_home)}
+
+    def put_in_place(self, app):
+        """As an upgrade does: the app moves in at the path the last one ran from, which is moved aside."""
+        if self.app_path.exists():
+            self.app_path.rename(self.app_path.with_name("Zeno-before.app"))
+        subprocess.run(["/bin/cp", "-Rc", app, self.app_path], check=True)
+
+    def start(self):
+        with (self.root / "app.out").open("ab") as out:
+            self.app = subprocess.Popen([self.app_path / "Contents/MacOS/zeno", "--headless"], env=self.environment(),
+                                        stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+        version = version_of(self.app_path)
+        self.wait(f"Zeno {version} to serve", lambda: self.serving(version))
+
+    def serving(self, version):
+        if self.app.poll() is not None:
+            raise Problem(f"Zeno {version} exited with {self.app.returncode}. What it said is in {self.root}/app.out")
+        try:
+            window = self.window()
+        except Problem:
+            return False
+        sockets = [daemon["socket"] for daemon in window["daemons"]]
+        if any(socket != str(self.socket) for socket in sockets):
+            raise Problem(f"this Zeno is on a daemon outside its own home, so nothing was done with it: {sockets}")
+        known = json.loads(self.zeno("daemons", "--json"))["daemons"]
+        # A daemon being replaced answers with the version that is on its way out.
+        return bool(sockets) and any(
+            daemon["socket"] == str(self.socket) and daemon["state"] == "answering" and
+            by_number(daemon["version"]) == by_number(version) for daemon in known)
+
+    def zeno(self, *args):
+        command = [self.app_path / "Contents/MacOS/zeno-cli", "--socket",
+                   self.zeno_home / f"state/command-{self.app.pid}.sock", *args]
+        try:
+            ran = subprocess.run(command, env=self.environment(), cwd=self.home, capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired as error:
+            raise Problem(f"zeno {' '.join(map(str, args))} did not answer in 30 seconds") from error
+        if ran.returncode:
+            raise Problem(f"zeno {' '.join(map(str, args))} failed: {(ran.stderr or ran.stdout).strip()}")
+        return ran.stdout.strip()
+
+    def window(self):
+        return json.loads(self.zeno("window", "--layout", "--json"))
+
+    def wait(self, what, ready, for_s=SLOW_S):
+        until = time.monotonic() + for_s
+        while not (found := ready()):
+            if time.monotonic() > until:
+                raise Problem(f"waited {for_s} seconds for {what}")
+            time.sleep(0.25)
+        return found
+
+    def quit_app(self):
+        if self.app and self.app.poll() is None:
+            self.app.terminate()
+            try:
+                self.app.wait(20)
+            except subprocess.TimeoutExpired:
+                self.app.kill()
+                self.app.wait()
+
+    def end_daemon(self):
+        """Only the daemon holding the lock inside this trial's own home."""
+        lock = Path(f"{self.socket}.lock")
+        pids = subprocess.run(["lsof", "-t", lock], capture_output=True, text=True).stdout.split() if lock.exists() else []
+        for pid in map(int, pids):
+            for asked, for_s in ((signal.SIGTERM, 20), (signal.SIGKILL, 5)):
+                if alive(pid):
+                    os.kill(pid, asked)
+                    until = time.monotonic() + for_s
+                    while alive(pid) and time.monotonic() < until:
+                        time.sleep(0.1)
+
+    def end(self):
+        self.quit_app()
+        self.end_daemon()
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+# What a person would miss.
+
+def fill(trial):
+    """Open one of everything an upgrade has to carry. Returns the panes by what they are for."""
+    first = trial.window()["panes"][0]["callsign"]
+    harbor = trial.home / "harbor"
+    (harbor / "report.md").write_text("# Tide report\n\nHigh tide at 06:12.\n")
+    count = f"for n in {{1..{SCROLLBACK_LINES}}}; do echo tide $n; done"
+
+    def pane(*args):
+        return trial.zeno("pane", "new", *args)
+
+    # `cat` answers what is typed to it, so it shows whether a program still has its terminal.
+    panes = {
+        "first": first,
+        "agent": pane("--pane", first, "--right", "--cwd", harbor, "--name", "keeper", "--run", "stand-in"),
+        "scrollback": trial.zeno("tab", "new", "--cwd", harbor, "--run", count),
+    }
+    panes["moved"] = pane("--pane", panes["scrollback"], "--down", "--cwd", harbor, "--run", "cd tides")
+    panes["program"] = pane("--pane", panes["moved"], "--right", "--cwd", harbor, "--run", "cat")
+    panes["other agent"] = trial.zeno("tab", "new", "--cwd", harbor, "--run", "stand-in")
+    panes["floating"] = pane("--pane", panes["other agent"], "--floating", "--cwd", harbor)
+    panes["helper"] = pane("--helper-of", panes["agent"], "--cwd", harbor, "--run", "stand-in")
+    panes["canvas"] = trial.zeno("canvas", "open", harbor / "report.md", "--title", "Tides", "--pane", first)
+    tab = next(pane["tab"] for pane in trial.window()["panes"] if pane["callsign"] == panes["scrollback"])
+    trial.zeno("tab", "rename", "--tab", tab, "the tides")
+    trial.zeno("tab", "color", tab, "blue")
+    for callsign in (panes["agent"], panes["other agent"], panes["helper"]):
+        trial.wait(f"the stand-in in {callsign}", lambda: idle_with_session(trial, callsign))
+    have_it_work(trial, panes["agent"])
+    trial.zeno("pane", "send", "--pane", panes["program"], "typed before", "--enter")
+    trial.wait("the lines to be printed", lambda: f"tide {SCROLLBACK_LINES}\n" in text_of(trial, panes["scrollback"]))
+    return panes
+
+
+def have_it_work(trial, callsign):
+    """Give an agent a short task, and wait until Zeno has seen it finish."""
+    def told():
+        return text_of(trial, callsign).count("now says when no harbor")
+    before = told()
+    trial.zeno("pane", "send", "--pane", callsign, "quick", "--enter")
+    trial.wait(f"the agent in {callsign} to work", lambda: told() > before, 30)
+    trial.wait(f"the agent in {callsign} to read idle", lambda: idle_with_session(trial, callsign), 30)
+
+
+def idle_with_session(trial, callsign):
+    return any(pane["callsign"] == callsign and pane["session"] and pane["state"] in ("idle", "done")
+               for pane in trial.window()["panes"])
+
+
+def text_of(trial, callsign):
+    return json.loads(trial.zeno("pane", "read", "--pane", callsign, "--json"))["text"]
+
+
+class Seen:
+    """What there was at one moment."""
+
+    def __init__(self, trial):
+        window = trial.window()
+        self.panes = {pane["callsign"]: self.about(pane) for pane in window["panes"]}
+        self.tabs = {tab["tab"]: self.about_tab(tab) for tab in [*window["tabs"], *window["hidden"]]}
+        terminals = [pane for pane in window["panes"] if pane["kind"] == "terminal"]
+        self.text = {pane["callsign"]: text_of(trial, pane["callsign"]) for pane in terminals}
+        shells = {pane["callsign"]: shells_of(trial, pane["pane"]) for pane in terminals}
+        table = process_table()
+        self.processes = {callsign: under(pids, table) for callsign, pids in shells.items()}
+        self.directories = {callsign: directory_of(pids[-1]) if pids else None for callsign, pids in shells.items()}
+        self.canvases = {pane["callsign"]: trial.zeno("canvas", "read", "--pane", pane["callsign"])
+                         for pane in window["panes"] if pane["kind"] == "canvas"}
+
+    @staticmethod
+    def about(pane):
+        floating = pane.get("floating") or {}
+        bounds = floating.get("bounds")
+        return {
+            "id": pane["pane"], "tab": pane["tab"], "kind": pane["kind"], "name": pane.get("name"),
+            # An idle agent reads done until somebody looks. A shell's state follows the clock.
+            "agent": {"done": "idle"}.get(pane["state"], pane["state"]) if pane.get("session") else None,
+            "session": pane.get("session"), "layout": pane["layout"], "quiet": pane["quiet"],
+            "parent": pane.get("parent"), "place": pane["place"], "bounds": rounded(bounds),
+        }
+
+    @staticmethod
+    def about_tab(tab):
+        return {"name": tab.get("given_name"), "color": tab.get("color"), "place": tab.get("place"),
+                "splits": rounded(tab.get("layout"))}
+
+
+def rounded(value):
+    """Fractions to a thousandth, since a window lays out in whole points."""
+    if isinstance(value, float):
+        return round(value, 3)
+    if isinstance(value, dict):
+        return {key: rounded(inner) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [rounded(inner) for inner in value]
+    return value
+
+
+def shells_of(trial, pane):
+    told = trial.home / "pids" / pane
+    # A shell that runs a command and then stays reads its settings twice, under one pid.
+    return list(dict.fromkeys(map(int, told.read_text().split()))) if told.exists() else []
+
+
+def process_table():
+    """Every process by pid, with its parent and what tells it from a later one with the same pid."""
+    listed = subprocess.run(["ps", "-axo", "pid=,ppid=,lstart=,comm="], capture_output=True, text=True, check=True).stdout
+    table = {}
+    for line in listed.splitlines():
+        pid, parent, *rest = line.split(None, 7)
+        table[int(pid)] = int(parent), " ".join(rest)
+    return table
+
+
+def under(shells, table):
+    """The pane's shell, by its newest pid, and everything it started."""
+    found = {}
+    waiting = shells[-1:]
+    while waiting:
+        pid = waiting.pop()
+        if pid in table:
+            found[pid] = table[pid][1]
+            waiting += [child for child, (parent, _) in table.items() if parent == pid]
+    return found
+
+
+def directory_of(pid):
+    listed = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout
+    return next((line[1:] for line in listed.splitlines() if line.startswith("n")), None)
+
+
+def lines_of(text):
+    return [line.rstrip() for line in text.splitlines() if line.strip()]
+
+
+def missing_lines(before, after):
+    """The lines of `before` that `after` does not have in the same order."""
+    left = iter(lines_of(after))
+    return [line for line in lines_of(before) if not any(line == other for other in left)]
+
+
+def differences(what, before, after):
+    """One line for each thing in `before` that `after` has otherwise."""
+    found = []
+    for key, was in before.items():
+        if key not in after:
+            found.append(f"{what} {key} is gone")
+        elif isinstance(was, dict):
+            found += [f"{what} {key}: {name} was {value!r} and is {after[key].get(name)!r}"
+                      for name, value in was.items() if after[key].get(name) != value]
+        elif was != after[key]:
+            found.append(f"{what} {key} was {was!r} and is {after[key]!r}")
+    return found + [f"{what} {key} is new" for key in after if key not in before]
+
+
+def same_shape(before, after):
+    return (differences("pane", before.panes, after.panes) + differences("tab", before.tabs, after.tabs) +
+            differences("the directory of", before.directories, after.directories) +
+            differences("the canvas in", before.canvases, after.canvases))
+
+
+def lost_by_takeover(before, after):
+    found = same_shape(before, after)
+    for callsign, processes in before.processes.items():
+        now = after.processes.get(callsign, {})
+        found += [f"process {pid} of {callsign} ({started.split()[-1]}) has ended" for pid, started in processes.items()
+                  if now.get(pid) != started]
+        if lines_of(before.text[callsign]) != lines_of(after.text.get(callsign, "")):
+            found.append(f"the text of {callsign} was\n{before.text[callsign]}\n  and is\n{after.text.get(callsign)}")
+    return found
+
+
+def lost_by_restart(before, after):
+    found = same_shape(before, after)
+    # Its shell alone means the agent was not started again.
+    found += [f"the agent in {callsign} did not come back" for callsign, pane in before.panes.items()
+              if pane["session"] and len(after.processes.get(callsign, {})) < 2]
+    for callsign, text in before.text.items():
+        if gone := missing_lines(text, after.text.get(callsign, "")):
+            found.append(f"{len(gone)} lines of {callsign}'s scrollback are gone, the first of them {gone[0]!r}")
+    return found
+
+
+def expect_nothing_lost(trial, compare, before):
+    """Panes come back one by one, so what differs has a while to settle."""
+    until = time.monotonic() + 30
+    while found := compare(before, Seen(trial)):
+        if time.monotonic() > until:
+            raise Lost("\n".join(found))
+        time.sleep(1)
+
+
+def upgrade(trial, old, new):
+    print(f"starting Zeno {version_of(old)}", flush=True)
+    trial.put_in_place(old)
+    trial.start()
+    panes = fill(trial)
+    before = Seen(trial)
+    empty = [callsign for callsign, processes in before.processes.items() if not processes]
+    if empty:
+        raise Problem(f"no process was found in {', '.join(empty)}, so there is nothing to compare")
+
+    print(f"upgrading it to {version_of(new)}", flush=True)
+    trial.quit_app()
+    trial.put_in_place(new)
+    trial.start()
+    expect_nothing_lost(trial, lost_by_takeover, before)
+    trial.zeno("pane", "send", "--pane", panes["program"], "typed after", "--enter")
+    # Once as typed, and once from the program.
+    trial.wait("a program that ran through the upgrade to answer",
+               lambda: text_of(trial, panes["program"]).count("typed after") == 2, 15)
+    have_it_work(trial, panes["agent"])
+
+    print("restarting its daemon", flush=True)
+    before = Seen(trial)
+    trial.end()
+    trial.start()
+    expect_nothing_lost(trial, lost_by_restart, before)
+    have_it_work(trial, panes["agent"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("old", nargs="?", help="the version to upgrade from (default: the stable release)")
+    parser.add_argument("new", nargs="?", help="the version to upgrade to (default: the newest nightly)")
+    parser.add_argument("--old-app", type=Path, metavar="APP", help="upgrade from this Zeno.app rather than a release")
+    parser.add_argument("--new-app", type=Path, metavar="APP", help="upgrade to this Zeno.app rather than a release")
+    args = parser.parse_args()
+    # Short, because the daemon's socket is in it and macOS allows a socket's path 103 bytes.
+    root = Path(tempfile.mkdtemp(prefix="zup-", dir="/private/tmp"))
+    trial, versions = Trial(root), None
+    failed = None
+    try:
+        old = args.old_app or released_app(args.old or newest_stable(), root / "old")
+        new = args.new_app or released_app(args.new or newest_nightly(), root / "new")
+        versions = version_of(old), version_of(new)
+        if by_number(versions[1]) <= by_number(versions[0]):
+            raise Problem(f"Zeno {versions[1]} is not newer than {versions[0]}, so it would not take over its panes")
+        try:
+            upgrade(trial, old, new)
+        finally:
+            trial.end()
+    except Lost as lost:
+        failed = f"The upgrade lost something:\n{lost}"
+    except Problem as problem:
+        failed = f"The upgrade test did not finish: {problem}"
+    if failed:
+        print(f"\n{failed}\n\nIts logs are in {root}/zeno/logs and {root}/zeno/daemon.", file=sys.stderr)
+        return 1
+    shutil.rmtree(root)
+    print(f"Upgrading Zeno {versions[0]} to {versions[1]} kept everything.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

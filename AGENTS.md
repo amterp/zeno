@@ -361,6 +361,13 @@ runs again. Running the script authorizes the pushes.
 `./release patch --prepare` stops before the first push, and the same command without the flag publishes what it
 built. It refuses to if anything but the board has changed on main since.
 
+**`tools/upgrade-test` upgrades one Zeno to another and says what was lost.** By default it takes the published ZIPs
+of the stable release and the newest nightly; name two versions, or two apps on disk with `--old-app` and `--new-app`.
+Both run with `--headless` in a home of their own, away from the installed Zeno. It opens tabs, splits, shells, a canvas
+and `tools/qa`'s stand-in agents, and checks that the panes, processes, layout, names and scrollback survive the upgrade.
+Then it restarts the new daemon and checks what comes back from disk. A failure names what differed and keeps the logs.
+SSH machines are not covered.
+
 `./dev --contract` is the exception that stays out of the gate. It launches the real app against a real
 zeno-daemon and reads its run log to see what connected, so it needs a logged-in GUI session - which the default
 suite is not allowed to require. The checks are `crates/zeno-contract`, ignored by the gate and run one at a time
