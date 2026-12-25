@@ -900,7 +900,7 @@ fn a_closed_pane_is_reopened_by_the_daemon(here: &Here) {
     ok(&here.zeno(&["pane", "close", "--pane", &made]));
 
     let listed = ok(&here.zeno(&["pane", "reopen", "--list"]));
-    assert!(listed.starts_with(&format!("{callsign}  reopened  a shell")), "{listed}");
+    assert!(listed.starts_with(&format!("{callsign}  reopened  no agent")), "{listed}");
     let listed: Value =
         serde_json::from_str(&ok(&here.zeno(&["--json", "pane", "reopen", "--list"]))).unwrap();
     assert_eq!(listed["closed"][0]["pane"], json!(made), "{listed}");
