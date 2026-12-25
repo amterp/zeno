@@ -78,4 +78,28 @@ struct OpenUrlNoticeTests {
     view.dismiss()
     #expect(view.shownText == nil)
   }
+
+  /// Zeno's theme sets the window's appearance, which need not be macOS's.
+  @MainActor
+  @Test(
+    "a link's address and an opened link's notice are painted for their window's appearance",
+    arguments: [NSAppearance.Name.aqua, .darkAqua])
+  func noticesFollowTheirWindow(_ name: NSAppearance.Name) throws {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.appearance = NSAppearance(named: name)
+    let notice = OpenUrlNoticeView(frame: .zero)
+    notice.show(origin: "https://docs.rs", source: "otter", windowVisible: true)
+    let banner = LinkBanner(frame: .zero)
+    banner.url = "https://docs.rs"
+    for view in [notice, banner] {
+      window.contentView?.addSubview(view)
+      view.viewDidChangeEffectiveAppearance()
+      let painted = try #require(view.layer?.backgroundColor.flatMap { NSColor(cgColor: $0) })
+      let brightness = try #require(painted.usingColorSpace(.sRGB)).brightnessComponent
+      #expect(name == .aqua ? brightness > 0.6 : brightness < 0.4, "\(view): \(brightness)")
+    }
+  }
 }
