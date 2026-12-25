@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use super::features::Features;
 use super::spec::{
     Anchor, Body, Button, Card, Choice, Composer, Draft, DraftAnchor, DraftCard, DraftLinkPreview,
-    Effect, Emphasis, LinkPreview, OverlaySpec, PaneRef, Placement, Position, PreviewLoad, Role,
-    Side, Target, Tone,
+    Effect, Emphasis, LinkPreview, MessageRef, OverlaySpec, PaneRef, Placement, Position,
+    PreviewLoad, Role, Side, Target, Tone,
 };
 use crate::link_rules::Template;
 
@@ -292,7 +292,8 @@ fn anchor(at: &DraftAnchor, has_window: bool) -> Result<Anchor, Rejection> {
     }
     let role = Role::from_name(&at.role)
         .ok_or_else(|| unknown("at.role", &at.role, Role::ALL.map(Role::name)))?;
-    let pane = pane_ref(at)?;
+    let message = role == Role::Message;
+    let pane = if message { None } else { pane_ref(at)? };
     let tab = optional_ref("at.tab", at.tab.as_deref())?;
     let handle = optional_ref("at.handle", at.handle.as_deref())?;
     let needs_pane = || {
@@ -308,6 +309,9 @@ fn anchor(at: &DraftAnchor, has_window: bool) -> Result<Anchor, Rejection> {
     if handle.is_some() && role != Role::TerminalMatch {
         return Err(refuse("at.handle"));
     }
+    if (at.group.is_some() || at.number.is_some()) && !message {
+        return Err(refuse("at.group or at.number"));
+    }
     let target = match role {
         Role::PaneHeader => Target::PaneHeader(needs_pane()?),
         Role::PaneBody => Target::PaneBody(needs_pane()?),
@@ -319,7 +323,7 @@ fn anchor(at: &DraftAnchor, has_window: bool) -> Result<Anchor, Rejection> {
             }
             Target::Tab { tab: tab.ok_or_else(|| Rejection::invalid("at.role tab needs at.tab"))? }
         }
-        Role::WindowChrome | Role::OmniBar if !has_window => {
+        Role::WindowChrome | Role::OmniBar | Role::Message if !has_window => {
             return Err(Rejection::invalid(format!(
                 "at.role {} needs window or tab to locate its window",
                 role.name()
@@ -342,6 +346,7 @@ fn anchor(at: &DraftAnchor, has_window: bool) -> Result<Anchor, Rejection> {
             }
             Target::Window
         }
+        Role::Message => Target::Message(message_ref(at)?),
     };
     let placement = if role.is_container() {
         if at.side.is_some() || at.gap_pt.is_some() {
@@ -382,6 +387,22 @@ fn pane_ref(at: &DraftAnchor) -> Result<Option<PaneRef>, Rejection> {
         (Some(daemon), Some(pane)) => Ok(Some(PaneRef { daemon, pane })),
         (None, None) => Ok(None),
         _ => Err(Rejection::invalid("at.daemon and at.pane go together")),
+    }
+}
+
+fn message_ref(at: &DraftAnchor) -> Result<MessageRef, Rejection> {
+    if at.pane.is_some() {
+        return Err(Rejection::invalid("at.role message takes no at.pane"));
+    }
+    let daemon = optional_ref("at.daemon", at.daemon.as_deref())?;
+    let group = optional_ref("at.group", at.group.as_deref())?;
+    match (daemon, group, at.number) {
+        (Some(daemon), Some(group), Some(number)) if number > 0 => {
+            Ok(MessageRef { daemon, group, number })
+        }
+        _ => Err(Rejection::invalid(
+            "at.role message needs at.daemon, at.group and at.number, which is 1 or more",
+        )),
     }
 }
 

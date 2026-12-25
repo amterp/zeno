@@ -1,0 +1,20 @@
+id = "overlay-message-target"
+question = "How does an overlay point at a message to the person?"
+tags = ["plugins", "overlays", "messages"]
+paths = ["crates/zeno-core/src/overlay/**", "Sources/ZenoMac/Overlays/**"]
+
+[[revisions]]
+id = "qsuhs4j0"
+date = 2026-12-25
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "With a role named `message`, which names the message by its group's home daemon, its group and its number there. The window points at wherever it shows that message now: its banner, else its line in a conversation on screen, else its group's card under Needs You. Shown in none of them, the overlay is suspended, as for any target off screen. It names the window or tab to draw in, takes no `observe`, and only a workstation's publisher may use it."
+why = "A plugin already posts messages, and a banner is one place a window draws one. A role for the banner alone, `window.banner`, was rejected: the banner closes and can be held back while the message still waits elsewhere, and it would have made the banner a public primitive of its own."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-22
+  quote = "Yep, number four sounds okay"
+  note = "Answering whether an overlay should point at a message, identified by its group and number, with Zeno finding wherever that message is showing: the banner, an open conversation, or its row under Needs You."

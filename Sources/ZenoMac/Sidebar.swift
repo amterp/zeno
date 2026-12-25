@@ -1809,6 +1809,7 @@ public final class SidebarView: NSView {
     strip.onPanePicked = { [weak self] in self?.onPanePicked?($0) }
     strip.onGroupPicked = { [weak self] in self?.onGroupPicked?($0, $1) }
     strip.onFoldToggled = { [weak self] in self?.onNeedsYouToggled?($0) }
+    strip.onCardsMoved = { [weak self] in self?.onRowsMoved?() }
     addSubview(strip)
 
     problemsView.onDismiss = { [weak self] in

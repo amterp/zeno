@@ -221,16 +221,16 @@ impl Board {
     }
 
     /// The run the board holds a daemon's cards under.
-    /// Has every held overlay that names a pane on daemon `from` name it on `to` instead, and
-    /// says whether any did: a daemon learned to be called `to` here after its panes were named.
+    /// Has every held overlay that names something on daemon `from` name it on `to` instead, and
+    /// says whether any did: a daemon learned to be called `to` here after an overlay named it.
     pub fn rename_daemon(&mut self, from: &str, to: &str) -> bool {
         let mut renamed = false;
         for stream in self.streams.values_mut() {
             for publication in stream.publications.values_mut() {
-                if let Some(pane) = publication.spec.anchor.target.subject_mut()
-                    && pane.daemon == from
+                if let Some(daemon) = publication.spec.anchor.target.daemon_mut()
+                    && daemon == from
                 {
-                    pane.daemon = to.to_string();
+                    *daemon = to.to_string();
                     renamed = true;
                 }
             }
@@ -380,6 +380,9 @@ impl TargetRef {
             Target::Tab { tab } => format!("{role}:{tab}"),
             Target::TerminalMatch { handle } => {
                 format!("{role}:{}", handle.as_deref().unwrap_or_default())
+            }
+            Target::Message(message) => {
+                format!("{role}:{}/{}#{}", message.daemon, message.group, message.number)
             }
             Target::Window => WINDOW_TARGET.to_string(),
             Target::WindowChrome { .. } | Target::OmniBar { .. } => role.to_string(),

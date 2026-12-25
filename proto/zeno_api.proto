@@ -3212,6 +3212,8 @@ enum OverlayFeature {
   OVERLAY_FEATURE_CHOICES = 8;
   OVERLAY_FEATURE_COMPOSER = 9;
   OVERLAY_FEATURE_OBSERVE = 10;
+  // Since 0.17. The `message` role.
+  OVERLAY_FEATURE_MESSAGE = 11;
 }
 
 // Since 0.14.
@@ -3290,6 +3292,9 @@ message OverlayAnchor {
   optional double gap_pt = 7;
   OverlayPosition position = 8;
   optional double inset_pt = 9;
+  // Since 0.17. The message `daemon` holds: its group's id and its number there.
+  optional string group = 10;
+  optional uint64 number = 11;
 }
 
 // Since 0.14.
@@ -3304,6 +3309,9 @@ enum OverlayRole {
   OVERLAY_ROLE_TERMINAL_MATCH = 7;
   OVERLAY_ROLE_WINDOW = 8;
   OVERLAY_ROLE_PANE = 9;
+  // Since 0.17. One message, wherever the window shows it: its banner, its line in a
+  // conversation on screen, or its group's card in the sidebar.
+  OVERLAY_ROLE_MESSAGE = 10;
 }
 
 // Since 0.14.

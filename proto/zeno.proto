@@ -5983,6 +5983,10 @@ message OverlayTarget {
   string tab_id = 5;
   // TERMINAL_MATCH: the renderer's handle for one hover.
   string match_handle = 6;
+  // MESSAGE: its group and number on `daemon_id`. While its banner shows, the core points at the
+  // banner rather than at the geometry the shell reports.
+  string group = 7;
+  uint64 number = 8;
 }
 
 enum OverlayTargetRole {
@@ -5996,6 +6000,7 @@ enum OverlayTargetRole {
   OVERLAY_TARGET_ROLE_TERMINAL_MATCH = 7;
   OVERLAY_TARGET_ROLE_WINDOW = 8;
   OVERLAY_TARGET_ROLE_PANE = 9;
+  OVERLAY_TARGET_ROLE_MESSAGE = 10;
 }
 
 // One card as the shell draws it: content the core has already validated, parsed and labelled.

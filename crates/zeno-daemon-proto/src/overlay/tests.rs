@@ -13,12 +13,15 @@ fn everything(validate_as: Scope<'static>) -> impl Fn(&Draft) -> Result<Spec, Re
 }
 
 fn anchored(role: &str) -> DraftAnchor {
-    let pane = !matches!(role, "tab" | "window" | "terminal.match");
+    let message = role == "message";
+    let pane = !message && !matches!(role, "tab" | "window" | "terminal.match");
     DraftAnchor {
         role: role.into(),
-        daemon: pane.then(|| "laptop".into()),
+        daemon: (pane || message).then(|| "laptop".into()),
         pane: pane.then(|| "p1".into()),
         tab: (role == "tab").then(|| "t1".into()),
+        group: message.then(|| "review".into()),
+        number: message.then_some(4),
         ..DraftAnchor::default()
     }
 }

@@ -44,15 +44,25 @@ struct MapOverlayPlacer {
   private var coveredPt2: CGFloat = 0
   private var layout = Zeno_OverlayLayout()
 
-  static func place(_ asked: Zeno_LayoutOverlays, cards: [Zeno_OverlayCardView])
-    -> Zeno_OverlayLayout
-  {
-    var placer = MapOverlayPlacer(asked: asked, cards: cards)
+  /// The banner each target that is a message stands for, by the target's id.
+  private let banners: [String: String]
+
+  static func place(
+    _ asked: Zeno_LayoutOverlays, cards: [Zeno_OverlayCardView],
+    targets: [Zeno_OverlayTarget] = []
+  ) -> Zeno_OverlayLayout {
+    var placer = MapOverlayPlacer(asked: asked, cards: cards, targets: targets)
     return placer.run()
   }
 
-  private init(asked: Zeno_LayoutOverlays, cards: [Zeno_OverlayCardView]) {
+  private init(
+    asked: Zeno_LayoutOverlays, cards: [Zeno_OverlayCardView], targets: [Zeno_OverlayTarget]
+  ) {
     self.asked = asked
+    banners = Dictionary(
+      uniqueKeysWithValues: targets.filter { $0.role == .message }.map {
+        ($0.id, "msg.\($0.daemonID)/\($0.group)#\($0.number)")
+      })
     safe = OverlayGeometry.rect(asked.safeRect)
     let messages = asked.messageCards.enumerated().map { index, id in
       var inside = Zeno_OverlayInside()
@@ -100,6 +110,11 @@ struct MapOverlayPlacer {
   }
 
   private func rect(of target: String) -> CGRect? {
+    if let banner = banners[target],
+      let shown = layout.placements.first(where: { $0.id == banner && $0.hasRect })
+    {
+      return OverlayGeometry.rect(shown.rect)
+    }
     guard let found = asked.targets.first(where: { $0.id == target }) else {
       return target == "window" ? safe : nil
     }

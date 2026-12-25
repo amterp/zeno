@@ -37,6 +37,8 @@ pub fn draft(spec: &OverlaySpec) -> Draft {
             pane: at.pane,
             tab: at.tab,
             handle: at.handle,
+            group: at.group,
+            number: at.number,
             side: named(at.side, |side| side_of(side).map(Side::name)),
             gap_pt: at.gap_pt,
             position: named(at.position, |position| position_of(position).map(Position::name)),
@@ -153,6 +155,8 @@ pub fn to_wire(spec: &Spec) -> OverlaySpec {
                 .and_then(Position::from_name)
                 .map_or(0, |p| position_to_wire(p).into()),
             inset_pt: at.inset_pt,
+            group: at.group,
+            number: at.number,
         }),
         emphasis: match spec.emphasis {
             zeno_core::overlay::Emphasis::None => OverlayEmphasis::None,
@@ -345,7 +349,7 @@ fn named<E: TryFrom<i32>>(number: i32, name: impl Fn(E) -> Option<&'static str>)
     }
 }
 
-const ROLES: [(OverlayRole, Role); 9] = [
+const ROLES: [(OverlayRole, Role); 10] = [
     (OverlayRole::PaneHeader, Role::PaneHeader),
     (OverlayRole::PaneBody, Role::PaneBody),
     (OverlayRole::SidebarRow, Role::SidebarRow),
@@ -355,6 +359,7 @@ const ROLES: [(OverlayRole, Role); 9] = [
     (OverlayRole::TerminalMatch, Role::TerminalMatch),
     (OverlayRole::Window, Role::Window),
     (OverlayRole::Pane, Role::Pane),
+    (OverlayRole::Message, Role::Message),
 ];
 
 fn role_of(wire: OverlayRole) -> Option<Role> {

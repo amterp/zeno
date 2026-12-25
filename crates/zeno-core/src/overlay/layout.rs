@@ -249,6 +249,9 @@ pub struct CardRequest {
     pub id: String,
     /// The target id it points at or sits inside.
     pub target: String,
+    /// A card of the same window that is the target while it shows, in place of the geometry the
+    /// shell reports for `target`.
+    pub target_card: Option<String>,
     pub placement: Placement,
     pub layer: Layer,
     /// The host's arrival order for the card's slot. Newer slots show first in a stack, and a
@@ -591,6 +594,8 @@ struct Pass<'a> {
     /// The area of shown stacked cards, against the window budget.
     covered_pt2: f64,
     last_rect: &'a HashMap<String, Rect>,
+    /// Where this pass put each stacked card it shows.
+    stacked: HashMap<String, Rect>,
     folds: Vec<Fold>,
 }
 
@@ -609,6 +614,7 @@ impl<'a> Pass<'a> {
             stacks: HashMap::new(),
             covered_pt2: 0.0,
             last_rect,
+            stacked: HashMap::new(),
             folds: Vec::new(),
         }
     }
@@ -634,6 +640,12 @@ impl<'a> Pass<'a> {
             (Visibility::Visible | Visibility::Clipped, None) => Err(Visibility::Gone),
             (because, _) => Err(because),
         }
+    }
+
+    /// What `card` points at: the card it names, once a higher layer has shown it, or its target.
+    fn pointed_at(&self, card: &CardRequest) -> Result<Rect, Visibility> {
+        let shown = card.target_card.as_ref().and_then(|id| self.stacked.get(id)).copied();
+        shown.map_or_else(|| self.target(&card.target), Ok)
     }
 
     /// A container's visible part that cards may go in: inside the safe area too.
@@ -671,7 +683,7 @@ impl<'a> Pass<'a> {
         gap_pt: f64,
         last: Option<Side>,
     ) -> CardPlacement {
-        let target = match self.target(&card.target) {
+        let target = match self.pointed_at(card) {
             Ok(target) => target,
             Err(because) => return CardPlacement::suspended(&card.id, because),
         };
@@ -1015,6 +1027,7 @@ impl<'a> Pass<'a> {
         state.used_pt = state.cursor_pt;
         note_shown(state, &rect, stack.position);
         self.take(rect, layer);
+        self.stacked.insert(card.id.clone(), rect);
         self.shown(card, &rect, clamped)
     }
 
@@ -1076,6 +1089,7 @@ impl<'a> Pass<'a> {
             }
             note_shown(state, &rect, stack.position);
             self.take(rect, layer);
+            self.stacked.insert(card.id.clone(), rect);
             placed.push((index, self.shown(card, &rect, clamped)));
         }
         placed
@@ -1283,7 +1297,7 @@ impl<'a> Pass<'a> {
             {
                 return None;
             }
-            let target = self.target(&card.target).ok()?;
+            let target = self.pointed_at(card).ok()?;
             Some(Spotlight { card: card.id.clone(), cutout: target.outset(SPOTLIGHT_OUTSET_PT) })
         })
     }

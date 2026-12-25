@@ -169,6 +169,7 @@ fn message_requests(ids: &[String], messages: MessageBanners) -> Vec<CardRequest
         .map(|(index, id)| CardRequest {
             id: id.clone(),
             target: WINDOW_TARGET.to_string(),
+            target_card: None,
             placement: Placement::Inside {
                 position: messages.position,
                 inset_pt: messages.inset_pt,
@@ -375,7 +376,7 @@ fn newly_answerable(
 }
 
 /// The stream message with the daemon each anchor names put as this app attached it. A daemon
-/// names a pane by the identity of the daemon holding it, which a window never sees.
+/// names a pane or a message by the identity of the daemon holding it, which a window never sees.
 fn name_as_attached(
     identities: &BTreeMap<String, DaemonId>,
     stream: &mut daemon_proto::OverlayStream,
@@ -647,6 +648,10 @@ fn drawn_from_board(view: &CardView) -> Drawn {
         request: CardRequest {
             id: id.clone(),
             target: view.target.id.clone(),
+            target_card: match &view.target.target {
+                Target::Message(message) => Some(message.banner_id()),
+                _ => None,
+            },
             placement: view.placement,
             layer: view.layer,
             sequence: view.sequence,
@@ -671,6 +676,7 @@ fn drawn_from_link(handle: &str, link: &LinkCard) -> Drawn {
         request: CardRequest {
             id: id.clone(),
             target: target.id.clone(),
+            target_card: None,
             placement: link.spec.anchor.placement,
             layer: layer_of(&link.spec, link.pinned),
             sequence: link.sequence,
@@ -740,12 +746,18 @@ fn target_message(target: &TargetRef) -> proto::OverlayTarget {
         Role::TerminalMatch => R::TerminalMatch,
         Role::Window => R::Window,
         Role::Pane => R::Pane,
+        Role::Message => R::Message,
     };
     let pane = target.target.subject();
+    let message = match &target.target {
+        Target::Message(message) => Some(message),
+        _ => None,
+    };
+    let daemon = pane.map(|pane| &pane.daemon).or(message.map(|message| &message.daemon));
     proto::OverlayTarget {
         id: target.id.clone(),
         role: role.into(),
-        daemon_id: pane.map(|pane| pane.daemon.clone()).unwrap_or_default(),
+        daemon_id: daemon.cloned().unwrap_or_default(),
         pane_id: pane.map(|pane| pane.pane.clone()).unwrap_or_default(),
         tab_id: match &target.target {
             Target::Tab { tab } => tab.clone(),
@@ -755,6 +767,8 @@ fn target_message(target: &TargetRef) -> proto::OverlayTarget {
             Target::TerminalMatch { handle } => handle.clone().unwrap_or_default(),
             _ => String::new(),
         },
+        group: message.map(|message| message.group.clone()).unwrap_or_default(),
+        number: message.map(|message| message.number).unwrap_or_default(),
     }
 }
 

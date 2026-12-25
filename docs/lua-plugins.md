@@ -2020,7 +2020,17 @@ Use `at.role = "window"` or `"pane"` with `at.position` to put a card inside its
 Use a pane, sidebar, tab or window control role with `at.side` to attach a card beside it. With
 `at.side = "auto"`, a card attached to a pane or its header uses space outside the pane's body when
 there is room. A pane target takes its daemon and pane ID or callsign. A remote daemon accepts
-only its own pane and row targets. `ttl_ms` sets an expiry. Card bodies take either `text` or
+only its own pane and row targets.
+
+Since Lua API 0.12, `at.role = "message"` points at one message wherever the window shows it: its
+banner, its line in a conversation on screen, or its group's card under Needs You in the sidebar.
+Name the `window` or `tab` to draw in, and give `at.group` and `at.number`, which `msg.posted` carries
+as `e.group` and `e.entry.number`, with the group's home as `at.daemon`: `zeno.machine.daemon` when
+`zeno.group(e.group).owned`. While the window shows the message in
+none of those places, the card is `suspended`. It takes no `observe`. An app from before the role
+refuses the card.
+
+`ttl_ms` sets an expiry. Card bodies take either `text` or
 `markdown` and can carry up to four immediate `actions`. A card can also ask: `choices` offers up to six answers,
 each `{ id, label, recommended }` with at most one recommended, and `composer = { placeholder,
 submit }` adds a field for a note and a button labeled `submit` (default "Send"). Observed workspace
