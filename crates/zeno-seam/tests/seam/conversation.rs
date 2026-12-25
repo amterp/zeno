@@ -14,11 +14,11 @@ use crate::unreachable::until_heard;
 use prost::Message;
 use zeno::proto::{
     CloseConversation, ClosePane, CloseWindow, ConversationChanged, ConversationMembersChanged,
-    ConversationSeen, Event, FocusAsking, FocusPane, HidePane, LoadEarlier, MessageBoxChanged,
-    MoveTab, OpenPaneLink, OpenWindow, PauseGroup, PickConversationAnswer, PostFromConversation,
-    Quitting, ReadWindow, ReopenPane, Request, Response, SaveDraft, SetPaneColor, ShowConversation,
-    Startup, ViewChanged, WindowFocus, ZoomPane, conversation_row, event, post_outcome, request,
-    response,
+    ConversationSeen, Event, FocusAsking, FocusPane, HidePane, LeaveGroup, LoadEarlier,
+    MessageBoxChanged, MoveTab, OpenPaneLink, OpenWindow, PauseGroup, PickConversationAnswer,
+    PostFromConversation, Quitting, ReadWindow, ReopenPane, Request, Response, SaveDraft,
+    SetPaneColor, ShowConversation, Startup, ViewChanged, WindowFocus, ZoomPane, conversation_row,
+    event, post_outcome, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -1926,6 +1926,45 @@ fn pausing_from_the_header_marks_the_group_paused() {
         || conversation("window-1").header.is_some_and(|header| header.paused),
         || format!("the header is {:?}", conversation("window-1").header),
     );
+}
+
+/// What a person reads when a machine never answers says only what may have happened: a group
+/// leaves their list once it was left or deleted, and by nothing else.
+#[test]
+fn an_unanswered_request_says_what_may_have_been_done_by_that_request() {
+    // Takes the window's whole patience, ten seconds a request.
+    let (_open, relay) = Open::relayed(|daemon| {
+        daemon.withholding_answers_where(|request| {
+            matches!(
+                &request.service,
+                Some(Service::Msg(daemon_proto::MsgRequest {
+                    request: Some(Asked::Pause(_) | Asked::Leave(_)),
+                    ..
+                }))
+            )
+        })
+    });
+    show("window-1");
+    until_loaded("window-1");
+    zeno::testing::use_product_patience();
+    let unanswered = |payload: request::Payload| match answer(payload).payload {
+        Some(response::Payload::Unanswered(unanswered)) => unanswered.reason,
+        other => panic!("a request whose answer was withheld answered {other:?}"),
+    };
+
+    let paused = unanswered(request::Payload::PauseGroup(PauseGroup {
+        daemon_id: "local".to_string(),
+        group: "g".to_string(),
+        paused: true,
+    }));
+    assert!(paused.ends_with("; it may still have done it"), "{paused}");
+
+    let left = unanswered(request::Payload::LeaveGroup(LeaveGroup {
+        daemon_id: "local".to_string(),
+        group: "g".to_string(),
+    }));
+    assert!(left.contains("in which case the group leaves the window's list"), "{left}");
+    drop(relay);
 }
 
 /// A window on a daemon holding `g`, with the human, `a` and `b` in it.
