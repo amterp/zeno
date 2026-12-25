@@ -225,6 +225,9 @@ def stamp(again):
     if loose := [*differing(files_of(commit), here), *git("status", "--porcelain", "--", str(HERE / "copy")).splitlines()]:
         sys.exit(f"ui-map: commit these first, so that the stamp can name a commit that holds them.{indented(loose)}")
     before = json.loads(AS_OF.read_text()) if AS_OF.exists() else {}
+    # A rebase or a squash replaced the stamped commit, so this is the same update again, however much of
+    # the UI came in with it.
+    again = again or not is_ancestor(before.get("commit", ""), "HEAD")
     shown = {"pictures": {screen["id"]: picture_hash(screen["id"]) for screen in screens()},
              "strings": {entry["id"]: short_hash(entry["text"].encode()) for entry in copy_entries()}}
     update = what_an_update_changed(before, shown, again)

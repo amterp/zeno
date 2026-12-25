@@ -26,7 +26,7 @@ Work in a worktree at the newest `main`, or on the branch whose UI the map shoul
    what the update changed.
 
 The stamped commit has to reach `main` with the hash it has now. If a rebase or a squash gives it another, run
-`ui-map stamp` again: it names the new commit and keeps the marks.
+`ui-map stamp` again: it names the new commit and keeps the marks, adding to them what else changed.
 
 When many areas changed, one agent per area can work in a worktree of its own. Notes already on the map stay with a
 screen or string by its id, so keep an id when its screen is only redrawn.
