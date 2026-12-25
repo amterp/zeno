@@ -16,6 +16,7 @@ use zeno_core::composition::DaemonId;
 use zeno_core::conversation::{Answering, Entry, What};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::markdown;
 use zeno_core::posting::Sent;
 use zeno_daemon_client::convert::messaging;
 use zeno_daemon_proto::msg_request::{self, Request as Asked};
@@ -104,7 +105,7 @@ fn fetch_message(
         .find(|entry| entry.seq == seq);
     let message = match entry {
         Some(Entry { at_ms, what: What::Message(message), .. }) => {
-            let preview = message.body.chars().take(280).collect();
+            let preview = markdown::plain(&message.blocks).chars().take(280).collect();
             Ok((Message::of(seq, at_ms, &message), preview))
         }
         Some(_) => Err(format!("entry #{seq} in the group's log is not a message")),
