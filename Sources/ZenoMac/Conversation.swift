@@ -131,6 +131,38 @@ final class ConversationThread: ObservableObject {
   /// the hosted view, and what it remembers, outlives leaving the conversation.
   private(set) var opening = 0
 
+  /// Where somebody is reading: the first message in the thread's visible part, and which point of
+  /// its row is level with the same point of the visible part, as `scrollTo` takes it. Other rows,
+  /// such as the unread line, can be gone or elsewhere once the thread loads again.
+  struct Place: Equatable, Sendable {
+    let row: String
+    let anchorY: CGFloat
+  }
+
+  /// The messages in the thread's visible part, and how far below each one's top that part starts,
+  /// less than zero for one that starts lower.
+  private var visible: [String: (topPt: CGFloat, anchorY: CGFloat)] = [:]
+  var place: Place? {
+    visible.max { $0.value.topPt < $1.value.topPt }
+      .map { Place(row: $0.key, anchorY: $0.value.anchorY) }
+  }
+
+  /// Whether the thread is scrolled to `place`. Its message need not be the first one now, as when
+  /// a row above it has gone.
+  func isAt(_ place: Place) -> Bool {
+    visible[place.row].map { abs($0.anchorY - place.anchorY) < 0.002 } ?? false
+  }
+
+  func showing(_ row: String, topPt: CGFloat, anchorY: CGFloat) {
+    visible[row] = (topPt, anchorY)
+  }
+
+  func notShowing(_ row: String) { visible[row] = nil }
+
+  /// Where a thread that loads again goes back to; nil for one left at its end, and for a group
+  /// opened.
+  private(set) var returning: Place?
+
   /// The newest message whose start has been on screen, which outlives leaving the conversation.
   @Published private(set) var seenThrough: UInt64 = 0
   /// Whether the end of the thread is on screen.
@@ -145,8 +177,10 @@ final class ConversationThread: ObservableObject {
     let before = group
     // The core lets go of a log no window shows, so one coming back on screen loads again.
     let loadsAgain = changed.loading && !shown.rows.isEmpty
+    if loadsAgain { returning = atEnd ? nil : place }
     applied += 1
     shown = changed
+    if group != before { returning = nil }
     if let group, group != before || loadsAgain { opening += 1 }
   }
 
@@ -852,7 +886,7 @@ struct ConversationThreadView: View {
   /// the end once the human has sent something since.
   @State private var keeping: String?
   /// The scroll to the end still under way.
-  @State private var reachingEnd: Task<Void, Never>?
+  @State private var settling: Task<Void, Never>?
   /// Which question's answer holds the keyboard, if one does.
   @FocusState private var answerFocus: AnswerFocus?
 
@@ -884,6 +918,16 @@ struct ConversationThreadView: View {
                 thread.startSeen(of: message.seq)
               }
             }
+            .onGeometryChange(for: Overlap?.self) {
+              Self.overlap($0)
+            } action: { overlap in
+              if let overlap, case .message = entry.row.kind {
+                thread.showing(entry.id, topPt: overlap.topPt, anchorY: overlap.anchorY)
+              } else {
+                thread.notShowing(entry.id)
+              }
+            }
+            .onDisappear { thread.notShowing(entry.id) }
             .id(entry.id)
           }
           Color.clear.frame(height: 1)
@@ -913,18 +957,18 @@ struct ConversationThreadView: View {
       // A group left and shown again can come back with the rows it had, which changes no id.
       .onChange(of: thread.opening) { _, _ in scroll(proxy, from: [], to: rows.map(\.id)) }
       // Somebody scrolling away has the last word, also once the end has been on screen.
-      .onChange(of: thread.atEnd) { _, atEnd in if atEnd { reachingEnd?.cancel() } }
-      .onScrollPhaseChange { _, phase in if phase == .interacting { reachingEnd?.cancel() } }
+      .onChange(of: thread.atEnd) { _, atEnd in if atEnd { settling?.cancel() } }
+      .onScrollPhaseChange { _, phase in if phase == .interacting { settling?.cancel() } }
       .onChange(of: thread.bringing) { _, message in
         guard let message else { return }
         thread.bringing = nil
-        reachingEnd?.cancel()
+        settling?.cancel()
         proxy.scrollTo("m:\(message)", anchor: .top)
       }
       .onChange(of: thread.answerFocus) { _, wanted in
         guard let wanted else { return }
         thread.answerFocus = nil
-        reachingEnd?.cancel()
+        settling?.cancel()
         proxy.scrollTo("m:\(wanted.question)")
         // A row scrolled to this turn may not be drawn yet, and an undrawn button cannot take
         // the keyboard.
@@ -949,6 +993,22 @@ struct ConversationThreadView: View {
     return visible.maxY >= min(linePt, view.size.height) - roundingPt
   }
 
+  private struct Overlap: Equatable, Sendable {
+    /// How far below the row's top the thread's visible part starts.
+    let topPt: CGFloat
+    /// Which point of the row is level with the same point of the visible part.
+    let anchorY: CGFloat
+  }
+
+  /// How a row lies in the thread's visible part; nil for one outside it.
+  nonisolated private static func overlap(_ row: GeometryProxy) -> Overlap? {
+    guard let visible = row.bounds(of: .scrollView), visible.minY < row.size.height,
+      visible.maxY > 0
+    else { return nil }
+    let slack = row.size.height - visible.height
+    return Overlap(topPt: visible.minY, anchorY: abs(slack) < 1 ? 0 : visible.minY / slack)
+  }
+
   private func yours(among rows: [(id: String, row: Zeno_ConversationRow)]) -> Set<String> {
     Set(rows.filter { $0.row.message.byYou }.map(\.id))
   }
@@ -959,8 +1019,18 @@ struct ConversationThreadView: View {
     guard thread.group != nil else { return }
     let scrolling = ThreadScroll.next(
       opening: thread.opening, scrolledFor: scrolledFor, before: before, after: after,
-      yours: yours, keeping: keeping, atEnd: thread.atEnd)
+      yours: yours, keeping: keeping, returning: thread.returning?.row, atEnd: thread.atEnd)
     switch scrolling {
+    case .back(let row):
+      scrolledFor = thread.opening
+      guard let place = thread.returning else { break }
+      let anchor = UnitPoint(x: 0, y: place.anchorY)
+      proxy.scrollTo(row, anchor: anchor)
+      // A row not drawn yet has only a guessed height, and the place is a share of it. SwiftUI
+      // ignores a second ask in the same turn.
+      settle(
+        until: { thread.isAt(place) },
+        again: { proxy.scrollTo(row, anchor: anchor) })
     case .open(let row):
       scrolledFor = thread.opening
       show(row, in: after, with: proxy)
@@ -979,7 +1049,7 @@ struct ConversationThreadView: View {
   }
 
   private func show(_ row: String, in rows: [String], with proxy: ScrollViewProxy) {
-    reachingEnd?.cancel()
+    settling?.cancel()
     guard row == ThreadScroll.end, let last = rows.last else {
       proxy.scrollTo(row, anchor: .top)
       return
@@ -988,17 +1058,26 @@ struct ConversationThreadView: View {
     // draws nothing there, and takes a second ask as already done. By way of the last row it draws
     // that one, and finds the end below it.
     proxy.scrollTo(last, anchor: .top)
-    reachingEnd = Task {
-      for _ in 0..<Self.endRetries {
-        try? await Task.sleep(for: Self.endRetryDelay)
-        guard !Task.isCancelled, !thread.atEnd else { return }
-        proxy.scrollTo(ThreadScroll.end, anchor: .bottom)
+    settle(
+      until: { thread.atEnd }, again: { proxy.scrollTo(ThreadScroll.end, anchor: .bottom) })
+  }
+
+  /// Scrolls again as rows are drawn, until `there` or somebody scrolls.
+  private func settle(
+    until there: @escaping @MainActor () -> Bool, again scroll: @escaping @MainActor () -> Void
+  ) {
+    settling?.cancel()
+    settling = Task {
+      for _ in 0..<Self.settleRetries {
+        try? await Task.sleep(for: Self.settleRetryDelay)
+        guard !Task.isCancelled, !there() else { return }
+        scroll()
       }
     }
   }
 
-  private static let endRetries = 10
-  private static let endRetryDelay = Duration.milliseconds(50)
+  private static let settleRetries = 10
+  private static let settleRetryDelay = Duration.milliseconds(50)
 }
 
 /// Where a conversation's thread scrolls when its rows change: on opening, to the first message
@@ -1008,6 +1087,8 @@ struct ConversationThreadView: View {
 enum ThreadScroll: Equatable {
   /// The thread's first scroll since it came on screen, to this row's top.
   case open(String)
+  /// Back to the row that was being read when the thread went out of sight.
+  case back(String)
   /// Back to the row that was first when an earlier page was asked for.
   case keep(String)
   /// To the start of the first new row, or the end when there is less than a screen below that.
@@ -1020,10 +1101,11 @@ enum ThreadScroll: Equatable {
 
   static func next(
     opening: Int, scrolledFor: Int?, before: [String], after: [String], yours: Set<String> = [],
-    keeping: String?, atEnd: Bool
+    keeping: String?, returning: String? = nil, atEnd: Bool
   ) -> ThreadScroll? {
     guard !after.isEmpty else { return nil }
     if scrolledFor != opening {
+      if let returning, after.contains(returning) { return .back(returning) }
       return .open(after.contains("unread") ? "unread" : end)
     }
     let arrived = before.isEmpty ? [] : arrived(from: before, to: after)

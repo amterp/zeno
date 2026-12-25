@@ -658,6 +658,18 @@ struct ConversationTests {
     #expect(away == nil, "and not when the reader has scrolled away from the end")
   }
 
+  @Test("a thread that was only out of sight goes back to where it was read")
+  func aThreadGoesBackToWhereItWasRead() {
+    func opened(_ rows: [String], returning: String?) -> ThreadScroll? {
+      ThreadScroll.next(
+        opening: 2, scrolledFor: 1, before: [], after: rows, keeping: nil, returning: returning,
+        atEnd: false)
+    }
+    #expect(opened(["m:3", "unread", "m:4"], returning: "m:3") == .back("m:3"))
+    #expect(opened(["unread", "m:4"], returning: "m:3") == .open("unread"), "its row is gone")
+    #expect(opened(["m:3", "m:4"], returning: nil) == .open(ThreadScroll.end))
+  }
+
   @Test("your own message is scrolled to from anywhere in the thread, and nobody else's is")
   func yourOwnMessageComesIntoView() {
     let rows = ["d:1", "unread", "m:3", "m:4"]
@@ -845,6 +857,113 @@ struct ConversationTests {
     tell(rows)
     await untilAtEnd("a sent message to bring the end on screen")
     #expect(thread.seenThrough == 21)
+  }
+
+  @Test(
+    "a conversation scrolled away from its end comes back where it was left",
+    arguments: [[8, 90, 8], Array(repeating: 8, count: 12)])
+  func aConversationComesBackWhereItWasLeft(lines: [Int]) async throws {
+    let recorder = ConversationRecorder()
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "g"), requests: recorder.requests)
+    pane.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    let window = NSWindow(
+      contentRect: pane.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = pane
+    let thread = pane.host.thread
+    func tell(_ rows: [Zeno_ConversationRow], loading: Bool = false) {
+      var changed = Zeno_ConversationChanged()
+      changed.daemonID = "local"
+      changed.group = "g"
+      changed.rows = rows
+      changed.loading = loading
+      thread.apply(changed)
+    }
+    func scroller(in view: NSView) -> NSScrollView? {
+      if let found = view as? NSScrollView,
+        found.documentView.map({ $0.frame.height > 600 }) == true
+      {
+        return found
+      }
+      return view.subviews.lazy.compactMap(scroller).first
+    }
+    // A message several screens long, whose row alone does not say where it was read, or many
+    // short ones.
+    let rows = lines.enumerated().map { tallRow(UInt64($0 + 1), lines: $1) }
+    tell(rows)
+    await until("the thread to open at its end") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.atEnd
+    }
+    let scrolled = try #require(scroller(in: pane))
+    scrolled.contentView.scroll(to: NSPoint(x: 0, y: scrolled.documentVisibleRect.minY - 900))
+    scrolled.reflectScrolledClipView(scrolled.contentView)
+    await until("the thread to notice it is not at its end") {
+      pane.layoutSubtreeIfNeeded()
+      return !thread.atEnd
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    let left = try #require(thread.place)
+
+    tell([], loading: true)
+    pane.layoutSubtreeIfNeeded()
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(thread.place == nil, "its rows are still there")
+    tell(rows)
+
+    // Not the scroll offset, which counts the guessed heights of rows above that are not drawn.
+    await until("the thread to come back to \(left)") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.isAt(left)
+    }
+    #expect(!thread.atEnd)
+  }
+
+  /// The core works out the unread line afresh each time a conversation comes on screen.
+  @Test(
+    "a conversation left where it opened, on its unread line, comes back there without the line")
+  func aConversationComesBackToWhereItsUnreadLineWas() async throws {
+    let recorder = ConversationRecorder()
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "g"), requests: recorder.requests)
+    pane.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    let window = NSWindow(
+      contentRect: pane.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = pane
+    let thread = pane.host.thread
+    func tell(_ rows: [Zeno_ConversationRow], loading: Bool = false) {
+      var changed = Zeno_ConversationChanged()
+      changed.daemonID = "local"
+      changed.group = "g"
+      changed.rows = rows
+      changed.loading = loading
+      thread.apply(changed)
+    }
+    var unread = Zeno_ConversationRow()
+    unread.unread = true
+    let read = (1...4).map { tallRow(UInt64($0)) }
+    let new = (5...12).map { tallRow(UInt64($0)) }
+    tell(read + [unread] + new)
+    await until("the thread to open on its unread line") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.place?.row == "m:5"
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    let left = try #require(thread.place)
+
+    tell([], loading: true)
+    pane.layoutSubtreeIfNeeded()
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(thread.place == nil, "its rows are still there")
+    tell(read + new)
+
+    await until("the thread to come back to \(left)") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.isAt(left)
+    }
+    #expect(!thread.atEnd)
   }
 
   @Test("the window's view says which conversation it shows")
