@@ -53,8 +53,10 @@ for additions above the oldest minor served.
 
 Since API 0.14, check `Welcome.machine.features.requests` for `ui.put_overlay` and check
 `overlay_features` for every control the card uses. Placement, stacks, expiry, Markdown,
-immediate buttons, emphasis, link previews, choices and a composer are served. Observed workspace
-effects require a later feature. A refusal leaves the previous generation intact.
+immediate buttons, emphasis, link previews, choices, a composer and observed workspace effects are
+served. Since 0.17, `OVERLAY_ROLE_MESSAGE` points a card at one message, named by `at.group` and
+`at.number`, and Welcome lists `OVERLAY_FEATURE_MESSAGE`. A refusal leaves the previous generation
+intact.
 
 Send `Ui.PutOverlay` with a key and an `OverlaySpec`. Its answer gives an `OverlayAccepted` with
 the generation and a private response handle. The connection owns the key, even if another client
