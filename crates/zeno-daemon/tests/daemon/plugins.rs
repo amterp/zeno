@@ -2090,6 +2090,30 @@ zeno.action("count", {}, function() return tostring(#zeno.panes{ tag = "deployab
     until_some("the tag to go with its plugin", || tagged(&mut control).is_empty().then_some(()));
 }
 
+#[test]
+fn a_tag_does_not_outlive_the_daemon_whose_plugin_set_it() {
+    let init = r#"
+zeno.action("mark", { pane = "required" }, function(ctx) assert(ctx.pane:tag("deployable")) end)
+"#;
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", init)];
+    let mut daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    make(&mut control, create("shop", in_new_tab("t1")));
+    let request = session(S::RunPluginAction(proto::RunPluginAction {
+        action: "fixture.mark".into(),
+        pane: Some("shop".into()),
+        ..Default::default()
+    }));
+    expect(&mut control, request, proto::Outcome::Done);
+    assert_eq!(snapshot(&mut control).panes[0].tags.len(), 1);
+
+    assert_eq!(daemon.replace(None).outcome(), proto::Outcome::Done);
+    let panes = snapshot(&mut daemon.connect()).panes;
+    assert_eq!(panes.len(), 1);
+    assert!(panes[0].tags.is_empty(), "{:?}", panes[0].tags);
+}
+
 /// Each daemon's copy of the plugin answers with that daemon's own word.
 fn where_it_ran(word: &str) -> String {
     format!(
