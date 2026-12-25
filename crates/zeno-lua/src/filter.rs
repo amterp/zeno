@@ -27,7 +27,9 @@ impl FilterSubject for Seen<'_> {
     }
 
     fn state(&self) -> Option<AgentState> {
-        Some(AgentState::from_backend(&self.pane.state_word()))
+        let document =
+            matches!(self.kind(), Some(ActionPaneKind::Canvas | ActionPaneKind::Conversation));
+        (!document).then(|| AgentState::from_backend(&self.pane.state_word()))
     }
 
     fn directory(&self) -> Option<&str> {
