@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 
 /// A drag inside a headless Zeno, from the view it began in to the one it is dropped on.
 ///
@@ -70,7 +71,10 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
     guard let window else { return nil }
     let carried = Set(draggingPasteboard.types ?? [])
     var view = HeadlessPointer.view(at: window.convertPoint(fromScreen: point), in: window)
-    while let candidate = view, carried.isDisjoint(with: candidate.registeredDraggedTypes) {
+    // WebKit answers for a web view itself, and takes a drag of any type.
+    while let candidate = view, !(candidate is WKWebView),
+      carried.isDisjoint(with: candidate.registeredDraggedTypes)
+    {
       view = candidate.superview
     }
     return view
