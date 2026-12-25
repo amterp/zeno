@@ -507,3 +507,55 @@ fn a_crash_heard_late_is_told_to_the_person_once() {
     assert_eq!(following(&daemon).count_logged(told, &told_once), 1);
     assert!(!record(&snapshot(&mut control), "p1").finished_unseen);
 }
+
+/// An agent that starts and dies between two looks at its pane is never named by detection. Its
+/// hooks named it: here a program no manifest knows, for which an agent's hook reports.
+fn never_named(ending: &str) -> (Daemon, Control) {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let go = daemon.root().join("home/go");
+    let script = daemon.root().join("home/unknown-agent");
+    let text = format!(
+        "#!/bin/sh\necho up\nwhile [ ! -e {} ]; do sleep 0.05; done\n{ending}\n",
+        go.display()
+    );
+    zeno_harness::write_local_script(&script, &text);
+    let command = Some(script.display().to_string());
+    make(&mut control, pane_request::Create { command, ..create("p1", in_new_tab("t1")) });
+    until_text(&mut control, "p1", "up");
+    (daemon, control)
+}
+
+fn let_it_end(daemon: &Daemon, control: &mut Control) {
+    std::fs::write(daemon.root().join("home/go"), "").expect("the agent is let go");
+    until_text(control, "p1", "$");
+    daemon.settle();
+}
+
+#[test]
+fn an_agent_that_died_before_it_was_named_reads_crashed_once_it_reported_its_session() {
+    for (ending, status, signal) in [("exit 3", 3, ""), ("kill -KILL $$", 137, "SIGKILL")] {
+        let (daemon, mut control) = never_named(ending);
+        report_session(&mut control, "s-early");
+
+        let_it_end(&daemon, &mut control);
+
+        let pane = record(&snapshot(&mut control), "p1").clone();
+        let crash = pane.crash.clone().unwrap_or_else(|| panic!("no crash on {pane:?}"));
+        assert_eq!((crash.exit_status, crash.signal.as_str()), (status, signal));
+        assert_eq!(crash.harness, "claude");
+        assert_eq!(pane.shown_state(), proto::PaneState::Crashed);
+    }
+}
+
+#[test]
+fn a_program_that_reported_no_session_or_quit_did_not_crash() {
+    let (daemon, mut control) = never_named("exit 3");
+    let_it_end(&daemon, &mut control);
+    assert_eq!(record(&snapshot(&mut control), "p1").crash, None, "nothing said it was an agent");
+
+    let (daemon, mut control) = never_named("exit 0");
+    report_session(&mut control, "s-quit");
+    let_it_end(&daemon, &mut control);
+    assert_eq!(record(&snapshot(&mut control), "p1").crash, None, "it exited 0");
+}
