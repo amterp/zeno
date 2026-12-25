@@ -330,6 +330,7 @@ fn a_page_reaches_its_opener_on_another_machine() {
     let opener = Daemon::start_with_plugins(zeno_harness::built_daemon(), &[("fixture", files)]);
     let other = Daemon::start_with_plugins(zeno_harness::built_daemon(), &[("fixture", files)]);
     make(&mut opener.connect(), create("p1", in_new_tab("t1")));
+    let mut logs = [&opener, &other].map(crate::workspace::following_log);
     let mut link = opener.connect();
     link.send(daemon_proto::request::Service::Msg(daemon_proto::MsgRequest {
         caller: Some(daemon_proto::msg_request::Caller::default()),
@@ -354,6 +355,7 @@ fn a_page_reaches_its_opener_on_another_machine() {
         },
         || "the other daemon has not attached".into(),
     );
+    logs.iter_mut().for_each(crate::workspace::until_plugins_pushed);
     let canvas = open_on("p1", "devenv", CanvasKind::Html);
     let knows_pane = |daemon: &Daemon, id: &str| {
         daemon
