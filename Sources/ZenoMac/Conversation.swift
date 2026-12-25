@@ -761,27 +761,24 @@ struct ConversationHeader: View {
   var body: some View {
     let header = thread.shown.header
     VStack(alignment: .leading, spacing: 4) {
-      HStack(spacing: 8) {
-        Text(header.title).font(.headline)
-        if !header.keeper.isEmpty {
-          Text("kept on \(header.keeper)").foregroundStyle(look.dimText)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 8) {
+          title
+          details
+          Spacer()
+          buttons
         }
-        if header.membersKnown {
-          Text(header.members == 1 ? "1 member" : "\(header.members) members")
-            .foregroundStyle(look.dimText)
+        HStack(spacing: 8) {
+          title
+          Spacer()
+          buttons
         }
-        Spacer()
-        if let group = thread.group {
-          Button(header.paused ? "Resume" : "Pause") {
-            requests()?.pause(group, !header.paused)
-          }
-          .help(
-            header.paused
-              ? "Let posts here wake their members again" : "Have posts here wake nobody for now")
+        VStack(alignment: .leading, spacing: 4) {
+          title
+          HStack(spacing: 8) { buttons }
         }
-        Button("Close") { requests()?.leave() }
-          .help("Close this conversation pane (\(BannerReplyField.chord(leaveChord())))")
       }
+      .lineLimit(1)
       if !header.behind.isEmpty {
         Text(
           "\(header.behind) cannot be reached, so this group may be missing what was posted "
@@ -800,8 +797,37 @@ struct ConversationHeader: View {
           .fixedSize(horizontal: false, vertical: true)
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, 14)
     .padding(.vertical, 10)
+  }
+
+  private var title: some View {
+    Text(thread.shown.header.title).font(.headline).truncationMode(.middle)
+      .help(thread.shown.header.title)
+  }
+
+  @ViewBuilder private var details: some View {
+    let header = thread.shown.header
+    if !header.keeper.isEmpty {
+      Text("kept on \(header.keeper)").foregroundStyle(look.dimText)
+    }
+    if header.membersKnown {
+      Text(header.members == 1 ? "1 member" : "\(header.members) members")
+        .foregroundStyle(look.dimText)
+    }
+  }
+
+  @ViewBuilder private var buttons: some View {
+    let paused = thread.shown.header.paused
+    if let group = thread.group {
+      Button(paused ? "Resume" : "Pause") { requests()?.pause(group, !paused) }
+        .help(
+          paused ? "Let posts here wake their members again" : "Have posts here wake nobody for now"
+        )
+    }
+    Button("Close") { requests()?.leave() }
+      .help("Close this conversation pane (\(BannerReplyField.chord(leaveChord())))")
   }
 }
 
@@ -1035,7 +1061,8 @@ struct ConversationRowView: View {
     case .divider(let date):
       HStack(spacing: 8) {
         rule
-        Text(date).font(.caption.monospacedDigit()).foregroundStyle(look.dimText)
+        Text(date).font(.caption.monospacedDigit()).foregroundStyle(look.dimText).lineLimit(1)
+          .fixedSize()
         rule
       }
     case .changes(let changes):
@@ -1075,7 +1102,7 @@ struct ConversationRowView: View {
     case .unread:
       HStack(spacing: 8) {
         Rectangle().fill(look.alert).frame(height: 1)
-        Text("Unread").font(.caption.bold()).foregroundStyle(look.alert)
+        Text("Unread").font(.caption.bold()).foregroundStyle(look.alert).lineLimit(1).fixedSize()
         Rectangle().fill(look.alert).frame(height: 1)
       }
     case nil:
@@ -1151,20 +1178,26 @@ struct ConversationMessageView: View {
     HStack(alignment: .top, spacing: 8) {
       AuthorAvatar(message: message, members: members)
       VStack(alignment: .leading, spacing: 6) {
-        HStack(spacing: 6) {
-          Text(message.author).bold()
-          if !message.to.isEmpty {
-            Text("to \(message.to.joined(separator: ", "))").foregroundStyle(look.dimText)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 6) {
+            author
+            recipients
+            tags
+            Spacer()
+            time(message.atMs, look: look)
           }
-          if message.toYou {
-            TagView(text: "To you", foreground: look.accent, fill: look.raised)
+          HStack(spacing: 6) {
+            author
+            tags
+            Spacer()
+            time(message.atMs, look: look)
           }
-          if !message.against.isEmpty {
-            TagView(text: message.against, foreground: look.alert, fill: look.raised)
+          VStack(alignment: .leading, spacing: 4) {
+            author
+            HStack(spacing: 6) { tags }
           }
-          Spacer()
-          time(message.atMs, look: look)
         }
+        .lineLimit(1)
         MarkdownBlocksView(blocks: message.body)
           .textSelection(.enabled)
           .foregroundStyle(message.fromZeno ? look.dimText : look.text)
@@ -1188,6 +1221,25 @@ struct ConversationMessageView: View {
       if message.toYou { Rectangle().fill(look.accent).frame(width: 3) }
     }
     .clipShape(RoundedRectangle(cornerRadius: 8))
+  }
+
+  private var author: some View {
+    Text(message.author).bold().help(message.author)
+  }
+
+  @ViewBuilder private var recipients: some View {
+    if !message.to.isEmpty {
+      Text("to \(message.to.joined(separator: ", "))").foregroundStyle(look.dimText)
+    }
+  }
+
+  @ViewBuilder private var tags: some View {
+    if message.toYou {
+      TagView(text: "To you", foreground: look.accent, fill: look.raised)
+    }
+    if !message.against.isEmpty {
+      TagView(text: message.against, foreground: look.alert, fill: look.raised)
+    }
   }
 
   @ViewBuilder private var actions: some View {
@@ -1267,6 +1319,7 @@ struct QuestionAnswersView: View {
         }
       }
       .font(.callout)
+      .lineLimit(1)
     }
   }
 
@@ -1390,30 +1443,50 @@ struct MessageBoxView: View {
       .padding(8)
       .background(RoundedRectangle(cornerRadius: 8).fill(look.raised))
       .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(look.rule))
-      HStack(spacing: 10) {
-        Toggle(
-          thread.shown.header.againstLabel,
-          isOn: Binding(
-            get: { box.draft.againstDelivery }, set: { box.setAgainstDelivery($0) })
-        )
-        .toggleStyle(.checkbox)
-        .disabled(box.pending)
-        .help(thread.shown.header.againstHelp)
-        AnswerHint(thread: thread, box: box)
-        Spacer()
-        Button(action: { box.send() }) {
-          HStack(spacing: 6) {
-            Text("Send")
-            ChordCap(text: BannerReplyField.chord(box.sendChord), onAccent: true)
-          }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 10) {
+          delivery
+          AnswerHint(thread: thread, box: box)
+          Spacer()
+          send
         }
-        .buttonStyle(.borderedProminent)
-        .disabled(!box.sendable)
-        .help("Send (\(BannerReplyField.chord(box.sendChord)))")
+        HStack(spacing: 10) {
+          delivery
+          Spacer()
+          send
+        }
+        VStack(alignment: .leading, spacing: 6) {
+          delivery
+          send
+        }
       }
+      .lineLimit(1)
       outcome
     }
     .padding(10)
+  }
+
+  private var delivery: some View {
+    Toggle(
+      thread.shown.header.againstLabel,
+      isOn: Binding(
+        get: { box.draft.againstDelivery }, set: { box.setAgainstDelivery($0) })
+    )
+    .toggleStyle(.checkbox)
+    .disabled(box.pending)
+    .help(thread.shown.header.againstHelp)
+  }
+
+  private var send: some View {
+    Button(action: { box.send() }) {
+      HStack(spacing: 6) {
+        Text("Send")
+        ChordCap(text: BannerReplyField.chord(box.sendChord), onAccent: true)
+      }
+    }
+    .buttonStyle(.borderedProminent)
+    .disabled(!box.sendable)
+    .help("Send (\(BannerReplyField.chord(box.sendChord)))")
   }
 
   @ViewBuilder private var recipients: some View {
@@ -1422,10 +1495,10 @@ struct MessageBoxView: View {
         .font(.caption).foregroundStyle(look.dimText)
     } else {
       HStack(spacing: 6) {
-        Text("To").font(.caption).foregroundStyle(look.dimText)
+        Text("To").font(.caption).foregroundStyle(look.dimText).fixedSize()
         ForEach(box.draft.to, id: \.name) { recipient in
           HStack(spacing: 2) {
-            Text(recipient.shown)
+            Text(recipient.shown).lineLimit(1)
             Button(action: { box.remove(recipient: recipient.name) }) {
               Image(systemName: "xmark.circle.fill")
             }
