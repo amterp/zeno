@@ -307,7 +307,7 @@ def deps_stamp() -> str:
     The pin and patches alone cannot distinguish a build that also produced Ghostty.app, nor one
     made by another compiler, which is why the recipe and the Zig pin are in it too.
     """
-    lines = [pin(), "recipe library-only-v2", f"{ZIG_PIN} {output('git', 'hash-object', ZIG_PIN)}"]
+    lines = [pin(), "recipe library-only-v3", f"{ZIG_PIN} {output('git', 'hash-object', ZIG_PIN)}"]
     lines += [f"{patch} {output('git', 'hash-object', patch)}" for patch in patches()]
     return "\n".join(lines)
 
@@ -360,7 +360,8 @@ def build(in_: Path) -> None:
     # VT stays ReleaseFast for the daemon too: ReleaseSafe parsed every byte about 35% slower
     # (docs/mip/0003-own-daemon.md, section 13). Stripped by name, because libghostty stopped
     # stripping anything but ReleaseSmall by default.
-    zig = [REPO / "tools/zig", "build", "-Doptimize=ReleaseFast"]
+    # Without Ghostty's translations: Zeno ships none, and making them needs gettext, which macOS lacks.
+    zig = [REPO / "tools/zig", "build", "-Doptimize=ReleaseFast", "-Di18n=false"]
     vt = [*zig, "-Demit-lib-vt=true", "-Dstrip=true"]
     builds = [
         [*zig, "-Demit-xcframework=true", "-Demit-macos-app=false", "-Dxcframework-target=native",

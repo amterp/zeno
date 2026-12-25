@@ -116,7 +116,7 @@ jobs:
             deps/ghostty/zig-out
           # Match deps_stamp's recipe marker. A cache entry cannot be overwritten, so changing
           # the recipe needs a new key or every hit rebuilds without saving the new artifacts.
-          key: ghostty-${{ runner.os }}-${{ runner.arch }}-library-only-v2-linux-musl-${{ hashFiles('deps/ghostty.pin', 'deps/ghostty-patches/*.patch', 'deps/zig.pin') }}
+          key: ghostty-${{ runner.os }}-${{ runner.arch }}-library-only-v3-linux-musl-${{ hashFiles('deps/ghostty.pin', 'deps/ghostty-patches/*.patch', 'deps/zig.pin') }}
 
       # macOS-only Rust cache: separate from Linux musl targets so neither job pays to
       # download or save the other's build directory.
@@ -214,7 +214,7 @@ jobs:
             deps/.built
             deps/ghostty/macos/GhosttyKit.xcframework
             deps/ghostty/zig-out
-          key: ghostty-${{ runner.os }}-${{ runner.arch }}-library-only-v2-linux-musl-${{ hashFiles('deps/ghostty.pin', 'deps/ghostty-patches/*.patch', 'deps/zig.pin') }}
+          key: ghostty-${{ runner.os }}-${{ runner.arch }}-library-only-v3-linux-musl-${{ hashFiles('deps/ghostty.pin', 'deps/ghostty-patches/*.patch', 'deps/zig.pin') }}
 
       # Include target/debug alongside the musl targets: cargo compiles host proc-macros
       # and build scripts into target/debug even under --target, and omitting it marks
