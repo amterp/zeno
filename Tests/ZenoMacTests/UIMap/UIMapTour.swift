@@ -279,10 +279,14 @@ extension MapScreen {
         leadsTo: ["zoom", "split"]),
       tour(
         "zoom", "3. Zoom", when: "You went back to the first pane from the sidebar.",
-        card: "zoom", leadsTo: ["zoomed", "sidebar"]),
+        card: "zoom", leadsTo: ["zoomed", "zoomed-other", "sidebar"]),
       tour(
         "zoomed", "3. Zoomed", when: "You zoomed the first pane. Zooming again moves the tour on.",
         card: "zoomed", leadsTo: ["omni-bar"]),
+      tour(
+        "zoomed-other", "3. The other pane zoomed",
+        when: "The tour asks you to zoom the first pane, and you zoomed the second.",
+        card: "zoomed-other", leadsTo: ["zoom"]),
       tour(
         "omni-bar", "4. Omni bar", when: "You zoomed a pane and put it back.", card: "omni-bar",
         leadsTo: ["agents-starting", "zoom", "floated-other", "floated-in-window"]),
@@ -293,7 +297,12 @@ extension MapScreen {
       tour(
         "floated-in-window", "4. Floated over the whole window",
         when: "You used Float Pane in Window, where the tour asks for Float Pane.",
-        card: "floated-in-window", leadsTo: ["agents-starting"]),
+        card: "floated-in-window", leadsTo: ["agents-opening"]),
+      tour(
+        "agents-opening", "5. The agent is on its way",
+        when: "You go on with the first pane floating. The tour puts it back, then opens the "
+          + "stand-in agent, which this card waits for.",
+        card: "agents-opening", leadsTo: ["agents-starting", "agents-failed"]),
       tour(
         "agents-starting", "5. Agents, before you start",
         when: "You floated the pane. A stand-in agent opens under the second pane and sits idle.",
@@ -562,7 +571,8 @@ extension MapScene {
     let isOverWindow = card.floating?.scope == "window"
     return WindowContents(
       tab: "t1", tree: card.zoomed.map { Self.leaf(key($0)) } ?? tiled,
-      keyboard: key(card.floating?.pane ?? "otter"), machines: [laptop: .init(socket: nil)],
+      keyboard: key(card.floating?.pane ?? card.zoomed ?? "otter"),
+      machines: [laptop: .init(socket: nil)],
       floating: isOverWindow ? [] : [floats].compactMap { $0 },
       windowFloating: isOverWindow ? [floats].compactMap { $0 } : [],
       zoomedCount: card.zoomed == nil ? 0 : 1, tabTileCount: tiled?.leaves.count ?? 0,

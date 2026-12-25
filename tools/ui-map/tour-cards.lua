@@ -60,14 +60,14 @@ local function started()
 end
 
 -- The practice window once its first pane has been split.
-local function split(otter, birch, focused)
+local function split(otter, birch, focused, zoom)
   t.workspace {
     windows = {
       { id = "window-1", tabs = { { id = "tab-work" } } },
       { id = "window-2", tabs = { { id = "tab-practice", layout = {
         axis = "columns", ratio = 0.5, first = { pane = otter.id, daemon = "local" },
         second = { pane = birch.id, daemon = "local" },
-      } } } },
+      }, zoomed = zoom } } },
     },
     focused_window = "window-2",
     focused_pane = focused,
@@ -189,7 +189,7 @@ t.case("every step, taken as a person takes it", function()
   show("finish")
 end)
 
-t.case("the wrong pane floated, or over the whole window", function()
+t.case("the wrong pane zoomed or floated, or one floated over the whole window", function()
   local otter = started()
   press("begin")
   local birch = pane("birch", { state = "idle" })
@@ -197,6 +197,13 @@ t.case("the wrong pane floated, or over the whole window", function()
   split(otter, birch, otter)
   t.overlay_applied("guide")
   t.overlay_applied("guide")
+  split(otter, birch, birch, { birch.id })
+  t.advance("2s")
+  zoomed = "birch"
+  show("zoomed-other")
+  zoomed = nil
+  split(otter, birch, otter, {})
+  t.overlay_applied("guide", { effect = "tab.unzoomed" })
   press("skip")
   t.update_pane(birch, { floating = { scope = "tab", tab = "tab-practice" } })
   t.advance("2s")
@@ -207,6 +214,8 @@ t.case("the wrong pane floated, or over the whole window", function()
   t.advance("2s")
   floating = { pane = "otter", scope = "window" }
   show("floated-in-window")
+  press("skip")
+  show("agents-opening")
 end)
 
 t.case("a demo agent that cannot start", function()

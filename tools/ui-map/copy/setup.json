@@ -1157,7 +1157,7 @@
     "kind": "menu",
     "text": "Start Zeno Tour",
     "when": "You search the omni bar or a window for the tour's actions.",
-    "source": "plugins/tour/init.lua:1410"
+    "source": "plugins/tour/init.lua:1421"
   },
   {
     "id": "setup.tour.welcome",
@@ -1165,7 +1165,7 @@
     "kind": "title",
     "text": "Welcome to Zeno",
     "when": "You start the tour.",
-    "source": "plugins/tour/init.lua:686"
+    "source": "plugins/tour/init.lua:689"
   },
   {
     "id": "setup.tour.welcome-body",
@@ -1173,7 +1173,7 @@
     "kind": "body",
     "text": "Zeno is a terminal workspace built for running coding agents side by side. This 2-minute tour uses a safe practice window - your own tabs stay untouched.",
     "when": "You start the tour.",
-    "source": "plugins/tour/init.lua:688"
+    "source": "plugins/tour/init.lua:691"
   },
   {
     "id": "setup.tour.welcome-start",
@@ -1181,7 +1181,7 @@
     "kind": "button",
     "text": "Start tour",
     "when": "You start the tour.",
-    "source": "plugins/tour/init.lua:645"
+    "source": "plugins/tour/init.lua:648"
   },
   {
     "id": "setup.tour.back",
@@ -1229,7 +1229,7 @@
     "kind": "title",
     "text": "{step}/{steps}  {title}",
     "when": "Every step's title is numbered.",
-    "source": "plugins/tour/init.lua:541"
+    "source": "plugins/tour/init.lua:544"
   },
   {
     "id": "setup.tour.split",
@@ -1277,7 +1277,7 @@
     "kind": "body",
     "text": "Click {first_pane}, then press the shortcut at the top right of this card or choose Zoom Pane in the Pane menu. It fills the tab while {second_pane} stays open underneath.",
     "when": "Step 3 of the tour.",
-    "source": "plugins/tour/init.lua:423"
+    "source": "plugins/tour/init.lua:426"
   },
   {
     "id": "setup.tour.zoom-body-zoomed",
@@ -1285,7 +1285,7 @@
     "kind": "body",
     "text": "{first_pane} fills the tab, and {second_pane} stays open underneath. Press the shortcut again, or choose Zoom Pane in the Pane menu, to bring the split back.",
     "when": "Step 3 of the tour, once you zoomed the pane it names.",
-    "source": "plugins/tour/init.lua:420"
+    "source": "plugins/tour/init.lua:423"
   },
   {
     "id": "setup.tour.zoom-body-other",
@@ -1293,7 +1293,7 @@
     "kind": "body",
     "text": "That zoomed {pane}. Zoom it again to bring the split back, then click {first_pane} and zoom that.",
     "when": "Step 3 of the tour, when you zoomed another pane.",
-    "source": "plugins/tour/init.lua:416"
+    "source": "plugins/tour/init.lua:419"
   },
   {
     "id": "setup.tour.omni",
@@ -1301,7 +1301,7 @@
     "kind": "title",
     "text": "Float {pane} over this tab",
     "when": "Step 4 of the tour.",
-    "source": "plugins/tour/init.lua:430"
+    "source": "plugins/tour/init.lua:433"
   },
   {
     "id": "setup.tour.omni-body",
@@ -1309,7 +1309,7 @@
     "kind": "body",
     "text": "1. Click {pane}.\n2. Open the omni bar: press the shortcut at the top right of this card, or choose Omni Bar in the Window menu.\n3. Type `>float pane` and press Return.\n\nThe omni bar finds any pane and runs any command. The `>` lists commands alone.",
     "when": "Step 4 of the tour.",
-    "source": "plugins/tour/init.lua:447"
+    "source": "plugins/tour/init.lua:450"
   },
   {
     "id": "setup.tour.omni-body-window",
@@ -1317,7 +1317,7 @@
     "kind": "body",
     "text": "{pane} now floats over every tab of this window, not only this one. That is Float Pane in Window, and it works too. Press Skip to go on.",
     "when": "Step 4 of the tour, when you chose Float Pane in Window.",
-    "source": "plugins/tour/init.lua:439"
+    "source": "plugins/tour/init.lua:442"
   },
   {
     "id": "setup.tour.omni-body-other",
@@ -1325,7 +1325,7 @@
     "kind": "body",
     "text": "That floated {other_pane}. Now click {pane} and float it the same way.",
     "when": "Step 4 of the tour, when you floated another pane.",
-    "source": "plugins/tour/init.lua:444"
+    "source": "plugins/tour/init.lua:447"
   },
   {
     "id": "setup.tour.agents",
@@ -1333,7 +1333,7 @@
     "kind": "title",
     "text": "Watch agents at a glance",
     "when": "Step 5 of the tour.",
-    "source": "plugins/tour/init.lua:454"
+    "source": "plugins/tour/init.lua:457"
   },
   {
     "id": "setup.tour.agents-body-none",
@@ -1341,7 +1341,7 @@
     "kind": "body",
     "text": "This row shows what an agent is doing. {agent} is an offline demo agent, idle for now. Press Start the agent, then watch this row go from idle to working to done.",
     "when": "Step 5 of the tour, before you start the demo.",
-    "source": "plugins/tour/init.lua:467"
+    "source": "plugins/tour/init.lua:470"
   },
   {
     "id": "setup.tour.agents-start",
@@ -1349,7 +1349,7 @@
     "kind": "button",
     "text": "Start the agent",
     "when": "Step 5 of the tour, before you start the demo.",
-    "source": "plugins/tour/init.lua:456"
+    "source": "plugins/tour/init.lua:459"
   },
   {
     "id": "setup.tour.agents-body",
@@ -1357,7 +1357,7 @@
     "kind": "body",
     "text": "The dot and the text in this row follow what {agent} is doing. The header of its pane shows the same.",
     "when": "Step 5 of the tour, while the demo agent works.",
-    "source": "plugins/tour/init.lua:459"
+    "source": "plugins/tour/init.lua:462"
   },
   {
     "id": "setup.tour.agents-body-done",
@@ -1365,15 +1365,15 @@
     "kind": "body",
     "text": "{agent} worked for a few seconds and is done. You could tell from this row, without reading its pane. With several agents running, this is where you see which one needs you.",
     "when": "Step 5 of the tour, once the demo agent is done.",
-    "source": "plugins/tour/init.lua:463"
+    "source": "plugins/tour/init.lua:466"
   },
   {
     "id": "setup.tour.agents-starting",
     "group": "Tour",
     "kind": "state",
     "text": "Starting an offline demo agent...",
-    "when": "Step 5 is opening the pane of its demo agent.",
-    "source": "plugins/tour/init.lua:905"
+    "when": "Step 5 is putting the panes back, or opening the pane of its demo agent.",
+    "source": "plugins/tour/init.lua:867"
   },
   {
     "id": "setup.tour.helpers",
@@ -1381,7 +1381,7 @@
     "kind": "title",
     "text": "Helpers and agent messaging",
     "when": "Step 6 of the tour.",
-    "source": "plugins/tour/init.lua:473"
+    "source": "plugins/tour/init.lua:476"
   },
   {
     "id": "setup.tour.helpers-body",
@@ -1389,7 +1389,7 @@
     "kind": "body",
     "text": "An agent can start helper agents, message them, and be woken by the reply. Press Start a helper, then watch the pane of {agent}.",
     "when": "Step 6 of the tour, before you start the demo.",
-    "source": "plugins/tour/init.lua:485"
+    "source": "plugins/tour/init.lua:488"
   },
   {
     "id": "setup.tour.helpers-start",
@@ -1397,7 +1397,7 @@
     "kind": "button",
     "text": "Start a helper",
     "when": "Step 6 of the tour, before you start the demo.",
-    "source": "plugins/tour/init.lua:475"
+    "source": "plugins/tour/init.lua:478"
   },
   {
     "id": "setup.tour.helpers-body-run",
@@ -1405,7 +1405,7 @@
     "kind": "body",
     "text": "{agent} asks a helper to check its work. The helper is hidden and quiet, so it opens no tab. {agent} waits idle until the reply arrives.",
     "when": "Step 6 of the tour, while the helper works.",
-    "source": "plugins/tour/init.lua:478"
+    "source": "plugins/tour/init.lua:481"
   },
   {
     "id": "setup.tour.helpers-body-done",
@@ -1413,7 +1413,7 @@
     "kind": "body",
     "text": "The helper's message wakes {agent}, so it never has to keep checking for one. Any agent can message another this way.",
     "when": "Step 6 of the tour, once the helper has answered or taken too long.",
-    "source": "plugins/tour/init.lua:482"
+    "source": "plugins/tour/init.lua:485"
   },
   {
     "id": "setup.tour.helpers-starting",
@@ -1421,7 +1421,7 @@
     "kind": "state",
     "text": "Starting a hidden helper...",
     "when": "Step 6 is starting its helper.",
-    "source": "plugins/tour/init.lua:1006"
+    "source": "plugins/tour/init.lua:1011"
   },
   {
     "id": "setup.tour.helpers-checking",
@@ -1429,7 +1429,7 @@
     "kind": "state",
     "text": "{helper} is checking the tests, hidden and quiet under {agent}.",
     "when": "The helper of step 6 is running.",
-    "source": "plugins/tour/init.lua:497"
+    "source": "plugins/tour/init.lua:500"
   },
   {
     "id": "setup.tour.helpers-replied",
@@ -1437,7 +1437,7 @@
     "kind": "state",
     "text": "{helper} replied and woke {agent}, then closed.",
     "when": "The helper of step 6 has answered.",
-    "source": "plugins/tour/init.lua:491"
+    "source": "plugins/tour/init.lua:494"
   },
   {
     "id": "setup.tour.helpers-overdue",
@@ -1445,7 +1445,7 @@
     "kind": "state",
     "text": "{helper} has not replied. Replay to try again, or Continue.",
     "when": "The helper of step 6 has taken too long.",
-    "source": "plugins/tour/init.lua:495"
+    "source": "plugins/tour/init.lua:498"
   },
   {
     "id": "setup.tour.canvas",
@@ -1453,7 +1453,7 @@
     "kind": "title",
     "text": "Interactive canvases",
     "when": "Step 7 of the tour.",
-    "source": "plugins/tour/init.lua:502"
+    "source": "plugins/tour/init.lua:505"
   },
   {
     "id": "setup.tour.canvas-body-none",
@@ -1461,7 +1461,7 @@
     "kind": "body",
     "text": "An agent can open a web page beside its terminal, and the page can answer it. Press Open the canvas to see what {agent} found.",
     "when": "Step 7 of the tour, before you open its canvas.",
-    "source": "plugins/tour/init.lua:520"
+    "source": "plugins/tour/init.lua:523"
   },
   {
     "id": "setup.tour.canvas-open",
@@ -1469,7 +1469,7 @@
     "kind": "button",
     "text": "Open the canvas",
     "when": "Step 7 of the tour, before you open its canvas.",
-    "source": "plugins/tour/init.lua:509"
+    "source": "plugins/tour/init.lua:512"
   },
   {
     "id": "setup.tour.canvas-body",
@@ -1477,7 +1477,7 @@
     "kind": "body",
     "text": "Move the slider in {canvas}, then press its Reply button to send your choice to {agent}.",
     "when": "Step 7 of the tour, once its canvas is open.",
-    "source": "plugins/tour/init.lua:517"
+    "source": "plugins/tour/init.lua:520"
   },
   {
     "id": "setup.tour.canvas-body-done",
@@ -1485,7 +1485,7 @@
     "kind": "body",
     "text": "Your choice of {hours}h arrived here, in {agent}. You can move the slider and send another. Continue closes the canvas.",
     "when": "Step 7 of the tour, once you sent your choice.",
-    "source": "plugins/tour/init.lua:512"
+    "source": "plugins/tour/init.lua:515"
   },
   {
     "id": "setup.tour.canvas-opening",
@@ -1493,7 +1493,7 @@
     "kind": "state",
     "text": "Opening a canvas...",
     "when": "Step 7 is opening its canvas.",
-    "source": "plugins/tour/init.lua:1092"
+    "source": "plugins/tour/init.lua:1097"
   },
   {
     "id": "setup.tour.answer",
@@ -1501,7 +1501,7 @@
     "kind": "title",
     "text": "Answer from anywhere",
     "when": "Step 8 of the tour.",
-    "source": "plugins/tour/init.lua:525"
+    "source": "plugins/tour/init.lua:528"
   },
   {
     "id": "setup.tour.answer-body-none",
@@ -1509,7 +1509,7 @@
     "kind": "body",
     "text": "When an agent needs a decision, it asks you in a message banner. Press Ask me, and {agent} asks about the token TTL it found.",
     "when": "Step 8 of the tour, before its question is asked.",
-    "source": "plugins/tour/init.lua:546"
+    "source": "plugins/tour/init.lua:549"
   },
   {
     "id": "setup.tour.answer-start",
@@ -1517,7 +1517,7 @@
     "kind": "button",
     "text": "Ask me",
     "when": "Step 8 of the tour, before its question is asked.",
-    "source": "plugins/tour/init.lua:533"
+    "source": "plugins/tour/init.lua:536"
   },
   {
     "id": "setup.tour.answer-body",
@@ -1525,7 +1525,7 @@
     "kind": "body",
     "text": "{agent} is blocked until you answer. Pick an answer under its question.",
     "when": "Step 8 of the tour, while its question is on screen.",
-    "source": "plugins/tour/init.lua:540"
+    "source": "plugins/tour/init.lua:543"
   },
   {
     "id": "setup.tour.answer-body-hidden",
@@ -1533,7 +1533,7 @@
     "kind": "body",
     "text": "{agent} is blocked until you answer, and its question is out of sight. In the Window menu, choose Conversations, then @human, to open it and pick an answer.",
     "when": "Step 8 of the tour, when you dismissed the question without answering it.",
-    "source": "plugins/tour/init.lua:536"
+    "source": "plugins/tour/init.lua:539"
   },
   {
     "id": "setup.tour.answer-body-done",
@@ -1541,7 +1541,7 @@
     "kind": "body",
     "text": "Your answer reached {agent} and it went on. The banner shows whichever pane you are in, so you never have to go and find the agent.",
     "when": "Step 8 of the tour, once you answered.",
-    "source": "plugins/tour/init.lua:543"
+    "source": "plugins/tour/init.lua:546"
   },
   {
     "id": "setup.tour.second-opening",
@@ -1549,7 +1549,7 @@
     "kind": "state",
     "text": "Opening a second pane...",
     "when": "You skipped step 1, and a later step needs a second pane.",
-    "source": "plugins/tour/init.lua:1190"
+    "source": "plugins/tour/init.lua:1195"
   },
   {
     "id": "setup.tour.programmable",
@@ -1557,7 +1557,7 @@
     "kind": "title",
     "text": "Built to be programmable",
     "when": "Step 9 of the tour.",
-    "source": "plugins/tour/init.lua:551"
+    "source": "plugins/tour/init.lua:554"
   },
   {
     "id": "setup.tour.programmable-body",
@@ -1565,7 +1565,7 @@
     "kind": "body",
     "text": "This tour itself is a Lua plugin. Zeno is designed as a programmable foundation - its CLI and Lua API let you customize your workspace, automate routines, and orchestrate agents the way you work. Try toggling Spotlight below to see it update live.\n\n```lua\nui.overlay(\"guide\", {\n  at = { role = \"pane.header\", pane = p },\n  emphasis = spot and \"spotlight\" or \"ring\",\n})\n```",
     "when": "Step 9 of the tour.",
-    "source": "plugins/tour/init.lua:556"
+    "source": "plugins/tour/init.lua:559"
   },
   {
     "id": "setup.tour.spotlight",
@@ -1573,7 +1573,7 @@
     "kind": "button",
     "text": "Toggle Spotlight",
     "when": "Step 9 of the tour.",
-    "source": "plugins/tour/init.lua:553"
+    "source": "plugins/tour/init.lua:556"
   },
   {
     "id": "setup.tour.next",
@@ -1581,7 +1581,7 @@
     "kind": "button",
     "text": "Next",
     "when": "Step 9 of the tour.",
-    "source": "plugins/tour/init.lua:554"
+    "source": "plugins/tour/init.lua:557"
   },
   {
     "id": "setup.tour.tweak",
@@ -1589,7 +1589,7 @@
     "kind": "title",
     "text": "Try a live tweak (optional)",
     "when": "Step 10 of the tour.",
-    "source": "plugins/tour/init.lua:569"
+    "source": "plugins/tour/init.lua:572"
   },
   {
     "id": "setup.tour.tweak-body",
@@ -1597,7 +1597,7 @@
     "kind": "body",
     "text": "Want to see Lua change this window live with no restart? Click Run snippet to add a custom badge to {pane} - or click Skip to finish.\n\n```lua\nzeno.pane(\"{pane}\"):decorate(\"tour\", {\n  kind = \"badge\",\n  text = \"Live Lua\",\n})\n```",
     "when": "Step 10 of the tour.",
-    "source": "plugins/tour/init.lua:579"
+    "source": "plugins/tour/init.lua:582"
   },
   {
     "id": "setup.tour.run",
@@ -1605,7 +1605,7 @@
     "kind": "button",
     "text": "Run snippet",
     "when": "Step 10 of the tour.",
-    "source": "plugins/tour/init.lua:575"
+    "source": "plugins/tour/init.lua:578"
   },
   {
     "id": "setup.tour.skip-finish",
@@ -1613,7 +1613,7 @@
     "kind": "button",
     "text": "Skip to finish",
     "when": "Step 10 of the tour.",
-    "source": "plugins/tour/init.lua:576"
+    "source": "plugins/tour/init.lua:579"
   },
   {
     "id": "setup.tour.tweaked",
@@ -1621,7 +1621,7 @@
     "kind": "state",
     "text": "Added a Live Lua badge to {pane}.",
     "when": "You clicked Run snippet.",
-    "source": "plugins/tour/init.lua:589"
+    "source": "plugins/tour/init.lua:592"
   },
   {
     "id": "setup.tour.badge",
@@ -1629,7 +1629,7 @@
     "kind": "label",
     "text": "Live Lua",
     "when": "You clicked Run snippet. The badge appears on the pane.",
-    "source": "plugins/tour/init.lua:1713"
+    "source": "plugins/tour/init.lua:1724"
   },
   {
     "id": "setup.tour.finish",
@@ -1637,7 +1637,7 @@
     "kind": "button",
     "text": "Finish",
     "when": "You clicked Run snippet.",
-    "source": "plugins/tour/init.lua:573"
+    "source": "plugins/tour/init.lua:576"
   },
   {
     "id": "setup.tour.done",
@@ -1645,7 +1645,7 @@
     "kind": "title",
     "text": "You are ready to go",
     "when": "You finished the tour.",
-    "source": "plugins/tour/init.lua:697"
+    "source": "plugins/tour/init.lua:700"
   },
   {
     "id": "setup.tour.done-body",
@@ -1653,7 +1653,7 @@
     "kind": "body",
     "text": "Run `zeno docs` in any terminal to explore commands, SSH machines side by side, and configuration. Better yet, start your AI coding agent in a pane and ask it to walk you through Zeno or set things up for you - once its adapter is installed, it already knows `zeno`.",
     "when": "You finished the tour.",
-    "source": "plugins/tour/init.lua:699"
+    "source": "plugins/tour/init.lua:702"
   },
   {
     "id": "setup.tour.keep",
@@ -1661,7 +1661,7 @@
     "kind": "button",
     "text": "Keep practice panes",
     "when": "You finished the tour.",
-    "source": "plugins/tour/init.lua:705"
+    "source": "plugins/tour/init.lua:708"
   },
   {
     "id": "setup.tour.restart",
@@ -1669,7 +1669,7 @@
     "kind": "button",
     "text": "Restart",
     "when": "You finished the tour.",
-    "source": "plugins/tour/init.lua:706"
+    "source": "plugins/tour/init.lua:709"
   },
   {
     "id": "setup.tour.close-window",
@@ -1693,7 +1693,7 @@
     "kind": "body",
     "text": "\n\nThe window stays open. If its last tab closes, Zeno opens a new terminal.",
     "when": "Added to the card that offers Close practice tabs.",
-    "source": "plugins/tour/init.lua:629"
+    "source": "plugins/tour/init.lua:632"
   },
   {
     "id": "setup.tour.question-stays",
@@ -1701,7 +1701,7 @@
     "kind": "body",
     "text": "\n\nThe practice question stays in Needs You. Open its conversation there to answer it.",
     "when": "Added to the last card when you did not answer the tour's question.",
-    "source": "plugins/tour/init.lua:634"
+    "source": "plugins/tour/init.lua:637"
   },
   {
     "id": "setup.tour.closing",
@@ -1709,7 +1709,7 @@
     "kind": "state",
     "text": "Closing the practice window...",
     "when": "You clicked Close practice window.",
-    "source": "plugins/tour/init.lua:622"
+    "source": "plugins/tour/init.lua:625"
   },
   {
     "id": "setup.tour.close-refused",
@@ -1717,7 +1717,7 @@
     "kind": "error",
     "text": "Could not close the practice window.",
     "when": "The practice window could not be closed.",
-    "source": "plugins/tour/init.lua:631"
+    "source": "plugins/tour/init.lua:634"
   },
   {
     "id": "setup.question.body",
@@ -1725,7 +1725,7 @@
     "kind": "body",
     "text": "{agent} asks: {question}",
     "when": "Step 8 asks you a question in a message banner.",
-    "source": "plugins/tour/init.lua:1138"
+    "source": "plugins/tour/init.lua:1143"
   },
   {
     "id": "setup.question.rotate",
@@ -1917,7 +1917,7 @@
     "kind": "error",
     "text": "The tour is not waiting on its canvas.",
     "when": "You click the canvas's button when step 7 is not on screen.",
-    "source": "plugins/tour/init.lua:1523"
+    "source": "plugins/tour/init.lua:1534"
   },
   {
     "id": "setup.canvas.answer-first",
@@ -1925,7 +1925,7 @@
     "kind": "error",
     "text": "Answer the open practice question in Needs You before sending a different TTL.",
     "when": "You send a second time while the tour's question is open.",
-    "source": "plugins/tour/init.lua:1530"
+    "source": "plugins/tour/init.lua:1541"
   },
   {
     "id": "setup.canvas.not-together",
@@ -1933,7 +1933,7 @@
     "kind": "error",
     "text": "The two panes are no longer in one tab.",
     "when": "You click Widen after moving one of the two panes away.",
-    "source": "plugins/tour/init.lua:1572"
+    "source": "plugins/tour/init.lua:1583"
   },
   {
     "id": "setup.canvas.not-beside",
@@ -1941,7 +1941,7 @@
     "kind": "error",
     "text": "Put the two panes side by side again to widen one from here.",
     "when": "You click Widen after stacking the two panes.",
-    "source": "plugins/tour/init.lua:1575"
+    "source": "plugins/tour/init.lua:1586"
   },
   {
     "id": "setup.canvas.shares-column",
@@ -1949,7 +1949,7 @@
     "kind": "error",
     "text": "The canvas shares a column with a terminal. Widening either terminal would also resize the canvas.",
     "when": "You click Widen and the canvas would change width too.",
-    "source": "plugins/tour/init.lua:1588"
+    "source": "plugins/tour/init.lua:1599"
   },
   {
     "id": "setup.canvas.cannot-keep",
@@ -1957,7 +1957,7 @@
     "kind": "error",
     "text": "The panes cannot be resized here while keeping the canvas width.",
     "when": "You click Widen and the canvas cannot keep its width.",
-    "source": "plugins/tour/init.lua:1592"
+    "source": "plugins/tour/init.lua:1603"
   },
   {
     "id": "setup.canvas.widest",
@@ -1965,7 +1965,7 @@
     "kind": "error",
     "text": "That pane is as wide as it goes here.",
     "when": "You click Widen and the pane cannot get wider.",
-    "source": "plugins/tour/init.lua:1602"
+    "source": "plugins/tour/init.lua:1613"
   },
   {
     "id": "setup.canvas.not-resized",
@@ -1973,7 +1973,7 @@
     "kind": "error",
     "text": "Could not resize ({reason}).",
     "when": "You click Widen and the panes could not be resized.",
-    "source": "plugins/tour/init.lua:1632"
+    "source": "plugins/tour/init.lua:1643"
   },
   {
     "id": "setup.recover.select",
@@ -1981,7 +1981,7 @@
     "kind": "title",
     "text": "Select a tile in this practice window",
     "when": "You go on with the tour from somewhere it cannot run.",
-    "source": "plugins/tour/init.lua:647"
+    "source": "plugins/tour/init.lua:650"
   },
   {
     "id": "setup.recover.select-body",
@@ -1989,7 +1989,7 @@
     "kind": "body",
     "text": "Select a tiled pane in this practice window, then try again.",
     "when": "You go on with the tour from somewhere it cannot run.",
-    "source": "plugins/tour/init.lua:650"
+    "source": "plugins/tour/init.lua:653"
   },
   {
     "id": "setup.recover.wrong-window",
@@ -1997,7 +1997,7 @@
     "kind": "body",
     "text": "Focus the practice window and select a tiled pane inside it, then try again.",
     "when": "You go on with the tour from another window.",
-    "source": "plugins/tour/init.lua:1645"
+    "source": "plugins/tour/init.lua:1656"
   },
   {
     "id": "setup.recover.wrong-tab",
@@ -2005,7 +2005,7 @@
     "kind": "body",
     "text": "That tab was not opened for the tour. Select a pane in the practice tab, then try again.",
     "when": "You go on with the tour from a tab of your own.",
-    "source": "plugins/tour/init.lua:1652"
+    "source": "plugins/tour/init.lua:1663"
   },
   {
     "id": "setup.recover.floating",
@@ -2013,7 +2013,7 @@
     "kind": "body",
     "text": "That pane is floating. Select a tiled pane in this practice window, then try again.",
     "when": "You go on with an early step from a floating pane.",
-    "source": "plugins/tour/init.lua:1656"
+    "source": "plugins/tour/init.lua:1667"
   },
   {
     "id": "setup.recover.continue",
@@ -2021,7 +2021,7 @@
     "kind": "button",
     "text": "Continue here",
     "when": "You are partway through the tour.",
-    "source": "plugins/tour/init.lua:645"
+    "source": "plugins/tour/init.lua:648"
   },
   {
     "id": "setup.recover.leave",
@@ -2029,7 +2029,7 @@
     "kind": "button",
     "text": "Leave tour",
     "when": "The tour cannot run where you are.",
-    "source": "plugins/tour/init.lua:654"
+    "source": "plugins/tour/init.lua:657"
   },
   {
     "id": "setup.recover.moved",
@@ -2037,7 +2037,7 @@
     "kind": "title",
     "text": "Practice tab moved",
     "when": "You moved the practice tab to another window.",
-    "source": "plugins/tour/init.lua:661"
+    "source": "plugins/tour/init.lua:664"
   },
   {
     "id": "setup.recover.moved-body",
@@ -2045,7 +2045,7 @@
     "kind": "body",
     "text": "The practice tab moved to another window. Bring it back here, or select a tile in this practice window to continue.",
     "when": "You moved the practice tab to another window.",
-    "source": "plugins/tour/init.lua:663"
+    "source": "plugins/tour/init.lua:666"
   },
   {
     "id": "setup.recover.bring-back",
@@ -2053,7 +2053,7 @@
     "kind": "button",
     "text": "Bring tab back",
     "when": "You moved the practice tab to another window.",
-    "source": "plugins/tour/init.lua:667"
+    "source": "plugins/tour/init.lua:670"
   },
   {
     "id": "setup.recover.closed",
@@ -2061,7 +2061,7 @@
     "kind": "title",
     "text": "Practice pane closed",
     "when": "You closed the pane the tour was using.",
-    "source": "plugins/tour/init.lua:675"
+    "source": "plugins/tour/init.lua:678"
   },
   {
     "id": "setup.recover.closed-body",
@@ -2069,7 +2069,7 @@
     "kind": "body",
     "text": "The original practice pane is gone. Continue in another pane in this window, or end the tour.",
     "when": "You closed the pane the tour was using.",
-    "source": "plugins/tour/init.lua:677"
+    "source": "plugins/tour/init.lua:680"
   },
   {
     "id": "setup.recover.gone",
@@ -2077,7 +2077,7 @@
     "kind": "title",
     "text": "The earlier practice window is gone. Start a new tour?",
     "when": "You start the tour after closing its earlier window.",
-    "source": "plugins/tour/init.lua:1486"
+    "source": "plugins/tour/init.lua:1497"
   },
   {
     "id": "setup.recover.unavailable",
@@ -2085,7 +2085,7 @@
     "kind": "title",
     "text": "The practice window is unavailable. Start a new tour?",
     "when": "You resume the tour and its window has gone.",
-    "source": "plugins/tour/init.lua:1389"
+    "source": "plugins/tour/init.lua:1400"
   },
   {
     "id": "setup.recover.start-over",
@@ -2093,7 +2093,7 @@
     "kind": "button",
     "text": "Start over",
     "when": "The tour's earlier window has gone.",
-    "source": "plugins/tour/init.lua:1390"
+    "source": "plugins/tour/init.lua:1401"
   },
   {
     "id": "setup.recover.cancel",
@@ -2101,7 +2101,7 @@
     "kind": "button",
     "text": "Cancel",
     "when": "You start the tour after closing its earlier window.",
-    "source": "plugins/tour/init.lua:1487"
+    "source": "plugins/tour/init.lua:1498"
   },
   {
     "id": "setup.fail.starting",
@@ -2109,7 +2109,7 @@
     "kind": "error",
     "text": "A tour is already starting.",
     "when": "You start the tour twice.",
-    "source": "plugins/tour/init.lua:1358"
+    "source": "plugins/tour/init.lua:1369"
   },
   {
     "id": "setup.fail.closing",
@@ -2117,7 +2117,7 @@
     "kind": "error",
     "text": "The practice window is closing.",
     "when": "You start the tour while its window is closing.",
-    "source": "plugins/tour/init.lua:1408"
+    "source": "plugins/tour/init.lua:1419"
   },
   {
     "id": "setup.fail.none",
@@ -2125,7 +2125,7 @@
     "kind": "error",
     "text": "No tour is in progress. Run Start Zeno Tour to begin.",
     "when": "You resume the tour and none is running.",
-    "source": "plugins/tour/init.lua:1410"
+    "source": "plugins/tour/init.lua:1421"
   },
   {
     "id": "setup.fail.spotlight",
@@ -2133,7 +2133,7 @@
     "kind": "error",
     "text": "Resume the tour first.",
     "when": "You toggle the tour's spotlight while the tour is paused.",
-    "source": "plugins/tour/init.lua:1510"
+    "source": "plugins/tour/init.lua:1521"
   },
   {
     "id": "setup.fail.unavailable",
@@ -2141,7 +2141,7 @@
     "kind": "error",
     "text": "The practice window is unavailable.",
     "when": "The tour's window has gone and you did not start over.",
-    "source": "plugins/tour/init.lua:1389"
+    "source": "plugins/tour/init.lua:1400"
   },
   {
     "id": "setup.fail.window",
@@ -2149,7 +2149,7 @@
     "kind": "error",
     "text": "Could not open the practice window.",
     "when": "The practice window could not be opened.",
-    "source": "plugins/tour/init.lua:1369"
+    "source": "plugins/tour/init.lua:1380"
   },
   {
     "id": "setup.fail.save",
@@ -2157,7 +2157,7 @@
     "kind": "error",
     "text": "Could not save tour progress.",
     "when": "The tour's place could not be saved.",
-    "source": "plugins/tour/init.lua:751"
+    "source": "plugins/tour/init.lua:754"
   },
   {
     "id": "setup.fail.card",
@@ -2165,7 +2165,7 @@
     "kind": "error",
     "text": "Could not show the tour card.",
     "when": "The tour's card could not be drawn.",
-    "source": "plugins/tour/init.lua:763"
+    "source": "plugins/tour/init.lua:766"
   },
   {
     "id": "setup.fail.go-on",
@@ -2173,7 +2173,7 @@
     "kind": "hint",
     "text": "{problem} Try again, or Skip to go on.",
     "when": "Follows a failure to start any of the demos.",
-    "source": "plugins/tour/init.lua:804"
+    "source": "plugins/tour/init.lua:807"
   },
   {
     "id": "setup.fail.agent",
@@ -2181,7 +2181,7 @@
     "kind": "error",
     "text": "Could not start the demo agent.",
     "when": "The demo agent did not start.",
-    "source": "plugins/tour/init.lua:870"
+    "source": "plugins/tour/init.lua:875"
   },
   {
     "id": "setup.fail.agent-reason",
@@ -2189,7 +2189,7 @@
     "kind": "error",
     "text": "Could not start the demo agent ({reason}).",
     "when": "The demo agent did not start and the reason is known.",
-    "source": "plugins/tour/init.lua:924"
+    "source": "plugins/tour/init.lua:929"
   },
   {
     "id": "setup.fail.agent-write",
@@ -2197,7 +2197,7 @@
     "kind": "error",
     "text": "Could not write the demo agent ({reason}).",
     "when": "The demo agent's files could not be written.",
-    "source": "plugins/tour/init.lua:897"
+    "source": "plugins/tour/init.lua:902"
   },
   {
     "id": "setup.fail.helper",
@@ -2205,7 +2205,7 @@
     "kind": "error",
     "text": "Could not start the helper.",
     "when": "The demo helper did not start.",
-    "source": "plugins/tour/init.lua:971"
+    "source": "plugins/tour/init.lua:976"
   },
   {
     "id": "setup.fail.helper-reason",
@@ -2213,7 +2213,7 @@
     "kind": "error",
     "text": "Could not start the helper ({reason}).",
     "when": "The demo helper did not start and the reason is known.",
-    "source": "plugins/tour/init.lua:1018"
+    "source": "plugins/tour/init.lua:1023"
   },
   {
     "id": "setup.fail.canvas",
@@ -2221,7 +2221,7 @@
     "kind": "error",
     "text": "Could not open the canvas.",
     "when": "The canvas did not open.",
-    "source": "plugins/tour/init.lua:1066"
+    "source": "plugins/tour/init.lua:1071"
   },
   {
     "id": "setup.fail.canvas-reason",
@@ -2229,7 +2229,7 @@
     "kind": "error",
     "text": "Could not open the canvas ({reason}).",
     "when": "The canvas did not open and the reason is known.",
-    "source": "plugins/tour/init.lua:1105"
+    "source": "plugins/tour/init.lua:1110"
   },
   {
     "id": "setup.fail.canvas-build",
@@ -2237,7 +2237,7 @@
     "kind": "error",
     "text": "Could not build the canvas.",
     "when": "The canvas could not be written.",
-    "source": "plugins/tour/init.lua:1085"
+    "source": "plugins/tour/init.lua:1090"
   },
   {
     "id": "setup.fail.question",
@@ -2245,7 +2245,7 @@
     "kind": "error",
     "text": "Could not post the question.",
     "when": "The question could not be asked.",
-    "source": "plugins/tour/init.lua:1117"
+    "source": "plugins/tour/init.lua:1122"
   },
   {
     "id": "setup.fail.question-reason",
@@ -2253,7 +2253,7 @@
     "kind": "error",
     "text": "Could not post the question ({reason}).",
     "when": "The question could not be asked and the reason is known.",
-    "source": "plugins/tour/init.lua:1144"
+    "source": "plugins/tour/init.lua:1149"
   },
   {
     "id": "setup.fail.second-pane",
@@ -2261,7 +2261,7 @@
     "kind": "error",
     "text": "Could not open a second pane. Split {pane} yourself, or Skip to go on.",
     "when": "You skipped step 1 and the second pane did not open.",
-    "source": "plugins/tour/init.lua:1165"
+    "source": "plugins/tour/init.lua:1170"
   },
   {
     "id": "setup.demo.audit-line-1",
