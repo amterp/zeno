@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "done",
   "comments": [
     {
       "id": "c_3N92sw14x",
       "body": "2026-12-24: agent-approved. It fixes a defect.",
       "author": "Alexander Terp",
       "created_at_millis": 1798129702705
+    },
+    {
+      "id": "c_3NPEG0EEy",
+      "body": "2026-12-24: fixed and reviewed, on the integration branch. Reaches main with the pull request for this round.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798168272321
     }
   ],
   "created_at_millis": 1798129702071,
   "creator": "Alexander Terp",
   "description": "Open a conversation with several long messages waiting, and reply before scrolling down. The thread sometimes goes blank instead of showing its end. It happened in 3 of 8 fresh headless launches on 2026-12-24, and in 3 of 8 without that day's change to what a conversation reads, so it is older than that.\n\nAll of those runs had the display asleep, so it is not known whether it happens on a lit screen. The messages stay unread, but while the thread is blank a new one moves it on, and one was read without being seen.\n\nStart by trying it with the display on. `zeno --headless` reproduces it (`docs/cli/headless.md`).",
   "id": "a_3N92rfqfe",
-  "position": "a4",
+  "position": "YeP",
   "provenance": "agent-approved",
   "title": "Replying while several long messages are unread can leave a conversation blank",
   "type": "bug",
-  "updated_at_millis": 1798129702705,
+  "updated_at_millis": 1798168272748,
   "history": [
-    {"field":"column","value":"next","at":1798129702071}
+    {"field":"column","value":"next","at":1798129702071},
+    {"field":"column","value":"done","at":1798168272748}
   ]
 }

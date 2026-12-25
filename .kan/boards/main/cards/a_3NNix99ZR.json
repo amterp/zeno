@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "claude-code-s-hooks",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1798164685866,
+  "creator": "Alexander Terp",
+  "description": "Claude Code 2.1.358 ends these menus with \"n to close\", which the menu rule misses at 20 and 28 columns, so a pane waiting on one reads idle. Not checked at 100 columns.\n\nRecord them at several widths, then widen the rule. Follows a_3LgaR2802.",
+  "id": "a_3NNix99ZR",
+  "position": "b8U",
+  "provenance": "agent-approved",
+  "title": "Claude Code's /hooks, /mcp and /memory menus read idle in a narrow pane",
+  "type": "bug",
+  "updated_at_millis": 1798164685866,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798164685866}
+  ]
+}

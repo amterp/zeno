@@ -15,6 +15,12 @@
       "body": "2026-12-22: agent-approved. It follows from the owner's report of slow wakes \"in other places too\" (test 1), overturns no owner decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797995979605
+    },
+    {
+      "id": "c_3NNivzKC5",
+      "body": "2026-12-24: partly fixed. Zeno's own /rename counted as somebody typing and held the wake: 43 of 47 first wakes came 3.0 to 3.2 s after one. That no longer counts. Still open: two wakes of about 9.4 s had no rename before them, and fit the wait for a screen that keeps moving (MOVING).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798164684997
     }
   ],
   "created_at_millis": 1797995978923,
@@ -25,7 +31,7 @@
   "provenance": "agent-approved",
   "title": "A message to a newly started agent is typed seconds after it is idle",
   "type": "bug",
-  "updated_at_millis": 1797995979605,
+  "updated_at_millis": 1798164684997,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797995978923}
   ]

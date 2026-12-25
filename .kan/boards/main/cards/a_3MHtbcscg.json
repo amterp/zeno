@@ -13,6 +13,12 @@
       "body": "2026-12-22: agent-approved as a defect fix: tests that fail without a fault in the code, and a build check that can refuse a healthy cache. It changes no interface, format or dependency.",
       "author": "Alexander Terp",
       "created_at_millis": 1798003037562
+    },
+    {
+      "id": "c_3NRpYhRPf",
+      "body": "2026-12-24: the build cache part is fixed: ./dev now waits 30 seconds, says after 3 what it is waiting for, and the limit no longer fails the gate's own checks under load. The five test timeouts in the table are still open.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798174472758
     }
   ],
   "created_at_millis": 1798003032346,
@@ -26,7 +32,7 @@
   ],
   "title": "Five tests and the build cache check time out when the machine is overloaded",
   "type": "bug",
-  "updated_at_millis": 1798003038017,
+  "updated_at_millis": 1798174472758,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798003032346}
   ]

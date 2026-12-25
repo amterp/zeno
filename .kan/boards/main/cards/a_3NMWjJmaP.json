@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "cover-an-ssh-machine",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1798161832710,
+  "creator": "Alexander Terp",
+  "description": "`tools/upgrade-test` upgrades a Zeno with panes on this Mac only. An upgrade also replaces the daemon on each SSH machine, and nothing compares what is left there. `./dev --ssh` has a container that could hold the remote panes.\n\nFollows a_3MFKFDfjE, which left this out.",
+  "id": "a_3NMWjJmaP",
+  "position": "b8T",
+  "provenance": "agent-approved",
+  "title": "Cover an SSH machine in the upgrade test",
+  "type": "enhancement",
+  "updated_at_millis": 1798161832710,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798161832710}
+  ]
+}
