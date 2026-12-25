@@ -544,7 +544,7 @@ regenerates on demand; a normal build does it only when the schema's hash change
   `glossary.md` are living doctrine; `docs/mip/` holds MIP-1 to MIP-10 as a closed historical record and full rationale
   (their active decisions live in Fencil, and no new MIPs are written); `docs/observations/` records what a dependency
   was measured doing, one file per version, each claim citing raw transcripts in `corpus/`. Routine rationale lives in
-  commit messages; open questions live in the kan board's `uncommitted` column. `docs/cli/` is the reference
+  commit messages; open questions live in the kan board's `ideas` column. `docs/cli/` is the reference
   `zeno docs` ships inside the CLI binary, so a file there is prose the gate checks is reachable.
 - This project reads and records its decisions with Fencil, in `.fencil/` (`fencil search`, `fencil show`). Before
   changing what the system does or is built with, run `fencil search` for the decisions that cover it. A decision that
