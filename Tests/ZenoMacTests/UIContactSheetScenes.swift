@@ -35,6 +35,9 @@ struct SheetVariant {
   /// How far into a push animation's duration to draw it, from 0 to 1, or nil for no animation.
   /// The push eases out steeply, so 0.15 of its time is about half of its motion.
   var animationTimeFraction: Double? = nil
+  var motion = Motion.split
+
+  enum Motion { case split, zoom, unzoom, float, move }
 
   static let standard = CGSize(width: 1280, height: 800)
   static let narrow = CGSize(width: 760, height: 560)
@@ -68,6 +71,18 @@ struct SheetVariant {
     SheetVariant(
       slug: "split-end", caption: "Push animation at the end of a split to the right",
       theme: .dark, sizePt: standard, animationTimeFraction: 1),
+    SheetVariant(
+      slug: "zoom-midway", caption: "The top right pane midway through covering its tab",
+      theme: .dark, sizePt: standard, animationTimeFraction: 0.15, motion: .zoom),
+    SheetVariant(
+      slug: "unzoom-midway", caption: "The same pane midway back to its place",
+      theme: .dark, sizePt: standard, animationTimeFraction: 0.15, motion: .unzoom),
+    SheetVariant(
+      slug: "float-midway", caption: "The same pane midway from its split to floating",
+      theme: .dark, sizePt: standard, animationTimeFraction: 0.15, motion: .float),
+    SheetVariant(
+      slug: "move-midway", caption: "The left pane midway to the right edge, over the others",
+      theme: .dark, sizePt: standard, animationTimeFraction: 0.15, motion: .move),
   ]
 
   /// Stages this variant in a fresh window, draws it, and tears the window down.
@@ -144,14 +159,43 @@ final class SheetScene {
     let started = 1_000.0
     tab.animationTimeSeconds = { started }
 
+    let zoomed = contents(tree: leaf(builder), zoomed: [builder.pane])
     shell.apply(contents(tree: tree))
+    if variant.motion == .unzoom { shell.apply(zoomed) }
     settle(shell.window)
     MockTerminal.paint(shell.window, palette: palette)
 
     if let fraction = variant.animationTimeFraction {
-      shell.beginPaneAnimation(.split(.right), id: UUID())
-      shell.apply(roster(with: added))
-      shell.apply(contents(tree: splitTree))
+      switch variant.motion {
+      case .split:
+        shell.beginPaneAnimation(.split(.right), id: UUID())
+        shell.apply(roster(with: added))
+        shell.apply(contents(tree: splitTree))
+      case .zoom:
+        shell.beginPaneAnimation(.rearrange(), id: UUID())
+        shell.apply(zoomed)
+      case .unzoom:
+        shell.beginPaneAnimation(.rearrange(), id: UUID())
+        shell.apply(contents(tree: tree))
+      case .float:
+        shell.beginPaneAnimation(.rearrange(moved: builder), id: UUID())
+        shell.apply(
+          contents(
+            tree: .split(axis: .columns, ratio: 0.5, first: leaf(lead), second: bottomRight),
+            floating: [
+              FloatingPane(
+                key: builder, leaf: leaf(builder),
+                bounds: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6), minimized: false)
+            ]))
+      case .move:
+        shell.beginPaneAnimation(.rearrange(moved: lead, side: .right), id: UUID())
+        shell.apply(
+          contents(
+            tree: .split(
+              axis: .columns, ratio: 0.5,
+              first: .split(axis: .rows, ratio: 0.5, first: leaf(builder), second: bottomRight),
+              second: leaf(lead))))
+      }
       settle(shell.window)
       MockTerminal.paint(shell.window, palette: palette)
       if fraction == 1 {
@@ -204,8 +248,11 @@ final class SheetScene {
     .split(
       axis: .columns, ratio: 0.5, first: leaf(lead),
       second: .split(
-        axis: .rows, ratio: 0.5, first: leaf(builder),
-        second: .split(axis: .columns, ratio: 0.5, first: leaf(reviewer), second: leaf(shell))))
+        axis: .rows, ratio: 0.5, first: leaf(builder), second: bottomRight))
+  }
+
+  private var bottomRight: PaneTree {
+    .split(axis: .columns, ratio: 0.5, first: leaf(reviewer), second: leaf(shell))
   }
 
   /// The same, with the shell split to the right.
@@ -219,10 +266,13 @@ final class SheetScene {
           second: .split(axis: .columns, ratio: 0.5, first: leaf(shell), second: leaf(added)))))
   }
 
-  private func contents(tree: PaneTree) -> WindowContents {
+  private func contents(
+    tree: PaneTree, floating: [FloatingPane] = [], zoomed: Set<String> = []
+  ) -> WindowContents {
     WindowContents(
-      tab: "t1", tree: tree, keyboard: lead,
-      machines: [Self.daemon: .init(socket: nil)], tabTileCount: tree.leaves.count)
+      tab: "t1", tree: tree, keyboard: zoomed.isEmpty ? lead : builder,
+      machines: [Self.daemon: .init(socket: nil)], floating: floating, zoomedCount: zoomed.count,
+      tabTileCount: zoomed.isEmpty ? tree.leaves.count : 4, zoomedPaneIDs: zoomed)
   }
 
   private func pane(
