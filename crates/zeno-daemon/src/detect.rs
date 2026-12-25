@@ -427,13 +427,27 @@ const OVERRIDES_LOOK: Duration = Duration::from_secs(2);
 const OVERRIDES_LOOK_SAID: &str = "ZENO_DAEMON_OVERRIDES_LOOK_MS";
 
 fn overrides_look() -> Duration {
-    if cfg!(debug_assertions)
-        && let Ok(said) = std::env::var(OVERRIDES_LOOK_SAID)
-        && let Ok(millis) = said.trim().parse::<u64>()
-    {
-        return Duration::from_millis(millis);
+    said_ms(OVERRIDES_LOOK_SAID).unwrap_or(OVERRIDES_LOOK)
+}
+
+/// How often a debug build looks for a pane's agent, in milliseconds, when set. An agent is taken
+/// to have left after six looks in a row miss it, and a test whose shell is stopped, and so never
+/// takes the terminal back, would wait 30 seconds for them.
+const AGENT_RECHECK_SAID: &str = "ZENO_DAEMON_AGENT_RECHECK_MS";
+
+fn rechecking(detector: Detector) -> Detector {
+    match said_ms(AGENT_RECHECK_SAID) {
+        Some(every) => detector.rechecking_every(every),
+        None => detector,
     }
-    OVERRIDES_LOOK
+}
+
+/// The milliseconds a debug build's environment gives for `name`.
+fn said_ms(name: &str) -> Option<Duration> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var(name).ok()?.trim().parse().ok().map(Duration::from_millis)
 }
 
 /// In a debug build, a file whose existence holds every manifest load back, so a test can stand in
@@ -655,7 +669,7 @@ impl Detection {
     /// Detection for a pane whose shell is `shell`, when this daemon started one.
     pub(crate) fn new(shell: Option<i32>, now: Instant) -> Detection {
         let shell = shell.and_then(|pid| u32::try_from(pid).ok()).unwrap_or(0);
-        let detector = Detector::new(shell, now);
+        let detector = rechecking(Detector::new(shell, now));
         Detection {
             detector,
             progress: Progress::default(),
@@ -800,7 +814,7 @@ impl Detection {
         let detector =
             Detector::resumed(shell, carried_here, now.daemon, now.machine, title_writes);
         Detection {
-            detector,
+            detector: rechecking(detector),
             progress,
             due: now.machine + Detector::FIRST_TICK,
             key_ignored: false,
