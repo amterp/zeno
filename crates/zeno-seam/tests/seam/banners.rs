@@ -6,7 +6,8 @@
 //! in it.
 
 use crate::group_messages::{
-    entries, group_of_three, in_pane, log, msg, named, post, posted, the_human, unread,
+    asked_by_zeno, entries, group_of_three, in_pane, log, msg, named, post, posted, the_human,
+    unread,
 };
 use prost::Message;
 use std::sync::Mutex;
@@ -287,6 +288,25 @@ fn a_questions_banner_draws_its_answers_and_a_reply_sends_the_pick_with_its_note
     assert_eq!(body, "Answer: Skip it\n\nafter lunch", "the answer above the note");
     let answering = msg_request::Answering { question: asked, answer: "Skip it".to_string() };
     assert_eq!(last_answering(&mut control), Some(answering), "and named as the post's field");
+}
+
+/// Zeno is never a recipient, so by its recipients alone an answer to it reached nobody.
+#[test]
+fn an_answer_to_a_question_of_zenos_own_says_that_zeno_has_it() {
+    let (_turn, _daemon, mut control) = window_on_a_group_of_three();
+    let answered = |asked: u64, note: &str| match answer(reply(asked, note)).payload {
+        Some(response::Payload::Ok(ok)) => ok.note,
+        other => panic!("the reply answered {other:?}"),
+    };
+
+    let asked = asked_by_zeno(&mut control, "otter crashed.", &["Restart it", "Leave it"]);
+    until_banner(|banner| banner.seq == asked);
+    assert_ok(&answer(pick(asked, Some(0))));
+    assert_eq!(answered(asked, ""), "Zeno has your answer: Restart it");
+
+    let asked = asked_by_zeno(&mut control, "heron crashed.", &["Restart it", "Leave it"]);
+    until_banner(|banner| banner.seq == asked);
+    assert_eq!(answered(asked, "after lunch"), "Zeno has your answer");
 }
 
 #[test]
