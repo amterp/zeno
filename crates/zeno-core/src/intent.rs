@@ -861,11 +861,9 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     /// Runs a plugin action on `pane`, for a person whose focused pane is `caller_pane`.
     fn run_plugin_action(
         &self,
-        _action: &str,
-        _args_json: &str,
+        _run: crate::plugin_action::ActionRun<'_>,
         _pane: Option<&PaneId>,
         _caller_pane: Option<&PaneId>,
-        _caller: ActionCaller,
         _tab: Option<&crate::plugin_action::ActionTab>,
     ) -> Result<PluginActionStep, Refusal> {
         Err(Refusal::Declined("this backend does not run plugin actions".to_string()))
@@ -873,9 +871,7 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
 
     fn run_workstation_action(
         &self,
-        _action: &str,
-        _args_json: &str,
-        _caller: ActionCaller,
+        _run: crate::plugin_action::ActionRun<'_>,
         _window: &crate::plugin_action::ActionWindow,
     ) -> Result<PluginActionStep, Refusal> {
         Err(Refusal::Declined("this backend does not run workstation actions".to_string()))

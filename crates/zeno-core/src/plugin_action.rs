@@ -93,9 +93,29 @@ pub struct ActionMenuContext<'a> {
     pub pane: Option<&'a Pane>,
     pub tab: Option<&'a Tab>,
     pub state: Option<AgentState>,
+    /// Whether text is selected in the pane.
+    pub selection: bool,
+}
+
+/// The most selected text an action is given.
+pub const MOST_SELECTION_BYTES: usize = 256 * 1024;
+
+/// One run of an action, as a window asks its daemon for it.
+#[derive(Clone, Copy, Debug)]
+pub struct ActionRun<'a> {
+    pub action: &'a str,
+    pub args_json: &'a str,
+    /// The text selected in the pane, for an action that asks for it.
+    pub selection: Option<&'a str>,
+    pub caller: crate::intent::ActionCaller,
 }
 
 impl PluginAction {
+    /// Whether it is given the text selected in its pane.
+    pub fn reads_selection(&self) -> bool {
+        self.when.as_ref().is_some_and(PaneFilter::asks_for_selection)
+    }
+
     pub fn appears_in(&self, menu: ActionMenu, context: ActionMenuContext<'_>) -> bool {
         self.menus.contains(&menu)
             && (menu != ActionMenu::Tab || self.pane != PluginPaneUse::Required)
@@ -154,6 +174,10 @@ impl FilterSubject for ActionMenuContext<'_> {
 
     fn has_decoration(&self, key: &str) -> bool {
         self.pane.is_some_and(|pane| pane.decorations.iter().any(|held| held.key == key))
+    }
+
+    fn selection(&self) -> Option<bool> {
+        self.pane.map(|_| self.selection)
     }
 
     fn has_tag(&self, name: &str) -> bool {

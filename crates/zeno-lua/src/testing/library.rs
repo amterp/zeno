@@ -1155,13 +1155,16 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
         lua.create_function(move |lua, (name, args, opts): (String, Value, Value)| {
             let args = fields(lua, "t.run_action", &args)?;
             let opts = fields(lua, "t.run_action", &opts)?;
-            let pane = opts.get("pane").and_then(Json::as_str).map(str::to_string);
-            if opts.get("interactive").and_then(Json::as_bool) == Some(true) {
-                let ran =
-                    with(lua, &this, |harness| harness.start_action(&name, args, pane.as_deref()))?;
-                return ran_table(lua, &ran);
-            }
-            let ran = with(lua, &this, |harness| harness.run_action(&name, args, pane.as_deref()))?;
+            let pane = opts.get("pane").and_then(Json::as_str);
+            let selection = opts.get("selection").and_then(Json::as_str);
+            let interactive = opts.get("interactive").and_then(Json::as_bool) == Some(true);
+            let ran = with(lua, &this, |harness| {
+                if interactive {
+                    harness.start_action(&name, args, pane, selection)
+                } else {
+                    harness.run_action(&name, args, pane, selection)
+                }
+            })?;
             ran_table(lua, &ran)
         })?,
     )?;

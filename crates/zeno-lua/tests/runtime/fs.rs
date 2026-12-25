@@ -29,7 +29,7 @@ end)
 "#,
     );
     let mut harness = Harness::new(&source).unwrap();
-    let Ran::Done(result) = harness.run_action("files", JsonMap::new(), None).unwrap() else {
+    let Ran::Done(result) = harness.run_action("files", JsonMap::new(), None, None).unwrap() else {
         panic!("filesystem calls should finish in the handler");
     };
     assert_eq!((result.exit, result.stdout.as_str()), (0, "checked"), "{result:?}");

@@ -13,7 +13,7 @@ pub const MOST_TESTS: usize = 16;
 
 /// Every field a test may hold.
 const FIELDS: &str = "owned, harness, state, kind, directory, parent, helper, floating, hidden, \
-                      quiet, daemon, has_decoration and tag";
+                      quiet, daemon, has_decoration, tag and selection";
 
 /// Tests, one of which has to pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,6 +41,8 @@ pub struct PaneTest {
     pub has_decoration: Option<String>,
     /// A tag any plugin set on it.
     pub tag: Option<String>,
+    /// Whether text is selected in it, which only a window knows.
+    pub selection: Option<bool>,
 }
 
 /// What a filter is held against. A fact with no answer, as every fact about a pane is over a
@@ -60,6 +62,7 @@ pub trait FilterSubject {
     fn quiet(&self) -> Option<bool>;
     fn has_decoration(&self, key: &str) -> bool;
     fn has_tag(&self, name: &str) -> bool;
+    fn selection(&self) -> Option<bool>;
     /// What a `~` at the start of a directory asked for stands for, while it is not yet known to
     /// the filter itself (`PaneFilter::at_home`).
     fn home(&self) -> Option<&str> {
@@ -103,6 +106,23 @@ impl PaneFilter {
             }
             _ => Err(format!("{what}: expected a table of filters, or a list of them")),
         }
+    }
+
+    /// A filter for a reader that sees panes and no window, such as `zeno.panes`.
+    pub fn parse_without_window(what: &str, given: &Value) -> Result<PaneFilter, String> {
+        let filter = Self::parse(what, given)?;
+        if filter.0.iter().any(|test| test.selection.is_some()) {
+            return Err(format!(
+                "{what}: `selection` is only for an action's `when`, since only a window knows \
+                 what is selected in it"
+            ));
+        }
+        Ok(filter)
+    }
+
+    /// Whether any of its tests asks for text to be selected.
+    pub fn asks_for_selection(&self) -> bool {
+        self.0.iter().any(|test| test.selection == Some(true))
     }
 
     /// None for no tests, which nothing could pass.
@@ -162,6 +182,7 @@ impl PaneTest {
             && is(self.quiet, || subject.quiet())
             && self.has_decoration.as_deref().is_none_or(|key| subject.has_decoration(key))
             && self.tag.as_deref().is_none_or(|name| subject.has_tag(name))
+            && is(self.selection, || subject.selection())
     }
 }
 
@@ -217,6 +238,7 @@ fn parse_test(what: &str, fields: &Map<String, Value>) -> Result<PaneTest, Strin
             "daemon" => test.daemon = word()?,
             "has_decoration" => test.has_decoration = word()?,
             "tag" => test.tag = word()?,
+            "selection" => test.selection = flag()?,
             other => {
                 return Err(format!("{what}: `{other}` is not a filter. The filters are {FIELDS}"));
             }

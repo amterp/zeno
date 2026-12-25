@@ -51,6 +51,7 @@ fn pane_filter_conformance() {
             pane: Some(&pane),
             tab: Some(&tab),
             state: of["state"].as_str().map(AgentState::from_backend),
+            selection: false,
         };
         Ok(fields([("matches", Some(json!(filter.matches(&context))))]))
     });
@@ -69,6 +70,7 @@ fn tab_items_use_tab_facts_without_a_pane() {
         pane: None,
         tab: Some(&tab),
         state: None,
+        selection: false,
     };
     let mut action = PluginAction {
         id: "pulls.open".into(),
@@ -92,6 +94,7 @@ fn tab_items_use_tab_facts_without_a_pane() {
         PaneTest { floating: Some(false), ..facts.clone() },
         PaneTest { quiet: Some(false), ..facts.clone() },
         PaneTest { helper: Some(false), ..facts.clone() },
+        PaneTest { selection: Some(false), ..facts.clone() },
         PaneTest { directory: Some("/".into()), ..facts.clone() },
         PaneTest { state: Some(AgentState::ALL.to_vec()), ..facts.clone() },
     ] {
@@ -102,4 +105,38 @@ fn tab_items_use_tab_facts_without_a_pane() {
     }
     action.pane = PluginPaneUse::Required;
     assert!(!action.appears_in(ActionMenu::Tab, context));
+}
+
+#[test]
+fn a_selection_is_given_only_to_an_action_that_asks_for_one() {
+    let reads = |when: serde_json::Value| {
+        let action = PluginAction {
+            id: "notes.quote".into(),
+            title: String::new(),
+            pane: PluginPaneUse::Optional,
+            interactive: false,
+            menus: vec![ActionMenu::Pane],
+            run_on: ActionRunOn::Pane,
+            when: Some(PaneFilter::parse("when", &when).unwrap()),
+        };
+        let pane = read_pane(&json!({ "id": "p1" }));
+        let daemon = DaemonId::new("local");
+        let shown = [false, true].map(|selection| {
+            let context = ActionMenuContext {
+                daemon: &daemon,
+                remote: false,
+                owned: true,
+                pane: Some(&pane),
+                tab: None,
+                state: None,
+                selection,
+            };
+            action.appears_in(ActionMenu::Pane, context)
+        });
+        (shown, action.reads_selection())
+    };
+    assert_eq!(reads(json!({ "selection": true })), ([false, true], true));
+    assert_eq!(reads(json!({ "selection": false })), ([true, false], false));
+    assert_eq!(reads(json!([{ "quiet": false }, { "selection": true }])), ([true, true], true));
+    assert_eq!(reads(json!({})), ([true, true], false));
 }

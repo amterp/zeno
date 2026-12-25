@@ -1304,6 +1304,7 @@ of them.
 | `floating`, `hidden`, `quiet` | whether it is |
 | `has_decoration` | a pane any plugin drew a decoration on under this key |
 | `tag` | a pane any plugin gave this tag |
+| `selection` | whether text is selected in the pane. Only in an action's `when`, since only a window knows |
 
 A field, a `state` or a `kind` that does not exist is an error, and names the ones that do.
 
@@ -1739,6 +1740,13 @@ tab, so only `daemon`, `owned` and the tab's `hidden` flag can match there. A wi
 field existed cannot test it, so the daemon leaves the action out of that window's menus. A tab
 action receives the clicked tab as `ctx.tab` and the daemon that holds that part as `ctx.daemon`.
 An action that requires a pane is omitted from tab menus.
+
+An action whose `when` has `selection = true` is given the text selected in its pane as
+`ctx.selection`, when it is run from the pane's menu, its agent row, the omni bar or a key. No other
+action is told that anything is selected. A key runs the action with nothing selected too, and
+`ctx.selection` is then nil, as it is for the CLI and the API. The window refuses the run when more
+than 256 KiB is selected, rather than cut it. The run log never holds the text, so an error the
+handler raises is logged and shown as "The action on the selected text failed."
 
 `run_on = "pane"` is the default and uses the target daemon's catalog. In the omni bar it tests the
 focused pane when that pane belongs to the target daemon. `run_on = "workstation"` uses the

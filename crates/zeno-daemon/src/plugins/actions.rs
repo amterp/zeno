@@ -7,7 +7,7 @@ use zeno_core::intent::PluginLinkClick;
 use zeno_core::link_rules::MAX_ACTION_ARGS_BYTES;
 use zeno_core::mirror::backend::PaneId;
 use zeno_core::overlay::{self, DraftCard, Limits};
-use zeno_core::plugin_action::{ActionTab, ActionWindow};
+use zeno_core::plugin_action::{ActionTab, ActionWindow, MOST_SELECTION_BYTES};
 use zeno_core::plugin_prompt::{Pick, PluginAsks, PluginReply};
 use zeno_daemon_proto as proto;
 use zeno_lua::command::{ActionSpec, PaneUse, Param};
@@ -31,6 +31,7 @@ pub(crate) struct Invocation {
     pub(crate) tab: Option<ActionTab>,
     pub(crate) window: Option<Box<ActionWindow>>,
     pub(crate) link: Option<Box<proto::PluginLinkClick>>,
+    pub(crate) selection: Option<String>,
     pub(crate) caller: Caller,
     /// A person at a window asked, so the handler may ask them.
     pub(crate) interactive: bool,
@@ -51,6 +52,7 @@ impl From<proto::RunPluginAction> for Invocation {
             tab: asked.tab.map(Into::into),
             window: asked.window.map(|window| Box::new(window.into())),
             link: asked.link.map(Box::new),
+            selection: asked.selection,
             caller,
             interactive: person_at_window(caller),
             cause: None,
@@ -209,7 +211,11 @@ impl Invocation {
         if self.args_json.len() > ACTION_BYTES {
             return Err(Reply::refused("action arguments exceed 1 MiB"));
         }
+        if self.selection.as_ref().is_some_and(|text| text.len() > MOST_SELECTION_BYTES) {
+            return Err(Reply::refused("the selected text is over 256 KiB"));
+        }
         let mut call = Call::from(self.caller);
+        call.selection.clone_from(&self.selection);
         call.link = self.link_click()?;
         if !self.args_json.is_empty() {
             call.args = serde_json::from_str(&self.args_json).map_err(|error| {
@@ -324,7 +330,7 @@ pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
     {
         shared.plugins.may_ask_over(connection.id);
     }
-    ask(shared, Asked::RunAction(asked))
+    ask(shared, Asked::RunAction(Box::new(asked)))
 }
 
 /// Runs an action, or resumes one with the person's answer. One the plugins' thread does not

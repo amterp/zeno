@@ -231,7 +231,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V02 "t.reload" "()" "Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work.";
     V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
-    V01 "t.run_action" "(name, [args], [{ pane, interactive }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder | body, confirm, tone, type_to_confirm } }` when the handler asks them. Returns `{ waits = true }` when the handler waits on an intent it called with `await`.";
+    V01 "t.run_action" "(name, [args], [{ pane, interactive, selection }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder | body, confirm, tone, type_to_confirm } }` when the handler asks them. Returns `{ waits = true }` when the handler waits on an intent it called with `await`.";
     V11 "t.link_preview" "(rule, { match, [captures], [pane] })" "Load a link rule's preview as a pointer resting on `match` does. Returns what `t.run_action` does, with the card in `json`.";
     V02 "t.answer_prompt" "(answer, [asked])" "The person answers a prompt with the option they picked or the text they typed, a `ui.pick` with `multiple` with a list of ids, or a `ui.confirm` with true or the text its `type_to_confirm` asks for, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt.";
     V02 "t.dismiss_prompt" "([asked])" "The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does.";
@@ -657,6 +657,7 @@ const RECORDS: &[Record] = &[
             V02 "parent" "string" "Match the helpers of the pane with this ID.";
             V02 "helper" "boolean" "Whether the pane is a helper.";
             V12 "tag" "string" "Match a tag any plugin set on the pane.";
+            V12 "selection" "boolean" "Whether text is selected in the pane. Only in an action's `when`.";
         ],
     },
     Record {
@@ -668,6 +669,7 @@ const RECORDS: &[Record] = &[
             V05 "tab" "string" "ID of the clicked tab or the tab holding a workstation action's pane.";
             V05 "daemon" "string" "ID of the daemon holding the context pane or tab.";
             V05 "window" "string" "ID of the window that invoked the workstation action.";
+            V12 "selection" "string" "Text selected in the pane, when the action's `when` has `selection = true`, it was run from a window and some was selected.";
             V01 "interactive" "boolean" "The caller can interact with the action.";
             V01 "caller" "string" "Who invoked the action.";
         ],

@@ -70,6 +70,10 @@ impl FilterSubject for Seen<'_> {
         self.pane.record.decorations.iter().any(|held| held.key == key)
     }
 
+    fn selection(&self) -> Option<bool> {
+        None
+    }
+
     fn has_tag(&self, name: &str) -> bool {
         self.pane.record.tags.iter().any(|held| held.name == name)
     }
@@ -93,7 +97,7 @@ mod tests {
     fn pane_filter_conformance() {
         let corpus = Conformance::load("pane-filter.json");
         let ran = corpus.run(|given| {
-            let filter = match PaneFilter::parse("zeno.panes", &given["filter"]) {
+            let filter = match PaneFilter::parse_without_window("zeno.panes", &given["filter"]) {
                 Ok(filter) => filter,
                 Err(refused) => return Ok(fields([("refused", Some(json!(refused)))])),
             };
