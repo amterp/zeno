@@ -5,7 +5,6 @@
 //! keeps its log there, and because the records it holds for a follower are only its last
 //! thousand, which a busy daemon writes in minutes.
 
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -15,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 use zeno_daemon_proto::{self as daemon_proto, connection};
 
-use super::{Target, selected_targets};
+use super::Target;
 use crate::args::PluginLogs;
 use crate::{Trouble, daemon};
 
@@ -30,16 +29,11 @@ const SHOWN_APART: [&str; 8] =
 /// record as it is written. Exits 0 when any daemon answered.
 pub(super) fn run(
     asked: &PluginLogs,
-    socket: Option<&str>,
-    environment: &BTreeMap<String, String>,
+    targets: Vec<Target>,
     json: bool,
     out: &mut impl Write,
     errors: &mut impl Write,
 ) -> i32 {
-    let targets = match selected_targets(asked.daemon.as_deref(), socket, environment) {
-        Ok(targets) => targets,
-        Err(trouble) => return crate::report(&trouble, json, errors),
-    };
     let prefixed = targets.len() > 1;
     let mut answered = Vec::new();
     for target in targets {

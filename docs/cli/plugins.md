@@ -50,9 +50,9 @@ describes the design and `docs/lua-plugins.md` describes the runtime.
 ## What the daemons run
 
 These ask every daemon the window is attached to, so a laptop and a devenv answer together;
-with no window, this machine's daemon answers. Each takes `--json`, which prints `plugins`, one
-entry per plugin with the `machine` and `daemon` it is on, and `failed`, the daemons that could
-not answer.
+with no window, or with `--no-window`, this machine's daemon answers. Each takes `--json`, which
+prints `plugins`, one entry per plugin with the `machine` and `daemon` it is on, and `failed`, the
+daemons that could not answer.
 
 | Command | |
 |---|---|

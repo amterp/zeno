@@ -2,7 +2,8 @@
 //! files checked or tested here, by the runtime a daemon would load them into.
 //!
 //! The daemons asked are every one the window this runs in is attached to, so a laptop and a
-//! devenv answer together. With no window, this machine's daemon answers alone.
+//! devenv answer together. With no window, or with `--no-window`, this machine's daemon answers
+//! alone.
 
 mod commands;
 mod logs;
@@ -32,6 +33,7 @@ pub(crate) const WINDOW_PATIENCE: Duration = Duration::from_secs(5);
 pub(crate) fn run(
     task: &PluginTask,
     socket: Option<&str>,
+    no_window: bool,
     environment: &BTreeMap<String, String>,
     json: bool,
     out: &mut impl Write,
@@ -39,9 +41,16 @@ pub(crate) fn run(
 ) -> i32 {
     let path = match task {
         PluginTask::Check(path) | PluginTask::Test { path, .. } => path,
-        PluginTask::Logs(asked) => return logs::run(asked, socket, environment, json, out, errors),
+        PluginTask::Logs(asked) => {
+            return match selected_targets(asked.daemon.as_deref(), socket, no_window, environment) {
+                Ok(targets) => logs::run(asked, targets, json, out, errors),
+                Err(trouble) => crate::report(&trouble, json, errors),
+            };
+        }
         PluginTask::Show { name, daemon } => {
-            return match show::run(name, daemon.as_deref(), socket, environment, json, out) {
+            let shown = selected_targets(daemon.as_deref(), socket, no_window, environment)
+                .and_then(|targets| show::run(name, &targets, json, out));
+            return match shown {
                 Ok(()) => 0,
                 Err(trouble) => crate::report(&trouble, json, errors),
             };
@@ -64,7 +73,7 @@ pub(crate) fn run(
             };
         }
         asked => {
-            return match of_daemons(asked, socket, environment, json, out) {
+            return match of_daemons(asked, socket, no_window, environment, json, out) {
                 Ok(()) => 0,
                 Err(trouble) => crate::report(&trouble, json, errors),
             };
@@ -210,12 +219,13 @@ fn targets(
 fn selected_targets(
     daemon: Option<&str>,
     socket: Option<&str>,
+    no_window: bool,
     environment: &BTreeMap<String, String>,
 ) -> Result<Vec<Target>, Trouble> {
-    match daemon {
-        Some(named) => resolve_daemon(Some(named), socket, false, environment).map(|one| vec![one]),
-        None => targets(socket, environment),
+    if daemon.is_some() || no_window {
+        return resolve_daemon(daemon, socket, no_window, environment).map(|one| vec![one]);
     }
+    targets(socket, environment)
 }
 
 /// How long `zeno window` waits on every daemon's plugins together.
@@ -407,6 +417,7 @@ struct Answered {
 fn of_daemons(
     task: &PluginTask,
     socket: Option<&str>,
+    no_window: bool,
     environment: &BTreeMap<String, String>,
     json: bool,
     out: &mut impl Write,
@@ -417,7 +428,7 @@ fn of_daemons(
         _ => None,
     };
     let mut enable_failed = false;
-    let mut answers: Vec<_> = selected_targets(selected, socket, environment)?
+    let mut answers: Vec<_> = selected_targets(selected, socket, no_window, environment)?
         .into_iter()
         .map(|target| {
             let answer = match task {
