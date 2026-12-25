@@ -37,6 +37,10 @@ prompt, and `claude-signin` the login method picker a config with no key shows. 
 first login method and record the browser sign-in, which nothing finishes: an `open` that does
 nothing stands in for the browser. Scrub its URL.
 
+`claude-menus` runs the `menus` phase the same way, past the first-run screens and with one hook and one
+MCP server of its own. The menus draw the keys that close them, which a person can rebind, so this is
+how to record what they say by default.
+
 `codex-startup` and `codex-signin` record Codex's startup screens rather than its turns, as cases
 for `codex`, with its home in <out> and a model provider at 127.0.0.1:9, so nothing they run
 reaches the network or any account: `codex-startup` the folder trust dialog and the hooks review,
@@ -231,14 +235,10 @@ def claude_menus(capture: Capture) -> None:
             skip=True,
         )
         if command == "hooks":
-            # An event's matchers, then a matcher's hooks, end in the same footer. The first
-            # event with a hook on the recording machine is the one opened.
-            for level in ["an event's matchers", "a matcher's hooks"]:
-                capture.send("\r")
-                capture.pump(3)
-                capture.mark(f"the /hooks menu, {level}", "unknown", f"/hooks, {level}: still a menu someone opened.", skip=True)
-            capture.send("\x1b")
-            capture.pump(1)
+            # The first hook on the recording machine, which from 2.1.358 is one level down.
+            capture.send("\r")
+            capture.pump(3)
+            capture.mark("the /hooks menu, a hook", "unknown", "/hooks, one hook opened: still a menu someone opened.", skip=True)
             capture.send("\x1b")
             capture.pump(1)
         capture.send("\x1b")
@@ -435,6 +435,21 @@ def claude_fresh(out: Path, api_key: bool) -> dict[str, str]:
     return environment
 
 
+def claude_menus_environment(out: Path) -> dict[str, str]:
+    environment = claude_fresh(out, api_key=True)
+    config = Path(environment["CLAUDE_CONFIG_DIR"])
+    # Past the first-run screens, so that the session opens at its prompt.
+    config.joinpath(".claude.json").write_text(json.dumps({
+        "hasCompletedOnboarding": True,
+        "customApiKeyResponses": {"approved": [environment["ANTHROPIC_API_KEY"][-20:]], "rejected": []},
+        "projects": {str(out): {"hasTrustDialogAccepted": True}},
+        "mcpServers": {"fixture": {"command": "/usr/bin/false"}},
+    }))
+    hook = {"matcher": "Bash", "hooks": [{"type": "command", "command": "/usr/bin/true"}]}
+    config.joinpath("settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [hook]}}))
+    return environment
+
+
 DOWN, UP = "\x1b[B", "\x1b[A"
 
 
@@ -501,6 +516,16 @@ def claude_browser_signin(capture: Capture, name: str, expect: str, note: str, s
     capture.pump(5)
     capture.mark(name, expect, note, skip)
 
+
+CLAUDE_MENUS = Harness(
+    argv=lambda out: ["claude"],
+    strip=("CLAUDE", "ANTHROPIC", "ZENO_"),
+    start=claude_start,
+    phases={"menus": claude_menus},
+    environment=claude_menus_environment,
+    credentials=False,
+    agent="claude",
+)
 
 CLAUDE_STARTUP = Harness(
     argv=lambda out: ["claude", "--dangerously-skip-permissions"],
@@ -1011,6 +1036,7 @@ AGY = Harness(
 HARNESSES = {
     "agy": AGY,
     "claude": CLAUDE,
+    "claude-menus": CLAUDE_MENUS,
     "claude-startup": CLAUDE_STARTUP,
     "claude-signin": CLAUDE_SIGNIN,
     "codex": CODEX,

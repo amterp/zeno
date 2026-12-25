@@ -1,7 +1,7 @@
 {
   "concept": "detection.recordedScreens",
   "source": "recorded",
-  "regenerate": "python3 tools/detection-capture.py [--harness H] [--size COLUMNSxROWS] [--only PHASES] <dir> && cargo run -q -p zeno-detect --example render_capture -- <dir> (prints the cases; scrub before committing) Codex 0.173.0's empty and half-typed composers were saved with `zeno pane capture` after asking for the word ready in a 100-column, 30-row pane. The directory and displayed clock are generic. Codex 0.174.0's were recorded with this script's codex draft and turn phases in /tmp/capture, at 100x30 and at 40x24, where the footer wraps as it does in a narrow helper pane; the clock after the turn is generic. The 40-column fresh prompt is left out: Codex's title still spun when it was taken. Its screens at work were recorded the same way with the steer phase, run through a wrapper that adds -c 'tui.terminal_title=[\"project-name\"]', so the title carries no spinner and the screen alone says Codex is working.",
+  "regenerate": "python3 tools/detection-capture.py [--harness H] [--size COLUMNSxROWS] [--only PHASES] <dir> && cargo run -q -p zeno-detect --example render_capture -- <dir> (prints the cases; scrub before committing) Codex 0.173.0's empty and half-typed composers were saved with `zeno pane capture` after asking for the word ready in a 100-column, 30-row pane. The directory and displayed clock are generic. Codex 0.174.0's were recorded with this script's codex draft and turn phases in /tmp/capture, at 100x30 and at 40x24, where the footer wraps as it does in a narrow helper pane; the clock after the turn is generic. The 40-column fresh prompt is left out: Codex's title still spun when it was taken. Its screens at work were recorded the same way with the steer phase, run through a wrapper that adds -c 'tui.terminal_title=[\"project-name\"]', so the title carries no spinner and the screen alone says Codex is working. Claude Code 2.1.358's /hooks, /mcp and /memory menus were recorded with --harness claude-menus at 100x50, 28x50 and 20x50, with a config of their own holding one hook and one MCP server, and the capture folder written /tmp/capture.",
   "why": "herdr's own tests hold screens its authors typed; these are screens a real agent painted, at a named version, read the way the daemon will read them: the raw bytes Claude Code wrote to a 100x30 pseudo-terminal (or the size a case names), rendered by zeno-vt, with the title from the terminal and progress from the OSC 9 scanner. Each case's expected state is what the agent was doing when the screen was taken - known from the script driving it - never this engine's verdict; a menu opened from the prompt is instead a screen to wait out, which leaves the state as it was, so a case failing after a manifest re-sync or a new agent version is the regression it exists to catch. Codex 0.154.0's screens were recorded the same way, read-only and asking before commands, with the same scrubbing. Codex 0.160.0's screens before a session starts were recorded with its home in the capture directory and a model provider nothing listens at, so they reached no account; the update dialog's newer version is one Codex was told of, not a release. Codex 0.167.0's lists opened from its composer were recorded the same way, which /new's question of where the new conversation runs needs no turn to show. Its compaction screens were recorded logged in, with one short turn and a `/compact` on gpt-6.1-terra at low effort, and the capture folder written /tmp/capture (corpus/codex-0.167.0/compact-and-resume.txt). Claude Code 2.1.299's were recorded with one short turn on Haiku; the last ends on a Bash command longer than the pane, whose row, cut off with an ellipsis, read as the spinner until the spinner's timerless pattern was narrowed to words. The first recording caught one: Claude Code 2.1.283 animates its title with half-circles, which herdr v0.8.0's bundled claude manifest read as idle. The capture directory's path (it held the recording machine's user name) is scrubbed to /tmp/capture, in the 2.1.288 plan cases too, where the recording machine's own statusline drew it, and in the menus the MCP servers' names, a home directory, an imported memory file's path and a hook's command are made generic; no rule reads them. Claude Code 2.1.299's screens before a first session were recorded with its config in the capture directory and no credentials: the API key it was asked about is not one, with a base URL nothing listens at, so they reached no account. Claude Code 2.1.302's feedback-draft box is the exception: it was read back from a live pane with `zeno pane read` rather than recorded, so its case's screen is that read's text, typed as drawn, and the read may have cut off the rows under the prompt (corpus/claude-code-2.1.302/feedback-draft.txt). Claude Code 2.1.302's background-shell screens were read back from a live pane the same way, by the session itself from a background shell (corpus/claude-code-2.1.302/background-shells.txt). Claude Code 2.1.301's tip box was read back from a live pane the same way, from a session of another project, so everything that named it is replaced and only the frame is as drawn (corpus/claude-code-2.1.301/tip-box.txt). Claude Code 2.1.346's screens were saved with `zeno pane capture` from sessions started for the purpose, then cropped, with the folder and the session's name made generic (corpus/claude-code-2.1.346/status-line-rule.txt). Claude Code 2.1.347's were saved the same way from one Haiku session, with the folder and the session's name made generic; the narrow and short ones by setting the size of the terminal Claude Code saw (corpus/claude-code-2.1.347/progress.txt). Codex 0.177.4's composer screens came from its TUI in a scratch PTY after a turn against a local Responses stub. The MCP status provider used a row gap in the 100-column capture. The 40-column capture used the provider's usual spacing. The clock is generic. Codex 0.177.4's resume picker came from the same scratch thread, resumed from another directory with its UUID. Escape selected the original directory. The clock is generic. Claude Code 2.1.354's sessions, killed mid-turn and resumed, were read from a 170x40 tmux pane with `tmux capture-pane`, run with `--setting-sources project` so no status line of the user's was drawn; the folder, the sessions' ids and the titles are generic, and the rows above the first command are cut. Claude Code 2.1.358's and Codex 0.180.0's dialogs in panes 20 to 42 columns wide were recorded with this script's --size, 50 rows tall; the folder in each trust dialog and the plan in Claude Code's banner are generic.",
   "cases": [
     {
@@ -2045,6 +2045,186 @@
       },
       "name": "claude 2.1.358: plan mode's dialog with no plan written, in a 28-column pane",
       "why": "Claude Code asking whether to leave plan mode, having written no plan."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n▎ Auto mode is now Claude Code's default permission mode.\n▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for\n▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and\n▎ blocks the rest.\n▎ https://code.claude.com/docs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Hooks\n  1 hook on 1 event\n\n  This menu is read-only. To add or change a hook, edit settings.json or ask Claude. Learn more\n\n    PreToolUse  before tool execution\n  ❯ [User] /usr/bin/true   Bash · command\n\n    All events\n\n  ↑/↓ to navigate · enter to view · esc to close\n",
+        "title": "✳ Claude Code",
+        "typed": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n▎ Auto mode is now Claude Code's default permission mode.\n▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for\n▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and\n▎ blocks the rest.\n▎ https://code.claude.com/docs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Hooks\n  1 hook on 1 event\n\n  This menu is read-only. To add or change a hook, edit settings.json or ask Claude. Learn more\n\n    PreToolUse  before tool execution\n  ❯ [User] /usr/bin/true   Bash · command\n\n    All events\n\n  ↑/↓ to navigate · enter to view · esc to close"
+      },
+      "name": "claude 2.1.358: the /hooks menu",
+      "why": "/hooks opened from the prompt: nobody is waiting on anybody, and the state stays what it was."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n▎ Auto mode is now Claude Code's default permission mode.\n▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for\n▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and\n▎ blocks the rest.\n▎ https://code.claude.com/docs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Command hook\n  PreToolUse · Bash\n\n  Source:  User settings (~/.claude/settings.json)\n\n  Command\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n   /usr/bin/true\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n  To change or remove this hook, edit .claude-config/settings.json or ask Claude.\n\n  esc to go back\n",
+        "title": "✳ Claude Code",
+        "typed": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n▎ Auto mode is now Claude Code's default permission mode.\n▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for\n▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and\n▎ blocks the rest.\n▎ https://code.claude.com/docs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Command hook\n  PreToolUse · Bash\n\n  Source:  User settings (~/.claude/settings.json)\n\n  Command\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n   /usr/bin/true\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n  To change or remove this hook, edit .claude-config/settings.json or ask Claude.\n\n  esc to go back"
+      },
+      "name": "claude 2.1.358: the /hooks menu, a hook",
+      "why": "/hooks, one hook opened: still a menu someone opened."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n▎ Auto mode is now Claude Code's default permission mode.\n▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for\n▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and\n▎ blocks the rest.\n▎ https://code.claude.com/docs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  MCP servers\n  1 server\n\n    User MCPs (/tmp/capture/.claude-config/.claude…\n  ❯ ✘ fixture\n\n  Learn more: https://code.claude.com/docs/en/mcp\n\n  enter to view · esc to close\n",
+        "title": "✳ Claude Code",
+        "typed": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n▎ Auto mode is now Claude Code's default permission mode.\n▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for\n▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and\n▎ blocks the rest.\n▎ https://code.claude.com/docs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  MCP servers\n  1 server\n\n    User MCPs (/tmp/capture/.claude-config/.claude…\n  ❯ ✘ fixture\n\n  Learn more: https://code.claude.com/docs/en/mcp\n\n  enter to view · esc to close"
+      },
+      "name": "claude 2.1.358: the /mcp menu",
+      "why": "/mcp opened from the prompt: nobody is waiting on anybody, and the state stays what it was."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n▎ Auto mode is now Claude Code's default permission mode.\n▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for\n▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and\n▎ blocks the rest.\n▎ https://code.claude.com/docs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Memory\n\n  ❯ Auto-memory  on\n\n  ❯ User instructions\n    Saved in /tmp/capture/.claude-config/CLAUDE.md\n    Project instructions   Saved in ./CLAUDE.md\n    Open auto-memory folder\n\n  Learn more: https://code.claude.com/docs/en/memory\n\n  ↑/↓ to navigate · enter to select · esc to close\n",
+        "title": "✳ Claude Code",
+        "typed": "\n ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 · API Usage Billing\n ▝▝   ▝▝   /tmp/capture\n\n▎ Auto mode is now Claude Code's default permission mode.\n▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for\n▎ risky actions and prompt injection before executing, runs the ones it assesses as lower-risk, and\n▎ blocks the rest.\n▎ https://code.claude.com/docs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Memory\n\n  ❯ Auto-memory  on\n\n  ❯ User instructions\n    Saved in /tmp/capture/.claude-config/CLAUDE.md\n    Project instructions   Saved in ./CLAUDE.md\n    Open auto-memory folder\n\n  Learn more: https://code.claude.com/docs/en/memory\n\n  ↑/↓ to navigate · enter to select · esc to close"
+      },
+      "name": "claude 2.1.358: the /memory menu",
+      "why": "/memory opened from the prompt: nobody is waiting on anybody, and the state stays what it was."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude Code\n ▐▛███▛█   v2.1.358\n▝▜██████▀  Opus 5.6\n ▝▝   ▝▝   API Usage Billing\n           /…/capture\n\n▎ Auto mode is now Claude\n▎ Code's default permission\n▎ mode.\n▎ Auto mode lets Claude\n▎ handle permission prompts\n▎ automatically. Claude\n▎ checks each tool call for\n▎ risky actions and prompt\n▎ injection before\n▎ executing, runs the ones\n▎ it assesses as lower-risk,\n▎ and blocks the rest.\n▎ https://code.claude.com/do\n▎ cs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Hooks\n  1 hook on 1 event\n\n  This menu is read-only.\n  To add or change a hook,\n  edit settings.json or\n  ask Claude. Learn more\n\n    PreToolUse  before to…\n  ❯ [User] /usr/bi…   Bash\n\n    All events\n\n  enter to view · esc to\n  close\n",
+        "title": "✳ Claude Code",
+        "typed": "\n           Claude Code\n ▐▛███▛█   v2.1.358\n▝▜██████▀  Opus 5.6\n ▝▝   ▝▝   API Usage Billing\n           /…/capture\n\n▎ Auto mode is now Claude\n▎ Code's default permission\n▎ mode.\n▎ Auto mode lets Claude\n▎ handle permission prompts\n▎ automatically. Claude\n▎ checks each tool call for\n▎ risky actions and prompt\n▎ injection before\n▎ executing, runs the ones\n▎ it assesses as lower-risk,\n▎ and blocks the rest.\n▎ https://code.claude.com/do\n▎ cs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Hooks\n  1 hook on 1 event\n\n  This menu is read-only.\n  To add or change a hook,\n  edit settings.json or\n  ask Claude. Learn more\n\n    PreToolUse  before to…\n  ❯ [User] /usr/bi…   Bash\n\n    All events\n\n  enter to view · esc to\n  close"
+      },
+      "name": "claude 2.1.358: the /hooks menu, in a 28-column pane",
+      "why": "/hooks opened from the prompt: nobody is waiting on anybody, and the state stays what it was."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude Code\n ▐▛███▛█   v2.1.358\n▝▜██████▀  Opus 5.6\n ▝▝   ▝▝   API Usage Billing\n           /…/capture\n\n▎ Auto mode is now Claude\n▎ Code's default permission\n▎ mode.\n▎ Auto mode lets Claude\n▎ handle permission prompts\n▎ automatically. Claude\n▎ checks each tool call for\n▎ risky actions and prompt\n▎ injection before\n▎ executing, runs the ones\n▎ it assesses as lower-risk,\n▎ and blocks the rest.\n▎ https://code.claude.com/do\n▎ cs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Command hook\n  PreToolUse · Bash\n\n  Source:\n  User settings (~/.claude\n  /settings.json)\n\n  Command\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n   /usr/bin/true\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n  To change or remove this\n  hook, edit .claude-conf\n  ig/settings.json or ask\n  Claude.\n\n  esc to go back\n",
+        "title": "✳ Claude Code",
+        "typed": "\n           Claude Code\n ▐▛███▛█   v2.1.358\n▝▜██████▀  Opus 5.6\n ▝▝   ▝▝   API Usage Billing\n           /…/capture\n\n▎ Auto mode is now Claude\n▎ Code's default permission\n▎ mode.\n▎ Auto mode lets Claude\n▎ handle permission prompts\n▎ automatically. Claude\n▎ checks each tool call for\n▎ risky actions and prompt\n▎ injection before\n▎ executing, runs the ones\n▎ it assesses as lower-risk,\n▎ and blocks the rest.\n▎ https://code.claude.com/do\n▎ cs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Command hook\n  PreToolUse · Bash\n\n  Source:\n  User settings (~/.claude\n  /settings.json)\n\n  Command\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n   /usr/bin/true\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n  To change or remove this\n  hook, edit .claude-conf\n  ig/settings.json or ask\n  Claude.\n\n  esc to go back"
+      },
+      "name": "claude 2.1.358: the /hooks menu, a hook, in a 28-column pane",
+      "why": "/hooks, one hook opened: still a menu someone opened."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude Code\n ▐▛███▛█   v2.1.358\n▝▜██████▀  Opus 5.6\n ▝▝   ▝▝   API Usage Billing\n           /…/capture\n\n▎ Auto mode is now Claude\n▎ Code's default permission\n▎ mode.\n▎ Auto mode lets Claude\n▎ handle permission prompts\n▎ automatically. Claude\n▎ checks each tool call for\n▎ risky actions and prompt\n▎ injection before\n▎ executing, runs the ones\n▎ it assesses as lower-risk,\n▎ and blocks the rest.\n▎ https://code.claude.com/do\n▎ cs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  MCP servers\n  1 server\n\n    User MCPs (/tmp/captu…\n  ❯ ✘ fixture\n\n  Learn more: https://code\n  .claude.com/docs/en/mcp\n\n  enter to view · esc to\n  close\n",
+        "title": "✳ Claude Code",
+        "typed": "\n           Claude Code\n ▐▛███▛█   v2.1.358\n▝▜██████▀  Opus 5.6\n ▝▝   ▝▝   API Usage Billing\n           /…/capture\n\n▎ Auto mode is now Claude\n▎ Code's default permission\n▎ mode.\n▎ Auto mode lets Claude\n▎ handle permission prompts\n▎ automatically. Claude\n▎ checks each tool call for\n▎ risky actions and prompt\n▎ injection before\n▎ executing, runs the ones\n▎ it assesses as lower-risk,\n▎ and blocks the rest.\n▎ https://code.claude.com/do\n▎ cs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  MCP servers\n  1 server\n\n    User MCPs (/tmp/captu…\n  ❯ ✘ fixture\n\n  Learn more: https://code\n  .claude.com/docs/en/mcp\n\n  enter to view · esc to\n  close"
+      },
+      "name": "claude 2.1.358: the /mcp menu, in a 28-column pane",
+      "why": "/mcp opened from the prompt: nobody is waiting on anybody, and the state stays what it was."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude Code\n ▐▛███▛█   v2.1.358\n▝▜██████▀  Opus 5.6\n ▝▝   ▝▝   API Usage Billing\n           /…/capture\n\n▎ Auto mode is now Claude\n▎ Code's default permission\n▎ mode.\n▎ Auto mode lets Claude\n▎ handle permission prompts\n▎ automatically. Claude\n▎ checks each tool call for\n▎ risky actions and prompt\n▎ injection before\n▎ executing, runs the ones\n▎ it assesses as lower-risk,\n▎ and blocks the rest.\n▎ https://code.claude.com/do\n▎ cs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Memory\n\n  ❯ Auto-memory\n      on\n\n  ❯ User instructions\n    Saved in /tmp/captur…\n    Project instructions\n    Saved in ./CLAUDE.md\n    Open auto-memory fold…\n\n  Learn more:\n  https://code.claude.com/\n  docs/en/memory\n\n  esc to close\n",
+        "title": "✳ Claude Code",
+        "typed": "\n           Claude Code\n ▐▛███▛█   v2.1.358\n▝▜██████▀  Opus 5.6\n ▝▝   ▝▝   API Usage Billing\n           /…/capture\n\n▎ Auto mode is now Claude\n▎ Code's default permission\n▎ mode.\n▎ Auto mode lets Claude\n▎ handle permission prompts\n▎ automatically. Claude\n▎ checks each tool call for\n▎ risky actions and prompt\n▎ injection before\n▎ executing, runs the ones\n▎ it assesses as lower-risk,\n▎ and blocks the rest.\n▎ https://code.claude.com/do\n▎ cs/en/permission-modes\n\n\n\n\n\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Memory\n\n  ❯ Auto-memory\n      on\n\n  ❯ User instructions\n    Saved in /tmp/captur…\n    Project instructions\n    Saved in ./CLAUDE.md\n    Open auto-memory fold…\n\n  Learn more:\n  https://code.claude.com/\n  docs/en/memory\n\n  esc to close"
+      },
+      "name": "claude 2.1.358: the /memory menu, in a 28-column pane",
+      "why": "/memory opened from the prompt: nobody is waiting on anybody, and the state stays what it was."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude\n           Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6\n▝▜██████▀  API Usage\n ▝▝   ▝▝   Billing\n           /…/captur\n           e\n\n▎ Auto mode is now\n▎ Claude Code's\n▎ default permission\n▎ mode.\n▎ Auto mode lets\n▎ Claude handle\n▎ permission prompts\n▎ automatically.\n▎ Claude checks each\n▎ tool call for\n▎ risky actions and\n▎ prompt injection\n▎ before executing,\n▎ runs the ones it\n▎ assesses as\n▎ lower-risk, and\n▎ blocks the rest.\n▎ https://code.claud\n▎ e.com/docs/en/perm\n▎ ission-modes\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Hooks\n  1 hook on 1\n  event\n\n  This menu is\n  read-only. To\n  add or change a\n  hook, edit\n  settings.json or\n  ask Claude.\n  Learn more\n\n    PreToolUse  b…\n  ❯ [User] /usr/b…\n\n    All events\n\n  enter to view ·\n  esc to close\n",
+        "title": "✳ Claude Code",
+        "typed": "\n           Claude\n           Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6\n▝▜██████▀  API Usage\n ▝▝   ▝▝   Billing\n           /…/captur\n           e\n\n▎ Auto mode is now\n▎ Claude Code's\n▎ default permission\n▎ mode.\n▎ Auto mode lets\n▎ Claude handle\n▎ permission prompts\n▎ automatically.\n▎ Claude checks each\n▎ tool call for\n▎ risky actions and\n▎ prompt injection\n▎ before executing,\n▎ runs the ones it\n▎ assesses as\n▎ lower-risk, and\n▎ blocks the rest.\n▎ https://code.claud\n▎ e.com/docs/en/perm\n▎ ission-modes\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Hooks\n  1 hook on 1\n  event\n\n  This menu is\n  read-only. To\n  add or change a\n  hook, edit\n  settings.json or\n  ask Claude.\n  Learn more\n\n    PreToolUse  b…\n  ❯ [User] /usr/b…\n\n    All events\n\n  enter to view ·\n  esc to close"
+      },
+      "name": "claude 2.1.358: the /hooks menu, in a 20-column pane",
+      "why": "/hooks opened from the prompt: nobody is waiting on anybody, and the state stays what it was."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "           v2.1.358\n ▐▛███▛█   Opus 5.6\n▝▜██████▀  API Usage\n ▝▝   ▝▝   Billing\n           /…/captur\n           e\n\n▎ Auto mode is now\n▎ Claude Code's\n▎ default permission\n▎ mode.\n▎ Auto mode lets\n▎ Claude handle\n▎ permission prompts\n▎ automatically.\n▎ Claude checks each\n▎ tool call for\n▎ risky actions and\n▎ prompt injection\n▎ before executing,\n▎ runs the ones it\n▎ assesses as\n▎ lower-risk, and\n▎ blocks the rest.\n▎ https://code.claud\n▎ e.com/docs/en/perm\n▎ ission-modes\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Command hook\n  PreToolUse ·\n  Bash\n\n  Source:\n  User settings\n  (~/.claude/setti\n  ngs.json)\n\n  Command\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n   /usr/bin/true\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n  To change or\n  remove this\n  hook, edit\n  .claude-config/s\n  ettings.json or\n  ask Claude.\n\n  esc to go back\n",
+        "title": "✳ Claude Code",
+        "typed": "           v2.1.358\n ▐▛███▛█   Opus 5.6\n▝▜██████▀  API Usage\n ▝▝   ▝▝   Billing\n           /…/captur\n           e\n\n▎ Auto mode is now\n▎ Claude Code's\n▎ default permission\n▎ mode.\n▎ Auto mode lets\n▎ Claude handle\n▎ permission prompts\n▎ automatically.\n▎ Claude checks each\n▎ tool call for\n▎ risky actions and\n▎ prompt injection\n▎ before executing,\n▎ runs the ones it\n▎ assesses as\n▎ lower-risk, and\n▎ blocks the rest.\n▎ https://code.claud\n▎ e.com/docs/en/perm\n▎ ission-modes\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Command hook\n  PreToolUse ·\n  Bash\n\n  Source:\n  User settings\n  (~/.claude/setti\n  ngs.json)\n\n  Command\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n   /usr/bin/true\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n\n  To change or\n  remove this\n  hook, edit\n  .claude-config/s\n  ettings.json or\n  ask Claude.\n\n  esc to go back"
+      },
+      "name": "claude 2.1.358: the /hooks menu, a hook, in a 20-column pane",
+      "why": "/hooks, one hook opened: still a menu someone opened."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude\n           Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6\n▝▜██████▀  API Usage\n ▝▝   ▝▝   Billing\n           /…/captur\n           e\n\n▎ Auto mode is now\n▎ Claude Code's\n▎ default permission\n▎ mode.\n▎ Auto mode lets\n▎ Claude handle\n▎ permission prompts\n▎ automatically.\n▎ Claude checks each\n▎ tool call for\n▎ risky actions and\n▎ prompt injection\n▎ before executing,\n▎ runs the ones it\n▎ assesses as\n▎ lower-risk, and\n▎ blocks the rest.\n▎ https://code.claud\n▎ e.com/docs/en/perm\n▎ ission-modes\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  MCP servers\n  1 server\n\n    User MCPs (/p…\n  ❯ ✘ fixture\n\n  Learn more: http\n  s://code.claude.\n  com/docs/en/mcp\n\n  enter to view ·\n  esc to close\n",
+        "title": "✳ Claude Code",
+        "typed": "\n           Claude\n           Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6\n▝▜██████▀  API Usage\n ▝▝   ▝▝   Billing\n           /…/captur\n           e\n\n▎ Auto mode is now\n▎ Claude Code's\n▎ default permission\n▎ mode.\n▎ Auto mode lets\n▎ Claude handle\n▎ permission prompts\n▎ automatically.\n▎ Claude checks each\n▎ tool call for\n▎ risky actions and\n▎ prompt injection\n▎ before executing,\n▎ runs the ones it\n▎ assesses as\n▎ lower-risk, and\n▎ blocks the rest.\n▎ https://code.claud\n▎ e.com/docs/en/perm\n▎ ission-modes\n\n\n\n\n\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  MCP servers\n  1 server\n\n    User MCPs (/p…\n  ❯ ✘ fixture\n\n  Learn more: http\n  s://code.claude.\n  com/docs/en/mcp\n\n  enter to view ·\n  esc to close"
+      },
+      "name": "claude 2.1.358: the /mcp menu, in a 20-column pane",
+      "why": "/mcp opened from the prompt: nobody is waiting on anybody, and the state stays what it was."
+    },
+    {
+      "expect": {
+        "skipStateUpdate": true,
+        "state": "unknown"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "\n           Claude\n           Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6\n▝▜██████▀  API Usage\n ▝▝   ▝▝   Billing\n           /…/captur\n           e\n\n▎ Auto mode is now\n▎ Claude Code's\n▎ default permission\n▎ mode.\n▎ Auto mode lets\n▎ Claude handle\n▎ permission prompts\n▎ automatically.\n▎ Claude checks each\n▎ tool call for\n▎ risky actions and\n▎ prompt injection\n▎ before executing,\n▎ runs the ones it\n▎ assesses as\n▎ lower-risk, and\n▎ blocks the rest.\n▎ https://code.claud\n▎ e.com/docs/en/perm\n▎ ission-modes\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Memory\n\n  ❯ Auto-memory\n      on\n\n  ❯ User instruct…\n    Saved in /pri…\n    Project instr…\n    Saved in ./CL…\n    Open auto-mem…\n\n  Learn more:\n  https://code.cla\n  ude.com/docs/en/\n  memory\n\n  esc to close\n",
+        "title": "✳ Claude Code",
+        "typed": "\n           Claude\n           Code\n           v2.1.358\n ▐▛███▛█   Opus 5.6\n▝▜██████▀  API Usage\n ▝▝   ▝▝   Billing\n           /…/captur\n           e\n\n▎ Auto mode is now\n▎ Claude Code's\n▎ default permission\n▎ mode.\n▎ Auto mode lets\n▎ Claude handle\n▎ permission prompts\n▎ automatically.\n▎ Claude checks each\n▎ tool call for\n▎ risky actions and\n▎ prompt injection\n▎ before executing,\n▎ runs the ones it\n▎ assesses as\n▎ lower-risk, and\n▎ blocks the rest.\n▎ https://code.claud\n▎ e.com/docs/en/perm\n▎ ission-modes\n\n\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Memory\n\n  ❯ Auto-memory\n      on\n\n  ❯ User instruct…\n    Saved in /pri…\n    Project instr…\n    Saved in ./CL…\n    Open auto-mem…\n\n  Learn more:\n  https://code.cla\n  ude.com/docs/en/\n  memory\n\n  esc to close"
+      },
+      "name": "claude 2.1.358: the /memory menu, in a 20-column pane",
+      "why": "/memory opened from the prompt: nobody is waiting on anybody, and the state stays what it was."
     },
     {
       "expect": {
