@@ -424,6 +424,19 @@ pub(super) fn shown_since(asks: &PluginAsks) -> u32 {
     }
 }
 
+/// Takes out of every menu each action whose `when` a window of protocol `minor` would read only
+/// part of. It stays in the catalog, so that a key bound to it still runs it.
+pub(crate) fn hide_unreadable(actions: &mut proto::PluginActions, minor: u32) {
+    if minor >= proto::version::PANE_FILTERS {
+        return;
+    }
+    for action in &mut actions.actions {
+        if action.when.as_ref().is_some_and(|when| !when.is_whole_before_filters()) {
+            action.menus = Some(proto::PluginActionStrings::default());
+        }
+    }
+}
+
 /// What the person said, or none when they dismissed the question.
 pub(super) fn reply(asked: &proto::AnswerPluginPrompt) -> Option<PluginReply> {
     if asked.confirmed {
@@ -435,7 +448,8 @@ pub(super) fn reply(asked: &proto::AnswerPluginPrompt) -> Option<PluginReply> {
     asked.answer.clone().map(PluginReply::Text)
 }
 
-pub(super) fn describe(spec: ActionSpec) -> proto::PluginActionSpec {
+/// `home` is this machine's, which a window on another cannot know.
+pub(super) fn describe(spec: ActionSpec, home: &str) -> proto::PluginActionSpec {
     let pane = match spec.pane {
         PaneUse::None => proto::PluginPaneUse::None,
         PaneUse::Optional => proto::PluginPaneUse::Optional,
@@ -451,7 +465,7 @@ pub(super) fn describe(spec: ActionSpec) -> proto::PluginActionSpec {
         menus: Some(proto::PluginActionStrings {
             values: spec.menus.into_iter().map(|menu| menu.as_str().to_owned()).collect(),
         }),
-        when: spec.when.map(Into::into),
+        when: spec.when.map(|filter| filter.at_home(home).into()),
         run_on: Some(spec.run_on.as_str().to_owned()),
     }
 }

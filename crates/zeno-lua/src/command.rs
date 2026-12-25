@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
-use zeno_core::AgentState;
-use zeno_core::plugin_action::{ActionMenu, ActionPaneKind, ActionRunOn, ActionWhen};
+use zeno_core::pane_filter::PaneFilter;
+use zeno_core::plugin_action::{ActionMenu, ActionRunOn};
 
 use crate::duration;
 use crate::host::{Clock, Json, JsonMap, PluginId};
@@ -27,7 +27,7 @@ pub struct ActionSpec {
     /// at a window runs it.
     pub interactive: bool,
     pub menus: Vec<ActionMenu>,
-    pub when: Option<ActionWhen>,
+    pub when: Option<PaneFilter>,
     pub run_on: ActionRunOn,
 }
 
@@ -406,7 +406,7 @@ impl ActionSpec {
         };
         let menus = match spec.get("menus") {
             None => vec![ActionMenu::Omni],
-            Some(list) => strings(list, "`menus`", &what, false)?
+            Some(list) => strings(list, "`menus`", &what)?
                 .into_iter()
                 .map(|name| {
                     ActionMenu::parse(name)
@@ -421,7 +421,10 @@ impl ActionSpec {
                 .and_then(ActionRunOn::parse)
                 .ok_or_else(|| format!("{what}: `run_on` must be \"pane\" or \"workstation\""))?,
         };
-        let when = spec.get("when").map(|value| read_when(value, &what)).transpose()?;
+        let when = spec
+            .get("when")
+            .map(|given| PaneFilter::parse(&format!("{what}: `when`"), given))
+            .transpose()?;
         Ok(ActionSpec {
             id: format!("{plugin}.{name}"),
             plugin: plugin.clone(),
@@ -462,75 +465,13 @@ impl ActionSpec {
     }
 }
 
-fn strings<'a>(
-    value: &'a Json,
-    key: &str,
-    what: &str,
-    allow_scalar: bool,
-) -> Result<Vec<&'a str>, String> {
+fn strings<'a>(value: &'a Json, key: &str, what: &str) -> Result<Vec<&'a str>, String> {
     let list = match value {
-        Json::String(value) if allow_scalar => return Ok(vec![value]),
         Json::Object(fields) if fields.is_empty() => return Ok(Vec::new()),
         Json::Array(values) => values.iter().map(Json::as_str).collect::<Option<Vec<_>>>(),
         _ => None,
     };
-    list.ok_or_else(|| {
-        let expected =
-            if allow_scalar { "a string or a list of strings" } else { "a list of strings" };
-        format!("{what}: {key} must be {expected}")
-    })
-}
-
-fn read_when(value: &Json, action: &str) -> Result<ActionWhen, String> {
-    let what = format!("{action}: `when`");
-    let Some(fields) = value.as_object() else {
-        return Err(format!("{what} must be a table of predicates"));
-    };
-    refuse_unknown(
-        fields,
-        &["kind", "harness", "state", "floating", "hidden", "quiet", "daemon", "has_decoration"],
-        &what,
-    )?;
-    let predicate_text = |key| fields.get(key).map(|_| text(fields, key, &what)).transpose();
-    let list = |key: &str| {
-        fields.get(key).map(|value| strings(value, &format!("`{key}`"), &what, true)).transpose()
-    };
-    let predicate_bool = |key| {
-        fields
-            .get(key)
-            .map(|value| {
-                value.as_bool().ok_or_else(|| format!("{what}: `{key}` must be true or false"))
-            })
-            .transpose()
-    };
-    let kind = predicate_text("kind")?
-        .map(|name| {
-            ActionPaneKind::parse(&name).ok_or_else(|| format!("{what}: unknown `kind` `{name}`"))
-        })
-        .transpose()?;
-    let state = list("state")?
-        .map(|words| {
-            words
-                .into_iter()
-                .map(|word| {
-                    AgentState::ALL
-                        .into_iter()
-                        .find(|state| state.as_str() == word)
-                        .ok_or_else(|| format!("{what}: unknown `state` `{word}`"))
-                })
-                .collect::<Result<_, _>>()
-        })
-        .transpose()?;
-    Ok(ActionWhen {
-        kind,
-        harness: list("harness")?.map(|words| words.into_iter().map(str::to_string).collect()),
-        state,
-        floating: predicate_bool("floating")?,
-        hidden: predicate_bool("hidden")?,
-        quiet: predicate_bool("quiet")?,
-        daemon: predicate_text("daemon")?,
-        has_decoration: predicate_text("has_decoration")?,
-    })
+    list.ok_or_else(|| format!("{what}: {key} must be a list of strings"))
 }
 
 impl CommandSpec {
@@ -916,6 +857,9 @@ mod tests {
     use super::*;
     use crate::host::FakeClock;
     use serde_json::json;
+    use zeno_core::AgentState;
+    use zeno_core::pane_filter::PaneTest;
+    use zeno_core::plugin_action::ActionPaneKind;
 
     fn plugin() -> PluginId {
         PluginId::new("wake").unwrap()
@@ -1332,7 +1276,7 @@ mod tests {
         assert_eq!(explicit.run_on, ActionRunOn::Workstation);
         assert_eq!(
             explicit.when,
-            Some(ActionWhen {
+            Some(PaneFilter::from(PaneTest {
                 kind: Some(ActionPaneKind::Terminal),
                 harness: Some(vec!["codex".to_string()]),
                 state: Some(vec![AgentState::Idle, AgentState::Done]),
@@ -1341,7 +1285,8 @@ mod tests {
                 quiet: Some(false),
                 daemon: Some("build".to_string()),
                 has_decoration: Some("pr_number".to_string()),
-            })
+                ..PaneTest::default()
+            }))
         );
     }
 }

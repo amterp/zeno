@@ -1276,7 +1276,7 @@ the focus identity unchanged. A new daemon or a handoff seeds observation from i
 
 | Call | Answers |
 |---|---|
-| `zeno.panes(filter)` | panes, each a record (3.2). `filter` matches `owned`, `harness`, `state`, `kind` and `parent` by value, `helper` (true for a pane with a parent), and `directory` by prefix |
+| `zeno.panes(filter)` | panes, each a record (3.2). `filter` is described below |
 | `zeno.pane(name)` | one pane by id, callsign or participant name, or nil |
 | `zeno.groups()`, `zeno.group(name)` | groups (3.4), each with `owned` |
 | `zeno.holding(filter)` | holdings (3.5). Filter by `group`, `member` or `pane`. Set `own = true` to include the calling plugin's posts to those panes. |
@@ -1286,6 +1286,24 @@ the focus identity unchanged. A new daemon or a handoff seeds observation from i
 | `zeno.now_ms()` | the wall clock |
 | `zeno.duration_ms(text)` | `"10m"` as milliseconds |
 | `zeno.log.debug`, `.info`, `.warn`, `.error` `(event, fields)` | nothing. Writes a line to the plugin's log, which `zeno plugin status` shows |
+
+**A pane filter** is a table, and a pane matches when every field given does. `zeno.panes`,
+`zeno.watch_panes`, `zeno.again` and an action's `when` (5.11) all take one. Since Lua API 0.12 the
+four take the same fields, and a list of up to 16 tables, which a pane matches when it matches any
+of them.
+
+| Field | Matches |
+|---|---|
+| `harness`, `state` | the pane's, given one or a list of them. An empty list matches nothing |
+| `kind` | `terminal`, `canvas` or `conversation` |
+| `directory` | a pane in this directory or under it. `~/` is the home of the plugin's machine, wherever the pane is |
+| `parent`, `helper` | the pane this one is a helper of, and whether it is a helper at all |
+| `owned` | whether the plugin's own daemon runs the pane |
+| `daemon` | `local` for the machine whose windows show the pane, `remote` for any other, or a machine's name. The plugin may run on either |
+| `floating`, `hidden`, `quiet` | whether it is |
+| `has_decoration` | a pane any plugin drew a decoration on under this key |
+
+A field, a `state` or a `kind` that does not exist is an error, and names the ones that do.
 
 A record is read-only, and every read in one handler run sees the same moment. `zeno.busy` is
 gone: whether a post would reach a participant is its pane's `in_reach`. `zeno.holding` takes a
@@ -1705,13 +1723,11 @@ of those names. Omit `menus` for an omni bar item. An empty list places the acti
 The complete action catalog stays available to keybindings, the CLI, and the API. Matching
 right-click items appear below the built-in items, after a divider.
 
-`when` filters menu items against state the app already has. Every key must match. `kind` accepts
-`terminal`, `canvas`, or `conversation`. `harness` and `state` accept a string or a list of
-strings, and any value in a list can match. `state` uses the state the window shows, including
-`done`. `floating`, `hidden`, and `quiet` take booleans. `daemon` takes `local`, `remote`, or
-a configured daemon name. `has_decoration` checks for a decoration key on the pane.
+`when` takes a pane filter (5.3), which the window holds against state it already has: `state` is
+the state it shows, including `done`, and `daemon` takes the window's name for a machine.
 A pane or agent-row menu tests its clicked pane. A tab menu tests each daemon holding part of the
-tab and the tab's `hidden` flag. Predicates that need a pane apply only to menus with one. A tab
+tab, so only `daemon`, `owned` and the tab's `hidden` flag can match there. A window from before a
+field existed cannot test it, so the daemon leaves the action out of that window's menus. A tab
 action receives the clicked tab as `ctx.tab` and the daemon that holds that part as `ctx.daemon`.
 An action that requires a pane is omitted from tab menus.
 

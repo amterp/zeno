@@ -194,6 +194,8 @@ struct Worker {
     exec: Option<Arc<super::exec::Pool>>,
     spawns: Option<Arc<super::spawn::Spawns>>,
     cause: Arc<std::sync::Mutex<Option<crate::api::Cause>>>,
+    /// This machine's home directory.
+    home: String,
     action_revision: u64,
     group_defaults_revision: u64,
     feed: Arc<Feed>,
@@ -351,12 +353,14 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
             );
         })
         .ok();
+    let machine = machine_of(&shared);
+    let home = machine.home.clone();
     let host = DaemonHost {
         exec: Arc::clone(&exec),
         spawns: Arc::clone(&spawns),
         pid_watches,
         shared: shared.clone(),
-        machine: machine_of(&shared),
+        machine,
         verbs,
         clock: clock.clone(),
         cause: Arc::clone(&cause),
@@ -371,6 +375,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         exec: Some(exec),
         spawns: Some(spawns),
         cause,
+        home,
         action_revision: 0,
         group_defaults_revision: 0,
         feed,
@@ -1556,7 +1561,12 @@ impl Worker {
 
     fn actions(&self) -> proto::PluginActions {
         proto::PluginActions {
-            actions: self.runtime.actions().into_iter().map(super::actions::describe).collect(),
+            actions: self
+                .runtime
+                .actions()
+                .into_iter()
+                .map(|spec| super::actions::describe(spec, &self.home))
+                .collect(),
             link_rules: None,
         }
     }
@@ -2073,6 +2083,7 @@ end)
         let runtime =
             Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
         let mut worker = Worker {
+            home: String::new(),
             exec: None,
             spawns: None,
             runtime,
@@ -2155,6 +2166,7 @@ zeno.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watch"
         let runtime =
             Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
         let mut worker = Worker {
+            home: String::new(),
             exec: None,
             spawns: None,
             runtime,

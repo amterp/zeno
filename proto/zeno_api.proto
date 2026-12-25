@@ -883,6 +883,17 @@ message PluginActionWhen {
   optional bool quiet = 6;
   optional string daemon = 7;
   optional string has_decoration = 8;
+  // Since 0.17. Whether the plugin's own daemon runs the pane.
+  optional bool owned = 9;
+  // Since 0.17. A directory the pane's is, or is under.
+  optional string directory = 10;
+  // Since 0.17. The id of the pane it is a helper of.
+  optional string parent = 11;
+  // Since 0.17. Whether it is a helper of any pane.
+  optional bool helper = 12;
+  // Since 0.17. Others like this one, with no alternatives of their own. Any one matching is
+  // enough.
+  repeated PluginActionWhen alternatives = 13;
 }
 
 message PluginActionArgument {

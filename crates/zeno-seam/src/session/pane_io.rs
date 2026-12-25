@@ -13,6 +13,7 @@ use zeno_core::intent::{ActionCaller, BackendIntent, PluginActionStep, PluginAns
 use zeno_core::mirror::backend::{PaneId, PluginAction, PluginPaneUse, TabId};
 use zeno_core::mirror::{Health, Mirror};
 use zeno_core::open_url::LoopbackHost;
+use zeno_core::pane_filter::PaneFilter;
 use zeno_core::pane_text::{MIN_CANONICAL_LINE_BYTES, PaneText, Scope};
 use zeno_core::plugin_action::{
     ActionMenu, ActionMenuContext, ActionRunOn, ActionTab, ActionWindow,
@@ -322,7 +323,10 @@ pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPlugi
         if let Some(backend) = session.backends.get(target) {
             let mirror = poison::lock(&backend.mirror, "mirror");
             if mirror.health() == Health::Connected {
-                let context = pane_menu_context(&session, &mirror, target, focused.as_ref());
+                let context = ActionMenuContext {
+                    owned: owner == target,
+                    ..pane_menu_context(&session, &mirror, target, focused.as_ref())
+                };
                 actions.extend(
                     specs
                         .into_iter()
@@ -344,6 +348,7 @@ pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPlugi
     actions
 }
 
+/// Over a pane, for the actions of the daemon that runs it.
 fn pane_menu_context<'a>(
     session: &Session,
     mirror: &'a Mirror,
@@ -358,6 +363,7 @@ fn pane_menu_context<'a>(
     ActionMenuContext {
         daemon,
         remote: session.remote(daemon),
+        owned: true,
         pane,
         tab: pane.and_then(|pane| mirror.tab(&pane.tab)),
         state,
@@ -397,6 +403,7 @@ pub(crate) fn context_menu_actions(
             ActionMenuContext {
                 daemon,
                 remote: session.remote(daemon),
+                owned: true,
                 pane: None,
                 tab: Some(tab),
                 state: None,
@@ -410,15 +417,19 @@ pub(crate) fn context_menu_actions(
         };
         let pane_actions =
             mirror.plugin_actions().iter().filter(|action| action.run_on == ActionRunOn::Pane);
-        let workstation_actions = workstation.iter().flat_map(|(_, actions)| actions.iter());
+        let on_workstation = workstation.iter().flat_map(|(owner, actions)| {
+            let context = ActionMenuContext { owned: *owner == daemon, ..context };
+            actions.iter().map(move |action| (action, context))
+        });
         items.extend(
             pane_actions
-                .chain(workstation_actions)
-                .filter(|action| {
-                    action.appears_in(menu, context)
+                .map(|action| (action, context))
+                .chain(on_workstation)
+                .filter(|(action, context)| {
+                    action.appears_in(menu, *context)
                         && (action.run_on == ActionRunOn::Pane || offered.insert(action.id.clone()))
                 })
-                .map(|action| {
+                .map(|(action, context)| {
                     let title = if action.title.is_empty() { &action.id } else { &action.title };
                     (
                         title.clone(),
@@ -495,26 +506,36 @@ pub(crate) fn catalog_actions(window: WindowId) -> Vec<crate::proto::CatalogActi
                 menus: Some(crate::proto::PluginActionStrings {
                     values: action.menus.iter().map(|menu| menu.as_str().to_owned()).collect(),
                 }),
-                when: action.when.as_ref().map(|when| crate::proto::PluginActionWhen {
-                    kind: when.kind.map(|kind| kind.as_str().to_owned()),
-                    harness: when
-                        .harness
-                        .clone()
-                        .map(|values| crate::proto::PluginActionStrings { values }),
-                    state: when.state.as_ref().map(|states| crate::proto::PluginActionStrings {
-                        values: states.iter().map(|state| state.as_str().to_owned()).collect(),
-                    }),
-                    floating: when.floating,
-                    hidden: when.hidden,
-                    quiet: when.quiet,
-                    daemon: when.daemon.clone(),
-                    has_decoration: when.has_decoration.clone(),
-                }),
+                when: action.when.as_ref().map(when_message),
                 run_on: Some(action.run_on.as_str().to_owned()),
             }
         }));
     }
     actions
+}
+
+fn when_message(filter: &PaneFilter) -> crate::proto::PluginActionWhen {
+    use crate::proto::{PluginActionStrings, PluginActionWhen};
+
+    let mut tests = filter.tests().iter().cloned().map(|test| PluginActionWhen {
+        kind: test.kind.map(|kind| kind.as_str().to_owned()),
+        harness: test.harness.map(|values| PluginActionStrings { values }),
+        state: test.state.map(|states| PluginActionStrings {
+            values: states.iter().map(|state| state.as_str().to_owned()).collect(),
+        }),
+        floating: test.floating,
+        hidden: test.hidden,
+        quiet: test.quiet,
+        daemon: test.daemon,
+        has_decoration: test.has_decoration,
+        owned: test.owned,
+        directory: test.directory,
+        parent: test.parent,
+        helper: test.helper,
+        alternatives: Vec::new(),
+    });
+    let first = tests.next().unwrap_or_default();
+    PluginActionWhen { alternatives: tests.collect(), ..first }
 }
 
 /// Whether a plugin on any attached daemon registers the action `id`.

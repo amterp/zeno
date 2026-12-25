@@ -857,9 +857,14 @@ states what should be so for a pane and leaves the timing to the runtime:
 - when the run asked for it with `zeno.again`, or the plugin calls `watch:run(pane)` on what
   `zeno.watch_panes` returned.
 
-The filter takes what `zeno.panes` takes: `owned`, `harness`, `state`, `kind`, `directory`,
-`parent` and `helper`. `zeno.watch(kinds, fn)` is the same for no pane: `fn()` runs once each
-time, and `watch:run()` takes no pane.
+The filter is the one `zeno.panes` and an action's `when` take. Every field given must match, and a
+list of tables matches when any one of them does:
+
+    zeno.panes{ harness = { "claude", "codex" }, directory = "~/src/shop", floating = false }
+    zeno.panes{ { state = "blocked" }, { quiet = false, daemon = "remote" } }
+
+The Lua API reference lists the fields under "Pane filter". `zeno.watch(kinds, fn)` is the same for
+no pane: `fn()` runs once each time, and `watch:run()` takes no pane.
 
 `pane.can`, what the pane's harness lets Zeno do, is `nil` on a pane with no harness: a shell, a
 canvas, a conversation, or a pane whose agent has exited. A watch that matches every pane checks
