@@ -15,6 +15,7 @@ use zeno_core::roster::{Numbering, Roster, RosterTab, TabStep};
 use crate::ffi;
 use crate::proto::{Event, Names, RaiseWindow, ReopenWindow, Request, event, request};
 
+use super::window::LeavingConversation;
 use super::{
     Mirror, SESSION, Session, Window, WindowId, announce_roster, bring_back_tab_of,
     daemon_holding_tab, is_attaching, is_hidden, publish, set_floating, window_name,
@@ -400,6 +401,68 @@ pub(super) fn give_the_keyboard_back(
         .collect();
     for (region, pane) in back {
         window.composition.focus_in_tab(region, pane);
+    }
+}
+
+impl Session {
+    /// The conversations the keyboard is on whose tabs have closed. A daemon says that a tab closed
+    /// before it says what became of the pane, and moving or hiding the pane begins the same way.
+    pub(super) fn conversations_losing_their_tab(
+        &self,
+        daemon: &DaemonId,
+    ) -> Vec<(WindowId, LeavingConversation)> {
+        let Some(backend) = self.backends.get(daemon) else { return Vec::new() };
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        if !mirror.is_complete() {
+            return Vec::new();
+        }
+        let left = |window: &Window| {
+            let pane = window.keyboard().filter(|pane| &pane.daemon == daemon)?;
+            let tab = window.composition.showing().filter(|tab| mirror.tab(tab).is_none())?;
+            let is_conversation =
+                mirror.pane(&pane.pane).is_some_and(|held| held.kind.conversation().is_some())
+                    || window.conversations.values().any(|shown| shown.pane == pane);
+            is_conversation.then(|| LeavingConversation {
+                pane,
+                tab: tab.clone(),
+                history: window.focus_history.clone(),
+                fell_to: None,
+            })
+        };
+        self.windows.iter().filter_map(|(id, window)| Some((id, left(window)?))).collect()
+    }
+
+    /// Puts the keyboard back where it was before a conversation in a tab of its own, once the
+    /// conversation has closed, unless somebody has moved the keyboard since.
+    pub(super) fn return_from_conversations(&mut self, daemon: &DaemonId) {
+        let windows: Vec<WindowId> = self.windows.iter().map(|(id, _)| id).collect();
+        for window in windows {
+            let Some(left) = &self.windows[window].leaving else { continue };
+            if &left.pane.daemon != daemon {
+                continue;
+            }
+            let Some(backend) = self.backends.get(daemon) else { continue };
+            let still_in = poison::lock(&backend.mirror, "mirror")
+                .pane(&left.pane.pane)
+                .map(|held| held.tab.clone());
+            if still_in.as_ref() == Some(&left.tab) {
+                continue;
+            }
+            let Some(mut left) = self.windows[window].leaving.take() else { continue };
+            if still_in.is_some() || self.keyboard_key(window) != left.fell_to {
+                continue;
+            }
+            left.history.forget(&left.pane);
+            let back =
+                left.history.latest_first().find(|pane| self.reachable(window, pane)).cloned();
+            let Some(back) = back else { continue };
+            if self.windows[window].window_float(&back).is_some() {
+                self.windows[window].float_keyboard = Some(back);
+            } else if self.point_keyboard_at(window, &back.daemon, &back.pane).is_err() {
+                continue;
+            }
+            self.windows[window].focus_history = left.history;
+        }
     }
 }
 

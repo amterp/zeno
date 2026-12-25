@@ -812,7 +812,13 @@ impl Session {
     fn reconcile(&mut self, daemon: &DaemonId) {
         self.settle_holding(daemon);
         self.part_ways(daemon);
+        let leaving = self.conversations_losing_their_tab(daemon);
         self.prune(daemon);
+        for (window, mut left) in leaving {
+            left.fell_to = self.keyboard_key(window);
+            self.windows[window].leaving = Some(left);
+        }
+        self.return_from_conversations(daemon);
         workspace_sync::notice_emptied(self);
     }
 
