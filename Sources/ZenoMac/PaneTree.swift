@@ -79,6 +79,9 @@ public struct WindowContents: Equatable {
       + (floating + windowFloating).filter { !$0.minimized }.flatMap { $0.leaf.leaves }
   }
 
+  /// Every float drawn, from the back: the tab's own, then the window's over them.
+  var shownFloats: [FloatingPane] { (floating + windowFloating).filter { !$0.minimized } }
+
   /// The panes drawn floating over the window, which a tab switch leaves on screen.
   public var windowFloatingPanes: Set<PaneKey> {
     Set(windowFloating.filter { !$0.minimized }.flatMap { $0.leaf.leaves }.map(\.key))

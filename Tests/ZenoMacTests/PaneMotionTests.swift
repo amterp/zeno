@@ -1,0 +1,235 @@
+import AppKit
+import Testing
+
+@testable import ZenoMac
+
+private func local(_ pane: String) -> PaneKey { PaneKey(daemon: "local", pane: pane) }
+
+private func leaf(_ id: String) -> PaneTree {
+  .pane(.init(daemon: "local", paneID: id, linkSocketPath: "/tmp/\(id).sock", bridgeRestarts: 0))
+}
+
+private func columns(_ first: String, _ second: String, _ ratio: CGFloat = 0.5) -> PaneTree {
+  .split(axis: .columns, ratio: ratio, first: leaf(first), second: leaf(second))
+}
+
+private func float(_ id: String, x: CGFloat = 0.25) -> FloatingPane {
+  FloatingPane(
+    key: local(id), leaf: leaf(id), bounds: CGRect(x: x, y: 0.25, width: 0.5, height: 0.5),
+    minimized: false)
+}
+
+private func running(_ action: String, on pane: String) -> Zeno_Request {
+  var request = Zeno_Request()
+  request.runAction.action = "core.\(action)"
+  request.runAction.daemonID = "local"
+  request.runAction.pane = pane
+  return request
+}
+
+@MainActor
+extension AnimationFixture {
+  fileprivate func target(_ pane: String, in tree: PaneTree) -> CGRect {
+    let index = tree.leaves.firstIndex { $0.key == local(pane) } ?? 0
+    return tree.frames(in: tab.bounds).panes[index].frame
+  }
+
+  /// The pane a click at `point` in the tab reaches.
+  fileprivate func pane(at point: CGPoint) -> String? {
+    var view = tab.hitTest(tab.convert(point, to: tab.superview))
+    while let candidate = view {
+      if let chrome = candidate as? PaneChrome {
+        return ["a", "b", "c"].first { tab.chrome(for: local($0)) === chrome } ?? "covered"
+      }
+      view = candidate.superview
+    }
+    return nil
+  }
+
+  /// Whether `front` is drawn over `back`.
+  fileprivate func draws(_ front: NSView, over back: NSView) -> Bool {
+    let order = tab.subviews
+    guard let above = order.firstIndex(where: { $0 === front }),
+      let below = order.firstIndex(where: { $0 === back })
+    else { return false }
+    return above > below
+  }
+}
+
+/// Between where it started and where it goes, and at neither.
+private func midway(_ drawn: CGRect, _ from: CGRect, _ to: CGRect) -> Bool {
+  func within(_ value: CGFloat, _ start: CGFloat, _ end: CGFloat) -> Bool {
+    value >= min(start, end) - 0.001 && value <= max(start, end) + 0.001
+  }
+  return drawn != from && drawn != to && within(drawn.minX, from.minX, to.minX)
+    && within(drawn.minY, from.minY, to.minY) && within(drawn.maxX, from.maxX, to.maxX)
+    && within(drawn.maxY, from.maxY, to.maxY)
+}
+
+@Suite("zooming a pane", .ownsTheSeam)
+@MainActor
+struct ZoomMotionTests {
+  @Test("every way of asking for a zoom animates")
+  func requests() {
+    var set = Zeno_Request()
+    set.zoomPane = Zeno_ZoomPane()
+    #expect(PaneAnimationAction(set) == .rearrange())
+    for action in ["zoom", "add_pane_to_zoom", "remove_pane_from_zoom", "unzoom_tab"] {
+      #expect(PaneAnimationAction(running(action, on: "a")) == .rearrange(moved: local("a")))
+    }
+    #expect(PaneAnimationAction(running("copy_mode", on: "a")) == nil)
+  }
+
+  @Test("grows it over its neighbors, which stay drawn until it has covered them")
+  func zoomCovers() throws {
+    let fixture = AnimationFixture()
+    let tiled = columns("a", "b")
+    fixture.show(tiled)
+    let from = fixture.target("a", in: tiled)
+    let neighbor = try fixture.clip("b")
+    let a = try #require(fixture.recordings["a"])
+    let b = try #require(fixture.recordings["b"])
+    a.frameSizes = []
+    b.frameSizes = []
+
+    fixture.perform(.rearrange()) {
+      fixture.show(leaf("a"), zoomed: ["a"], covered: ["b"], keyboard: "a")
+    }
+    let clip = try fixture.clip("a")
+    #expect(clip.frame == from)
+    #expect(fixture.tab.chrome(for: local("a"))?.frame.size == fixture.tab.bounds.size)
+    fixture.advance(by: 0.03)
+    #expect(midway(clip.frame, from, fixture.tab.bounds))
+    #expect(neighbor.superview === fixture.tab && !fixture.parked.contains(local("b")))
+    #expect(fixture.draws(clip, over: neighbor))
+    #expect(fixture.pane(at: CGPoint(x: 10, y: 300)) == "a")
+    #expect(fixture.pane(at: CGPoint(x: 790, y: 300)) == nil, "a pane on its way out took a click")
+
+    fixture.advance(by: 0.2)
+    #expect(clip.frame == fixture.tab.bounds)
+    #expect(fixture.parked == [local("b")])
+    #expect(neighbor.superview == nil && fixture.departures.isEmpty)
+    #expect(a.frameSizes.count == 1)
+    #expect(b.frameSizes.isEmpty)
+  }
+
+  @Test("shrinks back over its neighbors, and resizes its terminal once, at the end")
+  func unzoomUncovers() throws {
+    let fixture = AnimationFixture()
+    let tiled = columns("a", "b")
+    fixture.show(tiled)
+    fixture.show(leaf("a"), zoomed: ["a"], covered: ["b"])
+    let a = try #require(fixture.recordings["a"])
+    let b = try #require(fixture.recordings["b"])
+    let full = a.frame.size
+    a.frameSizes = []
+    b.frameSizes = []
+
+    fixture.perform(.rearrange()) { fixture.show(tiled) }
+    let clip = try fixture.clip("a")
+    #expect(clip.frame == fixture.tab.bounds)
+    fixture.advance(by: 0.1)
+    #expect(midway(clip.frame, fixture.tab.bounds, fixture.target("a", in: tiled)))
+    #expect(a.frame.size == full && a.frameSizes.isEmpty)
+    #expect(try fixture.draws(clip, over: fixture.clip("b")))
+    #expect(try fixture.clip("b").frame == fixture.target("b", in: tiled))
+    #expect(fixture.pane(at: CGPoint(x: 790, y: 300)) == "b")
+
+    fixture.advance(by: 0.11)
+    fixture.tab.layoutSubtreeIfNeeded()
+    #expect(clip.frame == fixture.target("a", in: tiled))
+    #expect(fixture.tab.chrome(for: local("a"))?.frame.size == clip.frame.size)
+    fixture.tab.chrome(for: local("a"))?.layoutSubtreeIfNeeded()
+    #expect(a.frameSizes.count == 1)
+    #expect(b.frameSizes.isEmpty)
+  }
+
+  @Test("turns back from where it is drawn when unzoomed partway")
+  func reverses() throws {
+    let fixture = AnimationFixture()
+    let tiled = columns("a", "b")
+    fixture.show(tiled)
+    fixture.perform(.rearrange()) {
+      fixture.show(leaf("a"), zoomed: ["a"], covered: ["b"])
+    }
+    fixture.advance(by: 0.05)
+    let drawn = try fixture.clip("a").frame
+    let neighbor = try #require(fixture.tab.chrome(for: local("a")))
+
+    fixture.perform(.rearrange()) { fixture.show(tiled) }
+    #expect(try fixture.clip("a").frame == drawn)
+    #expect(fixture.parked.isEmpty)
+    #expect(fixture.tab.chrome(for: local("a")) === neighbor)
+    fixture.advance(by: 0.21)
+    fixture.tab.layoutSubtreeIfNeeded()
+    for pane in ["a", "b"] {
+      let clip = try fixture.clip(pane)
+      #expect(clip.frame == fixture.target(pane, in: tiled))
+      #expect(!clip.ignoresClicks)
+      #expect(fixture.tab.chrome(for: local(pane))?.frame.size == clip.frame.size)
+    }
+    #expect(fixture.departures.isEmpty)
+  }
+
+  @Test("fades the zoomed pane in, and its picture out", arguments: [true, false])
+  func blooms(zooming: Bool) throws {
+    let fixture = AnimationFixture(style: .bloom)
+    let tiled = columns("a", "b")
+    let zoom = { fixture.show(leaf("a"), zoomed: ["a"], covered: ["b"]) }
+    fixture.show(tiled)
+    if zooming {
+      fixture.perform(.rearrange(), zoom)
+      let clip = try fixture.clip("a")
+      #expect(clip.alphaValue == 0)
+      fixture.advance(by: 0.05)
+      #expect(clip.alphaValue > 0 && clip.alphaValue < 1)
+      #expect(!fixture.parked.contains(local("b")))
+      fixture.advance(by: 0.06)
+      #expect(clip.alphaValue == 1 && clip.frame == fixture.tab.bounds)
+      #expect(fixture.parked == [local("b")])
+    } else {
+      zoom()
+      fixture.perform(.rearrange()) { fixture.show(tiled) }
+      let picture = try #require(fixture.departures.first)
+      #expect(picture.frame == fixture.tab.bounds && picture.alphaValue == 1)
+      #expect(try fixture.clip("a").frame == fixture.target("a", in: tiled))
+      fixture.advance(by: 0.05)
+      #expect(picture.alphaValue < 1)
+      fixture.advance(by: 0.06)
+    }
+    #expect(fixture.departures.isEmpty)
+  }
+
+  enum Interruption: CaseIterable { case tab, close, resize, reduceMotion, publish }
+
+  @Test(
+    "leaves nothing behind when something else happens partway", arguments: Interruption.allCases)
+  func interrupted(by interruption: Interruption) throws {
+    let fixture = AnimationFixture()
+    fixture.show(columns("a", "b"))
+    let zoomed = { fixture.show(leaf("a"), zoomed: ["a"], covered: ["b"]) }
+    fixture.perform(.rearrange(), zoomed)
+    fixture.advance(by: 0.05)
+    switch interruption {
+    case .tab: fixture.show(leaf("c"), tab: "another", covered: ["a", "b"])
+    case .close: fixture.perform(.close(local("a"))) { fixture.show(leaf("b")) }
+    case .resize:
+      fixture.tab.setFrameSize(CGSize(width: 640, height: 480))
+      fixture.tab.layoutSubtreeIfNeeded()
+    case .reduceMotion:
+      fixture.tab.reduceMotion = { true }
+      fixture.tab.respectReduceMotion()
+    case .publish:
+      zoomed()
+      #expect(try fixture.clip("a").frame != fixture.tab.bounds, "a publish cut the zoom short")
+    }
+    fixture.advance(by: 0.3)
+    fixture.tab.layoutSubtreeIfNeeded()
+    let clip = try fixture.clip(
+      interruption == .tab ? "c" : interruption == .close ? "b" : "a")
+    #expect(clip.frame == fixture.tab.bounds && !clip.ignoresClicks)
+    #expect(clip.subviews.first?.frame.size == clip.frame.size)
+    #expect(fixture.departures.isEmpty)
+    #expect(fixture.tab.subviews.compactMap { $0 as? PaneClipView } == [clip])
+  }
+}
