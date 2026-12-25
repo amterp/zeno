@@ -1536,6 +1536,39 @@ fn a_post_to_a_closed_pane_rings_the_agent_it_reopens_with() {
     assert!(rung[1].starts_with(&format!("[zeno] {group}: 1 new")), "{rung:?}");
 }
 
+/// A new daemon owes the agent of a closed pane the wake the old one did, whether it was told so
+/// or, taking over from a daemon too old to say, has to work it out. So does the old daemon when
+/// the new one fails.
+#[test]
+fn a_post_to_a_closed_pane_rings_the_agent_it_reopens_with_after_a_handoff() {
+    for (fault, came) in [
+        ("", proto::Outcome::Done),
+        ("legacy-session-state", proto::Outcome::Done),
+        ("exit-before-ready", proto::Outcome::Refused),
+    ] {
+        let mut agent = Agent::in_a_pane_with(&[("ZENO_DAEMON_HANDOFF_FAULT", fault)]);
+        agent.reports_session("s-1");
+        until_saved(&agent.daemon, "s-1");
+        crate::reopen::set_reopen_closed(&mut agent.control, 10);
+        agent.daemon.set_agent_state("p1", proto::AgentState::Blocked);
+        agent.post("p1", "a brief");
+        let group = agent.pair("p1");
+        crate::reopen::close(&mut agent.control, "p1");
+        agent.pass(QUIET, 2);
+
+        let answer = agent.daemon.replace(None);
+        assert_eq!(answer.outcome(), came, "{fault}: {}", answer.reason);
+        agent.control = agent.daemon.connect();
+        agent.pass(QUIET, 2);
+
+        crate::reopen::reopened(&mut agent.control, "p1", "t9");
+        agent.daemon.until_agent_started("p1", proto::AgentState::Idle);
+        agent.daemon.advance(QUIET);
+        let rung = agent.until_rung(1);
+        assert!(rung[0].starts_with(&format!("[zeno] {group}: 1 new")), "{fault}: {rung:?}");
+    }
+}
+
 /// A wake still waiting when its agent's pane closes rings the agent the pane reopens with, once,
 /// and until then nobody is told it was rung.
 #[test]
