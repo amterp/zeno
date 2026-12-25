@@ -53,7 +53,7 @@
     "kind": "label",
     "text": "Forwarding {address}…",
     "when": "A canvas opens a localhost page on an SSH machine and Zeno is connecting its port to this Mac.",
-    "source": "Sources/ZenoMac/CanvasView.swift:1039"
+    "source": "Sources/ZenoMac/CanvasView.swift:1069"
   },
   {
     "id": "canvas.web.failed",
@@ -61,7 +61,7 @@
     "kind": "error",
     "text": "This page did not load: {reason}",
     "when": "A web page canvas could not load its page.",
-    "source": "Sources/ZenoMac/CanvasView.swift:1001"
+    "source": "Sources/ZenoMac/CanvasView.swift:1031"
   },
   {
     "id": "canvas.web.unshowable",
@@ -69,7 +69,7 @@
     "kind": "error",
     "text": "A canvas does not download files or show this kind of file.",
     "when": "A link in a web page canvas leads to a download or a kind of file it cannot show.",
-    "source": "Sources/ZenoMac/CanvasView.swift:1004"
+    "source": "Sources/ZenoMac/CanvasView.swift:1034"
   },
   {
     "id": "canvas.web.no-forward",
@@ -77,7 +77,7 @@
     "kind": "error",
     "text": "The page's port was not forwarded.",
     "when": "Zeno could not connect the SSH machine's port and has no reason to give.",
-    "source": "Sources/ZenoMac/CanvasView.swift:1093"
+    "source": "Sources/ZenoMac/CanvasView.swift:1123"
   },
   {
     "id": "canvas.web.open-browser",
@@ -93,7 +93,7 @@
     "kind": "error",
     "text": "could not start forwarding the page: {error}",
     "when": "Zeno could not begin connecting the page's port to this Mac.",
-    "source": "crates/zeno-seam/src/handler.rs:4878"
+    "source": "crates/zeno-seam/src/handler.rs:4947"
   },
   {
     "id": "canvas.web.policy",
@@ -101,7 +101,7 @@
     "kind": "body",
     "text": "This canvas holds a web page, which canvas_policy = \"{policy}\" in config.toml keeps Zeno from loading. Set it to \"unrestricted\" to load the page here. zeno canvas read prints its URL.",
     "when": "Your config's canvas_policy keeps web pages from loading, so the canvas shows this instead.",
-    "source": "crates/zeno-core/src/canvas.rs:457"
+    "source": "crates/zeno-core/src/canvas.rs:488"
   },
   {
     "id": "canvas.fail.read",
@@ -109,7 +109,7 @@
     "kind": "error",
     "text": "Could not read the canvas page.",
     "when": "Zeno could not get the canvas's contents from its machine.",
-    "source": "Sources/ZenoMac/CanvasView.swift:711"
+    "source": "Sources/ZenoMac/CanvasView.swift:741"
   },
   {
     "id": "canvas.fail.rules",
@@ -117,7 +117,7 @@
     "kind": "error",
     "text": "Could not install the canvas content rules.",
     "when": "Zeno could not set up the rules that limit what a canvas may load.",
-    "source": "Sources/ZenoMac/CanvasView.swift:725"
+    "source": "Sources/ZenoMac/CanvasView.swift:755"
   },
   {
     "id": "canvas.fail.display",
@@ -125,7 +125,7 @@
     "kind": "error",
     "text": "Could not display the canvas page.",
     "when": "The canvas's contents arrived but could not be drawn.",
-    "source": "Sources/ZenoMac/CanvasView.swift:750"
+    "source": "Sources/ZenoMac/CanvasView.swift:780"
   },
   {
     "id": "canvas.fail.stopped",
@@ -133,7 +133,7 @@
     "kind": "error",
     "text": "The canvas web content stopped.",
     "when": "The canvas's page crashed, was reloaded, and crashed again.",
-    "source": "Sources/ZenoMac/CanvasView.swift:650"
+    "source": "Sources/ZenoMac/CanvasView.swift:680"
   },
   {
     "id": "canvas.image.actual-size",
@@ -141,7 +141,7 @@
     "kind": "tooltip",
     "text": "Show image at actual size",
     "when": "Names the image itself for VoiceOver as something to click to see it at full size.",
-    "source": "crates/zeno-core/src/canvas.rs:429"
+    "source": "crates/zeno-core/src/canvas.rs:467"
   },
   {
     "id": "canvas.image.alt",
@@ -149,7 +149,7 @@
     "kind": "tooltip",
     "text": "Canvas image",
     "when": "VoiceOver reads the picture in an image canvas.",
-    "source": "crates/zeno-core/src/canvas.rs:430"
+    "source": "crates/zeno-core/src/canvas.rs:468"
   },
   {
     "id": "canvas.script.one",
@@ -197,7 +197,7 @@
     "kind": "error",
     "text": "could not load {address}",
     "when": "A script the page asked for could not be loaded.",
-    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:894"
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:1012"
   },
   {
     "id": "canvas.script.unreadable",
@@ -205,7 +205,7 @@
     "kind": "error",
     "text": "a rejection whose reason could not be read",
     "when": "The page failed with an error Zeno could not read.",
-    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:887"
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:1005"
   },
   {
     "id": "canvas.script.dismiss",
@@ -221,7 +221,7 @@
     "kind": "body",
     "text": "{site} says:\n\n{message}",
     "when": "A web page canvas opens a JavaScript dialog. The site is named first.",
-    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:1566"
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:1684"
   },
   {
     "id": "canvas.dialog.ok",

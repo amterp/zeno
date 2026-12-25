@@ -824,6 +824,14 @@
     "source": "crates/zeno-cli/src/args.rs:2309"
   },
   {
+    "id": "cli.help.canvas-scroll",
+    "group": "zeno canvas --help",
+    "kind": "cli",
+    "text": "Scroll a canvas's page, and print where it is now",
+    "when": "You run `zeno canvas --help`. This is the line beside `scroll`.",
+    "source": "crates/zeno-cli/src/args.rs:2324"
+  },
+  {
     "id": "cli.help.canvas-emit",
     "group": "zeno canvas --help",
     "kind": "cli",
@@ -1309,7 +1317,7 @@
     "kind": "error",
     "text": "nothing is listening on {path} ({error}).",
     "when": "The window a command was meant for has no socket listening.",
-    "source": "crates/zeno-cli/src/dial.rs:442"
+    "source": "crates/zeno-cli/src/dial.rs:453"
   },
   {
     "id": "cli.no-window.silent",
@@ -1317,7 +1325,7 @@
     "kind": "error",
     "text": "the window at {path} took the connection and did not answer within {waited}, so nothing was sent to it. Its machine may be asleep - a laptop forwarding the window over ssh is the usual case - or the app is hung.",
     "when": "The window took the connection and did not answer, as when a laptop is asleep.",
-    "source": "crates/zeno-cli/src/dial.rs:445"
+    "source": "crates/zeno-cli/src/dial.rs:388"
   },
   {
     "id": "cli.no-window.hung-up",
@@ -1325,7 +1333,7 @@
     "kind": "error",
     "text": "the window at {path} hung up without answering ({detail}), as a window that is quitting does.",
     "when": "The window closed the connection without answering.",
-    "source": "crates/zeno-cli/src/dial.rs:450"
+    "source": "crates/zeno-cli/src/dial.rs:461"
   },
   {
     "id": "cli.no-window.not-permitted",
@@ -1333,7 +1341,7 @@
     "kind": "error",
     "text": "{what} is there, but this process is not permitted to connect to it ({error}), so nothing was sent. An agent's sandbox refusing local sockets is the usual cause - Codex's workspace-write and read-only sandboxes refuse every one - and otherwise the socket's permissions do not let this user in. Let the sandbox reach the network (for Codex, `network_access = true` under `[sandbox_workspace_write]` in ~/.codex/config.toml; `zeno docs harnesses`), or run this outside the sandbox.",
     "when": "A sandbox or the socket's permissions keep the command from reaching Zeno.",
-    "source": "crates/zeno-cli/src/dial.rs:464"
+    "source": "crates/zeno-cli/src/dial.rs:475"
   },
   {
     "id": "cli.no-window.named",
@@ -1341,7 +1349,7 @@
     "kind": "error",
     "text": " That is where --socket said to look, so no other window was tried.",
     "when": "Added when you named the window with --socket.",
-    "source": "crates/zeno-cli/src/dial.rs:495"
+    "source": "crates/zeno-cli/src/dial.rs:506"
   },
   {
     "id": "cli.no-window.pane-outlived",
@@ -1349,7 +1357,7 @@
     "kind": "error",
     "text": "nothing is listening on {path} ({error}), which is the window $ZENO_SOCKET names, and no other window of Zeno answered beside it.{also} That window has quit, and this pane outlived it - the pane's daemon kept it running. Open Zeno again, or name a window with --socket.",
     "when": "You run a command in a pane whose window has quit, and no other window is open.",
-    "source": "crates/zeno-cli/src/dial.rs:680"
+    "source": "crates/zeno-cli/src/dial.rs:692"
   },
   {
     "id": "cli.no-window.own-window",
@@ -1357,7 +1365,7 @@
     "kind": "error",
     "text": "{why} That is the window $ZENO_SOCKET names, and no other window of Zeno answered beside it.{also} Name a window with --socket to ask another.",
     "when": "The window a pane belongs to does not answer properly, and no other window does.",
-    "source": "crates/zeno-cli/src/dial.rs:686"
+    "source": "crates/zeno-cli/src/dial.rs:697"
   },
   {
     "id": "cli.no-window.no-socket-in-pane",
@@ -1365,7 +1373,7 @@
     "kind": "error",
     "text": "no Zeno window answered. $ZENO_SOCKET is not set in this pane ({pane}) - a pane restored after its daemon restarted has none, and so does a program that cleared its environment - so the windows under {state} and beside this machine's zeno-daemon were asked, and none answered.{also} Open Zeno, or name a window with --socket.",
     "when": "You run a command in a pane that came back after a daemon restart, and no window is open.",
-    "source": "crates/zeno-cli/src/dial.rs:694"
+    "source": "crates/zeno-cli/src/dial.rs:707"
   },
   {
     "id": "cli.no-window.none",
@@ -1373,7 +1381,7 @@
     "kind": "error",
     "text": "no Zeno window is listening. $ZENO_SOCKET is not set, so this is not running in a pane Zeno made, and nothing under {state} answered.{also} Open Zeno, or name a window with --socket.",
     "when": "You run a command outside Zeno and no window is open.",
-    "source": "crates/zeno-cli/src/dial.rs:701"
+    "source": "crates/zeno-cli/src/dial.rs:712"
   },
   {
     "id": "cli.no-window.also-silent",
@@ -1381,7 +1389,7 @@
     "kind": "error",
     "text": " {paths} took the connection and did not answer within {waited}, so nothing was sent there either.",
     "when": "Added when other windows took the connection and did not answer.",
-    "source": "crates/zeno-cli/src/dial.rs:671"
+    "source": "crates/zeno-cli/src/dial.rs:682"
   },
   {
     "id": "cli.no-window.what-still-works",
@@ -1389,7 +1397,7 @@
     "kind": "error",
     "text": "Without one, `zeno window`, `zeno daemons`, the canvas commands other than `screenshot` and the pane verbs that make, name, read, type into, wait on, compact, clear, restart, mark unread, hide, show, quiet and close panes on this machine still work, answered by its zeno-daemon or the records beside it; the rest is about what only a window holds: its tabs, its keyboard and what it has on screen.",
     "when": "Added when a command needs a window and none is open.",
-    "source": "crates/zeno-cli/src/lib.rs:1034"
+    "source": "crates/zeno-cli/src/lib.rs:1035"
   },
   {
     "id": "cli.no-window.flag",
@@ -1397,7 +1405,7 @@
     "kind": "error",
     "text": "--no-window asks this machine's zeno-daemon, and this needs a window. {without_a_window}",
     "when": "You add --no-window to a command that only a window can carry out.",
-    "source": "crates/zeno-cli/src/lib.rs:1052"
+    "source": "crates/zeno-cli/src/lib.rs:1053"
   },
   {
     "id": "cli.no-window.daemon-too",
@@ -1405,7 +1413,7 @@
     "kind": "error",
     "text": "{window} This machine's zeno-daemon could have answered instead, and did not either: {daemon}",
     "when": "No window answers, and this machine's daemon does not either.",
-    "source": "crates/zeno-cli/src/lib.rs:1026"
+    "source": "crates/zeno-cli/src/lib.rs:1027"
   },
   {
     "id": "cli.no-window.passed-over",
@@ -1413,7 +1421,7 @@
     "kind": "cli",
     "text": "the window at {path} took the connection and did not answer within 2s - its machine may be asleep - so this machine's zeno-daemon answered instead.",
     "when": "The window did not answer in time, so the daemon answered in its place.",
-    "source": "crates/zeno-cli/src/dial.rs:724"
+    "source": "crates/zeno-cli/src/dial.rs:735"
   },
   {
     "id": "cli.no-window.unknown",
@@ -1421,7 +1429,7 @@
     "kind": "error",
     "text": "a window accepted the connection for {name} and did not answer. The request may have taken effect",
     "when": "A window took a request and never answered it, so it may have happened.",
-    "source": "crates/zeno-cli/src/lib.rs:932"
+    "source": "crates/zeno-cli/src/lib.rs:933"
   },
   {
     "id": "cli.no-window.gone-meanwhile",
@@ -1429,7 +1437,7 @@
     "kind": "error",
     "text": "the window at {path} answered a moment ago and now cannot be reached ({error}), so nothing was sent. It is most likely quitting; run this again.",
     "when": "The window quit between being found and being asked.",
-    "source": "crates/zeno-cli/src/dial.rs:407"
+    "source": "crates/zeno-cli/src/dial.rs:418"
   },
   {
     "id": "cli.no-window.no-daemon-attached",
@@ -1437,7 +1445,7 @@
     "kind": "cli",
     "text": "no daemon is attached, so this window is showing nothing",
     "when": "You run `zeno window` and the window has no daemon.",
-    "source": "crates/zeno-cli/src/render.rs:1030"
+    "source": "crates/zeno-cli/src/render.rs:1126"
   },
   {
     "id": "cli.window-answer.never-came",
@@ -1453,7 +1461,7 @@
     "kind": "error",
     "text": "the window at {path} accepted a connection and then would not take the request ({error}). Either it is shutting down, or something else is listening on that path.",
     "when": "The window accepted the connection and then would not take the request.",
-    "source": "crates/zeno-cli/src/dial.rs:314"
+    "source": "crates/zeno-cli/src/dial.rs:315"
   },
   {
     "id": "cli.window-answer.unreadable",
@@ -1485,7 +1493,7 @@
     "kind": "error",
     "text": "this request is {bytes} bytes and a window reads at most {largest_message}, so nothing was sent. A `pane send --file` of a large file is the usual way to get here; send a pointer to the file instead, such as `read <path> and follow it`.",
     "when": "You send a very large file into a pane.",
-    "source": "crates/zeno-cli/src/dial.rs:343"
+    "source": "crates/zeno-cli/src/dial.rs:388"
   },
   {
     "id": "cli.window-answer.old-window",
@@ -1501,7 +1509,7 @@
     "kind": "error",
     "text": "{count} Zeno apps are listening and none of them holds pane {pane}: {paths}. `zeno window` run outside every pane lists what each holds; pick one with --socket.",
     "when": "Several Zeno apps are open and none holds the pane you named.",
-    "source": "crates/zeno-cli/src/dial.rs:550"
+    "source": "crates/zeno-cli/src/dial.rs:561"
   },
   {
     "id": "cli.several.tab",
@@ -1509,7 +1517,7 @@
     "kind": "error",
     "text": "{count} Zeno apps are listening and none of them holds tab {tab}: {paths}. `zeno window` run outside every pane lists what each holds; pick one with --socket.",
     "when": "Several Zeno apps are open and none holds the tab you named.",
-    "source": "crates/zeno-cli/src/dial.rs:555"
+    "source": "crates/zeno-cli/src/dial.rs:566"
   },
   {
     "id": "cli.several.unclear",
@@ -1517,7 +1525,7 @@
     "kind": "error",
     "text": "{count} Zeno apps are listening and nothing says which one this is about: {paths}. Run this inside one of their panes, where $ZENO_SOCKET names it, or pick one with --socket.",
     "when": "Several Zeno apps are open and nothing says which you mean.",
-    "source": "crates/zeno-cli/src/dial.rs:560"
+    "source": "crates/zeno-cli/src/dial.rs:572"
   },
   {
     "id": "cli.no-daemon.none",
@@ -1677,7 +1685,7 @@
     "kind": "error",
     "text": "--window {window} names the window a command is about, so nothing was done: {instead}.",
     "when": "You give --window to a command that is not about one window.",
-    "source": "crates/zeno-cli/src/args.rs:3227"
+    "source": "crates/zeno-cli/src/args.rs:3265"
   },
   {
     "id": "cli.flags.window.reopen",
@@ -1685,7 +1693,7 @@
     "kind": "error",
     "text": "`zeno window reopen` takes the window as its argument: `zeno window reopen {window}`",
     "when": "Why --window was refused: `zeno window reopen` takes the name itself.",
-    "source": "crates/zeno-cli/src/args.rs:3234"
+    "source": "crates/zeno-cli/src/args.rs:3272"
   },
   {
     "id": "cli.flags.window.msg",
@@ -1693,7 +1701,7 @@
     "kind": "error",
     "text": "`zeno msg` reaches an agent by its pane on every machine, whichever window shows it",
     "when": "Why --window was refused: messages are not about a window.",
-    "source": "crates/zeno-cli/src/args.rs:3238"
+    "source": "crates/zeno-cli/src/args.rs:3276"
   },
   {
     "id": "cli.flags.window.events",
@@ -1701,7 +1709,7 @@
     "kind": "error",
     "text": "`zeno events` reads this machine's daemon API directly rather than a window",
     "when": "Why --window was refused: events come from the daemon.",
-    "source": "crates/zeno-cli/src/args.rs:3242"
+    "source": "crates/zeno-cli/src/args.rs:3280"
   },
   {
     "id": "cli.flags.window.list",
@@ -1709,7 +1717,7 @@
     "kind": "error",
     "text": "`zeno window list` lists every window",
     "when": "Why --window was refused: the list covers every window.",
-    "source": "crates/zeno-cli/src/args.rs:3245"
+    "source": "crates/zeno-cli/src/args.rs:3283"
   },
   {
     "id": "cli.flags.window.new",
@@ -1717,7 +1725,7 @@
     "kind": "error",
     "text": "`zeno window new` opens a window rather than acting in one",
     "when": "Why --window was refused: the command makes a window.",
-    "source": "crates/zeno-cli/src/args.rs:3247"
+    "source": "crates/zeno-cli/src/args.rs:3285"
   },
   {
     "id": "cli.flags.window.harness",
@@ -1725,7 +1733,7 @@
     "kind": "error",
     "text": "`zeno harness list` asks the daemon this pane runs on, whichever window shows it",
     "when": "Why --window was refused: harnesses are the daemon's.",
-    "source": "crates/zeno-cli/src/args.rs:3250"
+    "source": "crates/zeno-cli/src/args.rs:3288"
   },
   {
     "id": "cli.flags.window.detect",
@@ -1733,7 +1741,7 @@
     "kind": "error",
     "text": "`zeno pane detect --screen` reads a saved screen and asks no window",
     "when": "Why --window was refused: the screen comes from a file.",
-    "source": "crates/zeno-cli/src/args.rs:3216"
+    "source": "crates/zeno-cli/src/args.rs:3254"
   },
   {
     "id": "cli.flags.window.float",
@@ -1741,7 +1749,7 @@
     "kind": "error",
     "text": "this command acts on the pane where it already floats",
     "when": "Why --window was refused: a floating pane stays over its own window.",
-    "source": "crates/zeno-cli/src/args.rs:3162"
+    "source": "crates/zeno-cli/src/args.rs:3200"
   },
   {
     "id": "cli.flags.window.other",
@@ -1749,7 +1757,7 @@
     "kind": "error",
     "text": "this command is not about a window",
     "when": "Why --window was refused, for any other command.",
-    "source": "crates/zeno-cli/src/args.rs:3253"
+    "source": "crates/zeno-cli/src/args.rs:3291"
   },
   {
     "id": "cli.flags.empty-name",
@@ -1757,7 +1765,7 @@
     "kind": "error",
     "text": "an empty name is no pane, tab, machine or participant, and nothing was sent. It is refused rather than read as the flag left out, which acts on a default nobody named - the pane this runs in, the one the keyboard is on, that pane's machine, or a whole group. An empty value is usually a shell variable that was never set. `zeno window` lists every pane, tab and machine by name.",
     "when": "You pass an empty name, usually from an unset shell variable.",
-    "source": "crates/zeno-cli/src/args.rs:4212"
+    "source": "crates/zeno-cli/src/args.rs:4250"
   },
   {
     "id": "cli.window.no-window",
@@ -1765,7 +1773,7 @@
     "kind": "cli",
     "text": "no window answered; the zeno-daemon at {socket} holds:",
     "when": "No window is open, so the daemon lists what it holds.",
-    "source": "crates/zeno-cli/src/render.rs:600"
+    "source": "crates/zeno-cli/src/render.rs:615"
   },
   {
     "id": "cli.window.floating",
@@ -1773,7 +1781,7 @@
     "kind": "label",
     "text": "floating over the window",
     "when": "Heads the panes floating over the window.",
-    "source": "crates/zeno-cli/src/render.rs:964"
+    "source": "crates/zeno-cli/src/render.rs:1054"
   },
   {
     "id": "cli.window.hidden",
@@ -1781,7 +1789,7 @@
     "kind": "label",
     "text": "hidden",
     "when": "Heads the panes hidden from every window.",
-    "source": "crates/zeno-cli/src/render.rs:1002"
+    "source": "crates/zeno-cli/src/render.rs:928"
   },
   {
     "id": "cli.window.quick-terminal",
@@ -1789,7 +1797,7 @@
     "kind": "label",
     "text": "Quick Terminal  {callsign} ({pane}) on {daemon}  {visibility}",
     "when": "The quick terminal is open.",
-    "source": "crates/zeno-cli/src/render.rs:1014"
+    "source": "crates/zeno-cli/src/render.rs:1110"
   },
   {
     "id": "cli.window.tab",
@@ -1797,7 +1805,7 @@
     "kind": "label",
     "text": "tab {number}  {tab}  {label}",
     "when": "Starts each tab's line.",
-    "source": "crates/zeno-cli/src/render.rs:1631"
+    "source": "crates/zeno-cli/src/render.rs:1591"
   },
   {
     "id": "cli.window.tab.on-screen",
@@ -1805,7 +1813,7 @@
     "kind": "label",
     "text": "on screen",
     "when": "Marks the tab the window is showing.",
-    "source": "crates/zeno-cli/src/render.rs:1655"
+    "source": "crates/zeno-cli/src/render.rs:1754"
   },
   {
     "id": "cli.window.tab.zoomed",
@@ -1813,7 +1821,7 @@
     "kind": "label",
     "text": "  zoomed ({count} of {tiles}) on {panes}",
     "when": "Marks a tab with zoomed panes.",
-    "source": "crates/zeno-cli/src/render.rs:2509"
+    "source": "crates/zeno-cli/src/render.rs:2608"
   },
   {
     "id": "cli.window.tab.color",
@@ -1821,7 +1829,7 @@
     "kind": "label",
     "text": "color={color}",
     "when": "Marks a tab with a color.",
-    "source": "crates/zeno-cli/src/render.rs:1651"
+    "source": "crates/zeno-cli/src/render.rs:1750"
   },
   {
     "id": "cli.window.layout.zoomed",
@@ -1829,7 +1837,7 @@
     "kind": "label",
     "text": "zoomed on {pane}",
     "when": "Marks a drawn tab that is zoomed on one pane.",
-    "source": "crates/zeno-cli/src/render.rs:1046"
+    "source": "crates/zeno-cli/src/render.rs:1142"
   },
   {
     "id": "cli.window.layout.behind",
@@ -1837,7 +1845,7 @@
     "kind": "label",
     "text": "behind the zoom: {panes}",
     "when": "Lists the panes a zoom hides, in `zeno window --layout`.",
-    "source": "crates/zeno-cli/src/render.rs:1149"
+    "source": "crates/zeno-cli/src/render.rs:1245"
   },
   {
     "id": "cli.window.layout.floating",
@@ -1845,7 +1853,7 @@
     "kind": "label",
     "text": "floating {name} on {daemon} · {width}% × {height}% at {x}%, {y}%{state}",
     "when": "Describes a floating pane in `zeno window --layout`.",
-    "source": "crates/zeno-cli/src/render.rs:1165"
+    "source": "crates/zeno-cli/src/render.rs:1247"
   },
   {
     "id": "cli.window.layout.minimized",
@@ -1853,7 +1861,7 @@
     "kind": "label",
     "text": " · minimized",
     "when": "Marks a floating pane that is minimized.",
-    "source": "crates/zeno-cli/src/render.rs:1158"
+    "source": "crates/zeno-cli/src/render.rs:1254"
   },
   {
     "id": "cli.window.layout.unreachable",
@@ -1861,7 +1869,7 @@
     "kind": "label",
     "text": " · unreachable",
     "when": "Marks a floating pane whose machine cannot be reached.",
-    "source": "crates/zeno-cli/src/render.rs:1160"
+    "source": "crates/zeno-cli/src/render.rs:1256"
   },
   {
     "id": "cli.window.pane.waiting-on",
@@ -1869,7 +1877,7 @@
     "kind": "label",
     "text": " · on {waiting}",
     "when": "Says what a waiting agent is waiting for.",
-    "source": "crates/zeno-cli/src/render.rs:1395"
+    "source": "crates/zeno-cli/src/render.rs:1491"
   },
   {
     "id": "cli.window.pane.exit",
@@ -1877,7 +1885,7 @@
     "kind": "label",
     "text": " · exit {status}{signal}",
     "when": "Says how a crashed agent ended.",
-    "source": "crates/zeno-cli/src/render.rs:1401"
+    "source": "crates/zeno-cli/src/render.rs:1497"
   },
   {
     "id": "cli.window.pane.was",
@@ -1885,7 +1893,7 @@
     "kind": "label",
     "text": "(was {state})",
     "when": "Gives an unreachable pane's last known state.",
-    "source": "crates/zeno-cli/src/render.rs:1681"
+    "source": "crates/zeno-cli/src/render.rs:1780"
   },
   {
     "id": "cli.window.pane.detector",
@@ -1893,7 +1901,7 @@
     "kind": "label",
     "text": "(detector: {state})",
     "when": "A program reports a state other than the one Zeno reads on the screen.",
-    "source": "crates/zeno-cli/src/render.rs:1694"
+    "source": "crates/zeno-cli/src/render.rs:1793"
   },
   {
     "id": "cli.window.pane.unread",
@@ -1901,7 +1909,7 @@
     "kind": "label",
     "text": "({program} has not read {bytes} of input)",
     "when": "A program has stopped reading what is typed.",
-    "source": "crates/zeno-cli/src/render.rs:1699"
+    "source": "crates/zeno-cli/src/render.rs:1798"
   },
   {
     "id": "cli.window.pane.context",
@@ -1909,7 +1917,7 @@
     "kind": "label",
     "text": "{used}% context",
     "when": "Says how full an agent's context is.",
-    "source": "crates/zeno-cli/src/render.rs:1703"
+    "source": "crates/zeno-cli/src/render.rs:1802"
   },
   {
     "id": "cli.window.pane.subagent",
@@ -1917,7 +1925,7 @@
     "kind": "label",
     "text": "1 sub-agent",
     "when": "An agent runs one sub-agent.",
-    "source": "crates/zeno-cli/src/render.rs:1707"
+    "source": "crates/zeno-cli/src/render.rs:1806"
   },
   {
     "id": "cli.window.pane.subagents",
@@ -1925,7 +1933,7 @@
     "kind": "label",
     "text": "{count} sub-agents",
     "when": "An agent runs several sub-agents.",
-    "source": "crates/zeno-cli/src/render.rs:1708"
+    "source": "crates/zeno-cli/src/render.rs:1807"
   },
   {
     "id": "cli.window.pane.covered",
@@ -1933,7 +1941,7 @@
     "kind": "label",
     "text": "(prompt covered by {covered})",
     "when": "A menu or dialog covers an agent's prompt.",
-    "source": "crates/zeno-cli/src/render.rs:1712"
+    "source": "crates/zeno-cli/src/render.rs:1811"
   },
   {
     "id": "cli.window.pane.wake-held",
@@ -1941,7 +1949,7 @@
     "kind": "label",
     "text": "(a wake waits: {held})",
     "when": "A message cannot be delivered to an agent yet.",
-    "source": "crates/zeno-cli/src/render.rs:1715"
+    "source": "crates/zeno-cli/src/render.rs:1814"
   },
   {
     "id": "cli.window.pane.unreadable",
@@ -1949,7 +1957,7 @@
     "kind": "label",
     "text": "(cannot read the screen)",
     "when": "Zeno's rules cannot read an agent's screen.",
-    "source": "crates/zeno-cli/src/render.rs:1718"
+    "source": "crates/zeno-cli/src/render.rs:1817"
   },
   {
     "id": "cli.window.pane.queued",
@@ -1957,7 +1965,7 @@
     "kind": "label",
     "text": "({queued} queued, waiting for {waits})",
     "when": "A compaction, or the prompt after one, waits to be typed.",
-    "source": "crates/zeno-cli/src/render.rs:1728"
+    "source": "crates/zeno-cli/src/render.rs:1827"
   },
   {
     "id": "cli.window.pane.queued-subagent",
@@ -1989,7 +1997,7 @@
     "kind": "label",
     "text": "(adapter not reporting)",
     "when": "An agent's adapter is not installed or not running.",
-    "source": "crates/zeno-cli/src/render.rs:1732"
+    "source": "crates/zeno-cli/src/render.rs:1831"
   },
   {
     "id": "cli.window.pane.bell",
@@ -1997,7 +2005,7 @@
     "kind": "label",
     "text": "(bell)",
     "when": "A pane rang its bell and nobody has looked.",
-    "source": "crates/zeno-cli/src/render.rs:1735"
+    "source": "crates/zeno-cli/src/render.rs:1834"
   },
   {
     "id": "cli.window.pane.progress-failed",
@@ -2005,7 +2013,7 @@
     "kind": "label",
     "text": "(progress failed)",
     "when": "A program in a pane reports that its progress failed.",
-    "source": "crates/zeno-cli/src/render.rs:1739"
+    "source": "crates/zeno-cli/src/render.rs:1838"
   },
   {
     "id": "cli.window.pane.progress",
@@ -2013,7 +2021,7 @@
     "kind": "label",
     "text": "({percent}% done)",
     "when": "A program in a pane reports how far along it is.",
-    "source": "crates/zeno-cli/src/render.rs:1740"
+    "source": "crates/zeno-cli/src/render.rs:1839"
   },
   {
     "id": "cli.window.pane.helper",
@@ -2021,7 +2029,7 @@
     "kind": "label",
     "text": "1 helper",
     "when": "A pane has one helper.",
-    "source": "crates/zeno-cli/src/render.rs:1420"
+    "source": "crates/zeno-cli/src/render.rs:1516"
   },
   {
     "id": "cli.window.pane.helpers",
@@ -2029,7 +2037,7 @@
     "kind": "label",
     "text": "  {count} helpers",
     "when": "A pane has several helpers.",
-    "source": "crates/zeno-cli/src/render.rs:1421"
+    "source": "crates/zeno-cli/src/render.rs:1414"
   },
   {
     "id": "cli.window.pane.hidden-quiet",
@@ -2037,7 +2045,7 @@
     "kind": "label",
     "text": "  (hidden, quiet)",
     "when": "A helper is hidden and quiet.",
-    "source": "crates/zeno-cli/src/render.rs:1425"
+    "source": "crates/zeno-cli/src/render.rs:1521"
   },
   {
     "id": "cli.window.pane.hidden",
@@ -2045,7 +2053,7 @@
     "kind": "label",
     "text": "(hidden)",
     "when": "A helper is hidden.",
-    "source": "crates/zeno-cli/src/render.rs:1426"
+    "source": "crates/zeno-cli/src/render.rs:1522"
   },
   {
     "id": "cli.window.pane.quiet",
@@ -2053,7 +2061,7 @@
     "kind": "label",
     "text": "(quiet)",
     "when": "A pane is quiet.",
-    "source": "crates/zeno-cli/src/render.rs:1427"
+    "source": "crates/zeno-cli/src/render.rs:1523"
   },
   {
     "id": "cli.window.pane.off-screen",
@@ -2061,7 +2069,7 @@
     "kind": "label",
     "text": "  (off screen)",
     "when": "A pane is in a tab the window is not showing.",
-    "source": "crates/zeno-cli/src/render.rs:1432"
+    "source": "crates/zeno-cli/src/render.rs:1528"
   },
   {
     "id": "cli.window.pane.helper-of",
@@ -2069,7 +2077,7 @@
     "kind": "label",
     "text": "  (helper of {parent})",
     "when": "A helper is listed apart from its parent.",
-    "source": "crates/zeno-cli/src/render.rs:1438"
+    "source": "crates/zeno-cli/src/render.rs:1537"
   },
   {
     "id": "cli.window.machine",
@@ -2085,7 +2093,7 @@
     "kind": "label",
     "text": "this machine",
     "when": "Says a daemon runs on this machine.",
-    "source": "crates/zeno-cli/src/render.rs:1580"
+    "source": "crates/zeno-cli/src/render.rs:1679"
   },
   {
     "id": "cli.window.machine.started",
@@ -2093,7 +2101,7 @@
     "kind": "label",
     "text": "started by Zeno",
     "when": "Says Zeno started this daemon.",
-    "source": "crates/zeno-cli/src/render.rs:1583"
+    "source": "crates/zeno-cli/src/render.rs:1682"
   },
   {
     "id": "cli.window.machine.running",
@@ -2101,7 +2109,7 @@
     "kind": "label",
     "text": "already running",
     "when": "Says Zeno found this daemon running.",
-    "source": "crates/zeno-cli/src/render.rs:1583"
+    "source": "crates/zeno-cli/src/render.rs:1682"
   },
   {
     "id": "cli.window.machine.no-panes",
@@ -2109,7 +2117,7 @@
     "kind": "label",
     "text": "no panes",
     "when": "A machine holds no panes.",
-    "source": "crates/zeno-cli/src/render.rs:1585"
+    "source": "crates/zeno-cli/src/render.rs:1684"
   },
   {
     "id": "cli.window.machine.one-pane",
@@ -2117,7 +2125,7 @@
     "kind": "label",
     "text": "1 pane in {only}",
     "when": "A machine holds one pane.",
-    "source": "crates/zeno-cli/src/render.rs:1586"
+    "source": "crates/zeno-cli/src/render.rs:1685"
   },
   {
     "id": "cli.window.machine.panes",
@@ -2125,7 +2133,7 @@
     "kind": "label",
     "text": "{count} panes in {directories}",
     "when": "A machine holds several panes.",
-    "source": "crates/zeno-cli/src/render.rs:1588"
+    "source": "crates/zeno-cli/src/render.rs:1687"
   },
   {
     "id": "cli.window.machine.round-trip",
@@ -2133,7 +2141,7 @@
     "kind": "label",
     "text": " · answered in {ms} ms",
     "when": "Says how fast an SSH machine's daemon answered.",
-    "source": "crates/zeno-cli/src/render.rs:1595"
+    "source": "crates/zeno-cli/src/render.rs:1694"
   },
   {
     "id": "cli.window.machine.old-compaction",
@@ -2141,7 +2149,7 @@
     "kind": "cli",
     "text": "  Update Zeno on this daemon's machine to apply compaction nudges and thresholds set by harness or directory.",
     "when": "A machine's daemon is too old for some compaction settings.",
-    "source": "crates/zeno-cli/src/render.rs:1606"
+    "source": "crates/zeno-cli/src/render.rs:1705"
   },
   {
     "id": "cli.window.machine.plugin",
@@ -2149,7 +2157,7 @@
     "kind": "cli",
     "text": "  plugin {name} {health}: {problem}",
     "when": "A plugin on a machine has failed or stopped.",
-    "source": "crates/zeno-cli/src/render.rs:1614"
+    "source": "crates/zeno-cli/src/render.rs:1712"
   },
   {
     "id": "cli.window.machine.stale-adapter",
@@ -2168,12 +2176,29 @@
     "source": "crates/zeno-cli/src/harness/copies.rs:171"
   },
   {
+    "id": "cli.window.closed-windows",
+    "group": "zeno window",
+    "kind": "cli",
+    "text": "{count} closed windows, {panes} panes, {asking} need attention: zeno window list --closed",
+    "when": "You run `zeno window` and some windows are closed. One line stands for them all.",
+    "source": "crates/zeno-cli/src/render.rs:4424",
+    "assembled": true
+  },
+  {
+    "id": "cli.window.not-in-sidebar",
+    "group": "zeno window",
+    "kind": "label",
+    "text": "(not in the sidebar)",
+    "when": "A plugin keeps the pane out of the sidebar.",
+    "source": "crates/zeno-cli/src/render.rs:1531"
+  },
+  {
     "id": "cli.window.list.none-listening",
     "group": "zeno window list, new, close and reopen",
     "kind": "cli",
     "text": "no Zeno window is listening",
     "when": "You list windows and no Zeno is running.",
-    "source": "crates/zeno-cli/src/render.rs:709"
+    "source": "crates/zeno-cli/src/render.rs:726"
   },
   {
     "id": "cli.window.list.none-open",
@@ -2181,7 +2206,7 @@
     "kind": "cli",
     "text": "no window is open",
     "when": "You list windows and none is open.",
-    "source": "crates/zeno-cli/src/render.rs:712"
+    "source": "crates/zeno-cli/src/render.rs:729"
   },
   {
     "id": "cli.window.list.none-closed",
@@ -2189,7 +2214,7 @@
     "kind": "cli",
     "text": "no window is closed",
     "when": "You list closed windows and there are none.",
-    "source": "crates/zeno-cli/src/render.rs:712"
+    "source": "crates/zeno-cli/src/render.rs:729"
   },
   {
     "id": "cli.window.list.counts",
@@ -2197,7 +2222,25 @@
     "kind": "label",
     "text": "{panes} panes, {tabs} tabs",
     "when": "Says what each listed window holds.",
-    "source": "crates/zeno-cli/src/render.rs:725"
+    "source": "crates/zeno-cli/src/render.rs:716"
+  },
+  {
+    "id": "cli.window.list.counts-asking",
+    "group": "zeno window list, new, close and reopen",
+    "kind": "label",
+    "text": "{panes} panes, {tabs} tabs, {count} need attention",
+    "when": "You list closed windows and some hold agents that wait for you.",
+    "source": "crates/zeno-cli/src/render.rs:1006",
+    "assembled": true
+  },
+  {
+    "id": "cli.window.list.counts-one-asking",
+    "group": "zeno window list, new, close and reopen",
+    "kind": "label",
+    "text": "{panes} panes, {tabs} tabs, 1 needs attention",
+    "when": "You list closed windows and one of their agents waits for you.",
+    "source": "crates/zeno-cli/src/render.rs:4431",
+    "assembled": true
   },
   {
     "id": "cli.window.close.two-names",
@@ -2205,7 +2248,7 @@
     "kind": "error",
     "text": "`zeno window close {name}` and --window {window} name two windows, so nothing was closed. Name one.",
     "when": "You name one window to close and another with --window.",
-    "source": "crates/zeno-cli/src/args.rs:3085"
+    "source": "crates/zeno-cli/src/args.rs:3123"
   },
   {
     "id": "cli.window.close.last",
@@ -2285,7 +2328,7 @@
     "kind": "error",
     "text": "{window} is closed, so it has no picture to take",
     "when": "You ask for a picture of a closed window.",
-    "source": "crates/zeno-daemon/src/session/panes.rs:1385"
+    "source": "crates/zeno-daemon/src/session/panes.rs:1415"
   },
   {
     "id": "cli.window.screenshot.no-app",
@@ -2293,7 +2336,7 @@
     "kind": "error",
     "text": "a window is pictured by the Zeno app that draws it, and no app attached to this daemon can; nothing was taken",
     "when": "You ask for a picture of a window while Zeno is not running.",
-    "source": "crates/zeno-daemon/src/session/panes.rs:1394"
+    "source": "crates/zeno-daemon/src/session/panes.rs:1424"
   },
   {
     "id": "cli.naming.no-pane",
@@ -2301,7 +2344,7 @@
     "kind": "error",
     "text": "no daemon this window is following holds a pane called {pane}, so nothing happened. Either it closed while this was in flight, or the name came from an older window - `zeno window` lists the panes this one has.",
     "when": "You name a pane the window does not have.",
-    "source": "crates/zeno-seam/src/handler.rs:2383"
+    "source": "crates/zeno-seam/src/handler.rs:2407"
   },
   {
     "id": "cli.naming.nothing-to-read",
@@ -2309,7 +2352,7 @@
     "kind": "error",
     "text": "no daemon this window is following holds a pane called {pane}, so there is nothing to read. `zeno window` lists the panes this one has.",
     "when": "You read a pane the window does not have.",
-    "source": "crates/zeno-seam/src/handler.rs:1699"
+    "source": "crates/zeno-seam/src/handler.rs:1723"
   },
   {
     "id": "cli.naming.nothing-focused",
@@ -2317,7 +2360,7 @@
     "kind": "error",
     "text": "no pane has this window's keyboard, so there was nothing to {verb}. A request that names no pane means the focused one, and this window has none - the attach failed earlier, or the pane it succeeded on exited.",
     "when": "You leave out the pane and no pane has the keyboard.",
-    "source": "crates/zeno-seam/src/handler.rs:1058"
+    "source": "crates/zeno-seam/src/handler.rs:1827"
   },
   {
     "id": "cli.naming.daemon-no-pane",
@@ -2365,7 +2408,7 @@
     "kind": "error",
     "text": "a helper is made hidden, in a tab its parent's helpers share, so no side and no --focus can say where it goes or put the keyboard on it, and nothing was made. Add --shown to split it beside the pane it came from instead.",
     "when": "You ask for a helper and also say where to put it.",
-    "source": "crates/zeno-cli/src/args.rs:4271"
+    "source": "crates/zeno-cli/src/args.rs:4309"
   },
   {
     "id": "cli.pane-new.helper-outside",
@@ -2373,7 +2416,7 @@
     "kind": "error",
     "text": "--helper makes a helper of the pane this runs in, and this is not running in a pane, so nothing was made. --helper-of names the pane it is to be a helper of.",
     "when": "You ask for a helper from outside any pane.",
-    "source": "crates/zeno-cli/src/args.rs:4290"
+    "source": "crates/zeno-cli/src/args.rs:4328"
   },
   {
     "id": "cli.pane-new.cwd-tilde",
@@ -2381,7 +2424,7 @@
     "kind": "error",
     "text": "`--cwd {named}` still has its tilde, so the shell did not expand it - quoting is what usually does that. Zeno does not expand one either, because `~` is the shell's own spelling of your home directory and a command that guessed at it would be guessing for whoever is on the far side. Write the path out, or leave it unquoted so the shell expands it first.",
     "when": "You quote a --cwd that starts with a tilde.",
-    "source": "crates/zeno-cli/src/args.rs:4041"
+    "source": "crates/zeno-cli/src/args.rs:4079"
   },
   {
     "id": "cli.pane-new.cwd-relative",
@@ -2389,7 +2432,7 @@
     "kind": "error",
     "text": "`zeno pane new --daemon {daemon}` puts the pane on another machine, and `--cwd {cwd}` is relative to this one - so there is nothing here to resolve it against. Say where it should start in that machine's own terms: an absolute path. `zeno window` lists the panes {daemon} already holds, and each one's directory is a place a path can be written from.",
     "when": "You give a relative --cwd for a pane on another machine.",
-    "source": "crates/zeno-cli/src/args.rs:4053"
+    "source": "crates/zeno-cli/src/args.rs:4092"
   },
   {
     "id": "cli.pane-new.cwd-unknown",
@@ -2397,7 +2440,7 @@
     "kind": "error",
     "text": "`--cwd {cwd}` is relative and this command cannot tell what directory it is running in, so there is nothing to resolve it against. The usual cause is a shell whose working directory has been deleted or unmounted underneath it. Give an absolute path, or `cd` somewhere that exists and try again.",
     "when": "You give a relative --cwd from a directory that is gone.",
-    "source": "crates/zeno-cli/src/args.rs:4063"
+    "source": "crates/zeno-cli/src/args.rs:4101"
   },
   {
     "id": "cli.pane-new.empty-prompt-file",
@@ -2405,7 +2448,7 @@
     "kind": "error",
     "text": "{file} holds no prompt, so there is nothing to type once the agent is idle, and no pane was made.",
     "when": "You start an agent with a prompt file that is empty.",
-    "source": "crates/zeno-cli/src/lib.rs:604"
+    "source": "crates/zeno-cli/src/lib.rs:605"
   },
   {
     "id": "cli.pane-new.hidden-focus",
@@ -2429,7 +2472,7 @@
     "kind": "error",
     "text": "could not start {program} in {cwd}: {error}",
     "when": "The shell or the directory for a new pane does not work.",
-    "source": "crates/zeno-daemon/src/session/panes.rs:984"
+    "source": "crates/zeno-daemon/src/session/panes.rs:985"
   },
   {
     "id": "cli.pane-new.quick-terminal",
@@ -2453,7 +2496,7 @@
     "kind": "error",
     "text": "nothing was sent: name the pane first, as `zeno pane send <REF> [TEXT]`, or give --pane <REF>, or --self for the pane this runs in",
     "when": "You send text without saying to which pane.",
-    "source": "crates/zeno-cli/src/args.rs:4194"
+    "source": "crates/zeno-cli/src/args.rs:4232"
   },
   {
     "id": "cli.pane-send.nothing",
@@ -2461,7 +2504,7 @@
     "kind": "error",
     "text": "nothing was sent: give the text, --file, --key or --enter",
     "when": "You send to a pane without any text or keys.",
-    "source": "crates/zeno-cli/src/args.rs:4197"
+    "source": "crates/zeno-cli/src/args.rs:4235"
   },
   {
     "id": "cli.pane-send.file-tilde",
@@ -2469,7 +2512,7 @@
     "kind": "error",
     "text": "`{argument} {named}` still has its tilde, so the shell did not expand it - quoting is what usually does that, and zeno does not expand one itself. Nothing was sent. Write the path out, or leave it unquoted so the shell expands it first.",
     "when": "You quote a file path that starts with a tilde.",
-    "source": "crates/zeno-cli/src/args.rs:4089"
+    "source": "crates/zeno-cli/src/args.rs:4079"
   },
   {
     "id": "cli.pane-send.unreadable-file",
@@ -2477,7 +2520,7 @@
     "kind": "error",
     "text": "could not read {path} ({error}), so nothing was sent.",
     "when": "The file to send cannot be read.",
-    "source": "crates/zeno-cli/src/lib.rs:1350"
+    "source": "crates/zeno-cli/src/lib.rs:1351"
   },
   {
     "id": "cli.pane-send.not-text",
@@ -2485,7 +2528,7 @@
     "kind": "error",
     "text": "{file} is not UTF-8 text ({error}), so there is nothing a pane could be typed, and nothing was sent. A pane send carries text; check that this is the file you meant.",
     "when": "The file to send is not text.",
-    "source": "crates/zeno-cli/src/args.rs:4122"
+    "source": "crates/zeno-cli/src/args.rs:4160"
   },
   {
     "id": "cli.pane-send.draft",
@@ -2549,7 +2592,7 @@
     "kind": "error",
     "text": "pane {pane} is in canonical mode and accepts at most {limit} bytes per line including its terminator. Nothing was sent. Pass longer input via a file.",
     "when": "You send a line longer than the terminal takes.",
-    "source": "crates/zeno-daemon/src/input.rs:276"
+    "source": "crates/zeno-daemon/src/input.rs:277"
   },
   {
     "id": "cli.pane-send.force",
@@ -2557,7 +2600,7 @@
     "kind": "error",
     "text": "{refusal} Use --force to send without checking.",
     "when": "Ends a refusal that --force gets past.",
-    "source": "crates/zeno-daemon/src/input.rs:300"
+    "source": "crates/zeno-daemon/src/input.rs:301"
   },
   {
     "id": "cli.pane-send.restarting",
@@ -2565,7 +2608,7 @@
     "kind": "error",
     "text": "pane {pane}'s agent is restarting, so nothing was typed; send it again once it is back",
     "when": "You type into a pane whose agent is restarting.",
-    "source": "crates/zeno-daemon/src/input.rs:321"
+    "source": "crates/zeno-daemon/src/input.rs:322"
   },
   {
     "id": "cli.pane-send.stopped-reading",
@@ -2573,7 +2616,7 @@
     "kind": "error",
     "text": "pane {pane}'s program has stopped reading its input and more waits for it than the daemon holds, so nothing was typed",
     "when": "You type into a pane whose program has stopped reading.",
-    "source": "crates/zeno-daemon/src/input.rs:326"
+    "source": "crates/zeno-daemon/src/input.rs:327"
   },
   {
     "id": "cli.pane-send.not-sent",
@@ -2597,7 +2640,7 @@
     "kind": "error",
     "text": "Zeno queued {what} but could not confirm that the agent took it",
     "when": "A prompt held until the agent was idle was typed, and may not have been taken.",
-    "source": "crates/zeno-daemon/src/session/verbs.rs:881"
+    "source": "crates/zeno-daemon/src/session/verbs.rs:894"
   },
   {
     "id": "cli.pane-wait.reached",
@@ -2613,7 +2656,7 @@
     "kind": "cli",
     "text": "{line}  {used}% context",
     "when": "A pane's context gets as full as you were waiting for.",
-    "source": "crates/zeno-cli/src/lib.rs:1316"
+    "source": "crates/zeno-cli/src/lib.rs:1317"
   },
   {
     "id": "cli.pane-wait.ran-out-one",
@@ -2621,7 +2664,7 @@
     "kind": "error",
     "text": "{pane} was not {until} within {waited}s. Waiting changed nothing, so waiting again is harmless; `zeno window` says what it is doing now.",
     "when": "You wait on one pane and the time runs out.",
-    "source": "crates/zeno-cli/src/lib.rs:1335"
+    "source": "crates/zeno-cli/src/lib.rs:1336"
   },
   {
     "id": "cli.pane-wait.ran-out-several",
@@ -2629,7 +2672,7 @@
     "kind": "error",
     "text": "{panes} were not {until} within {waited}s. Waiting changed nothing, so waiting again is harmless; `zeno window` says what they are doing now.",
     "when": "You wait on several panes and the time runs out.",
-    "source": "crates/zeno-cli/src/lib.rs:1335"
+    "source": "crates/zeno-cli/src/lib.rs:1336"
   },
   {
     "id": "cli.pane-wait.nothing-arrived",
@@ -2637,7 +2680,7 @@
     "kind": "error",
     "text": "nothing arrived within {waited}s.",
     "when": "Any other wait runs out.",
-    "source": "crates/zeno-cli/src/lib.rs:1330"
+    "source": "crates/zeno-cli/src/lib.rs:1331"
   },
   {
     "id": "cli.pane-wait.unknown-state",
@@ -2677,7 +2720,7 @@
     "kind": "error",
     "text": "{pane_id}'s adapter is not reporting, so it will not say how full its context is and --context cannot end this wait. The adapter is not installed or not running: `zeno harness install`, on the machine the agent runs on, installs it, Codex runs one only once it is trusted in /hooks, and a session takes one up when restarted (`zeno docs harnesses`).",
     "when": "You wait on context and the agent's adapter is not reporting.",
-    "source": "crates/zeno-cli/src/lib.rs:1178"
+    "source": "crates/zeno-cli/src/lib.rs:1179"
   },
   {
     "id": "cli.pane-wait.no-context",
@@ -2685,7 +2728,7 @@
     "kind": "error",
     "text": "{pane_id} has not said how full its context is. {harnesses} say it once Zeno's adapter is installed (`zeno docs harnesses`); until {pane_id} does, --context cannot end this wait.",
     "when": "You wait on context and the agent has not reported any.",
-    "source": "crates/zeno-cli/src/lib.rs:1186"
+    "source": "crates/zeno-cli/src/lib.rs:1187"
   },
   {
     "id": "cli.pane-wait.closed",
@@ -2693,7 +2736,7 @@
     "kind": "error",
     "text": "pane {pane} closed before it was {state}, so there is nothing left to wait for. Whatever was running in it ended, or somebody closed it; `zeno window` lists what this machine still holds.",
     "when": "The pane closes before it reaches the state you wait for.",
-    "source": "crates/zeno-cli/src/windowless.rs:2719"
+    "source": "crates/zeno-cli/src/windowless.rs:2722"
   },
   {
     "id": "cli.pane-wait.daemon-ended",
@@ -2701,7 +2744,7 @@
     "kind": "error",
     "text": "the zeno-daemon at {socket} hung up in the middle of the watch, which is what a daemon that stops or hands over to a new one does. Watching changed nothing, so run it again.",
     "when": "The daemon stops while you wait on a pane.",
-    "source": "crates/zeno-cli/src/windowless.rs:2779"
+    "source": "crates/zeno-cli/src/windowless.rs:2782"
   },
   {
     "id": "cli.pane-read.canvas",
@@ -2709,7 +2752,7 @@
     "kind": "error",
     "text": "pane {name} is a canvas and has no terminal",
     "when": "You read a canvas as if it were a terminal.",
-    "source": "crates/zeno-daemon/src/session/mod.rs:1441"
+    "source": "crates/zeno-daemon/src/session/mod.rs:1461"
   },
   {
     "id": "cli.pane-read.canvas-hint",
@@ -2717,7 +2760,7 @@
     "kind": "error",
     "text": ". Use `zeno canvas read`.",
     "when": "Added when the pane you read is a canvas.",
-    "source": "crates/zeno-daemon/src/session/mod.rs:1513"
+    "source": "crates/zeno-daemon/src/session/mod.rs:1533"
   },
   {
     "id": "cli.pane-read.conversation",
@@ -2725,7 +2768,7 @@
     "kind": "error",
     "text": "pane {name} is a conversation and has no terminal",
     "when": "You read a conversation as if it were a terminal.",
-    "source": "crates/zeno-daemon/src/session/mod.rs:1444"
+    "source": "crates/zeno-daemon/src/session/mod.rs:1464"
   },
   {
     "id": "cli.pane-read.no-turn",
@@ -2805,7 +2848,7 @@
     "kind": "error",
     "text": "pane {pane} has nothing to resume: its agent has reported no session, which takes its harness's adapter (`zeno docs harnesses`)",
     "when": "You restart an agent that has not reported its session.",
-    "source": "crates/zeno-daemon/src/restart.rs:242"
+    "source": "crates/zeno-daemon/src/restart.rs:246"
   },
   {
     "id": "cli.pane-restart.unsupported",
@@ -2813,7 +2856,7 @@
     "kind": "error",
     "text": "Zeno does not know how {agent} resumes a session, so pane {pane} is left as it is; `zeno docs harnesses` says which harnesses can be resumed",
     "when": "You restart a harness Zeno cannot resume.",
-    "source": "crates/zeno-daemon/src/restart.rs:246"
+    "source": "crates/zeno-daemon/src/restart.rs:250"
   },
   {
     "id": "cli.pane-restart.unclear",
@@ -2821,7 +2864,7 @@
     "kind": "error",
     "text": "Zeno cannot tell which processes in pane {pane} are {agent}'s, so it ends none of them; ask again once its agent reads as anything but `unknown`",
     "when": "Zeno cannot tell which processes are the agent's.",
-    "source": "crates/zeno-daemon/src/restart.rs:250"
+    "source": "crates/zeno-daemon/src/restart.rs:254"
   },
   {
     "id": "cli.pane-restart.crashed",
@@ -2829,7 +2872,7 @@
     "kind": "error",
     "text": "pane {pane}'s agent crashed and left no session to resume, which takes its harness's adapter to have reported one (`zeno docs harnesses`); start the agent again in the pane yourself",
     "when": "You restart a crashed agent that left no session.",
-    "source": "crates/zeno-daemon/src/restart.rs:254"
+    "source": "crates/zeno-daemon/src/restart.rs:258"
   },
   {
     "id": "cli.pane-restart.own-process",
@@ -2837,7 +2880,7 @@
     "kind": "error",
     "text": "{agent} is pane {pane}'s own process, so ending it would end the pane; close the pane and start the agent again in a new one",
     "when": "The agent is the pane's own process, with no shell under it.",
-    "source": "crates/zeno-daemon/src/restart.rs:259"
+    "source": "crates/zeno-daemon/src/restart.rs:263"
   },
   {
     "id": "cli.pane-restart.already",
@@ -2845,7 +2888,7 @@
     "kind": "error",
     "text": "pane {name}'s agent is already restarting",
     "when": "You restart an agent that is restarting already.",
-    "source": "crates/zeno-daemon/src/session/resume.rs:724"
+    "source": "crates/zeno-daemon/src/session/resume.rs:771"
   },
   {
     "id": "cli.pane-restart.bad-variable",
@@ -2853,7 +2896,7 @@
     "kind": "error",
     "text": "`{name}` is not a variable's name: a letter or `_`, then letters, digits and `_`",
     "when": "You give --env a name that is not a variable's.",
-    "source": "crates/zeno-daemon/src/restart.rs:184"
+    "source": "crates/zeno-daemon/src/restart.rs:188"
   },
   {
     "id": "cli.pane-restart.own-variable",
@@ -2861,7 +2904,7 @@
     "kind": "error",
     "text": "{name} is set by Zeno on every pane, so a restart does not change it",
     "when": "You give --env a variable Zeno sets.",
-    "source": "crates/zeno-daemon/src/restart.rs:189"
+    "source": "crates/zeno-daemon/src/restart.rs:193"
   },
   {
     "id": "cli.pane-restart.still-running",
@@ -2869,7 +2912,7 @@
     "kind": "error",
     "text": "{program} was still running after SIGKILL",
     "when": "The agent would not end.",
-    "source": "crates/zeno-daemon/src/restart.rs:549"
+    "source": "crates/zeno-daemon/src/restart.rs:553"
   },
   {
     "id": "cli.pane-restart.not-typed",
@@ -2877,7 +2920,7 @@
     "kind": "error",
     "text": "{program} ended, and its resume could not be typed ({error})",
     "when": "The agent ended and its session could not be started again.",
-    "source": "crates/zeno-daemon/src/restart.rs:563"
+    "source": "crates/zeno-daemon/src/restart.rs:567"
   },
   {
     "id": "cli.pane-restart.by-hand",
@@ -2885,7 +2928,7 @@
     "kind": "error",
     "text": "{what}; session {session} is resumed by: {line}",
     "when": "Ends a failed restart with the command that resumes the session.",
-    "source": "crates/zeno-daemon/src/restart.rs:579"
+    "source": "crates/zeno-daemon/src/restart.rs:583"
   },
   {
     "id": "cli.compaction.percent",
@@ -2901,7 +2944,7 @@
     "kind": "cli",
     "text": "{verb} at {tokens} tokens",
     "when": "Shows a threshold in tokens.",
-    "source": "crates/zeno-cli/src/render.rs:173"
+    "source": "crates/zeno-cli/src/render.rs:184"
   },
   {
     "id": "cli.compaction.off",
@@ -2909,7 +2952,7 @@
     "kind": "cli",
     "text": "{verb}: off",
     "when": "Shows a threshold that is off.",
-    "source": "crates/zeno-cli/src/render.rs:174"
+    "source": "crates/zeno-cli/src/render.rs:187"
   },
   {
     "id": "cli.compaction.from-pane",
@@ -2917,7 +2960,7 @@
     "kind": "cli",
     "text": "set for this pane",
     "when": "Says where a threshold comes from: this pane.",
-    "source": "crates/zeno-cli/src/render.rs:177"
+    "source": "crates/zeno-cli/src/render.rs:190"
   },
   {
     "id": "cli.compaction.from-directory",
@@ -2925,7 +2968,7 @@
     "kind": "cli",
     "text": "from the config file's [[directory]] {directory}",
     "when": "Says where a threshold comes from: a directory in the config file.",
-    "source": "crates/zeno-cli/src/render.rs:178"
+    "source": "crates/zeno-cli/src/render.rs:191"
   },
   {
     "id": "cli.compaction.from-harness",
@@ -2933,7 +2976,7 @@
     "kind": "cli",
     "text": "from the config file's [harness.{harness}]",
     "when": "Says where a threshold comes from: a harness in the config file.",
-    "source": "crates/zeno-cli/src/render.rs:179"
+    "source": "crates/zeno-cli/src/render.rs:192"
   },
   {
     "id": "cli.compaction.from-config",
@@ -2941,7 +2984,7 @@
     "kind": "cli",
     "text": "from the config file's [plugins.compaction]",
     "when": "Says where a threshold comes from: the config file.",
-    "source": "crates/zeno-cli/src/render.rs:180"
+    "source": "crates/zeno-cli/src/render.rs:193"
   },
   {
     "id": "cli.compaction.from-nothing",
@@ -2949,7 +2992,7 @@
     "kind": "cli",
     "text": "nothing sets it",
     "when": "Says where a threshold comes from: nowhere.",
-    "source": "crates/zeno-cli/src/render.rs:181"
+    "source": "crates/zeno-cli/src/render.rs:194"
   },
   {
     "id": "cli.compaction.nudge-withheld",
@@ -2957,7 +3000,7 @@
     "kind": "cli",
     "text": "; never sent, because this pane is compacted at {at}, which is not above it",
     "when": "The reminder is set at or above the compaction threshold.",
-    "source": "crates/zeno-cli/src/render.rs:194"
+    "source": "crates/zeno-cli/src/render.rs:207"
   },
   {
     "id": "cli.compaction.nudge-withheld-each",
@@ -2965,7 +3008,7 @@
     "kind": "cli",
     "text": "; never sent, because this pane is compacted at or below each of its thresholds",
     "when": "The reminder is at or above every compaction threshold.",
-    "source": "crates/zeno-cli/src/render.rs:198"
+    "source": "crates/zeno-cli/src/render.rs:211"
   },
   {
     "id": "cli.compaction.nudge-unsupported",
@@ -2973,7 +3016,7 @@
     "kind": "cli",
     "text": "; never sent, because its agent's harness gives Zeno no way to compact it",
     "when": "The harness cannot be compacted, so no reminder is sent.",
-    "source": "crates/zeno-cli/src/render.rs:202"
+    "source": "crates/zeno-cli/src/render.rs:215"
   },
   {
     "id": "cli.compaction.old-daemon",
@@ -2981,7 +3024,7 @@
     "kind": "cli",
     "text": "this pane's daemon is from before Zeno 0.25 and says nothing of thresholds. Update Zeno on its machine to set them by harness, directory and pane.",
     "when": "The pane's daemon is too old to say its thresholds.",
-    "source": "crates/zeno-cli/src/render.rs:166"
+    "source": "crates/zeno-cli/src/render.rs:179"
   },
   {
     "id": "cli.pane-close.closed",
@@ -2989,7 +3032,7 @@
     "kind": "cli",
     "text": "{pane}  closed",
     "when": "You close a pane.",
-    "source": "crates/zeno-cli/src/render.rs:447"
+    "source": "crates/zeno-cli/src/render.rs:439"
   },
   {
     "id": "cli.pane-reopen.none",
@@ -2997,7 +3040,7 @@
     "kind": "cli",
     "text": "no closed pane can be reopened",
     "when": "You list closed panes and there are none.",
-    "source": "crates/zeno-cli/src/render.rs:269"
+    "source": "crates/zeno-cli/src/render.rs:282"
   },
   {
     "id": "cli.pane-reopen.row",
@@ -3005,7 +3048,7 @@
     "kind": "label",
     "text": "closed{with} {closed_ago} ago, {left} left",
     "when": "Each closed pane says when it closed and how long it can come back.",
-    "source": "crates/zeno-cli/src/render.rs:289"
+    "source": "crates/zeno-cli/src/render.rs:284"
   },
   {
     "id": "cli.pane-reopen.with-parent",
@@ -3013,7 +3056,7 @@
     "kind": "label",
     "text": " with its parent",
     "when": "A closed helper closed together with its parent.",
-    "source": "crates/zeno-cli/src/render.rs:286"
+    "source": "crates/zeno-cli/src/render.rs:300"
   },
   {
     "id": "cli.pane-reopen.with-named-parent",
@@ -3021,7 +3064,7 @@
     "kind": "label",
     "text": " with {parent}",
     "when": "A closed helper closed together with a parent Zeno can name.",
-    "source": "crates/zeno-cli/src/render.rs:287"
+    "source": "crates/zeno-cli/src/render.rs:298"
   },
   {
     "id": "cli.pane-reopen.agent-resumed",
@@ -3029,7 +3072,7 @@
     "kind": "label",
     "text": "{agent}, resumed",
     "when": "A closed pane's agent will resume its session.",
-    "source": "crates/zeno-cli/src/render.rs:277"
+    "source": "crates/zeno-cli/src/render.rs:291"
   },
   {
     "id": "cli.pane-reopen.agent-as-shell",
@@ -3037,15 +3080,15 @@
     "kind": "label",
     "text": "{agent}, as a shell",
     "when": "A closed pane's agent cannot resume, so a shell comes back.",
-    "source": "crates/zeno-cli/src/render.rs:278"
+    "source": "crates/zeno-cli/src/render.rs:292"
   },
   {
     "id": "cli.pane-reopen.shell",
     "group": "zeno pane close, hide, show and reopen",
     "kind": "label",
-    "text": "a shell",
-    "when": "A closed pane ran no agent.",
-    "source": "crates/zeno-cli/src/render.rs:276"
+    "text": "no agent",
+    "when": "A closed pane held a shell or a canvas.",
+    "source": "crates/zeno-cli/src/render.rs:290"
   },
   {
     "id": "cli.pane-reopen.nothing",
@@ -3053,7 +3096,7 @@
     "kind": "error",
     "text": "no pane closed on a machine this window shows can be reopened, so nothing was: none closed recently enough, or each was reopened already. `reopen_closed_minutes` in the config says how long a closed pane can be reopened.",
     "when": "You reopen a pane and none can be.",
-    "source": "crates/zeno-seam/src/handler.rs:1436"
+    "source": "crates/zeno-seam/src/handler.rs:1460"
   },
   {
     "id": "cli.pane-reopen.nothing-here",
@@ -3069,7 +3112,7 @@
     "kind": "error",
     "text": "no machine this window shows remembers a closed pane called {pane}, so nothing was reopened: it was not closed, its time to be reopened is up, or it was reopened already. `zeno pane reopen --list` lists the ones that can be.",
     "when": "You reopen a pane that is not remembered.",
-    "source": "crates/zeno-seam/src/handler.rs:1442"
+    "source": "crates/zeno-seam/src/handler.rs:1460"
   },
   {
     "id": "cli.pane-reopen.already-open",
@@ -3085,7 +3128,7 @@
     "kind": "error",
     "text": "a request to show a pane named none, so nothing was shown. The pane the keyboard is on is never hidden; `zeno window` lists the hidden ones under `hidden`, with the name to use here.",
     "when": "You ask to show a pane and name none.",
-    "source": "crates/zeno-seam/src/handler.rs:1642"
+    "source": "crates/zeno-seam/src/handler.rs:1666"
   },
   {
     "id": "cli.pane-show.no-helpers",
@@ -3093,7 +3136,7 @@
     "kind": "error",
     "text": "no machine this window follows holds a helper of {parent}, so nothing was shown. `zeno window` lists each helper under the pane that made it.",
     "when": "You ask to show the helpers of a pane that has none.",
-    "source": "crates/zeno-seam/src/handler.rs:1553"
+    "source": "crates/zeno-seam/src/handler.rs:1577"
   },
   {
     "id": "cli.pane-show.no-helpers-here",
@@ -3101,7 +3144,7 @@
     "kind": "error",
     "text": "this machine's daemon holds no helper of {parent}, so nothing was {shown or hidden}. `zeno window` lists each helper under the pane that made it.",
     "when": "No window is open and the pane you named has no helpers here.",
-    "source": "crates/zeno-cli/src/windowless.rs:1185"
+    "source": "crates/zeno-cli/src/windowless.rs:1238"
   },
   {
     "id": "cli.pane-adopt.done",
@@ -3125,7 +3168,7 @@
     "kind": "error",
     "text": "this is not running in a pane, so there is no pane to hand the helpers to, and nothing was handed over. --parent names it.",
     "when": "You hand over helpers from outside any pane without saying to whom.",
-    "source": "crates/zeno-cli/src/args.rs:3473"
+    "source": "crates/zeno-cli/src/args.rs:3511"
   },
   {
     "id": "cli.pane-adopt.not-helper",
@@ -3165,7 +3208,7 @@
     "kind": "error",
     "text": "nothing was renamed: `{first}` is {noun}, and NAME is only what to call it, so this would have renamed {meant} to `{name}`. To rename {first}: `zeno {verb} rename {flag} {first} {rest}`",
     "when": "You rename with the pane's name where the new name goes.",
-    "source": "crates/zeno-cli/src/args.rs:3988"
+    "source": "crates/zeno-cli/src/args.rs:4026"
   },
   {
     "id": "cli.pane-rename.callsign",
@@ -3181,7 +3224,7 @@
     "kind": "error",
     "text": "pane {id} is not floating",
     "when": "You change where a pane floats and it is not floating.",
-    "source": "crates/zeno-daemon/src/verbs/workspace/float.rs:355"
+    "source": "crates/zeno-daemon/src/verbs/workspace/float.rs:357"
   },
   {
     "id": "cli.pane-float.quick-terminal",
@@ -3189,7 +3232,7 @@
     "kind": "error",
     "text": "the quick terminal has its own panel",
     "when": "You move or float the quick terminal.",
-    "source": "crates/zeno-daemon/src/verbs/workspace/float.rs:335"
+    "source": "crates/zeno-daemon/src/verbs/workspace/float.rs:337"
   },
   {
     "id": "cli.pane-resize.floating",
@@ -3213,7 +3256,7 @@
     "kind": "error",
     "text": "choose at least one tiled pane to zoom",
     "when": "You zoom without a tiled pane to zoom.",
-    "source": "crates/zeno-seam/src/handler.rs:2236"
+    "source": "crates/zeno-seam/src/handler.rs:2260"
   },
   {
     "id": "cli.pane-color.bad",
@@ -3229,7 +3272,7 @@
     "kind": "error",
     "text": "no machine this window is following holds the pane {key}, so there was nothing to              give a bridge to and nothing happened. `zeno window` lists the panes this              window has, with the name to use here; a pane closed from somewhere else is gone              rather than dark, and its agent went with it.",
     "when": "You reattach a pane the window does not have.",
-    "source": "crates/zeno-seam/src/handler.rs:2196"
+    "source": "crates/zeno-seam/src/handler.rs:2220"
   },
   {
     "id": "cli.focus.no-pane",
@@ -3237,7 +3280,7 @@
     "kind": "error",
     "text": "`zeno focus` needs a pane, a direction or a place, and $ZENO_PANE is not set - so this is not running inside a pane Zeno made. Name one: `zeno focus p1w3r07bsd`, or say `--next`. `zeno window` lists them.",
     "when": "You run `zeno focus` outside every pane and name nothing.",
-    "source": "crates/zeno-cli/src/args.rs:3069"
+    "source": "crates/zeno-cli/src/args.rs:3107"
   },
   {
     "id": "cli.tab-rename.no-focus",
@@ -3245,7 +3288,7 @@
     "kind": "error",
     "text": "no pane has this window's keyboard, so there was no tab to rename. A request that names no tab means the one the keyboard is in, and this window has no keyboard - the attach failed earlier, or the pane it succeeded on exited.",
     "when": "You rename a tab without naming it and no tab has the keyboard.",
-    "source": "crates/zeno-seam/src/handler.rs:1741"
+    "source": "crates/zeno-seam/src/handler.rs:1765"
   },
   {
     "id": "cli.tab-close.no-focus",
@@ -3253,7 +3296,7 @@
     "kind": "error",
     "text": "no pane has this window's keyboard, so there was no tab to close and nothing was changed. A request that names no tab means the one the keyboard is in.",
     "when": "You close a tab without naming it and no tab has the keyboard.",
-    "source": "crates/zeno-seam/src/handler.rs:1802"
+    "source": "crates/zeno-seam/src/handler.rs:1826"
   },
   {
     "id": "cli.tab-hide.no-focus",
@@ -3261,7 +3304,7 @@
     "kind": "error",
     "text": "no pane has this window's keyboard, so there was no tab to hide and nothing was changed. A request that names no tab means the one the keyboard is in.",
     "when": "You hide a tab without naming it and no tab has the keyboard.",
-    "source": "crates/zeno-seam/src/handler.rs:1822"
+    "source": "crates/zeno-seam/src/handler.rs:1826"
   },
   {
     "id": "cli.tab-move.last",
@@ -3429,7 +3472,7 @@
     "kind": "error",
     "text": "pane {name} does not hold a canvas",
     "when": "You write to a pane that is not a canvas.",
-    "source": "crates/zeno-daemon/src/session/panes.rs:1463"
+    "source": "crates/zeno-daemon/src/session/panes.rs:1493"
   },
   {
     "id": "cli.canvas.needs-window",
@@ -3445,7 +3488,7 @@
     "kind": "error",
     "text": "a URL canvas needs a window, which holds the settings that decide whether it may load",
     "when": "You open a web page in a canvas and no window is open.",
-    "source": "crates/zeno-cli/src/windowless.rs:1616"
+    "source": "crates/zeno-cli/src/windowless.rs:1619"
   },
   {
     "id": "cli.canvas.focus-needs-window",
@@ -3453,7 +3496,7 @@
     "kind": "error",
     "text": "canvas open --focus needs a window to move the keyboard",
     "when": "You open a canvas with --focus and no window is open.",
-    "source": "crates/zeno-cli/src/windowless.rs:1601"
+    "source": "crates/zeno-cli/src/windowless.rs:1604"
   },
   {
     "id": "cli.canvas.daemon-needs-window",
@@ -3461,7 +3504,7 @@
     "kind": "error",
     "text": "canvas open --daemon needs a window to choose a machine",
     "when": "You open a canvas on another machine and no window is open.",
-    "source": "crates/zeno-cli/src/windowless.rs:1610"
+    "source": "crates/zeno-cli/src/windowless.rs:1613"
   },
   {
     "id": "cli.canvas.urls-denied",
@@ -3469,15 +3512,127 @@
     "kind": "error",
     "text": "open_urls is set to deny in config.toml",
     "when": "Your config file forbids opening URLs.",
-    "source": "crates/zeno-seam/src/handler.rs:231"
+    "source": "crates/zeno-seam/src/handler.rs:238"
   },
   {
     "id": "cli.canvas.not-drawn",
     "group": "zeno canvas",
     "kind": "error",
-    "text": "a canvas is pictured by the Zeno window that draws it, and no window attached to this daemon can; nothing was taken",
-    "when": "No window that could picture the canvas is attached.",
-    "source": "crates/zeno-daemon/src/session/panes.rs:1347"
+    "text": "only the Zeno window that draws a canvas can {do_that}, and none is attached to this daemon; nothing was done",
+    "when": "No window that could picture or scroll the canvas is attached.",
+    "source": "crates/zeno-daemon/src/session/panes.rs:1387"
+  },
+  {
+    "id": "cli.canvas.window-too-old",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "the Zeno window attached to this daemon is too old to {do_that}, so nothing was done; update Zeno on the machine it runs on",
+    "when": "The window that draws the canvas runs an older Zeno.",
+    "source": "crates/zeno-daemon/src/session/panes.rs:1382"
+  },
+  {
+    "id": "cli.canvas.nothing-to-picture",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "pane {pane} is not a canvas; only a canvas has a page to picture or scroll",
+    "when": "You picture or scroll a pane that is not a canvas.",
+    "source": "crates/zeno-daemon/src/session/panes.rs:1375"
+  },
+  {
+    "id": "cli.canvas.scrolled",
+    "group": "zeno canvas",
+    "kind": "cli",
+    "text": "{from_top} of {height} px",
+    "when": "You scroll a canvas. Says how far down its page it is now.",
+    "source": "crates/zeno-cli/src/render.rs:143"
+  },
+  {
+    "id": "cli.canvas.scroll-needs-window",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "canvas scroll needs a window: the window that draws the canvas scrolls it",
+    "when": "You scroll a canvas and no window is open.",
+    "source": "crates/zeno-cli/src/windowless.rs:1591"
+  },
+  {
+    "id": "cli.canvas.scroll-zero",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "a canvas scrolls by a number of pages other than 0, not {pages}",
+    "when": "You scroll by nothing.",
+    "source": "crates/zeno-core/src/canvas.rs:331"
+  },
+  {
+    "id": "cli.canvas.scroll-above",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "{to} is above the top of the page; scroll up by a negative number of pages",
+    "when": "You give a negative distance from the top.",
+    "source": "crates/zeno-core/src/canvas.rs:338"
+  },
+  {
+    "id": "cli.canvas.scroll-no-match",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "nothing on the page matches '{selector}'; nothing moved",
+    "when": "You scroll to something the page does not have.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:1865"
+  },
+  {
+    "id": "cli.canvas.scroll-not-drawn",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "the page does not draw what '{selector}' matches; nothing moved",
+    "when": "You scroll to a part of the page that is hidden.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:1868"
+  },
+  {
+    "id": "cli.canvas.scroll-bad-place",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "'{place}' is not top, bottom, a number of pixels or a CSS selector",
+    "when": "You scroll to something Zeno cannot read as a place.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:1863"
+  },
+  {
+    "id": "cli.canvas.scroll-moved-on",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "the canvas's page changed before it could scroll; ask again",
+    "when": "The canvas gets a new page as you scroll it.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:1870"
+  },
+  {
+    "id": "cli.canvas.scroll-unanswered",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "the Zeno window scrolling the canvas did not answer within {ms} ms, so the page may have moved; the window may be stuck",
+    "when": "The window does not say what came of the scroll.",
+    "source": "crates/zeno-daemon/src/verbs/canvas.rs:245"
+  },
+  {
+    "id": "cli.canvas.no-page",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "the canvas could not show its page, so there is no page to picture or scroll",
+    "when": "The canvas failed to load.",
+    "source": "Sources/ZenoMac/CanvasView.swift:635"
+  },
+  {
+    "id": "cli.canvas.full-page-old",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "the window at {path} predates --full-page, and answered with the part of the page in view, so nothing was saved. Leave --full-page out, or upgrade Zeno.",
+    "when": "You ask an older window for a picture of the whole page.",
+    "source": "crates/zeno-cli/src/dial.rs:387"
+  },
+  {
+    "id": "cli.canvas.full-page-large",
+    "group": "zeno canvas",
+    "kind": "error",
+    "text": "the whole page is {width} by {height} px, more than the {most} px one picture holds. Scroll it with `zeno canvas scroll` and picture it a view at a time",
+    "when": "You ask for a picture of a page too long for one.",
+    "source": "Sources/ZenoMac/WKCanvasBrowser.swift:736"
   },
   {
     "id": "cli.open.empty",
@@ -3685,7 +3840,7 @@
     "kind": "cli",
     "text": "Zeno has nowhere to write down the daemons it starts, so there is no record to read. This says nothing about what is running on this machine.",
     "when": "Zeno has no place to record daemons.",
-    "source": "crates/zeno-cli/src/render.rs:2633"
+    "source": "crates/zeno-cli/src/render.rs:2732"
   },
   {
     "id": "cli.daemons.none",
@@ -3693,7 +3848,7 @@
     "kind": "cli",
     "text": "Zeno has started no daemon on this machine that it still has a record of.",
     "when": "You list daemons and Zeno has started none.",
-    "source": "crates/zeno-cli/src/render.rs:2638"
+    "source": "crates/zeno-cli/src/render.rs:2737"
   },
   {
     "id": "cli.daemons.no-window",
@@ -3701,7 +3856,7 @@
     "kind": "cli",
     "text": "No window answered, so this is every daemon recorded on this machine, dialed from here. It cannot say which of them a window is using.",
     "when": "You list daemons and no window is open.",
-    "source": "crates/zeno-cli/src/render.rs:2645"
+    "source": "crates/zeno-cli/src/render.rs:2744"
   },
   {
     "id": "cli.daemons.this-window",
@@ -3709,7 +3864,7 @@
     "kind": "label",
     "text": " · this window",
     "when": "Marks a daemon this window is attached to.",
-    "source": "crates/zeno-cli/src/render.rs:2652"
+    "source": "crates/zeno-cli/src/render.rs:2751"
   },
   {
     "id": "cli.daemons.answering-empty",
@@ -3717,7 +3872,7 @@
     "kind": "state",
     "text": "answering{version} · holding nothing",
     "when": "A daemon runs and holds no panes.",
-    "source": "crates/zeno-cli/src/render.rs:2704"
+    "source": "crates/zeno-cli/src/render.rs:2803"
   },
   {
     "id": "cli.daemons.answering",
@@ -3725,7 +3880,7 @@
     "kind": "state",
     "text": "answering{version} · {count} pane(s){where}",
     "when": "A daemon runs and holds panes.",
-    "source": "crates/zeno-cli/src/render.rs:2706"
+    "source": "crates/zeno-cli/src/render.rs:2799"
   },
   {
     "id": "cli.daemons.answering-unknown",
@@ -3733,7 +3888,7 @@
     "kind": "state",
     "text": "answering{version} · holds an unknown number of panes: {why}",
     "when": "A daemon runs and did not say how many panes it holds.",
-    "source": "crates/zeno-cli/src/render.rs:2701"
+    "source": "crates/zeno-cli/src/render.rs:2800"
   },
   {
     "id": "cli.daemons.silent",
@@ -3741,7 +3896,7 @@
     "kind": "state",
     "text": "silent · its socket file is there and nothing answers on it, so this daemon has ended and left the file behind",
     "when": "A daemon has ended and left its socket file.",
-    "source": "crates/zeno-cli/src/render.rs:2716"
+    "source": "crates/zeno-cli/src/render.rs:2815"
   },
   {
     "id": "cli.daemons.gone",
@@ -3749,7 +3904,7 @@
     "kind": "state",
     "text": "gone · no socket file left, so it either ended or is running with its socket path deleted out from under it, and nothing here can tell those apart",
     "when": "A daemon's socket file is missing.",
-    "source": "crates/zeno-cli/src/render.rs:2719"
+    "source": "crates/zeno-cli/src/render.rs:2818"
   },
   {
     "id": "cli.daemons.herdr",
@@ -3757,7 +3912,7 @@
     "kind": "state",
     "text": "herdr · started by a Zeno from before it had a daemon of its own, and still running: its panes go on, and no window of this Zeno can show them",
     "when": "A daemon from a much older Zeno is still running.",
-    "source": "crates/zeno-cli/src/render.rs:2722"
+    "source": "crates/zeno-cli/src/render.rs:2821"
   },
   {
     "id": "cli.daemons.other",
@@ -3765,7 +3920,7 @@
     "kind": "state",
     "text": "{other} · a state this zeno does not know, so the window is newer",
     "when": "The window describes a daemon in a way this command does not know.",
-    "source": "crates/zeno-cli/src/render.rs:2725"
+    "source": "crates/zeno-cli/src/render.rs:2824"
   },
   {
     "id": "cli.daemons.app-gone",
@@ -3773,7 +3928,7 @@
     "kind": "cli",
     "text": "macOS may refuse its panes external drives and protected folders, with no prompt: {app}, which started it, is gone. Quitting its Zeno and opening it again asks this daemon to hand its panes to a new one, which ends nothing. A daemon newer than that Zeno is not asked.",
     "when": "The app that started a daemon has been removed.",
-    "source": "crates/zeno-cli/src/render.rs:2658"
+    "source": "crates/zeno-cli/src/render.rs:2757"
   },
   {
     "id": "cli.daemons.end-herdr",
@@ -3781,7 +3936,7 @@
     "kind": "hint",
     "text": "End it, and every pane it holds, with: kill $(lsof -t {socket})",
     "when": "Says how to end a daemon from a much older Zeno.",
-    "source": "crates/zeno-cli/src/render.rs:2670"
+    "source": "crates/zeno-cli/src/render.rs:2769"
   },
   {
     "id": "cli.daemons.unknown-count",
@@ -3789,7 +3944,7 @@
     "kind": "hint",
     "text": "An unknown count is not zero: that daemon may hold live agents. Ask it again, or read `zeno window --no-window`, before ending it.",
     "when": "Some daemon did not say how many panes it holds.",
-    "source": "crates/zeno-cli/src/render.rs:2680"
+    "source": "crates/zeno-cli/src/render.rs:2779"
   },
   {
     "id": "cli.daemons.end",
@@ -3797,7 +3952,7 @@
     "kind": "hint",
     "text": "End one with: kill $(lsof -t <socket>.lock)",
     "when": "Ends the list of daemons.",
-    "source": "crates/zeno-cli/src/render.rs:2687"
+    "source": "crates/zeno-cli/src/render.rs:2786"
   },
   {
     "id": "cli.daemons.ssh",
@@ -3925,7 +4080,7 @@
     "kind": "error",
     "text": "The daemon {daemon} speaks protocol {speaks}. The window requires protocol {version}.{pane_kinds} to identify pane kinds. Update Zeno on that machine.",
     "when": "The machine's daemon is too old for this app.",
-    "source": "crates/zeno-daemon-client/src/follow.rs:783"
+    "source": "crates/zeno-daemon-client/src/follow.rs:776"
   },
   {
     "id": "cli.msg-post.posted",
@@ -4085,7 +4240,7 @@
     "kind": "error",
     "text": "1 unread message in {group}; read it with `zeno msg read --group {group}`, then post again",
     "when": "You post while one message in the group is unread.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3642"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3648"
   },
   {
     "id": "cli.msg-post.unread",
@@ -4093,7 +4248,7 @@
     "kind": "error",
     "text": "{count} unread messages in {group}; read them with `zeno msg read --group {group}`, then post again",
     "when": "You post while several messages in the group are unread.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3642"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3648"
   },
   {
     "id": "cli.msg-post.empty",
@@ -4101,7 +4256,7 @@
     "kind": "error",
     "text": "the message is empty",
     "when": "You post an empty message.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3647"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3653"
   },
   {
     "id": "cli.msg-post.too-large",
@@ -4109,7 +4264,7 @@
     "kind": "error",
     "text": "the message is {bytes} bytes, over the {largest_body} a message may be; write it to a file and post the file's path",
     "when": "You post a message over the limit.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3649"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3655"
   },
   {
     "id": "cli.msg-post.unknown-name",
@@ -4117,7 +4272,7 @@
     "kind": "error",
     "text": "nobody here or on a machine linked to this one is called {name}; `{command}` lists who is here",
     "when": "You post to a name nobody has.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3537"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3543"
   },
   {
     "id": "cli.msg-post.ambiguous",
@@ -4125,7 +4280,7 @@
     "kind": "error",
     "text": "{name} could be {names}; say which, by one of those",
     "when": "You post to a name several have.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3543"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3549"
   },
   {
     "id": "cli.msg-post.renamed",
@@ -4133,7 +4288,7 @@
     "kind": "error",
     "text": "nobody here or on a machine linked to this one is called {name} now: {the pane or the panes} called that before {is or are} now called {names}. Post --to what it is called now, its callsign or its id; $ZENO_PANE holds a pane's id, which no rename changes",
     "when": "You post to a name a pane used to have.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3546"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3553"
   },
   {
     "id": "cli.msg-post.title",
@@ -4141,7 +4296,7 @@
     "kind": "error",
     "text": "no pane is called {name}, and it cannot be a participant's name, but it is the title of pane {pane}: post --to {pane}. A title is what the program in a pane writes to its title bar, and changes as it works, so it is not an address",
     "when": "You post to a pane's title instead of its name.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3563"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3570"
   },
   {
     "id": "cli.msg-post.to-self",
@@ -4149,7 +4304,7 @@
     "kind": "error",
     "text": "a post cannot be addressed to its own author",
     "when": "You address a post to yourself.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3629"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3635"
   },
   {
     "id": "cli.msg-post.to-canvas",
@@ -4157,7 +4312,7 @@
     "kind": "error",
     "text": "pane {name} is a canvas; update it with zeno canvas write",
     "when": "You post to a canvas.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3631"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3637"
   },
   {
     "id": "cli.msg-post.nowhere",
@@ -4165,7 +4320,7 @@
     "kind": "error",
     "text": "you are in no group, so a post with no --to has nowhere to go; name who it is for with --to, or join a group with `{command}`",
     "when": "You post with no name and are in no group.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3634"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3640"
   },
   {
     "id": "cli.msg-post.which-group",
@@ -4173,7 +4328,7 @@
     "kind": "error",
     "text": "this post could go to {groups}; say which with --group",
     "when": "You post with no group and are in several.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3639"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3645"
   },
   {
     "id": "cli.msg-post.not-allowed",
@@ -4181,7 +4336,7 @@
     "kind": "error",
     "text": "{group}'s policy does not let you address {addressee}; you may address {names}. Post without --to to wake whom the policy rings for you",
     "when": "The group's policy does not let you address somebody.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3653"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3664"
   },
   {
     "id": "cli.msg-post.now-not-allowed",
@@ -4189,7 +4344,7 @@
     "kind": "error",
     "text": "{group}'s policy lets only {names} post with --now. Post without it to let the group wait for the recipients to go idle",
     "when": "The group's policy does not let you use --now.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3658"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3664"
   },
   {
     "id": "cli.msg-post.not-delivered",
@@ -4197,7 +4352,7 @@
     "kind": "error",
     "text": "The message was not sent.",
     "when": "Part of a refusal: the pane you run in is closed.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:1121"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:1127"
   },
   {
     "id": "cli.msg-post.closed-pane",
@@ -4205,7 +4360,7 @@
     "kind": "error",
     "text": "the pane named by ZENO_PANE ({pane}) is closed or unknown to this daemon, so this would have been the person's. {outcome} `zeno msg --as NAME` asks as NAME.",
     "when": "You use `zeno msg` in a pane the daemon no longer knows.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:1126"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:1132"
   },
   {
     "id": "cli.msg-post.no-pane-agent",
@@ -4213,7 +4368,7 @@
     "kind": "error",
     "text": "this post comes from under an agent the daemon finds in no pane right now, so it would read as the person's own. Post it with --as NAME, or again once `zeno window` shows the agent in its pane",
     "when": "An agent the daemon cannot place posts without a name.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:1408"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:1414"
   },
   {
     "id": "cli.msg-post.nested",
@@ -4221,7 +4376,7 @@
     "kind": "error",
     "text": "pane {pane} runs {own}, and this request came from another {harness} (pid {pid}), outside the process group the pane's own agent runs in. It inherited the pane's environment, so a read or a wait would take the messages of the pane's agent; it may still post as the pane. `env -u ZENO_PANE -u ZENO_PANE_TOKEN` in front of the nested command makes it a session of its own",
     "when": "An agent started inside another agent's pane reads its messages.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:1223"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:1229"
   },
   {
     "id": "cli.msg-post.unreachable",
@@ -4229,7 +4384,7 @@
     "kind": "error",
     "text": "{group} is kept on {machine}, which this machine cannot reach now: messages cross machines only while a Zeno window is attached to both, and its connection to {machine} may have dropped. Groups kept on this machine still work",
     "when": "The group is kept on a machine that cannot be reached.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3576"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3582"
   },
   {
     "id": "cli.msg-post.unknown-outcome",
@@ -4237,7 +4392,7 @@
     "kind": "error",
     "text": "{machine} took this and did not answer in time, so it may or may not have been done there; `{command}` says whether before you try again",
     "when": "Another machine took the post and did not answer.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3588"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3594"
   },
   {
     "id": "cli.msg-answer.bad",
@@ -4285,7 +4440,7 @@
     "kind": "error",
     "text": "#{question} in {group} was not asked of {name}, so {name} cannot pick its answer; post an ordinary reply instead",
     "when": "You answer a question that was not put to you.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3719"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3725"
   },
   {
     "id": "cli.msg-answer.answered",
@@ -4293,7 +4448,7 @@
     "kind": "error",
     "text": "#{question} in {group} is answered already: {given}. A question takes one answer; post an ordinary reply to say more",
     "when": "You answer a question that has its answer.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3729"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3735"
   },
   {
     "id": "cli.msg-answer.answered-words",
@@ -4301,7 +4456,7 @@
     "kind": "error",
     "text": "{by} answered it in words",
     "when": "Says how the question was answered: in words.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3724"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3730"
   },
   {
     "id": "cli.msg-answer.answered-pick",
@@ -4309,7 +4464,7 @@
     "kind": "error",
     "text": "{by} picked \"{answer}\"",
     "when": "Says how the question was answered: by picking.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3726"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3732"
   },
   {
     "id": "cli.msg-answer.too-many",
@@ -4317,7 +4472,7 @@
     "kind": "error",
     "text": "this offers {count} answers, over the {most_answers} a question may offer; offer the likeliest and let a reply say the rest",
     "when": "You offer too many answers.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3686"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3692"
   },
   {
     "id": "cli.msg-answer.too-long",
@@ -4325,7 +4480,7 @@
     "kind": "error",
     "text": "the answer \"{answer}\" is {bytes} bytes, over the {longest_answer} an offered answer may be; say the detail in the message and keep the answer short",
     "when": "You offer an answer that is too long.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3690"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3696"
   },
   {
     "id": "cli.msg-answer.same",
@@ -4333,7 +4488,7 @@
     "kind": "error",
     "text": "the answer \"{answer}\" cannot be offered: each is one line, not empty, and different from the others",
     "when": "You offer an answer that is empty, repeated or longer than a line.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3695"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3701"
   },
   {
     "id": "cli.msg-join.created",
@@ -4389,7 +4544,7 @@
     "kind": "error",
     "text": "{name} is the name of a session that is still running ({session}); join under another name",
     "when": "You join under the name of a session that is running.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3511"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3517"
   },
   {
     "id": "cli.msg-join.pane-name",
@@ -4397,7 +4552,7 @@
     "kind": "error",
     "text": "pane {pane} is called {name}, and a post to {name} reaches the agent in it; join under another name, or rename that pane first",
     "when": "You join under a pane's name.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3520"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3526"
   },
   {
     "id": "cli.msg-join.bad-name",
@@ -4405,7 +4560,7 @@
     "kind": "error",
     "text": "{name} cannot be a name: use letters, digits, '.', '_' and '-', at most 64 of them, or {longest_group} for a group",
     "when": "You use a name with characters that are not allowed.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3506"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3512"
   },
   {
     "id": "cli.msg-leave.stopped",
@@ -4437,7 +4592,7 @@
     "kind": "error",
     "text": "{who} not taking part, so there is nothing to leave",
     "when": "You leave and were not taking part.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3611"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3617"
   },
   {
     "id": "cli.msg-ack.done",
@@ -4461,7 +4616,7 @@
     "kind": "error",
     "text": "`ack` marks the human's messages read, and this came from an agent, so nothing was acknowledged. An agent reads its own with `{read}`; a person's shell, or `--as @human`, acknowledges the human's",
     "when": "An agent tries to mark the person's messages read.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:676"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:682"
   },
   {
     "id": "cli.msg-ack.beyond",
@@ -4469,7 +4624,7 @@
     "kind": "error",
     "text": "{group} has no message #{through} yet: its newest is #{newest}, so nothing was acknowledged",
     "when": "A program marks a message read that does not exist.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3741"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3747"
   },
   {
     "id": "cli.msg-who.nobody",
@@ -4677,7 +4832,7 @@
     "kind": "error",
     "text": "there is no group {group}; create it with `{command}`",
     "when": "You name a group that does not exist.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3524"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3530"
   },
   {
     "id": "cli.msg-group.case",
@@ -4685,7 +4840,7 @@
     "kind": "error",
     "text": "there is already a group {existing}, which differs from {group} only in case; use --group {existing}, or another name",
     "when": "You name a group that differs from another only in case.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3527"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3533"
   },
   {
     "id": "cli.msg-group.exists",
@@ -4693,7 +4848,7 @@
     "kind": "error",
     "text": "there is already a group {group}; change its policy with `{command}`",
     "when": "You make a group that exists.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3682"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3688"
   },
   {
     "id": "cli.msg-group.not-member",
@@ -4701,7 +4856,7 @@
     "kind": "error",
     "text": "{name} is not in {group}; join it with `{command}`",
     "when": "You use a group you are not in.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3615"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3621"
   },
   {
     "id": "cli.msg-group.not-allowed",
@@ -4709,7 +4864,7 @@
     "kind": "error",
     "text": "{group}'s policy does not let {name} {do this}; only {names} may",
     "when": "The policy does not let you change the group.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3677"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3683"
   },
   {
     "id": "cli.msg-group.stranded",
@@ -4717,7 +4872,7 @@
     "kind": "error",
     "text": "that policy lets only {names} add members to {group}, leave it or change it, and you would be its only member, as {name}, so nobody in it could run it. Take one of those names first with `{command}`, or make the group from the human's own shell",
     "when": "You make a group with a policy nobody in it could change.",
-    "source": "crates/zeno-daemon/src/messages/mod.rs:3663"
+    "source": "crates/zeno-daemon/src/messages/mod.rs:3670"
   },
   {
     "id": "cli.msg-group.bad-policy",
@@ -5245,7 +5400,7 @@
     "kind": "cli",
     "text": "No plugins.",
     "when": "You list plugins and there are none.",
-    "source": "crates/zeno-cli/src/plugins.rs:594"
+    "source": "crates/zeno-cli/src/plugins.rs:605"
   },
   {
     "id": "cli.plugin-list.forgot",
@@ -5253,7 +5408,7 @@
     "kind": "cli",
     "text": "Forgot what `{name}` stored.",
     "when": "You delete a plugin's stored state.",
-    "source": "crates/zeno-cli/src/plugins.rs:588"
+    "source": "crates/zeno-cli/src/plugins.rs:599"
   },
   {
     "id": "cli.plugin-list.pushed-by",
@@ -5261,7 +5416,7 @@
     "kind": "label",
     "text": "Pushed by {window}.",
     "when": "Says which Zeno sent the plugins to the daemon.",
-    "source": "crates/zeno-cli/src/plugins.rs:603"
+    "source": "crates/zeno-cli/src/plugins.rs:614"
   },
   {
     "id": "cli.plugin-list.source.package",
@@ -5269,7 +5424,7 @@
     "kind": "label",
     "text": "from the package {package}",
     "when": "Says where a plugin came from: a named package.",
-    "source": "crates/zeno-cli/src/plugins.rs:529"
+    "source": "crates/zeno-cli/src/plugins.rs:540"
   },
   {
     "id": "cli.plugin-list.source.built-in",
@@ -5277,7 +5432,7 @@
     "kind": "label",
     "text": "built in",
     "when": "Says where a plugin came from: Zeno.",
-    "source": "crates/zeno-cli/src/plugins.rs:531"
+    "source": "crates/zeno-cli/src/plugins.rs:542"
   },
   {
     "id": "cli.plugin-list.source.local",
@@ -5285,7 +5440,7 @@
     "kind": "label",
     "text": "local",
     "when": "Says where a plugin came from: your plugins directory.",
-    "source": "crates/zeno-cli/src/plugins.rs:533"
+    "source": "crates/zeno-cli/src/plugins.rs:544"
   },
   {
     "id": "cli.plugin-list.source.ephemeral",
@@ -5293,7 +5448,7 @@
     "kind": "label",
     "text": "ephemeral",
     "when": "Says where a plugin came from: `zeno lua --watch`.",
-    "source": "crates/zeno-cli/src/plugins.rs:535"
+    "source": "crates/zeno-cli/src/plugins.rs:546"
   },
   {
     "id": "cli.plugin-list.health.running",
@@ -5301,7 +5456,7 @@
     "kind": "state",
     "text": "running",
     "when": "A plugin runs.",
-    "source": "crates/zeno-cli/src/plugins.rs:542"
+    "source": "crates/zeno-cli/src/plugins.rs:553"
   },
   {
     "id": "cli.plugin-list.health.degraded",
@@ -5309,7 +5464,7 @@
     "kind": "state",
     "text": "degraded",
     "when": "A plugin runs and has had errors.",
-    "source": "crates/zeno-cli/src/plugins.rs:543"
+    "source": "crates/zeno-cli/src/plugins.rs:554"
   },
   {
     "id": "cli.plugin-list.health.stopped",
@@ -5317,7 +5472,7 @@
     "kind": "state",
     "text": "stopped",
     "when": "A plugin failed too often and was stopped.",
-    "source": "crates/zeno-cli/src/plugins.rs:544"
+    "source": "crates/zeno-cli/src/plugins.rs:555"
   },
   {
     "id": "cli.plugin-list.health.failed",
@@ -5325,7 +5480,7 @@
     "kind": "state",
     "text": "failed",
     "when": "A plugin did not start.",
-    "source": "crates/zeno-cli/src/plugins.rs:545"
+    "source": "crates/zeno-cli/src/plugins.rs:556"
   },
   {
     "id": "cli.plugin-list.health.not-loaded",
@@ -5333,7 +5488,7 @@
     "kind": "state",
     "text": "not loaded",
     "when": "A plugin was not loaded.",
-    "source": "crates/zeno-cli/src/plugins.rs:546"
+    "source": "crates/zeno-cli/src/plugins.rs:557"
   },
   {
     "id": "cli.plugin-list.health.disabled",
@@ -5341,7 +5496,7 @@
     "kind": "state",
     "text": "disabled",
     "when": "A plugin is turned off.",
-    "source": "crates/zeno-cli/src/plugins.rs:547"
+    "source": "crates/zeno-cli/src/plugins.rs:558"
   },
   {
     "id": "cli.plugin-list.health.shadowed",
@@ -5349,7 +5504,7 @@
     "kind": "state",
     "text": "shadowed",
     "when": "Another copy of the plugin is in use.",
-    "source": "crates/zeno-cli/src/plugins.rs:548"
+    "source": "crates/zeno-cli/src/plugins.rs:559"
   },
   {
     "id": "cli.plugin-list.replaces",
@@ -5357,7 +5512,7 @@
     "kind": "label",
     "text": "replaces the {source} copy",
     "when": "A plugin takes the place of another copy.",
-    "source": "crates/zeno-cli/src/plugins.rs:630"
+    "source": "crates/zeno-cli/src/plugins.rs:641"
   },
   {
     "id": "cli.plugin-list.until-pane",
@@ -5365,7 +5520,7 @@
     "kind": "label",
     "text": "until pane {pane} closes for good",
     "when": "A plugin ends with its pane.",
-    "source": "crates/zeno-cli/src/plugins.rs:646"
+    "source": "crates/zeno-cli/src/plugins.rs:657"
   },
   {
     "id": "cli.plugin-list.for-another",
@@ -5373,7 +5528,7 @@
     "kind": "label",
     "text": "for another {duration}",
     "when": "A plugin ends after a time.",
-    "source": "crates/zeno-cli/src/plugins.rs:652"
+    "source": "crates/zeno-cli/src/plugins.rs:663"
   },
   {
     "id": "cli.plugin-status.counts",
@@ -5381,7 +5536,7 @@
     "kind": "label",
     "text": "  {listeners}, {timers}, {actions}, {commands} · {memory} of memory · {stored} stored",
     "when": "`zeno plugin status` counts what a plugin holds.",
-    "source": "crates/zeno-cli/src/plugins.rs:687"
+    "source": "crates/zeno-cli/src/plugins.rs:698"
   },
   {
     "id": "cli.plugin-status.stopped",
@@ -5389,7 +5544,7 @@
     "kind": "cli",
     "text": "  stopped: {handler} at {time}, after {count} failures. Last error: {error}",
     "when": "`zeno plugin status` on a plugin that was stopped.",
-    "source": "crates/zeno-cli/src/plugins.rs:748"
+    "source": "crates/zeno-cli/src/plugins.rs:759"
   },
   {
     "id": "cli.plugin-status.pending",
@@ -5397,7 +5552,7 @@
     "kind": "label",
     "text": "  pending {intent} #{number} ({operation})",
     "when": "`zeno plugin status` on something a plugin asked for that has not ended.",
-    "source": "crates/zeno-cli/src/plugins.rs:720"
+    "source": "crates/zeno-cli/src/plugins.rs:729"
   },
   {
     "id": "cli.plugin.not-started",
@@ -5405,7 +5560,7 @@
     "kind": "error",
     "text": "the daemon has not started its plugins yet, which it does as it begins to serve. Ask again in a moment.",
     "when": "You ask about plugins just after the daemon starts.",
-    "source": "crates/zeno-cli/src/plugins.rs:473"
+    "source": "crates/zeno-cli/src/plugins.rs:484"
   },
   {
     "id": "cli.plugin.unknown",
@@ -5413,7 +5568,7 @@
     "kind": "error",
     "text": "no daemon has a plugin called {name}",
     "when": "You show a plugin no daemon has.",
-    "source": "crates/zeno-cli/src/plugins/show.rs:30"
+    "source": "crates/zeno-cli/src/plugins/show.rs:27"
   },
   {
     "id": "cli.plugin-set.unknown",
@@ -5421,7 +5576,7 @@
     "kind": "error",
     "text": "no plugin called `{plugin}` runs on this daemon, so nothing would read a setting for it. Running: {plugins}.",
     "when": "You set something for a plugin that does not run.",
-    "source": "crates/zeno-daemon/src/session/plugins.rs:378"
+    "source": "crates/zeno-daemon/src/session/plugins.rs:413"
   },
   {
     "id": "cli.plugin-set.both",
@@ -5429,7 +5584,7 @@
     "kind": "error",
     "text": "`{both}` is both set and removed, so nothing was changed. Say one of them.",
     "when": "You set and unset the same key.",
-    "source": "crates/zeno-daemon/src/session/plugins.rs:386"
+    "source": "crates/zeno-daemon/src/session/plugins.rs:421"
   },
   {
     "id": "cli.plugin-set.not-json",
@@ -5437,7 +5592,7 @@
     "kind": "error",
     "text": "the value given for `{plugin}.{key}` is not JSON ({error}), so nothing was changed",
     "when": "You give a setting a value that is not JSON.",
-    "source": "crates/zeno-daemon/src/session/plugins.rs:397"
+    "source": "crates/zeno-daemon/src/session/plugins.rs:432"
   },
   {
     "id": "cli.plugin-logs.none",
@@ -5445,7 +5600,7 @@
     "kind": "cli",
     "text": "No records of `{name}` in the log of {machine}.",
     "when": "You read the log of a plugin that has logged nothing.",
-    "source": "crates/zeno-cli/src/plugins/logs.rs:104"
+    "source": "crates/zeno-cli/src/plugins/logs.rs:98"
   },
   {
     "id": "cli.plugin-logs.none-at-all",
@@ -5453,7 +5608,7 @@
     "kind": "cli",
     "text": "No plugin's records in the log of {machine}.",
     "when": "You read the plugins' log and it is empty.",
-    "source": "crates/zeno-cli/src/plugins/logs.rs:105"
+    "source": "crates/zeno-cli/src/plugins/logs.rs:99"
   },
   {
     "id": "cli.plugin-reload.unknown",
@@ -5472,12 +5627,44 @@
     "source": "crates/zeno-cli/src/reload.rs:205"
   },
   {
+    "id": "cli.plugin.not-running",
+    "group": "zeno plugin",
+    "kind": "error",
+    "text": "`zeno {command}` comes from the `{plugin}` plugin, which is not running. {why}",
+    "when": "You run a command one of Zeno's own plugins gives, and that plugin is not running.",
+    "source": "crates/zeno-lua/src/runtime.rs:4537"
+  },
+  {
+    "id": "cli.plugin.not-running-off",
+    "group": "zeno plugin",
+    "kind": "error",
+    "text": "`enabled = false` under `[plugins.{plugin}]` in config.toml turns it off.",
+    "when": "The reason in the line above, when your config turns the plugin off.",
+    "source": "crates/zeno-lua/src/runtime.rs:201"
+  },
+  {
+    "id": "cli.plugin.not-running-failed",
+    "group": "zeno plugin",
+    "kind": "error",
+    "text": "It did not load: {error}",
+    "when": "The reason in the line above, when the plugin has an error.",
+    "source": "crates/zeno-lua/src/runtime.rs:142"
+  },
+  {
+    "id": "cli.plugin.not-running-stopped",
+    "group": "zeno plugin",
+    "kind": "error",
+    "text": "It stopped: {reason}.",
+    "when": "The reason in the line above, when the plugin failed too often.",
+    "source": "crates/zeno-lua/src/runtime.rs:4532"
+  },
+  {
     "id": "cli.action.needs-window",
     "group": "zeno action",
     "kind": "error",
     "text": "needs_window: {action} requires an open Zeno window",
     "when": "You run an action that needs a window and none is open.",
-    "source": "crates/zeno-cli/src/plugins.rs:983"
+    "source": "crates/zeno-cli/src/plugins.rs:994"
   },
   {
     "id": "cli.action.bad-argument",
@@ -5485,7 +5672,7 @@
     "kind": "error",
     "text": "an action argument needs NAME=VALUE: {argument}",
     "when": "You give an action an argument without a value.",
-    "source": "crates/zeno-cli/src/plugins.rs:1088"
+    "source": "crates/zeno-cli/src/plugins.rs:1099"
   },
   {
     "id": "cli.action.ambiguous",
@@ -5493,7 +5680,7 @@
     "kind": "error",
     "text": "action {action} is ambiguous. It is registered on {owners}. Use `--daemon <name>` to choose one.",
     "when": "Several machines have the action.",
-    "source": "crates/zeno-cli/src/plugins.rs:1208"
+    "source": "crates/zeno-cli/src/plugins.rs:1219"
   },
   {
     "id": "cli.action.other-daemon",
@@ -5501,7 +5688,7 @@
     "kind": "error",
     "text": "--daemon {named} needs an open Zeno window to reach another daemon",
     "when": "You name another machine and no window is open.",
-    "source": "crates/zeno-cli/src/plugins.rs:1249"
+    "source": "crates/zeno-cli/src/plugins.rs:1260"
   },
   {
     "id": "cli.action.unknown-daemon",
@@ -5509,7 +5696,7 @@
     "kind": "error",
     "text": "this window is attached to no daemon called {name}",
     "when": "You name a machine the window is not attached to.",
-    "source": "crates/zeno-cli/src/plugins.rs:1267"
+    "source": "crates/zeno-cli/src/plugins.rs:1278"
   },
   {
     "id": "cli.action.no-window",
@@ -5517,7 +5704,7 @@
     "kind": "error",
     "text": "{action} runs in a Zeno window, and none is attached to this daemon; nothing was run",
     "when": "You run an action and no window is attached to the daemon.",
-    "source": "crates/zeno-daemon/src/api/plugins.rs:559"
+    "source": "crates/zeno-daemon/src/api/plugins.rs:574"
   },
   {
     "id": "cli.lua.timed-out",
@@ -5877,7 +6064,7 @@
     "kind": "cli",
     "text": "No config file at {path}, so Zeno runs on its defaults.",
     "when": "You check the config file and there is none.",
-    "source": "crates/zeno-cli/src/config_check.rs:62"
+    "source": "crates/zeno-cli/src/config_check.rs:63"
   },
   {
     "id": "cli.config-check.good",
@@ -5885,7 +6072,7 @@
     "kind": "cli",
     "text": "{path}: every setting applies.",
     "when": "Every setting is good.",
-    "source": "crates/zeno-cli/src/config_check.rs:127"
+    "source": "crates/zeno-cli/src/config_check.rs:129"
   },
   {
     "id": "cli.config-check.partly",
@@ -5893,7 +6080,7 @@
     "kind": "cli",
     "text": "{path} applies except {sections}, which a window leaves at its defaults, or as it was running on a reload.",
     "when": "Some sections cannot be used.",
-    "source": "crates/zeno-cli/src/config_check.rs:132"
+    "source": "crates/zeno-cli/src/config_check.rs:134"
   },
   {
     "id": "cli.config-check.refused",
@@ -5901,7 +6088,7 @@
     "kind": "cli",
     "text": "{path} is refused, so a window applies none of it: {refusal}",
     "when": "The whole file cannot be used.",
-    "source": "crates/zeno-cli/src/config_check.rs:125"
+    "source": "crates/zeno-cli/src/config_check.rs:127"
   },
   {
     "id": "cli.config-check.unreadable",
@@ -5909,7 +6096,7 @@
     "kind": "error",
     "text": "could not read the config file at {path}: {error}. A window could not read it either, and would run on its defaults.",
     "when": "The file cannot be opened.",
-    "source": "crates/zeno-cli/src/config_check.rs:69"
+    "source": "crates/zeno-cli/src/config_check.rs:70"
   },
   {
     "id": "cli.config-check.named-missing",
@@ -5933,7 +6120,7 @@
     "kind": "cli",
     "text": "Plugin settings were not checked: this zeno has no daemon beside it, so it cannot see the built-in plugins. Run the `zeno` the app links at ~/.zeno/bin to check them.",
     "when": "This `zeno` cannot see the built-in plugins.",
-    "source": "crates/zeno-cli/src/config_check.rs:145"
+    "source": "crates/zeno-cli/src/config_check.rs:147"
   },
   {
     "id": "cli.reload.unreadable",
@@ -5973,7 +6160,7 @@
     "kind": "error",
     "text": "could not start the installer: {error}",
     "when": "The installer cannot be started.",
-    "source": "crates/zeno-cli/src/lib.rs:717"
+    "source": "crates/zeno-cli/src/lib.rs:718"
   },
   {
     "id": "cli.upgrade.not-installed",
@@ -5981,23 +6168,119 @@
     "kind": "error",
     "text": "Zeno was not installed. {reason}",
     "when": "The upgrade fails. The reason follows.",
-    "source": "tools/install-release:5"
+    "source": "tools/install-release:8"
+  },
+  {
+    "id": "cli.upgrade.unreachable",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "Could not ask GitHub for the newest {track} release. Check the network, then run this again.",
+    "when": "You upgrade with no network, or GitHub does not answer.",
+    "source": "tools/install-release:68"
+  },
+  {
+    "id": "cli.upgrade.already-running",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "Another release install is running. Wait for it to finish.",
+    "when": "You upgrade while another upgrade is running.",
+    "source": "tools/install-release:43"
+  },
+  {
+    "id": "cli.upgrade.old-macos",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "Zeno requires macOS 26.4 or newer.",
+    "when": "You upgrade on an older macOS.",
+    "source": "tools/install-release:39"
+  },
+  {
+    "id": "cli.upgrade.wrong-chip",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "Run this on Apple Silicon in a native shell.",
+    "when": "You upgrade on an Intel Mac or under Rosetta.",
+    "source": "tools/install-release:37"
+  },
+  {
+    "id": "cli.upgrade.bad-track",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "--track takes stable or nightly.",
+    "when": "You give --track another word.",
+    "source": "tools/install-release:21"
+  },
+  {
+    "id": "cli.upgrade.not-downloaded",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "Could not download {archive}. Check the network and the free disk space, then run this again.",
+    "when": "The download stops part way.",
+    "source": "tools/install-release:120"
+  },
+  {
+    "id": "cli.upgrade.not-unpacked",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "Could not unpack {archive}. Check the free disk space, then run this again.",
+    "when": "The downloaded release cannot be unpacked.",
+    "source": "tools/install-release:122"
+  },
+  {
+    "id": "cli.upgrade.not-signed",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "The app does not have Zeno's Developer ID signature.",
+    "when": "The downloaded app is not signed as Zeno.",
+    "source": "tools/install-release:127"
+  },
+  {
+    "id": "cli.upgrade.not-notarized",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "Gatekeeper did not confirm notarization. {assessment}",
+    "when": "macOS does not vouch for the downloaded app.",
+    "source": "tools/install-release:130"
   },
   {
     "id": "cli.upgrade.current",
     "group": "zeno upgrade",
     "kind": "cli",
-    "text": "Zeno {installed} is already at or ahead of release {version}.",
+    "text": "Zeno {installed} is already at the newest {track} release, {version}.",
     "when": "You upgrade and Zeno is up to date.",
-    "source": "tools/install-release:52"
+    "source": "tools/install-release:103"
+  },
+  {
+    "id": "cli.upgrade.ahead",
+    "group": "zeno upgrade",
+    "kind": "cli",
+    "text": "The newest {track} release is {version}, and Zeno {installed} is ahead of it, so nothing was changed.\nUpgrading does nothing until a newer {track} release is out.",
+    "when": "You upgrade and your Zeno is newer than the newest release of its track, as after switching from nightly to stable.",
+    "source": "tools/install-release:106"
+  },
+  {
+    "id": "cli.upgrade.same-numbers",
+    "group": "zeno upgrade",
+    "kind": "cli",
+    "text": "Zeno {installed} counts as the same version as the newest {track} release, {version}, so nothing was changed.\nThe next {track} release with a higher version replaces it.",
+    "when": "You upgrade a development build that has the same numbers as the release.",
+    "source": "tools/install-release:100"
+  },
+  {
+    "id": "cli.upgrade.following",
+    "group": "zeno upgrade",
+    "kind": "cli",
+    "text": "Following the {track} releases. Use --track to choose the others.",
+    "when": "You run the installer by hand without --track.",
+    "source": "tools/install-release:63"
   },
   {
     "id": "cli.upgrade.downloading",
     "group": "zeno upgrade",
     "kind": "cli",
-    "text": "Downloading Zeno {version}...",
+    "text": "Downloading Zeno {version}, the newest {track} release...",
     "when": "The new version is downloading.",
-    "source": "tools/install-release:70"
+    "source": "tools/install-release:118"
   },
   {
     "id": "cli.upgrade.confirm",
@@ -6005,23 +6288,15 @@
     "kind": "cli",
     "text": "Install Zeno {version} at {app} now? [y/N]",
     "when": "The installer asks before it replaces Zeno.",
-    "source": "tools/install-release:90"
-  },
-  {
-    "id": "cli.upgrade.kept-staged",
-    "group": "zeno upgrade",
-    "kind": "cli",
-    "text": "Kept the staged app and swap log in {directory}",
-    "when": "The upgrade stops part way and keeps what it downloaded.",
-    "source": "tools/install-release:62"
+    "source": "tools/install-release:138"
   },
   {
     "id": "cli.upgrade.plan-quit",
     "group": "zeno upgrade",
     "kind": "cli",
-    "text": "A Zeno running from {app} quits, the app moves to the backup directory, and {version} takes its place and opens.",
+    "text": "A Zeno running from {app} quits, the app moves to the backup directory, and\n{version} takes its place and opens.",
     "when": "The installer says what replacing Zeno does.",
-    "source": "tools/install-main:350"
+    "source": "tools/install-bundle:296"
   },
   {
     "id": "cli.upgrade.plan-agents",
@@ -6029,7 +6304,7 @@
     "kind": "cli",
     "text": "Every agent keeps running: the new daemon is handed the panes.",
     "when": "The installer says what happens to agents.",
-    "source": "tools/install-main:352"
+    "source": "tools/install-bundle:298"
   },
   {
     "id": "cli.upgrade.plan-headless",
@@ -6037,7 +6312,7 @@
     "kind": "cli",
     "text": "A headless Zeno running from it quits too, and is not started again.",
     "when": "The installer says what happens to a headless Zeno.",
-    "source": "tools/install-main:353"
+    "source": "tools/install-bundle:299"
   },
   {
     "id": "cli.upgrade.did-not-quit",
@@ -6045,15 +6320,39 @@
     "kind": "error",
     "text": "failed: Zeno (pid {pid}) did not quit within 30 seconds, so nothing was moved",
     "when": "Zeno does not quit for the upgrade.",
-    "source": "tools/install-main:67"
+    "source": "tools/install-bundle:199"
   },
   {
     "id": "cli.upgrade.put-back",
     "group": "zeno upgrade",
     "kind": "error",
-    "text": "failed: could not copy {staged} to {app}, so the old app was put back",
-    "when": "The new app cannot be copied into place.",
-    "source": "tools/install-main:81"
+    "text": "failed: could not move the new app to {app}, so the old one was put back",
+    "when": "The new app cannot be moved into place.",
+    "source": "tools/install-bundle:211"
+  },
+  {
+    "id": "cli.upgrade.not-copied",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "Could not copy {version} to {directory}, so {app} was left as it was.\nCheck that the disk has room, then run this again.",
+    "when": "The new app cannot be copied beside the old one, before anything quits.",
+    "source": "tools/install-bundle:325"
+  },
+  {
+    "id": "cli.upgrade.not-writable",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "Could not write to {directory}, so {app} was left as it was.\nInstall from an account that administers this Mac.",
+    "when": "Your account may not change the Applications folder.",
+    "source": "tools/install-bundle:320"
+  },
+  {
+    "id": "cli.upgrade.daemon-newer",
+    "group": "zeno upgrade",
+    "kind": "error",
+    "text": "The running daemon is {running}, and {version} is not newer,\ncomparing major.minor.patch only.\nImpact: the new app would keep that daemon, without the changes in its own.\nInstall a release newer than {running} once there is one. To install {version} now, end the\ndaemon first, which ends every agent in it: zeno daemons says how.",
+    "when": "The daemon holding your agents is as new as the release, or newer.",
+    "source": "tools/install-bundle:130"
   },
   {
     "id": "cli.upgrade.done",
@@ -6061,7 +6360,7 @@
     "kind": "cli",
     "text": "{app} is {version}.",
     "when": "The upgrade is finished.",
-    "source": "tools/install-main:454"
+    "source": "tools/install-bundle:405"
   },
   {
     "id": "cli.upgrade.handed-over",
@@ -6069,23 +6368,23 @@
     "kind": "cli",
     "text": "The daemon is {version} and holds all {count} pane(s).",
     "when": "The new daemon has every pane.",
-    "source": "tools/install-main:449"
+    "source": "tools/install-bundle:397"
   },
   {
     "id": "cli.upgrade.fewer-panes",
     "group": "zeno upgrade",
     "kind": "cli",
-    "text": "The daemon is {version} and holds {count} pane(s), where it held {before}.",
+    "text": "The daemon is {version} and holds {count} pane(s), where it held {before}.\nCheck with: zeno window, and the roster's problems.",
     "when": "The new daemon has fewer panes than the old one.",
-    "source": "tools/install-main:446"
+    "source": "tools/install-bundle:395"
   },
   {
     "id": "cli.upgrade.daemon-unsure",
     "group": "zeno upgrade",
     "kind": "cli",
-    "text": "The window does not yet say its daemon is {version} ({answer}).",
+    "text": "The window does not yet say its daemon is {version} ({answer}).\nCheck with: zeno daemons. The handover may still be under way, or the new app\nmay have adopted the old daemon as it is; its roster says which.",
     "when": "The window has not named the new daemon yet.",
-    "source": "tools/install-main:442"
+    "source": "tools/install-bundle:391"
   },
   {
     "id": "cli.upgrade.previous",
@@ -6093,7 +6392,7 @@
     "kind": "cli",
     "text": "The previous app is at {path}.",
     "when": "Says where the old app was kept.",
-    "source": "tools/install-main:456"
+    "source": "tools/install-bundle:408"
   },
   {
     "id": "cli.upgrade.roll-back",
@@ -6101,7 +6400,23 @@
     "kind": "cli",
     "text": "To roll back, quit Zeno and move the current app out of {app}, then run",
     "when": "Says how to go back. The command follows.",
-    "source": "tools/install-main:457"
+    "source": "tools/install-bundle:409"
+  },
+  {
+    "id": "cli.upgrade.keep-old",
+    "group": "zeno upgrade",
+    "kind": "cli",
+    "text": "Keep the app you move away, under a name ending in .app. Its daemon goes on serving, and macOS\njudges every pane that daemon starts by that app, those opened after you went back too. It can go\nonce `pgrep -a -x zeno-daemon-main` prints nothing and those panes are closed.",
+    "when": "Follows the command that goes back to the old app.",
+    "source": "tools/install-bundle:412"
+  },
+  {
+    "id": "cli.upgrade.daemon-stays",
+    "group": "zeno upgrade",
+    "kind": "cli",
+    "text": "The daemon stays {version} until it restarts, which ends its agents, so going back keeps it.",
+    "when": "The upgrade is finished and Zeno was running.",
+    "source": "tools/install-bundle:416"
   },
   {
     "id": "cli.setup.hidden",
@@ -6461,7 +6776,7 @@
     "kind": "error",
     "text": "only the `api` topic has a schema: `zeno docs api --schema`",
     "when": "You ask for a schema of another topic.",
-    "source": "crates/zeno-cli/src/args.rs:4314"
+    "source": "crates/zeno-cli/src/args.rs:4352"
   },
   {
     "id": "cli.ui.old-daemon",
@@ -6509,7 +6824,7 @@
     "kind": "error",
     "text": "input needs a window to click and type in",
     "when": "You send input and no window is open.",
-    "source": "crates/zeno-cli/src/windowless.rs:1594"
+    "source": "crates/zeno-cli/src/windowless.rs:1597"
   },
   {
     "id": "cli.help.watch",

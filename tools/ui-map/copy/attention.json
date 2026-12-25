@@ -5,7 +5,7 @@
     "kind": "title",
     "text": "Message from {author_or_group}",
     "when": "A message for you arrives. VoiceOver reads this as the banner's name.",
-    "source": "Sources/ZenoMac/Banners.swift:874"
+    "source": "Sources/ZenoMac/Banners.swift:1077"
   },
   {
     "id": "attention.banner.in-conversation",
@@ -29,7 +29,7 @@
     "kind": "label",
     "text": "To you",
     "when": "Every message banner carries this tag.",
-    "source": "Sources/ZenoMac/Banners.swift:597"
+    "source": "Sources/ZenoMac/Banners.swift:803"
   },
   {
     "id": "attention.banner.earlier-day",
@@ -45,7 +45,7 @@
     "kind": "tooltip",
     "text": "Focus pane",
     "when": "You hover the pane name in a banner that is about a pane.",
-    "source": "Sources/ZenoMac/Banners.swift:611"
+    "source": "Sources/ZenoMac/Banners.swift:819"
   },
   {
     "id": "attention.banner.open",
@@ -53,7 +53,7 @@
     "kind": "button",
     "text": "Open",
     "when": "A message banner is up.",
-    "source": "Sources/ZenoMac/Banners.swift:613"
+    "source": "Sources/ZenoMac/Banners.swift:821"
   },
   {
     "id": "attention.banner.open-help",
@@ -61,7 +61,7 @@
     "kind": "tooltip",
     "text": "Open the conversation",
     "when": "You hover Open on a banner.",
-    "source": "Sources/ZenoMac/Banners.swift:615"
+    "source": "Sources/ZenoMac/Banners.swift:824"
   },
   {
     "id": "attention.banner.show-helpers",
@@ -69,7 +69,7 @@
     "kind": "button",
     "text": "Show Helpers",
     "when": "The banner says an agent closed with its helpers still running.",
-    "source": "Sources/ZenoMac/Banners.swift:613"
+    "source": "Sources/ZenoMac/Banners.swift:821"
   },
   {
     "id": "attention.banner.show-helpers-help",
@@ -77,7 +77,7 @@
     "kind": "tooltip",
     "text": "Bring the helpers forward",
     "when": "You hover Show Helpers on a banner.",
-    "source": "Sources/ZenoMac/Banners.swift:615"
+    "source": "Sources/ZenoMac/Banners.swift:824"
   },
   {
     "id": "attention.banner.dismiss",
@@ -85,7 +85,7 @@
     "kind": "tooltip",
     "text": "Dismiss, leaving the message unread",
     "when": "You hover the cross on a banner.",
-    "source": "Sources/ZenoMac/Banners.swift:620"
+    "source": "Sources/ZenoMac/Banners.swift:829"
   },
   {
     "id": "attention.banner.unloaded-one",
@@ -109,7 +109,7 @@
     "kind": "error",
     "text": "entry #{seq} in the group's log is not a message",
     "when": "The banner's message could not be shown because its log entry is something else.",
-    "source": "crates/zeno-seam/src/session/banners.rs:109"
+    "source": "crates/zeno-seam/src/session/banners.rs:111"
   },
   {
     "id": "attention.banner.unloaded-missing",
@@ -117,7 +117,7 @@
     "kind": "error",
     "text": "the group's log holds no message #{seq}",
     "when": "The banner's message is no longer in the group's log.",
-    "source": "crates/zeno-seam/src/session/banners.rs:110"
+    "source": "crates/zeno-seam/src/session/banners.rs:112"
   },
   {
     "id": "attention.banner.more",
@@ -125,7 +125,7 @@
     "kind": "hint",
     "text": "More in the conversation",
     "when": "The message is longer than the banner shows.",
-    "source": "Sources/ZenoMac/Banners.swift:635"
+    "source": "Sources/ZenoMac/Banners.swift:749"
   },
   {
     "id": "attention.banner.wrote-since",
@@ -133,7 +133,7 @@
     "kind": "label",
     "text": "{author} wrote since",
     "when": "Another message arrived while you were writing a reply.",
-    "source": "Sources/ZenoMac/Banners.swift:568"
+    "source": "Sources/ZenoMac/Banners.swift:774"
   },
   {
     "id": "attention.reply.pick-help",
@@ -165,7 +165,7 @@
     "kind": "label",
     "text": "Answer: {answer}",
     "when": "You picked an answer in a banner and have not sent it.",
-    "source": "Sources/ZenoMac/Banners.swift:680"
+    "source": "Sources/ZenoMac/Banners.swift:886"
   },
   {
     "id": "attention.reply.take-back",
@@ -173,7 +173,7 @@
     "kind": "tooltip",
     "text": "Take the answer back",
     "when": "You hover the cross beside the answer you picked.",
-    "source": "Sources/ZenoMac/Banners.swift:685"
+    "source": "Sources/ZenoMac/Banners.swift:891"
   },
   {
     "id": "attention.reply.placeholder",
@@ -181,7 +181,7 @@
     "kind": "placeholder",
     "text": "Reply to {author}",
     "when": "The banner's reply field is empty and no answer is picked.",
-    "source": "Sources/ZenoMac/Banners.swift:707"
+    "source": "Sources/ZenoMac/Banners.swift:913"
   },
   {
     "id": "attention.reply.note-placeholder",
@@ -189,7 +189,7 @@
     "kind": "placeholder",
     "text": "Add a note, or send the answer alone",
     "when": "The banner's reply field is empty and you picked an answer.",
-    "source": "Sources/ZenoMac/Banners.swift:707"
+    "source": "Sources/ZenoMac/Banners.swift:913"
   },
   {
     "id": "attention.reply.send-help",
@@ -197,7 +197,7 @@
     "kind": "tooltip",
     "text": "Send ({chord})",
     "when": "You hover the key that sends the reply.",
-    "source": "Sources/ZenoMac/Banners.swift:744"
+    "source": "Sources/ZenoMac/Banners.swift:950"
   },
   {
     "id": "attention.reply.unbound",
@@ -205,7 +205,7 @@
     "kind": "label",
     "text": "unbound",
     "when": "Send Message has no shortcut, so the send button shows this instead of a chord.",
-    "source": "Sources/ZenoMac/Banners.swift:758"
+    "source": "Sources/ZenoMac/Banners.swift:964"
   },
   {
     "id": "attention.reply.sending",
@@ -213,7 +213,7 @@
     "kind": "state",
     "text": "Sending…",
     "when": "You sent a reply and the daemon has not answered.",
-    "source": "Sources/ZenoMac/Banners.swift:643"
+    "source": "Sources/ZenoMac/Banners.swift:849"
   },
   {
     "id": "attention.reply.refused",
@@ -221,7 +221,7 @@
     "kind": "error",
     "text": "Not sent: {reason}",
     "when": "Your reply was not posted.",
-    "source": "Sources/ZenoMac/Banners.swift:645"
+    "source": "Sources/ZenoMac/Banners.swift:851"
   },
   {
     "id": "attention.reply.unknown",
@@ -229,7 +229,7 @@
     "kind": "error",
     "text": "Perhaps sent: {reason}",
     "when": "Zeno cannot tell whether your reply was posted.",
-    "source": "Sources/ZenoMac/Banners.swift:649"
+    "source": "Sources/ZenoMac/Banners.swift:855"
   },
   {
     "id": "attention.reply.pick-while-sending",
@@ -237,7 +237,7 @@
     "kind": "error",
     "text": "a reply from this banner is still being sent, so its answer cannot change now",
     "when": "You pick another answer while your reply is being sent.",
-    "source": "crates/zeno-core/src/banners.rs:383"
+    "source": "crates/zeno-core/src/banners.rs:393"
   },
   {
     "id": "attention.reply.no-such-answer",
@@ -245,7 +245,7 @@
     "kind": "error",
     "text": "the message the banner for {group} shows offers {count} answers, so answer {number} is none of them; nothing was picked",
     "when": "An answer was picked that the message does not offer.",
-    "source": "crates/zeno-core/src/banners.rs:394"
+    "source": "crates/zeno-core/src/banners.rs:405"
   },
   {
     "id": "attention.reply.unloaded",
@@ -253,7 +253,7 @@
     "kind": "error",
     "text": "the banner for {group} could not load its message, so whom a reply would go to is not known and nothing was sent; open the conversation to answer there",
     "when": "You reply from a banner whose message could not be fetched.",
-    "source": "crates/zeno-core/src/banners.rs:420"
+    "source": "crates/zeno-core/src/banners.rs:430"
   },
   {
     "id": "attention.reply.to-zeno",
@@ -261,7 +261,7 @@
     "kind": "error",
     "text": "{author} is Zeno itself, which nobody can address, so nothing was sent",
     "when": "You reply to a message Zeno itself wrote without asking anything.",
-    "source": "crates/zeno-core/src/banners.rs:430"
+    "source": "crates/zeno-core/src/banners.rs:440"
   },
   {
     "id": "attention.reply.empty",
@@ -269,7 +269,7 @@
     "kind": "error",
     "text": "the reply is empty, so nothing was sent",
     "when": "You send an empty reply.",
-    "source": "crates/zeno-core/src/banners.rs:436"
+    "source": "crates/zeno-core/src/banners.rs:446"
   },
   {
     "id": "attention.reply.twice",
@@ -277,7 +277,7 @@
     "kind": "error",
     "text": "a reply from this banner is still being sent; it was not sent again",
     "when": "You send again before the first send has finished.",
-    "source": "crates/zeno-core/src/banners.rs:440"
+    "source": "crates/zeno-core/src/banners.rs:450"
   },
   {
     "id": "attention.reply.dismiss-while-sending",
@@ -285,7 +285,7 @@
     "kind": "error",
     "text": "a reply from this banner is still being sent, so it stays up until the daemon answers; nothing was dismissed",
     "when": "You dismiss a banner whose reply is still being sent.",
-    "source": "crates/zeno-core/src/banners.rs:478"
+    "source": "crates/zeno-core/src/banners.rs:489"
   },
   {
     "id": "attention.reply.replaced",
@@ -293,7 +293,7 @@
     "kind": "error",
     "text": "the banner for {group} now shows message #{new_seq}, not #{old_seq}; nothing was done",
     "when": "You act on a banner just as a newer message replaces it.",
-    "source": "crates/zeno-core/src/banners.rs:541"
+    "source": "crates/zeno-core/src/banners.rs:552"
   },
   {
     "id": "attention.reply.gone",
@@ -301,7 +301,7 @@
     "kind": "error",
     "text": "no banner for {group} is up, so nothing was done; it may have been answered, dismissed or read",
     "when": "You act on a banner that has already come down.",
-    "source": "crates/zeno-core/src/banners.rs:546"
+    "source": "crates/zeno-core/src/banners.rs:557"
   },
   {
     "id": "attention.folded.count",
@@ -309,7 +309,7 @@
     "kind": "label",
     "text": "{count} more",
     "when": "More banners wait than fit, and Zeno does not know who from.",
-    "source": "Sources/ZenoMac/Banners.swift:378"
+    "source": "Sources/ZenoMac/Banners.swift:482"
   },
   {
     "id": "attention.folded.count-from",
@@ -317,7 +317,7 @@
     "kind": "label",
     "text": "{count} more, from {authors}",
     "when": "More banners wait than fit.",
-    "source": "Sources/ZenoMac/Banners.swift:378"
+    "source": "Sources/ZenoMac/Banners.swift:482"
   },
   {
     "id": "attention.folded.names",
@@ -325,7 +325,7 @@
     "kind": "label",
     "text": "{names} and {last_name}",
     "when": "The folded banners come from two or more authors, all of them known.",
-    "source": "Sources/ZenoMac/Banners.swift:374"
+    "source": "Sources/ZenoMac/Banners.swift:478"
   },
   {
     "id": "attention.folded.one-other",
@@ -342,7 +342,7 @@
     "kind": "label",
     "text": "{names} and {count} others",
     "when": "The folded banners come from the named authors and several more.",
-    "source": "Sources/ZenoMac/Banners.swift:376"
+    "source": "Sources/ZenoMac/Banners.swift:463"
   },
   {
     "id": "attention.folded.show",
@@ -350,7 +350,7 @@
     "kind": "button",
     "text": "Show",
     "when": "More banners wait than fit.",
-    "source": "Sources/ZenoMac/Banners.swift:484"
+    "source": "Sources/ZenoMac/Banners.swift:588"
   },
   {
     "id": "attention.native.blocked",
@@ -358,7 +358,7 @@
     "kind": "notification",
     "text": "is waiting on you",
     "when": "An agent is stopped at a dialog while you are not looking at it. The title is the pane's name.",
-    "source": "Sources/ZenoMac/Notifications.swift:29"
+    "source": "Sources/ZenoMac/Notifications.swift:31"
   },
   {
     "id": "attention.native.stuck",
@@ -366,7 +366,7 @@
     "kind": "notification",
     "text": "has stopped reading its input",
     "when": "A pane's program stopped reading its input while you are not looking at it.",
-    "source": "Sources/ZenoMac/Notifications.swift:30"
+    "source": "Sources/ZenoMac/Notifications.swift:32"
   },
   {
     "id": "attention.native.done",
@@ -374,7 +374,15 @@
     "kind": "notification",
     "text": "has finished",
     "when": "An agent finished, or a long command ended, while you are not looking at it.",
-    "source": "Sources/ZenoMac/Notifications.swift:31"
+    "source": "Sources/ZenoMac/Notifications.swift:33"
+  },
+  {
+    "id": "attention.native.failed",
+    "group": "macOS notification",
+    "kind": "notification",
+    "text": "has failed",
+    "when": "A command you ran in a shell pane ended with an error.",
+    "source": "Sources/ZenoMac/Notifications.swift:33"
   },
   {
     "id": "attention.native.notified",
@@ -382,7 +390,7 @@
     "kind": "notification",
     "text": "has something for you",
     "when": "A program in a pane sent a notification with no text of its own.",
-    "source": "Sources/ZenoMac/Notifications.swift:32"
+    "source": "Sources/ZenoMac/Notifications.swift:34"
   },
   {
     "id": "attention.native.fallback",
@@ -390,7 +398,7 @@
     "kind": "notification",
     "text": "needs you",
     "when": "A pane asks for you for a reason this version of Zeno does not know.",
-    "source": "Sources/ZenoMac/Notifications.swift:36"
+    "source": "Sources/ZenoMac/Notifications.swift:38"
   },
   {
     "id": "attention.native.messages",
@@ -702,7 +710,7 @@
     "kind": "label",
     "text": "Information",
     "when": "VoiceOver reads this before the title of an information card, where it is the only name for the icon.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:90"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:137"
   },
   {
     "id": "attention.card.success",
@@ -710,7 +718,7 @@
     "kind": "label",
     "text": "Success",
     "when": "VoiceOver reads this before the title of a success card, where it is the only name for the icon.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:91"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:138"
   },
   {
     "id": "attention.card.warning",
@@ -718,7 +726,7 @@
     "kind": "label",
     "text": "Warning",
     "when": "VoiceOver reads this before the title of a warning card, where it is the only name for the icon.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:92"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:139"
   },
   {
     "id": "attention.card.error",
@@ -726,7 +734,7 @@
     "kind": "label",
     "text": "Error",
     "when": "VoiceOver reads this before the title of an error card, where it is the only name for the icon.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:93"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:140"
   },
   {
     "id": "attention.card.critical",
@@ -734,7 +742,7 @@
     "kind": "label",
     "text": "Zeno error",
     "when": "VoiceOver reads this before the title of a card from Zeno about a serious error.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:94"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:141"
   },
   {
     "id": "attention.card.untitled",
@@ -742,15 +750,15 @@
     "kind": "label",
     "text": "Overlay",
     "when": "VoiceOver reads this for a card with no title.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:178"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:184"
   },
   {
     "id": "attention.card.provenance",
     "group": "Cards from plugins",
     "kind": "label",
     "text": "{publisher} on {machine}",
-    "when": "A card says which plugin or program drew it, and on which machine.",
-    "source": "crates/zeno-seam/src/session/overlays.rs:702"
+    "when": "A card says which plugin or program drew it, and on which machine. A card from one of Zeno's own plugins says nothing.",
+    "source": "crates/zeno-core/src/overlay/board.rs:43"
   },
   {
     "id": "attention.card.dismiss",
@@ -758,7 +766,7 @@
     "kind": "tooltip",
     "text": "Dismiss",
     "when": "You hover the cross on a card.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:214"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:226"
   },
   {
     "id": "attention.card.preview-loading",
@@ -798,7 +806,7 @@
     "kind": "label",
     "text": "{count} more",
     "when": "More cards are up than fit.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:441"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:590"
   },
   {
     "id": "attention.stack.all",
@@ -806,7 +814,7 @@
     "kind": "label",
     "text": "Showing all",
     "when": "You opened the stack to see every card.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:441"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:590"
   },
   {
     "id": "attention.stack.show",
@@ -814,7 +822,7 @@
     "kind": "button",
     "text": "Show",
     "when": "More cards are up than fit.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:444"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:590"
   },
   {
     "id": "attention.stack.hide",
@@ -822,7 +830,7 @@
     "kind": "button",
     "text": "Hide",
     "when": "You opened the stack to see every card.",
-    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:444"
+    "source": "Sources/ZenoMac/Overlays/OverlayCard.swift:593"
   },
   {
     "id": "attention.stack.spoken-more",
@@ -830,7 +838,7 @@
     "kind": "label",
     "text": "More overlays folded",
     "when": "VoiceOver says this when a stack of cards folds.",
-    "source": "Sources/ZenoMac/Overlays/OverlayHost.swift:809"
+    "source": "Sources/ZenoMac/Overlays/OverlayHost.swift:973"
   },
   {
     "id": "attention.stack.spoken-all",
@@ -838,7 +846,7 @@
     "kind": "label",
     "text": "All overlays shown",
     "when": "VoiceOver says this when a stack of cards opens.",
-    "source": "Sources/ZenoMac/Overlays/OverlayHost.swift:809"
+    "source": "Sources/ZenoMac/Overlays/OverlayHost.swift:973"
   },
   {
     "id": "attention.card-reply.placeholder",
@@ -958,7 +966,7 @@
     "kind": "error",
     "text": "that overlay is no longer shown in this window",
     "when": "You answer a card that has just closed.",
-    "source": "crates/zeno-seam/src/session/overlays.rs:1198"
+    "source": "crates/zeno-seam/src/session/overlays.rs:1215"
   },
   {
     "id": "attention.card-reply.replaced",
@@ -966,7 +974,7 @@
     "kind": "error",
     "text": "that overlay was replaced; nothing was sent",
     "when": "You answer a card just as its plugin changes it.",
-    "source": "crates/zeno-seam/src/session/overlays.rs:1214"
+    "source": "crates/zeno-seam/src/session/overlays.rs:1231"
   },
   {
     "id": "attention.card-reply.daemon-gone",
@@ -974,7 +982,7 @@
     "kind": "error",
     "text": "the daemon that published that overlay is gone",
     "when": "You answer a card whose machine is no longer attached.",
-    "source": "crates/zeno-seam/src/session/overlays.rs:1217"
+    "source": "crates/zeno-seam/src/session/overlays.rs:1234"
   },
   {
     "id": "attention.card-reply.other-window",
@@ -982,7 +990,7 @@
     "kind": "error",
     "text": "another window answers that overlay",
     "when": "The same card is up in two windows and you answer the one that cannot take it.",
-    "source": "crates/zeno-seam/src/session/overlays.rs:1245"
+    "source": "crates/zeno-seam/src/session/overlays.rs:1262"
   },
   {
     "id": "attention.problem.hide",
@@ -1038,7 +1046,7 @@
     "kind": "error",
     "text": "Input reached the pane {pane} over {waited} ago and it has painted nothing since. It shows whatever it painted last, so it reads as a program that has stopped rather than a pane that has - the agent behind it goes on working and every other pane in the window is unaffected. Usual causes: the bridge carrying this pane's output has wedged or gone without saying so, or its daemon has stopped sending this one pane's output while it goes on answering everything else. The run log carries `bridge.painted` for as long as output arrives, and `bridge.ended` or `link.bridge.gone` when a bridge ends; output the daemon did not send is explained in the daemon's own log on its own machine. {reattach} starts a new bridge and leaves the agent alone. A pane that is fine says this too if what is running in it turned echo off - a password prompt - and takes it back the moment anything paints.",
     "when": "You typed in a pane and nothing on it has changed for a while.",
-    "source": "crates/zeno-core/src/painting.rs:533"
+    "source": "crates/zeno-core/src/painting.rs:534"
   },
   {
     "id": "attention.pane.not-reading",
@@ -1046,7 +1054,7 @@
     "kind": "error",
     "text": "Input reached the pane {pane} over {waited} ago and nothing has painted since, because its program, {program} (pid {pid}), has stopped reading its input: it has left {bytes} unread. The pane, its bridge and its daemon are fine, so a reattach would change nothing. {way_out}; this goes the moment it reads again. Its daemon's log carries `daemon.pane.unread_input` from when it stopped.",
     "when": "You typed in a pane whose program has stopped reading its input.",
-    "source": "crates/zeno-core/src/painting.rs:564"
+    "source": "crates/zeno-core/src/painting.rs:568"
   },
   {
     "id": "attention.pane.not-reading-restart",
@@ -1054,7 +1062,7 @@
     "kind": "error",
     "text": "Interrupting the program frees it, and Restart ends it and resumes its session",
     "when": "The way out in the line above, when the agent's session can be resumed.",
-    "source": "crates/zeno-core/src/painting.rs:559"
+    "source": "crates/zeno-core/src/painting.rs:560"
   },
   {
     "id": "attention.pane.not-reading-manual",
@@ -1062,7 +1070,7 @@
     "kind": "error",
     "text": "Interrupting the program, or ending it and resuming its session, frees it",
     "when": "The way out in the line above, when Zeno knows no session to resume.",
-    "source": "crates/zeno-core/src/painting.rs:561"
+    "source": "crates/zeno-core/src/painting.rs:562"
   },
   {
     "id": "attention.pane.no-bridge",
@@ -1406,7 +1414,7 @@
     "kind": "error",
     "text": "Zeno could not remember which local daemon owns the SSH links. {error}",
     "when": "Zeno could not write down which daemon holds your SSH connections.",
-    "source": "crates/zeno-seam/src/session/machine_links.rs:210"
+    "source": "crates/zeno-seam/src/session/machine_links.rs:219"
   },
   {
     "id": "attention.ssh.not-kept",
@@ -1414,7 +1422,7 @@
     "kind": "error",
     "text": "The local daemon could not keep the SSH configuration. {reason}",
     "when": "The daemon on this Mac refused the list of SSH machines.",
-    "source": "crates/zeno-seam/src/session/machine_links.rs:249"
+    "source": "crates/zeno-seam/src/session/machine_links.rs:258"
   },
   {
     "id": "attention.ssh.not-forgotten",
@@ -1422,7 +1430,7 @@
     "kind": "error",
     "text": "Zeno could not forget the previous SSH coordinator. {error}",
     "when": "Zeno could not clear its note of which daemon held your SSH connections.",
-    "source": "crates/zeno-seam/src/session/machine_links.rs:307"
+    "source": "crates/zeno-seam/src/session/machine_links.rs:316"
   },
   {
     "id": "attention.pane.reopened-apart",
@@ -1430,7 +1438,7 @@
     "kind": "error",
     "text": "Reopened {callsign} in a tab of its own because {why}.",
     "when": "You reopened a pane and it could not go back into the tab it came from.",
-    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:1238"
+    "source": "crates/zeno-seam/src/session/spanning_tabs.rs:1240"
   },
   {
     "id": "attention.hotkey.quick-terminal",
@@ -1502,7 +1510,7 @@
     "kind": "error",
     "text": "Plugin `{plugin}` could not load its replacement. The previous link rules stay active.",
     "when": "A plugin that adds link rules failed to load again.",
-    "source": "Sources/ZenoMac/Core.swift:1722"
+    "source": "Sources/ZenoMac/Core.swift:1789"
   },
   {
     "id": "attention.link-rules.not-registered",
@@ -1510,6 +1518,6 @@
     "kind": "error",
     "text": "Plugin `{plugin}` could not register {rule}. The previous link rules stay active.",
     "when": "A plugin's link rule was refused.",
-    "source": "Sources/ZenoMac/Core.swift:1722"
+    "source": "Sources/ZenoMac/Core.swift:1789"
   }
 ]
