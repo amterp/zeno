@@ -505,8 +505,8 @@ fn a_claimed_built_in_command_is_kept_from_a_package_when_its_plugin_never_loade
     assert_eq!(bench.runtime.commands().len(), 1, "listed in `replaces`, it takes the name");
 }
 
-fn greeters_hello() -> String {
-    "hello".to_string()
+fn greeters_hello() -> (String, PluginId) {
+    ("hello".to_string(), PluginId::new("greeter").unwrap())
 }
 
 /// A command whose built-in plugin is not running says so and why, whether the plugin was off from
