@@ -18,6 +18,7 @@ import tempfile
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -368,6 +369,17 @@ class Checkout:
         self.calls = (self.fakes / "log").read_text().splitlines()
         return subprocess.CompletedProcess(process.args, process.returncode, output)
 
+    def held_at(self, call: str) -> subprocess.Popen:
+        """A release that has got to `call`, where $FAKES/meanwhile keeps it."""
+        held = subprocess.Popen(
+            [self.bin / "rad", "release", "minor"], cwd=self.work, env={**self.environment, "MEANWHILE": call},
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        deadline = time.monotonic() + 60
+        while not (self.fakes / "ran").exists():
+            assert time.monotonic() < deadline and held.poll() is None, f"the release never got to {call}"
+            time.sleep(0.05)
+        return held
+
     def called(self, prefix: str) -> int:
         return sum(call == prefix or call.startswith(prefix + " ") for call in self.calls)
 
@@ -559,16 +571,74 @@ def code_committed_under_the_cask_commit_is_not_pushed(checkout):
 
 
 @scratch
+def code_reverted_before_the_cask_commit_is_not_pushed(checkout):
+    (checkout.fakes / "meanwhile").write_text(NEWER + "git revert --no-edit HEAD\n")
+    refused(checkout.release(MEANWHILE="git push -q --atomic"), "is out, but main here holds code", "newer", "src")
+    assert checkout.origin("refs/heads/main") == checkout.origin(f"refs/tags/v{NEW}")
+    refused(checkout.release(), "newer", "src", "To finish")
+    assert checkout.origin("refs/heads/main") == checkout.origin(f"refs/tags/v{NEW}")
+
+
+def a_shipped_copy_overwritten_before_its_commit_has_not_passed_the_gate(copy: str) -> None:
+    with tempfile.TemporaryDirectory(prefix="zeno-release-test-") as root:
+        checkout = Checkout(Path(root))
+        (checkout.fakes / "meanwhile").write_text(f"echo nothing checked this >> {copy}\n")
+        refused(checkout.release(MEANWHILE="git add Cargo.toml"), "code changed while the gate ran", Path(copy).name, "Impact:")
+        assert (checkout.fakes / "ran").exists() and not checkout.called("dev --bundle --notarize")
+        checkout.nothing_is_published()
+        completed(checkout.release())
+        assert checkout.called("dev --linux") == 1
+        checkout.is_released()
+
+
+@scratch
+def the_shipped_copies_are_what_this_release_ships(checkout):
+    checkout.write("corpus/conformance/api-new.json", "{}\n")
+    checkout.write("corpus/api-baseline/api-gone.json", "{}\n")
+    checkout.commit("one conversation more, and one fewer")
+    completed(checkout.release())
+    corpus, shipped = checkout.work / "corpus/conformance", checkout.work / "corpus/api-baseline"
+    held = {path.name: path.read_text() for path in [*corpus.glob("api-*"), checkout.work / "proto/zeno_api.proto"]}
+    version = re.search(r"API: Version = .*major: (\d+), minor: (\d+)", (checkout.work / "crates/zeno-api/src/version.rs").read_text())
+    assert "api-new.json" in held and "api-events.jsonl" in held
+    assert {path.name: path.read_text() for path in shipped.iterdir()} == {**held, "VERSION": f"{version[1]}.{version[2]}\n"}
+    features = "proto/zeno_api.v0.baseline.features.toml"
+    assert (checkout.work / features).read_text() == (checkout.work / "proto/zeno_api.features.toml").read_text()
+
+
+@scratch
+def the_lock_is_the_releases_own(checkout):
+    (checkout.fakes / "meanwhile").write_text("exec /bin/sleep 600\n")
+    first = checkout.held_at("docker info")
+    try:
+        listed = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid=,command="], capture_output=True, text=True).stdout
+        parent, rads = {}, []
+        for line in listed.splitlines():
+            pid, ppid, group, command = line.split(None, 3)
+            if int(group) == first.pid:
+                parent[int(pid)] = int(ppid)
+                rads += [int(pid)] if Path(command.split()[0]).name == "rad" else []
+        (releasing,) = [pid for pid in rads if pid != first.pid]
+        # Everything it was started through ends, and it goes on.
+        above = parent[releasing]
+        while above in parent:
+            os.kill(above, signal.SIGKILL)
+            above = parent[above]
+        first.wait()
+        refused(checkout.release(), "Another ./release is running", "Impact:")
+        # It ends, and what it started goes on.
+        os.kill(releasing, signal.SIGKILL)
+        completed(checkout.release())
+        os.killpg(first.pid, 0)
+    finally:
+        os.killpg(first.pid, signal.SIGKILL)
+
+
+@scratch
 def one_release_runs_at_a_time(checkout):
     (checkout.fakes / "meanwhile").write_text("exec /bin/sleep 600\n")
-    first = subprocess.Popen(
-        [checkout.bin / "rad", "release", "minor"], cwd=checkout.work, env={**checkout.environment, "MEANWHILE": "docker info"},
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    first = checkout.held_at("docker info")
     try:
-        deadline = time.monotonic() + 60
-        while not (checkout.fakes / "ran").exists():
-            assert time.monotonic() < deadline and first.poll() is None, "the first release never got to its gate"
-            time.sleep(0.05)
         refused(checkout.release(), "Another ./release is running", "Impact:")
         assert not checkout.called("gh") and not checkout.called("dev")
     finally:
@@ -708,7 +778,12 @@ CHECKS = [
     code_committed_just_after_the_gate_has_not_passed_it,
     a_commit_made_during_the_push_is_neither_tagged_nor_pushed,
     code_committed_under_the_cask_commit_is_not_pushed,
+    code_reverted_before_the_cask_commit_is_not_pushed,
+    *(partial(a_shipped_copy_overwritten_before_its_commit_has_not_passed_the_gate, copy) for copy in (
+        "corpus/lua-baseline/reference.md", "corpus/api-baseline/VERSION", "proto/zeno_api.v0.baseline.features.toml")),
+    the_shipped_copies_are_what_this_release_ships,
     one_release_runs_at_a_time,
+    the_lock_is_the_releases_own,
     files_named_like_a_replacement_are_left_alone,
     the_board_can_be_committed_to_while_the_app_builds,
     a_tag_somebody_pushes_during_the_build_gets_no_app,

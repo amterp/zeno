@@ -135,13 +135,6 @@ fn raises(version, target, bump):
         return b[0] == a[0] and b[1] > a[1] and b[2] == 0
     return b[0] == a[0] and b[1] == a[1] and b[2] > a[2]
 
-// The files directly in `dir` that a one-star `pattern` such as "api-*.json" names.
-fn matching(dir, pattern):
-    halves = pattern.split("*")
-    names = find_paths(dir, depth=1)
-    names = names.filter(fn(n) n.starts_with(halves[0]) and n.ends_with(halves[1]))
-    return sort(names).map(fn(n) join_paths(dir, n))
-
 fn marker_in(cask):
     for line in cask.split_lines():
         if line.starts_with("  # Still ") and "'s checksum, until the notarized " in line:
@@ -361,12 +354,35 @@ fn run_gate(target, left):
     $`./dev --contract` catch:
         fail(["The contract tier is red on the {target} tree."] + left)
 
-// Records that the gate passed on `commit`, once it is shown to hold the tree the gate was given and
-// nothing else but the copies of what ships, which are only written after it.
-fn record_gate(target, given, commit):
+// The id of a git blob holding `text`.
+fn blob_of(text):
+    return quiet $`printf %s {text} | git hash-object -w --stdin`.stdout.trim()
+
+// The tree the gate was `given` with what ships copied over what the last release shipped, as the id of
+// a git tree. Made from that tree and not from the files on disk, which somebody may be editing.
+fn tree_to_ship(given, lua_reference):
+    copies = [{"to": file["shipped"], "blob": quiet $`git rev-parse {given}:{file["current"]}`.stdout.trim()} for file in API_BASELINE_FILES]
+    copies += [{"to": LUA_REFERENCE, "blob": blob_of(lua_reference)}]
+    index = quiet $`mktemp`.stdout.trim()
+    quiet $`GIT_INDEX_FILE={index} git read-tree {given}`
+    for schema in SHIPPED:
+        shipped = schema["shipped"]
+        quiet $`GIT_INDEX_FILE={index} git rm -q --cached --ignore-unmatch -- {shipped + "/*.json"}`
+        corpus = quiet $`GIT_INDEX_FILE={index} git ls-files -- {schema["corpus"]}`.stdout.trim().split_lines()
+        for file in corpus + [schema["schema"]]:
+            copies += [{"to": "{shipped}/{base_name(file)}", "blob": quiet $`git rev-parse {given}:{file}`.stdout.trim()}]
+        copies += [{"to": "{shipped}/VERSION", "blob": blob_of(schema_version(schema) + "\n")}]
+    for copy in copies:
+        entry = "100644,{copy["blob"]},{copy["to"]}"
+        quiet $`GIT_INDEX_FILE={index} git update-index --add --cacheinfo {entry}`
+    tree = quiet $`GIT_INDEX_FILE={index} git write-tree`.stdout.trim()
+    delete_path(index)
+    return tree
+
+// Records that the gate passed on `commit`, once it is shown to hold the tree `to_ship`.
+fn record_gate(target, to_ship, commit):
     require_clean_tree(target)
-    copies = [":!{schema["shipped"]}" for schema in SHIPPED] + [":!{file["shipped"]}" for file in API_BASELINE_FILES] + [":!{LUA_REFERENCE}"]
-    changed = quiet $`git diff --stat {given} {commit} -- . :!.kan {copies}`.stdout.trim_right()
+    changed = quiet $`git diff --stat {to_ship} {commit} -- . :!.kan`.stdout.trim_right()
     if changed != "":
         fail(["The code changed while the gate ran or just after it:",
               changed,
@@ -646,10 +662,16 @@ fn download_as_anybody(target, cask, dir, fate):
                 ["{url} cannot be downloaded without a GitHub account.",
                  "Impact: `zeno upgrade` cannot install {target}, and neither could Homebrew."] + fate)
 
+// The commits up to `commit` that change more than the board and the cask, and are neither in the tag nor
+// on origin. Commits rather than their sum, since a change and its revert add up to nothing.
+// --full-history keeps those that a merge brings.
+fn code_since_release(target, commit):
+    return quiet $`git log --full-history --oneline --stat {commit} ^v{target} ^origin/main -- . :!.kan :!{CASK}`.stdout.trim_right()
+
 // Pushes the cask commit by its id, once it is shown to bring main nothing else but the board. Somebody
 // may have committed code here since the release was tagged, and pushing HEAD would publish that too.
 fn push_cask(target, commit):
-    others = quiet $`git diff --stat origin/main...{commit} -- . :!.kan :!{CASK}`.stdout.trim_right()
+    others = code_since_release(target, commit)
     if others != "":
         stop_before_cask(target, others)
     return quiet $`git push -q origin {commit}:refs/heads/main`.ok
@@ -811,12 +833,14 @@ fn released(target):
 // ---------------------------------------------------------------------------------------
 
 // The whole script runs again under a lock on this checkout, since two releases at once would replace
-// each other's build and draft. The lock ends with the process that holds it, however that ends.
+// each other's build and draft. The release holds the lock itself: a POSIX lock belongs to one process,
+// stays with it through exec, and ends with it, whatever it started that is still running.
+LOCK_AND_EXEC = 'use Fcntl; $^F = 255; open(F, ">>", shift) or die $!; $lock = pack("q q l s s", 0, 0, 0, F_WRLCK, 0); fcntl(F, F_SETLK, $lock) or exit 75; exec @ARGV or die $!'
 if get_env("ZENO_RELEASE_LOCKED") == "":
     lock = quiet $`git rev-parse --git-path zeno-release.lock`.stdout.trim()
     again = [bump] + (version == null ? [] : [version]) + (prepare ? ["--prepare"] : [])
-    code = quiet $`ZENO_RELEASE_LOCKED=1 /usr/bin/lockf -k -s -t 0 {lock} ./release {again}`.code
-    // What lockf exits with when somebody else holds the lock. Nothing below exits with it.
+    code = quiet $`ZENO_RELEASE_LOCKED=1 /usr/bin/perl -e {LOCK_AND_EXEC} {lock} ./release {again}`.code
+    // Nothing below exits with 75.
     if code == 75:
         fail(["Another ./release is running in this checkout.",
               "Impact: this one did nothing. Wait for the other to end, then run this again if it did not finish."])
@@ -908,8 +932,10 @@ if not quiet $`test -f {notes}`.ok:
 // What is left to do decides what this Mac has to have, and both are settled before the gate.
 bumped_in_head = pending_marker != "" and pending_marker in cask_committed
 tagged = quiet $`git rev-parse -q --verify refs/tags/v{target} >/dev/null`.ok
-if tagged and not same_code("v{target}", "HEAD"):
-    changed = quiet $`git diff --stat v{target} HEAD -- . :!.kan`.stdout.trim_right()
+changed = ""
+if tagged:
+    changed = same_code("v{target}", "HEAD") ? code_since_release(target, "HEAD") : quiet $`git diff --stat v{target} HEAD -- . :!.kan`.stdout.trim_right()
+if changed != "":
     fail(["v{target} is tagged, and main's code has changed since.",
           changed,
           "Impact: this checkout can no longer build or finish what the tag names, and a pushed tag is not moved.",
@@ -970,7 +996,7 @@ if not gated:
     if resuming:
         // The gate holds the tree to what the last release shipped, so a copy already brought
         // forward would only be compared with itself.
-        quiet $`git checkout -q HEAD -- {BASELINES}`
+        quiet $`git restore --source=HEAD --staged --worktree -- {BASELINES}`
     cargo = read_file("Cargo.toml").content
     if cargo.count("\nversion = \"{current}\"\n") != 1:
         fail(["Cargo.toml has no single 'version = \"{current}\"' line to bump.",
@@ -1002,29 +1028,15 @@ if not gated:
     // unchanged, and the ones added since are promised from this release on.
     // The schema goes with them, since the check asks it which fields a shipped case could have
     // shown: a field added since stands, and the baseline has moved on by the time it is asked.
-    for schema in SHIPPED:
-        shipped = schema["shipped"]
-        corpus = schema["corpus"]
-        // Rad quotes what it interpolates, so a glob handed to the shell would never expand.
-        $`mkdir -p {shipped}`
-        for old in matching(shipped, "*.json"):
-            delete_path(old)
-        $`cp {matching(dir_name(corpus), base_name(corpus))} {shipped}/`
-        $`cp {schema["schema"]} {shipped}/`
-        write_file("{shipped}/VERSION", schema_version(schema) + "\n")
-        print("The {schema["name"]}'s conversations are kept as {target} ships them, in {shipped}.")
-
-    for file in API_BASELINE_FILES:
-        $`cp {file["current"]} {file["shipped"]}`
-
-    // Keep the reference only after the gate has compared it with the last release.
+    // The Lua reference waits for the gate too, which compares it with the last release's.
     lua_docs = $`target/debug/zeno docs plugins`.stdout
-    lua_heading = "## Lua API reference\n"
-    lua_start = lua_docs.index_of(lua_heading)
+    lua_start = lua_docs.index_of("## Lua API reference\n")
     if lua_start == null:
         fail(["The built CLI did not print its Lua API reference."])
-    else:
-        write_file(LUA_REFERENCE, lua_docs[lua_start:].trim() + "\n")
+    to_ship = tree_to_ship(given, lua_docs[lua_start:].trim() + "\n")
+    shipped_copies = [schema["shipped"] for schema in SHIPPED] + [file["shipped"] for file in API_BASELINE_FILES] + [LUA_REFERENCE]
+    $`git restore --source={to_ship} --staged --worktree -- {shipped_copies}`
+    print("The API's conversations and the Lua reference are kept as {target} ships them.")
 
     message = bumped_in_head ? "chore: bring the shipped copies up to {target}\n" : "chore: {target}\n\nWhat somebody updating has to know is in\n{notes}, which the GitHub\nrelease puts above the install lines.\n"
     for schema in SCHEMAS:
@@ -1044,7 +1056,7 @@ if not gated:
     $`git add {RELEASE_FILES} {notes}`
     if not quiet $`git diff --cached --quiet HEAD -- {RELEASE_FILES} {notes}`.ok:
         $`git commit -q -F {message_file} -- {RELEASE_FILES} {notes}`
-    record_gate(target, given, head_commit())
+    record_gate(target, to_ship, head_commit())
 
 if not published:
     step("build and notarize {target}")
