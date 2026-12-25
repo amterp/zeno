@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 
 @testable import ZenoMac
@@ -68,6 +69,34 @@ struct CloseQuestionTests {
   func aTabOfShellsDoesNotAsk() {
     #expect(CloseQuestion.tab(Self.tab([Self.pane("p1"), Self.pane("p2")])) == nil)
     #expect(CloseQuestion.tab(Self.tab([])) == nil)
+  }
+}
+
+@Suite("what a sheet's heading does with a long name")
+@MainActor
+struct ConfirmHeadingTests {
+  @Test("a long name stays inside the sheet, wrapped, however long it is", arguments: [90, 2000])
+  func aLongHeadingStaysInside(characters: Int) throws {
+    let host = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    host.isReleasedWhenClosed = false
+    let name = String(repeating: "payments ledger ", count: characters / 16 + 1)
+    let sheet = ConfirmSheet.ask(
+      on: host, question: "Close \(name)?", body: "Its agent ends.", confirm: "Close"
+    ) {}
+    defer { host.endSheet(sheet) }
+    let content = try #require(sheet.contentView)
+    content.layoutSubtreeIfNeeded()
+    let heading = try #require(headings(in: content).first { $0.stringValue.contains("payments") })
+    let frame = heading.convert(heading.bounds, to: content)
+    #expect(frame.minX >= 0 && frame.maxX <= content.bounds.maxX, "\(frame)")
+    #expect(heading.frame.height > heading.font!.pointSize * 2, "it did not wrap")
+    #expect(content.fittingSize.height < 300, "a long name made the sheet \(content.fittingSize)")
+  }
+
+  private func headings(in view: NSView) -> [NSTextField] {
+    (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(headings)
   }
 }
 
