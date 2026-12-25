@@ -1488,23 +1488,6 @@ fn place(
 mod tests {
     use super::*;
 
-    fn open_window(config: &std::path::Path) {
-        use crate::proto::{OpenWindow, Request, Response, Startup, request, response};
-        use prost::Message;
-
-        for payload in [
-            request::Payload::Startup(Startup {
-                config_path: config.to_string_lossy().into_owned(),
-                ..Startup::default()
-            }),
-            request::Payload::OpenWindow(OpenWindow::default()),
-        ] {
-            let reply = crate::dispatch(&Request::new(payload).encode_to_vec());
-            let reply = Response::decode(reply.as_slice()).expect("the seam answers");
-            assert!(!matches!(reply.payload, Some(response::Payload::Failure(_))), "{reply:?}");
-        }
-    }
-
     #[test]
     fn a_pending_tree_write_cannot_reach_a_later_sessions_daemon_with_the_same_name() {
         use zeno_core::mirror::backend::CopyNode;
@@ -1517,7 +1500,7 @@ mod tests {
         for daemon in [&original, &replacement] {
             make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
         }
-        open_window(&original.zeno_config());
+        crate::testing::open_window(&original.zeno_config());
         let local = DaemonId::new("local");
         // Read the way every write reads its channel: under the lock, with the tree.
         let channel = poison::lock(&SESSION, "session")
@@ -1532,7 +1515,7 @@ mod tests {
             based_on_local_float_revision: 0,
         };
         turn.relaunch();
-        open_window(&replacement.zeno_config());
+        crate::testing::open_window(&replacement.zeno_config());
         let _ = tree_writes::send(&local, &TabId::new("t1"), channel.as_ref(), write);
 
         let actual = snapshot(&mut replacement.connect());
@@ -1555,7 +1538,7 @@ mod tests {
         let devenv = TestDaemon::start_built();
         make(&mut laptop.connect(), create("p1", in_new_tab("t1")));
         make(&mut devenv.connect(), create("p2", in_new_tab("t2")));
-        open_window(&laptop.zeno_config_naming("laptop", &[("devenv", &devenv)]));
+        crate::testing::open_window(&laptop.zeno_config_naming("laptop", &[("devenv", &devenv)]));
         let (laptop_id, devenv_id) = (DaemonId::new("laptop"), DaemonId::new("devenv"));
         let (tab, joined) = (TabId::new("t2"), PaneId::new("p9"));
         zeno_harness::until(

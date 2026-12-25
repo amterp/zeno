@@ -201,6 +201,25 @@ pub fn watchers() -> usize {
     crate::watch::count()
 }
 
+/// Starts Zeno with this config and opens its first window.
+#[cfg(test)]
+pub(crate) fn open_window(config: &std::path::Path) {
+    use prost::Message;
+
+    use crate::proto::{OpenWindow, Startup, request};
+
+    for payload in [
+        request::Payload::Startup(Startup {
+            config_path: config.to_string_lossy().into_owned(),
+            ..Startup::default()
+        }),
+        request::Payload::OpenWindow(OpenWindow::default()),
+    ] {
+        let reply = crate::dispatch(&crate::proto::Request::new(payload).encode_to_vec());
+        assert_ok(&Response::decode(reply.as_slice()).expect("the seam answers"));
+    }
+}
+
 /// Fails the test unless the core did what it was asked. Some requests are answered with what came
 /// of them rather than a bare `Ok`: a pane made or opened, the draft saved, the key handled. A
 /// request whose fate the core does not know, `Unanswered`, was not done.
