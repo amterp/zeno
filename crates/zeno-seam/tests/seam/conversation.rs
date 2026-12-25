@@ -593,28 +593,29 @@ fn leaving_a_zoomed_conversation_returns_to_the_pane_it_was_opened_from() {
     assert_eq!(snapshot(&mut open.control).panes.len(), 3);
 }
 
+/// Its tab closes with it, and the tab beside it is not the one the person was in.
+#[test]
+fn leaving_a_conversation_in_its_own_tab_returns_to_the_pane_it_was_opened_from() {
+    let _open = opened_in_its_own_tab_from_the_first_of_three();
+
+    assert_ok(&answer(leave()));
+
+    until_shown("window-1", "");
+    until(
+        "the keyboard to go back to p1",
+        || view("window-1").keyboard_pane_id == "p1",
+        || format!("the view is {:?}", view("window-1")),
+    );
+}
+
 /// A conversation hidden out of a tab of its own is still open, and the keyboard goes where it does
 /// after hiding any other pane, though its tab closes just as when it is left.
 #[test]
 fn hiding_a_conversation_is_not_leaving_it() {
-    let mut open = Open::built();
-    make(&mut open.control, create("p2", in_new_tab("t2")));
-    make(&mut open.control, create("p3", in_new_tab("t3")));
-    keyboard_on("p2");
-    keyboard_on("p1");
-    let shown = answer(request::Payload::ShowConversation(ShowConversation {
-        group: "g".into(),
-        placement: "tab".into(),
-        ..Default::default()
-    }));
-    let Some(response::Payload::Opened(opened)) = shown.payload else {
-        panic!("showing the conversation answered {shown:?}");
-    };
-    until_shown("window-1", "g");
-    assert_eq!(view("window-1").keyboard_pane_id, opened.pane_id);
+    let _open = opened_in_its_own_tab_from_the_first_of_three();
 
     assert_ok(&answer(request::Payload::HidePane(HidePane {
-        pane_id: opened.pane_id,
+        pane_id: view("window-1").keyboard_pane_id,
         ..HidePane::default()
     })));
 
@@ -635,6 +636,26 @@ fn a_conversation_closed_as_a_pane_returns_the_keyboard_too() {
 
     until_shown("window-1", "");
     assert_eq!(view("window-1").keyboard_pane_id, "p2");
+}
+
+/// `g`'s conversation in a tab of its own, opened with the keyboard in the first of three tabs.
+fn opened_in_its_own_tab_from_the_first_of_three() -> Open {
+    let mut open = Open::built();
+    make(&mut open.control, create("p2", in_new_tab("t2")));
+    make(&mut open.control, create("p3", in_new_tab("t3")));
+    keyboard_on("p2");
+    keyboard_on("p1");
+    let shown = answer(request::Payload::ShowConversation(ShowConversation {
+        group: "g".into(),
+        placement: "tab".into(),
+        ..Default::default()
+    }));
+    let Some(response::Payload::Opened(opened)) = shown.payload else {
+        panic!("showing the conversation answered {shown:?}");
+    };
+    until_shown("window-1", "g");
+    assert_eq!(view("window-1").keyboard_pane_id, opened.pane_id);
+    open
 }
 
 /// `g`'s conversation, opened with the keyboard on the second of three panes side by side.
