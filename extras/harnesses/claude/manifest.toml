@@ -1,5 +1,5 @@
 id = "claude"
-version = "2026.12.24.1"
+version = "2026.12.24.2"
 min_engine_version = 25
 updated_at = "2026-12-24T00:00:00Z"
 aliases = ["claude-code"]
@@ -33,6 +33,11 @@ end = { row = "composer_marker" }
 [[rows]]
 id = "last_rule"
 regex = '^\s*(?:─{1,2}\s*$|─{3})'
+
+# The top border of a panel drawn in place of the prompt box, at the left edge.
+[[rows]]
+id = "panel_border"
+regex = '^▔{3}'
 
 [[rows]]
 id = "above_box"
@@ -89,6 +94,9 @@ end = { row = "above_box", offset = 1 }
 [regions.after_composer_border]
 start = { row = "last_rule", offset = 1 }
 otherwise = "whole_recent"
+
+[regions.panel]
+start = { row = "panel_border", offset = 1 }
 
 # Typed at an empty prompt with a Return, as a person names a session: what `/resume` lists and
 # the prompt box's top rule shows (docs/observations/claude-code-2.1.288.md, section 5).
@@ -242,10 +250,9 @@ priority = 1160
 region = "after_composer_border"
 skip_state_update = true
 shows = "a menu opened from its prompt"
-contains = ["esc to cancel"]
 # /hooks' own submenus too: an event's matchers ("PreToolUse - Matchers"), and a matcher's
 # hooks ("PreToolUse - Matcher: Bash").
-regex = ['(?im)\A\s*(hooks|manage mcp servers|memory|\w+ - matchers|\w+ - matcher: .*)[ \t]*$']
+regex = ['(?i)esc\s+to\s+cancel', '(?im)\A\s*(hooks|manage mcp servers|memory|\w+ - matchers|\w+ - matcher: .*)[ \t]*$']
 
 [[rules]]
 id = "live_blocked_form"
@@ -259,16 +266,14 @@ state = "blocked"
 priority = 1150
 region = "after_composer_border"
 visible_blocker = true
-contains = ["esc to cancel"]
+# A narrow pane wraps the footer between any two words. The question form instead leaves hints
+# out, down to `esc to cancel` alone, so it is read by its heading too
+# (docs/observations/claude-code-2.1.358.md, section 3).
+regex = ['(?i)esc\s+to\s+cancel']
 any = [
-  { contains = ["enter to confirm"] },
-  { contains = ["enter to select"], any = [
-    { contains = ["tab/arrow keys to navigate"] },
-    { contains = ["arrow keys to navigate"] },
-    { contains = ["arrows to navigate"] },
-    { contains = ["↑/↓ to navigate"] },
-    { contains = ["↑↓ to navigate"] },
-  ] },
+  { regex = ['(?i)enter\s+to\s+confirm'] },
+  { regex = ['(?i)enter\s+to\s+select', '(?i)(?:arrow\s+keys|arrows|↑/?↓)\s+to\s+navigate'] },
+  { regex = ['\A\s*Ask · \S'] },
 ]
 
 [[rules]]
@@ -338,7 +343,7 @@ not = [
 id = "first_run_security_notes"
 state = "blocked"
 priority = 1150
-region = "bottom_non_empty_lines(20)"
+region = "bottom_non_empty_lines(30)"
 visible_blocker = true
 contains = ["security notes:"]
 regex = ['(?i)press\s+enter\s+to\s+continue']
@@ -355,10 +360,10 @@ not = [
 id = "login_menu"
 state = "unknown"
 priority = 1160
-region = "bottom_non_empty_lines(20)"
+region = "panel"
 skip_state_update = true
 shows = "its /login menu"
-contains = ["select login method:", "esc to cancel"]
+regex = ['\A\s*Login[ \t]*\n', '(?i)select\s+login\s+method:', '(?i)esc\s+to\s+cancel']
 
 # The browser sign-in the picker leads to, under the same title and border: still a menu somebody
 # opened (corpus/claude-code-2.1.358/browser-sign-in.txt).
@@ -392,10 +397,9 @@ regex = ['(?m)^│ ?1 to review · 2 to send · 0 to dismiss *│\n╰─+╯$']
 id = "login_method"
 state = "blocked"
 priority = 1150
-region = "bottom_non_empty_lines(20)"
+region = "bottom_non_empty_lines(30)"
 visible_blocker = true
-contains = ["select login method:"]
-regex = ['(?i)claude\s+account\s+with\s+subscription', '(?i)anthropic\s+console\s+account']
+regex = ['(?i)select\s+login\s+method:', '(?i)claude\s+account\s+with\s+subscription', '(?i)anthropic\s+console\s+account']
 not = [
   { regex = ['(?m)^\s*─{3}'] },
   { contains = ["showing detailed transcript"] },
