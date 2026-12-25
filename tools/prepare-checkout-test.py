@@ -451,22 +451,46 @@ def an_unresponsive_cache_stops_before_linking_build_output():
     with Scratch() as scratch:
         script = scratch.main / "tools/prepare-checkout.py"
         script.write_text(script.read_text().replace('if __name__ == "__main__":', '''\
+CACHE_PROBE_NOTICE_SECONDS = 1
+CACHE_PROBE_TIMEOUT_SECONDS = 10
+
+
 def probe_cache(cache):
     import time
     (REPO / "probe-started").touch()
-    time.sleep(15)
+    time.sleep(600)
     return 0
 
 if __name__ == "__main__":'''))
         process = scratch.start(scratch.main, "build-dirs")
-        said, _ = process.communicate(timeout=10)
+        said, _ = process.communicate(timeout=PATIENCE_SECONDS)
         assert (scratch.main / "probe-started").exists()
         assert process.returncode == 1, said
-        assert f"The build cache did not respond within 3 seconds: {scratch.cache}" in said, said
+        assert f"The build cache did not respond within 10 seconds: {scratch.cache}" in said, said
+        assert f"Waiting up to 10 seconds for the build cache to respond: {scratch.cache}" in said, said
         assert "Removable Volumes permission prompt" in said and "GIT_CONFIG_KEY_0=zeno.cache" in said, said
         assert not os.path.lexists(scratch.main / "target")
         assert not os.path.lexists(scratch.main / ".build")
         assert not list(scratch.cache.iterdir())
+
+
+def a_cache_slower_than_the_notice_is_used():
+    with Scratch() as scratch:
+        script = scratch.main / "tools/prepare-checkout.py"
+        script.write_text(script.read_text().replace('if __name__ == "__main__":', '''\
+CACHE_PROBE_NOTICE_SECONDS = 0.2
+answer = probe_cache
+
+
+def probe_cache(cache):
+    import time
+    time.sleep(1)
+    return answer(cache)
+
+if __name__ == "__main__":'''))
+        said = scratch.run(scratch.main, "build-dirs")
+        assert "for the build cache to respond" in said, said
+        assert os.path.lexists(scratch.main / "target")
 
 
 def build_output_goes_to_the_cache():
@@ -616,6 +640,7 @@ CHECKS = [
     a_patch_that_does_not_apply_is_resolved_in_the_checkouts_own_copy,
     a_missing_cache_stops_everything,
     an_unresponsive_cache_stops_before_linking_build_output,
+    a_cache_slower_than_the_notice_is_used,
     build_output_goes_to_the_cache,
     build_output_already_there_is_left_alone,
     build_output_in_two_places_is_refused,
