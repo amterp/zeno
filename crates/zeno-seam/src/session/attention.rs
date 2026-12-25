@@ -478,12 +478,16 @@ impl Session {
 
 /// What `focus_asking` goes to: the most urgent of what asks for somebody - a pane, or a group
 /// where a message waits for the human - in whichever window it is. From a conversation with
-/// messages still below what has been on screen, it is the next thing that asks.
+/// messages still below what has been on screen, or a pane that asks and has the keyboard, it is
+/// the next thing that asks.
 pub(crate) fn most_urgent_asking() -> Option<Asker> {
     let session = poison::lock(&SESSION, "session");
     session.attention.next_asking(|asker| match asker {
         Asker::Group(group) => session.looking_at_conversation(group).is_some(),
-        Asker::Pane(_) => false,
+        Asker::Pane(pane) => {
+            session.attention.focused()
+                && session.keyboard_key(session.front).as_ref() == Some(pane)
+        }
     })
 }
 

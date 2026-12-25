@@ -55,3 +55,38 @@ change = "Keep each finished split in Needs you until it receives keyboard focus
   date = 2026-12-20
   quote = "Clear done only on the keyboard-focused pane so Cmd+Shift+A steps through each finished split one by one."
   note = "Approved behavior from card a_3KHgdSI1v, relayed in the implementation brief."
+
+[[revisions]]
+id = "6x8eyw4n"
+base = "65nlvcx9"
+date = 2026-12-24
+recorded_by = "other"
+discussion = "ui-redesign-2026-11"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The strip uses Attention::asking(). What nobody has looked at since it began asking comes first, then
+what somebody has. Within each half the order is blocked, stuck, messages for the human, program
+notifications, then finished and unseen, and within each kind the oldest ask comes first. Quiet panes
+and panes on unreachable daemons leave the list.
+
+A blocked or stuck agent stays until it is no longer blocked or stuck. A focused window showing its
+pane counts as a look, which takes its banner down and moves it to the second half. One that blocks
+while its pane is on screen is listed there at once, with no banner. A focused window showing a pane
+clears a program's alert. A finish clears when the pane gets the keyboard in the focused window, so
+other finished splits stay in Needs you. From a pane that asks, focus_asking goes to the next one.
+'''
+why = '''
+Looking at a dialog does not answer it, so an agent that left the list at a look could only be found
+again by eye. A finish and a program's alert are news, which a look uses up. The strip, the
+focus_asking chord and notification withdrawal still use the same list. Putting what was looked at
+last lets the chord step forward past a dialog left for later.
+'''
+change = "Keep a blocked or stuck agent in Needs you after a look, until its state ends, and list what nobody has looked at first."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-24
+  quote = "I agree with number three"
+  note = "Number three of several numbered questions: Should a blocked agent stay in Needs you until its dialog is answered? The recommendation he agreed with was yes, for blocked and stuck, with Cmd+Shift+A going first to the ones not yet looked at."
