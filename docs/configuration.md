@@ -144,7 +144,7 @@ messages = true                # a message for you from an agent (`zeno docs msg
 done = true                    # an agent that finished while nobody was looking
 muted = false                  # silences all five, without forgetting which you wanted
 
-[animation]                    # how panes open, close, zoom and float on macOS
+[animation]                    # how panes open, close, move, zoom and float on macOS
 style = "push"                  # "push", "bloom", or "instant"
 push_ms = 200
 bloom_ms = 100
@@ -850,11 +850,12 @@ remembers the answer - System Settings > Notifications > Zeno is where to change
 Zeno run as a bare binary out of `.build` has no bundle identifier to be granted permission
 against and notifies nothing; it says so in the run log, and `./dev --bundle` is the fix.
 
-`[animation]` sets how panes open, close, resize from the keyboard, zoom and float on macOS.
+`[animation]` sets how panes open, close, resize from the keyboard, move, zoom and float on macOS.
 `push` slides pane edges and carries the text with each pane's top-left corner. A zoomed pane grows
-over its neighbors and shrinks back over them, and a new floating pane comes out from its left edge.
-`bloom` applies the layout immediately and fades the pane in or out while scaling between 96% and full
-size. `instant` applies the change immediately.
+over its neighbors and shrinks back over them, a moved pane slides over the others to its new place,
+and a new floating pane comes out from its left edge. `bloom` applies the layout immediately and
+fades the pane in or out while scaling between 96% and full size. `instant` applies the change
+immediately.
 
 `push_ms` and `bloom_ms` take whole milliseconds from 0 to 4,294,967,295. A zero duration makes
 that style immediate. Saving the file applies the settings without restarting. With macOS
