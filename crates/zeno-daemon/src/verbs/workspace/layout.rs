@@ -181,7 +181,7 @@ pub(super) fn tab_parts(
         .collect()
 }
 
-fn read_part(
+pub(super) fn read_part(
     shared: &Shared,
     owner: Owner,
     tab: &str,
