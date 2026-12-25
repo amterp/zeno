@@ -88,9 +88,9 @@ daemon_identity() {
     [[ ! $said =~ ^zeno-daemon\ ([^ ]+)\ \(?([^ \)]+)\)?$ ]] || echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
 }
 
-# Sets what is known of the installed app and of the daemon answering on its socket. `relaunched`
-# drops ZENO_SOCKET, which in a pane names the window that has just quit, so that the CLI looks for
-# the one running now.
+# Sets what is known of the installed app and of the daemon answering on its socket in `home`.
+# `relaunched` drops ZENO_SOCKET, which in a pane names the window that has just quit, so that the CLI
+# looks for the one running now. So does a home that is not the caller's, whose window it names.
 look() {
     local relaunched=${1:-false} identity= cli=zeno answer=
     installed=false installed_version= install=release running=false running_version= panes=0
@@ -105,8 +105,8 @@ look() {
         install=${identity#* }
     fi
     socket="$home/daemon/$install.sock"
-    if "$relaunched"; then
-        answer=$(env -u ZENO_SOCKET "$cli" daemons --json 2>/dev/null) || return 0
+    if "$relaunched" || [[ $home != "$caller_home" ]]; then
+        answer=$(env -u ZENO_SOCKET ZENO_HOME="$home" "$cli" daemons --json 2>/dev/null) || return 0
     else
         answer=$("$cli" daemons --json 2>/dev/null) || return 0
     fi
@@ -147,6 +147,22 @@ home_of() {
         sed -nE "s|^n(/.*)/state/command-$1[.]sock.*|\1|p" | head -1
 }
 
+from_app() { [[ $(ps -o comm= -p "$1") == "$app/Contents/MacOS/zeno" ]]; }
+
+headless() { [[ "$(ps -ww -o args= -p "$1") " == *" --headless "* ]]; }
+
+# Sets `home` to the one that the Zeno to be replaced runs in, which need not be the caller's: its daemon
+# is the one the new app takes over. With several running, the caller's counts first.
+find_home() {
+    local pid held found=
+    for pid in $(pgrep -x zeno || true); do
+        from_app "$pid" && ! headless "$pid" || continue
+        held=$(home_of "$pid") || held=
+        if [[ -z $found || $held == "$caller_home" ]]; then found=$held; fi
+    done
+    home=${found:-$caller_home}
+}
+
 taken() { [[ -e $1 || -L $1 ]]; }
 
 # Renames an app, unless something is already there. Given a directory, mv puts the app inside it,
@@ -160,22 +176,20 @@ rename_to() {
 
 # Quits every Zeno running from the app being replaced, moves that app aside and the new one in,
 # and opens it if one with windows was quit. A headless one is named instead: opening the app in
-# its place would show a window. Its last line says how it ended.
+# its place would show a window. Its last line says how it ended, and which home it opened the app in.
 swap() {
     set +eu
     local pid held quit=0
     reopen_home=
     for pid in $(pgrep -x zeno); do
-        if [[ $(ps -o comm= -p "$pid") == "$app/Contents/MacOS/zeno" ]]; then
+        if from_app "$pid"; then
             held=$(home_of "$pid")
-            case "$(ps -ww -o args= -p "$pid") " in
-                *" --headless "*)
-                    echo "headless: ${held:+ZENO_HOME=$held, }process $pid" ;;
-                *)
-                    quit=1
-                    # The home it was running in, which need not be this caller's.
-                    if [[ -z $reopen_home || $held == "$home" ]]; then reopen_home=$held; fi ;;
-            esac
+            if headless "$pid"; then
+                echo "headless: ${held:+ZENO_HOME=$held, }process $pid"
+            else
+                quit=1
+                if [[ -z $reopen_home || $held == "$home" ]]; then reopen_home=$held; fi
+            fi
             kill -TERM "$pid"
             for _ in $(seq 60); do
                 kill -0 "$pid" 2>/dev/null || break
@@ -206,7 +220,7 @@ swap() {
         return 1
     fi
     [[ $quit == 0 ]] || open_app
-    echo "swapped quit=$quit"
+    echo "swapped quit=$quit home=${reopen_home:-$home}"
 }
 
 app=/Applications/Zeno.app
@@ -228,7 +242,8 @@ while (( $# > 0 )); do
     esac
     shift
 done
-home=${ZENO_HOME:-$HOME/.zeno}
+caller_home=${ZENO_HOME:-$HOME/.zeno}
+find_home
 
 if "$status"; then
     look
@@ -313,6 +328,7 @@ ditto "$bundle" "$fresh" ||
 # have replaced the app or handed the daemon over meanwhile, and the pane count after the swap is
 # judged against what the daemon holds now.
 checked_install=$install
+find_home
 look
 if "$installed" && [[ $install != "$checked_install" ]]; then
     fail "$app is now install $install, and $bundle was checked against install $checked_install." \
@@ -348,7 +364,11 @@ if ! wait $!; then
     fail "$(tail -1 "$log")" "$log has the rest."
 fi
 quit=false
-[[ $(tail -1 "$log") != "swapped quit=1" ]] || quit=true
+if [[ $(tail -1 "$log") == "swapped quit=1 "* ]]; then
+    quit=true
+    home=$(tail -1 "$log")
+    home=${home#swapped quit=1 home=}
+fi
 headless=$(sed -n 's/^headless: /  /p' "$log")
 /bin/rm -f "$log"
 
