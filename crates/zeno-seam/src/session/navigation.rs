@@ -8,7 +8,7 @@ use zeno_core::composition::{DaemonId, PaneKey, RegionId, Step, WindowName};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::intent::Refusal;
-use zeno_core::mirror::backend::{PaneId, TabId};
+use zeno_core::mirror::backend::{Pane, PaneId, TabId};
 use zeno_core::pane_address::{self, Address, Candidate};
 use zeno_core::roster::{Numbering, Roster, RosterTab, TabStep};
 
@@ -404,38 +404,31 @@ pub(super) fn give_the_keyboard_back(
     }
 }
 
-impl Session {
-    /// The conversations the keyboard is on that had a tab to themselves which has closed. A daemon
-    /// says that a tab closed before it says what became of the pane, and moving or hiding the pane
-    /// begins the same way.
-    pub(super) fn conversations_losing_their_tab(
-        &self,
-        daemon: &DaemonId,
-    ) -> Vec<(WindowId, LeavingConversation)> {
-        let Some(backend) = self.backends.get(daemon) else { return Vec::new() };
-        let mirror = poison::lock(&backend.mirror, "mirror");
-        if !mirror.is_complete() {
-            return Vec::new();
-        }
-        let left = |window: &Window| {
-            let pane = window.keyboard().filter(|pane| &pane.daemon == daemon)?;
-            let tab = window.composition.showing().filter(|tab| mirror.tab(tab).is_none())?;
-            let is_conversation =
-                mirror.pane(&pane.pane).is_some_and(|held| held.kind.conversation().is_some())
-                    || window.conversations.values().any(|shown| shown.pane == pane);
-            let is_alone =
-                window.composition.tab(tab).is_some_and(|tab| tab.daemons().count() == 1)
-                    && !mirror.panes().any(|held| &held.tab == tab && held.id != pane.pane);
-            (is_conversation && is_alone).then(|| LeavingConversation {
-                pane,
-                tab: tab.clone(),
-                history: window.focus_history.clone(),
-                fell_to: None,
-            })
-        };
-        self.windows.iter().filter_map(|(id, window)| Some((id, left(window)?))).collect()
-    }
+/// The conversation a window's keyboard is on, if it had a tab to itself which has closed. A daemon
+/// says that a tab closed before it says what became of the pane, and moving or hiding the pane
+/// begins the same way.
+///
+/// `lone` is [`Mirror::take_lone_panes`], from the hold the composition is then reconciled under.
+pub(super) fn conversation_losing_its_tab(
+    window: &Window,
+    daemon: &DaemonId,
+    lone: &BTreeMap<TabId, Pane>,
+) -> Option<LeavingConversation> {
+    let pane = window.keyboard().filter(|pane| &pane.daemon == daemon)?;
+    let tab = window.composition.showing()?;
+    let was_alone = lone
+        .get(tab)
+        .is_some_and(|held| held.id == pane.pane && held.kind.conversation().is_some())
+        && window.composition.tab(tab).is_some_and(|tab| tab.daemons().count() == 1);
+    was_alone.then(|| LeavingConversation {
+        pane,
+        tab: tab.clone(),
+        history: window.focus_history.clone(),
+        fell_to: None,
+    })
+}
 
+impl Session {
     /// Puts the keyboard back where it was before a conversation in a tab of its own, once the
     /// conversation has closed, unless somebody has moved the keyboard since.
     pub(super) fn return_from_conversations(&mut self, daemon: &DaemonId) {

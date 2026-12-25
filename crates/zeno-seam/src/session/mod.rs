@@ -812,12 +812,7 @@ impl Session {
     fn reconcile(&mut self, daemon: &DaemonId) {
         self.settle_holding(daemon);
         self.part_ways(daemon);
-        let leaving = self.conversations_losing_their_tab(daemon);
         self.prune(daemon);
-        for (window, mut left) in leaving {
-            left.fell_to = self.keyboard_key(window);
-            self.windows[window].leaving = Some(left);
-        }
         self.return_from_conversations(daemon);
         workspace_sync::notice_emptied(self);
     }
@@ -892,12 +887,20 @@ impl Session {
             .iter()
             .map(|(id, backend)| (id, poison::lock(&backend.mirror, "mirror")))
             .collect();
+        let Some(mirror) = mirrors.get_mut(daemon) else { return };
+        // Kept for the snapshot when incomplete, which clears them.
+        let lone = if mirror.is_complete() { mirror.take_lone_panes() } else { BTreeMap::new() };
         let Some(mirror) = mirrors.get(daemon) else { return };
 
         for window in self.windows.values_mut() {
+            let leaving = navigation::conversation_losing_its_tab(window, daemon, &lone);
             navigation::give_the_keyboard_back(window, &mirrors, daemon);
             let held: Vec<TabId> = window.composition.tabs().map(|tab| tab.id.clone()).collect();
             window.composition.reconcile(daemon, mirror);
+            if let Some(mut left) = leaving {
+                left.fell_to = window.keyboard();
+                window.leaving = Some(left);
+            }
             if window.composition.showing().is_none()
                 && held.iter().any(|tab| mirror.tab(tab).is_some_and(|tab| tab.hidden))
             {
