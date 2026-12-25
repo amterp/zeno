@@ -328,6 +328,7 @@ public final class FindBar {
   /// Nothing with no bar up: the chords work with the keyboard back in the pane, which means
   /// they can be pressed with no bar at all.
   public func step(forward: Bool) {
+    if holdsKeyboard { keepKeyboard() }
     chrome?.terminal?.navigateSearch(next: forward)
     chrome?.canvas?.stepFind(forward: forward)
   }
