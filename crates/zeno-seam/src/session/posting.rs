@@ -15,7 +15,13 @@ use zeno_daemon_proto::msg_request::{self, Request as Asked};
 use super::answer_as_human;
 use crate::proto::Response;
 
-/// Posts `body` to `to` in `group` as the human, answering a question when `answering` says
+/// The question a post answers, and whether Zeno itself asked it.
+pub(crate) struct Answers<'a> {
+    pub answering: &'a Answering,
+    pub to_zeno: bool,
+}
+
+/// Posts `body` to `to` in `group` as the human, answering a question when `answers` says
 /// which, and says what came of it. `typed` is what the human wrote, which a refused or unknown
 /// post keeps for them: with an answer picked, the body is composed from it and is not theirs to
 /// edit.
@@ -28,7 +34,7 @@ pub(crate) fn post_as_human(
     to: &[String],
     typed: &str,
     body: &str,
-    answering: Option<&Answering>,
+    answers: Option<&Answers<'_>>,
     delivery: Option<Delivery>,
     after: u64,
 ) -> Sent {
@@ -43,7 +49,7 @@ pub(crate) fn post_as_human(
         }
         .into(),
         exact_group: true,
-        answering: answering.map(|answering| msg_request::Answering {
+        answering: answers.map(|Answers { answering, .. }| msg_request::Answering {
             question: answering.question,
             answer: answering.answer.clone(),
         }),
@@ -54,11 +60,13 @@ pub(crate) fn post_as_human(
             Some(msg_answer::Answer::Posted(posted)) => {
                 let reached: Vec<Reached> = posted.reached.iter().map(messaging::reached).collect();
                 let called = answer.called.into_iter().collect();
-                Sent::Posted {
-                    seq: posted.seq,
-                    said: posting::said(&reached, &called),
-                    heard: posting::heard(&reached),
-                }
+                let (said, heard) = match answers.filter(|answers| answers.to_zeno) {
+                    Some(Answers { answering, .. }) => {
+                        (posting::said_to_zeno(&answering.answer, &reached, &called), true)
+                    }
+                    None => (posting::said(&reached, &called), posting::heard(&reached)),
+                };
+                Sent::Posted { seq: posted.seq, said, heard }
             }
             // A daemon that keeps a post answers it as posted; one that says nothing more was
             // still done, and only whom it reached is unknown.
