@@ -890,7 +890,7 @@ mod tests {
         assert_eq!(outcome(session.handle(rename_req, &outbox)), Outcome::Done);
 
         // Stopping during draining aborts draining and stops immediately rather than deferring.
-        let _in_flight = shared.restarts.enter();
+        let _in_flight = shared.restarts.claim("p1");
         assert_eq!(session.stop_unless_replacing(), Stopping::Now);
         assert_eq!(shared.restarts.drain(Duration::from_secs(1)), crate::restart::Drain::Aborted);
         assert!(session.begin_replacing().is_err());

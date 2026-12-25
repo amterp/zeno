@@ -766,6 +766,12 @@ impl Session {
         if self.replacing == super::Replacing::Draining || self.replacing.is_frozen() {
             return Err(Reply::refused(super::HANDING_OVER));
         }
+        let already =
+            || Err(Reply::refused(format!("pane {}'s agent is already restarting", restart.pane)));
+        let Some(guard) = self.restarts.claim(&restart.pane) else { return already() };
+        if self.awaits_a_restarted_agent(&restart.pane) {
+            return already();
+        }
         let mut restarting = self.restart(restart)?;
         if let Some(group) = restarting.target.group {
             if let Some(terminal) = self
@@ -777,8 +783,18 @@ impl Session {
         } else {
             self.crash_restarting(&restarting.pane);
         }
-        restarting.guard = Some(self.restarts.enter());
+        restarting.guard = Some(guard);
         Ok(restarting)
+    }
+
+    /// Whether a restart has typed a resume in `pane` whose agent is still to be found there.
+    fn awaits_a_restarted_agent(&self, pane: &str) -> bool {
+        self.pane_index(pane).map(|index| &self.panes[index]).is_some_and(|pane| {
+            pane.record.harness.is_none()
+                && pane.body.terminal().is_some_and(|terminal| {
+                    terminal.resume_left.as_ref().is_some_and(|left| left.restarted)
+                })
+        })
     }
 
     /// Checks a restart of a pane's agent, and hands back what runs it.
@@ -815,9 +831,6 @@ impl Session {
             }
             (session, agent, resume, Some(group), shell)
         };
-        if terminal.io.discards().is_restarting() {
-            return Err(Reply::refused(format!("pane {name}'s agent is already restarting")));
-        }
         let mut variables: Vec<(&str, &str)> =
             restart.env.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
         variables.sort_unstable();

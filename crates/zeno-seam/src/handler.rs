@@ -3272,11 +3272,7 @@ fn answer(outcome: Result<(), String>) -> Response {
 }
 
 fn refused(detail: &str) -> Response {
-    Response::failure(format!(
-        "the daemon did not make that change: {detail} Nothing about the session moved, and the \
-         window still shows what it showed before - which is the honest answer rather than a \
-         view that pretends."
-    ))
+    Response::failure(format!("the daemon did not make that change: {detail}"))
 }
 
 /// A change the daemon was asked for and never answered about.
