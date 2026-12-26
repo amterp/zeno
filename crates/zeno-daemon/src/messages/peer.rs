@@ -1677,21 +1677,19 @@ pub(super) fn post_from_canvas(
     }
 }
 
-/// Carries a request the person made here to `machine`, where the human is homed, and answers
-/// it as that machine did. None when there is no link to it, so the refusal made here stands.
-pub(crate) fn carry(
-    shared: &Shared,
-    machine: &str,
+/// Carries the request over the same link whose protocol the caller checked.
+pub(super) fn carry(
+    link: &Link,
     asked: proto::msg_request::Request,
-    agent: Option<String>,
+    agent: Option<&str>,
     hung_up: &dyn Fn() -> bool,
 ) -> Option<Reply> {
-    let link = shared.peers.to(machine)?;
+    let machine = &link.peer.name;
     let verb = super::carry::verb(&asked);
     let patience = (!matches!(asked, proto::msg_request::Request::Wait(_))).then_some(CARRYING);
     // No caller is the person, done there as the human.
     let caller = agent.map(|name| proto::msg_request::Caller {
-        as_name: Some(name),
+        as_name: Some(name.to_string()),
         ..proto::msg_request::Caller::default()
     });
     let request = proto::MsgRequest { caller, request: Some(asked) };
@@ -1728,15 +1726,6 @@ pub(crate) fn carry(
             )
         }
     })
-}
-
-/// `reply`, carried back from `machine`, in this machine's names. As it came when the link
-/// went down after answering, since then there is no telling how that machine names things.
-pub(crate) fn named_here(shared: &Shared, machine: &str, reply: Reply) -> Reply {
-    match shared.peers.to(machine) {
-        Some(link) => super::carry::named_here(&link.peer, reply),
-        None => reply,
-    }
 }
 
 /// A group's home sent new entries: take them into the replica, fetching first whatever came

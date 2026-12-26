@@ -35,6 +35,7 @@ pub(super) fn call_to(call: &Call) -> Called {
             answering,
             cursor,
             head,
+            require_exact_members,
             operation,
             via_pane,
             about_pane,
@@ -45,6 +46,7 @@ pub(super) fn call_to(call: &Call) -> Called {
             body,
             cursor,
             head,
+            require_exact_members,
             delivery: delivery_of(delivery).into(),
             no_reply,
             options: answers,
@@ -105,6 +107,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
             answering: post.answering.map(answering_from),
             cursor: post.cursor,
             head: post.head,
+            require_exact_members: post.require_exact_members,
             operation: post.operation.map(operation_from).map(Box::new),
             via_pane: post.via_pane,
             about_pane: post.about_pane,
@@ -419,6 +422,7 @@ pub(super) fn refusal_to(refusal: &Refusal) -> peer_reply::Refused {
         }
         Refusal::NoSuchGroup { group }
         | Refusal::PairTooLong { group }
+        | Refusal::GroupMembersChanged { group }
         | Refusal::GroupExists { group } => refused.group = group,
         Refusal::GroupNameClash { group, existing } => {
             refused.group = group;
@@ -575,6 +579,7 @@ fn refusal_from(refused: peer_reply::Refused) -> Refusal {
         "addressed_canvas" => Refusal::AddressedCanvas { name },
         "no_group" => Refusal::NoGroup,
         "which_group" => Refusal::WhichGroup { candidates },
+        "group_members_changed" => Refusal::GroupMembersChanged { group },
         "unchecked" => Refusal::Unchecked { group, machines: candidates },
         "unread" => Refusal::Unread { group, count },
         "empty_body" => Refusal::EmptyBody,
@@ -700,6 +705,7 @@ mod tests {
             Refusal::AddressedCanvas { name: "sage".into() },
             Refusal::NoGroup,
             Refusal::WhichGroup { candidates: vec!["g".into(), "h".into()] },
+            Refusal::GroupMembersChanged { group: "g".into() },
             Refusal::Unread { group: "g".into(), count: 2 },
             Refusal::EmptyBody,
             Refusal::BodyTooLarge { bytes: 9 },
@@ -760,6 +766,7 @@ mod tests {
             answering: Some(zeno_msg::Answering { question: 4, answer: "Yes".into() }),
             cursor: 6,
             head: 7,
+            require_exact_members: true,
             operation: Some(Box::new(zeno_msg::Operation {
                 client: "lookout".into(),
                 id: "x".into(),

@@ -14,6 +14,8 @@ file or your memory disagree, the reference is right.
 
 - `zeno docs` lists the topics, and `zeno docs overview` has the vocabulary.
 - `zeno docs agents` and `zeno docs msg`: read both before you start or message an agent.
+  The message reference explains how to send a direct handoff and reply in the conversation
+  that woke you.
 - `zeno docs window` covers what every pane and agent is doing, and reading a pane.
 - For `pane compact`, per-pane thresholds (`pane compaction`), and the compaction nudge
   (`nudge_at`, formerly `compact_nudge_at`), see `zeno docs agents` and `zeno docs harnesses`.

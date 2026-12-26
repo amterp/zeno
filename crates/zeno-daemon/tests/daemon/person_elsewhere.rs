@@ -555,6 +555,42 @@ fn an_idle_agent_whose_prompt_cannot_be_read_is_out_of_reach() {
 }
 
 #[test]
+fn a_guarded_addressed_post_does_not_count_a_wait_in_a_larger_group() {
+    let manifest = zeno_harness::fake_agent_manifest("claude");
+    let unreadable =
+        manifest.lines().filter(|line| !line.starts_with("prompt")).collect::<Vec<_>>().join("\n");
+    let (daemon, mut control) = posting_detected_by("n1", &unreadable);
+    join(&mut control, &msg_request::Caller::default(), "@human", "plan");
+    join(&mut control, &in_pane("n1"), "worker", "plan");
+    join(&mut control, &named("third"), "third", "plan");
+    let (mut waiting, mut log) = (daemon.connect(), following(&daemon));
+    let wait = msg_request::Wait { group: Some("plan".into()), ..Default::default() };
+    waiting.send(msg(&in_pane("n1"), Asked::Wait(wait)));
+    log.logged_until("msg.waiting", LINKING);
+
+    let asked = api::NewPost {
+        operation: "addressed".into(),
+        body: "addressed".into(),
+        to: vec!["worker".into()],
+        unless: vec!["out_of_reach".into()],
+        ..Default::default()
+    };
+    let mut program = daemon.api();
+    let result = program.ask(post(asked.clone()));
+    assert_eq!(result.outcome(), api::Outcome::Refused, "{:?}", result.answer);
+    assert!(result.answer.reason.contains("guard out_of_reach"), "{:?}", result.answer);
+
+    let explicit = program.ask(post(api::NewPost {
+        operation: "explicit-between".into(),
+        body: "explicit-between".into(),
+        between: vec!["@human".into(), "worker".into()],
+        ..asked
+    }));
+    assert_eq!(explicit.outcome(), api::Outcome::Done, "{:?}", explicit.answer);
+    assert_eq!(explicit.posted().group, "plan");
+}
+
+#[test]
 fn a_linked_idle_agent_needs_a_readable_prompt_for_guarded_posts() {
     let manifest = zeno_harness::fake_agent_manifest("claude");
     let unreadable =

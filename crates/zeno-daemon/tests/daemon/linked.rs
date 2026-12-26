@@ -1313,10 +1313,42 @@ fn an_older_human_home_cannot_accept_a_carried_post_that_needs_pane_attribution(
     assert!(refused.answer.reason.contains("1.19"), "{:?}", refused.answer.reason);
     expect(
         &mut far_control,
-        post(&person, None, &["critic"], "from the person"),
+        post(&person, Some("review"), &["critic"], "from the person"),
         proto::Outcome::Done,
     );
     assert_eq!(read(&mut near_control, &named("critic")).0, ["review @human: from the person"]);
+}
+
+#[test]
+fn an_older_group_home_only_accepts_an_explicit_addressed_post() {
+    let near = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.29")]);
+    let far = daemon();
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let _holding = link(&near, &far, &mut following(&near), 1);
+    join(&mut far_control, &named("reviewer"), "reviewer", "pair");
+    let builder = named("builder");
+    let group = join(&mut near_control, &builder, "builder", "pair");
+    assert_eq!(group, "pair@far");
+
+    let implicit = expect(
+        &mut near_control,
+        post(&builder, None, &["reviewer"], "implicit"),
+        proto::Outcome::Refused,
+    );
+    assert_eq!(msg_answer(&implicit).refusal, "exact_post_members_unsupported");
+    assert!(read(&mut far_control, &named("reviewer")).0.is_empty());
+
+    expect(
+        &mut near_control,
+        post(&builder, Some(&group), &["reviewer"], "explicit"),
+        proto::Outcome::Done,
+    );
+    let received = read(&mut far_control, &named("reviewer")).0;
+    assert_eq!(received.len(), 1);
+    assert!(
+        received[0].starts_with("pair builder@") && received[0].ends_with(": explicit"),
+        "{received:?}"
+    );
 }
 
 /// A post `--to` a pane on the other machine, whose agent never joined anything and shares no

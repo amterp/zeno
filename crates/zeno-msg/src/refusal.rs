@@ -117,6 +117,9 @@ pub enum Refusal {
     WhichGroup {
         candidates: Vec<String>,
     },
+    GroupMembersChanged {
+        group: String,
+    },
     /// The stale-context guard: the author has not read what others posted.
     Unread {
         group: String,
@@ -244,6 +247,7 @@ impl Refusal {
             Refusal::AddressedCanvas { .. } => "addressed_canvas",
             Refusal::NoGroup => "no_group",
             Refusal::WhichGroup { .. } => "which_group",
+            Refusal::GroupMembersChanged { .. } => "group_members_changed",
             Refusal::Unread { .. } => "unread",
             Refusal::EmptyBody => "empty_body",
             Refusal::BodyTooLarge { .. } => "body_too_large",

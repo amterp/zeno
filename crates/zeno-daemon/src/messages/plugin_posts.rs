@@ -576,11 +576,11 @@ impl GuardedPost {
     }
 }
 
-/// Whether somebody a post is `to` would not hear it, in `group` or else the conversation shared
-/// by those it is `between`. Asks the machine of each recipient on another, so never called with
-/// a lock held.
+/// Whether somebody a post is `to` would not hear it in the conversation it would use.
+/// Asks the machine of each recipient on another, so never called with a lock held.
 pub(crate) fn out_of_reach(
     shared: &Shared,
+    author: &str,
     to: &[String],
     group: Option<&str>,
     between: &[String],
@@ -590,21 +590,37 @@ pub(crate) fn out_of_reach(
     let (group, to, delivery) = {
         let mut messages = shared.messages();
         let service = &mut messages.service;
-        let group = group
-            .map(|group| service.locate(group).unwrap_or_else(|_| group.to_string()))
-            .or_else(|| service.conversation_shared(between, &panes));
-        let delivery =
-            delivery.or_else(|| group.as_deref().and_then(|group| service.group_delivery(group)));
-        let to: Vec<String> = to
-            .iter()
-            .map(|name| {
-                let member = group
-                    .as_deref()
-                    .and_then(|group| service.member_meant(group, name, &panes).ok());
-                member.unwrap_or_else(|| service.party_named(name, &panes))
-            })
-            .collect();
-        (group, to, delivery)
+        if group.is_none() && between.is_empty() {
+            let caller = zeno_msg::Caller {
+                as_name: Some(author.to_string()),
+                at_ms: clock::now_ms(),
+                ..zeno_msg::Caller::default()
+            };
+            match service.addressed_conversation(&caller, to, &panes) {
+                Ok((group, to, assigned)) => (group, to, delivery.or(Some(assigned))),
+                Err(Refusal::NoSuchParticipant { .. }) => {
+                    let to = to.iter().map(|name| service.party_named(name, &panes)).collect();
+                    (None, to, delivery)
+                }
+                Err(_) => return false,
+            }
+        } else {
+            let group = group
+                .map(|group| service.locate(group).unwrap_or_else(|_| group.to_string()))
+                .or_else(|| service.conversation_shared(between, &panes));
+            let delivery = delivery
+                .or_else(|| group.as_deref().and_then(|group| service.group_delivery(group)));
+            let to: Vec<String> = to
+                .iter()
+                .map(|name| {
+                    let member = group
+                        .as_deref()
+                        .and_then(|group| service.member_meant(group, name, &panes).ok());
+                    member.unwrap_or_else(|| service.party_named(name, &panes))
+                })
+                .collect();
+            (group, to, delivery)
+        }
     };
     to.iter().any(|name| {
         let elsewhere = split_machine(name).is_some() && !is_human(name);
