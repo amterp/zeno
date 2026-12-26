@@ -478,4 +478,123 @@ struct HeadlessInterceptTests {
       }
     }
   }
+
+  @Test("with raised limits a very long cut card keeps its rendered Dismiss button reachable")
+  func cutLongCardDismissButtonActivatesByKeyboard() async {
+    await #expect(processExitsWith: .success) {
+      await MainActor.run {
+        let scratch = FileManager.default.temporaryDirectory
+          .appendingPathComponent("zeno-headless-dismiss-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        if let refusal = Headless.begin(home: scratch.path) {
+          Issue.record("Headless.begin failed: \(refusal)")
+          return
+        }
+        let app = Headless.application()
+        app.finishLaunching()
+
+        let window = NSWindow(
+          contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled],
+          backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let typing = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+        let host = OverlayHost()
+        final class Targets: OverlayTargets {
+          let root: NSView
+          init(_ root: NSView) { self.root = root }
+          func overlayPlace(of target: Zeno_OverlayTarget, in root: NSView)
+            -> (place: OverlayGeometry.Place, covers: [CGRect])
+          { (.rect(root.bounds), []) }
+          func overlaySafeRect(in root: NSView) -> CGRect { root.bounds }
+          func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] { [] }
+        }
+        let targets = Targets(root)
+        window.contentView = root
+        root.addSubview(typing)
+        host.view.frame = root.bounds
+        root.addSubview(host.view)
+        host.targets = targets
+        host.announce = { _ in }
+        host.reduceMotion = { true }
+        host.increaseContrast = { false }
+        let maxHeight = 600.0 * 0.90
+        var dismissed = false
+        host.requests = OverlayRequests(
+          layout: { request in
+            var layout = Zeno_OverlayLayout()
+            layout.revision = request.revision
+            layout.layoutEpoch = request.layoutEpoch
+            layout.placements = request.measured.map { measured in
+              var placement = Zeno_OverlayPlacement()
+              placement.id = measured.id
+              placement.presentation = .shown
+              let height = min(maxHeight, measured.heightPt)
+              placement.rect = OverlayGeometry.wire(
+                CGRect(x: 484, y: 16, width: measured.widthPt, height: height))
+              return placement
+            }
+            return layout
+          },
+          respond: { response, _ in
+            if case .dismiss = response.response { dismissed = true }
+            return nil
+          })
+
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(typing)
+
+        var target = Zeno_OverlayTarget()
+        target.id = "window"
+        target.role = .window
+        var card = Zeno_OverlayCardView()
+        card.id = "long-1"
+        card.target = "window"
+        card.generation = 1
+        card.answerable = true
+        card.content.title = "Long card"
+        card.content.body = (1...80).map { line in
+          var block = Zeno_MarkdownBlock()
+          var run = Zeno_MarkdownRun()
+          run.text = "Paragraph \(line) of a very long card that exceeds the window height."
+          block.paragraph.runs = [run]
+          return block
+        }
+        var changed = Zeno_OverlaysChanged()
+        changed.revision = 1
+        changed.targets = [target]
+        changed.cards = [card]
+        host.apply(changed)
+        host.layoutNow()
+        window.displayIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+
+        let chrome = host.chrome(for: "long-1")
+        #expect(chrome != nil)
+        if let chrome {
+          #expect(chrome.frame.minY >= 0 && chrome.frame.maxY <= 600)
+          #expect(Double(chrome.content.fittingSize.height) <= maxHeight + 0.5)
+        }
+
+        #expect(host.enterNext())
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+
+        @MainActor func send(_ keyName: String) {
+          var key = Zeno_InputKey()
+          key.key = keyName
+          let sent = try? SyntheticInput.give(.key(key), to: window)
+          #expect(sent != nil, "SyntheticInput refused \(keyName)")
+          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+
+        // First Tab inside the entered cut card lands directly on the rendered Dismiss button.
+        send("Tab")
+        send("Space")
+        #expect(dismissed, "Space on the focused Dismiss button must dismiss the cut long card")
+        #expect(host.chrome(for: "long-1")?.isHidden == true)
+
+        window.close()
+      }
+    }
+  }
 }
