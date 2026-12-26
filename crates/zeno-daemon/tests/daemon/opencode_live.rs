@@ -121,7 +121,7 @@ fn opencode_reads_working_then_idle_through_its_plugin_and_through_its_screen() 
     let Some(binary) = asked_for("OpenCode's plugin and screen still read working and idle") else {
         return;
     };
-    let daemon = daemon_with(&[]);
+    let daemon = daemon_for_harness(&[]);
     let mut control = daemon.connect();
     control.ask(subscribe_request());
     for (index, name) in PANES.into_iter().enumerate() {
@@ -181,7 +181,7 @@ fn a_message_posted_to_an_idle_opencode_pane_is_rung_read_and_answered() {
         return;
     };
     let zeno = built_zeno();
-    let daemon = daemon_with(&[]);
+    let daemon = daemon_for_harness(&[]);
     let mut control = daemon.connect();
     let (folder, command) = project(&daemon, &binary, "worker", false);
     make_pane(&mut control, "worker", &folder, with_zeno_on_path(&zeno, &command), true);
@@ -222,7 +222,7 @@ fn a_message_posted_to_a_working_opencode_pane_is_handed_over_at_its_next_tool_c
         return;
     };
     let zeno = built_zeno();
-    let daemon = daemon_with(&[]);
+    let daemon = daemon_for_harness(&[]);
     let mut control = daemon.connect();
     let (folder, command) = project(&daemon, &binary, "worker", true);
     make_pane(&mut control, "worker", &folder, with_zeno_on_path(&zeno, &command), true);

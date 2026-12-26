@@ -111,7 +111,7 @@ fn a_directed_council_of_three_sessions_runs_past_forty_messages_with_nobody_lea
     let environment = environment();
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    let daemon = daemon_with(&environment);
+    let daemon = daemon_for_harness(&environment);
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
 

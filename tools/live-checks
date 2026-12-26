@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Checks Zeno against the newest version of each harness it supports, and files a card when one breaks.
+
+Each version is installed in a directory of its own, so the copy a person uses is never touched, and
+the harness's live tier (`./dev --claude-code`, `--codex`, `--agy`, `--opencode`) runs against it from this
+checkout. Those tiers spend a few turns of a real model, on the login the machine already has.
+
+A tier that fails is run once more, since a model can fail one by itself. A second failure files a
+card on the Kan board, or a comment on the card that is still open for that harness. The board is public,
+so the card names the tests that failed and leaves what they printed in a log on this machine. A
+pass is recorded with its version in results.json.
+
+It exits 0 when every harness passed, 1 when one failed, and 2 when something else kept a harness
+from being checked: an install, a build, or a card that could not be filed. What went wrong is on
+stderr, which `zeno schedule` keeps and shows. A second run while one is going exits 0 at once.
+"""
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+CHECKOUT = Path(__file__).resolve().parent.parent
+HOME = Path(os.environ.get("ZENO_LIVE_CHECKS_HOME") or Path.home() / ".local/state/zeno-live-checks")
+AGY_CASK = "https://formulae.brew.sh/api/cask/antigravity-cli.json"
+NEEDED = ("cargo", "curl", "git", "kan", "npm", "rad")
+VERSION = re.compile(r"\d+\.\d+\.\d+")
+FAILED_TEST = re.compile(r"^test (\S+) \.\.\. FAILED$|^    ([a-z_0-9]+(?:::[a-z_0-9]+)+)$", re.MULTILINE)
+
+
+class Unchecked(Exception):
+    """Something other than the harness kept it from being checked."""
+
+
+class Harness:
+    def __init__(self, name, program, flag, package=None):
+        self.name, self.program, self.flag, self.package = name, program, flag, package
+
+
+HARNESSES = [
+    Harness("Claude Code", "claude", "--claude-code", "@anthropic-ai/claude-code"),
+    Harness("Codex", "codex", "--codex", "@openai/codex"),
+    Harness("Antigravity", "agy", "--agy"),
+    Harness("OpenCode", "opencode", "--opencode", "opencode-ai"),
+]
+
+
+def ran(*command, **options):
+    """A command's output, once it succeeded."""
+    done = subprocess.run([str(part) for part in command], capture_output=True, text=True, **options)
+    if done.returncode:
+        said = (done.stderr.strip() or done.stdout.strip()).splitlines()
+        raise Unchecked(f"{command[0]} {command[1]} exited {done.returncode}: {said[-1] if said else 'it said nothing'}")
+    return done.stdout
+
+
+def fetch(*arguments):
+    return ran("curl", "-q", "--proto", "=https", "--fail", "--location", "--silent", "--show-error",
+               "--retry", "3", "--connect-timeout", "20", *arguments)
+
+
+# Installing.
+
+def newest(harness):
+    """The newest version, and what installs it."""
+    if harness.package:
+        return ran("npm", "view", harness.package, "version").strip(), None
+    cask = json.loads(fetch(AGY_CASK))
+    build = cask
+    if platform.machine() != "arm64":
+        build = next((other for other in cask["variations"].values() if "darwin-x64" in other.get("url", "")), None)
+        if build is None:
+            raise Unchecked("Homebrew names no Antigravity build for this Mac")
+    return cask["version"].partition(",")[0], build
+
+
+def installed(harness, version, build, home):
+    """The directory holding the harness's program at that version, installed there if it is not yet."""
+    place = home / "versions" / harness.program / version
+    programs = place / ("node_modules/.bin" if harness.package else "bin")
+    if not (place / "complete").exists():
+        shutil.rmtree(place, ignore_errors=True)
+        place.mkdir(parents=True)
+        if harness.package:
+            ran("npm", "install", "--prefix", place, "--no-audit", "--no-fund", f"{harness.package}@{version}")
+        else:
+            archive = place / "agy.tar.gz"
+            fetch("--output", archive, build["url"])
+            if hashlib.sha256(archive.read_bytes()).hexdigest() != build["sha256"]:
+                raise Unchecked("the Antigravity download does not match the checksum Homebrew has for it")
+            programs.mkdir()
+            program = programs / harness.program
+            with tarfile.open(archive) as files, program.open("wb") as copy:
+                shutil.copyfileobj(files.extractfile("antigravity"), copy)
+            program.chmod(0o755)
+            archive.unlink()
+    said = VERSION.search(ran(programs / harness.program, "--version", env=environment(programs)))
+    if said is None or said[0] != version:
+        raise Unchecked(f"{harness.name} {version} was installed, but says it is {said[0] if said else 'no version'}")
+    (place / "complete").touch()
+    for other in place.parent.iterdir():
+        if other != place:
+            shutil.rmtree(other)
+    return programs
+
+
+# Checking.
+
+def environment(programs):
+    return {
+        **os.environ,
+        "PATH": f"{programs}{os.pathsep}{os.environ.get('PATH', os.defpath)}",
+        "ZENO_HARNESS_BIN": str(programs),
+        # The version under test has to stay the one that was installed.
+        "DISABLE_AUTOUPDATER": "1",
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+    }
+
+
+def tier_passes(harness, programs, log):
+    with log.open("w") as output:
+        return subprocess.run([str(CHECKOUT / "dev"), harness.flag], cwd=CHECKOUT, env=environment(programs),
+                              stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT).returncode == 0
+
+
+def failed_tests(log):
+    found = FAILED_TEST.findall(log.read_text(errors="replace"))
+    return sorted({one or other for one, other in found})
+
+
+def tools_are_here():
+    missing = [tool for tool in NEEDED if shutil.which(tool) is None]
+    if missing:
+        raise Unchecked(f"{', '.join(missing)} not found on the PATH. A schedule runs with the daemon's PATH, so "
+                        "schedule a login shell that runs this")
+
+
+def builds():
+    """Whether this checkout builds by itself, so that a tier that fails says something of its harness."""
+    if subprocess.run([str(CHECKOUT / "dev"), "--deps"], cwd=CHECKOUT, stdin=subprocess.DEVNULL).returncode:
+        raise Unchecked("./dev --deps failed in this checkout")
+    ran("cargo", "test", "-p", "zeno-daemon", "-p", "zeno-cli", "--no-run", cwd=CHECKOUT)
+
+
+# Filing.
+
+def title(harness):
+    return f"{harness.name}'s live check fails on its newest version"
+
+
+def kan(*arguments):
+    return ran("kan", *arguments, "--non-interactive", "--json", cwd=CHECKOUT)
+
+
+def file_card(harness, version, tests, commit, log):
+    named = "\n".join(f"- `{test}`" for test in tests) or "No test is named: the tier ended before one failed."
+    what = (f"`./dev {harness.flag}` failed twice on {harness.name} {version}, at Zeno {commit}.\n\n{named}\n\n"
+            f"What they printed is in `{log.name}`, among the logs `tools/live-checks` keeps on the machine that ran it.")
+    open_card = next((card for card in json.loads(kan("list"))["cards"]
+                      if card["title"] == title(harness) and card["column"] != "done"), None)
+    if open_card:
+        kan("comment", "add", open_card["id"], what)
+        return f"commented on {open_card['id']}"
+    kan("add", title(harness), what, "--column", "backlog-hi", "--field", "type=bug", "--field", "area=testing",
+        "--field", "provenance=ai-proposed")
+    return "filed a card"
+
+
+# The run.
+
+def record(home, harness, **result):
+    path = home / "results.json"
+    results = json.loads(path.read_text()) if path.exists() else {}
+    results.setdefault(harness.program, {}).update(result)
+    written = path.with_suffix(".new")
+    written.write_text(json.dumps(results, indent=2) + "\n")
+    written.replace(path)
+
+
+def check(harness, home, commit):
+    """Whether the harness's newest version passes."""
+    version, build = newest(harness)
+    programs = installed(harness, version, build, home)
+    log = home / "logs" / f"{harness.program}-{version}.log"
+    log.parent.mkdir(exist_ok=True)
+    print(f"{harness.name} {version}: running ./dev {harness.flag}", flush=True)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if tier_passes(harness, programs, log) or tier_passes(harness, programs, log):
+        record(home, harness, passed_version=version, passed_at=now, passed_commit=commit)
+        print(f"{harness.name} {version}: passed")
+        return True
+    record(home, harness, failed_version=version, failed_at=now, failed_commit=commit)
+    print(f"{harness.name} {version}: failed twice, see {log}", file=sys.stderr)
+    print(f"{harness.name} {version}: {file_card(harness, version, failed_tests(log), commit, log)}", file=sys.stderr)
+    return False
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("harness", nargs="*", metavar="harness",
+                        help=f"check only these: {', '.join(harness.program for harness in HARNESSES)}")
+    asked = parser.parse_args().harness
+    if unknown := set(asked) - {harness.program for harness in HARNESSES}:
+        parser.error(f"no harness {', '.join(sorted(unknown))}")
+
+    HOME.mkdir(parents=True, exist_ok=True)
+    with (HOME / "lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("another run is checking the harnesses; this one has nothing to do")
+            return 0
+        try:
+            tools_are_here()
+            commit = ran("git", "rev-parse", "--short", "HEAD", cwd=CHECKOUT).strip()
+            builds()
+        except (Unchecked, OSError) as why:
+            print(f"live-checks: no harness was checked: {why}", file=sys.stderr)
+            return 2
+        passed, unchecked = [], False
+        for harness in HARNESSES:
+            if asked and harness.program not in asked:
+                continue
+            try:
+                passed.append(check(harness, HOME, commit))
+            except (Unchecked, OSError, ValueError, KeyError, tarfile.TarError) as why:
+                unchecked = True
+                print(f"live-checks: {harness.name}: {why}", file=sys.stderr)
+        return 2 if unchecked else 0 if all(passed) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

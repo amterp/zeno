@@ -172,7 +172,7 @@ fn an_async_rewake_stop_hook_wakes_an_idle_session_each_time_it_exits_2() {
     let environment = environment();
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    let daemon = daemon_with(&environment);
+    let daemon = daemon_for_harness(&environment);
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
 
@@ -240,7 +240,7 @@ fn what_a_post_tool_use_hook_says_reaches_the_model() {
     let environment = environment();
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    let daemon = daemon_with(&environment);
+    let daemon = daemon_for_harness(&environment);
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
 
