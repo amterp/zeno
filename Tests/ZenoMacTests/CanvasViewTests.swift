@@ -1131,9 +1131,13 @@ struct CanvasViewTests {
     await until("the third title") { canvas.title == "Page 3" }
     #expect(browser.updates.last?.scroll == nil)
 
+    canvas.apply(terminalAppearance: Appearance(fontFamily: nil, fontSize: 10))
+    #expect(browser.updates.last?.style.css["--zeno-mono"] == "ui-monospace, monospace")
+
     canvas.apply(terminalAppearance: Appearance(fontFamily: "Menlo", fontSize: 10))
     _ = canvas.setFontSizeOffset(2)
-    #expect(browser.updates.last?.style.css["--zeno-mono"] == "\"Menlo\", monospace")
+    #expect(
+      browser.updates.last?.style.css["--zeno-mono"] == "\"Menlo\", ui-monospace, monospace")
     // Fenced code in a Markdown page is colored with these.
     for name in ChromePalette.personalHueNames {
       #expect(
