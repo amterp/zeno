@@ -107,6 +107,9 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   public var copyModePane: PaneKey?
   public private(set) var isCopyModeActive = false
   private var copyModePressedKeys: Set<UInt16> = []
+  /// True when copy mode left on the alternate screen while the primary view was held, so the
+  /// primary screen still owes a jump back to live bottom once the program exits alternate screen.
+  private var returnPrimaryToBottomOnAltExit = false
   /// Called whenever copy mode enters, moves, changes selection label, or exits (`nil`).
   public var onCopyModeChanged: (@MainActor (CopyModeEffect?) -> Void)?
   /// Called when `/` is pressed in copy mode to open the pane's FindBar.
@@ -221,6 +224,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   public func attach(_ surface: any PaneSurface, typeable: Bool) {
     if isCopyModeActive { exitCopyMode() }
+    returnPrimaryToBottomOnAltExit = false
+    self.surface?.onCopyModeScrollbar = nil
     linkMatches.end(.surfaceGone)
     pressedLink = nil
     pointerPosition = nil
@@ -399,6 +404,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   public func tearDown() {
     if isCopyModeActive { exitCopyMode() }
+    returnPrimaryToBottomOnAltExit = false
+    surface?.onCopyModeScrollbar = nil
     linkMatches.end(.surfaceGone)
     isTypeable = false
     surface = nil
@@ -413,6 +420,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// Once, and only from typeable: a surface that was never a pane has nothing to stop.
   private func paneEnded(processAlive: Bool) {
     if isCopyModeActive { exitCopyMode() }
+    returnPrimaryToBottomOnAltExit = false
+    surface?.onCopyModeScrollbar = nil
     linkMatches.end(.surfaceGone)
     guard isTypeable else { return }
     isTypeable = false
@@ -1201,6 +1210,9 @@ extension SurfaceView {
 
 // Keyboard copy mode: intercepts keys while active and drives the core state machine.
 extension SurfaceView {
+  /// Sentinel row sent by `zeno-core` (`LIVE_BOTTOM`) to return the viewport to live output.
+  private static let copyModeLiveBottom = UInt64(UInt32.max)
+
   var copyModePadding: Double { surface?.padding ?? 2 }
   var copyModeRows: UInt16 { surface?.copyGridInfo()?.rows ?? 0 }
 
@@ -1237,10 +1249,10 @@ extension SurfaceView {
       let empty = CopyGridInfo(
         cols: 0, rows: 0, totalRows: 0, viewportTopRow: 0, rowsTrimmed: 0,
         cursorCol: 0, cursorRow: 0, isAlternateScreen: false)
-      let step = copyStep(
-        pane: pane, grid: currentSurface?.copyGridInfo() ?? empty, kind: .exit(true))
-      if case .effect(let effect) = step, let row = effect.scrollToRow {
-        currentSurface?.scrollToRow(row)
+      let grid = currentSurface?.copyGridInfo() ?? empty
+      let step = copyStep(pane: pane, grid: grid, kind: .exit(true))
+      if case .effect(let effect) = step, let currentSurface {
+        finishCopyModeExit(scrollToRow: effect.scrollToRow, in: grid, on: currentSurface)
       }
     }
     onCopyModeChanged?(nil)
@@ -1252,6 +1264,9 @@ extension SurfaceView {
       case .effect(let effect) = copyStep(
         pane: pane, grid: grid, kind: .syncClampToViewport(clampToViewport))
     else { return }
+    if clampToViewport, !grid.isAlternateScreen {
+      returnPrimaryToBottomOnAltExit = false
+    }
     applyCopyModeEffect(effect, in: grid, on: surface)
   }
 
@@ -1277,11 +1292,72 @@ extension SurfaceView {
     if case .effect(let effect) = step { applyCopyModeEffect(effect, in: grid, on: surface) }
   }
 
+  /// Scrolls to `row` and corrects once when scrollback trimmed rows between reading `grid` and
+  /// calling `scrollToRow`, which shifts every screen row index down by the trimmed delta.
+  private func scrollCopyMode(to row: UInt64, in grid: CopyGridInfo, on surface: any PaneSurface) {
+    if !grid.isAlternateScreen {
+      returnPrimaryToBottomOnAltExit = false
+    }
+    surface.scrollToRow(row)
+    guard row != Self.copyModeLiveBottom, !grid.isAlternateScreen,
+      let after = surface.copyGridInfo(),
+      !after.isAlternateScreen,
+      after.cols == grid.cols,
+      after.rows == grid.rows,
+      after.rowsTrimmed > grid.rowsTrimmed
+    else { return }
+    let targetHistoryRow = grid.historyRow(row)
+    let shifted = targetHistoryRow > after.rowsTrimmed ? targetHistoryRow - after.rowsTrimmed : 0
+    let maxVp = after.totalRows > UInt64(after.rows) ? after.totalRows - UInt64(after.rows) : 0
+    let corrected = min(shifted, maxVp)
+    if corrected != after.viewportTopRow {
+      surface.scrollToRow(corrected)
+    }
+  }
+
+  /// Leaving copy mode on the alternate screen cannot scroll the primary screen yet, so remember
+  /// the owed return on the view and keep listening until the program leaves the alternate screen,
+  /// even if copy mode is entered and left again in the meantime.
+  private func finishCopyModeExit(
+    scrollToRow row: UInt64?, in grid: CopyGridInfo, on surface: any PaneSurface
+  ) {
+    if grid.isAlternateScreen {
+      if row == Self.copyModeLiveBottom {
+        returnPrimaryToBottomOnAltExit = true
+      }
+      if returnPrimaryToBottomOnAltExit {
+        armReturnPrimaryToBottom(on: surface)
+      } else if let row {
+        scrollCopyMode(to: row, in: grid, on: surface)
+      }
+      return
+    }
+    let owedReturn = returnPrimaryToBottomOnAltExit
+    returnPrimaryToBottomOnAltExit = false
+    if let row {
+      scrollCopyMode(to: row, in: grid, on: surface)
+    } else if owedReturn {
+      surface.scrollToRow(Self.copyModeLiveBottom)
+    }
+  }
+
+  private func armReturnPrimaryToBottom(on surface: any PaneSurface) {
+    surface.onCopyModeScrollbar = { [weak self, weak surface] in
+      guard let self, let surface, self.surface === surface, !self.isCopyModeActive else { return }
+      guard let current = surface.copyGridInfo(), !current.isAlternateScreen else { return }
+      self.returnPrimaryToBottomOnAltExit = false
+      surface.onCopyModeScrollbar = nil
+      surface.scrollToRow(Self.copyModeLiveBottom)
+    }
+  }
+
   /// `grid` is the one the effect was computed from, whose rows its selection counts in.
   private func applyCopyModeEffect(
     _ effect: CopyModeEffect, in grid: CopyGridInfo, on surface: any PaneSurface
   ) {
-    if let row = effect.scrollToRow { surface.scrollToRow(row) }
+    if effect.active, let row = effect.scrollToRow {
+      scrollCopyMode(to: row, in: grid, on: surface)
+    }
     if effect.copySelection, let selected = surface.selectedText, !selected.isEmpty {
       pasteboard.clearContents()
       pasteboard.setString(selected, forType: .string)
@@ -1298,6 +1374,7 @@ extension SurfaceView {
     if !effect.active {
       isCopyModeActive = false
       surface.onCopyModeScrollbar = nil
+      finishCopyModeExit(scrollToRow: effect.scrollToRow, in: grid, on: surface)
       onCopyModeChanged?(nil)
       return
     }

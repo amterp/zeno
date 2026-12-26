@@ -271,6 +271,9 @@ pub struct CopyMode {
     seen: GridInfo,
     /// The view's top row when copy mode last kept it from following output.
     held_abs_row: Option<u64>,
+    /// Whether the primary screen's view was held by copy mode when a program switched to the
+    /// alternate screen.
+    held_primary_view: bool,
     pending: Option<PendingScan>,
     keymap: CopyKeymap,
 }
@@ -288,6 +291,7 @@ impl CopyMode {
             is_alternate_screen: grid.is_alternate_screen,
             seen: grid,
             held_abs_row: None,
+            held_primary_view: false,
             pending: None,
             keymap: CopyKeymap,
         };
@@ -690,9 +694,21 @@ impl CopyMode {
         self.land(row, i, cells, grid, None)
     }
 
+    fn is_held_on(&self, grid: GridInfo) -> bool {
+        self.held_abs_row.is_some_and(|row| grid.to_screen(row) == grid.viewport_top_row)
+    }
+
     fn reconcile_screen(&mut self, grid: GridInfo) -> bool {
         if self.is_alternate_screen == grid.is_alternate_screen && self.cols == grid.cols {
             return false;
+        }
+        if self.is_alternate_screen != grid.is_alternate_screen {
+            if grid.is_alternate_screen {
+                self.held_primary_view = self.is_held_on(self.seen);
+                self.held_abs_row = None;
+            } else if std::mem::take(&mut self.held_primary_view) {
+                self.held_abs_row = Some(grid.to_abs(grid.viewport_top_row));
+            }
         }
         self.is_alternate_screen = grid.is_alternate_screen;
         self.cols = grid.cols;
@@ -716,6 +732,7 @@ impl CopyMode {
     /// Ends copy mode from outside it, as a paste or the chord that started it does.
     pub fn leave(&mut self, grid: GridInfo) -> CopyEffect {
         self.keep_hold_through_resize(grid);
+        self.reconcile_screen(grid);
         self.exit_effect(grid, false)
     }
 
@@ -723,7 +740,7 @@ impl CopyMode {
         // A pane that followed its output before copy mode held it goes back to following. One
         // that somebody scrolled stays where they left it.
         let still_held =
-            self.held_abs_row.is_some_and(|row| grid.to_screen(row) == grid.viewport_top_row);
+            if grid.is_alternate_screen { self.held_primary_view } else { self.is_held_on(grid) };
         CopyEffect {
             active: false,
             cursor_screen_row: grid.to_screen(self.cursor_abs_row),
@@ -984,6 +1001,55 @@ mod tests {
 
         grid.info.viewport_top_row = 1;
         assert_eq!(mode.leave(grid.info).scroll_to_row, None);
+    }
+
+    #[test]
+    fn leaving_on_the_alternate_screen_keeps_the_primary_view_return_to_bottom() {
+        let mut grid = FakeGrid::new(20, 3, &["r0", "r1", "r2", "r3", "r4", "r5"]);
+        let (mut mode, _) = CopyMode::enter(grid.info);
+        grid.info.total_rows = 10;
+        grid.info.viewport_top_row = 7;
+        assert_eq!(mode.sync(grid.info, false).scroll_to_row, Some(3));
+        grid.info.viewport_top_row = 3;
+        let _ = mode.sync(grid.info, false);
+
+        // Program switches to the alternate screen while primary is held.
+        let alt = GridInfo {
+            cols: 20,
+            rows: 3,
+            total_rows: 3,
+            viewport_top_row: 0,
+            rows_trimmed: 0,
+            cursor_col: 0,
+            cursor_row: 0,
+            is_alternate_screen: true,
+        };
+        assert_eq!(mode.clone().leave(alt).scroll_to_row, Some(LIVE_BOTTOM));
+
+        let _ = mode.sync(alt, false);
+        assert_eq!(mode.clone().leave(alt).scroll_to_row, Some(LIVE_BOTTOM));
+        let mut alt_grid = FakeGrid::new(20, 3, &["a", "b", "c"]);
+        alt_grid.info = alt;
+        assert_eq!(
+            alt_grid.drive(&mut mode.clone(), text_key("q", false)).scroll_to_row,
+            Some(LIVE_BOTTOM)
+        );
+
+        // If the program exits the alternate screen while copy mode is still active, leaving
+        // still returns to bottom unless the user scrolls away on the primary screen.
+        let _ = mode.sync(grid.info, false);
+        assert_eq!(mode.clone().leave(grid.info).scroll_to_row, Some(LIVE_BOTTOM));
+        grid.info.viewport_top_row = 1;
+        assert_eq!(mode.leave(grid.info).scroll_to_row, None);
+
+        // A primary screen scrolled manually before switching to the alternate screen is not
+        // treated as held.
+        let mut scrolled = FakeGrid::new(20, 3, &["r0", "r1", "r2", "r3", "r4", "r5"]);
+        let (mut manual, _) = CopyMode::enter(scrolled.info);
+        scrolled.info.viewport_top_row = 1;
+        let _ = manual.sync(scrolled.info, false);
+        let _ = manual.sync(alt, false);
+        assert_eq!(manual.leave(alt).scroll_to_row, None);
     }
 
     #[test]

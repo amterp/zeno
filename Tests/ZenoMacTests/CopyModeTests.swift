@@ -31,6 +31,7 @@ private final class CopyFakeSurface: PaneSurface {
   var selection: CopyModeSelection?
   var clearedCount = 0
   var scrolledTo: [UInt64] = []
+  var onBeforeScroll: (@MainActor (UInt64) -> Void)?
 
   init(lines: [String], rows: UInt16 = 4, cols: UInt16 = 20, alternate: Bool = false) {
     self.lines = lines
@@ -95,6 +96,7 @@ private final class CopyFakeSurface: PaneSurface {
   }
 
   func scrollToRow(_ row: UInt64) {
+    onBeforeScroll?(row)
     scrolledTo.append(row)
     grid.viewportTopRow = row
   }
@@ -425,5 +427,113 @@ struct CopyModeTests {
     }
     #expect(sent.map(\.window) == ["window-2"])
     #expect(sent.map(\.runAction.action) == ["core.copy_mode"])
+  }
+
+  @MainActor
+  @Test(
+    "leaving copy mode on the alternate screen returns the primary view to bottom once it comes back"
+  )
+  func leavingOnAlternateScreenRestoresPrimaryFollowOnReturn() {
+    let surface = CopyFakeSurface(
+      lines: ["r0", "r1", "r2", "r3", "r4", "r5"], rows: 3, cols: 20, alternate: false)
+    let (_, view, _, _) = makePane(
+      surface: surface, pane: PaneKey(daemon: "local", pane: "p-alt-hold"))
+
+    view.enterCopyMode()
+    // New output arrives; copy mode holds the primary view at row 3.
+    surface.grid.totalRows = 10
+    surface.grid.viewportTopRow = 7
+    surface.onCopyModeScrollbar?()
+    #expect(surface.scrolledTo == [3])
+    #expect(surface.grid.viewportTopRow == 3)
+
+    // Program switches to alternate screen; user leaves copy mode with `q`.
+    let primary = surface.grid
+    surface.grid = CopyGridInfo(
+      cols: 20, rows: 3, totalRows: 3, viewportTopRow: 0, rowsTrimmed: 0,
+      cursorCol: 0, cursorRow: 0, isAlternateScreen: true)
+    surface.onCopyModeScrollbar?()
+    view.keyDown(with: key("q", keyCode: 0x0C))
+    #expect(!view.isCopyModeActive)
+    // Primary screen cannot be scrolled yet, so the deferred listener stays armed.
+    #expect(surface.scrolledTo == [3])
+    #expect(surface.onCopyModeScrollbar != nil)
+
+    // Another scrollbar tick while still on the alternate screen does nothing.
+    surface.onCopyModeScrollbar?()
+    #expect(surface.scrolledTo == [3])
+
+    // Re-entering and leaving copy mode on the alternate screen must keep the owed return.
+    view.enterCopyMode()
+    #expect(view.isCopyModeActive)
+    view.keyDown(with: key("q", keyCode: 0x0C))
+    #expect(!view.isCopyModeActive)
+    #expect(surface.onCopyModeScrollbar != nil)
+
+    // Program exits the alternate screen; primary view jumps back to live bottom and unsubscribes.
+    surface.grid = primary
+    surface.onCopyModeScrollbar?()
+    #expect(surface.scrolledTo == [3, UInt64(UInt32.max)])
+    #expect(surface.onCopyModeScrollbar == nil)
+  }
+
+  @MainActor
+  @Test(
+    "an owed primary return survives re-entering copy mode and exiting alt screen while inside it")
+  func owedPrimaryReturnSurvivesAltExitDuringSecondCopyMode() {
+    let surface = CopyFakeSurface(
+      lines: ["r0", "r1", "r2", "r3", "r4", "r5"], rows: 3, cols: 20, alternate: false)
+    let (_, view, _, _) = makePane(
+      surface: surface, pane: PaneKey(daemon: "local", pane: "p-alt-reenter"))
+
+    view.enterCopyMode()
+    surface.grid.totalRows = 10
+    surface.grid.viewportTopRow = 7
+    surface.onCopyModeScrollbar?()
+    #expect(surface.scrolledTo == [3])
+
+    let primary = surface.grid
+    surface.grid = CopyGridInfo(
+      cols: 20, rows: 3, totalRows: 3, viewportTopRow: 0, rowsTrimmed: 0,
+      cursorCol: 0, cursorRow: 0, isAlternateScreen: true)
+    surface.onCopyModeScrollbar?()
+    view.keyDown(with: key("q", keyCode: 0x0C))
+    #expect(!view.isCopyModeActive)
+
+    // Re-enter copy mode on the alternate screen, then the program exits back to primary before
+    // the user leaves copy mode.
+    view.enterCopyMode()
+    surface.grid = primary
+    surface.onCopyModeScrollbar?()
+    view.keyDown(with: key("q", keyCode: 0x0C))
+    #expect(!view.isCopyModeActive)
+    #expect(surface.scrolledTo == [3, UInt64(UInt32.max)])
+  }
+
+  @MainActor
+  @Test("a page trimmed between reading the grid and scrolling is corrected once")
+  func scrollCorrectsWhenRowsTrimBeforeScrollApplies() {
+    let lines = (0..<20).map { "row \($0)" }
+    let surface = CopyFakeSurface(lines: lines, rows: 4, cols: 20)
+    surface.grid.rowsTrimmed = 100
+    let (_, view, _, _) = makePane(
+      surface: surface, pane: PaneKey(daemon: "local", pane: "p-trim-race"))
+
+    view.enterCopyMode()
+    // Output arrives at bottom; core decides to hold screen row 16 (history row 116).
+    // Simulate scrollback dropping 5 oldest lines right before scrollToRow runs.
+    var trimmedOnce = false
+    surface.onBeforeScroll = { [weak surface] _ in
+      guard let surface, !trimmedOnce else { return }
+      trimmedOnce = true
+      surface.grid.rowsTrimmed += 5
+    }
+    surface.grid.totalRows = 24
+    surface.grid.viewportTopRow = 20
+    surface.onCopyModeScrollbar?()
+
+    // First scroll used pre-trim row 16; second read saw rowsTrimmed jumped by 5 and corrected to 11.
+    #expect(surface.scrolledTo == [16, 11])
+    #expect(surface.grid.viewportTopRow == 11)
   }
 }
