@@ -1283,7 +1283,7 @@ pub(crate) fn reopen_pane(
             outcome
         }
         Err(refusal) => {
-            if placed {
+            if placed && !matches!(refusal, Refusal::Unanswered { .. }) {
                 let mut session = poison::lock(&SESSION, "session");
                 session.windows[window].composition.let_go(&fresh);
             }
