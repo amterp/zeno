@@ -73,7 +73,9 @@ handing the daemon over starts fresh.
 
 Use `zeno plugin show <name> --daemon <id> --json` to inspect a plugin on an attached daemon,
 including plugins pushed to SSH daemons. Each entry in `plugins` gives the machine, plugin report,
-manifest text, registrations, link rules, and a `files` object keyed by relative Lua path.
+manifest text, registrations, link rules, and a `files` object keyed by relative Lua path. Each
+link rule has `preview_kind` set to `"function"` for a preview loaded on hover, `"fixed"` for a
+fixed preview, or `null` when there is no preview.
 
 A named stop without `--daemon` asks all attached daemons. If one stops the plugin, daemons
 that did not have it are omitted from the output.
