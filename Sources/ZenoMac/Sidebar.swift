@@ -971,14 +971,11 @@ public enum SidebarModel {
     hidden: Bool = false, depth: Int = 0, member: Bool = false, pageTitle: String? = nil
   ) -> Row {
     let group = pane.conversationBody
-    // A URL canvas nobody gave a title is called what its page calls itself, which only the
-    // window showing the page knows. The pane's header follows the same rule.
-    let titled = title(of: pane, page: pageTitle)
     let caption = group.map { $0.group == pane.besideCallsign ? "" : $0.group }
     var row = Row(
       kind: .pane(tabPress: presses.tab, press: presses.pane), daemon: pane.key.daemon, tab: tab,
       pane: pane.key, label: pane.label,
-      subtitle: caption ?? subtitle(titled, agent: agent),
+      subtitle: caption ?? subtitle(pane.subtitle, agent: agent),
       givenName: pane.givenName, state: pane.holdsAgent ? agent.displayState : "",
       agent: pane.holdsAgent ? agent : nil, onScreen: onScreen,
       hasKeyboard: hasKeyboard, reservedPresses: reservedPresses, machine: machine,
@@ -989,14 +986,10 @@ public enum SidebarModel {
       tier: Tier(state: pane.holdsAgent ? agent.displayState : ""),
       stateLine: secondLine(of: pane, title: pageTitle, agent: agent, now: now),
       hasAgent: pane.holdsAgent && (!pane.agent.isEmpty || agent.unreadable))
-    row.title = titled
+    row.title = pane.subtitle
     row.paneColor = pane.color
     row.zoomSelected = pane.zoomSelected
     return row
-  }
-
-  private static func title(of pane: Roster.Pane, page: String?) -> String {
-    pane.subtitle.isEmpty && pane.canvas?.kind == .url ? page ?? "" : pane.subtitle
   }
 
   /// What a pane's second line says before its directory: its agent's state, or that it is a
@@ -1008,7 +1001,16 @@ public enum SidebarModel {
       return stateLine(for: agent, hasAgent: !pane.agent.isEmpty || agent.unreadable, now: now)
     }
     guard let canvas = pane.canvas else { return "" }
-    let title = canvas.title.isEmpty ? title(of: pane, page: page) : canvas.title
+    // A URL canvas nobody gave a title is called what its page calls itself, which only the
+    // window showing the page knows.
+    let title =
+      if !canvas.title.isEmpty {
+        canvas.title
+      } else if canvas.kind == .url {
+        page ?? ""
+      } else {
+        ""
+      }
     return title.isEmpty ? "Canvas" : "Canvas · \(title)"
   }
 
