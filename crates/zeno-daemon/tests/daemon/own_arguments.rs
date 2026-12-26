@@ -29,7 +29,7 @@ fn resume_of(control: &mut Control) -> String {
 fn restart() -> proto::request::Service {
     pane(pane_request::Request::Restart(pane_request::Restart {
         pane: "p1".to_string(),
-        env: std::collections::HashMap::new(),
+        ..Default::default()
     }))
 }
 

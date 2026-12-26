@@ -230,6 +230,7 @@ fn remedy_message(remedy: &Remedy) -> problem::Remedy {
             daemon_id: pane.daemon.to_string(),
             pane_id: pane.pane.to_string(),
             env: std::collections::HashMap::new(),
+            refuse_with_draft: false,
         }),
         Remedy::ReconnectSsh(daemon) => {
             request::Payload::ReconnectSsh(ReconnectSsh { daemon_id: daemon.to_string() })

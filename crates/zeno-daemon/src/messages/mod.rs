@@ -20,7 +20,7 @@ mod parents;
 pub(crate) mod peer;
 mod plugin_posts;
 mod presence;
-mod prompt;
+pub(crate) mod prompt;
 mod ready_lines;
 pub(crate) use prompt::views;
 mod renames;

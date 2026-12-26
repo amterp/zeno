@@ -879,6 +879,7 @@ mod tests {
             request: Some(pane_request::Request::Restart(pane_request::Restart {
                 pane: "p1".to_string(),
                 env: HashMap::new(),
+                refuse_with_draft: false,
             })),
         });
         let restart_handled = session.handle(restart_req, &outbox);

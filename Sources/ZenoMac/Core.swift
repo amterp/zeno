@@ -1056,6 +1056,14 @@ public enum Core {
       "mark_unread", title: "Mark as Unread", pane: pane, movesKeyboard: false, then: then)
   }
 
+  /// What came of asking the daemon to restart an agent.
+  public enum RestartOutcome: Equatable, Sendable {
+    case restarted
+    /// Stopped before ending the agent because its prompt held unsent text.
+    case promptHasDraft
+    case refused(String)
+  }
+
   /// Restarts the agent in a pane, in its session, and calls `then` on the main thread with the
   /// core's refusal, or nil once the daemon has typed the resume.
   ///
@@ -1066,13 +1074,36 @@ public enum Core {
     daemonID: String, paneID: String, window: String,
     then: @escaping @MainActor @Sendable (String?) -> Void
   ) {
+    restartAgent(daemonID: daemonID, paneID: paneID, window: window, refuseWithDraft: false) {
+      switch $0 {
+      case .restarted: then(nil)
+      case .promptHasDraft: then("The prompt holds text that has not been sent.")
+      case .refused(let why): then(why)
+      }
+    }
+  }
+
+  @MainActor
+  public static func restartAgent(
+    daemonID: String, paneID: String, window: String, refuseWithDraft: Bool,
+    then: @escaping @MainActor @Sendable (RestartOutcome) -> Void
+  ) {
     var restart = Zeno_RestartAgent()
     restart.daemonID = daemonID
     restart.paneID = paneID
+    restart.refuseWithDraft = refuseWithDraft
     var request = Zeno_Request()
     request.restartAgent = restart
     request.window = window
-    act("Restart Agent", request, detached: true) { then(refusal($0)) }
+    act("Restart Agent", request, detached: true) { outcome in
+      if case .answered(.restarted(let restarted), _) = outcome, restarted.promptHasDraft {
+        then(.promptHasDraft)
+      } else if let why = refusal(outcome) {
+        then(.refused(why))
+      } else {
+        then(.restarted)
+      }
+    }
   }
 
   /// Brings back a pane closed on a machine this window shows: `pane` by its callsign or id, or
@@ -1107,7 +1138,8 @@ public enum Core {
     return answer.panes.map {
       ClosedPane(
         id: $0.paneID, callsign: $0.callsign, label: $0.label, agent: $0.agent, cwd: $0.cwd,
-        home: $0.home, closedWithParent: $0.closedWithParent, parentCallsign: $0.parentCallsign)
+        home: $0.home, closedWithParent: $0.closedWithParent, parentCallsign: $0.parentCallsign,
+        conversationGroup: $0.conversationGroup)
     }
   }
 
@@ -1365,13 +1397,20 @@ public enum Core {
     public var closedWithParent = false
     /// The callsign of the pane that made it; empty when its daemon does not remember that pane.
     public var parentCallsign = ""
+    /// When the closed pane was a conversation, the group it showed; empty otherwise.
+    public var conversationGroup = ""
 
     /// How a menu says it: by its name and callsign, then what it ran and where, and the parent
     /// it closed with.
     public var title: String {
       let called = label.isEmpty ? callsign : "\(label) (\(callsign))"
-      let ran = agent.isEmpty ? "shell" : agent
-      let title = "\(called) - \(ran) in \(SidebarModel.abbreviated(cwd, home: home))"
+      let title: String
+      if !conversationGroup.isEmpty {
+        title = "\(called) - Conversation, \(conversationGroup)"
+      } else {
+        let ran = agent.isEmpty ? "shell" : agent
+        title = "\(called) - \(ran) in \(SidebarModel.abbreviated(cwd, home: home))"
+      }
       guard closedWithParent else { return title }
       return "\(title), closed with \(parentCallsign.isEmpty ? "its parent" : parentCallsign)"
     }

@@ -56,6 +56,7 @@ pub(super) fn restart(
     let restart = pane_request::Restart {
         pane: asked.pane.clone(),
         env: asked.env.clone().into_iter().collect(),
+        refuse_with_draft: false,
     };
     shared.await_manifests_to_resume();
     let answer =

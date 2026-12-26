@@ -1040,6 +1040,7 @@ impl Session {
             session,
             line,
             env,
+            refuse_with_draft: restart.refuse_with_draft,
             target: restart::Live {
                 pane: name.clone(),
                 io: Arc::clone(&terminal.io),

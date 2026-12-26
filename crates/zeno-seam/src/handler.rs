@@ -1425,9 +1425,14 @@ fn restart_agent(window: WindowId, restart: proto::RestartAgent) -> Response {
     let Some(pane) = target.pane.clone() else {
         return nothing_to_act_on(window, &target.daemon);
     };
-    let intent =
-        BackendIntent::RestartAgent { pane: pane.clone(), env: restart.env.into_iter().collect() };
-    session::cancel_image(&target.daemon, &pane);
+    let intent = BackendIntent::RestartAgent {
+        pane: pane.clone(),
+        env: restart.env.into_iter().collect(),
+        refuse_with_draft: restart.refuse_with_draft,
+    };
+    if !restart.refuse_with_draft {
+        session::cancel_image(&target.daemon, &pane);
+    }
     let outcome = session::submit(window, &target.daemon, &intent, Keyboard::StaysPut);
     placed(outcome.map(|outcome| restarted(&pane, outcome)), &target)
 }
@@ -1440,6 +1445,7 @@ fn restarted(pane: &PaneId, outcome: Outcome) -> Response {
             program: restarted.program,
             killed: restarted.killed,
             typed: restarted.typed,
+            prompt_has_draft: restarted.prompt_has_draft,
         })),
     }
 }
@@ -1534,6 +1540,7 @@ fn read_closed_panes(window: WindowId) -> Response {
             until_ms: pane.until_ms,
             closed_with_parent: pane.closed_with_parent,
             home: session::home(&daemon).unwrap_or_default(),
+            conversation_group: pane.conversation.map(|group| group.group).unwrap_or_default(),
         })
         .collect();
     Response { payload: Some(response::Payload::ClosedPanes(proto::ClosedPanes { panes })) }

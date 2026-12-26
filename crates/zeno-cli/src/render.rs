@@ -285,11 +285,15 @@ fn closed_panes(closed: &zeno_proto::ClosedPanes, now_ms: i64, json: bool) -> St
         .panes
         .iter()
         .map(|pane| {
-            let ran = match (pane.agent.as_str(), pane.resumes) {
-                // A plain shell or a canvas: the daemon does not say which it was.
-                ("", _) => "no agent".to_string(),
-                (agent, true) => format!("{agent}, resumed"),
-                (agent, false) => format!("{agent}, as a shell"),
+            let ran = if !pane.conversation_group.is_empty() {
+                format!("Conversation, {}", pane.conversation_group)
+            } else {
+                match (pane.agent.as_str(), pane.resumes) {
+                    // A plain shell or a canvas: the daemon does not say which it was.
+                    ("", _) => "no agent".to_string(),
+                    (agent, true) => format!("{agent}, resumed"),
+                    (agent, false) => format!("{agent}, as a shell"),
+                }
             };
             let name =
                 if pane.label.is_empty() { String::new() } else { format!("{}  ", pane.label) };

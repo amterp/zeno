@@ -15,4 +15,14 @@ enum RestartQuestion {
     // A crashed agent is already gone: a restart ends nothing and loses nothing.
     return !["idle", "done", "crashed"].contains(agent.state) || agent.unreadInput != nil
   }
+
+  static func body(hasDraft: Bool) -> String {
+    if hasDraft {
+      return "The prompt holds text you have not sent. Restarting ends the agent, discards that "
+        + "typed text, and resumes its session in the same pane with the command below."
+    }
+    return "Ends the agent, interrupting whatever it is doing, and resumes its session in the "
+      + "same pane with the command below. Anything typed while the agent was not reading "
+      + "is discarded."
+  }
 }
