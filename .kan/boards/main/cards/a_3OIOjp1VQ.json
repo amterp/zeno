@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "the-shipped-plugins",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1798299755759,
+  "creator": "Alexander Terp",
+  "description": "shipped::the_shipped_plugins_and_budget_example_load_and_pass_their_tests in zeno-lua runs every built-in plugin's tests one after another in a single test. It took 23 s alone on 2026-12-26, and was reported hung at 240 s in ./release's gate while the machine's load reached 203. One test per plugin would let the runner spread them and name the plugin that is slow.",
+  "id": "a_3OIOjp1VQ",
+  "position": "b8f",
+  "provenance": "agent-approved",
+  "title": "The shipped plugins' test runs 24 s in one test and hits the runner's 240 s limit on a loaded machine",
+  "type": "chore",
+  "updated_at_millis": 1798299755759,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798299755759}
+  ]
+}
