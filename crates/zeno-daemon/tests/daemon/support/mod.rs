@@ -66,6 +66,34 @@ pub fn daemon_with(environment: &[(&str, &str)]) -> Daemon {
     Daemon::start_with(env!("CARGO_BIN_EXE_zeno-daemon"), environment)
 }
 
+/// A daemon for a live tier: its panes run the harness the PATH finds, or the copy in the
+/// directory `ZENO_HARNESS_BIN` names.
+pub fn daemon_for_harness(environment: &[(&str, &str)]) -> Daemon {
+    let own = std::env::var("ZENO_HARNESS_BIN").ok();
+    daemon_running_programs_in(own.as_deref(), environment)
+}
+
+/// [`daemon_with`], whose panes find programs in `own` first when it is given. Their shells are not
+/// login ones then: a person's profile puts their own copies back in front.
+pub fn daemon_running_programs_in(own: Option<&str>, environment: &[(&str, &str)]) -> Daemon {
+    let Some(own) = own else { return daemon_with(environment) };
+    let path = format!("{own}:{}", std::env::var("PATH").unwrap_or_default());
+    let mut environment = environment.to_vec();
+    environment.push(("PATH", &path));
+    // A copy that updates itself is no longer the version under test.
+    environment.extend([
+        ("DISABLE_AUTOUPDATER", "1"),
+        ("AGY_CLI_DISABLE_AUTO_UPDATE", "true"),
+        ("OPENCODE_DISABLE_AUTOUPDATE", "1"),
+    ]);
+    let daemon = daemon_with(&environment);
+    let shell = proto::Shell { mode: proto::ShellMode::NonLogin.into(), ..proto::Shell::default() };
+    let set = proto::SetShell { shell: Some(shell) };
+    let set = session(proto::session_request::Request::SetShell(set));
+    expect(&mut daemon.connect(), set, proto::Outcome::Done);
+    daemon
+}
+
 pub fn daemon_holding(descriptor: i32) -> Daemon {
     Daemon::start_holding(env!("CARGO_BIN_EXE_zeno-daemon"), descriptor)
 }

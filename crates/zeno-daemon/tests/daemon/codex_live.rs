@@ -68,7 +68,7 @@ fn codex_daemon() -> Daemon {
     }
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    daemon_with(&environment)
+    daemon_for_harness(&environment)
 }
 
 /// A scratch folder for one pane, with `extras/harnesses/codex`'s hooks as its project hooks when
@@ -206,9 +206,9 @@ pub(super) fn type_line(input: &mut Input, pane: &str, text: &str) {
 
 const PANES: [&str; 2] = ["hooked", "screen"];
 
-/// What a wait for Codex to settle is watching, which says where its states must come from.
+/// What a wait for a harness to settle is watching, which says where its states must come from.
 #[derive(Clone, Copy)]
-enum Watched {
+pub(super) enum Watched {
     HookedTurn,
     HooklessTurn,
     /// A typed `/compact`, which runs no `UserPromptSubmit` or `Stop`. Its idle has to be the one
@@ -243,7 +243,7 @@ fn codex_turn_settled(seen: &[proto::Pane], watched: Watched) -> bool {
     seen.last().is_some_and(idle) && working.is_some_and(|working| !too_soon(working))
 }
 
-fn until_settled<const N: usize>(
+pub(super) fn until_settled<const N: usize>(
     control: &mut Control,
     panes: [&str; N],
     watched: [Watched; N],
@@ -253,7 +253,7 @@ fn until_settled<const N: usize>(
     while !seen.iter().enumerate().all(|(index, seen)| codex_turn_settled(seen, watched[index])) {
         let Some(left) = deadline.checked_duration_since(Instant::now()) else {
             for pane in panes {
-                eprintln!("codex: {pane} shows:\n{}", read_text(control, pane, 0, 0).text);
+                eprintln!("{pane} shows:\n{}", read_text(control, pane, 0, 0).text);
             }
             panic!("the panes did not all settle within {TURN:?}: {seen:?}");
         };

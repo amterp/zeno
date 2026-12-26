@@ -1688,7 +1688,7 @@ a home after the port:
 |---|---|
 | Unit tests that call a pure `judge` with explicit times: `parents.rs`, `stalls.rs`, `compaction.rs`. | The same cases as `tests/*.lua` for the plugin, driving the fake clock. Each Rust case that is removed names the Lua case that replaced it in the port's commit. |
 | Integration tests against a real daemon and a fake agent: `tests/daemon/compactions.rs`, `doorbell.rs`, and the cases in `linked.rs` that cover a helper's pair group, a busy parent elsewhere and a stall across machines, among them `a_stall_on_the_far_machine_is_told_in_a_group_kept_on_the_near_one`. Handoff cases too. | Unchanged in what they assert. They run against the daemon with its built-in plugins loaded, which is the default. Timings they shrank through `ZENO_DAEMON_*_MS` are pushed as plugin settings: `zeno_harness::Daemon` gains `start_with_plugin_settings`. |
-| The `--claude-code` and `--codex` tiers compacting through the daemon. | Unchanged. |
+| The `--claude-code`, `--codex` and `--agy` tiers compacting through the daemon. | Unchanged. |
 
 The offline runner covers the decisions a plugin makes. It does not replace a test whose subject
 is two real daemons or a real handoff, and none of those moves to Lua. Each port's commit lists
