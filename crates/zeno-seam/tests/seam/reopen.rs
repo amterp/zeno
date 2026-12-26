@@ -142,6 +142,70 @@ fn a_helper_closed_with_a_parent_on_another_machine_names_it() {
 }
 
 #[test]
+fn reopening_a_closed_tabs_only_pane_puts_the_tab_back_in_place() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    make(&mut control, create("p-first", in_new_tab("t-first")));
+    make(&mut control, create("p-middle", in_new_tab("t-middle")));
+    make(&mut control, create("p-last", in_new_tab("t-last")));
+    super::surface_input::open_on(&daemon, "");
+
+    let tab_panes = || match answer(request::Payload::ReadWindow(ReadWindow::default())).payload {
+        Some(response::Payload::Window(window)) => window
+            .roster
+            .unwrap_or_default()
+            .tabs
+            .into_iter()
+            .map(|tab| tab.panes.into_iter().map(|pane| pane.pane_id).collect::<Vec<_>>())
+            .collect::<Vec<_>>(),
+        other => panic!("read window answered {other:?}"),
+    };
+    let closed = || match answer(request::Payload::ReadClosedPanes(ReadClosedPanes {})).payload {
+        Some(response::Payload::ClosedPanes(list)) => list.panes,
+        other => panic!("closed pane list answered {other:?}"),
+    };
+
+    until(
+        "all three tabs in the window",
+        || tab_panes() == vec![vec!["p-first"], vec!["p-middle"], vec!["p-last"]],
+        || format!("{:?}", tab_panes()),
+    );
+
+    // Close the middle tab's sole pane and reopen it: it returns between first and last.
+    expect(&mut control, close_request("p-middle"), Outcome::Done);
+    until(
+        "the middle tab to close and be remembered",
+        || tab_panes() == vec![vec!["p-first"], vec!["p-last"]] && closed().len() == 1,
+        || format!("tabs={:?} closed={:?}", tab_panes(), closed()),
+    );
+    let reopened =
+        answer(request::Payload::ReopenPane(ReopenPane { pane: String::new(), take_focus: true }));
+    assert!(matches!(reopened.payload, Some(response::Payload::Reopened(_))), "{reopened:?}");
+    until(
+        "the reopened middle tab to return to the middle",
+        || tab_panes() == vec![vec!["p-first"], vec!["p-middle"], vec!["p-last"]],
+        || format!("{:?}", tab_panes()),
+    );
+
+    // Close the first tab's sole pane and reopen it: it returns to the front.
+    expect(&mut control, close_request("p-first"), Outcome::Done);
+    until(
+        "the first tab to close",
+        || tab_panes() == vec![vec!["p-middle"], vec!["p-last"]] && closed().len() == 1,
+        || format!("tabs={:?} closed={:?}", tab_panes(), closed()),
+    );
+    let reopened =
+        answer(request::Payload::ReopenPane(ReopenPane { pane: String::new(), take_focus: false }));
+    assert!(matches!(reopened.payload, Some(response::Payload::Reopened(_))), "{reopened:?}");
+    until(
+        "the reopened first tab to return to the front",
+        || tab_panes() == vec![vec!["p-first"], vec!["p-middle"], vec!["p-last"]],
+        || format!("{:?}", tab_panes()),
+    );
+}
+
+#[test]
 fn a_window_writes_down_what_it_is_showing() {
     let _turn = zeno::testing::fresh_session();
     let daemon = Daemon::start_built();
