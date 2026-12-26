@@ -486,6 +486,42 @@ fn a_try_for_a_machine_whose_link_is_down_waits_for_the_link_or_its_deadline() {
 }
 
 #[test]
+fn panes_and_links_add_machines_to_the_plugin_test_world() {
+    passes(
+        r#"
+          zeno.action("machines", { title = "Machines" }, function()
+            local places = {}
+            for _, machine in ipairs(zeno.machines()) do
+              places[#places + 1] = { machine.daemon, machine.state }
+            end
+            return { json = places }
+          end)
+        "#,
+        r#"
+          t.case("machines", function()
+            local function machines() return t.run_action("machines").json end
+            t.pane{ machine = "devenv", owned = false }
+            t.eq(machines(), { { "local", "current" }, { "devenv", "current" } })
+            t.link("studio", false)
+            t.eq(machines(), {
+              { "local", "current" }, { "devenv", "current" }, { "studio", "unreachable" },
+            })
+            t.pane{ machine = "studio", owned = false }
+            t.link("devenv", false)
+            t.eq(machines(), {
+              { "local", "current" }, { "devenv", "unreachable" }, { "studio", "unreachable" },
+            })
+            t.link("studio", true)
+            t.link("devenv", true)
+            t.eq(machines(), {
+              { "local", "current" }, { "devenv", "current" }, { "studio", "current" },
+            })
+          end)
+        "#,
+    );
+}
+
+#[test]
 fn a_cancel_is_no_intent_and_its_try_ends_as_the_test_says_the_daemon_ended_it() {
     passes(
         CALLS,
