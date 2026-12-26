@@ -15,6 +15,7 @@ use crate::pushed_plugins::configure_policies;
 use crate::support::*;
 use proto::msg_answer::{self, Answer};
 use proto::msg_request::{self, Request as Asked};
+use proto::pane_request;
 use proto::request::Service;
 use serde_json::{Value, json};
 use zeno_harness::{Input, PATIENCE};
