@@ -980,6 +980,7 @@ fn restart_agent(
             daemon_proto::pane_request::Restart {
                 pane: pane.to_string(),
                 env: restart.env.clone().into_iter().collect(),
+                refuse_with_draft: restart.refuse_with_draft,
             },
         )),
         daemon_proto::version::RESTARTS,
@@ -994,6 +995,7 @@ fn restart_agent(
                     program: restarted.program,
                     killed: restarted.killed,
                     typed: restarted.typed,
+                    prompt_has_draft: restarted.prompt_has_draft,
                 })),
             }
         }
@@ -1082,6 +1084,11 @@ fn closed_panes(snapshot: &daemon_proto::Snapshot) -> Response {
             closed_at_ms: closed.closed_at_ms,
             until_ms: closed.until_ms,
             home: snapshot.home.clone().unwrap_or_default(),
+            conversation_group: closed
+                .conversation
+                .as_ref()
+                .map(|group| group.group.clone())
+                .unwrap_or_default(),
         })
         .collect();
     Response { payload: Some(response::Payload::ClosedPanes(zeno_proto::ClosedPanes { panes })) }

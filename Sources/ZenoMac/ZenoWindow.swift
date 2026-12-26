@@ -2534,27 +2534,38 @@ extension ZenoWindow {
           + "harness has no way to resume one (`zeno docs harnesses`).")
       return
     }
-    let restart = { [weak self] in
+    let ask = { [weak self] (hasDraft: Bool) in
       guard let self else { return }
-      Core.restartAgent(daemonID: pane.daemon, paneID: pane.pane, window: self.name) {
-        [weak self] refused in
-        if let refused { self?.tell(PaneRefusal.restart, refused) }
+      raise(while: Self.holds(pane: pane)) {
+        ConfirmSheet.ask(
+          on: window, question: "Restart the agent in \(row.label)?",
+          body: RestartQuestion.body(hasDraft: hasDraft),
+          confirm: "Restart Agent", preview: row.resumesAs
+        ) { [weak self] in
+          guard let self else { return }
+          Core.restartAgent(
+            daemonID: pane.daemon, paneID: pane.pane, window: self.name, refuseWithDraft: false
+          ) { [weak self] outcome in
+            if case .refused(let refused) = outcome { self?.tell(PaneRefusal.restart, refused) }
+          }
+        }
       }
     }
     guard
       RestartQuestion.asks(agents[pane], optionHeld: NSEvent.modifierFlags.contains(.option))
     else {
-      restart()
+      Core.restartAgent(
+        daemonID: pane.daemon, paneID: pane.pane, window: self.name, refuseWithDraft: true
+      ) { [weak self] outcome in
+        switch outcome {
+        case .restarted: break
+        case .promptHasDraft: ask(true)
+        case .refused(let refused): self?.tell(PaneRefusal.restart, refused)
+        }
+      }
       return
     }
-    raise(while: Self.holds(pane: pane)) {
-      ConfirmSheet.ask(
-        on: window, question: "Restart the agent in \(row.label)?",
-        body: "Ends the agent, interrupting whatever it is doing, and resumes its session in the "
-          + "same pane with the command below. Anything typed while the agent was not reading "
-          + "is discarded.",
-        confirm: "Restart Agent", preview: row.resumesAs, then: restart)
-    }
+    ask(false)
   }
 
   /// This window's roster entry for a pane, if it has one.

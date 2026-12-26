@@ -597,6 +597,9 @@ message RestartAgent {
 
   // Variables set for the resumed agent alone, as `NAME=value` ahead of its resume.
   map<string, string> env = 3;
+
+  // When true, refuse without ending the agent if its prompt holds unsent text.
+  bool refuse_with_draft = 4;
 }
 
 // What a RestartAgent did.
@@ -611,6 +614,9 @@ message Restarted {
 
   // The line typed at the pane's shell.
   string typed = 4;
+
+  // True when `refuse_with_draft` stopped the restart before ending the agent.
+  bool prompt_has_draft = 5;
 }
 
 // Brings back a pane its daemon remembers closing, on any machine this window is attached to:
@@ -1055,6 +1061,9 @@ message ClosedPane {
   // The callsign of the pane that made it, while that pane is open on an attached machine or its
   // daemon can still reopen it; empty otherwise.
   string parent_callsign = 12;
+
+  // When the closed pane was a conversation, the group it showed; empty otherwise.
+  string conversation_group = 13;
 }
 
 // Takes a pane out of every window, its agent still running, into the list of hidden panes.

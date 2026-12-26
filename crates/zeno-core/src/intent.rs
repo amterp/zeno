@@ -389,6 +389,8 @@ pub enum BackendIntent {
         pane: PaneId,
         /// Set for the resumed agent alone.
         env: BTreeMap<String, String>,
+        /// When true, refuse without ending the agent if its prompt holds unsent text.
+        refuse_with_draft: bool,
     },
 
     /// Makes a pane quiet, or lets it ask for the person again.
@@ -572,8 +574,8 @@ impl BackendIntent {
                 counted(then.as_ref())
             ),
             // A variable's value can be a proxy's password.
-            BackendIntent::RestartAgent { pane, env } => format!(
-                "RestartAgent {{ pane: {pane}, env: {:?} }}",
+            BackendIntent::RestartAgent { pane, env, refuse_with_draft } => format!(
+                "RestartAgent {{ pane: {pane}, env: {:?}, refuse_with_draft: {refuse_with_draft} }}",
                 env.keys().collect::<Vec<_>>()
             ),
             other => format!("{other:?}"),
@@ -694,6 +696,8 @@ pub struct Restarted {
     pub killed: bool,
     /// The line typed at the pane's shell to resume the session.
     pub typed: String,
+    /// True when `refuse_with_draft` stopped the restart before ending the agent.
+    pub prompt_has_draft: bool,
 }
 
 /// Why a backend did not come back saying a change was made.

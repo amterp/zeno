@@ -507,8 +507,11 @@ fn restart(
     {
         return refused(Reason::Invalid, &fault);
     }
-    let asked =
-        pane_request::Restart { pane: pane.to_string(), env: env.clone().into_iter().collect() };
+    let asked = pane_request::Restart {
+        pane: pane.to_string(),
+        env: env.clone().into_iter().collect(),
+        refuse_with_draft: false,
+    };
     shared.await_manifests_to_resume();
     let restarting = match shared.lock().restarting(&asked) {
         Ok(restarting) => restarting,

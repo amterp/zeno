@@ -895,6 +895,8 @@ message PaneRequest {
     string pane = 1;
     // Variables set for the resumed agent alone, typed ahead of its resume as `NAME=value`.
     map<string, string> env = 2;
+    // When true, refuse without ending the agent if its prompt holds unsent text. Since 1.30.
+    bool refuse_with_draft = 3;
   }
 
   // A helper's parent, a pane on another daemon, has closed (MIP-7, section 6): a window saw it
@@ -3344,7 +3346,7 @@ message Reopened {
   optional string name_taken = 7;
 }
 
-// What a restart did, on its DONE.
+// What a restart did, on its DONE (or on REFUSED with `prompt_has_draft`).
 message Restarted {
   // The program that was ended: its process group's leader.
   string program = 1;
@@ -3352,6 +3354,8 @@ message Restarted {
   bool killed = 2;
   // The line typed at the pane's shell.
   string typed = 3;
+  // True when `refuse_with_draft` stopped the restart before ending the agent. Since 1.30.
+  bool prompt_has_draft = 4;
 }
 
 // The detection manifests a daemon has in use, and the ones it was offered and ignored.

@@ -189,6 +189,12 @@ impl DaemonBackend {
             {
                 Err(Refusal::Unanswered { detail: answer.reason, made: None })
             }
+            proto::Outcome::Refused
+                if matches!(&answer.detail, Some(answer::Detail::Restarted(restarted))
+                    if restarted.prompt_has_draft) =>
+            {
+                Ok(answer)
+            }
             proto::Outcome::Refused | proto::Outcome::Unspecified => {
                 Err(Refusal::Declined(answer.reason))
             }
@@ -726,11 +732,12 @@ impl BackendChannel for DaemonBackend {
                 ))?;
                 Ok(unchanged_if_already_so(&answer))
             }
-            BackendIntent::RestartAgent { pane, env } => {
+            BackendIntent::RestartAgent { pane, env, refuse_with_draft } => {
                 self.speaks_since(zeno_daemon_proto::version::RESTARTS, "restart an agent")?;
                 let restart = pane_request::Restart {
                     pane: pane.to_string(),
                     env: env.into_iter().collect(),
+                    refuse_with_draft,
                 };
                 let service = Service::Pane(proto::PaneRequest {
                     request: Some(pane_request::Request::Restart(restart)),
@@ -741,6 +748,7 @@ impl BackendChannel for DaemonBackend {
                         program: restarted.program,
                         killed: restarted.killed,
                         typed: restarted.typed,
+                        prompt_has_draft: restarted.prompt_has_draft,
                     }),
                     _ => None,
                 };
