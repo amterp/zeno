@@ -7,7 +7,7 @@ mod prompt;
 mod screen_text;
 mod sessions;
 
-/// Every manifest this checkout ships, compiled in or in `extras/harnesses/`.
+/// Every manifest this checkout ships, in `extras/harnesses/`.
 fn shipped() -> zeno_detect::Manifests {
     let root = conformance::repo_root().join("extras/harnesses");
     let (manifests, warnings) = zeno_detect::Manifests::shipped(&root);

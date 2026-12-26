@@ -120,55 +120,27 @@ fn reports(wiring: &str, flag: &str) -> bool {
 fn generated() -> Vec<String> {
     let manifests = crate::shipped();
     let named = manifests.adapters();
-    let mut others: Vec<Agent> = manifests
+    let bare: Vec<&str> = manifests
         .agents()
-        .filter(|agent| !named.iter().any(|(id, _)| *id == agent.id()))
-        .cloned()
+        .map(Agent::id)
+        .filter(|agent| !named.iter().any(|(id, _)| id == agent))
         .collect();
-    others.sort_by(|a, b| a.id().cmp(b.id()));
+    assert!(bare.is_empty(), "the table has no column for a harness with no adapter: {bare:?}");
     let installed: Vec<_> = named
         .iter()
         .map(|(id, adapter)| supplied(&manifests, &wiring(&adapter.directory), &Agent::new(id)))
         .collect();
-    let rest: Vec<(Agent, Supplied)> =
-        others.iter().map(|agent| (agent.clone(), supplied(&manifests, "", agent))).collect();
 
     let header: Vec<&str> = named.iter().map(|(_, adapter)| adapter.name()).collect();
     let mut lines = vec![
-        format!("| Capability | {} | Every other harness |", header.join(" | ")),
-        format!("|---|{}---|", "---|".repeat(named.len())),
-        format!("| Its state read off the screen | {}yes |", "yes | ".repeat(named.len())),
+        format!("| Capability | {} |", header.join(" | ")),
+        format!("|---|{}", "---|".repeat(named.len())),
+        format!("| Its state read off the screen |{}", " yes |".repeat(named.len())),
     ];
     for (row, has) in ROWS {
         let cells: Vec<&str> =
             installed.iter().map(|supplied| if has(supplied) { "yes" } else { "no" }).collect();
-        let some: Vec<&str> = rest
-            .iter()
-            .filter(|(_, supplied)| has(supplied))
-            .map(|(agent, _)| agent.id())
-            .collect();
-        let last = if some.is_empty() { "no".to_string() } else { some.join(", ") };
-        lines.push(format!("| {row} | {} | {last} |", cells.join(" | ")));
-    }
-    let ids: Vec<&str> = others.iter().map(Agent::id).collect();
-    lines.push(String::new());
-    lines.extend(wrapped(&format!("Every other harness: {}.", ids.join(", "))));
-    lines
-}
-
-/// `text` in lines of at most the page's width, as the rest of it is.
-fn wrapped(text: &str) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    for word in text.split(' ') {
-        let line = lines.last_mut().unwrap();
-        if !line.is_empty() && line.len() + 1 + word.len() > 100 {
-            lines.push(word.to_string());
-        } else {
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(word);
-        }
+        lines.push(format!("| {row} | {} |", cells.join(" | ")));
     }
     lines
 }
@@ -182,15 +154,10 @@ fn the_harness_table_says_what_the_manifests_and_extras_supply() {
         .iter()
         .position(|line| line.starts_with("| Capability |"))
         .expect("the page has its table");
-    let named = lines[start..]
-        .iter()
-        .position(|line| line.starts_with("Every other harness: "))
-        .map(|offset| start + offset)
-        .expect("the page names the harnesses its last column stands for");
-    let end = lines[named..]
+    let end = lines[start..]
         .iter()
         .position(|line| line.is_empty())
-        .map_or(lines.len(), |offset| named + offset);
+        .map_or(lines.len(), |offset| start + offset);
     let generated = generated();
     let current: Vec<String> = lines[start..end].iter().map(ToString::to_string).collect();
     if current == generated {

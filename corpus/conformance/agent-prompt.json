@@ -461,19 +461,6 @@
       }
     },
     {
-      "name": "gemini: a harness whose manifest reads no prompt is never at one",
-      "why": "Only a manifest rule with a `prompt` can say a screen is an agent at its prompt, so an agent without one is never rung.",
-      "given": {
-        "agent": "gemini",
-        "screen": "> \n",
-        "title": "",
-        "progress": ""
-      },
-      "expect": {
-        "atPrompt": false
-      }
-    },
-    {
       "name": "claude 2.1.288: a plan approval dialog is not a prompt",
       "why": "The dialog's selected option starts with the prompt's caret, and a Return there would approve the plan: the doorbell must not read it as a prompt, wrapped question and all.",
       "given": {

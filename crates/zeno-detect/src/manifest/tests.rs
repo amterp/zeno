@@ -1,7 +1,7 @@
 //! Ported from herdr v0.8.0 `src/detect/manifest/tests.rs` (Apache-2.0): the evaluator,
 //! validation and region tests, rewritten onto `Manifest::parse` where herdr went through its
 //! override directory. The tests of herdr's loader live with `Manifests`, and those of its
-//! bundled manifests in `corpus/conformance/agent-detection.json`.
+//! manifests in `corpus/conformance/agent-detection.json`.
 
 use super::region::Region;
 use super::*;
@@ -502,7 +502,7 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
 #[test]
 fn top_non_empty_lines_requires_engine_three_when_declared() {
     let manifest = r#"
-id = "grok"
+id = "sprocket"
 version = "1"
 min_engine_version = 2
 

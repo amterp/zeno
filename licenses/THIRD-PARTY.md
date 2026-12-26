@@ -2945,7 +2945,7 @@ Compiled in as part of a Zeno crate rather than linked as a crate of its own.
 
 ### herdr 0.8.0 - Apache-2.0 - https://github.com/herdrdev/herdr
 
-In `zeno-detect`: `crates/zeno-detect/src`, `crates/zeno-detect/manifests/amp.toml`, `crates/zeno-detect/manifests/devin.toml`, `crates/zeno-detect/manifests/droid.toml`, `crates/zeno-detect/manifests/gemini.toml`, `crates/zeno-detect/manifests/hermes.toml`, `crates/zeno-detect/manifests/kilo.toml`, `crates/zeno-detect/manifests/kimi.toml`, `crates/zeno-detect/manifests/maki.toml`, `crates/zeno-detect/manifests/qodercli.toml`, `extras/harnesses/agy/manifest.toml`, `extras/harnesses/opencode/manifest.toml`.
+In `zeno-detect`: `crates/zeno-detect/src`, `extras/harnesses/agy/manifest.toml`, `extras/harnesses/opencode/manifest.toml`.
 
 ```
 Apache License
@@ -3153,7 +3153,7 @@ Apache License
 
 ### herdr's agent-detection catalog (each manifest's own version, in NOTICE) - Apache-2.0 - https://herdr.dev/agent-detection/
 
-In `zeno-detect`: `crates/zeno-detect/manifests/cline.toml`, `crates/zeno-detect/manifests/cursor.toml`, `crates/zeno-detect/manifests/github-copilot.toml`, `crates/zeno-detect/manifests/grok.toml`, `crates/zeno-detect/manifests/kiro.toml`, `crates/zeno-detect/manifests/pi.toml`, `extras/harnesses/claude/manifest.toml`, `extras/harnesses/codex/manifest.toml`.
+In `zeno-detect`: `extras/harnesses/claude/manifest.toml`, `extras/harnesses/codex/manifest.toml`.
 
 ```
 Apache License

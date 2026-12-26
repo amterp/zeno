@@ -1310,8 +1310,7 @@ pub fn ship_harnesses_beside(commands: Option<PathBuf>) {
     *COMMANDS.lock().unwrap_or_else(PoisonError::into_inner) = commands;
 }
 
-/// The detection manifests this app was built with, each under its agent's id: those compiled
-/// in, and those of the harness directories it ships.
+/// The detection manifests of the harness directories this app ships, each under its agent's id.
 fn app_manifests() -> Vec<proto::Manifest> {
     let commands = COMMANDS.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let cli = commands.and_then(|commands| commands.join("zeno").canonicalize().ok());
@@ -1319,11 +1318,7 @@ fn app_manifests() -> Vec<proto::Manifest> {
         .map(|cli| zeno_core::harnesses::extras_beside(&cli).join("harnesses"))
         .map(|directory| zeno_detect::Manifests::shipped_sources(&directory))
         .unwrap_or_default();
-    zeno_detect::Manifests::built_in_sources()
-        .map(|(file, text)| (file.trim_end_matches(".toml").to_string(), text.to_string()))
-        .chain(directories)
-        .map(|(agent, toml)| proto::Manifest { agent, toml })
-        .collect()
+    directories.into_iter().map(|(agent, toml)| proto::Manifest { agent, toml }).collect()
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

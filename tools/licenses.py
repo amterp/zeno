@@ -51,9 +51,8 @@ SHIPPED_ROOTS = ("zeno-seam", "zeno-cli", "zeno-bridge", "zeno-daemon")
 # see it, so it is named here: which workspace crate holds it, and the license it came
 # under. It is attributed below once that crate reaches a shipped binary - before then
 # the bundle does not contain it, and saying otherwise is the untruth this file avoids.
-# herdr's detection manifests come from two places (NOTICE says which is which), so they are
-# two entries: labelling all of them v0.8.0 would say something untrue of eight.
-DETECT_MANIFESTS = "crates/zeno-detect/manifests/"
+# herdr's detection manifests came from two places (NOTICE says which came from where), so they
+# are two entries.
 HARNESS_DIRECTORIES = "extras/harnesses/"
 VENDORED = (
     {
@@ -65,20 +64,6 @@ VENDORED = (
         "license_file": "licenses/herdr/LICENSE",
         "paths": (
             "crates/zeno-detect/src",
-            *(
-                DETECT_MANIFESTS + name
-                for name in (
-                    "amp.toml",
-                    "devin.toml",
-                    "droid.toml",
-                    "gemini.toml",
-                    "hermes.toml",
-                    "kilo.toml",
-                    "kimi.toml",
-                    "maki.toml",
-                    "qodercli.toml",
-                )
-            ),
             HARNESS_DIRECTORIES + "agy/manifest.toml",
             HARNESS_DIRECTORIES + "opencode/manifest.toml",
         ),
@@ -90,18 +75,7 @@ VENDORED = (
         "license": "Apache-2.0",
         "repository": "https://herdr.dev/agent-detection/",
         "license_file": "licenses/herdr/LICENSE",
-        "paths": tuple(
-            DETECT_MANIFESTS + name
-            for name in (
-                "cline.toml",
-                "cursor.toml",
-                "github-copilot.toml",
-                "grok.toml",
-                "kiro.toml",
-                "pi.toml",
-            )
-        )
-        + (
+        "paths": (
             HARNESS_DIRECTORIES + "claude/manifest.toml",
             HARNESS_DIRECTORIES + "codex/manifest.toml",
         ),
@@ -268,19 +242,16 @@ def shipped_vendored(meta: dict, shipped_crates: set[str]) -> list[dict]:
         path
         for entry in VENDORED
         for path in entry["paths"]
-        if path.startswith((DETECT_MANIFESTS, HARNESS_DIRECTORIES))
+        if path.startswith(HARNESS_DIRECTORIES)
     )
     on_disk = sorted(
         str(path.relative_to(ROOT))
-        for path in (
-            *(ROOT / DETECT_MANIFESTS).glob("*.toml"),
-            *(ROOT / HARNESS_DIRECTORIES).glob("*/manifest.toml"),
-        )
+        for path in (ROOT / HARNESS_DIRECTORIES).glob("*/manifest.toml")
     )
     if listed != on_disk:
         sys.exit(
-            f"VENDORED lists the detection manifests {listed}, and {DETECT_MANIFESTS} and "
-            f"{HARNESS_DIRECTORIES} hold {on_disk}.\n"
+            f"VENDORED lists the detection manifests {listed}, and {HARNESS_DIRECTORIES} "
+            f"holds {on_disk}.\n"
             "Impact: a manifest would ship attributed to the wrong source, or to none.\n"
             "Add a new manifest to the VENDORED entry for where it came from (NOTICE says\n"
             "which manifests came from where), or drop one that was removed."

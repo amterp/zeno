@@ -1,4 +1,4 @@
-//! The built-in manifests, judged against the screens their authors wrote them for. Cases and
+//! The shipped manifests, judged against the screens their authors wrote them for. Cases and
 //! their reasoning live in corpus/conformance/agent-detection*.json.
 
 use conformance::{CaseError, Conformance, fields};

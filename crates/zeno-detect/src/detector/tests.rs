@@ -1835,7 +1835,7 @@ fn an_unmatched_screen_keeps_its_last_match_and_working_report_in_the_warning() 
     assert_eq!(warning.report, Some((State::Working, run.now - reported_at)));
 }
 
-/// A manifest that says nothing of idle, as 11 of the built-in ones do.
+/// A manifest that says nothing of idle, as a person's own can.
 const NO_IDLE_RULE: &str = r#"
 id = "claude"
 version = "9999.1"
