@@ -333,6 +333,7 @@ t.case("a demo agent refused at once says why instead of starting forever", func
   t.eq(title(), "5/10  Watch agents at a glance")
   t.eq(t.overlays()[1].spec.card.status,
     "Could not start the demo agent (rate_limited). Try again, or Skip to go on.")
+  t.eq(t.overlays()[1].spec.card.body.markdown:find("idle for now", 1, true), nil)
 end)
 
 t.case("a demo agent that starts after Back closes only its own pane", function()
@@ -366,6 +367,7 @@ t.case("a helper that never replies is reported, not replied for", function()
   to_helper(maple)
   t.advance("16s")
   t.eq(t.overlays()[1].spec.card.status, "ember has not replied. Replay to try again, or Continue.")
+  t.eq(t.overlays()[1].spec.card.body.markdown:find("The helper's message wakes", 1, true), nil)
 end)
 
 t.case("a helper's late reply takes back the notice that it has not replied", function()
@@ -423,7 +425,7 @@ t.case("the tour will not bind to a tab moved into the practice window", functio
   }
   t.tab_reordered("window-2", { "tab-practice", "tab-work" })
   t.overlay_action("guide", "begin")
-  t.eq(title(), "Select a tile in this practice window")
+  t.eq(title(), "Select a tiled pane in this practice window")
   has(t.overlays()[1].spec.card.body.markdown, "not opened for the tour")
   t.overlay_action("guide", "leave")
   t.expect_no_intent()

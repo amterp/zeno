@@ -15,7 +15,7 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   agent list and in its header, in its family's color from `[plugins.models]`.
 - `stalls` checks when a group is held up on a member, and tells the person about a long dialog, a long wait and a crashed agent in a pane nobody made.
   `zeno docs configuration` lists its timing settings.
-- `tour` runs a ten-step interactive walkthrough in a dedicated practice window (`Start Zeno Tour`,
+- `tour` runs a ten-step interactive walkthrough in a dedicated practice window (`Zeno Tour`,
   `Resume Zeno Tour`, and `Toggle Tour Spotlight` in the omni bar, plus `Zeno Tour` in the
   Help menu, which starts a tour or goes on with a paused one). Its second act runs an offline demo agent, a hidden helper of it, an HTML canvas and a
   question for you, with no network or API key: the agent and helper are shell scripts it writes to

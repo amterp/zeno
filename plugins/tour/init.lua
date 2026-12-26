@@ -22,6 +22,7 @@ local CLOSE_WINDOW = { id = "close_window", label = "Close practice window" }
 local CLOSE_TABS = { id = "close_tabs", label = "Close practice tabs" }
 
 local HELPER_REPLY = "All 3 integration tests cover the 12h TTL cleanly."
+local STARTING_AGENT = "Starting an offline demo agent..."
 local DEFAULT_TTL_HOURS = 12
 local CURRENT_TTL_HOURS = 24
 local function question(hours)
@@ -456,8 +457,15 @@ local steps = {
   {
     title = "Watch agents at a glance",
     at = function(s) return "sidebar.row", s.agent or s.pane end,
-    actions = demo_actions("Start the agent"),
+    actions = function(s)
+      if s.status == STARTING_AGENT then return { BACK, PAUSE, SKIP } end
+      return demo_actions("Start the agent")(s)
+    end,
     body = function(s)
+      if s.status == STARTING_AGENT then
+        return "This row shows what an agent is doing. Once the offline demo agent starts, "
+          .. "watch this row move from idle to working to done."
+      end
       if s.moment == "run" then
         return "The dot and the text in this row follow what " .. agent(s) .. " is doing. The "
           .. "header of its pane shows the same."
@@ -466,6 +474,10 @@ local steps = {
         return agent(s) .. " worked for a few seconds and is done. You could tell from this row, "
           .. "without reading its pane. With several agents running, this is where you see which "
           .. "one needs you."
+      end
+      if s.status and not s.agent_live then
+        return "This row shows what an agent is doing. Press Start the agent to try starting the "
+          .. "offline demo agent again."
       end
       return "This row shows what an agent is doing. " .. agent(s) .. " is an offline demo agent, "
         .. "idle for now. Press Start the agent, then watch this row go from idle to working to "
@@ -482,6 +494,10 @@ local steps = {
           .. "it opens no tab. " .. agent(s) .. " waits idle until the reply arrives."
       end
       if s.moment == "recap" then
+        if s.helper_overdue and not s.helper_replied then
+          return "An agent can start helper agents, message them, and be woken by the reply. "
+            .. agent(s) .. " is still waiting on " .. chip(s.helper_cs or "the helper") .. "."
+        end
         return "The helper's message wakes " .. agent(s) .. ", so it never has to keep checking "
           .. "for one. Any agent can message another this way."
       end
@@ -647,7 +663,7 @@ local function build_spec(s)
   if s.recover == "need_tile" then
     local begin_label = (s.step and s.step > 0) and "Continue here" or "Start tour"
     spec.card = {
-      title = "Select a tile in this practice window",
+      title = "Select a tiled pane in this practice window",
       body = {
         markdown = s.need_tile_reason
           or "Select a tiled pane in this practice window, then try again.",
@@ -664,7 +680,7 @@ local function build_spec(s)
       title = "Practice tab moved",
       body = {
         markdown = "The practice tab moved to another window. Bring it back here, or select a "
-          .. "tile in this practice window to continue.",
+          .. "tiled pane in this practice window to continue.",
       },
       actions = {
         { id = "bring_back", label = "Bring tab back" },
@@ -863,8 +879,6 @@ local function agent_placement(s)
   if place(s, s.pane) == "tiled" then return { beside = s.pane, split = "right" }, former end
   return { tab = s.tab }, former
 end
-
-local STARTING_AGENT = "Starting an offline demo agent..."
 
 local function agent_made(e)
   local job = agent_job
@@ -1418,7 +1432,7 @@ local function resume_tour()
   if starting then return failure("A tour is already starting.") end
   if closing_window then return failure("The practice window is closing.") end
   local s = zeno.store:get("tour")
-  if not s then return failure("No tour is in progress. Run Start Zeno Tour to begin.") end
+  if not s then return failure("No tour is in progress. Run Zeno Tour to begin.") end
   if not is_practice_window(s) then
     return prompt_unavailable_window()
   end
@@ -1478,7 +1492,7 @@ local function resume_tour()
 end
 
 zeno.action("start", {
-  title = "Start Zeno Tour",
+  title = "Zeno Tour",
   interactive = true,
   run_on = "workstation",
 }, function()

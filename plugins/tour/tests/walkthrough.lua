@@ -232,7 +232,8 @@ t.case("Act 2 runs a real demo agent, helper, canvas and question, offline", fun
   -- its cues.
   t.eq(card().title, "5/10  Watch agents at a glance")
   t.eq(card().status, "Starting an offline demo agent...")
-  t.eq(button_ids(), READ)
+  t.eq(button_ids(), RUN)
+  t.eq(markdown():find("idle for now", 1, true), nil)
   local maple = agent_started(birch)
   t.eq(card().status, t.null)
   has(markdown(), "`maple` is an offline demo agent")
@@ -692,12 +693,12 @@ t.case("begin explains when focus is outside the practice window or on a floatin
 
   t.workspace { focused_window = "window-1", focused_pane = tile }
   t.overlay_action("guide", "begin")
-  t.eq(card().title, "Select a tile in this practice window")
+  t.eq(card().title, "Select a tiled pane in this practice window")
   has(markdown(), "Focus the practice window")
 
   t.workspace { focused_window = "window-2", focused_pane = floater }
   t.overlay_action("guide", "begin")
-  t.eq(card().title, "Select a tile in this practice window")
+  t.eq(card().title, "Select a tiled pane in this practice window")
   has(markdown(), "floating")
 
   t.workspace { focused_window = "window-2", focused_pane = tile }
