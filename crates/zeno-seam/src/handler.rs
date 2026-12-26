@@ -5771,7 +5771,7 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
                 keep_refused_sections(&mut config, path, reading);
                 reading.failed(usage::ErrorCode::Invalid);
                 if let Err(conflict) = config.check_quick_terminal_hotkey() {
-                    session::problems::raise_problem(CONFIG_PROBLEM, Severity::Error, &conflict);
+                    raise_config_refusal(reading, &conflict);
                     return None;
                 }
             }
@@ -5808,13 +5808,19 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
                     "impact" => reading.impact(),
                 },
             );
-            // The refusal, whole and unedited. `config.rs` writes these to be read by whoever
-            // caused them - they name the value, what stopped working and what to type instead
-            // - so anything composed here would be a worse sentence about the same fact.
-            session::problems::raise_problem(CONFIG_PROBLEM, Severity::Error, &refusal);
+            raise_config_refusal(reading, &refusal);
             None
         }
     }
+}
+
+fn raise_config_refusal(reading: Reading, refusal: &str) {
+    let outcome = match reading {
+        Reading::Launch => "started with defaults",
+        Reading::Reload => "kept its running settings",
+    };
+    let detail = format!("Zeno rejected the config file and {outcome}. {refusal}");
+    session::problems::raise_problem(CONFIG_PROBLEM, Severity::Error, &detail);
 }
 
 /// Leaves each block the file's own refusal named as the window already had it, and says so: its

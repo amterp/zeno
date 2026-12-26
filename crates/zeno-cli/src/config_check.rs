@@ -46,7 +46,7 @@ pub(crate) fn run(
         Err(ReadError::Root(error)) if error.kind() == ErrorKind::NotFound && named_outright => {
             let trouble = Trouble::Refused(format!(
                 "there is no config file at {}. A window told to read that file raises a config \
-                 error and runs on its defaults.",
+                 error. A new window starts with defaults. An open window keeps its settings.",
                 path.display()
             ));
             return crate::report(&trouble, json, errors);
@@ -60,15 +60,19 @@ pub(crate) fn run(
                 })
                 .to_string()
             } else {
-                format!("No config file at {}, so Zeno runs on its defaults.", path.display())
+                format!(
+                    "No config file at {}. A new window starts with defaults. An open window \
+                     keeps its settings.",
+                    path.display()
+                )
             };
             let _ = writeln!(out, "{said}");
             return 0;
         }
         Err(ReadError::Root(error)) => {
             let trouble = Trouble::Refused(format!(
-                "could not read the config file at {}: {error}. A window could not read it \
-                 either, and would run on its defaults.",
+                "could not read the config file at {}: {error}. A new window starts with \
+                 defaults. An open window keeps its settings.",
                 path.display()
             ));
             return crate::report(&trouble, json, errors);
@@ -124,15 +128,19 @@ fn said(path: &Path, read: &Result<Config, String>, plugins_checked: bool, json:
     }
     let mut said = match read {
         Err(refusal) => {
-            format!("{} is refused, so a window applies none of it: {refusal}", path.display())
+            format!(
+                "{} is refused. A new window starts with defaults. An open window keeps its \
+                 settings. {refusal}",
+                path.display()
+            )
         }
         Ok(_) if sections.is_empty() => format!("{}: every setting applies.", path.display()),
         Ok(_) => {
             let names: Vec<String> =
                 sections.iter().map(|refused| format!("[{}]", refused.section)).collect();
             let mut said = format!(
-                "{} applies except {}, which a window leaves at its defaults, or as it was \
-                 running on a reload.",
+                "{} applies except {} at launch. A reload keeps both [keymap] and [text] as \
+                 they were running.",
                 path.display(),
                 names.join(" and ")
             );
