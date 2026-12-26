@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-new-daemon-s",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3OLynF0Ck",
+      "body": "Agent-approved under the first test: it fixes a defect. It touches only how the daemon builds what plugins read.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798308291411
+    }
+  ],
+  "created_at_millis": 1798308259930,
+  "creator": "Alexander Terp",
+  "description": "On 2026-12-26 an SSH machine (Linux x86_64, 16 threads, load about 17) was upgraded from 0.39.3-dev to 0.40.0. The new daemon took over 2 panes at 12:00:05. Its plugin thread then ran at a full core until about 12:02:30, using 131 s of CPU. `zeno plugin list` took 3.3 s to answer during that time, and `zeno watch list` once got no answer in 30 s. Nothing was dropped and no plugin was stopped. After that the thread used about 9% of a core with the same 2 panes.\n\nThe Lua handlers were not what was slow. In those two and a half minutes the `watch` plugin ran about 2,000 steps, and all plugins together reported under 30 ms of CPU. The daemon knew 157 message groups and 121 participants. A Mac's daemon that took over 15 panes the same minute showed no such load.\n\nLikely, not measured: `Host::world` (`crates/zeno-daemon/src/plugins/host.rs`) builds every pane, group and unread message for each handler that reads anything, so 2,000 steps at about 60 ms each fit the total. ef3c52bb2 made the Lua side of this cheap and left the snapshot itself as it was.\n\nImpact: for the first minutes after an upgrade a parent can hear late that its helper is blocked, and a second upgrade in that time can be refused.\n\nFind out:\n\n- which observations those `watch` steps were for, and why there were 2,000 of them with 2 panes\n- what one snapshot costs with 150 groups, and which part of it costs the most\n\nDone when a daemon with 150 groups settles within a few seconds of a takeover, and a test or `--perf` budget holds the cost of one snapshot.",
+  "id": "a_3OLxy9Fi4",
+  "position": "b4O",
+  "provenance": "agent-approved",
+  "title": "A new daemon's plugin thread runs at a full core for minutes after it takes over an SSH machine's panes",
+  "type": "bug",
+  "updated_at_millis": 1798308291411,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798308259930}
+  ]
+}
