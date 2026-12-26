@@ -27,6 +27,12 @@
       "body": "2026-12-24: back from done. The fix was backed out before it reached main: it named Claude Code in Rust, which harness-catalog does not allow. It needs the manifest key in a_3NNj5nLxs, which waits for the owner. The test and the matching logic can be reused as they are.",
       "author": "Alexander Terp",
       "created_at_millis": 1798169640420
+    },
+    {
+      "id": "c_3Nwd80Bgv",
+      "body": "2026-12-25, another instance, wider than `pane reopen`: a machine restart did it to five panes at once (Zeno 0.38.1-dev, Claude Code 2.1.358). Each came back running `.../claude.app/Contents/MacOS/claude --computer-use-helper --resume \u003csession\u003e`, printed `[app-cu-helper] ready pid=...` and stayed `unknown`. In the same restart, all five of one pane's helper agents came back correctly.\n\nCost: one of the five was the agent coordinating those helpers. They waited 15 minutes on it, and messages to it were never read, until its owner pressed Ctrl-C and resumed the session by hand. The stall notice said \"a wake for it is waiting to be rung\", which reads as though the agent were busy, not absent.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798247876604
     }
   ],
   "created_at_millis": 1798089018810,
@@ -37,7 +43,7 @@
   "provenance": "agent-approved",
   "title": "pane reopen can resume Claude Code's computer-use helper instead of the agent",
   "type": "bug",
-  "updated_at_millis": 1798169640760,
+  "updated_at_millis": 1798247876604,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798089018810},
     {"field":"column","value":"done","at":1798164684279},
