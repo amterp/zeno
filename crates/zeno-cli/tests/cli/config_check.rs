@@ -92,6 +92,21 @@ fn a_file_that_applies_whole_exits_zero() {
 }
 
 #[test]
+fn a_named_font_family_is_checked_by_the_window() {
+    let scratch = Scratch::new();
+    scratch.write("[font]\nfamily = 'Zeno Missing Test Typeface'\n");
+    let (code, said) = scratch.check(&[]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("The window checks whether the [font] family is installed."), "{said}");
+    assert!(!said.contains("every setting applies"), "{said}");
+
+    scratch.write("[font]\nfamily = ''\nsize = 16\n");
+    let (code, said) = scratch.check(&[]);
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("every setting applies"), "{said}");
+}
+
+#[test]
 fn a_refused_keymap_is_named_while_the_daemons_still_apply() {
     let scratch = Scratch::new();
     scratch.write(
