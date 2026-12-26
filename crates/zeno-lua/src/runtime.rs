@@ -680,6 +680,15 @@ impl Handler {
         }
     }
 
+    fn budget_subject(&self, state: &plugin::State) -> String {
+        if let Self::Action(index) = self
+            && let Some(action) = state.actions.get(*index)
+        {
+            return format!("the action `{}`", action.spec.id);
+        }
+        "the handler".to_string()
+    }
+
     /// The run log's event for a call of this handler, and the field that names it.
     fn logged_as(&self) -> (&'static str, &'static str) {
         match self {
@@ -2127,19 +2136,23 @@ impl Runtime {
             state.counters.observe_memory(lua.used_memory());
             state.phase = Phase::Idle;
             state.emitted.clear();
-            match ran {
-                Err(error) => {
+            let overrun = state.budget.failure(|| "init.lua".to_string());
+            match (ran, overrun) {
+                (_, Some((_, detail))) => Err(detail),
+                (Err(error), None) => {
                     let detail = describe(&error);
                     *link_rule_problem =
                         state.link_rule_problem.take().filter(|problem| detail.contains(problem));
                     Err(detail)
                 }
-                Ok(()) if state.budget.spent.is_some() || state.out_of_memory => {
+                (Ok(()), None) if state.out_of_memory => {
                     Err("init.lua ran past its budget".to_string())
                 }
-                Ok(()) => crate::link_rule::resolve_actions(&mut state).inspect_err(|problem| {
-                    *link_rule_problem = Some(problem.clone());
-                }),
+                (Ok(()), None) => {
+                    crate::link_rule::resolve_actions(&mut state).inspect_err(|problem| {
+                        *link_rule_problem = Some(problem.clone());
+                    })
+                }
             }
         };
         if let Err(problem) = checked {
@@ -3117,12 +3130,12 @@ impl Runtime {
 
         let loaded = self.slots[index].loaded.as_ref().expect("the handler's plugin is loaded");
         self.note_handler_step(&shared, handler, cpu, loaded.lua.used_memory());
-        let (spent, out_of_memory, save, emitted, declared) = {
+        let (budget_failure, out_of_memory, save, emitted, declared) = {
             let mut state = shared.state();
             state.phase = Phase::Idle;
             state.process_pane = None;
             (
-                state.budget.spent,
+                state.budget.failure(|| handler.budget_subject(&state)),
                 std::mem::take(&mut state.out_of_memory),
                 std::mem::take(&mut state.save_now),
                 std::mem::take(&mut state.emitted),
@@ -3150,23 +3163,20 @@ impl Runtime {
         }
         let limits = self.env.limits();
         let late = cpu > limits.handler_cpu;
-        let failure = match (&result, spent, late) {
-            (_, Some(plugin::Spent::Instructions), _) => Some((
-                "instructions",
-                format!("it ran past its budget of {} instructions", limits.handler_instructions),
-            )),
-            (_, Some(plugin::Spent::Cpu), _) | (Ok(_), None, true) => Some((
+        let failure = budget_failure.or_else(|| match (&result, late) {
+            (Ok(_), true) => Some((
                 "cpu",
                 format!(
-                    "it ran past its budget of {} ms of CPU time",
+                    "{} ran past its budget of {} ms of CPU time",
+                    handler.budget_subject(&shared.state()),
                     limits.handler_cpu.as_millis()
                 ),
             )),
-            (Err(error), None, _) => {
+            (Err(error), _) => {
                 Some(("error", withheld.map_or_else(|| describe(error), str::to_owned)))
             }
-            (Ok(_), None, false) => None,
-        };
+            (Ok(_), false) => None,
+        });
         // A preview's step that ends well may only be waiting, or may have returned a bad card.
         // Its breaker hears of a success once the run has ended.
         if failure.is_some() || !matches!(handler, Handler::LinkLoader(_)) {
@@ -4231,6 +4241,14 @@ impl Runtime {
             |_| Ok(JsonMap::new()),
         ) {
             Ok(args) => args,
+            Err(error)
+                if call.caller.is_gesture() && !spec.interactive && !spec.args.is_empty() =>
+            {
+                return Ran::failed(
+                    2,
+                    format!("{error}\n\nRun with arguments using `zeno action run {action}`."),
+                );
+            }
             Err(error) => return Ran::failed(2, error),
         };
         let ran = self.start(index, Handler::Action(at), &func, action, call, &args, None, may_ask);
