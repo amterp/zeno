@@ -218,8 +218,8 @@ struct CanvasAppearance: Equatable {
       "--zeno-mono": fontFamily.map {
         let escaped = $0.replacingOccurrences(of: "\\", with: "\\\\")
           .replacingOccurrences(of: "\"", with: "\\\"")
-        return "\"\(escaped)\", monospace"
-      } ?? "monospace",
+        return "\"\(escaped)\", ui-monospace, monospace"
+      } ?? "ui-monospace, monospace",
     ]
     for (name, color) in codeColors {
       css["--zeno-\(name)"] = color.hex
