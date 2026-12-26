@@ -887,9 +887,13 @@ fn a_closed_parents_notice_carries_its_words_to_the_banner() {
         parent: "p2".to_string(),
         ..SplitPane::default()
     }));
-    assert!(matches!(made.payload, Some(response::Payload::Made(_))), "{made:?}");
+    let helper = match made.payload {
+        Some(response::Payload::Made(made)) => made.pane_id,
+        other => panic!("making a helper answered {other:?}"),
+    };
     assert_ok(&answer(request::Payload::ClosePane(ClosePane {
         pane_id: "p2".to_string(),
+        accepted_helpers: vec![helper],
         ..ClosePane::default()
     })));
     until(
@@ -947,6 +951,7 @@ fn show_helpers_from_closed_parent_notice(helper_at_click: HelperAtClick) {
     }
     assert_ok(&answer(request::Payload::ClosePane(ClosePane {
         pane_id: "p2".to_string(),
+        accepted_helpers: vec!["worker".to_string()],
         ..ClosePane::default()
     })));
     daemon.advance(Duration::from_secs(11));

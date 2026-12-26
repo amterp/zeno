@@ -1903,7 +1903,7 @@ fn a_guarded_compaction_is_refused_once_its_pane_has_moved_on() {
         moved.answer.reason
     );
     let unnamed = guarded(proto::pane_request::Guards { cancel: true, ..Default::default() });
-    assert_eq!(unnamed.outcome(), proto::Outcome::Refused, "a cancel names what it takes back");
+    assert_eq!(unnamed.outcome(), proto::Outcome::AlreadySo, "there is no unnamed work to cancel");
     let still = guarded(proto::pane_request::Guards {
         expect_context: Some(context),
         expect_no_session: true,

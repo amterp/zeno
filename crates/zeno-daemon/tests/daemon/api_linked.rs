@@ -25,8 +25,8 @@ fn identity(daemon: &Daemon) -> String {
 
 #[test]
 fn close_after_turn_is_refused_on_an_older_linked_daemon() {
-    let near = daemon();
-    let far = Daemon::start_detecting_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.29")]);
+    let near = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.29")]);
+    let far = Daemon::start_detecting();
     let mut far_control = far.connect();
     let _link = link(&near, &far, &mut following(&near), 1);
     make(&mut far_control, create("f1", in_new_tab("t1")));
@@ -612,7 +612,7 @@ fn a_link_catching_up_reopens_the_helpers_after_two_parent_reopens() {
     until_machine(&[&near, &far], &mut api, &far_machine, api::SourceState::Current);
 
     cut(holding, &mut near_log, &mut far_log, 1);
-    expect(&mut far_control, close_request(&parent), proto::Outcome::Done);
+    expect(&mut far_control, confirmed_close_request(&parent, &["p2"]), proto::Outcome::Done);
     let closed = snapshot(&mut far_control)
         .closed
         .into_iter()
@@ -644,7 +644,7 @@ fn a_link_catching_up_reopens_the_helpers_after_two_parent_reopens() {
         assert_eq!(reopened.outcome(), api::Outcome::Done, "{:?}", reopened.answer);
     };
     reopen("reopen-parent");
-    expect(&mut far_control, close_request(&parent), proto::Outcome::Done);
+    expect(&mut far_control, confirmed_close_request(&parent, &["p2"]), proto::Outcome::Done);
     reopen("reopen-parent-again");
 
     let _holding = link(&near, &far, &mut near_log, 2);
