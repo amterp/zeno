@@ -448,6 +448,51 @@ struct OverlayHostTests {
     #expect(!scrolls(in: chrome.content))
   }
 
+  @Test(
+    "with raised limits a very long card stays inside the window with its close control in reach")
+  func withRaisedLimitsALongCardKeepsCloseInReach() throws {
+    let fixture = Fixture()
+    var tall = card()
+    tall.content.body = (1...80).map { line in
+      var block = Zeno_MarkdownBlock()
+      var run = Zeno_MarkdownRun()
+      run.text = "Paragraph \(line) of a very long card that exceeds the window height."
+      block.paragraph.runs = [run]
+      return block
+    }
+    let maxHeight = 600.0 * 0.90
+    fixture.answer = { request in
+      var layout = self.roomy(request)
+      let height = min(maxHeight, request.measured[0].heightPt)
+      layout.placements[0].rect = self.rect(484, 16, request.measured[0].widthPt, height)
+      return layout
+    }
+    fixture.host.apply(changed(targets: [target()], cards: [tall]))
+    fixture.host.layoutNow()
+    let chrome = try #require(fixture.host.chrome(for: "c1"))
+    chrome.layoutSubtreeIfNeeded()
+    #expect(chrome.frame.minY >= 0 && chrome.frame.maxY <= 600)
+    #expect(Double(chrome.content.fittingSize.height) <= maxHeight + 0.5)
+    let scrollView = try #require(firstScrollView(in: chrome.content))
+    let scrollInChrome = chrome.convert(scrollView.bounds, from: scrollView)
+    #expect(chrome.bounds.contains(scrollInChrome))
+    #expect(
+      chrome.bounds.height - scrollInChrome.height >= 20,
+      "the header holding Dismiss stays pinned outside the scrolling body")
+    fixture.host.pressDismiss("c1")
+    #expect(fixture.responses.last?.0.response == .dismiss(Zeno_OverlayDismiss()))
+    #expect(chrome.isHidden)
+  }
+
+  private func firstScrollView(in view: NSView) -> NSScrollView? {
+    view.layoutSubtreeIfNeeded()
+    if let scroll = view as? NSScrollView { return scroll }
+    for subview in view.subviews {
+      if let found = firstScrollView(in: subview) { return found }
+    }
+    return nil
+  }
+
   @Test("a card that asks stays inside its given height without replacing its reply field")
   func anAskingCardCutsWithoutLosingItsField() throws {
     let fixture = Fixture()

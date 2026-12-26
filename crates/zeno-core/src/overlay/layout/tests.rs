@@ -500,6 +500,25 @@ fn an_expanded_stack_fills_its_container_and_counts_what_still_does_not_fit() {
 }
 
 #[test]
+fn with_raised_limits_a_long_card_still_stays_inside_its_container() {
+    let limits =
+        Limits { max_stack_height_pct: 90, max_window_coverage_pct: 90, ..Limits::default() };
+    let mut measured = geometry(Vec::new(), &[("tall", 300.0, 1800.0)]);
+    measured.safe_rect = Rect::new(0.0, 0.0, 800.0, 600.0);
+    let layout = Placer::default().place(
+        &measured,
+        &[inside("tall", WINDOW_TARGET, Position::BottomRight, 1)],
+        &limits,
+    );
+    let placed = placement(&layout, "tall");
+    assert_eq!(placed.presentation, Presentation::Shown);
+    let card = placed.rect.expect("shown");
+    let interior = Rect::new(16.0, 16.0, 768.0, 568.0);
+    assert!(interior.contains(&card), "card runs past container: {card:?}");
+    assert!(card.height_pt <= 540.0 + 1e-6);
+}
+
+#[test]
 fn a_bottom_stack_grows_up_and_a_centered_one_around_its_midpoint() {
     let measured =
         geometry(Vec::new(), &[("a", 200.0, 50.0), ("b", 200.0, 50.0), ("c", 300.0, 100.0)]);
