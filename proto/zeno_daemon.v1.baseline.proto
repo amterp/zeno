@@ -2,7 +2,7 @@
 // zeno-daemon-proto holds zeno_daemon.proto to. A copy, never edited by hand;
 // zeno_daemon.proto's header says when it is replaced.
 //
-// Version: 1.29
+// Version: 1.30
 //
 // What Zeno says to zeno-daemon, and what the daemon says back (MIP-3, section 9).
 //
@@ -298,6 +298,9 @@ message SessionRequest {
     // Since 1.29. What came of a `TakeWindowScreenshot` this connection was sent. Answered as
     // `core_action_ran` is.
     WindowScreenshotTaken window_screenshot_taken = 320;
+    // Since 1.30. What came of a `ScrollCanvas` this connection was sent. Answered as
+    // `core_action_ran` is.
+    CanvasScrolled canvas_scrolled = 309;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -898,6 +901,8 @@ message PaneRequest {
     string pane = 1;
     // Variables set for the resumed agent alone, typed ahead of its resume as `NAME=value`.
     map<string, string> env = 2;
+    // When true, refuse without ending the agent if its prompt holds unsent text. Since 1.30.
+    bool refuse_with_draft = 3;
   }
 
   // A helper's parent, a pane on another daemon, has closed (MIP-7, section 6): a window saw it
@@ -988,6 +993,10 @@ message PaneRequest {
     // Since 1.16. The pane whose agent asked for the close, empty for a person: the stall watch
     // holds nobody up on its own messages to a pane it closed.
     string by = 2;
+    // Since 1.30. Queue the close until the current agent rests.
+    bool after_turn = 3;
+    // Since 1.30. Active helpers named in the person's confirmation.
+    repeated string accepted_helpers = 4;
   }
 
   // Brings back a pane closed within `Settings.reopen_closed_minutes` (`ClosedPane`), under its
@@ -2375,6 +2384,9 @@ message ControlMessage {
     // Since 1.29. Sent to one subscriber that `runs_core_actions`: a program asked for a picture
     // of a window.
     TakeWindowScreenshot take_window_screenshot = 320;
+    // Since 1.30. Sent to one subscriber that `runs_core_actions`: a program asked for a canvas's
+    // page to be scrolled.
+    ScrollCanvas scroll_canvas = 308;
   }
 }
 
@@ -2438,16 +2450,45 @@ message TakeCanvasScreenshot {
   uint64 asked = 1;
   // The canvas's pane ID here.
   string pane = 2;
+  // Since 1.30. The whole page rather than the part in view. An older app would ignore this and
+  // picture the part in view, so the daemon does not ask one.
+  bool full_page = 3;
 }
 
 // What came of a `TakeCanvasScreenshot`: the picture, or why there is none. Since 1.26.
 message CanvasScreenshotTaken {
   uint64 asked = 1;
-  // A PNG of what the page's view shows, at the display's scale.
+  // A PNG of what the page's view shows, or of the whole page, at the display's scale.
   bytes png = 2;
   uint32 width_px = 3;
   uint32 height_px = 4;
   // Why there is no picture, written for the program that asked. Empty when `png` is set.
+  string refusal = 5;
+}
+
+// Asks the app to scroll the page of a canvas this daemon runs. The app answers with
+// `CanvasScrolled` carrying the same `asked`. Exactly one of `to` and `by_pages` is given.
+// Since 1.30.
+message ScrollCanvas {
+  // Pairs the answer with this ask, from the numbers `RunCoreAction.asked` uses.
+  uint64 asked = 1;
+  // The canvas's pane ID here.
+  string pane = 2;
+  // `top`, `bottom`, a distance from the top in CSS pixels, or a CSS selector, whose first match
+  // goes to the top of the view.
+  string to = 3;
+  // How many views to move down, or up when negative.
+  optional double by_pages = 4;
+}
+
+// What came of a `ScrollCanvas`: where the page is now, or why it did not move. Since 1.30.
+message CanvasScrolled {
+  uint64 asked = 1;
+  double y_css_px = 2;
+  // The whole page's height, and how much of it shows at once.
+  double height_css_px = 3;
+  double visible_css_px = 4;
+  // Why nothing moved, written for the program that asked. Empty when the page was scrolled.
   string refusal = 5;
 }
 
@@ -2609,7 +2650,18 @@ message Answer {
     PaneMatches pane_matches = 125;
     // Since 1.29.
     LinkPreviewLoaded link_preview_loaded = 126;
+    // Since 1.30.
+    CloseBlocked close_blocked = 127;
   }
+}
+
+message CloseBlocked {
+  message Helper {
+    string pane = 1;
+    string name = 2;
+  }
+  // Every active helper at the time of the refusal, including any already accepted.
+  repeated Helper helpers = 1;
 }
 
 message PaneMatches {
@@ -2832,6 +2884,9 @@ message RunPluginAction {
   PluginLinkClick link = 46;
   // Since 1.23. A window invokes a workstation action using this context.
   PluginActionWindow window = 47;
+  // Since 1.30. The text selected in the pane acted on, up to 256 KiB. Sent only to an action
+  // whose `when` asks for a selection.
+  optional string selection = 48;
 }
 
 message PluginActionWindow {
@@ -2957,6 +3012,21 @@ message PluginActionWhen {
   optional bool quiet = 6;
   optional string daemon = 7;
   optional string has_decoration = 8;
+  // Since 1.30. Whether the plugin's own daemon runs the pane.
+  optional bool owned = 9;
+  // Since 1.30. A directory the pane's is, or is under.
+  optional string directory = 10;
+  // Since 1.30. The id of the pane it is a helper of.
+  optional string parent = 11;
+  // Since 1.30. Whether it is a helper of any pane.
+  optional bool helper = 12;
+  // Since 1.30. Others like this one, with no alternatives of their own. Any one matching is
+  // enough.
+  repeated PluginActionWhen alternatives = 13;
+  // Since 1.30. A tag any plugin set on the pane.
+  optional string tag = 14;
+  // Since 1.30. Whether text is selected in the pane.
+  optional bool selection = 15;
 }
 
 enum PluginPaneUse {
@@ -2979,27 +3049,63 @@ message PluginParam {
   bool variadic = 8;
 }
 
-// A question an action's handler asks the person who ran it, with `ui.pick` or `ui.input`. The
-// handler is suspended until the connection that ran the action answers, and is answered with
-// nothing if that connection closes first.
+// A question an action's handler asks the person who ran it, with `ui.pick`, `ui.input` or
+// `ui.confirm`. The handler is suspended until the connection that ran the action answers, and is
+// answered with nothing if that connection closes first. A connection too old to show a question
+// is refused the action instead.
 message PluginPrompt {
   // Names the question in AnswerPluginPrompt. Never used for another, even by a daemon started
   // after this one, since a window may still show a question from before a restart.
   uint64 id = 1;
+  // Empty for a plugin Zeno ships, whose questions are Zeno's own.
   string plugin = 2;
   string title = 3;
   oneof asks {
     PluginPick pick = 4;
     PluginInput input = 5;
+    // Since 1.30.
+    PluginConfirm confirm = 6;
   }
 }
 
 message PluginPick {
+  // The options' names, which are also their ids. Empty when `choices` holds the options.
   repeated string options = 1;
+  // Since 1.30. The options of a pick that takes several, or that says more of one than its name.
+  repeated PluginPickOption choices = 2;
+  // Since 1.30. Whether any number may be picked, and `picked` answers it.
+  bool multiple = 3;
+}
+
+message PluginPickOption {
+  string id = 1;
+  string label = 2;
+  // Shown beside the label.
+  string detail = 3;
+  // The heading it is listed under.
+  string section = 4;
+  // Ticked as the question opens, or highlighted when only one may be picked.
+  bool selected = 5;
+}
+
+// The ids ticked, which may be none.
+message PluginPicked {
+  repeated string ids = 1;
 }
 
 message PluginInput {
   string placeholder = 1;
+}
+
+// Since 1.30. A question answered with yes or dismissed.
+message PluginConfirm {
+  // Shown under the title.
+  optional string markdown = 1;
+  // The words on the button that confirms.
+  string label = 2;
+  OverlayTone tone = 3;
+  // What has to be typed exactly before the button works.
+  optional string type_to_confirm = 4;
 }
 
 // The person's answer to a PluginPrompt. Answered as RunPluginAction is: with the action's
@@ -3008,6 +3114,11 @@ message AnswerPluginPrompt {
   uint64 id = 1;
   // The option picked or the text typed. Absent when the person dismissed the question.
   optional string answer = 2;
+  // Since 1.30. Yes to a PluginConfirm, with what was typed in its field in `answer`. The daemon
+  // checks that text against `type_to_confirm` again.
+  bool confirmed = 23;
+  // Since 1.30. The answer to a PluginPick with `multiple`.
+  PluginPicked picked = 24;
   // Since 1.20. The window that showed the question has closed. The handler is given nothing, as
   // when the question is dismissed, and asking again raises in it, so the answer is always an
   // outcome.
@@ -3252,7 +3363,7 @@ message Reopened {
   optional string name_taken = 7;
 }
 
-// What a restart did, on its DONE.
+// What a restart did, on its DONE (or on REFUSED with `prompt_has_draft`).
 message Restarted {
   // The program that was ended: its process group's leader.
   string program = 1;
@@ -3260,6 +3371,8 @@ message Restarted {
   bool killed = 2;
   // The line typed at the pane's shell.
   string typed = 3;
+  // True when `refuse_with_draft` stopped the restart before ending the agent. Since 1.30.
+  bool prompt_has_draft = 4;
 }
 
 // The detection manifests a daemon has in use, and the ones it was offered and ignored.
@@ -4069,6 +4182,14 @@ message Pane {
   uint64 window_float_rev = 61;
   // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 62;
+  // Since 1.30. What plugins marked it with, for a filter to match. Never drawn.
+  repeated PaneTag tags = 63;
+}
+
+message PaneTag {
+  // The plugin that set it.
+  string plugin = 1;
+  string name = 2;
 }
 
 // Since 1.23. A pane floating over a window, as the daemon that runs the pane keeps it. Where in
@@ -5680,6 +5801,8 @@ message WorkspaceVerb {
     MsgOpen msg_open = 35;
     // Since 1.28.
     MsgClose msg_close = 36;
+    // Since 1.30. Removes a closed window whose tabs contain only idle shells.
+    WindowTarget window_forget = 37;
   }
 
   message TabNew {
@@ -5874,6 +5997,8 @@ message VerbTry {
     string pane = 1;
     // The pane closes as part of its parent's closing, so reopening the parent reopens it.
     bool with_parent = 2;
+    // Since 1.30. Queue the close until the current agent rests.
+    bool after_turn = 3;
   }
   // The names are the receiving machine's.
   message Post {
@@ -6407,9 +6532,17 @@ message TabPartRequest {
     // Since 1.28. The parent an `adopt` named closed before the workstation had finished, so its
     // helpers here are orphans.
     PaneRequest.MakerClosed parent_closed = 14;
+    // Since 1.30. Checks or closes several idle tab parts together on their owner.
+    IdleTabs idle_tabs = 15;
   }
   Tab expected = 10;
   optional string create_from_pane = 11;
+
+  message IdleTabs {
+    repeated Tab expected = 1;
+    // Recheck before closing. The default checks only.
+    bool close = 2;
+  }
 }
 
 message TabPartReply {
@@ -6625,6 +6758,8 @@ message PeerCall {
     optional string via_pane = 23;
     // Since 1.20. The pane a program's post is about (`Entry.Message.about_pane`).
     optional string about_pane = 24;
+    // Since 1.30. Refuse if the group holds anyone besides the author and addressees.
+    bool require_exact_members = 25;
   }
 
   message Since {
@@ -6795,6 +6930,8 @@ enum OverlayFeature {
   OVERLAY_FEATURE_COMPOSER = 9;
   // Confirmed human effects (`observe`).
   OVERLAY_FEATURE_OBSERVE = 10;
+  // Since 1.30. The `message` role.
+  OVERLAY_FEATURE_MESSAGE = 11;
 }
 
 // Since 1.26.
@@ -6943,6 +7080,9 @@ message OverlayAnchor {
   optional double gap_pt = 7;
   OverlayPosition position = 8;
   optional double inset_pt = 9;
+  // Since 1.30. The message `daemon` holds: its group's id and its number there.
+  optional string group = 10;
+  optional uint64 number = 11;
 }
 
 // Since 1.26.
@@ -6957,6 +7097,9 @@ enum OverlayRole {
   OVERLAY_ROLE_TERMINAL_MATCH = 7;
   OVERLAY_ROLE_WINDOW = 8;
   OVERLAY_ROLE_PANE = 9;
+  // Since 1.30. One message, wherever the window shows it: its banner, its line in a
+  // conversation on screen, or its group's card in the sidebar.
+  OVERLAY_ROLE_MESSAGE = 10;
 }
 
 // Since 1.26.

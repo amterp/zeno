@@ -1,6 +1,6 @@
 ## Lua API reference
 
-Lua API 0.11. Oldest supported version 0.3.
+Lua API 0.12. Oldest supported version 0.3.
 
 The 0.1 API was used during development. The first release ships 0.2.
 
@@ -8,9 +8,9 @@ The 0.1 API was used during development. The first release ships 0.2.
 
 | Name | Since | Meaning |
 |---|---|---|
-| `ui.overlay(key, spec)` | 0.8 | Publish or replace an overlay from a handler. Returns its generation and private response handle, or nil and a reason. |
+| `ui.overlay(key, spec)` | 0.8 | Publish or replace an overlay from a handler. Returns its generation and private response handle, or nil, a reason and, since 0.12, a sentence saying what is wrong, which the plugin's log has too. |
 | `ui.remove_overlay(key)` | 0.8 | Withdraw this load's overlay under key, if present. |
-| `ui.respond(handle, generation, button)` | 0.8 | Press a button from a workstation handler using a publisher's response handle. Returns true, or nil and a reason. |
+| `ui.respond(handle, generation, button)` | 0.8 | Press a button from a workstation handler using a publisher's response handle. Returns true, or nil, a reason and, since 0.12, a sentence saying what is wrong. |
 | `zeno.api_version` | 0.1 | Version of the Lua API. |
 | `zeno.plugin` | 0.1 | This plugin's name, version and source. |
 | `zeno.config` | 0.1 | Settings resolved for this plugin. |
@@ -40,13 +40,14 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `zeno.link_rule({ ..., preview = fn or { load = fn, [cache_ms], [pin], [overlay] } })` | 0.11 | Load a rule's card when the pointer rests on a match. `fn(ctx)` gets `ctx.args.match`, `ctx.args.captures`, `ctx.pane`, `ctx.daemon` and `ctx.caller == "hover"`, may wait on `zeno.exec`, and returns a card (`title`, `body`, `tone`, `status`, `shortcut`) or nil. `overlay` shows until it returns. A card is kept for `cache_ms` (default 60000, at most 3600000). The match is untrusted terminal text, and the function runs with no click. |
 | `zeno.command(name, spec)` | 0.1 | Register a CLI command. |
 | `zeno.group_defaults({ default, named })` | 0.2 | Declare a default policy and policies for named groups, applied when a group is made. |
-| `zeno.panes([filter])` | 0.2 | Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper. |
+| `zeno.panes([filter])` | 0.2 | Read local and linked panes. `filter` is a pane filter, or since 0.12 a list of them, any of which may match. |
 | `zeno.pane(ref)` | 0.1 | Read one pane by ID, callsign or name. Returns nil when absent. |
 | `zeno.pane.focused()` | 0.5 | Read the pane with the workstation keyboard, or nil. |
 | `zeno.windows()` | 0.5 | Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame, display, full_screen flag, sidebar flag, sidebar_width_points, and floating list. |
 | `zeno.window.focused()` | 0.5 | Read the focused workstation window, or nil. |
 | `zeno.window.new(opts)` | 0.5 | Open a window with a new terminal on opts.machine or move opts.tab into it. Requires operation. The result carries the window ID. |
 | `zeno.window.close(window_id, [opts])` | 0.5 | Close the window and keep its tabs. The last open window and a window held open by a sheet are refused. |
+| `zeno.window.forget(window_id, [opts])` | 0.12 | Remove a closed window and close its idle shells. Refuses if a pane holds an agent or a running command. |
 | `zeno.window.focus(window_id, [opts])` | 0.5 | Bring a window forward, reopening it if closed. |
 | `zeno.window.set_frame(window_id, {x, y, w, h}, [opts])` | 0.5 | Move and resize a window in logical points. Set opts.display to name a display. Requires a platform that positions windows. |
 | `zeno.window.set_sidebar(window_id, shown, [opts])` | 0.8 | Show or hide a window's sidebar. Set opts.width_points to resize it as well; a width outside 140 to 480 points is held to the nearer limit. |
@@ -107,7 +108,8 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `zeno.canvas.write(pane, { kind, body | url, [image_type], [title] })` | 0.5 | Replace a canvas's document whole, with a document of any kind `zeno.canvas.open` takes. The intent that ended `done` has the `revision` the write became. |
 | `zeno.canvas.emit(pane, event, [data])` | 0.8 | Send a transient event to an open HTML canvas by pane record, ID or callsign. The event name is 1 to 128 UTF-8 bytes. Pass a JSON value of at most 64 KiB after encoding (nil becomes null). Returns true when an attached app accepted the event, or nil and a reason: `invalid` for an oversized or empty name or oversized data, `no_pane` for a closed or unknown pane, `cannot` for a pane without an HTML canvas or no app accepting events, `unreachable` for a failed daemon link, or `peer_too_old` for a linked daemon before 1.26. Invalid Lua types raise an error. Only listeners registered through `window.zeno.on` for that HTML revision can receive it. Requires `canvas_policy = "unrestricted"` in the app for delivery. See `zeno docs canvas`. |
 | `zeno.canvas.read(pane)` | 0.5 | Read the last written document: `revision`, `kind`, `body`, `title`, and `image_type` for an image. Since 0.7, a URL canvas also returns its stored address as `url`. If a window reported on this HTML revision, `script_errors` is a list of `{ kind, message, line, column, source }` and `script_errors_truncated` says whether the report was cut short. An empty list means no errors were reported. Error kinds are "parse", "exception", "rejection" and, since 0.8, "load" for a `<script src>` that did not load. Line and column start at 1, or are 0 when unavailable. Returns nil and a reason on failure: `no_pane`, `cannot` for a pane without a canvas, `unreachable` when the link is down, or `peer_too_old` when the daemon cannot serve the read. |
-| `zeno.canvas.screenshot(pane)` | 0.8 | Take a PNG of a canvas's page as the Zeno window drawing it shows it: the part in view, at the display's scale. Only a canvas this daemon runs, by pane record, ID or callsign. Returns `{ png, width_px, height_px }`, where `png` is the file's bytes as a string, or nil and a reason: `no_pane` for a pane this daemon does not run, `invalid` for a pane that is not a canvas, `needs_window` when no Zeno window attached to this daemon can take it, `cannot` when the window could not (the canvas is hidden or still loading) or the picture is more than the plugin's memory holds, or `no_answer` when it did not answer within 10 seconds. The call waits for the window, so take one from a handler rather than on every event. Raises in a link rule's preview. See `zeno docs canvas`. |
+| `zeno.canvas.screenshot(pane, { [full_page] })` | 0.8 | Take a PNG of a canvas's page as the Zeno window drawing it shows it, at the display's scale: the part in view, or since 0.12 the whole page with `full_page = true`. Only a canvas this daemon runs, by pane record, ID or callsign. Returns `{ png, width_px, height_px }`, where `png` is the file's bytes as a string, or nil and a reason: `no_pane` for a pane this daemon does not run, `invalid` for a pane that is not a canvas, `needs_window` when no Zeno window attached to this daemon can take it, `cannot` when the window could not (the canvas is hidden or still loading, or the whole page is too large for one picture) or the picture is more than the plugin's memory holds, or `no_answer` when it did not answer within 10 seconds. The call waits for the window, so take one from a handler rather than on every event. Raises in a link rule's preview. See `zeno docs canvas`. |
+| `zeno.canvas.scroll(pane, { to | by })` | 0.12 | Scroll a canvas's page, of any kind. Give one of the two: `to` is "top", "bottom", a distance from the top in CSS pixels, or a CSS selector whose first match goes to the top of the view, and `by` a number of views to move down, or up when negative, fractions included. Only a canvas this daemon runs, by pane record, ID or callsign. Returns `{ y_css_px, height_css_px, visible_css_px }`: where the view starts now, the page's height, and how much of it shows at once. Or returns nil and a reason: `invalid` for a pane that is not a canvas or a place that says neither or both, `cannot` when the selector matches nothing, and nothing moves, or the canvas is hidden or still loading, `no_answer` when the window did not answer within 10 seconds and the page may have moved, and `no_pane` and `needs_window` as `zeno.canvas.screenshot` does. The call waits for the window. Raises in a link rule's preview. See `zeno docs canvas`. |
 | `zeno.canvas.reload(pane)` | 0.10 | Reload the page of a URL canvas, by pane record, ID or callsign, on this machine or a linked one. Returns true once the Zeno window is told, without waiting for the page, or nil and a reason: `no_pane`, `cannot` for a pane that is not a URL canvas or one `canvas_policy` keeps off the network, `needs_window` when no current Zeno window is attached to the canvas's daemon, `unreachable`, `peer_too_old` for a linked daemon before 1.28, or `no_answer` when the window did not answer within 10 seconds and the page may have moved. The call waits for the window, so make it from a handler that can. |
 | `zeno.canvas.back(pane)` | 0.10 | Go to the page before this one in a URL canvas, as its Back button does. Returns what `zeno.canvas.reload` does. With no earlier page, nothing moves and it still returns true. |
 | `zeno.canvas.forward(pane)` | 0.10 | Go to the page after this one in a URL canvas, as its Forward button does. Returns what `zeno.canvas.reload` does. With no later page, nothing moves and it still returns true. |
@@ -119,8 +121,9 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `zeno.now_ms()` | 0.1 | Unix time in milliseconds. |
 | `zeno.duration_ms(duration)` | 0.1 | Parse a duration with units and return milliseconds. |
 | `zeno.post(opts)` | 0.2 | Post a message. Returns an intent. |
-| `ui.pick({ title, options })` | 0.2 | Ask the person who ran this action to pick one of `options`, in the window they ran it from. The handler waits, and gets the option, or nil when they dismissed it. Raises outside an action a person ran from a window. |
+| `ui.pick({ title, options, [multiple] })` | 0.2 | Ask the person who ran this action to pick one of `options`, in the window they ran it from. The handler waits, and gets the option, or nil when they dismissed it. Since 0.12 an option may be `{ id, [label], [detail], [section], [selected] }`, whose id is what the handler gets, and `multiple = true` lets them tick any number: the handler gets a list of ids in the order of `options`, empty when they accepted with none ticked. Raises outside an action a person ran from a window. |
 | `ui.input({ title, placeholder })` | 0.2 | Ask the person who ran this action for a line of text, in the window they ran it from. The handler waits, and gets the text, or nil when they dismissed it. Raises outside an action a person ran from a window. |
+| `ui.confirm({ title, [body = { markdown }], [confirm], [tone], [type_to_confirm] })` | 0.12 | Ask the person who ran this action to confirm something, in the window they ran it from. The handler waits, and gets true, or nil when they dismissed it. `confirm` is the button's words, `Confirm` by default. `tone` is `neutral`, `info`, `success`, `warning` or `error`. With `type_to_confirm` the button works once they have typed that text exactly. Return confirms, except for `tone = "error"` without `type_to_confirm`, which takes a click or Command-Return. Raises outside an action a person ran from a window. |
 | `zeno.ring(opts)` | 0.2 | Ring a member again about what holds them in a group. Returns an intent. |
 | `zeno.cancel(operation)` | 0.2 | Cancel queued work for an operation. |
 | `zeno.forget(operation)` | 0.2 | Cancel and forget an operation so its name may be used again. |
@@ -207,9 +210,9 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `t.reload()` | 0.2 | Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work. |
 | `t.handoff()` | 0.1 | Hand the plugin's state to a newer daemon, or have that refused. |
 | `t.handoff_refused()` | 0.1 | Hand the plugin's state to a newer daemon, or have that refused. |
-| `t.run_action(name, [args], [{ pane, interactive }])` | 0.1 | Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder } }` when the handler asks them. Returns `{ waits = true }` when the handler waits on an intent it called with `await`. |
+| `t.run_action(name, [args], [{ pane, interactive, selection }])` | 0.1 | Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder | body, confirm, tone, type_to_confirm } }` when the handler asks them. Returns `{ waits = true }` when the handler waits on an intent it called with `await`. |
 | `t.link_preview(rule, { match, [captures], [pane] })` | 0.11 | Load a link rule's preview as a pointer resting on `match` does. Returns what `t.run_action` does, with the card in `json`. |
-| `t.answer_prompt(answer, [asked])` | 0.2 | The person answers a prompt with the option they picked or the text they typed, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt. |
+| `t.answer_prompt(answer, [asked])` | 0.2 | The person answers a prompt with the option they picked or the text they typed, a `ui.pick` with `multiple` with a list of ids, or a `ui.confirm` with true or the text its `type_to_confirm` asks for, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt. |
 | `t.dismiss_prompt([asked])` | 0.2 | The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does. |
 | `t.resumed()` | 0.5 | How the handler that has waited longest on an intent went on after `t.finish` ended it: what `t.run_action` returns, or nil while every waiting handler still waits. |
 | `t.spawn_fixture(events)` | 0.5 | Give the next spawn scripted output and exit on the fake clock. Each event has an optional duration `at` from launch and one of `stdout`, `stderr`, or `exit_code`. |
@@ -238,6 +241,8 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `pane:config()` | 0.1 | Settings resolved for this plugin and pane. |
 | `pane:decorate(key, spec)` | 0.1 | Put a badge, subtitle or status on the pane. |
 | `pane:undecorate(key)` | 0.1 | Remove a decoration. |
+| `pane:tag(name)` | 0.12 | Mark the pane for a pane filter's `tag`. Never drawn, not saved, and gone when the plugin unloads. |
+| `pane:untag(name)` | 0.12 | Take off a tag this plugin set. |
 | `pane:set_record(namespace, key, value, [opts])` | 0.2 | Publish a record for this pane. |
 | `pane:delete_record(namespace, key)` | 0.1 | Remove a record for this pane. |
 | `pane:emit(namespace, name, [value])` | 0.2 | Send a typed event about this pane. |
@@ -291,6 +296,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 | Field | Type | Since | Meaning |
 |---|---|---|---|
 | `with_parent` | boolean | 0.3 | Close an orphaned helper with its parent. The helper must be at rest, without an agent starting, and nobody may have taken it over. |
+| `after_turn` | boolean | 0.12 | Queue a close for the current agent's next rest. The result acknowledges the queue. An agent must be present. |
 
 ### `zeno.post` options
 
@@ -473,6 +479,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `reopened_after` | uint64 | 0.2 |
 | `crash` | PaneCrash | 0.4 |
 | `show_in_sidebar` | bool | 0.2 |
+| `tags` | list of PaneTag | 0.2 |
 | `kind` | selected arm's name | 0.2 |
 | `owned` | boolean (Lua) | 0.2 |
 | `floating` | PaneFloat (Lua) | 0.5 |
@@ -638,6 +645,13 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `report_pending` | bool | 0.4 |
 | `harness` | string | 0.4 |
 | `resumes` | bool | 0.4 |
+
+### PaneTag
+
+| Field | Type | Since |
+|---|---|---|
+| `plugin` | string | 0.2 |
+| `name` | string | 0.2 |
 
 ### Group
 
@@ -936,10 +950,10 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | Field | Type | Since | Meaning |
 |---|---|---|---|
 | `menus` | list of strings | 0.5 | Use any of omni, pane, agent_row, and tab. Omit the list to use only omni. An empty list places the action in no menu. |
-| `when` | table | 0.5 | Show the action when every predicate matches the menu's target. See Action menu predicates. |
+| `when` | table | 0.5 | Show the action when this pane filter matches the menu's target. Since 0.12, a list of filters, any of which may match. |
 | `run_on` | string | 0.5 | Pane runs on the target daemon. Workstation runs keybinding, omni bar and menu invocations on the workstation daemon. |
 
-### Action menu predicates (Lua)
+### Pane filter (Lua)
 
 | Field | Type | Since | Meaning |
 |---|---|---|---|
@@ -951,6 +965,12 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `quiet` | boolean | 0.5 | Whether the pane is quiet. |
 | `daemon` | string | 0.5 | Use local, remote, or a configured daemon name. |
 | `has_decoration` | string | 0.5 | Match a decoration key on the pane. |
+| `owned` | boolean | 0.2 | Whether the plugin's own daemon runs the pane. |
+| `directory` | string | 0.2 | Match a pane in this directory or under it. `~/` is the home of the plugin's machine. |
+| `parent` | string | 0.2 | Match the helpers of the pane with this ID. |
+| `helper` | boolean | 0.2 | Whether the pane is a helper. |
+| `tag` | string | 0.12 | Match a tag any plugin set on the pane. |
+| `selection` | boolean | 0.12 | Whether text is selected in the pane. Only in an action's `when`. |
 
 ### Action context (Lua)
 
@@ -962,6 +982,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `tab` | string | 0.5 | ID of the clicked tab or the tab holding a workstation action's pane. |
 | `daemon` | string | 0.5 | ID of the daemon holding the context pane or tab. |
 | `window` | string | 0.5 | ID of the window that invoked the workstation action. |
+| `selection` | string | 0.12 | Text selected in the pane, when the action's `when` has `selection = true`, it was run from a window and some was selected. |
 | `interactive` | boolean | 0.1 | The caller can interact with the action. |
 | `caller` | string | 0.1 | Who invoked the action. |
 
