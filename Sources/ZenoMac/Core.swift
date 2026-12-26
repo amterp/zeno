@@ -2406,8 +2406,18 @@ public enum Core {
   public static func closePane(
     daemonID: String = "", paneID: String = "",
     acceptedHelpers: [String] = [],
-    confirmHelpers: (@MainActor @Sendable ([Zeno_Failure.ActiveHelper]) -> Void)? = nil,
     then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
+    closePane(
+      daemonID: daemonID, paneID: paneID, acceptedHelpers: acceptedHelpers,
+      confirmHelpers: nil, then: then)
+  }
+
+  @MainActor
+  static func closePane(
+    daemonID: String, paneID: String, acceptedHelpers: [String],
+    confirmHelpers: (@MainActor @Sendable ([Zeno_Failure.ActiveHelper]) -> Void)?,
+    then: @escaping @MainActor @Sendable (String?) -> Void
   ) {
     var close = Zeno_ClosePane()
     close.daemonID = daemonID
