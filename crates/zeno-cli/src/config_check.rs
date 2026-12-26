@@ -126,6 +126,7 @@ fn said(path: &Path, read: &Result<Config, String>, plugins_checked: bool, json:
         })
         .to_string();
     }
+    let named_family = read.as_ref().is_ok_and(|config| config.appearance.font.family.is_some());
     let mut said = match read {
         Err(refusal) => {
             format!(
@@ -133,6 +134,9 @@ fn said(path: &Path, read: &Result<Config, String>, plugins_checked: bool, json:
                  settings. {refusal}",
                 path.display()
             )
+        }
+        Ok(_) if sections.is_empty() && named_family => {
+            format!("{}: config accepted.", path.display())
         }
         Ok(_) if sections.is_empty() => format!("{}: every setting applies.", path.display()),
         Ok(_) => {
@@ -150,6 +154,9 @@ fn said(path: &Path, read: &Result<Config, String>, plugins_checked: bool, json:
             said
         }
     };
+    if named_family {
+        said.push_str("\nThe window checks whether the [font] family is installed.");
+    }
     if !plugins_checked && read.is_ok() {
         said.push_str(
             "\nPlugin settings were not checked: this zeno has no daemon beside it, so it \
