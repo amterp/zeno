@@ -60,6 +60,8 @@ TESTS = {
     "tools/install-bundle-test.py": ("tools/install-bundle",),
     "tools/upgrade-test-test.py": ("tools/upgrade-test",),
     "tools/live-checks-test.py": ("tools/live-checks",),
+    "tools/stable-candidate-test.py": (
+        "tools/stable-candidate", "packaging/stable-candidate.toml", ".kan/boards/main/config.toml"),
     "tools/install-main-test.py": (
         "tools/install-main", "tools/install-bundle", "tools/install-bundle-test.py"),
     "tools/qa/findings-test.py": (

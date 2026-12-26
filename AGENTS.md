@@ -371,6 +371,11 @@ download, moves origin's `stable` branch to the tag, and pushes the cask to
 [the Homebrew tap](https://github.com/amterp/homebrew-tap). Run it again after an interruption and it does what is left.
 The owner confirms each promotion.
 
+**`tools/stable-candidate` says which nightly to promote**, and what is in the way of the newer ones. It chooses the
+newest nightly that has been used on enough days, which `packaging/stable-candidate.toml` sets, and has no known serious
+bug that stable lacks. It reads the use from `zeno telemetry`, the bugs from the board and QA reports from
+`~/.zeno-qa/`, and changes nothing. Its answer is as good as the board: judge the bugs it lists as unjudged first.
+
 **`tools/upgrade-test` upgrades one Zeno to another and says what was lost.** By default it takes the published ZIPs
 of the stable release and the newest nightly; name two versions, or two apps on disk with `--old-app` and `--new-app`.
 Both run with `--headless` in a home of their own, away from the installed Zeno. It opens tabs, splits, shells, a canvas
@@ -485,7 +490,8 @@ the top of every run raises and cannot itself answer, which is *what* is busy. W
 agent looks exactly like the nineteen that hold nothing.
 
 `tools/qa/qa` starts throwaway Zenos in macOS sandboxes for agents to try and to break, with stand-in agents that need no
-model. An agent asked to run a night of QA follows `tools/qa/ORCHESTRATOR.md`.
+model. Each nightly gets a night of QA before it is released, and what it finds becomes cards. An agent asked to run
+one follows `tools/qa/ORCHESTRATOR.md`.
 
 Two toolchains, one door: the gate builds, tests and lints the Rust core and the Swift shell together, and a suite
 that discovers zero tests fails in either language rather than reporting green.
@@ -582,6 +588,9 @@ regenerates on demand; a normal build does it only when the schema's hash change
   current: move cards as work starts and finishes, and add cards for work discovered along the way. If finishing work
   empties the `next` column, refill it from the backlog by priority and natural sequencing, so there is always a
   scoped next thing to pick up.
+- A bug card says whether it keeps a nightly from becoming stable (`blocks_stable`, by the definition in
+  `kan board describe`) and which versions have it: `seen_in`, `introduced_in` once somebody has worked it out, and
+  `fixed_in` when the fix lands, which is the next version to be released. Set them when you file, triage or fix one.
 - Every card carries a `provenance` value, and an agent may write production code only for `approved` and
   `agent-approved` cards (Fencil: `card-build-approval`). A card with no value, as cards made before 2026-11-14 are,
   counts as `ai-proposed`. An agent may promote a card to `agent-approved` when all four hold: it fixes a defect,

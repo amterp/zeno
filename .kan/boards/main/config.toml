@@ -77,6 +77,25 @@ default_column = "backlog-lo"
       value = "devenv"
       color = "#64748b"
       description = "The Linux devenv container and local tooling"
+  [custom_fields.blocks_stable]
+    type = "enum"
+    description = "Whether a bug is serious enough to keep a nightly that has it from becoming the stable release. tools/stable-candidate reads it. Set it on every bug you file or triage."
+
+    [[custom_fields.blocks_stable.options]]
+      value = "yes"
+      color = "#dc2626"
+      description = "A crash or hang; lost panes, agents, saved state or input; a failed upgrade; or serious harm to a core function: something many people's work with Zeno would depend on is broken or not to be trusted, such as splits and tabs, an agent's state, notifications, messages between agents, or SSH machines."
+
+    [[custom_fields.blocks_stable.options]]
+      value = "no"
+      color = "#6b7280"
+      description = "Worth fixing, but somebody can keep working with it."
+  [custom_fields.fixed_in]
+    type = "string"
+    description = "The first version with the fix, such as 0.41.0: the next one to be released when the fix lands."
+  [custom_fields.introduced_in]
+    type = "string"
+    description = "The first version that had the bug, once somebody has worked it out from the history. Leave it empty rather than guess, and put what was observed in seen_in."
   [custom_fields.labels]
     type = "enum-set"
     description = "Workflow flags that cut across areas"
@@ -128,6 +147,9 @@ default_column = "backlog-lo"
       value = "approved"
       color = "#4ade80"
       description = "Concept and open decisions both settled. Safe for an agent to implement without asking."
+  [custom_fields.seen_in]
+    type = "free-set"
+    description = "Each version somebody saw the bug in, such as 0.40.0 or 0.40.1-dev. `zeno --version` prints it."
   [custom_fields.tags]
     type = "free-set"
     description = "Ad-hoc markers, not project doctrine - unlike labels, anything goes here"

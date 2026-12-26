@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Says which nightly could become the stable release, and what stands in the way of the newer ones.
+
+The candidate is the newest nightly that has been used for long enough and has no known serious bug that the
+stable release lacks. packaging/stable-candidate.toml says how long is enough. It reads:
+
+- the releases on GitHub
+- the bugs on the Kan board, by their fields `blocks_stable`, `introduced_in`, `seen_in` and `fixed_in`
+- the days each version was used, from `zeno telemetry` on this machine and the SSH machines it copies from
+- which versions have a QA report, ~/.zeno-qa/<run>/report-<version>.md
+
+It changes nothing. `./release promote <version>` is what promotes one.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tomllib
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+CHECKOUT = Path(__file__).resolve().parent.parent
+SETTINGS = CHECKOUT / "packaging/stable-candidate.toml"
+QA_RUNS = Path.home() / ".zeno-qa"
+# As a tag, `zeno --version` or a person writes one.
+VERSION = re.compile(r"(?:v|zeno )?(\d+)\.(\d+)\.(\d+)(?:-dev)?$")
+# The first release whose usage records name its version.
+RECORDS_ITS_VERSION = (0, 41, 0)
+# Longer than a nightly waits, and short enough that reading the records stays quick.
+USE_READ_DAYS = 60
+
+
+def number(version):
+    """`0.40.0` as numbers to compare. A development build counts as the release it is numbered after."""
+    found = VERSION.match(version or "")
+    return tuple(int(part) for part in found.groups()) if found else None
+
+
+class Bug:
+    def __init__(self, card):
+        def read(field, text):
+            version = number(text)
+            if text and not version:
+                raise ValueError(f"{card['id']} says {field} is {text!r}, which is not a version such as 0.41.0")
+            return version
+
+        self.card, self.title = card["id"], card["title"]
+        self.introduced = read("introduced_in", card.get("introduced_in"))
+        self.seen = [read("seen_in", text) for text in card.get("seen_in") or [] if text]
+        self.fixed = read("fixed_in", card.get("fixed_in"))
+        self.unnamed_fix = card["column"] == "done" and not self.fixed
+
+    def is_in(self, version):
+        """Whether `version` has the bug, as far as anybody has found out."""
+        if self.fixed and version >= self.fixed:
+            return False
+        return self.introduced is None or version >= self.introduced
+
+    def is_known_in(self, version):
+        """Whether somebody established that `version` has the bug."""
+        if not self.is_in(version):
+            return False
+        return any(first <= version for first in [self.introduced, *self.seen] if first)
+
+    def why(self):
+        if self.unnamed_fix:
+            return "it is done, and fixed_in does not say in which version"
+        if self.introduced is None:
+            return "nobody has worked out which version introduced it"
+        return "not fixed" if not self.fixed else f"fixed in {dotted(self.fixed)}"
+
+
+def dotted(version):
+    return ".".join(map(str, version))
+
+
+def days_of_use(records, min_records_per_day):
+    """The versions used on each day that saw enough use, from the records of every machine.
+
+    A machine's version is the one its latest snapshot named. What came before its first is left out.
+    """
+    running, held = {}, Counter()
+    for record in sorted(records, key=lambda record: record["ts_ms"]):
+        machine, event = record.get("machine"), record["event"]
+        if event.get("kind") == "config_snapshot" and number(event.get("zeno_version")):
+            running[machine] = number(event["zeno_version"])
+        if machine in running:
+            day = datetime.fromtimestamp(record["ts_ms"] / 1000).date()
+            held[day, machine, running[machine]] += 1
+    return {(day, version) for (day, _, version), count in held.items() if count >= min_records_per_day}
+
+
+def judge(nightly, stable, bugs, used, settings, now):
+    """What there is to say about one nightly. It qualifies when nothing is in its way."""
+    version = nightly["version"]
+    in_the_way = []
+    measured = version >= RECORDS_ITS_VERSION
+    if measured:
+        # A later nightly holds this one's code, so its use counts for this one too.
+        days = len({day for day, of in used if of >= version})
+    else:
+        days = (now - nightly["published_at"]) // timedelta(days=1)
+    if days < settings["min_used_days"]:
+        said = "used on" if measured else "out for"
+        in_the_way.append(f"{said} {days} of {settings['min_used_days']} days")
+    blockers = [bug for bug in bugs if bug.is_in(version) and not bug.is_known_in(stable)]
+    in_the_way += [f"{bug.card} {bug.title} ({bug.why()})" for bug in blockers]
+    return {
+        "version": dotted(version),
+        "published_at": nightly["published_at"].isoformat(),
+        "days": days,
+        "days_are": "used" if measured else "since_release",
+        "qa_reports": nightly["qa_reports"],
+        "blockers": [bug.card for bug in blockers],
+        "in_the_way": in_the_way,
+    }
+
+
+def choose(stable, nightlies, bugs, used, settings, now):
+    """Every nightly newer than `stable`, newest first, and the newest with nothing in its way."""
+    newer = sorted(
+        (nightly for nightly in nightlies if nightly["version"] > stable),
+        key=lambda nightly: nightly["version"], reverse=True)
+    judged = [judge(nightly, stable, bugs, used, settings, now) for nightly in newer]
+    candidate = next((one["version"] for one in judged if not one["in_the_way"]), None)
+    return {"stable": dotted(stable), "candidate": candidate, "nightlies": judged}
+
+
+def unjudged(cards, since):
+    """The bugs filed since stable came out that nobody has called serious or not."""
+    since_ms = since.timestamp() * 1000
+    return [
+        {"card": card["id"], "title": card["title"], "column": card["column"]}
+        for card in cards
+        if card.get("type") == "bug" and not card.get("blocks_stable") and card["created_at_millis"] >= since_ms
+    ]
+
+
+def printed(answer):
+    lines = [f"Stable is {answer['stable']}."]
+    if not answer["nightlies"]:
+        return "\n".join([*lines, "No nightly is newer."])
+    lines.append(f"The candidate is {answer['candidate']}." if answer["candidate"] else "No nightly qualifies yet.")
+    for one in answer["nightlies"]:
+        held = "used on" if one["days_are"] == "used" else "its use was not recorded; out for"
+        lines += ["", f"{one['version']}: {held} {one['days']} day{'' if one['days'] == 1 else 's'}"]
+        lines += [f"  in the way: {what}" for what in one["in_the_way"]]
+        lines += [f"  QA report: {report}" for report in one["qa_reports"]] or ["  no QA report"]
+    if answer["unjudged"]:
+        lines += ["", "Bugs filed since stable came out that nobody has judged (blocks_stable is not set):"]
+        lines += [f"  {bug['card']} {bug['title']} [{bug['column']}]" for bug in answer["unjudged"]]
+    return "\n".join(lines)
+
+
+def ran(what, *command):
+    try:
+        return subprocess.run(command, cwd=CHECKOUT, check=True, stdout=subprocess.PIPE, text=True).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"stable-candidate: could not read {what}: {error}\n"
+                 "Impact: a candidate chosen without it could be wrong, so none was chosen.\n"
+                 f"Run this by hand to see why: {' '.join(command)}")
+
+
+def qa_reports(version):
+    return sorted(str(report) for report in QA_RUNS.glob(f"*/report-{dotted(version)}.md"))
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--json", action="store_true", help="answer as JSON")
+    arguments = parser.parse_args()
+
+    settings = tomllib.loads(SETTINGS.read_text())
+    releases = json.loads(ran(
+        "the releases on GitHub", "gh", "release", "list", "--limit", "100",
+        "--json", "tagName,isPrerelease,isLatest,isDraft,publishedAt"))
+    cards = json.loads(ran("the board", "kan", "list", "--json"))["cards"]
+    exported = ran(
+        "the record of use", "zeno", "telemetry", "export", "--no-window", "--since", f"{USE_READ_DAYS}d")
+
+    out = [release for release in releases if not release["isDraft"] and number(release["tagName"])]
+    for release in out:
+        release["version"] = number(release["tagName"])
+        release["published_at"] = datetime.fromisoformat(release["publishedAt"].replace("Z", "+00:00"))
+        release["qa_reports"] = qa_reports(release["version"])
+    stable = next((release for release in out if release["isLatest"]), None)
+    if stable is None:
+        sys.exit("stable-candidate: GitHub names no latest release, so there is no stable one to compare with.")
+
+    try:
+        bugs = [Bug(card) for card in cards if card.get("blocks_stable") == "yes"]
+    except ValueError as error:
+        sys.exit(f"stable-candidate: {error}.\n"
+                 "Impact: which versions have that bug is not known, so no candidate was chosen. Correct the card.")
+    answer = choose(
+        stable["version"],
+        [release for release in out if release["isPrerelease"]],
+        bugs,
+        days_of_use(map(json.loads, exported.splitlines()), settings["min_records_per_day"]),
+        settings,
+        datetime.now(timezone.utc),
+    )
+    answer["unjudged"] = unjudged(cards, stable["published_at"])
+    print(json.dumps(answer, indent=2) if arguments.json else printed(answer))
+
+
+if __name__ == "__main__":
+    main()

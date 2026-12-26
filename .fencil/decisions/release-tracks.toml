@@ -18,3 +18,21 @@ why = "Promoting the ZIP people already ran avoids testing a second build. Relea
   date = 2026-12-22
   quote = "Yeah, okay, this more or less sounds good. ... I'm not so interested in thinking hard about downgrading. Maybe let's not do that for now. Let's instead just focus on the nightly and stable tracks and automating, picking which nightly to promote to stable"
   note = "On a proposal to publish every release as a prerelease, promote one to stable by the age and blocker rule with a weekly prompt, and later build a downgrade command."
+
+[[revisions]]
+id = "zrj69u4a"
+base = "aryoasmg"
+date = 2026-12-26
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Every release is a nightly, published as a GitHub prerelease. Promoting an existing nightly makes it stable: the same ZIP becomes GitHub's Latest release. There is no separate version numbering or stable line of development. The candidate is the newest nightly that has been used on at least two days and has no known serious bug that the current stable lacks. Use of a later nightly counts for the earlier ones it contains. A serious bug is a crash or hang; lost panes, agents, saved state or input; a failed upgrade; or serious harm to a core function that many people's work with Zeno would depend on. Each nightly gets a QA run before it is released, whose findings become cards. The owner confirms each promotion, and is asked after a triage of the board rather than on a schedule. Moving back to an older version is not supported for now."
+why = "Promoting the ZIP people already ran avoids testing a second build. Stable should trail the nightly by a day or two of real use: upgrades between real versions and a window full of busy agents have shown bugs that sandboxed QA does not reach, and an age in days says nothing about whether anybody ran the version. Promotion follows triage because the rule depends on bugs being judged and tied to versions, which is what triage does. Rejected: five days of age and a weekly prompt, which held a good version back and asked before new reports had been read; tagging a version on GitHub to start the process; and a stable branch with its own fixes, which needs backports and a second release line."
+change = "Two days of use replace five days of age, a question after triage replaces the weekly prompt, and a serious bug includes harm to a core function."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-26
+  quote = "Okay, this all sounds good. Yes for number one ... just one slight addendum on the definition of a serious issue ... anything that really harms core functionality of Zeno ... that is important to their workflow"
+  note = "On a proposal to run QA before each nightly, use it for two days, and offer promotion after triage, which said that it replaces the 5-day age and the weekly prompt. Said privately."

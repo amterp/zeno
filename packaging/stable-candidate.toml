@@ -1,0 +1,7 @@
+# When a nightly may become the stable release. tools/stable-candidate reads this at each run.
+
+# On how many days a nightly, or a later one that contains it, has to have been used.
+min_used_days = 2
+
+# How many usage records make a day one of use. A day with an agent or two at work holds hundreds.
+min_records_per_day = 100
