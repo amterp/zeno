@@ -390,3 +390,32 @@ fn a_pane_that_cannot_resume_a_session_does_not_keep_it_from_one_that_can() {
     daemon.until_agent("p2", proto::AgentState::Idle);
     assert_eq!(record(&snapshot(&mut control), "p2").session.as_deref(), Some("s-13"));
 }
+
+/// The shell takes the command and cannot run it, which only the agent's absence says.
+#[test]
+fn a_pane_that_gave_way_can_be_restarted_again_after_its_command_failed() {
+    let mut daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    agent_in(&daemon, &mut control, "p1", "--model sonnet", "s-14");
+    agent_in(&daemon, &mut control, "p2", &format!("{HELPER} --model opus"), "s-14");
+    let mut control = upgraded(&mut daemon, &mut control);
+    gave_way(&mut control, "p2", "p1");
+    let (agent, away) = (daemon.agent_path(), daemon.root().join("claude-away"));
+    std::fs::rename(&agent, &away).unwrap();
+    close(&mut control, "p1");
+    let restart_once_p1_ended = |control: &mut Control| {
+        until_some("p2's restart to be taken", || {
+            (control.ask(restart_of("p2")).answer.outcome() == proto::Outcome::Done).then_some(())
+        });
+    };
+    restart_once_p1_ended(&mut control);
+    std::fs::rename(&away, &agent).unwrap();
+    daemon.advance(RESUME_KEPT);
+
+    restart_once_p1_ended(&mut control);
+
+    until_some("p2's agent to be found", || {
+        record(&snapshot(&mut control), "p2").harness.is_some().then_some(())
+    });
+    assert_eq!(record(&snapshot(&mut control), "p2").session.as_deref(), Some("s-14"));
+}

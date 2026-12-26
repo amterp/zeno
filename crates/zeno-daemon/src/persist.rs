@@ -609,15 +609,14 @@ impl Resume {
         manifests.is_some_and(|manifests| self.without_own_argument(manifests).is_some())
     }
 
-    /// Whether `other` is of the same session: a harness and its variants share their sessions, and
-    /// another harness can give one of its own the same id.
+    /// Whether `other` is of the same session. Another harness can give one of its own the same id.
     pub(crate) fn same_session(
         &self,
         other: &Resume,
         manifests: Option<&zeno_detect::Manifests>,
     ) -> bool {
         self.session == other.session
-            && crate::session::same_harness(manifests, &self.agent, Some(&other.agent))
+            && crate::session::shares_sessions(manifests, &self.agent, &other.agent)
     }
 
     /// This resume as it starts the agent.

@@ -1455,7 +1455,8 @@ pub(crate) struct TerminalPane {
     pub(crate) helper_group: Option<i32>,
     /// The resume this pane came back without running, another pane having its session
     /// (`session::Session::gives_way`). Saved, and what restarting the pane's agent runs once no
-    /// other pane has the session. Forgotten when an agent starts here.
+    /// other pane has the session. Forgotten only when an agent starts here, since what a restart
+    /// types can fail.
     pub(crate) gave_way: Option<crate::persist::Resume>,
     /// The resume of the agent that last left this pane, which the state file still holds
     /// (`session::RESUME_KEPT_AFTER_AGENT_LEFT`). Not handed over: a daemon that took the pane
