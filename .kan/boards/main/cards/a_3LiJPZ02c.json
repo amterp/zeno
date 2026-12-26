@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3OGLbNSYO",
+      "body": "Landed in 8a2e9dfbb.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294868498
+    }
+  ],
   "created_at_millis": 1797918226200,
   "creator": "Alexander Terp",
   "description": "Press cmd+f in a pane about ten columns wide and type a longer search. The pane clips the find bar to its own width: the first seven characters show, and the insertion point, the rest of the text, the match count and the buttons are out of sight. Zooming the pane shows them.\n\nTwo of two on 2026-12-21, in a pane narrowed with cmd+ctrl+shift+left.\n\nDone when the insertion point is always visible while typing a search, whatever the pane's width. The count and the buttons can go first.",
   "id": "a_3LiJPZ02c",
-  "position": "b7d",
+  "position": "YdL",
   "provenance": "agent-approved",
   "title": "In a very narrow pane, Find hides the cursor and its controls",
   "type": "bug",
-  "updated_at_millis": 1797918226200,
+  "updated_at_millis": 1798294868948,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797918226200}
+    {"field":"column","value":"backlog-lo","at":1797918226200},
+    {"field":"column","value":"done","at":1798294868948}
   ]
 }

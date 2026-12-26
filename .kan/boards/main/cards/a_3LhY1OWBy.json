@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3OGM8HLIp",
+      "body": "Landed in f5d350e28.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294888891
+    }
+  ],
   "created_at_millis": 1797916404839,
   "creator": "Alexander Terp",
   "description": "Leave a plugin's question open over the Quick Terminal and save another theme: the question keeps the old colors until it is closed. The windows' own questions change. `QuickTerminalController` holds a `PluginPrompts` of its own that Core.swift does not recolor.\n\nDone when it takes the new theme's colors while open.",
   "id": "a_3LhY1OWBy",
-  "position": "b7b",
+  "position": "Ycs",
   "provenance": "agent-approved",
   "title": "A plugin's question over the Quick Terminal keeps the old theme's colors",
   "type": "bug",
-  "updated_at_millis": 1797916404839,
+  "updated_at_millis": 1798294889312,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797916404839}
+    {"field":"column","value":"backlog-lo","at":1797916404839},
+    {"field":"column","value":"done","at":1798294889312}
   ]
 }

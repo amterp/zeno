@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Gewrrv2P",
@@ -18,19 +18,26 @@
       "body": "2026-12-25: the owner approved this. Closing a pane also closes idle helpers of its helpers, and lists the ones still working before closing anything. A forked agent does not take over the original's helpers.",
       "author": "Alexander Terp",
       "created_at_millis": 1798256515015
+    },
+    {
+      "id": "c_3OGLNkFqm",
+      "body": "Landed in 6cbb8b2cf, fdb967274.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294860049
     }
   ],
   "created_at_millis": 1797171392614,
   "creator": "Alexander Terp",
   "description": "Two related helper-ownership gaps observed on Zeno 0.33.0:\n\n1. When a builder helper spawned two nested reviewer helpers in its temporary worktree and the lead closed the builder (`zeno pane close`) and deleted its worktree, both nested child helpers kept running for 26 min in an orphaned `\u003cbuilder\u003e's helpers` tab with `(cannot read the screen)` and a deleted cwd, invisible under the lead pane.\n2. When a fork of an orchestrator pane came up holding the original orchestrator's 7 helpers as its own and was later closed with `zeno pane close`, those 7 helpers were orphaned until rescued with `zeno pane adopt --helpers-of \u003cid\u003e --parent \u003corig\u003e`.\n\nOptions to settle: cascade-close owned helpers on `zeno pane close` (or warn / add `--cascade`), reparent nested helpers to their grandparent on close, and prevent a forked pane from taking over its parent's helpers. From tooling feedback a_3F3fLbCXr.",
   "id": "a_3GewrKkm2",
-  "position": "Zu",
+  "position": "YdX",
   "provenance": "approved",
   "title": "Closing a pane with nested helpers orphans them, and a forked pane can take over its parent's helpers",
   "type": "enhancement",
-  "updated_at_millis": 1798256515016,
+  "updated_at_millis": 1798294860477,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797171392614},
-    {"field":"column","value":"next","at":1798256514805}
+    {"field":"column","value":"next","at":1798256514805},
+    {"field":"column","value":"done","at":1798294860477}
   ]
 }

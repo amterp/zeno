@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "done",
   "comments": [
     {
       "id": "c_3NPnp2qF3",
@@ -24,20 +24,27 @@
       "body": "2026-12-25: the owner approved own_arguments as a key in a harness's manifest.",
       "author": "Alexander Terp",
       "created_at_millis": 1798256509939
+    },
+    {
+      "id": "c_3OGLTVSVx",
+      "body": "Landed in 45c8e9b95.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294863612
     }
   ],
   "created_at_millis": 1798164691227,
   "creator": "Alexander Terp",
   "description": "Claude Code runs its own binary again as a computer-use helper, and Zeno took that for the agent. The fix keeps one entry in `HELPER_ARGUMENTS` in `crates/zeno-detect/src/identify.rs`, so a harness added by a user cannot do the same.\n\nProposed: `own_arguments = [\"--computer-use-helper\"]` at the top of `manifest.toml`, meaning \"this binary with one of these as its first argument is a helper, not a session\".\n\nNeeds the owner: it is a new public key. Recommendation: wait until a second harness needs it.",
   "id": "a_3NNj5nLxs",
-  "position": "Zz",
+  "position": "YdS",
   "provenance": "approved",
   "title": "A harness manifest cannot say which of its processes are helpers",
   "type": "enhancement",
-  "updated_at_millis": 1798256509939,
+  "updated_at_millis": 1798294864033,
   "history": [
     {"field":"column","value":"ideas","at":1798164691227},
     {"field":"column","value":"backlog-hi","at":1798169639817},
-    {"field":"column","value":"in-progress","at":1798256509718}
+    {"field":"column","value":"in-progress","at":1798256509718},
+    {"field":"column","value":"done","at":1798294864033}
   ]
 }

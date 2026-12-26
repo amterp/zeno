@@ -8,26 +8,33 @@
   "blocked_by": [
     "a_3NzBKnlNE"
   ],
-  "column": "next",
+  "column": "done",
   "comments": [
     {
       "id": "c_3O0FmFOMI",
       "body": "2026-12-25: the owner said to start this now.",
       "author": "Alexander Terp",
       "created_at_millis": 1798256512113
+    },
+    {
+      "id": "c_3OGLkSV9Q",
+      "body": "Landed in c3831f3b3.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294874129
     }
   ],
   "created_at_millis": 1798253958787,
   "creator": "Alexander Terp",
   "description": "The live tiers run only when somebody remembers to. Harnesses release several times a week, and only the ones in daily use get noticed when an update changes a screen or a hook.\n\nOn a schedule, install the newest version of each supported harness somewhere of its own, never over the person's copy, run its live tier, and when one fails file a card with the version and what failed, or comment on the open one. A pass records the version it passed on. Each run spends a few model turns, so weekly is enough, and one run at a time.",
   "id": "a_3NzBLhupz",
-  "position": "Zy",
+  "position": "YdD",
   "provenance": "approved",
   "title": "Run each supported harness's live check on a schedule, against its newest version",
   "type": "feature",
-  "updated_at_millis": 1798256512113,
+  "updated_at_millis": 1798294874545,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798253958787},
-    {"field":"column","value":"next","at":1798256511896}
+    {"field":"column","value":"next","at":1798256511896},
+    {"field":"column","value":"done","at":1798294874545}
   ]
 }

@@ -5,26 +5,33 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "done",
   "comments": [
     {
       "id": "c_3O0Fq21yb",
       "body": "2026-12-25: the owner decided that a window closes when its last pane or tab is dragged away.",
       "author": "Alexander Terp",
       "created_at_millis": 1798256514463
+    },
+    {
+      "id": "c_3OGLY1VWg",
+      "body": "Landed in 87f4c2234.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294866413
     }
   ],
   "created_at_millis": 1796804258139,
   "creator": "Alexander Terp",
   "description": "Dragging a window's only pane onto another window (a_3E1uj7pon), like moving its last tab away, leaves the source window open in its empty state. Decide whether an emptied window should close itself instead. Follow-on from a_3E1uj7pon.",
   "id": "a_3EAu0x4YE",
-  "position": "Zv",
+  "position": "YdO",
   "provenance": "approved",
   "title": "Close a window automatically when its last pane or tab is dragged away",
   "type": "enhancement",
-  "updated_at_millis": 1798256514463,
+  "updated_at_millis": 1798294866829,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796804258139},
-    {"field":"column","value":"next","at":1798256514246}
+    {"field":"column","value":"next","at":1798256514246},
+    {"field":"column","value":"done","at":1798294866829}
   ]
 }

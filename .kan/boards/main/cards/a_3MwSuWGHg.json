@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MwSv6p94",
       "body": "2026-12-24: agent-approved. It fixes a defect. No interface, format or dependency. Minor.",
       "author": "Alexander Terp",
       "created_at_millis": 1798099720842
+    },
+    {
+      "id": "c_3OGM3b3pb",
+      "body": "Landed in 061f3810c.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294885999
     }
   ],
   "created_at_millis": 1798099720637,
   "creator": "Alexander Terp",
   "description": "An overlay card sets its shadow on its layer (`OverlayCard.swift`), as a floating pane did. AppKit clears a layer's shadow when the view's appearance changes, so an open card probably loses its shadow when the theme goes from dark to light or back. Not checked in a running window.\n\nThe floating pane now sets the shadow on the view, which AppKit keeps.",
   "id": "a_3MwSuWGHg",
-  "position": "b8K",
+  "position": "Ycw",
   "provenance": "agent-approved",
   "title": "An open overlay card may lose its shadow when the theme changes",
   "type": "bug",
-  "updated_at_millis": 1798099720842,
+  "updated_at_millis": 1798294886432,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1798099720637}
+    {"field":"column","value":"backlog-lo","at":1798099720637},
+    {"field":"column","value":"done","at":1798294886432}
   ]
 }

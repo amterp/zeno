@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3OGM9TcZ3",
+      "body": "Landed in e46b3f7ee.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294889638
+    }
+  ],
   "created_at_millis": 1797913018856,
   "creator": "Alexander Terp",
   "description": "With `max_stack_height_pct` and `max_window_coverage_pct` at 90, a long accepted card is taller than the window. Its title and close control sit above the window's top edge and its text runs on below. At the default limits the same card folds into a Show button.\n\nDone when a card always leaves its close control in reach, whatever the limits.\n\nFound by QA on 2026-12-21 (f036).",
   "id": "a_3Lg7wfYjE",
-  "position": "b7T",
+  "position": "Ycr",
   "provenance": "agent-approved",
   "title": "With raised [plugin_ui] limits, a long card runs past the window and hides its close control",
   "type": "bug",
-  "updated_at_millis": 1797913018856,
+  "updated_at_millis": 1798294890120,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797913018856}
+    {"field":"column","value":"backlog-lo","at":1797913018856},
+    {"field":"column","value":"done","at":1798294890120}
   ]
 }

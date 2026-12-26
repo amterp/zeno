@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3OGLq8PVd",
+      "body": "Landed in f2afacd5f.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294877644
+    }
+  ],
   "created_at_millis": 1798120864394,
   "creator": "Alexander Terp",
   "description": "While output arrives, copy mode keeps the view where the cursor is, and leaving it has the pane follow its output again. Two cases found in review, both reproduced only against the core:\n\n1. **A program switches to the alternate screen while a view is held.** Leaving copy mode there cannot scroll the primary screen, so once the program exits the pane is still scrolled up and does not follow its output. Any key typed into the pane puts it right.\n2. **Scrollback is full and a page of it is dropped between reading the grid and scrolling.** The row number then names other text, so the view lands away from the cursor, and the next sync does not correct it. Selections avoid this by passing history rows resolved under the renderer's lock; the scroll would need the same from libghostty, or a second read afterwards that corrects it once.",
   "id": "a_3N5KxMC8L",
-  "position": "b8O",
+  "position": "Yd8",
   "provenance": "agent-approved",
   "title": "Copy mode's hold on the view misses two rare cases",
   "type": "bug",
-  "updated_at_millis": 1798120864394,
+  "updated_at_millis": 1798294878073,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1798120864394}
+    {"field":"column","value":"backlog-lo","at":1798120864394},
+    {"field":"column","value":"done","at":1798294878073}
   ]
 }

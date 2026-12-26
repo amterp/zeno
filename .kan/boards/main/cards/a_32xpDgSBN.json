@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "done",
   "comments": [
     {
       "id": "c_32xprh2tC",
@@ -18,19 +18,26 @@
       "body": "2026-12-25: the owner approved zeno pane close --after-turn.",
       "author": "Alexander Terp",
       "created_at_millis": 1798256515613
+    },
+    {
+      "id": "c_3OGLMcNQt",
+      "body": "Landed in 6cbb8b2cf.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294859340
     }
   ],
   "created_at_millis": 1795147694183,
   "creator": "Alexander Terp",
   "description": "A Codex agent asked to finish its turn and close its own pane tried a detached `pane wait --until idle` followed by `pane close`; the pane stayed open, cause unknown. A daemon-held close-on-idle (say `pane close --after-turn`) would let an agent finish its reply and close its pane in one command. New interface, so an idea until the owner takes it up. From tooling feedback a_32FvAUBy1.",
   "id": "a_32xpDgSBN",
-  "position": "Zt",
+  "position": "YdY",
   "provenance": "approved",
   "title": "Close a pane once its agent's turn ends",
   "type": "feature",
-  "updated_at_millis": 1798256515613,
+  "updated_at_millis": 1798294859750,
   "history": [
     {"field":"column","value":"uncommitted","at":1795147694183},
-    {"field":"column","value":"next","at":1798256515360}
+    {"field":"column","value":"next","at":1798256515360},
+    {"field":"column","value":"done","at":1798294859750}
   ]
 }

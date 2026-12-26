@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "next",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3OGLWvdSZ",
+      "body": "Landed in b40ad2b2e.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294865731
+    }
+  ],
   "created_at_millis": 1798256517588,
   "creator": "Alexander Terp",
   "description": "A healthy shell pane and a working canvas read Unknown in the sidebar and in the pane's header, which looks like a fault. Show nothing there when no agent state applies. Keep Unknown for a pane whose agent's state cannot be read, and keep what the CLI and API answer as it is.\n\nThe owner's reason: the interface has too many words, and this is a chance to clear some out. Split from a_3E7pb7JP7.",
   "id": "a_3O0FuqJlp",
-  "position": "a4",
+  "position": "YdP",
   "provenance": "approved",
   "title": "Show no state label on a pane that has no agent",
   "type": "enhancement",
-  "updated_at_millis": 1798256517588,
+  "updated_at_millis": 1798294866148,
   "history": [
-    {"field":"column","value":"next","at":1798256517588}
+    {"field":"column","value":"next","at":1798256517588},
+    {"field":"column","value":"done","at":1798294866148}
   ]
 }

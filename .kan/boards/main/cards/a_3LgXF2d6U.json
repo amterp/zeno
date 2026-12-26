@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
   "comments": [
     {
       "id": "c_3NUi8bRqA",
       "body": "The tour's part is done: the Help item reads Zeno Tour. The narrow conversation was reworked for a_3LcfTAW1H; check what is left of this card against a new picture.",
       "author": "Alexander Terp",
       "created_at_millis": 1798181337330
+    },
+    {
+      "id": "c_3OGLmgyAB",
+      "body": "Landed in 42a3161f6, 90b0c63dd, 03d79f438.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294875506
     }
   ],
   "created_at_millis": 1797913991291,
   "creator": "Alexander Terp",
   "description": "Found by QA on 2026-12-21:\n\n- A conversation in a very narrow and short split shows no messages at all (f045).\n- A long unbroken line in a message's code block is drawn with hyphens where it wraps, which are not in the message, so what is read cannot be typed (f047).\n- The Help menu offers Start Zeno Tour for a paused tour, and not Resume (f048).",
   "id": "a_3LgXF2d6U",
-  "position": "b7X",
+  "position": "YdB",
   "provenance": "agent-approved",
   "title": "Three small drawing and wording faults in narrow conversations and the tour",
   "type": "bug",
-  "updated_at_millis": 1798181337330,
+  "updated_at_millis": 1798294875936,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797913991291}
+    {"field":"column","value":"backlog-lo","at":1797913991291},
+    {"field":"column","value":"done","at":1798294875936}
   ]
 }
