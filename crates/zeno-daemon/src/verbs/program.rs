@@ -143,13 +143,9 @@ fn guards_fail(shared: &Arc<Shared>, intent: &Intent) -> Option<Posted> {
         }
     }
     if guards.unless.contains(&Unless::OutOfReach) {
-        let between: Vec<String> = if between.is_empty() {
-            std::iter::once(&program.author).chain(to).cloned().collect()
-        } else {
-            between.clone()
-        };
         let delivery = delivery.map(carry::delivery_of);
-        if messages::out_of_reach(shared, to, group.as_deref(), &between, delivery) {
+        if messages::out_of_reach(shared, &program.author, to, group.as_deref(), between, delivery)
+        {
             return Some(Posted::ended(Ending::guard(GuardWord::OutOfReach)));
         }
     }

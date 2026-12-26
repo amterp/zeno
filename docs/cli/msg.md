@@ -116,15 +116,17 @@ Every message belongs to one group, and every group has one log. `join --group G
 creating it if it does not exist. Group names are unique regardless of case: with `review`
 there, `Review` is refused, because on macOS the two would be one file.
 
-A post names its group with `--group`. Without one it goes to the one group its author and
-addressees share; if they share none, to a group of exactly them, named from their names sorted
-and joined by `+` (`builder+critic`), created on first use. A member on another machine counts by
-its own name there, and a name already taken by a group holding anyone else gets `-2`, `-3`. A post that fits several groups, or
-an unaddressed post from someone in several, is refused until it says which.
+A post with `--group` goes to that group's log. Use the group named in a wake when replying
+to the conversation that woke you. With `--group`, `--to A,B` picks who is woken, and everyone
+in the group can still read the post. An unaddressed post wakes every member but its author
+unless the group's policy says otherwise.
 
-`--to A,B` decides who is woken, never who may read: every member of the group can read every
-message in it. An unaddressed post wakes every member but its author, unless the group's policy
-says otherwise.
+Without `--group`, an addressed post uses a conversation containing exactly the author and
+the named recipients. This applies to `--to @human` and to several names in one `--to`. If
+there is no match, Zeno makes a group with the participants' names sorted and joined by `+`,
+such as `builder+critic`. If that name already belongs to a group with extra members, the new
+group gets a suffix such as `-2`. Zeno asks for `--group` if several groups have exactly those participants
+or if you send an unaddressed post while you belong to several groups.
 
 **`--to` takes a pane too**, by its callsign, `otter`, such as the one `zeno pane new` prints,
 by a name somebody gave it, or by its id (`zeno docs overview`). An agent in that pane need not
@@ -835,9 +837,11 @@ from the other:
   new`.
 - **`--to` reaches the other machine.** A name or pane nobody on this machine goes by is asked
   of each linked machine, or of the one `name@machine` names. A pane there means whoever is in
-  it, so `--to p2w3r07bsd` reaches the agent in it as `src@devenv` once it has joined as `src`. A post to someone who shares no
-  group with you makes the group of the two of you on your machine, as on one machine: the
-  laptop's `builder+critic` is `builder+critic@your-laptop` on the devenv. A pane named this way
+  it, so `--to p2w3r07bsd` reaches the agent in it as `src@devenv` once it has joined as `src`.
+  A post that needs a new direct conversation creates it on your machine. The laptop's
+  `builder+critic` is `builder+critic@your-laptop` on the devenv. When an existing direct
+  conversation is kept elsewhere, its daemon checks membership again before posting.
+  If that daemon cannot check the member list, an implicit post is refused. A pane named this way
   becomes a participant on its own machine and is rung there. The other machine shows it by its
   callsign with the machine, `otter@devenv (p2w3r07bsd@devenv)`, as the machine with the pane
   says it, and names a group made for it by the callsign, `builder+otter`. `group add` finds
@@ -882,7 +886,7 @@ from the other:
   own: an agent there that addresses `@human` means you, and your own shell there is you as the
   laptop's member. The devenv sends to the laptop, where your cursors are, whatever it cannot do
   for you there: reading, waiting, joining, leaving, making a group, posting in a group kept
-  elsewhere or in a new group of two, changing a group kept on the laptop, and anything about a
+  elsewhere or in a new direct conversation, changing a group kept on the laptop, and anything about a
   group it holds nothing of. The laptop does it and answers in its own names, `review@devenv`
   for the devenv's `review`. So `zeno msg post --to <pane>` from a devenv shell reaches the
   agent in that pane. With no link to the laptop up, these are refused, `human_elsewhere`,

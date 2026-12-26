@@ -22,3 +22,20 @@ One shared log lets late joiners and the human follow the full conversation whil
   date = 2026-09-26
   source = "docs/mip/0004-agent-messaging.md"
   note = "MIP-4 Decision 2 and sections 2 and 4 define shared append-only group logs, ungrouped routing, read cursors, and the stale-context guard."
+
+[[revisions]]
+id = "pk8q25cx"
+base = "33zp6cgn"
+date = 2026-12-26
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "An addressed post without --group chooses a conversation whose members are exactly the author and the named recipients, making one if needed. This includes multiple recipients and @human. With --group, all members can read the post and addressing decides who wakes. No addressees still means the author's only group if none was named. A linked group owner rechecks the member set before appending an implicit addressed post. Read cursors and the guard still apply to the chosen group, with the existing exemption for @human."
+why = "Sending an addressed handoff could disclose it in a larger shared conversation. Matching the full member set keeps the existing group log and lets agents explicitly pick a shared conversation when replying to a wake."
+change = "Select the whole intended recipient set before routing an implicit addressed post."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-12-25
+  note = "Kan a_32xp7YCeM records approval for --to with one recipient to use a conversation containing just the two participants. Multiple recipients, wake replies, and linked enforcement are implementation choices."

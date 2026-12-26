@@ -47,10 +47,10 @@ code. No compliments, thanks, summaries of what others said (they can read it), 
 help later - you will not be around later. Say "concern: X" or "decision: X, because Y", and
 flag it when the discussion is circling.
 
-**Address on purpose.** `--to NAME` wakes only NAME; an unaddressed post wakes whom the group's
-policy rings for you. In a directed council a member addresses the director, or `@human` for
-something only a person can decide; the policy refuses anything else, and the refusal says
-whom you may address.
+**Address on purpose.** Include `--group` on a council post. Add `--to NAME` to wake one member,
+or leave it off to wake whom the group's policy rings for you. In a directed council, address
+the director, or `@human` for something only a person can decide. A refusal names whom the
+policy lets you address.
 
 ## Directing
 

@@ -196,6 +196,9 @@ impl Peer {
             Refusal::AddresseeNotInGroup { name: n, group: g } => {
                 Refusal::AddresseeNotInGroup { name: name(n), group: group(g) }
             }
+            Refusal::GroupMembersChanged { group: g } => {
+                Refusal::GroupMembersChanged { group: group(g) }
+            }
             Refusal::Unread { group: g, count } => Refusal::Unread { group: group(g), count },
             Refusal::NoSuchQuestion { group: g, question } => {
                 Refusal::NoSuchQuestion { group: group(g), question }
@@ -287,6 +290,8 @@ pub enum Call {
         answering: Option<Answering>,
         cursor: u64,
         head: u64,
+        #[serde(default)]
+        require_exact_members: bool,
         /// The program that made the post, and its id for it, which the home remembers.
         operation: Option<Box<Operation>>,
         /// The participant whose pane a post by the human came through, as the asker writes it.
@@ -992,6 +997,7 @@ impl<S: Store> Messaging<S> {
         };
         let addressees =
             self.addressees(&author, draft.to, draft.found, group.as_deref(), presence)?;
+        let require_exact_members = group.is_none() && !addressees.is_empty();
         let key = match group {
             Some(key) => key,
             None => match self.shared_group(&author, &addressees)? {
@@ -1020,6 +1026,7 @@ impl<S: Store> Messaging<S> {
         let call = Call::Post {
             cursor: self.cursor(&author, &key),
             head: self.head_of(&key),
+            require_exact_members,
             group: base(&key),
             author,
             to: addressees,
@@ -1707,6 +1714,7 @@ impl<S: Store> Messaging<S> {
                 answering,
                 cursor,
                 head,
+                require_exact_members,
                 operation,
                 via_pane,
                 about_pane,
@@ -1723,6 +1731,7 @@ impl<S: Store> Messaging<S> {
                     answering,
                     cursor,
                     head,
+                    require_exact_members,
                     operation,
                     via_pane,
                     about_pane,
@@ -1988,6 +1997,7 @@ impl<S: Store> Messaging<S> {
             answering,
             cursor,
             head,
+            require_exact_members,
             operation,
             via_pane,
             about_pane,
@@ -2010,6 +2020,12 @@ impl<S: Store> Messaging<S> {
             return refused(refusal);
         }
         let caught = |service: &Self| service.since(&group, head).ok();
+        if require_exact_members && !self.group_has_only(&group, &author, &addressees) {
+            return Reply::Refused {
+                refusal: Refusal::GroupMembersChanged { group: group.clone() },
+                caught: caught(self),
+            };
+        }
         let from = Some(peer.name.as_str());
         let via_pane = via_pane.map(|name| peer.inward(&name));
         let content = Content {
@@ -2219,6 +2235,7 @@ struct Forwarded {
     answering: Option<Answering>,
     cursor: u64,
     head: u64,
+    require_exact_members: bool,
     operation: Option<Box<Operation>>,
     via_pane: Option<String>,
     about_pane: Option<String>,

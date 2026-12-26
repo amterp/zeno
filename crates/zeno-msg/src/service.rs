@@ -1970,6 +1970,28 @@ impl<S: Store> Messaging<S> {
         self.shared_by(&everyone)
     }
 
+    /// The destination and delivery for a guarded post that names recipients alone. This
+    /// looks up the same group as the post without making one.
+    pub fn addressed_conversation(
+        &mut self,
+        caller: &Caller,
+        to: &[String],
+        presence: &dyn Presence,
+    ) -> Result<(Option<String>, Vec<String>, Delivery), Refusal> {
+        let author = self.acting(caller, presence)?;
+        let to = self.addressees(&author, to, &[], None, presence)?;
+        let group = self.shared_group(&author, &to)?;
+        let delivery = if let Some(group) = &group {
+            self.groups[group].policy.delivery
+        } else {
+            let everyone: Vec<&str> =
+                std::iter::once(author.as_str()).chain(to.iter().map(String::as_str)).collect();
+            let name = self.pair_name(&everyone)?;
+            self.group_delivery(&name).unwrap_or_else(|| self.group_defaults.resolve(None).delivery)
+        };
+        Ok((group, to, delivery))
+    }
+
     /// The participant `name` means, as a post `between` takes it.
     pub fn party_named(&mut self, name: &str, presence: &dyn Presence) -> String {
         let explicit_name = self
@@ -4248,9 +4270,15 @@ impl<S: Store> Messaging<S> {
         Ok(())
     }
 
-    /// The one group of the author's that every addressee is in, or with no addressees the
-    /// author's only group; nothing when there is none (MIP-4, section 2; Fencil:
-    /// messaging-shared-log-and-stale-guard).
+    pub(crate) fn group_has_only(&self, group: &str, author: &str, addressees: &[String]) -> bool {
+        self.groups[group]
+            .members
+            .iter()
+            .all(|member| member == author || addressees.contains(member))
+    }
+
+    /// The group with exactly the author and addressees. With no addressees, look for the
+    /// author's only group.
     pub(crate) fn shared_group(
         &self,
         author: &str,
@@ -4262,6 +4290,7 @@ impl<S: Store> Messaging<S> {
             .filter(|group| {
                 let members = &self.groups[group].members;
                 addressees.iter().all(|name| members.contains(name))
+                    && (addressees.is_empty() || self.group_has_only(group, author, addressees))
             })
             .collect();
         match shared.as_slice() {

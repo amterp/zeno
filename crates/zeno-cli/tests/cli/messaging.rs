@@ -91,13 +91,13 @@ fn posting_as_another_name_does_not_rebind_the_callers_pane() {
 
     daemon.type_into(
         "p1",
-        &format!("hook-run /usr/bin/env -u ZENO_PANE -u ZENO_PANE_TOKEN -u CLAUDE_CODE_MESSAGING_SOCKET {path} msg post --as temporary --to lead alias-post"),
+        &format!("hook-run /usr/bin/env -u ZENO_PANE -u ZENO_PANE_TOKEN -u CLAUDE_CODE_MESSAGING_SOCKET {path} msg post --as temporary --group review --to lead alias-post"),
     );
     assert_eq!(hook(1), "hook-run 6");
     assert!(ok(&zeno(&daemon, &["msg", "read", "--as", "lead"])).contains("alias-post"));
     daemon.type_into("p1", &format!("hook-run {path} msg read --group review"));
     assert_eq!(hook(2), "hook-run 0");
-    daemon.type_into("p1", &format!("hook-run {path} msg post --to lead pane-post"));
+    daemon.type_into("p1", &format!("hook-run {path} msg post --group review --to lead pane-post"));
     let posted = hook(3);
     let stderr = daemon.root().join("home/fake-agent-hook-said");
     assert_eq!(posted, "hook-run 6", "{}", std::fs::read_to_string(stderr).unwrap_or_default());

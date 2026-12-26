@@ -6737,6 +6737,8 @@ message PeerCall {
     optional string via_pane = 23;
     // Since 1.20. The pane a program's post is about (`Entry.Message.about_pane`).
     optional string about_pane = 24;
+    // Since 1.30. Refuse if the group holds anyone besides the author and addressees.
+    bool require_exact_members = 25;
   }
 
   message Since {
