@@ -1244,13 +1244,7 @@ fn window_forget_can_recover_after_a_tab_part_already_closed() {
         zeno_harness::requests::tab(Request::Close(Close { tab: "already-closed".into() }));
     expect(&mut control, old_part, proto::Outcome::Done);
     assert_eq!(tabs_of(&get(&mut control), "window-2"), ["spare", "already-closed"]);
-    until_some("the remaining shell to be idle", || {
-        snapshot(&mut control)
-            .panes
-            .iter()
-            .any(|pane| pane.pane == "pane-of-spare" && pane.rest.is_some())
-            .then_some(())
-    });
+    until_text(&mut control, "pane-of-spare", "$");
 
     let forget = Verb::WindowForget(WindowTarget { window: "window-2".into() });
     let answer = workspace_verb(&mut daemon.api(), "forget", forget);
