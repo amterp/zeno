@@ -1806,6 +1806,7 @@ fn intent_from(
         "close" => Intent::Close {
             pane: needs_pane(pane)?,
             with_parent: opts.flag("with_parent")?,
+            after_turn: opts.flag("after_turn")?,
             guards: opts.guards(now_ms)?,
         },
         "post" => post_intent(pane, opts, now_ms)?,

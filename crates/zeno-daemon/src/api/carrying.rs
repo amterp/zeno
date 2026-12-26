@@ -454,6 +454,7 @@ mod tests {
                     pane: "p1".to_string(),
                     with_parent,
                     guards,
+                    ..Default::default()
                 })),
             })),
             ..api::Request::default()

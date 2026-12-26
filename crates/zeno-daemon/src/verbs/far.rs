@@ -800,8 +800,12 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
                 force: *force,
             })
         }
-        Intent::Close { pane, with_parent, .. } => {
-            verb_try::Verb::Close(verb_try::Close { pane: pane.clone(), with_parent: *with_parent })
+        Intent::Close { pane, with_parent, after_turn, .. } => {
+            verb_try::Verb::Close(verb_try::Close {
+                pane: pane.clone(),
+                with_parent: *with_parent,
+                after_turn: *after_turn,
+            })
         }
         Intent::Post {
             body,
@@ -1022,9 +1026,12 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
             force: send.force,
             guards,
         },
-        verb_try::Verb::Close(close) => {
-            Intent::Close { pane: close.pane, with_parent: close.with_parent, guards }
-        }
+        verb_try::Verb::Close(close) => Intent::Close {
+            pane: close.pane,
+            with_parent: close.with_parent,
+            after_turn: close.after_turn,
+            guards,
+        },
         verb_try::Verb::GroupNew(new) => group_intent(Asked::GroupNew(new), guards)?,
         verb_try::Verb::GroupSet(set) => group_intent(Asked::GroupSet(set), guards)?,
         verb_try::Verb::GroupMembers(asked) => group_intent(Asked::GroupMembers(asked), guards)?,

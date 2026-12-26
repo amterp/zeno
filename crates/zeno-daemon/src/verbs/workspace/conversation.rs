@@ -114,7 +114,7 @@ pub(super) fn close(
     };
     match here {
         Some(Ok(())) => Ok(Ending::done()),
-        Some(Err(_)) => Err(refused(Reason::NoPane, format!("pane {pane} has closed"))),
+        Some(Err(ending)) => Err(ending),
         None => close_elsewhere(verbs, use_id, pane, deadline),
     }
 }
@@ -131,7 +131,7 @@ fn close_elsewhere(
     let give_up_after_ms = u64::try_from(wait.as_millis()).ok();
     let no_answer = format!("the machine holding pane {pane} did not say whether it closed");
     let guards = Guards { give_up_after_ms, ..Guards::default() };
-    let intent = Intent::Close { pane, with_parent: false, guards };
+    let intent = Intent::Close { pane, with_parent: false, after_turn: false, guards };
     let calling = verbs.call_for_program(ASKER, &use_id.0, intent);
     if let Some(ending) = calling.called.ending {
         return Ok(ending);

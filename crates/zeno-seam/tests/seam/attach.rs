@@ -1087,6 +1087,7 @@ fn the_window_follows_and_drives_the_tree() {
     assert_ok(&answer(request::Payload::ClosePane(ClosePane {
         daemon_id: String::new(),
         pane_id: doomed.clone(),
+        ..Default::default()
     })));
     // Waited for, unlike the splits. The daemon's events reach the mirror before its answer,
     // but a close moves no keyboard, so nothing republishes the view inside the request: the
@@ -1102,6 +1103,7 @@ fn the_window_follows_and_drives_the_tree() {
     let reason = refusal(request::Payload::ClosePane(ClosePane {
         daemon_id: String::new(),
         pane_id: doomed.clone(),
+        ..Default::default()
     }));
     assert!(
         reason.contains(&format!("holds a pane called {doomed}")),

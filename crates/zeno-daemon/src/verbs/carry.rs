@@ -240,6 +240,11 @@ pub(super) fn carry(
             };
             queued(pane, shared.lock().ask_ready_line(pane, asked, unless(Unless::Pending)))
         }
+        Intent::Close { with_parent: true, after_turn: true, .. } => {
+            Carried::Ended(Ending::refused(Reason::Invalid).with(Detail::Explanation {
+                message: "a close takes either with_parent or after_turn".into(),
+            }))
+        }
         Intent::Close { pane, with_parent: true, .. } => {
             close_with_parent(verbs, shared, use_id, pane, intent)
         }
@@ -260,11 +265,17 @@ fn act(
         return Carried::Ended(ending);
     }
     match intent {
+        Intent::Close { pane, after_turn: true, .. } => {
+            let queued = shared.lock().queue_close_expecting(pane, &intent.guards().expect);
+            if queued.outcome == zeno_verbs::Outcome::Done {
+                shared.doorbell.nudge();
+            }
+            Carried::Ended(queued)
+        }
         Intent::Close { pane, .. } => {
             match shared.lock().close_expecting(pane, &intent.guards().expect) {
                 Ok(()) => Carried::Ended(Ending::done()),
-                Err(Ok(word)) => Carried::Ended(Ending::guard(word)),
-                Err(Err(reason)) => Carried::Ended(ending_for(reason, None)),
+                Err(ending) => Carried::Ended(ending),
             }
         }
         Intent::Post { .. } | Intent::Ring { .. } => {

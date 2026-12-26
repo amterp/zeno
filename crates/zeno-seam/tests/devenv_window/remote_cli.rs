@@ -58,7 +58,11 @@ fn lua_from_a_devenv_pane_reaches_both_daemons_and_owns_its_watch() {
 
     assert_ok(&dialed(
         &socket,
-        request::Payload::ClosePane(ClosePane { daemon_id: "devenv".into(), pane_id: pane }),
+        request::Payload::ClosePane(ClosePane {
+            daemon_id: "devenv".into(),
+            pane_id: pane,
+            ..Default::default()
+        }),
     ));
     until_within(
         "the workstation watcher to leave when the devenv pane closes for good",
@@ -101,6 +105,7 @@ fn a_reopened_devenv_shell_keeps_browser_routing_and_new_shells_get_the_config()
         request::Payload::ClosePane(ClosePane {
             daemon_id: "devenv".into(),
             pane_id: pane.clone(),
+            ..Default::default()
         }),
     ));
     let reopened = dialed(

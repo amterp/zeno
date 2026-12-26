@@ -1,0 +1,14 @@
+id = "pane-close-active-helpers"
+question = "How does an explicit pane close handle active helper descendants?"
+tags = ["daemon", "helpers", "panes"]
+paths = ["crates/zeno-daemon/src/session/helpers.rs", "crates/zeno-daemon/src/session/panes.rs", "Sources/ZenoMac/CloseQuestion.swift"]
+
+[[revisions]]
+id = "9cduaf95"
+date = 2026-12-26
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A pane close from the CLI or API refuses and names active helpers at any depth. From the window, the confirmation names the active helpers that will keep running if the person closes the parent. The daemon refuses if another helper has become active since the confirmation was shown."
+why = "Stopping a parent can hide its helper descendants from the person who asked for the close. Refusing an unattended command keeps the parent and its helpers visible together until the helpers are idle, while a person who sees the exact blockers can close the parent."

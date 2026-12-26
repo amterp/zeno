@@ -1405,6 +1405,7 @@ impl TerminalPane {
 #[derive(Debug)]
 pub(crate) struct TerminalPane {
     pub(crate) io: Arc<PaneIo>,
+    pub(crate) close_after_turn: Option<CloseAfterTurn>,
     /// The write end of a pipe the reader and writer also poll. Dropping it ends them both,
     /// which is how a pane lets go of its master without closing a descriptor another thread
     /// is using.
@@ -1810,6 +1811,7 @@ impl Pane {
                 compaction: Compaction::default(),
                 compaction_start_generation: None,
                 ready: crate::ready_line::Ready::default(),
+                close_after_turn: None,
                 session_id: None,
                 session_group: None,
                 confirms_prompts: false,
@@ -1840,6 +1842,13 @@ impl Pane {
             terminal.hang_up(&self.record.pane, reason);
         }
     }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CloseAfterTurn {
+    pub(crate) session: Option<String>,
+    pub(crate) by: String,
+    pub(crate) linked_author: Option<String>,
 }
 
 /// A resume whose agent left its pane, and when the state file stops holding it.

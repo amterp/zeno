@@ -600,7 +600,12 @@ pub(crate) fn close(window: WindowId, daemon: &str, pane: &str, group: &str) -> 
         }
         return Response::noted("no conversation pane to close");
     };
-    let intent = BackendIntent::ClosePane { pane: target.pane, by: None };
+    let intent = BackendIntent::ClosePane {
+        pane: target.pane,
+        by: None,
+        after_turn: false,
+        accepted_helpers: Vec::new(),
+    };
     crate::handler::relayed(
         super::submit(window, &target.daemon, &intent, super::Keyboard::Follows)
             .map(|_| Response::ok()),

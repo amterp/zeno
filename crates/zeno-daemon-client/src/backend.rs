@@ -574,10 +574,18 @@ impl BackendChannel for DaemonBackend {
                 };
                 Ok(Outcome { canvas_revision: Some(written.revision), ..Outcome::default() })
             }
-            BackendIntent::ClosePane { pane, by } => {
+            BackendIntent::ClosePane { pane, by, after_turn, accepted_helpers } => {
+                if after_turn {
+                    self.speaks_since(
+                        proto::version::CLOSE_AFTER_TURN,
+                        "close a pane after its turn",
+                    )?;
+                }
                 self.pane_request(pane_request::Request::Close(pane_request::Close {
                     pane: pane.to_string(),
                     by: by.map(|by| by.to_string()).unwrap_or_default(),
+                    after_turn,
+                    accepted_helpers,
                 }))?;
                 done
             }

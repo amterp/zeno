@@ -239,7 +239,7 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
         }
         Some(request::Payload::ClosePane(close)) => {
             let pane = named(&close.pane_id, "closed")?;
-            respond(close_pane(&socket, pane, &request.from_pane)?)
+            respond(close_pane(&socket, pane, &request.from_pane, close.after_turn)?)
         }
         Some(request::Payload::OpenCanvas(open)) => {
             let from = caller(&request, environment);
@@ -1421,13 +1421,25 @@ fn set_pane_color(socket: &Path, pane: &str, color: &str) -> Result<Response, Tr
 }
 
 /// Closes `pane`, as the agent in `by` when the request came from a pane.
-fn close_pane(socket: &Path, pane: &str, by: &str) -> Result<Response, Trouble> {
-    let answer = asked(
-        socket,
-        pane_service(daemon_proto::pane_request::Request::Close(
-            daemon_proto::pane_request::Close { pane: pane.to_string(), by: by.to_string() },
-        )),
-    )?;
+fn close_pane(socket: &Path, pane: &str, by: &str, after_turn: bool) -> Result<Response, Trouble> {
+    let request = pane_service(daemon_proto::pane_request::Request::Close(
+        daemon_proto::pane_request::Close {
+            pane: pane.to_string(),
+            by: by.to_string(),
+            after_turn,
+            ..Default::default()
+        },
+    ));
+    let answer = if after_turn {
+        asked_of_one_since(
+            socket,
+            request,
+            daemon_proto::version::CLOSE_AFTER_TURN,
+            "close a pane after its turn",
+        )?
+    } else {
+        asked(socket, request)?
+    };
     Ok(match answer.outcome() {
         daemon_proto::Outcome::NotThere => not_held(socket, pane, "closed"),
         _ => changed(answer),
