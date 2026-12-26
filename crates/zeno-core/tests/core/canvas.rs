@@ -440,3 +440,32 @@ fn a_scroll_is_to_one_place_or_by_pages() {
         assert!(CanvasScroll::parse(place, pages).is_err(), "{place:?} {pages:?}");
     }
 }
+
+#[test]
+fn markdown_keeps_generic_types_and_known_html_tags() {
+    let source = concat!(
+        "Returns Vec<String>, Option<i32>, Vec<S>, and Result<Option, Error>.\n\n",
+        "<String>\n\n",
+        "<details>\n<summary>More</summary>\n\n",
+        "Inside details: Map<Key, u64>.\n\n",
+        "</details>\n",
+    );
+    let page = canvas::render(
+        &CanvasDocument {
+            kind: CanvasDocumentKind::Markdown,
+            bytes: source.as_bytes().to_vec(),
+            title: "Types".into(),
+        },
+        CanvasPolicyMode::default(),
+    )
+    .unwrap();
+    assert!(page.html.contains("Vec&lt;String&gt;"), "{}", page.html);
+    assert!(page.html.contains("Option&lt;i32&gt;"), "{}", page.html);
+    assert!(page.html.contains("Vec&lt;S&gt;"), "{}", page.html);
+    assert!(page.html.contains("Result&lt;Option, Error&gt;"), "{}", page.html);
+    assert!(page.html.contains("&lt;String&gt;"), "{}", page.html);
+    assert!(page.html.contains("<details>"), "{}", page.html);
+    assert!(page.html.contains("<summary>More</summary>"), "{}", page.html);
+    assert!(page.html.contains("Map&lt;Key, u64&gt;"), "{}", page.html);
+    assert!(page.html.contains("</details>"), "{}", page.html);
+}
