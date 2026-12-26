@@ -156,9 +156,17 @@ fn restarting_a_pane_that_runs_only_the_helper_brings_the_agent_back() {
     let shown = resume_of(&mut control);
     assert!(shown.ends_with("claude --model opus --resume s-3"), "what a restart runs: {shown}");
 
-    let asked = expect(&mut control, restart(), proto::Outcome::Done);
+    // As the window asks: a helper has no prompt that could hold a draft.
+    let asking = pane(pane_request::Request::Restart(pane_request::Restart {
+        pane: "p1".to_string(),
+        refuse_with_draft: true,
+        ..Default::default()
+    }));
+    let asked = expect(&mut control, asking, proto::Outcome::Done);
 
-    let typed = restarted(&asked).typed;
+    let restarted = restarted(&asked);
+    assert_eq!(restarted.program, "claude", "the agent is named, not the helper");
+    let typed = restarted.typed;
     assert!(typed.ends_with("--model' 'opus' '--resume' 's-3'") && !typed.contains(HELPER));
     daemon.until_agent("p1", proto::AgentState::Idle);
     let resume = resume_of(&mut control);

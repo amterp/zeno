@@ -1113,10 +1113,11 @@ impl Session {
             else {
                 return Err(Reply::refused(Unrestartable::NoSession.said(name, "its agent")));
             };
-            let agent = pane.record.harness.clone().unwrap_or_else(|| "its agent".to_string());
             let Some(resume) = &terminal.resume else {
-                return Err(Reply::refused(Unrestartable::NoResume.said(name, &agent)));
+                let agent = pane.record.harness.as_deref().unwrap_or("its agent");
+                return Err(Reply::refused(Unrestartable::NoResume.said(name, agent)));
             };
+            let agent = pane.record.harness.as_ref().unwrap_or(&resume.agent).clone();
             let helper = || {
                 terminal
                     .helper_group

@@ -425,7 +425,9 @@ impl Restarting {
             guard,
             ..
         } = self;
+        // A helper being ended in its agent's place has no prompt to hold a draft.
         if refuse_with_draft
+            && helper.is_none()
             && target.group.is_some()
             && matches!(
                 crate::messages::prompt::look(&target.io, &program, &shared.detecting, false),
