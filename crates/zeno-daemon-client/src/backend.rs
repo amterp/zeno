@@ -15,10 +15,11 @@ use zeno_core::Key;
 use zeno_core::canvas::{CanvasDocumentKind, CanvasRead, ScriptErrors};
 use zeno_core::input::{InputEvent, InputSink, NotSent};
 use zeno_core::intent::{
-    ActionCaller, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards, Directory,
-    ExpectedSession, Grid, InTree, LuaRan, LuaScript, LuaWatch, LuaWatched, MoveDestination,
-    NewPane, NewPaneBody, Outcome, PanePlacement, PluginActionOutcome, PluginActionStep,
-    PluginAnswer, PluginLinkClick, PluginPrompt, Refusal, Reopened, Restarted, Side,
+    ActionCaller, ActiveHelper, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards,
+    Directory, ExpectedSession, Grid, InTree, LuaRan, LuaScript, LuaWatch, LuaWatched,
+    MoveDestination, NewPane, NewPaneBody, Outcome, PanePlacement, PluginActionOutcome,
+    PluginActionStep, PluginAnswer, PluginLinkClick, PluginPrompt, Refusal, Reopened, Restarted,
+    Side,
 };
 use zeno_core::mirror::Mirror;
 use zeno_core::mirror::backend::{PaneId, TabId};
@@ -195,9 +196,21 @@ impl DaemonBackend {
             {
                 Ok(answer)
             }
-            proto::Outcome::Refused | proto::Outcome::Unspecified => {
-                Err(Refusal::Declined(answer.reason))
-            }
+            proto::Outcome::Refused => Err(match answer.detail {
+                Some(answer::Detail::CloseBlocked(blocked)) => Refusal::CloseBlocked {
+                    detail: answer.reason,
+                    helpers: blocked
+                        .helpers
+                        .into_iter()
+                        .map(|helper| ActiveHelper {
+                            pane: PaneId::new(helper.pane),
+                            name: helper.name,
+                        })
+                        .collect(),
+                },
+                _ => Refusal::Declined(answer.reason),
+            }),
+            proto::Outcome::Unspecified => Err(Refusal::Declined(answer.reason)),
         }
     }
 

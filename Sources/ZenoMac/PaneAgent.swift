@@ -76,7 +76,6 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
   /// `unreachable`.
   public var state: String
   public var programStatus: [ProgramStatus] = []
-  var hasPendingWork = false
   public var displayProgramStatusID: String?
   var decorations: [Zeno_PaneDecoration] = []
 
@@ -183,7 +182,6 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
     adapter = changed.adapter
     markableUnread = changed.markableUnread
     decorations = changed.decorations
-    hasPendingWork = !changed.episodes.pending.isEmpty
     let programs = changed.programStatus
     displayProgramStatusID = programs.hasDisplayID ? programs.displayID : nil
     programStatus = programs.records.map {

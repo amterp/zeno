@@ -2406,6 +2406,7 @@ public enum Core {
   public static func closePane(
     daemonID: String = "", paneID: String = "",
     acceptedHelpers: [String] = [],
+    confirmHelpers: (@MainActor @Sendable ([Zeno_Failure.ActiveHelper]) -> Void)? = nil,
     then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
   ) {
     var close = Zeno_ClosePane()
@@ -2422,7 +2423,15 @@ public enum Core {
           $0.closePane.paneID = $1.pane.pane
         } : nil,
       movesKeyboard: true
-    ) { then(refusal($0)) }
+    ) { outcome in
+      if let confirmHelpers, case .answered(.failure(let failure), _) = outcome,
+        !failure.activeHelpers.isEmpty
+      {
+        confirmHelpers(failure.activeHelpers)
+      } else {
+        then(refusal(outcome))
+      }
+    }
   }
 
   /// Reports that nothing is painting a pane any more.

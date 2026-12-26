@@ -26,7 +26,7 @@ fn parent_closing(orphan: Option<&proto::PaneOrphan>) -> Option<u64> {
 }
 
 impl Session {
-    pub(super) fn active_descendants(&self, pane: &str, accepted: &[String]) -> Vec<String> {
+    pub(super) fn active_descendants(&self, pane: &str) -> Vec<proto::close_blocked::Helper> {
         let linked = self.api.linked.pane_records();
         let unreachable = self.api.linked.out_of_reach();
         let mut children = HashMap::<&str, Vec<(&str, &str, bool)>>::new();
@@ -65,12 +65,15 @@ impl Session {
         while let Some(parent) = visit.pop() {
             for (helper, label, busy) in children.remove(parent).into_iter().flatten() {
                 visit.push(helper);
-                if busy && !accepted.iter().any(|accepted| accepted == helper) {
-                    blockers.push(label.to_string());
+                if busy {
+                    blockers.push(proto::close_blocked::Helper {
+                        pane: helper.to_string(),
+                        name: label.to_string(),
+                    });
                 }
             }
         }
-        blockers.sort_unstable();
+        blockers.sort_unstable_by(|a, b| (&a.name, &a.pane).cmp(&(&b.name, &b.pane)));
         blockers
     }
 

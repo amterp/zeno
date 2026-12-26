@@ -1923,48 +1923,30 @@ extension ZenoWindow {
     ask(CloseQuestion.tab(roster), while: Self.holds(tab: tab), then: closeIt)
   }
 
-  /// Closes a pane by its key, asking first when it runs an agent. The one place the keyboard
-  /// and every pane menu close a pane through, and not `zeno pane close`, which agents drive.
+  /// Asks before ending the pane's own agent. The daemon reports any active helpers when the
+  /// close reaches it, including helpers that have no open window.
   func close(pane: PaneKey) {
-    let windows = Windows.all.compactMap { $0 as? ZenoWindow }
-    var children: [String: [Roster.Pane]] = [:]
-    var seen = Set<PaneKey>()
-    for window in windows {
-      for row in window.roster.panes + window.roster.hiddenPanes
-      where !row.parent.isEmpty && seen.insert(row.key).inserted {
-        children[row.parent, default: []].append(row)
-      }
+    ask(CloseQuestion.pane(namedPane(pane)), while: Self.holds(pane: pane)) { [weak self] in
+      self?.requestClose(pane: pane, acceptedHelpers: [])
     }
-    var activeHelpers: [Roster.Pane] = []
-    let activeStates: Set<String> = [
-      "working", "waiting", "sent", "blocked", "stuck", "unreachable", "restarting",
-    ]
-    var visit = [pane.pane]
-    while let parent = visit.popLast() {
-      for helper in children.removeValue(forKey: parent) ?? [] {
-        visit.append(helper.key.pane)
-        guard let agent = windows.lazy.compactMap({ $0.agents[helper.key] }).first else { continue }
-        if agent.hasPendingWork || activeStates.contains(agent.state)
-          || activeStates.contains(agent.displayState)
-          || (!helper.agent.isEmpty && agent.state == "unknown")
-        {
-          activeHelpers.append(helper)
+  }
+
+  private func requestClose(pane: PaneKey, acceptedHelpers: [String]) {
+    speaking {
+      Core.closePane(
+        daemonID: pane.daemon, paneID: pane.pane, acceptedHelpers: acceptedHelpers,
+        confirmHelpers: { [weak self] helpers in
+          guard let self else { return }
+          let question = CloseQuestion.activeHelpers(
+            helpers.map(\.name), pane: namedPane(pane)?.label ?? pane.pane)
+          ask(question, while: Self.holds(pane: pane)) { [weak self] in
+            self?.requestClose(pane: pane, acceptedHelpers: helpers.map(\.paneID))
+          }
         }
+      ) { [weak self] why in
+        if let why { self?.tell(PaneRefusal.close, why) }
       }
     }
-    activeHelpers.sort { $0.label < $1.label }
-    let question = CloseQuestion.pane(namedPane(pane), activeHelpers: activeHelpers)
-    let acceptedHelpers = question == nil ? [] : activeHelpers.map(\.key.pane)
-    let closeIt = { [weak self] in
-      guard let self else { return }
-      speaking {
-        Core.closePane(daemonID: pane.daemon, paneID: pane.pane, acceptedHelpers: acceptedHelpers) {
-          [weak self] why in
-          if let why { self?.tell(PaneRefusal.close, why) }
-        }
-      }
-    }
-    ask(question, while: Self.holds(pane: pane), then: closeIt)
   }
 
   private func ask(

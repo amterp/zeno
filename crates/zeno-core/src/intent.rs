@@ -704,8 +704,7 @@ pub struct Restarted {
 ///
 /// Mostly prose to hand back to whoever asked, because there is usually no second thing to
 /// try: a refused split is a split that did not happen, and the honest response is to say so
-/// rather than to answer as though it had. Two kinds are different, and are why this is not
-/// just a string.
+/// rather than to answer as though it had. A few replies carry facts the window can act on.
 ///
 /// A request whose state already holds is a success, not one of these (`architecture.md`,
 /// degradation).
@@ -729,6 +728,9 @@ pub enum Refusal {
     /// with, so whoever asked can find it or close it rather than ask for a second.
     Unanswered { detail: String, made: Option<PaneId> },
 
+    /// A fresh list of active helpers for the window to confirm before retrying.
+    CloseBlocked { detail: String, helpers: Vec<ActiveHelper> },
+
     /// Anything else. The request did not happen, and saying so is all there is to do.
     Declined(String),
 }
@@ -739,6 +741,7 @@ impl Refusal {
         match self {
             Refusal::NotThere(detail)
             | Refusal::Unanswered { detail, .. }
+            | Refusal::CloseBlocked { detail, .. }
             | Refusal::Declined(detail) => detail,
         }
     }
@@ -748,6 +751,12 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.detail())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveHelper {
+    pub pane: PaneId,
+    pub name: String,
 }
 
 /// How big a pane's terminal is, in cells: the size its program last saw.
