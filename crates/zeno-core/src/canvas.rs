@@ -448,7 +448,10 @@ pub fn render(document: &CanvasDocument, mode: CanvasPolicyMode) -> Result<Canva
             let source = from_utf8(&document.bytes)?;
             let options = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
             let mut page = page_start(&document.title, MARKDOWN_STYLE);
-            html::push_html(&mut page, highlighted(Parser::new_ext(source, options)));
+            html::push_html(
+                &mut page,
+                highlighted(escape_unknown_html(Parser::new_ext(source, options))),
+            );
             finish_page(page)
         }
         CanvasDocumentKind::Html => {
@@ -660,6 +663,166 @@ fn is_network_url(url: &str) -> bool {
         || ["http:", "https:"].iter().any(|scheme| {
             url.get(..scheme.len()).is_some_and(|head| head.eq_ignore_ascii_case(scheme))
         })
+}
+
+/// Standard lowercase HTML element names allowed through raw in Markdown. Unknown tags such as
+/// `Vec<String>` or `Option<i32>` are escaped as text instead of disappearing in the web view.
+const KNOWN_HTML_TAGS: &[&str] = &[
+    "a",
+    "abbr",
+    "address",
+    "area",
+    "article",
+    "aside",
+    "audio",
+    "b",
+    "base",
+    "bdi",
+    "bdo",
+    "blockquote",
+    "body",
+    "br",
+    "button",
+    "canvas",
+    "caption",
+    "cite",
+    "code",
+    "col",
+    "colgroup",
+    "data",
+    "datalist",
+    "dd",
+    "del",
+    "details",
+    "dfn",
+    "dialog",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "embed",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "header",
+    "hgroup",
+    "hr",
+    "html",
+    "i",
+    "iframe",
+    "img",
+    "input",
+    "ins",
+    "kbd",
+    "label",
+    "legend",
+    "li",
+    "link",
+    "main",
+    "map",
+    "mark",
+    "menu",
+    "meta",
+    "meter",
+    "nav",
+    "noscript",
+    "object",
+    "ol",
+    "optgroup",
+    "option",
+    "output",
+    "p",
+    "picture",
+    "pre",
+    "progress",
+    "q",
+    "rp",
+    "rt",
+    "ruby",
+    "s",
+    "samp",
+    "script",
+    "search",
+    "section",
+    "select",
+    "slot",
+    "small",
+    "source",
+    "span",
+    "strong",
+    "style",
+    "sub",
+    "summary",
+    "sup",
+    "svg",
+    "table",
+    "tbody",
+    "td",
+    "template",
+    "textarea",
+    "tfoot",
+    "th",
+    "thead",
+    "time",
+    "title",
+    "tr",
+    "track",
+    "u",
+    "ul",
+    "var",
+    "video",
+    "wbr",
+];
+
+fn is_known_html(raw: &str) -> bool {
+    let trimmed = raw.trim_start_matches(is_html_whitespace);
+    if trimmed.starts_with("<!--") {
+        return true;
+    }
+    let Some(rest) = trimmed.strip_prefix('<') else {
+        return false;
+    };
+    let rest = rest.strip_prefix('/').unwrap_or(rest);
+    let end =
+        rest.find(|c: char| is_html_whitespace(c) || matches!(c, '/' | '>')).unwrap_or(rest.len());
+    KNOWN_HTML_TAGS.binary_search(&&rest[..end]).is_ok()
+}
+
+fn escape_unknown_html<'a>(
+    events: impl Iterator<Item = Event<'a>>,
+) -> impl Iterator<Item = Event<'a>> {
+    let mut html_block_known: Option<bool> = None;
+    events.map(move |event| match event {
+        Event::Start(Tag::HtmlBlock) => {
+            html_block_known = None;
+            event
+        }
+        Event::End(TagEnd::HtmlBlock) => {
+            html_block_known = None;
+            event
+        }
+        Event::Html(raw) => {
+            let known = *html_block_known.get_or_insert_with(|| is_known_html(&raw));
+            if known { Event::Html(raw) } else { Event::Text(raw) }
+        }
+        Event::InlineHtml(raw) => {
+            if is_known_html(&raw) {
+                Event::InlineHtml(raw)
+            } else {
+                Event::Text(raw)
+            }
+        }
+        other => other,
+    })
 }
 
 /// The parser's events with each fenced block in a known language carrying its code as
