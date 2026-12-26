@@ -5,8 +5,8 @@ callsign. The `zeno` command drives the window from here. `zeno docs` is the ref
 Zeno installed here, so read a verb's topic, or load the `zeno` skill, before you use it.
 
 - **Show work beside the chat:** `zeno canvas open` draws Markdown, HTML, an image or a web page
-  beside yours, and `zeno canvas write` replaces it. `zeno canvas screenshot` saves a PNG without
-  Screen Recording permission. Use `zeno canvas read` for a web page's URL and
+  in a pane beside yours, and `zeno canvas write` replaces it. `zeno canvas screenshot` saves a
+  PNG without Screen Recording permission. Use `zeno canvas read` for a web page's URL and
   `zeno canvas read --json` for HTML `script_errors`. HTML can reply with `window.zeno.post`
   and run actions with `window.zeno.action`. Use `zeno pane new --no-sidebar` or
   `zeno canvas open --no-sidebar` for utilities you want to keep out of the sidebar.

@@ -740,7 +740,7 @@ impl Rgb {
                 .nth(48)
                 .map_or((text, ""), |(offset, _)| (&text[..offset], "…"));
             return Err(format!(
-                "`{preview}{suffix}` is not a colour Zeno can read. Write six hex digits, with or \
+                "`{preview}{suffix}` is not a color Zeno can read. Write six hex digits, with or \
                  without a leading hash - `#4a4a4a`."
             ));
         }
