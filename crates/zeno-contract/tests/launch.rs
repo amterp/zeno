@@ -2011,6 +2011,24 @@ fn unsettled(records: &[Value]) -> Option<String> {
              that believes it is showing them"
         ));
     }
+    // A pane whose window closed and reopened has a second bridge, and all of the above was
+    // already true of its first.
+    let latest = |name: &str, pane: &str| {
+        of(records, name)
+            .filter(|record| pane_of(record).as_deref() == Some(pane))
+            .filter_map(|record| record["mono_ns"].as_u64())
+            .max()
+    };
+    let starting: Vec<&String> = wanted
+        .iter()
+        .filter(|pane| latest("bridge.painted", pane) < latest("bridge.started", pane))
+        .collect();
+    if !starting.is_empty() {
+        return Some(format!(
+            "{starting:?} got another bridge, and that one has not painted, so they show at most \
+             what the one before it drew"
+        ));
+    }
     None
 }
 
@@ -2026,10 +2044,13 @@ fn pane_problem(records: &[Value]) -> Option<String> {
 /// A bridge names itself in `process` rather than repeating the pane on every record, and its
 /// first write is reported at once rather than at the end of an interval.
 fn painted(records: &[Value]) -> BTreeSet<String> {
-    of(records, "bridge.painted")
-        .filter_map(|record| record["process"].as_str()?.strip_prefix("bridge:"))
-        .map(str::to_string)
-        .collect()
+    of(records, "bridge.painted").filter_map(pane_of).collect()
+}
+
+/// The pane a record is about: the one it names, or the one whose bridge wrote it.
+fn pane_of(record: &Value) -> Option<String> {
+    field(record, "pane")
+        .or_else(|| record["process"].as_str()?.strip_prefix("bridge:").map(str::to_string))
 }
 
 /// The panes a published tree names: `columns(p1*, rows(p2*, p3*@0.5)@0.5)` names three.
