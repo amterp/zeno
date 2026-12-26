@@ -29,8 +29,8 @@ pub use detector::{
     UnreadableReason, UnreadableScreen,
 };
 pub use identify::{
-    Probe, agent_arguments, agent_process, agent_program, identify_in_job, identify_process, probe,
-    server_of,
+    Probe, agent_arguments, agent_process, agent_program, helper_in_front, identify_in_job,
+    identify_process, probe, server_of,
 };
 pub use manifest::{
     Detection, ENGINE_VERSION, Explanation, Input, Manifest, Pass, Prompt, RegionText, RuleReading,

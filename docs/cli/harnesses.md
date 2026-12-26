@@ -149,7 +149,8 @@ A hook reports a compaction, typed or automatic, once Antigravity's transcript r
   a harness runs its own binary under for work that is not a session (detection engine 13). Codex's
   lists its Linux sandbox, which every command the model runs goes through, so the model's own
   `report --waiting` from its shell counts as the pane's rather than a nested Codex's
-  (`zeno docs limits`).
+  (`zeno docs limits`). `own_arguments` lists the first arguments of a helper that keeps the harness's
+  name, as Claude Code's `--computer-use-helper` does (detection engine 26).
 - **Its server refused**: a manifest's `[server]` names the subcommand under which a harness's
   binary serves sessions other than its own, with what a person does about it (detection engine
   14). Codex's names `app-server`, which by default runs every Codex session's commands and hooks

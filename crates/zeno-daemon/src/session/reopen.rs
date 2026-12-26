@@ -266,7 +266,7 @@ impl Session {
         let called = given_name(label.as_deref()).unwrap_or(&callsign).to_string();
         let which = spawn::Which { pane: &pane, name: &called, callsign: &callsign };
         let shell = self.settings.shell.clone().unwrap_or_default();
-        let resume = saved.resume.as_ref().map(|resume| resume.runnable(&pane, &saved.cwd));
+        let resume = saved.resume.as_ref().map(|resume| self.runnable(resume, &pane, &saved.cwd));
         let ((argv, environment), plain) = self.reopening_launch(&shell, which, resume.as_ref());
         let shell_fallback = self.shell_fallback(&shell, |default| {
             let (launch, plain) = self.reopening_launch(default, which, resume.as_ref());
