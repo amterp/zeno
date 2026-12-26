@@ -1229,7 +1229,7 @@ extension ZenoWindow: NSMenuItemValidation {
       return action == #selector(selectAllInPane(_:)) && textBeingEdited != nil
     }
     if item.action == #selector(runBoundPluginAction(_:)),
-      let actionID = item.representedObject as? String,
+      let actionID = BoundAction.name(of: item),
       actionID == "tour.start"
     {
       return !SetupSheet.shared.isPresented
@@ -2137,19 +2137,32 @@ extension ZenoWindow {
   /// click. Only a key event has `isARepeat`; AppKit raises on reading it from any other.
   func runBoundPluginAction(_ sender: NSMenuItem, during event: NSEvent?) {
     guard event.map({ $0.type == .keyDown && $0.isARepeat }) != true,
-      let binding = sender.representedObject as? String,
-      binding.contains("."), !binding.hasPrefix("core.")
+      let id = BoundAction.name(of: sender),
+      id.contains("."), !id.hasPrefix("core.")
     else { return }
-    runPluginAction(binding)
+    let binding = sender.representedObject as? Core.Binding
+    runPluginAction(id, argsJSON: binding?.argsJSON ?? "")
+  }
+
+  @objc public func runConfiguredSplit(_ sender: NSMenuItem) {
+    guard let binding = sender.representedObject as? Core.Binding,
+      let machine = binding.splitMachine
+    else { return }
+    split(side: String(binding.shortAction.dropFirst("split_".count)), onto: machine)
   }
 
   func runPluginAction(_ id: String, daemonID: String = "") {
+    runPluginAction(id, daemonID: daemonID, argsJSON: "")
+  }
+
+  private func runPluginAction(_ id: String, daemonID: String = "", argsJSON: String) {
     if isUnderSheet || (id == "tour.start" && SetupSheet.shared.isPresented) { return }
     let pane = keyboardKey.flatMap { key in
       daemonID.isEmpty || daemonID == key.daemon ? key.pane : nil
     }
     speaking {
-      pluginPrompts.run(id, daemonID: daemonID, pane: pane, selection: keyboardSelection)
+      pluginPrompts.run(
+        id, daemonID: daemonID, pane: pane, selection: keyboardSelection, argsJSON: argsJSON)
     }
   }
 

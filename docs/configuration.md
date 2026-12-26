@@ -204,8 +204,37 @@ A quoted key names an action the same way a nested one does: `"core.split_right"
 names one both ways has its `[keymap]` refused, since only one of the two could win.
 
 Bind a Lua plugin action by its qualified ID in `[keymap]`, for example
-`wake.snooze = "cmd+shift+s"`. The binding uses the action's defaults. To pass arguments
-explicitly, use `zeno action run wake.snooze minutes=20`.
+`wake.snooze = "cmd+shift+s"`. The binding uses the action's defaults.
+
+Use `[[keymap.bindings]]` to give a chord its own arguments. Each block takes the built-in
+action ID (or its short name), or the plugin's qualified ID. This example binds a split on `build`
+and passes a duration to a plugin:
+
+```toml
+[[daemon]]
+id = "build"
+host = "build.example.net"
+
+[keymap]
+"core.split_down" = "cmd+d"
+
+[[keymap.bindings]]
+action = "core.split_down"
+chord = "cmd+shift+d"
+args = { machine = "build" }
+
+[[keymap.bindings]]
+action = "wake.snooze"
+chord = "cmd+shift+s"
+args = { minutes = 20 }
+```
+
+The ordinary split chord still works, and the second split chord uses `build`. Only the four
+built-in split actions take `machine`. The machine must be named in `[[daemon]]`. If that daemon
+is disconnected when you press the chord, Zeno refuses the split. Plugin actions
+receive the arguments in the block. Use a different chord for each binding, including any
+`[text]` chord. When you use includes, a later `[[keymap.bindings]]` list replaces the whole
+earlier list, as `[[links]]` does. `[global_keymap]` takes plain chord strings.
 
 **Ghostty's own binding actions are here, on Ghostty's macOS chords.** Scrolling to the top
 or bottom (`cmd+home`, `cmd+end`) and by a page (`cmd+pageup`, `cmd+pagedown`), jumping to the

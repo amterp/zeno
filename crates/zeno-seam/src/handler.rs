@@ -3522,11 +3522,16 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
     }
     let pane_id = asked.pane.clone();
     let daemon_id = asked.daemon_id.clone();
+    let machine = match action.split_machine_from_json(&asked.args_json) {
+        Ok(machine) => machine.unwrap_or_default(),
+        Err(why) => return Response::failure(why),
+    };
     let split = |side: &str| {
         request::Payload::SplitPane(proto::SplitPane {
             daemon_id: daemon_id.clone(),
             pane_id: pane_id.clone(),
             side: side.to_string(),
+            new_pane_daemon_id: machine.clone(),
             ..proto::SplitPane::default()
         })
     };
@@ -4049,6 +4054,21 @@ fn bindings_message() -> proto::Bindings {
                 ..binding_message(action.as_str(), chord)
             })
             .chain(bindings.plugins().map(|(action, chord)| binding_message(action, Some(chord))))
+            .collect(),
+        with_arguments: bindings
+            .argument_bindings()
+            .iter()
+            .map(|argument| {
+                let action = Action::parse_catalog(&argument.action);
+                proto::bindings::ArgumentBinding {
+                    binding: Some(proto::Binding {
+                        in_text_field: action.is_some_and(Action::in_text_field),
+                        in_url_canvas: action.is_some_and(Action::in_url_canvas),
+                        ..binding_message(&argument.action, Some(argument.chord))
+                    }),
+                    args_json: argument.args_json(),
+                }
+            })
             .collect(),
     }
 }

@@ -337,6 +337,7 @@ final class MessageBox: ObservableObject {
 
   /// The chord that sends, as the core binds `send_message`.
   var sendChord: Core.Binding?
+  var alternateSendChords: [Core.Binding] = []
   var requests: ConversationRequests
   /// Puts the keyboard in the field, for Reply.
   var onFocus: () -> Void = {}
@@ -564,6 +565,7 @@ final class ConversationHost {
   /// The group on screen, or nil while the window shows its panes.
   private(set) var shown: ConversationGroup?
   private var leaveChord: Core.Binding?
+  private var alternateLeaveChords: [Core.Binding] = []
   /// Opens a link in a message, by the window's link policy.
   var onLink: (URL, ConversationGroup) -> Void = { _, _ in }
   var mayTakeKeyboard: () -> Bool = { true }
@@ -587,6 +589,8 @@ final class ConversationHost {
   func take(bindings: [Core.Binding]) {
     leaveChord = bindings.first { $0.action == "close_conversation" }
     box.sendChord = bindings.first { $0.action == "send_message" }
+    alternateLeaveChords = bindings.filter { $0.action == "core.close_conversation" }
+    box.alternateSendChords = bindings.filter { $0.action == "core.send_message" }
   }
 
   /// Shows `group`'s conversation over the panes, or takes it down for nil. Building the view
@@ -662,7 +666,9 @@ final class ConversationHost {
     let composing = field?.hasMarkedText() ?? false
     switch ConversationKeys.meaning(
       key: event.charactersIgnoringModifiers ?? "", modifiers: event.modifierFlags,
-      leave: leaveChord, composing: composing, send: box.sendChord,
+      leave: alternateLeaveChords.first { $0.matches(event) } ?? leaveChord,
+      composing: composing,
+      send: box.alternateSendChords.first { $0.matches(event) } ?? box.sendChord,
       inField: responder is MessageBoxTextView)
     {
     case .leave:

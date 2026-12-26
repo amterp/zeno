@@ -3814,6 +3814,12 @@ message Machine {
 // then arranging it then moving around it is what somebody scanning one expects.
 message Bindings {
   repeated Binding bindings = 1;
+  repeated ArgumentBinding with_arguments = 2;
+
+  message ArgumentBinding {
+    Binding binding = 1;
+    string args_json = 2;
+  }
 }
 
 message Binding {

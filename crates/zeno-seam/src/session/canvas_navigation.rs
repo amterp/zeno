@@ -64,6 +64,11 @@ pub(crate) fn action_for_key(key: &KeyEvent) -> Option<Action> {
     let bindings = super::startup::bindings();
     Action::ALL.into_iter().filter(|action| action.in_url_canvas()).find(|action| {
         bindings.chord(*action).is_some_and(|chord| chord.key == key.key && chord.modifiers == held)
+            || bindings.argument_bindings().iter().any(|binding| {
+                binding.chord.key == key.key
+                    && binding.chord.modifiers == held
+                    && Action::parse_catalog(&binding.action) == Some(*action)
+            })
     })
 }
 

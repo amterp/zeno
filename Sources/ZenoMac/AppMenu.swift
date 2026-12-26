@@ -30,6 +30,7 @@ public enum AppMenu {
     /// the selector table - and so a rename in the core moves the log line with it rather than
     /// leaving a second spelling here to drift.
     public let name: String
+    var binding: Core.Binding? = nil
   }
 
   /// What Zeno does, as the core says it is bound.
@@ -49,9 +50,10 @@ public enum AppMenu {
           action: #selector(ZenoWindow.runBoundPluginAction(_:)),
           key: menuKeyEquivalent(forKeyNamed: binding.key) ?? "",
           modifiers: menuModifiers(binding.modifiers),
-          group: .plugins, tag: 0, name: binding.action)
+          group: .plugins, tag: 0, name: binding.action,
+          binding: binding.argsJSON == nil ? nil : binding)
       }
-      guard let described = MenuActions.byName[binding.action] else {
+      guard let described = MenuActions.byName[binding.shortAction] else {
         // A core that names an action this shell has never heard of. Skipped rather than
         // guessed at, and said out loud: the symptom otherwise is a menu quietly missing a
         // line nobody can find.
@@ -65,6 +67,14 @@ public enum AppMenu {
           ])
         return nil
       }
+      if let machine = binding.splitMachine {
+        return Item(
+          title: "\(described.title) on \(machine)",
+          action: #selector(ZenoWindow.runConfiguredSplit(_:)),
+          key: menuKeyEquivalent(forKeyNamed: binding.key) ?? "",
+          modifiers: menuModifiers(binding.modifiers),
+          group: described.group, tag: described.tag, name: binding.action, binding: binding)
+      }
       // An action of a view of Zeno's - a text field, or the conversation - gets no key
       // equivalent: the menu would take its chord before any view, enabled or not, and the
       // chord has to reach a pane whenever no such view holds the keyboard. The view matches it
@@ -74,7 +84,7 @@ public enum AppMenu {
         title: described.title, action: described.selector,
         key: binding.hasNoKeyEquivalent ? "" : menuKeyEquivalent(forKeyNamed: binding.key) ?? "",
         modifiers: binding.hasNoKeyEquivalent ? [] : menuModifiers(binding.modifiers),
-        group: described.group, tag: described.tag, name: binding.action)
+        group: described.group, tag: described.tag, name: binding.shortAction)
     }
   }
 
@@ -200,7 +210,11 @@ public enum AppMenu {
     entry.keyEquivalentModifierMask = item.modifiers
     entry.tag = item.tag
     entry.target = target
-    entry.representedObject = item.name
+    if let binding = item.binding {
+      entry.representedObject = binding
+    } else {
+      entry.representedObject = item.name
+    }
     return entry
   }
 }
@@ -397,6 +411,10 @@ final class TextUndo: NSObject, NSMenuItemValidation {
 enum BoundAction {
   static let event = "input.bound.action"
 
+  static func name(of item: NSMenuItem) -> String? {
+    (item.representedObject as? Core.Binding)?.action ?? (item.representedObject as? String)
+  }
+
   /// The fields for one dispatch, or nothing when the item is not one of Zeno's actions.
   ///
   /// `key` and `mods` are the two `input.bound.text` already carries, spelled by the same
@@ -405,7 +423,7 @@ enum BoundAction {
   /// shape. Nothing here is what was typed: a chord's name is not text, and the bytes an
   /// ordinary keystroke produces stay behind `ZENO_LOG_INPUT` where they were.
   static func record(item: NSMenuItem, event: NSEvent?) -> [String: String]? {
-    guard let name = item.representedObject as? String else { return nil }
+    guard let name = Self.name(of: item) else { return nil }
     let pressed = chord(matching: event, for: item)
     return [
       "action": name,

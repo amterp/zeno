@@ -1277,6 +1277,7 @@ public enum Core {
   @MainActor
   static func runPluginAction(
     _ id: String, daemonID: String, pane: String?, tab: String? = nil, selection: String = "",
+    argsJSON: String = "",
     then: @escaping @MainActor @Sendable (PluginActionStep) -> Void
   ) {
     var asked = Zeno_RunAction()
@@ -1285,6 +1286,7 @@ public enum Core {
     asked.pane = pane ?? ""
     asked.tab = tab ?? ""
     asked.selection = selection
+    asked.argsJson = argsJSON
     var request = Zeno_Request()
     request.runAction = asked
     sendLater(request) { then(PluginActionStep($0)) }
@@ -2422,6 +2424,7 @@ public enum Core {
     public let action: String
     public let key: String
     public let modifiers: [String]
+    public let argsJSON: String?
     /// The action is one a view of Zeno's takes itself while it holds the keyboard: sending
     /// from the message box or a banner's reply, or leaving the conversation. It gets no menu key
     /// equivalent.
@@ -2434,15 +2437,27 @@ public enum Core {
     /// Whether the menu leaves this action's chord to the view that matches it.
     public var hasNoKeyEquivalent: Bool { inTextField || inURLCanvas }
 
+    var shortAction: String {
+      action.hasPrefix("core.") ? String(action.dropFirst("core.".count)) : action
+    }
+
+    var splitMachine: String? {
+      guard action.hasPrefix("core.split_"), let argsJSON,
+        let args = try? JSONSerialization.jsonObject(with: Data(argsJSON.utf8)) as? [String: Any]
+      else { return nil }
+      return args["machine"] as? String
+    }
+
     public init(
       action: String, key: String, modifiers: [String], inTextField: Bool = false,
-      inURLCanvas: Bool = false
+      inURLCanvas: Bool = false, argsJSON: String? = nil
     ) {
       self.action = action
       self.key = key
       self.modifiers = modifiers
       self.inTextField = inTextField
       self.inURLCanvas = inURLCanvas
+      self.argsJSON = argsJSON
     }
   }
 
@@ -2462,12 +2477,17 @@ public enum Core {
   /// `read(_:)` for appearance.
   static func read(_ answer: Zeno_Bindings) -> [Binding] {
     answer.bindings.map(read)
+      + answer.withArguments.map { read($0.binding, argsJSON: $0.argsJson) }
   }
 
   private static func read(_ binding: Zeno_Binding) -> Binding {
+    read(binding, argsJSON: nil)
+  }
+
+  private static func read(_ binding: Zeno_Binding, argsJSON: String?) -> Binding {
     Binding(
       action: binding.action, key: binding.key, modifiers: binding.modifiers,
-      inTextField: binding.inTextField, inURLCanvas: binding.inURLCanvas)
+      inTextField: binding.inTextField, inURLCanvas: binding.inURLCanvas, argsJSON: argsJSON)
   }
 
   /// Points this window's keyboard at a pane the window is drawing: a click on it.

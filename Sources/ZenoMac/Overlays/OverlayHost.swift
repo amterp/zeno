@@ -608,7 +608,10 @@ final class OverlayHost {
       discard: { [weak self] in self?.discardOrphan(id) },
       leave: { [weak self] in self?.leaveCard() },
       endComposition: { [weak self] in self?.endComposition() ?? false },
-      sends: { [weak self] press in SendChord.matches(self?.sendChord(), press) })
+      sends: { [weak self] press in
+        SendChord.matches(self?.sendChord(), press)
+          || BannerBoard.shared.alternateSendChords.contains { SendChord.matches($0, press) }
+      })
   }
 
   /// Sends what is written and picked in card `id`. A refusal of the response itself means the
