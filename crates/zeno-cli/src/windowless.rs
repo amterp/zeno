@@ -863,8 +863,8 @@ fn compact_pane(
         daemon_proto::pane_request::Compact { pane: pane.to_string(), focus, then, guards },
     ));
     let answer = asked_of_one_since(socket, service, since, what)?;
-    if compact.guards.as_ref().is_some_and(|guards| guards.cancel) {
-        return Ok(cancelled(answer));
+    if let Some(guards) = compact.guards.as_ref().filter(|guards| guards.cancel) {
+        return Ok(cancelled(answer, guards.operation.as_deref()));
     }
     queued_at_prompt(socket, pane, answer, "compacted")
 }
@@ -885,20 +885,22 @@ fn clear_pane(
         daemon_proto::pane_request::Clear { pane: pane.to_string(), then, guards },
     ));
     let answer = asked_of_one_since(socket, service, since, what)?;
-    if clear.guards.as_ref().is_some_and(|guards| guards.cancel) {
-        return Ok(cancelled(answer));
+    if let Some(guards) = clear.guards.as_ref().filter(|guards| guards.cancel) {
+        return Ok(cancelled(answer, guards.operation.as_deref()));
     }
     queued_at_prompt(socket, pane, answer, "cleared")
 }
 
 /// What taking back a queued compaction or clear answers: it waits on nothing, and says so when
-/// nothing was queued under the operation.
-fn cancelled(answer: daemon_proto::Answer) -> Response {
+/// no matching work was queued.
+fn cancelled(answer: daemon_proto::Answer, operation: Option<&str>) -> Response {
     match answer.outcome() {
         daemon_proto::Outcome::AlreadySo if answer.reason == daemon_proto::CANCEL_ALREADY_TYPED => {
             Response::noted(zeno_core::intent::CANCEL_TOO_LATE)
         }
-        daemon_proto::Outcome::AlreadySo => Response::noted(zeno_core::intent::NOTHING_TO_CANCEL),
+        daemon_proto::Outcome::AlreadySo => {
+            Response::noted(zeno_core::intent::nothing_to_cancel(operation))
+        }
         _ => changed(answer),
     }
 }

@@ -2389,8 +2389,8 @@ struct Guards {
     #[arg(long, value_name = "NAME")]
     operation: Option<String>,
 
-    /// Take back what was queued under --operation instead of queuing anything
-    #[arg(long, requires = "operation")]
+    /// Take back queued work under --operation, or unnamed work of this kind in the pane
+    #[arg(long)]
     cancel: bool,
 }
 

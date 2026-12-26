@@ -1,0 +1,14 @@
+id = "cancel-unnamed-compaction"
+question = "What can a caller cancel without naming a compaction or clear operation?"
+tags = ["daemon", "cli", "compaction"]
+paths = ["crates/zeno-daemon/src/compaction.rs", "crates/zeno-daemon/src/session/verbs.rs"]
+
+[[revisions]]
+id = "g2s8k1p2"
+date = 2026-12-26
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "A bare cancel withdraws the selected pane's unnamed work of the same kind, including an untyped follow-up. Named work follows the caller's existing operation rules."
+why = "There is one prompt queue for compaction and clear. Matching the kind and checking for an unnamed request lets a CLI or window caller undo what it queued without dropping a program or plugin operation."
