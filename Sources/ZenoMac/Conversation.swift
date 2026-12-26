@@ -745,6 +745,29 @@ final class ConversationPaneView: NSView, PaneContent {
 
 // MARK: - Drawing
 
+/// Chrome sizing for a conversation pane so messages stay visible in short splits and answers
+/// stay readable down to 160 pt wide.
+struct ConversationLayout: Equatable {
+  let narrow: Bool
+  let short: Bool
+  let veryShort: Bool
+
+  init(size: CGSize) {
+    narrow = size.width < 220
+    short = size.height < 320
+    veryShort = size.height < 260
+  }
+
+  var headerHorizontalPadding: CGFloat { narrow ? 8 : 14 }
+  var headerVerticalPadding: CGFloat { short ? 6 : 10 }
+  var threadPadding: CGFloat { narrow || short ? 8 : 14 }
+  var messagePadding: CGFloat { narrow ? 6 : 10 }
+  var boxPadding: CGFloat { short ? 6 : 10 }
+  var boxInnerPadding: CGFloat { short ? 6 : 8 }
+  var boxFieldHeight: CGFloat { veryShort ? 28 : (short ? 42 : 64) }
+  var showEmptyRecipientsHint: Bool { !short }
+}
+
 struct ConversationView: View {
   let thread: ConversationThread
   let members: ConversationMembers
@@ -778,18 +801,23 @@ struct ConversationView: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      ConversationHeader(thread: thread, requests: requests, leaveChord: leaveChord)
-      PaneRule()
-      GeometryReader { room in
+    GeometryReader { room in
+      let layout = ConversationLayout(size: room.size)
+      VStack(spacing: 0) {
+        ConversationHeader(
+          thread: thread, layout: layout, requests: requests, leaveChord: leaveChord)
+        PaneRule()
         HStack(spacing: 0) {
           VStack(spacing: 0) {
-            ConversationThreadView(thread: thread, box: box, members: members, requests: requests)
-              .frame(minWidth: Self.narrowestScroll)
-              .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-              .clipped()
+            ConversationThreadView(
+              thread: thread, box: box, members: members, layout: layout, requests: requests
+            )
+            .frame(minWidth: Self.narrowestScroll)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
+            .clipped()
             PaneRule()
-            MessageBoxView(box: box, thread: thread)
+            MessageBoxView(box: box, thread: thread, layout: layout)
           }
           if Self.showsMembers(inWidth: room.size.width) {
             PaneRule(vertical: true)
@@ -815,6 +843,7 @@ struct ConversationView: View {
 
 struct ConversationHeader: View {
   @ObservedObject var thread: ConversationThread
+  var layout = ConversationLayout(size: CGSize(width: 600, height: 600))
   let requests: @MainActor () -> ConversationRequests?
   let leaveChord: @MainActor () -> Core.Binding?
 
@@ -860,8 +889,8 @@ struct ConversationHeader: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.horizontal, 14)
-    .padding(.vertical, 10)
+    .padding(.horizontal, layout.headerHorizontalPadding)
+    .padding(.vertical, layout.headerVerticalPadding)
   }
 
   private var title: some View {
@@ -905,6 +934,7 @@ struct ConversationThreadView: View {
   @ObservedObject var thread: ConversationThread
   let box: MessageBox
   let members: ConversationMembers
+  var layout = ConversationLayout(size: CGSize(width: 600, height: 600))
   let requests: @MainActor () -> ConversationRequests?
 
   /// The opening whose first rows this thread has scrolled to, so it does that once each time a
@@ -936,7 +966,7 @@ struct ConversationThreadView: View {
           }
           ForEach(rows, id: \.id) { entry in
             ConversationRowView(
-              row: entry.row, group: thread.group, box: box, members: members,
+              row: entry.row, group: thread.group, box: box, members: members, layout: layout,
               requests: requests, focus: $answerFocus
             )
             .onGeometryChange(for: Bool.self) {
@@ -980,7 +1010,7 @@ struct ConversationThreadView: View {
             // Outermost: under `onGeometryChange`, `scrollTo` finds no id until the marker is drawn.
             .id(ThreadScroll.end)
         }
-        .padding(14)
+        .padding(layout.threadPadding)
       }
       .overlay(alignment: .bottom) {
         if scrolledFor == thread.opening, thread.firstUnseen != nil {
@@ -1181,6 +1211,7 @@ struct ConversationRowView: View {
   let group: ConversationGroup?
   let box: MessageBox
   let members: ConversationMembers
+  var layout = ConversationLayout(size: CGSize(width: 600, height: 600))
   let requests: @MainActor () -> ConversationRequests?
   var focus: FocusState<AnswerFocus?>.Binding
 
@@ -1227,8 +1258,8 @@ struct ConversationRowView: View {
       .help("Show these messages")
     case .message(let message):
       ConversationMessageView(
-        message: message, group: group, box: box, members: members, requests: requests,
-        focus: focus)
+        message: message, group: group, box: box, members: members, layout: layout,
+        requests: requests, focus: focus)
     case .unread:
       HStack(spacing: 8) {
         Rectangle().fill(look.alert).frame(height: 1)
@@ -1261,6 +1292,7 @@ private func time(_ atMs: UInt64, look: PaneLook) -> some View {
 struct AuthorAvatar: View {
   let message: Zeno_ConversationMessage
   @ObservedObject var members: ConversationMembers
+  var size: CGFloat = 26
 
   var body: some View {
     let pane =
@@ -1271,7 +1303,7 @@ struct AuthorAvatar: View {
       color: IdentityColor.color(
         paneID: message.authorPaneID, name: message.authorName, isHuman: message.byYou,
         isZeno: message.fromZeno),
-      state: pane.flatMap { members.agents[$0]?.state })
+      state: pane.flatMap { members.agents[$0]?.state }, size: size)
   }
 }
 
@@ -1299,6 +1331,7 @@ struct ConversationMessageView: View {
   let group: ConversationGroup?
   let box: MessageBox
   let members: ConversationMembers
+  var layout = ConversationLayout(size: CGSize(width: 600, height: 600))
   let requests: @MainActor () -> ConversationRequests?
   var focus: FocusState<AnswerFocus?>.Binding
 
@@ -1306,7 +1339,9 @@ struct ConversationMessageView: View {
 
   var body: some View {
     HStack(alignment: .top, spacing: 8) {
-      AuthorAvatar(message: message, members: members)
+      if !layout.narrow {
+        AuthorAvatar(message: message, members: members)
+      }
       VStack(alignment: .leading, spacing: 6) {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 6) {
@@ -1344,7 +1379,7 @@ struct ConversationMessageView: View {
         actions
       }
     }
-    .padding(10)
+    .padding(layout.messagePadding)
     .background(tint)
     .overlay(alignment: .leading) {
       // A message to the person has a bar down its edge, which a tint alone did not give.
@@ -1354,7 +1389,12 @@ struct ConversationMessageView: View {
   }
 
   private var author: some View {
-    Text(message.author).bold().help(message.author)
+    HStack(spacing: 5) {
+      if layout.narrow {
+        AuthorAvatar(message: message, members: members, size: 16)
+      }
+      Text(message.author).bold().help(message.author)
+    }
   }
 
   @ViewBuilder private var recipients: some View {
@@ -1442,10 +1482,28 @@ struct QuestionAnswersView: View {
     } else {
       VStack(alignment: .leading, spacing: 2) {
         ForEach(Array(message.answers.enumerated()), id: \.offset) { index, answer in
-          HStack(spacing: 6) {
-            Text("\(index + 1)").monospacedDigit().foregroundStyle(look.dimText)
-            Text(answer).foregroundStyle(look.dimText)
-            if message.hasRecommended, Int(message.recommended) == index { RecommendedLabel() }
+          if message.hasRecommended, Int(message.recommended) == index {
+            ViewThatFits(in: .horizontal) {
+              HStack(spacing: 6) {
+                Text("\(index + 1)").monospacedDigit().foregroundStyle(look.dimText)
+                Text(answer).foregroundStyle(look.dimText).lineLimit(1)
+                RecommendedLabel()
+              }
+              VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                  Text("\(index + 1)").monospacedDigit().foregroundStyle(look.dimText)
+                  Text(answer).foregroundStyle(look.dimText)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                RecommendedLabel()
+              }
+            }
+          } else {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+              Text("\(index + 1)").monospacedDigit().foregroundStyle(look.dimText)
+              Text(answer).foregroundStyle(look.dimText)
+                .fixedSize(horizontal: false, vertical: true)
+            }
           }
         }
       }
@@ -1546,15 +1604,16 @@ struct AnswerHint: View {
 struct MessageBoxView: View {
   @ObservedObject var box: MessageBox
   let thread: ConversationThread
+  var layout = ConversationLayout(size: CGSize(width: 600, height: 600))
 
   @Environment(\.paneLook) private var look
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: layout.short ? 4 : 8) {
       if !box.draft.completions.isEmpty {
         completions
       }
-      VStack(alignment: .leading, spacing: 6) {
+      VStack(alignment: .leading, spacing: layout.short ? 4 : 6) {
         recipients
         if let picked = box.picked {
           HStack(spacing: 4) {
@@ -1568,9 +1627,9 @@ struct MessageBoxView: View {
           .font(.callout)
         }
         MessageBoxField(box: box)
-          .frame(height: 64)
+          .frame(height: layout.boxFieldHeight)
       }
-      .padding(8)
+      .padding(layout.boxInnerPadding)
       .background(RoundedRectangle(cornerRadius: 8).fill(look.raised))
       .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(look.rule))
       ViewThatFits(in: .horizontal) {
@@ -1593,7 +1652,7 @@ struct MessageBoxView: View {
       .lineLimit(1)
       outcome
     }
-    .padding(10)
+    .padding(layout.boxPadding)
   }
 
   private var delivery: some View {
@@ -1621,8 +1680,11 @@ struct MessageBoxView: View {
 
   @ViewBuilder private var recipients: some View {
     if box.draft.to.isEmpty {
-      Text("To nobody in particular: the group's policy decides whom this wakes")
-        .font(.caption).foregroundStyle(look.dimText)
+      if layout.showEmptyRecipientsHint {
+        Text("To nobody in particular: the group's policy decides whom this wakes")
+          .font(.caption).foregroundStyle(look.dimText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     } else {
       HStack(spacing: 6) {
         Text("To").font(.caption).foregroundStyle(look.dimText).fixedSize()
@@ -1666,10 +1728,12 @@ struct MessageBoxView: View {
     switch box.pending ? Zeno_PostOutcome.State.pending : box.sent.state {
     case .pending:
       Text("Sending…").font(.caption).foregroundStyle(look.dimText)
+        .fixedSize(horizontal: false, vertical: true)
     case .posted:
       Text("Sent - \(box.sent.said)")
         .font(.caption)
         .foregroundStyle(box.sent.heard ? look.dimText : look.warning)
+        .fixedSize(horizontal: false, vertical: true)
     case .refused:
       Text("Not sent: \(box.sent.said)")
         .font(.caption).foregroundStyle(look.alert)
