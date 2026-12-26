@@ -1308,10 +1308,11 @@ fn an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff(
         );
         if !fault.contains("accept-1.16") {
             let marker = find(new_pid, "daemon.handoff.predecessor_log");
+            assert!(done < marker, "{fault}: predecessor_log marker should follow done:\n{log}");
             assert_eq!(
-                marker,
-                done + 1,
-                "{fault}: predecessor_log marker should immediately follow daemon.handoff.done:\n{log}"
+                records[marker - 1]["pid"].as_i64(),
+                Some(old_pid),
+                "{fault}: predecessor_log marker should immediately follow the old daemon's log:\n{log}"
             );
         }
     }
