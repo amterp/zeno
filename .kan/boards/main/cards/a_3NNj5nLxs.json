@@ -12,6 +12,12 @@
       "body": "2026-12-24: more than a convenience. The table in Rust breaks harness-catalog, where the owner ruled that Rust implements no specific harness, and the gate's names_no_harness test refuses it. So the fix for a_3MryVUOcJ is backed out until this key is approved. Changed recommendation: approve `own_arguments` in the manifest, beside `own_processes`, which already does the same for a helper that runs under another name.",
       "author": "Alexander Terp",
       "created_at_millis": 1798169639442
+    },
+    {
+      "id": "c_3NwgCfkkp",
+      "body": "2026-12-25: this now costs more than one pane. After a machine restart, five sessions came back as the computer-use helper, and `zeno pane restart` repeated the wrong command (details on a_3MryVUOcJ). Recommendation unchanged and more pressing: approve `own_arguments` in the manifest, which unblocks the fix. Still the owner's decision.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798247994812
     }
   ],
   "created_at_millis": 1798164691227,
@@ -22,7 +28,7 @@
   "provenance": "ai-proposed",
   "title": "A harness manifest cannot say which of its processes are helpers",
   "type": "enhancement",
-  "updated_at_millis": 1798169639817,
+  "updated_at_millis": 1798247994813,
   "history": [
     {"field":"column","value":"ideas","at":1798164691227},
     {"field":"column","value":"backlog-hi","at":1798169639817}
