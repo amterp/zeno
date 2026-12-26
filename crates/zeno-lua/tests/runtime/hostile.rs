@@ -65,6 +65,28 @@ fn a_budget_exhausted_while_loading_names_the_running_line() {
     assert!(!problem.contains("the handler"), "{problem}");
 }
 
+#[test]
+fn an_overrun_in_a_plugin_api_wrapper_names_the_plugin_line() {
+    let limits = Limits { handler_instructions: 10_000, ..small() };
+    let mut bench = Bench::with(limits, MemoryStore::new());
+    bench.load(&[plugin(
+        "hostile",
+        "local guard = {}\n\
+         for i = 1, 5000 do guard[i] = i end\n\
+         zeno.on('pane.facts', function()\n\
+           zeno.pane.focus('otter', { expect = guard })\n\
+         end)",
+    )]);
+    assert!(bench.loaded("hostile"));
+    let otter = bench.pane("otter");
+    bench.facts(&otter, json!({}));
+
+    let status = bench.status("hostile");
+    let problem = &status.recent_errors[0].message;
+    assert!(problem.contains("10000 instructions"), "{problem}");
+    assert!(problem.contains("init.lua:4"), "{problem}");
+}
+
 /// Lua's pattern matching is C, where the instruction hook never fires, so a match that
 /// backtracks over a long subject used to run until the daemon was killed. It is charged to the
 /// same budget now, and a `pcall` around it gains nothing.
