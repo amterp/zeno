@@ -116,6 +116,64 @@ struct QuickTerminalTests {
     #expect(!picker.isShown)
   }
 
+  @Test("changing the theme recolors a plugin prompt open over the Quick Terminal", .ownsTheSeam)
+  func themeChangeRecolorsPrompt() async throws {
+    let _ = seam(
+      RecordingDispatcher { request in
+        guard case .terminalLinkClick = request.payload else { return nil }
+        return .pluginPrompt(
+          .with {
+            $0.daemonID = "local"
+            $0.id = 9
+            $0.title = "Pick one"
+            $0.pick.options = [
+              .with {
+                $0.id = "a"
+                $0.label = "Alpha"
+              }
+            ]
+          })
+      })
+    Core.finishLinkRegistration([.with { $0.action = "cards.open" }], problem: nil)
+    let previousController = QuickTerminalController.current
+    defer {
+      QuickTerminalController.current = previousController
+      var reset = Zeno_Event()
+      reset.appearanceChanged = Zeno_AppearanceChanged()
+      Core.deliver(reset)
+      Core.finishLinkRegistration([], problem: nil)
+    }
+
+    // Start dark.
+    var dark = Zeno_Event()
+    dark.appearanceChanged.appearance.background = "#1a1b26"
+    dark.appearanceChanged.appearance.foreground = "#c0caf5"
+    Core.deliver(dark)
+
+    let controller = QuickTerminalController { _, _, _ in }
+    QuickTerminalController.current = controller
+    let picker = offscreenPanel()
+    controller.makePicker = { picker }
+    controller.makePanel()
+    let terminal = controller.makeTerminal(for: PaneKey(daemon: "local", pane: "quick"))
+    terminal.onCustomLinkClick?(
+      CustomLinkMatch(ruleIndex: 0, textBytes: Data("REF-1".utf8), captureBytes: []))
+    await until("the plugin's question") { picker.isShown }
+    let darkText = try #require(
+      picker.field.textColor?.usingColorSpace(.sRGB)?.brightnessComponent)
+    #expect(darkText > 0.5, "dark theme uses light text")
+
+    // Switch to a light theme while the question stays open.
+    var light = Zeno_Event()
+    light.appearanceChanged.appearance.background = "#eff1f5"
+    light.appearanceChanged.appearance.foreground = "#4c4f69"
+    Core.deliver(light)
+
+    let lightText = try #require(
+      picker.field.textColor?.usingColorSpace(.sRGB)?.brightnessComponent)
+    #expect(lightText < 0.5, "light theme recolors the open Quick Terminal prompt to dark text")
+  }
+
   @Test("the panel keeps its place while a question over it has the keyboard")
   func questionOverThePanel() {
     let panel = QuickTerminalPanel()

@@ -3,7 +3,7 @@ import ZenoRenderer
 
 @MainActor
 public final class QuickTerminalController: NSObject {
-  private(set) static var current: QuickTerminalController?
+  static var current: QuickTerminalController?
 
   typealias StartTerminal = @MainActor (SurfaceView, WindowContents.Machine, PaneTree.Leaf) -> Void
 
@@ -107,6 +107,7 @@ public final class QuickTerminalController: NSObject {
 
   func makePanel() {
     let panel = QuickTerminalPanel()
+    WindowLook.current.apply(to: panel)
     let presentation = QuickTerminalPresentation(panel: panel) { revision in
       Core.setQuickTerminal(visible: false, presentation: revision)
     }
@@ -119,6 +120,12 @@ public final class QuickTerminalController: NSObject {
     NotificationCenter.default.addObserver(
       self, selector: #selector(screenParametersChanged),
       name: NSApplication.didChangeScreenParametersNotification, object: nil)
+  }
+
+  func recolor() {
+    if let panel { WindowLook.current.apply(to: panel) }
+    PaneLookBoard.shared.refresh()
+    prompts?.recolor()
   }
 
   @objc private func screenParametersChanged() {
