@@ -27,7 +27,7 @@ use zeno_core::intent::Refusal;
 use zeno_core::intent::{
     BackendIntent, Branch, Directory, NewPane, NewPaneBody, Outcome, PanePlacement, Parent, Side,
 };
-use zeno_core::intent::{CANCEL_TOO_LATE, CompactionGuards, ExpectedSession, NOTHING_TO_CANCEL};
+use zeno_core::intent::{CANCEL_TOO_LATE, CompactionGuards, ExpectedSession, nothing_to_cancel};
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::pane_text::{self, Scope, rows_of};
 use zeno_core::problems::Severity;
@@ -1382,11 +1382,13 @@ fn queued_at_prompt(
     pane: &PaneId,
     intent: &BackendIntent,
 ) -> Response {
-    if cancels(intent) {
+    if let Some(guards) = cancel_guards(intent) {
         let asked = session::submit(window, &target.daemon, intent, Keyboard::StaysPut);
         return match asked {
             Ok(outcome) if outcome.already_typed => Response::noted(CANCEL_TOO_LATE),
-            Ok(outcome) if outcome.unchanged => Response::noted(NOTHING_TO_CANCEL),
+            Ok(outcome) if outcome.unchanged => {
+                Response::noted(nothing_to_cancel(guards.operation.as_deref()))
+            }
             asked => placed(asked.map(made_or_ok), target),
         };
     }
@@ -1404,12 +1406,12 @@ fn queued_at_prompt(
 }
 
 /// Whether `intent` takes back a queued line rather than queuing one, which waits on nothing.
-fn cancels(intent: &BackendIntent) -> bool {
+fn cancel_guards(intent: &BackendIntent) -> Option<&CompactionGuards> {
     match intent {
         BackendIntent::CompactPane { guards, .. } | BackendIntent::ClearPane { guards, .. } => {
-            guards.cancel
+            guards.cancel.then_some(guards)
         }
-        _ => false,
+        _ => None,
     }
 }
 

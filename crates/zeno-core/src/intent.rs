@@ -659,6 +659,13 @@ pub struct Outcome {
 /// What a compaction's or a clear's cancel says when nothing was queued under its operation.
 pub const NOTHING_TO_CANCEL: &str = "(nothing was queued under that operation)";
 
+pub fn nothing_to_cancel(operation: Option<&str>) -> &'static str {
+    match operation {
+        Some(name) if !name.is_empty() => NOTHING_TO_CANCEL,
+        _ => "(no matching unnamed work was queued)",
+    }
+}
+
 /// What the cancel says when the operation's work was typed before the cancel came.
 pub const CANCEL_TOO_LATE: &str =
     "(that operation's work was already typed, so nothing was taken back)";
