@@ -639,9 +639,17 @@ struct OverlayFoldContent: View {
 
   @Environment(\.paneLook) private var look
 
+  static func label(hidden: Int, expanded: Bool) -> String {
+    hidden > 0 ? "\(hidden) more" : (expanded ? "Showing all" : "0 more")
+  }
+
+  static func spoken(hidden: Int, expanded: Bool) -> String {
+    hidden > 0 ? "\(hidden) more overlays" : "All overlays shown"
+  }
+
   var body: some View {
     HStack(spacing: 6) {
-      Text(expanded ? "Showing all" : "\(hidden) more")
+      Text(Self.label(hidden: hidden, expanded: expanded))
         .font(.caption)
         .foregroundStyle(look.text)
       Button(expanded ? "Hide" : "Show", action: toggle)
@@ -658,7 +666,7 @@ struct OverlayFoldContent: View {
     )
     .fixedSize()
     .accessibilityElement(children: .combine)
-    .accessibilityLabel(expanded ? "All overlays shown" : "\(hidden) more overlays")
+    .accessibilityLabel(Self.spoken(hidden: hidden, expanded: expanded))
     .accessibilityAction(named: expanded ? "Hide" : "Show", toggle)
   }
 }

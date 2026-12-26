@@ -428,20 +428,75 @@ fn a_top_stack_grows_down_newest_first_and_folds_what_its_budget_cannot_hold() {
 }
 
 #[test]
-fn an_expanded_stack_shows_every_card_in_a_bounded_view() {
-    let (mut measured, cards) = huds(5);
-    measured.expanded_stacks.push(stack_name(WINDOW_TARGET, Position::TopRight));
+fn an_expanded_stack_places_its_hide_pill_clear_of_its_cards() {
+    for position in [Position::TopRight, Position::BottomRight, Position::Center] {
+        let ids: Vec<String> = (1..=5).map(|n| format!("h{n}")).collect();
+        let measured_sizes: Vec<(&str, f64, f64)> =
+            ids.iter().map(|id| (id.as_str(), 240.0, 60.0)).collect();
+        let cards: Vec<CardRequest> = ids
+            .iter()
+            .zip(1..)
+            .map(|(id, sequence)| inside(id, WINDOW_TARGET, position, sequence))
+            .collect();
+        let mut measured = geometry(Vec::new(), &measured_sizes);
+        measured.expanded_stacks.push(stack_name(WINDOW_TARGET, position));
+        let layout = place(&measured, &cards);
+        assert!(
+            layout.placements.iter().all(|placement| placement.presentation == Presentation::Shown),
+            "{position:?}"
+        );
+        let fold = &layout.folds[0];
+        assert_eq!((fold.hidden, fold.rect.height_pt), (0, FOLD_HEIGHT_PT), "{position:?}");
+        for placement in &layout.placements {
+            let shown = placement.rect.expect("shown");
+            assert!(
+                !fold.rect.overlaps(&shown),
+                "{position:?}: fold {:?} overlaps {:?}",
+                fold.rect,
+                shown
+            );
+        }
+    }
+}
+
+#[test]
+fn an_expanded_stack_fills_its_container_and_counts_what_still_does_not_fit() {
+    // Eight 300x140 cards in a 960x600 window at bottom_right: 25% coverage is 144,000 pt2
+    // (three cards), while the container height minus the 28pt Hide pill and gaps holds three
+    // cards vertically (3*140 + 2*8 + 8 + 28 = 472 <= 568) and leaves five still folded; with
+    // 100pt-tall cards, five fit vertically (5*100 + 4*8 + 8 + 28 = 568) where 25% coverage
+    // alone would have stopped at four.
+    let ids: Vec<String> = (1..=8).map(|n| format!("c{n}")).collect();
+    let measured_sizes: Vec<(&str, f64, f64)> =
+        ids.iter().map(|id| (id.as_str(), 300.0, 100.0)).collect();
+    let cards: Vec<CardRequest> = ids
+        .iter()
+        .zip(1..)
+        .map(|(id, sequence)| inside(id, WINDOW_TARGET, Position::BottomRight, sequence))
+        .collect();
+    let mut measured = geometry(Vec::new(), &measured_sizes);
+    measured.safe_rect = Rect::new(0.0, 0.0, 960.0, 600.0);
+    measured.expanded_stacks.push(stack_name(WINDOW_TARGET, Position::BottomRight));
     let layout = place(&measured, &cards);
-    assert!(
-        layout.placements.iter().all(|placement| placement.presentation == Presentation::Shown)
-    );
-    assert_eq!(rect(&layout, "h1").y_pt, 288.0);
-    let view = &layout.folds[0];
-    assert_eq!(
-        (view.hidden, view.rect.y_pt, view.rect.height_pt),
-        (0, 16.0, 332.0),
-        "spans its cards"
-    );
+    let shown: Vec<Rect> = layout
+        .placements
+        .iter()
+        .filter(|p| p.presentation == Presentation::Shown)
+        .filter_map(|p| p.rect)
+        .collect();
+    let folded =
+        layout.placements.iter().filter(|p| p.presentation == Presentation::Folded).count();
+    assert_eq!(shown.len(), 5, "expanded stack fills its container height, leaving room for Hide");
+    assert_eq!(folded, 3);
+    assert_eq!(layout.folds.len(), 1);
+    let fold = &layout.folds[0];
+    assert_eq!(fold.hidden, 3);
+    assert_eq!(fold.rect.height_pt, FOLD_HEIGHT_PT);
+    let interior = Rect::new(16.0, 16.0, 928.0, 568.0);
+    assert!(interior.contains(&fold.rect), "fold pill stays inside container: {:?}", fold.rect);
+    for card in &shown {
+        assert!(!fold.rect.overlaps(card), "fold {:?} overlaps {:?}", fold.rect, card);
+    }
 }
 
 #[test]
@@ -911,4 +966,50 @@ fn a_plugin_card_beside_a_centered_message_keeps_to_the_plugin_budget() {
     let layout = place(&measured, &cards);
     assert_eq!(placement(&layout, "note").presentation, Presentation::Shown);
     assert_eq!(placement(&layout, "hud").presentation, Presentation::Folded);
+}
+
+#[test]
+fn expanded_stacks_keep_a_clear_hide_pill_around_reservations() {
+    let cases = [
+        (Position::TopRight, Rect::new(480.0, 550.0, 320.0, 40.0)),
+        (Position::BottomRight, Rect::new(480.0, 10.0, 320.0, 40.0)),
+        (Position::CenterRight, Rect::new(480.0, 550.0, 320.0, 40.0)),
+    ];
+    for (position, obstacle) in cases {
+        let mut measured = geometry(vec![], &[("tall", 300.0, 600.0), ("second", 300.0, 120.0)]);
+        measured.safe_rect = Rect::new(0.0, 0.0, 800.0, 600.0);
+        measured.reserved = vec![Reserved { rect: obstacle, layer: Layer::Editor }];
+        let cards = [
+            inside("tall", WINDOW_TARGET, position, 1),
+            inside("second", WINDOW_TARGET, position, 2),
+        ];
+        let collapsed = place(&measured, &cards);
+        let stack = collapsed.folds[0].stack.clone();
+        measured.expanded_stacks = vec![stack];
+
+        let expanded = place(&measured, &cards);
+        assert_eq!(
+            expanded.folds.len(),
+            1,
+            "{position:?}: expanding a stack must keep a Hide pill clear of reservations"
+        );
+        let fold = &expanded.folds[0];
+        assert!(
+            !fold.rect.overlaps(&obstacle),
+            "{position:?}: fold pill {:?} overlaps obstacle {obstacle:?}",
+            fold.rect
+        );
+        assert!(
+            measured.safe_rect.contains(&fold.rect),
+            "{position:?}: fold pill {:?} escapes safe rect",
+            fold.rect
+        );
+        let shown: Vec<_> =
+            expanded.placements.iter().filter(|p| p.presentation == Presentation::Shown).collect();
+        assert_eq!(shown.len(), 1, "{position:?}: first card should still show");
+        let card_rect = shown[0].rect.expect("shown card has a rect");
+        assert!(!card_rect.overlaps(&fold.rect), "{position:?}: fold pill overlaps shown card");
+        assert!(!card_rect.overlaps(&obstacle), "{position:?}: shown card overlaps obstacle");
+        assert_eq!(fold.hidden, 1, "{position:?}: folded second card must be counted");
+    }
 }

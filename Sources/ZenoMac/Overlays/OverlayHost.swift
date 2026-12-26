@@ -855,7 +855,8 @@ final class OverlayHost {
     expandedStacks.formIntersection(stacks)
   }
 
-  /// Opens or closes a fold: the core lays its cards out again in a bounded scroll view.
+  /// Opens or closes a fold so the core lays its cards out across the container height or back to
+  /// the folded budget.
   func toggle(stack: String) {
     if expandedStacks.remove(stack) == nil { expandedStacks.insert(stack) }
     setNeedsLayout()
