@@ -1089,12 +1089,19 @@ impl Session {
         if self.pane_index(pane).is_none() {
             return Reply::not_there(format!("no pane {pane} on this daemon"));
         }
-        let blockers = self.active_descendants(pane, accepted_helpers);
-        if !blockers.is_empty() {
-            return Reply::refused(format!(
+        let helpers = self.active_descendants(pane);
+        let unconfirmed: Vec<_> = helpers
+            .iter()
+            .filter(|helper| !accepted_helpers.contains(&helper.pane))
+            .map(|helper| helper.name.as_str())
+            .collect();
+        if !unconfirmed.is_empty() {
+            let mut refusal = Reply::refused(format!(
                 "active helpers must finish before closing {pane}: {}",
-                blockers.join(", ")
+                unconfirmed.join(", ")
             ));
+            refusal.detail = Some(Box::new(Detail::CloseBlocked(proto::CloseBlocked { helpers })));
+            return refusal;
         }
         self.closing_by = (!by.is_empty()).then(|| ClosingBy {
             pane: pane.to_string(),

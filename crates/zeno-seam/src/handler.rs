@@ -2468,6 +2468,18 @@ pub(crate) fn relayed(answer: Result<Response, Refusal>) -> Response {
     match answer {
         Ok(response) => response,
         Err(Refusal::Unanswered { detail, made }) => unanswered(&detail, made.as_ref()),
+        Err(Refusal::CloseBlocked { detail, helpers }) => Response {
+            payload: Some(response::Payload::Failure(proto::Failure {
+                reason: daemon_refusal_reason(&detail),
+                active_helpers: helpers
+                    .into_iter()
+                    .map(|helper| proto::failure::ActiveHelper {
+                        pane_id: helper.pane.to_string(),
+                        name: helper.name,
+                    })
+                    .collect(),
+            })),
+        },
         Err(refusal) => refused(refusal.detail()),
     }
 }
@@ -3317,7 +3329,11 @@ fn answer(outcome: Result<(), String>) -> Response {
 }
 
 fn refused(detail: &str) -> Response {
-    Response::failure(format!("the daemon did not make that change: {detail}"))
+    Response::failure(daemon_refusal_reason(detail))
+}
+
+fn daemon_refusal_reason(detail: &str) -> String {
+    format!("the daemon did not make that change: {detail}")
 }
 
 /// A change the daemon was asked for and never answered about.

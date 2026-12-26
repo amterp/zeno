@@ -488,9 +488,10 @@ impl Session {
         if !record.pending.is_empty() {
             return Some(format!("pane {name} has queued work"));
         }
-        let blockers = self.active_descendants(&record.pane, &[]);
+        let blockers = self.active_descendants(&record.pane);
         if !blockers.is_empty() {
-            return Some(format!("pane {name} has active helpers: {}", blockers.join(", ")));
+            let names: Vec<_> = blockers.iter().map(|helper| helper.name.as_str()).collect();
+            return Some(format!("pane {name} has active helpers: {}", names.join(", ")));
         }
         if !terminal.has_shell_in_foreground()
             || terminal.io.screen().program_status.has_running_command()

@@ -16,22 +16,24 @@ struct CloseQuestion: Equatable {
   let body: String
   let confirm: String
 
-  static func pane(_ pane: Roster.Pane?, activeHelpers: [Roster.Pane] = []) -> CloseQuestion? {
-    guard let pane, !pane.agent.isEmpty || !activeHelpers.isEmpty else { return nil }
-    var body = ""
-    if !pane.agent.isEmpty {
-      let recovery =
-        pane.resumesAs.isEmpty
-        ? "Reopen Closed Pane can bring back the pane as a shell."
-        : "Reopen Closed Pane can resume the session."
-      body = "Closing this pane ends the agent and interrupts its work. " + recovery
-    }
-    if !activeHelpers.isEmpty {
-      let helpers = activeHelpers.map(\.label).joined(separator: ", ")
-      if !body.isEmpty { body += "\n\n" }
-      body += "These helpers are still active and will keep running: \(helpers)."
-    }
-    return CloseQuestion(heading: "Close \(pane.label)?", body: body, confirm: "Close Pane")
+  static func pane(_ pane: Roster.Pane?) -> CloseQuestion? {
+    guard let pane, !pane.agent.isEmpty else { return nil }
+    let recovery =
+      pane.resumesAs.isEmpty
+      ? "Reopen Closed Pane can bring back the pane as a shell."
+      : "Reopen Closed Pane can resume the session."
+    return CloseQuestion(
+      heading: "Close \(pane.label)?",
+      body: "Closing this pane ends the agent and interrupts its work. " + recovery,
+      confirm: "Close Pane")
+  }
+
+  static func activeHelpers(_ names: [String], pane: String) -> CloseQuestion {
+    let helpers = names.joined(separator: ", ")
+    return CloseQuestion(
+      heading: "Close \(pane)?",
+      body: "These helpers are still active and will keep running: \(helpers).",
+      confirm: "Close Pane")
   }
 
   /// A tab asks when any pane it holds runs an agent, and says how many panes and agents that is.
