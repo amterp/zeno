@@ -74,8 +74,8 @@ fn brief() -> String {
          and a member hears another's post only when you address it. Finishing is @human's \
          call, not yours: keep going round after round, starting the agenda again in more \
          detail if you reach its end, until @human tells you to finish, and do not address \
-         @human before then. Then post the design in one paragraph to @human in the \
-         group, starting with DONE:, and end your turn."
+         @human before then. Then post the design in one paragraph with `zeno msg post --group \
+         council --to @human`, starting with DONE:, and end your turn."
     )
 }
 
@@ -166,7 +166,8 @@ fn a_directed_council_of_three_sessions_runs_past_forty_messages_with_nobody_lea
     human(&["msg", "post", "--to", "director", "--file", &brief_file.display().to_string()]);
 
     let wrap_up = || {
-        let finish = "That is enough rounds: post the design to @human now, starting with DONE:.";
+        let finish =
+            "That is enough rounds: post the design to the council now, starting with DONE:.";
         human(&["msg", "post", "--group", "council", "--to", DIRECTOR, finish]);
     };
     let outcome = watch(&mut control, panes, wrap_up);
