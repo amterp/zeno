@@ -18,18 +18,11 @@ use std::path::{Path, PathBuf};
 
 /// Files that may name harnesses, each with why. A path here that no longer exists fails the test,
 /// so the list cannot outlive what it excuses.
-const ALLOWED_FILES: &[(&str, &str)] = &[
-    (
-        "crates/zeno-adapters/src/catalog.rs",
-        "compiles in the screen-only manifests of harnesses Zeno has no adapter for; detection \
-         data vendored from herdr, until they move into harness directories of their own",
-    ),
-    (
-        "crates/zeno-detect/src/manifest/region/legacy.toml",
-        "the rows behind the standard region names manifests written for older detection engines \
+const ALLOWED_FILES: &[(&str, &str)] = &[(
+    "crates/zeno-detect/src/manifest/region/legacy.toml",
+    "the rows behind the standard region names manifests written for older detection engines \
          still use; renaming them changes the manifest format",
-    ),
-];
+)];
 
 /// Crates that never ship, each with why. The test also checks that no other crate depends on one
 /// outside `[dev-dependencies]`, so nothing shipped can hide in them.
@@ -40,14 +33,6 @@ const TEST_SUPPORT_CRATES: &[(&str, &str)] = &[
     ("zeno-perf", "the benchmark tier, run by `./dev --perf`"),
     ("zeno-latency", "the latency tier, run by `./dev --latency`"),
 ];
-
-/// Harness ids that are also ordinary words, each with why. They are exempt as an identifier's word
-/// and as a whole string, never as a command line or an environment variable's prefix.
-const ORDINARY_WORDS: &[(&str, &str)] = &[(
-    "cursor",
-    "the terminal's cursor, which the renderer, the keyboard, the message log and the `cursor` \
-     config key all have",
-)];
 
 /// Hook events that are also ordinary words in Zeno's own vocabulary, exempt from the wire rule.
 const ORDINARY_WIRE_WORDS: &[(&str, &str)] = &[
@@ -114,11 +99,6 @@ fn names(repo: &Path) -> Names {
             payload_pointers(&text, &mut found.wire);
         }
     }
-    manifests.extend(
-        read_dir(&repo.join("crates/zeno-detect/manifests"))
-            .into_iter()
-            .filter(|path| path.extension().is_some_and(|extension| extension == "toml")),
-    );
     for manifest in manifests {
         let table = toml_table(&manifest);
         let id = table["id"].as_str().unwrap().to_lowercase();
@@ -491,17 +471,13 @@ fn identifier_names_one(names: &Names, identifier: &str) -> Option<String> {
     (0..words.len())
         .flat_map(|start| (start + 1..=words.len()).map(move |end| (start, end)))
         .map(|(start, end)| words[start..end].concat())
-        .find(|joined| names.words.contains(joined) && !is_ordinary(joined))
-}
-
-fn is_ordinary(word: &str) -> bool {
-    ORDINARY_WORDS.iter().any(|(ordinary, _)| *ordinary == word)
+        .find(|joined| names.words.contains(joined))
 }
 
 /// Why a string literal is a harness's, if it is.
 fn literal_names_one(names: &Names, literal: &str) -> Option<String> {
     let lower = literal.to_lowercase();
-    if names.whole.contains(&lower) && !is_ordinary(&lower) {
+    if names.whole.contains(&lower) {
         return Some(format!("is the harness name `{literal}`"));
     }
     if let Some(id) = names.commands.iter().find(|id| literal.starts_with(&format!("{id} "))) {
@@ -702,8 +678,8 @@ fn no_crate_names_a_harness() {
         "Rust names a harness, and what Zeno knows about a harness belongs in its directory \
          under extras/harnesses/ (Fencil harness-catalog):\n  {}\n\nMove the behavior into the \
          harness's manifest, adapter.toml or hooks, or make the string prose rather than a name. \
-         If a word is a harness id only by coincidence, add it to ORDINARY_WORDS or \
-         ORDINARY_WIRE_WORDS here, saying why.",
+         If a hook event is also a word of Zeno's own, add it to ORDINARY_WIRE_WORDS here, \
+         saying why.",
         found.join("\n  ")
     );
 }
@@ -713,10 +689,6 @@ fn every_exemption_still_excuses_something() {
     let repo = repo();
     for (path, _) in ALLOWED_FILES {
         assert!(repo.join(path).is_file(), "{path} is allowed to name harnesses but is gone");
-    }
-    let names = names(&repo);
-    for (word, _) in ORDINARY_WORDS {
-        assert!(names.words.contains(*word), "`{word}` is exempt but is no harness's name");
     }
     for (krate, _) in TEST_SUPPORT_CRATES {
         assert!(repo.join("crates").join(krate).is_dir(), "test-support crate {krate} is gone");
@@ -758,7 +730,7 @@ fn nothing_that_ships_depends_on_a_test_support_crate() {
 
 fn sample_names() -> Names {
     let mut names = Names::default();
-    for id in ["codex", "claude", "cursor"] {
+    for id in ["codex", "claude"] {
         names.words.insert(id.into());
         names.whole.insert(id.into());
         names.commands.insert(id.into());
@@ -790,7 +762,7 @@ fn a_match_on_an_id_a_function_named_for_one_and_its_variables_are_caught() {
 }
 
 #[test]
-fn prose_comments_test_code_and_ordinary_words_pass() {
+fn prose_comments_and_test_code_pass() {
     let source = r##"
         // Codex reads this; so does claude.
         /* a block comment naming codex /* nested */ still a comment */
@@ -798,7 +770,6 @@ fn prose_comments_test_code_and_ordinary_words_pass() {
         const HELP: &str = "an agent such as Claude Code or Codex reports its state";
         let raw = r#"a raw string with a " and codex in prose"#;
         let c = 'x'; let q = '"'; fn f<'a>(s: &'a str) {}
-        let cursor = screen.cursor();
         #[cfg(test)]
         mod tests { fn codex() { let _ = "claude"; } }
         #[test]

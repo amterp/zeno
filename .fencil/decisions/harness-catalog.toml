@@ -1,7 +1,7 @@
 id = "harness-catalog"
 question = "Where does Zeno register bundled harnesses and their installable adapters?"
 tags = ["harnesses", "detection", "adapters"]
-paths = ["crates/zeno-adapters/src/catalog.rs", "crates/zeno-detect/src/manifests.rs", "crates/zeno-cli/src/harness.rs"]
+paths = ["extras/harnesses/**", "crates/zeno-detect/src/manifests.rs", "crates/zeno-cli/src/harness.rs"]
 
 [[revisions]]
 id = "lrkmihrq"

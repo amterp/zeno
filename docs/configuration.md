@@ -1413,10 +1413,10 @@ those agents change on their own schedule. When Zeno ran herdr, Claude Code move
 spinner from a Braille character to a half-circle while the one rule that could produce
 `working` still matched Braille, and eleven agent transitions over a day on two machines never
 once said `working`. So a fix to a manifest has to reach a daemon that is already running. The
-daemon's manifests are built in, the app sends its own when it connects, and a file here beats
-both. Zeno fetches nothing a person did not explicitly name: a package you added
+daemon reads the manifests it was installed with, the app sends its own when it connects, and a file
+here beats both. Zeno fetches nothing a person did not explicitly name: a package you added
 (`zeno docs packages`) is the only manifest that comes from a network, and only when you ask. A file is one agent's manifest in herdr's format,
-named for the agent - `claude.toml` replaces the built-in claude, and a new name adds an agent
+named for the agent - `claude.toml` replaces the claude Zeno ships, and a new name adds an agent
 Zeno never knew. A file named for a different agent than its `id`, or needing a newer
 detection engine than the daemon has, is ignored, and `zeno harness list` and the daemon's log
 say why; `zeno harness check <file>` says it before you save the file. A harness directory in

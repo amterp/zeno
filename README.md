@@ -11,8 +11,8 @@
   <img src="packaging/readme-screenshot.png" width="900" alt="A Zeno window: the agent list down the left showing working, blocked, and done agents across four tabs, beside a working agent, an agent waiting on a decision, and a shell running a dev server.">
 </p>
 
-Works with Antigravity, Claude Code, Codex, OpenCode, and
-[other terminal agents](docs/cli/harnesses.md).
+Supports Antigravity, Claude Code, Codex and OpenCode.
+[Add any other terminal agent yourself](docs/cli/harnesses.md#adding-a-harness-zeno-does-not-support).
 
 ## Why Zeno
 

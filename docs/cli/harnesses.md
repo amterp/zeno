@@ -1,10 +1,9 @@
 # Harnesses: what Zeno gets from each
 
 Zeno runs whatever coding agent you already run. It calls the program an agent runs in a
-harness - Claude Code, Codex, Gemini - and gets from each what that harness allows. Every pane
-running one shows its state, read off its screen. Most of the rest needs the harness's adapter:
-hooks or a plugin that Zeno ships for Antigravity, Claude Code, Codex and OpenCode. Install the
-adapter with the harness's own plugin command.
+harness, and supports four: Antigravity, Claude Code, Codex and OpenCode. Every pane running one
+of them shows its state, read off its screen. Most of the rest needs the harness's adapter: hooks or
+a plugin that Zeno ships. Install the adapter with the harness's own plugin command.
 
     zeno harness install agy
     zeno harness install claude-code
@@ -15,29 +14,29 @@ reported context for `compact_at` and the reported session ID to resume after a 
 window` shows an adapter's status in `adapter` and adds `(adapter not reporting)` to rows whose
 harness has an adapter that has stayed silent.
 
-| Capability | Antigravity | Claude Code | Codex | OpenCode | Every other harness |
-|---|---|---|---|---|---|
-| Its state read off the screen | yes | yes | yes | yes | yes |
-| Its own report of its state | yes | yes | yes | yes | no |
-| Context used and model | yes | yes | yes | yes | no |
-| Cost | no | yes | no | yes | no |
-| Sub-agents counted | no | yes | yes | no | no |
-| Rung at an empty prompt | yes | yes | yes | yes | no |
-| Rung while it works, for a post delivered at once | no | yes | yes | no | no |
-| Messages fetched by its hooks | yes | yes | yes | yes | no |
-| A short message carried in its wake | no | yes | yes | yes | no |
-| Its session named after the pane | yes | yes | yes | no | no |
-| The pane named after its session | yes | yes | no | no | no |
-| Compacted when asked | yes | yes | yes | no | no |
-| Cleared when asked | yes | yes | yes | no | no |
-| Says when its context was cleared | yes | yes | yes | no | no |
-| Says when its context was compacted | yes | yes | yes | no | no |
-| Reports its session transcript path | yes | no | no | no | no |
-| Resumed after a restart | yes | yes | yes | yes | no |
-| Clipboard image pasted into a remote composer | yes | yes | yes | yes | no |
+Any other harness runs in a pane as any program does, and you can teach Zeno to recognize it
+([below](#adding-a-harness-zeno-does-not-support)).
 
-Every other harness: amp, cline, copilot, cursor, devin, droid, gemini, grok, hermes, kilo, kimi,
-kiro, maki, pi, qodercli.
+| Capability | Antigravity | Claude Code | Codex | OpenCode |
+|---|---|---|---|---|
+| Its state read off the screen | yes | yes | yes | yes |
+| Its own report of its state | yes | yes | yes | yes |
+| Context used and model | yes | yes | yes | yes |
+| Cost | no | yes | no | yes |
+| Sub-agents counted | no | yes | yes | no |
+| Rung at an empty prompt | yes | yes | yes | yes |
+| Rung while it works, for a post delivered at once | no | yes | yes | no |
+| Messages fetched by its hooks | yes | yes | yes | yes |
+| A short message carried in its wake | no | yes | yes | yes |
+| Its session named after the pane | yes | yes | yes | no |
+| The pane named after its session | yes | yes | no | no |
+| Compacted when asked | yes | yes | yes | no |
+| Cleared when asked | yes | yes | yes | no |
+| Says when its context was cleared | yes | yes | yes | no |
+| Says when its context was compacted | yes | yes | yes | no |
+| Reports its session transcript path | yes | no | no | no |
+| Resumed after a restart | yes | yes | yes | yes |
+| Clipboard image pasted into a remote composer | yes | yes | yes | yes |
 
 The Antigravity CLI (`agy`) uses the [native plugin and status-line wrapper](../../extras/harnesses/agy/README.md).
 Its hooks report the conversation ID, turn state, and transcript path. Its status line supplies
@@ -191,6 +190,31 @@ direction sets off the other.
 A harness whose adapter declares a wake socket, as Claude Code's does, can also be reached through
 its session's own socket (`zeno docs msg`, and `zeno docs adapters`). A harness Zeno cannot ring, and that has no hooks fetching, is not woken by
 a post: the post says its prompt cannot be read, and exits 6 when nobody else heard it.
+
+## Adding a harness Zeno does not support
+
+A harness of your own is a directory in `~/.zeno/harnesses/`, named for the harness's id. Its
+`manifest.toml` says how to recognize the harness and read its state off the screen, and an
+`adapter.toml` beside it can add the rest of the table above. `zeno docs adapters` is how to write
+both, and `zeno docs packages` is how to share them or use somebody else's.
+
+**Zeno 0.39 and earlier recognized 15 more harnesses**: amp, cline, copilot, cursor, devin, droid,
+gemini, grok, hermes, kilo, kimi, kiro, maki, pi and qodercli. Zeno only read their state off the
+screen. A pane running one when Zeno is upgraded keeps running it, and shows it as a command its
+shell runs rather than as an agent. To bring one back, save its manifest from 0.39.2 as a harness of
+your own:
+
+    id=gemini
+    from=https://raw.githubusercontent.com/amterp/zeno/v0.39.2/crates/zeno-detect/manifests
+    mkdir -p ~/.zeno/harnesses/$id
+    curl -fsSL "$from/$id.toml" -o ~/.zeno/harnesses/$id/manifest.toml
+    zeno harness check ~/.zeno/harnesses/$id
+
+For Copilot, `id` is `copilot` and the file to download is `github-copilot.toml`. Running daemons
+read the manifest within a few seconds, and the pane shows the harness's state again. The manifest
+is yours from then on: Zeno no longer updates it when the harness changes its screen.
+
+A harness of yours that `extends` one of the 15 does not load until you add the one it extends.
 
 ## Installing an adapter
 

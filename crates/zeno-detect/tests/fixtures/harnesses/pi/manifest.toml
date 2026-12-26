@@ -1,0 +1,9 @@
+id = "pi"
+min_engine_version = 4
+script_paths = ["node_modules/@earendil-works/pi-coding-agent/dist/cli"]
+
+[[rules]]
+id = "working"
+state = "working"
+region = "whole_recent"
+contains = ["Working..."]

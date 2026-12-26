@@ -402,9 +402,6 @@ impl Detecting {
 fn source_of(source: &zeno_detect::Source) -> (proto::ManifestSource, String, String) {
     let at = |kind, path: &Path| (kind, path.display().to_string(), String::new());
     match source {
-        zeno_detect::Source::BuiltIn => {
-            (proto::ManifestSource::BuiltIn, String::new(), String::new())
-        }
         zeno_detect::Source::App(name) => (proto::ManifestSource::App, name.clone(), String::new()),
         zeno_detect::Source::Shipped(path) => at(proto::ManifestSource::Shipped, path),
         zeno_detect::Source::Package { package, path } => {
@@ -587,7 +584,7 @@ pub(crate) fn watch_directories(
 
 fn load(app: &[(String, String)], directories: &Directories) -> Loaded {
     let started = clock::machine_now();
-    // The directory is read at the end of a load that compiles every built-in manifest first,
+    // The directory is read at the end of a load that compiles every shipped manifest first,
     // which can take long enough under load for a file to be saved meanwhile. So it is looked at
     // on both sides of the load, and a load it changed during reads as unknown, which the next
     // look loads again.
@@ -917,7 +914,10 @@ impl Detection {
             self.due = now.machine + Detector::FIRST_TICK;
             return None;
         };
-        if reset {
+        // The daemon that handed this pane over can have shipped a harness this one does not. With
+        // no rules left to read it by, its agent would settle as idle, whatever it is doing.
+        let unknown = |agent: &Agent| manifests.agent_named(agent.id()).is_none();
+        if reset || self.detector.agent().is_some_and(unknown) {
             self.detector.reset();
         }
         let mut observed = Observed { io, progress: &mut self.progress, foreground_group };
@@ -1186,7 +1186,7 @@ contains = ["probe-state:working"]
 
         // A load the directory changed during says nothing of what it read.
         detecting.adopt(Loaded {
-            manifests: Manifests::built_in(),
+            manifests: Manifests::load(&zeno_detect::Sources::default()).0,
             ignored: Vec::new(),
             revisions: Revisions::new(),
             packages: Vec::new(),

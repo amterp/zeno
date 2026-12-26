@@ -70,7 +70,7 @@ One name per concept; docs and code use these terms. Alphabetical.
   is woken on.
 - **guard** - the daemon refusing a post while its author has unread messages from others in that group. There is
   no override: read, then post.
-- **harness** - the program an agent runs in: Claude Code, Codex, Gemini. Named by its detection manifest's id
+- **harness** - the program an agent runs in: Claude Code, Codex, OpenCode. Named by its detection manifest's id
   (`claude`, `codex`).
 - **harness directory** - the self-contained directory Zeno loads for one harness, named for its id: its
   `manifest.toml`, optional `adapter.toml`, the hook or plugin files the harness runs, and optional bounded

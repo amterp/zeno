@@ -702,9 +702,9 @@ window or daemon, so a folder of screens replays in a script:
         jq -r '.state + " " + (.rule // "(no rule)")'
     done
 
-Without `--manifest`, a saved screen is read with the built-in manifests, the harness directories
-Zeno ships, those synced from another machine, those in `~/.zeno/harnesses/` and the overrides
-in `~/.zeno/agent-detection/`, as a daemon on this machine would read it.
+Without `--manifest`, a saved screen is read with the harness directories Zeno ships, those synced
+from another machine, those in `~/.zeno/harnesses/` and the overrides in `~/.zeno/agent-detection/`,
+as a daemon on this machine would read it.
 
 `--screen` with `--manifest` lays a variant over this machine's base, since a saved screen has no
 pane to ask.

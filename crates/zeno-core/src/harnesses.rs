@@ -1,6 +1,5 @@
 //! The harness catalog and where its adapters ship, as the rest of the core reaches them.
 
-pub use zeno_adapters::catalog;
 pub use zeno_adapters::install::extras_beside;
 
 #[cfg(test)]

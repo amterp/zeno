@@ -1432,3 +1432,55 @@ fn a_handoff_waits_for_an_in_flight_agent_restart_to_finish() {
     );
     daemon.until_agent("p1", proto::AgentState::Idle);
 }
+
+/// A newer Zeno can ship fewer harnesses than the one before it. A pane still running one that is
+/// gone keeps it running, and reads as the command its shell runs rather than as an agent whose
+/// state nothing can read any more.
+#[test]
+fn a_pane_whose_harness_the_successor_does_not_know_reads_as_its_shells_command() {
+    let hold = std::env::temp_dir().join(format!("zeno-harness-gone-{}", std::process::id()));
+    let environment = [("ZENO_DAEMON_DETECT_HOLD", hold.to_str().unwrap())];
+    let mut daemon = Daemon::start_detecting_as("sprocket", &environment);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    // Held, so that only the successor sees the harness gone.
+    std::fs::write(&hold, "").unwrap();
+    std::fs::remove_file(daemon.root().join("home/.zeno/agent-detection/sprocket.toml")).unwrap();
+    replaced(&mut daemon);
+    let mut control = daemon.connect();
+    let mut events = daemon.connect();
+    events.ask(subscribe_request());
+    std::fs::remove_file(&hold).unwrap();
+
+    let p1 = |control: &mut Control| snapshot(control).panes.remove(0);
+    until("p1 to have no agent", || p1(&mut control).harness.is_none(), ());
+    let now = p1(&mut control);
+    assert_eq!(now.agent_state(), proto::AgentState::Unknown);
+    assert!(!now.finished_unseen, "an agent nothing reads any more has not finished");
+    let command: Vec<_> = now.program_status.iter().map(proto::ProgramStatus::state).collect();
+    assert_eq!(command, [proto::program_status::State::Working]);
+    let said = events_until(&mut events, "p1's agent to go", |events| {
+        events.iter().any(|event| {
+            matches!(&event.event, Some(proto::event::Event::PaneChanged(changed))
+                if changed.pane.as_ref().is_some_and(|pane| pane.harness.is_none()))
+        })
+    });
+    let idle = said.iter().any(|event| {
+        matches!(&event.event, Some(proto::event::Event::PaneChanged(changed))
+            if changed.pane.as_ref().is_some_and(|pane| pane.agent_state() == proto::AgentState::Idle))
+    });
+    assert!(!idle, "it read idle on the way");
+    daemon.type_into("p1", "quit");
+    until(
+        "p1's command to end",
+        || {
+            p1(&mut control)
+                .program_status
+                .iter()
+                .all(|status| status.state() != proto::program_status::State::Working)
+        },
+        (),
+    );
+}

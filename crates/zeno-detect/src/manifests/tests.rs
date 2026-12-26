@@ -7,16 +7,24 @@ use std::path::PathBuf;
 use super::*;
 use crate::State;
 
-fn cursor(version: &str, state: &str, contains: &str) -> String {
+fn codex(version: &str, state: &str, contains: &str) -> String {
     format!(
-        "id = \"cursor\"\nversion = \"{version}\"\nmin_engine_version = 1\n\n\
+        "id = \"codex\"\nversion = \"{version}\"\nmin_engine_version = 1\n\n\
          [[rules]]\nid = \"test\"\nstate = \"{state}\"\ncontains = [\"{contains}\"]\n"
     )
 }
 
-/// The built-in manifests, then what the app sent, then a directory of overrides.
+fn extras() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses")
+}
+
+fn shipped_codex() -> Source {
+    Source::Shipped(extras().join("codex"))
+}
+
+/// The manifests Zeno ships, then what the app sent, then a directory of overrides.
 fn load(app: &[(String, String)], overrides: Option<&Path>) -> (Manifests, Vec<Warning>) {
-    Manifests::load(&Sources { app, overrides, ..Sources::default() })
+    Manifests::load(&Sources { shipped: Some(&extras()), app, overrides, ..Sources::default() })
 }
 
 fn detect(manifests: &Manifests, agent: &str, screen: &str) -> Detection {
@@ -48,16 +56,16 @@ impl Drop for Overrides {
 }
 
 #[test]
-fn all_built_in_manifests_parse_and_validate() {
-    let manifests = Manifests::built_in();
-    assert_eq!(manifests.agents().count(), BUNDLED.len());
-    for (file, text) in Manifests::built_in_sources() {
-        let manifest = Manifest::parse(text).unwrap_or_else(|error| panic!("{file}: {error}"));
+fn zeno_ships_the_supported_harnesses_and_each_manifest_is_valid() {
+    let ids: Vec<String> =
+        shipped_in_checkout().listing().iter().map(|listed| listed.agent.id().into()).collect();
+    assert_eq!(ids, ["agy", "claude", "codex", "opencode"], "Fencil: supported-harnesses");
+    for (id, text) in Manifests::shipped_sources(&extras()) {
         assert!(
-            Manifest::required_engine(text).is_some_and(|engine| engine <= ENGINE_VERSION),
-            "{file} needs an engine this crate does not have"
+            Manifest::required_engine(&text).is_some_and(|engine| engine <= ENGINE_VERSION),
+            "{id} needs an engine this crate does not have"
         );
-        assert!(manifest.version().is_some(), "{file} has no version");
+        assert!(Manifest::parse(&text).unwrap().version().is_some(), "{id} has no version");
     }
 }
 
@@ -109,30 +117,14 @@ fn image_paste_reads_antigravity_and_opencode_composers_without_accepting_dialog
 }
 
 #[test]
-fn every_name_herdr_knew_an_agent_by_still_reaches_it() {
-    // herdr's lookup_agent table (src/detect/mod.rs), minus omp and mastracode, which had no
-    // screen manifest and so are not agents here.
+fn every_name_herdr_knew_a_supported_agent_by_still_reaches_it() {
+    // herdr's lookup_agent table (src/detect/mod.rs), for the harnesses Zeno supports.
     let manifests = shipped_in_checkout();
     for (agent, names) in [
-        ("pi", &["pi"][..]),
-        ("claude", &["claude", "claude-code"]),
+        ("claude", &["claude", "claude-code"][..]),
         ("codex", &["codex"]),
-        ("gemini", &["gemini"]),
-        ("cursor", &["cursor", "cursor-agent"]),
-        ("devin", &["devin", "devin-cli", "devin cli"]),
         ("agy", &["agy", "antigravity", "antigravity-cli"]),
-        ("cline", &["cline"]),
         ("opencode", &["opencode", "opencode2", "open-code"]),
-        ("copilot", &["copilot", "github-copilot", "ghcs"]),
-        ("kimi", &["kimi", "kimi-code", "kimi code"]),
-        ("kiro", &["kiro", "kiro-cli"]),
-        ("droid", &["droid"]),
-        ("amp", &["amp", "amp-local"]),
-        ("grok", &["grok", "grok-build"]),
-        ("hermes", &["hermes", "hermes-agent"]),
-        ("kilo", &["kilo", "kilo-code", "kilo code"]),
-        ("qodercli", &["qodercli", "qoderclicn", "qoder", "qodercn"]),
-        ("maki", &["maki"]),
     ] {
         for name in names {
             assert_eq!(
@@ -143,40 +135,60 @@ fn every_name_herdr_knew_an_agent_by_still_reaches_it() {
         }
     }
     assert_eq!(manifests.agent_named(" Claude.EXE ").as_ref().map(Agent::id), Some("claude"));
-    for name in ["omp", "mastracode", "bash", "claude-codex", ""] {
+    for name in ["omp", "cursor-agent", "bash", "claude-codex", ""] {
         assert_eq!(manifests.agent_named(name), None, "{name} is no agent");
     }
 }
 
+/// A harness whose script lives in an npm package, by the part of its path that names it.
+fn packaged(id: &str, script_path: &str) -> String {
+    format!(
+        "id = \"{id}\"\nmin_engine_version = 4\nscript_paths = [\"{script_path}\"]\n\
+         [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n"
+    )
+}
+
 #[test]
 fn script_paths_find_an_agent_inside_its_package() {
-    let manifests = shipped_in_checkout();
-    let pi = |path: &str| manifests.agent_for_script_path(path).map(|agent| agent.id().to_string());
+    let gizmo = packaged("gizmo", "node_modules/@acme/gizmo-agent/dist/cli");
+    let overrides = Overrides::new("script-path", &[("gizmo.toml", &gizmo)]);
+    let (manifests, _) = load(&[], Some(&overrides.0));
+    let found = |path: &str| manifests.agent_for_script_path(path);
     assert_eq!(
-        pi("/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js").as_deref(),
-        Some("pi")
+        found("/usr/lib/node_modules/@acme/gizmo-agent/dist/cli.js"),
+        Some(Agent::new("gizmo"))
     );
-    assert_eq!(pi("/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/other.js"), None);
+    assert_eq!(found("/usr/lib/node_modules/@acme/gizmo-agent/dist/other.js"), None);
+}
+
+/// Only a manifest rule with a `prompt` can say a screen is an agent at its prompt, so an agent
+/// without one is never rung.
+#[test]
+fn a_harness_whose_manifest_reads_no_prompt_is_never_at_one() {
+    let overrides = Overrides::new("no-prompt", &[("sprocket.toml", &harness("sprocket", "1"))]);
+    let (manifests, _) = load(&[], Some(&overrides.0));
+    let screen = Input { screen: "> \n", ..Input::default() };
+    assert_eq!(manifests.prompt(&Agent::new("sprocket"), screen, "> \n"), None);
 }
 
 #[test]
-fn an_app_manifest_replaces_the_built_in_one() {
+fn an_app_manifest_replaces_the_shipped_one() {
     let (manifests, warnings) =
-        load(&[("cursor.toml".into(), cursor("9999.01.01.1", "blocked", "app-ready"))], None);
+        load(&[("codex.toml".into(), codex("9999.01.01.1", "blocked", "app-ready"))], None);
     assert_eq!(warnings, []);
-    assert_eq!(detect(&manifests, "cursor", "app-ready").state, State::Blocked);
+    assert_eq!(detect(&manifests, "codex", "app-ready").state, State::Blocked);
     assert_eq!(
-        manifests.source(&Agent::new("cursor")),
-        Some(&Source::App("cursor.toml".to_string()))
+        manifests.source(&Agent::new("codex")),
+        Some(&Source::App("codex.toml".to_string()))
     );
 }
 
 #[test]
-fn an_older_app_manifest_does_not_shadow_a_newer_built_in_one() {
+fn an_older_app_manifest_does_not_shadow_a_newer_shipped_one() {
     let (manifests, warnings) =
-        load(&[("cursor.toml".into(), cursor("2026.06.10.0", "blocked", "app-ready"))], None);
-    assert_eq!(detect(&manifests, "cursor", "app-ready").state, State::Idle);
-    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
+        load(&[("codex.toml".into(), codex("2026.06.10.0", "blocked", "app-ready"))], None);
+    assert_eq!(detect(&manifests, "codex", "app-ready").state, State::Idle);
+    assert_eq!(manifests.source(&Agent::new("codex")), Some(&shipped_codex()));
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].problem.contains("older than"), "{}", warnings[0]);
 }
@@ -184,9 +196,9 @@ fn an_older_app_manifest_does_not_shadow_a_newer_built_in_one() {
 #[test]
 fn an_app_manifest_must_be_versioned_and_gated() {
     let unversioned =
-        "id = \"cursor\"\nmin_engine_version = 1\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
+        "id = \"codex\"\nmin_engine_version = 1\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
     let ungated =
-        "id = \"cursor\"\nversion = \"9999.1\"\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
+        "id = \"codex\"\nversion = \"9999.1\"\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
     let (_, warnings) =
         load(&[("a.toml".into(), unversioned.into()), ("b.toml".into(), ungated.into())], None);
     assert_eq!(warnings.len(), 2);
@@ -196,46 +208,46 @@ fn an_app_manifest_must_be_versioned_and_gated() {
 
 #[test]
 fn a_manifest_for_a_newer_engine_is_refused_for_that_rather_than_its_new_keys() {
-    let newer = "id = \"cursor\"\nversion = \"9999.1\"\nmin_engine_version = 99\nnew_key = 1\n\
+    let newer = "id = \"codex\"\nversion = \"9999.1\"\nmin_engine_version = 99\nnew_key = 1\n\
                  [[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
-    let (manifests, warnings) = load(&[("cursor.toml".into(), newer.into())], None);
-    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
+    let (manifests, warnings) = load(&[("codex.toml".into(), newer.into())], None);
+    assert_eq!(manifests.source(&Agent::new("codex")), Some(&shipped_codex()));
     assert!(warnings[0].problem.contains("needs detection engine 99"), "{}", warnings[0]);
 }
 
 #[test]
 fn a_local_override_shadows_the_app_manifest() {
     let overrides =
-        Overrides::new("shadows", &[("cursor.toml", &cursor("1", "idle", "local-ready"))]);
+        Overrides::new("shadows", &[("codex.toml", &codex("1", "idle", "local-ready"))]);
     let (manifests, warnings) = load(
-        &[("cursor.toml".into(), cursor("9999.01.01.1", "blocked", "app-ready"))],
+        &[("codex.toml".into(), codex("9999.01.01.1", "blocked", "app-ready"))],
         Some(&overrides.0),
     );
     assert_eq!(warnings, []);
-    assert_eq!(detect(&manifests, "cursor", "local-ready").rule.as_deref(), Some("test"));
-    assert_eq!(detect(&manifests, "cursor", "app-ready").rule, None);
-    assert!(matches!(manifests.source(&Agent::new("cursor")), Some(Source::Override(_))));
+    assert_eq!(detect(&manifests, "codex", "local-ready").rule.as_deref(), Some("test"));
+    assert_eq!(detect(&manifests, "codex", "app-ready").rule, None);
+    assert!(matches!(manifests.source(&Agent::new("codex")), Some(Source::Override(_))));
 }
 
 #[test]
 fn an_invalid_override_falls_back_to_the_app_manifest() {
-    let overrides = Overrides::new("invalid", &[("cursor.toml", "id = ")]);
+    let overrides = Overrides::new("invalid", &[("codex.toml", "id = ")]);
     let (manifests, warnings) = load(
-        &[("cursor.toml".into(), cursor("9999.01.01.1", "blocked", "app-ready"))],
+        &[("codex.toml".into(), codex("9999.01.01.1", "blocked", "app-ready"))],
         Some(&overrides.0),
     );
-    assert_eq!(detect(&manifests, "cursor", "app-ready").state, State::Blocked);
+    assert_eq!(detect(&manifests, "codex", "app-ready").state, State::Blocked);
     assert_eq!(warnings.len(), 1);
     assert!(matches!(warnings[0].source, Source::Override(_)));
 }
 
 #[test]
 fn an_override_named_for_another_agent_is_refused() {
-    let overrides = Overrides::new("misnamed", &[("gemini.toml", &cursor("1", "blocked", "x"))]);
+    let overrides = Overrides::new("misnamed", &[("claude.toml", &codex("1", "blocked", "x"))]);
     let (manifests, warnings) = load(&[], Some(&overrides.0));
-    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
-    assert_eq!(manifests.source(&Agent::new("gemini")), Some(&Source::BuiltIn));
-    assert!(warnings[0].problem.contains("name it cursor.toml"), "{}", warnings[0]);
+    assert_eq!(manifests.source(&Agent::new("codex")), Some(&shipped_codex()));
+    assert!(matches!(manifests.source(&Agent::new("claude")), Some(Source::Shipped(_))));
+    assert!(warnings[0].problem.contains("name it codex.toml"), "{}", warnings[0]);
 }
 
 #[test]
@@ -255,7 +267,7 @@ fn a_missing_override_directory_is_no_overrides() {
     let (manifests, warnings) =
         load(&[], Some(Path::new("/nonexistent/zeno-detect/agent-detection")));
     assert_eq!(warnings, []);
-    assert_eq!(manifests.agents().count(), BUNDLED.len());
+    assert_eq!(manifests.agents().count(), shipped_in_checkout().agents().count());
 }
 
 #[test]
@@ -267,7 +279,7 @@ fn no_agent_is_unknown_and_a_vanished_one_is_idle() {
 
 #[test]
 fn loading_the_same_manifests_again_changes_no_agent() {
-    let app = [("cursor.toml".to_string(), cursor("9999.1.1.1", "working", "x"))];
+    let app = [("codex.toml".to_string(), codex("9999.1.1.1", "working", "x"))];
     let (before, _) = load(&app, None);
     let (after, _) = load(&app, None);
     assert_eq!(after.changed_since(&before), []);
@@ -276,9 +288,9 @@ fn loading_the_same_manifests_again_changes_no_agent() {
 
 #[test]
 fn an_app_manifest_shadowed_by_an_override_changes_nothing_in_use() {
-    let overrides = Overrides::new("shadowed", &[("cursor.toml", &cursor("1", "blocked", "o"))]);
+    let overrides = Overrides::new("shadowed", &[("codex.toml", &codex("1", "blocked", "o"))]);
     let (before, _) = load(&[], Some(&overrides.0));
-    let app = [("cursor.toml".to_string(), cursor("9999.1.1.1", "working", "x"))];
+    let app = [("codex.toml".to_string(), codex("9999.1.1.1", "working", "x"))];
     let (after, _) = load(&app, Some(&overrides.0));
     assert_eq!(after.changed_since(&before), []);
 }
@@ -286,9 +298,9 @@ fn an_app_manifest_shadowed_by_an_override_changes_nothing_in_use() {
 #[test]
 fn a_changed_added_or_removed_manifest_is_that_agents_change_alone() {
     let (before, _) = load(&[], None);
-    let app = [("cursor.toml".to_string(), cursor("9999.1.1.1", "working", "x"))];
+    let app = [("codex.toml".to_string(), codex("9999.1.1.1", "working", "x"))];
     let (changed, _) = load(&app, None);
-    assert_eq!(changed.changed_since(&before), [Agent::new("cursor")]);
+    assert_eq!(changed.changed_since(&before), [Agent::new("codex")]);
 
     let sprite = "id = \"sprite\"\n\
                   [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
@@ -444,16 +456,16 @@ fn an_antigravity_spinner_is_working_only_directly_above_the_composer() {
 /// An override written exactly as the manifest it replaces is still the override in use: what
 /// `zeno harness list` says of where a manifest came from must not depend on its text.
 #[test]
-fn an_override_equal_to_the_built_in_is_the_override() {
-    let cursor = BUNDLED.iter().find(|harness| harness.id == "cursor").unwrap().manifest;
-    let overrides = Overrides::new("equal", &[("cursor.toml", cursor)]);
+fn an_override_equal_to_the_shipped_manifest_is_the_override() {
+    let codex = include_str!("../../../../extras/harnesses/codex/manifest.toml");
+    let overrides = Overrides::new("equal", &[("codex.toml", codex)]);
     let (manifests, warnings) = load(&[], Some(&overrides.0));
     assert_eq!(warnings, []);
-    let path = overrides.0.join("cursor.toml");
-    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::Override(path.clone())));
+    let path = overrides.0.join("codex.toml");
+    assert_eq!(manifests.source(&Agent::new("codex")), Some(&Source::Override(path.clone())));
     let listed = manifests.listing();
-    let cursor = listed.iter().find(|listed| listed.agent.id() == "cursor").unwrap();
-    assert_eq!(cursor.source, Source::Override(path));
+    let codex = listed.iter().find(|listed| listed.agent.id() == "codex").unwrap();
+    assert_eq!(codex.source, Source::Override(path));
     assert!(listed.windows(2).all(|pair| pair[0].agent.id() < pair[1].agent.id()), "by id");
 }
 
@@ -462,11 +474,11 @@ fn an_override_equal_to_the_built_in_is_the_override() {
 #[test]
 fn reading_one_override_says_what_loading_says() {
     let newer =
-        "id = \"cursor\"\nmin_engine_version = 99\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
+        "id = \"codex\"\nmin_engine_version = 99\n[[rules]]\nid = \"t\"\ncontains = [\"x\"]\n";
     for (name, file, text) in [
-        ("parse", "cursor.toml", "id = "),
-        ("misnamed", "claude.toml", cursor("1", "blocked", "x").as_str()),
-        ("engine", "cursor.toml", newer),
+        ("parse", "codex.toml", "id = "),
+        ("misnamed", "claude.toml", codex("1", "blocked", "x").as_str()),
+        ("engine", "codex.toml", newer),
     ] {
         let overrides = Overrides::new(&format!("read-{name}"), &[(file, text)]);
         let (_, warnings) = load(&[], Some(&overrides.0));
@@ -506,18 +518,27 @@ fn an_alias_moving_to_another_agent_is_a_change_for_both() {
 }
 
 /// The same for a script path: one inside another is matched by whichever is tried first, which
-/// the layers decide, so the built-in pi manifest saved as an override takes Pi's scripts back
-/// from an override that claimed a shorter path inside pi's.
+/// the layers decide, so the shipped manifest saved as an override takes its scripts back from an
+/// override that claimed a shorter path inside its own.
 #[test]
 fn a_script_path_matched_first_by_another_agent_is_a_change_for_both() {
-    let sprocket = "id = \"sprocket\"\nscript_paths = [\"pi-coding-agent/dist/cli\"]\n\
-                    [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
-    let pi = BUNDLED.iter().find(|harness| harness.id == "pi").unwrap().manifest;
-    let script = "/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js";
+    let sprocket = &packaged("sprocket", "gizmo-agent/dist/cli");
+    let gizmo = &packaged("gizmo", "node_modules/@acme/gizmo-agent/dist/cli");
+    let shipped = Overrides::new("script-shipped", &[("gizmo/manifest.toml", gizmo)]);
+    let load = |overrides: &Overrides| {
+        let sources = Sources {
+            shipped: Some(&shipped.0),
+            overrides: Some(&overrides.0),
+            ..Sources::default()
+        };
+        Manifests::load(&sources)
+    };
+    let script = "/usr/lib/node_modules/@acme/gizmo-agent/dist/cli.js";
     let only = Overrides::new("script-before", &[("sprocket.toml", sprocket)]);
-    let (before, _) = load(&[], Some(&only.0));
-    let both = Overrides::new("script-after", &[("sprocket.toml", sprocket), ("pi.toml", pi)]);
-    let (after, warnings) = load(&[], Some(&both.0));
+    let (before, _) = load(&only);
+    let both =
+        Overrides::new("script-after", &[("sprocket.toml", sprocket), ("gizmo.toml", gizmo)]);
+    let (after, warnings) = load(&both);
     assert_eq!(warnings, []);
     assert_ne!(
         before.agent_for_script_path(script),
@@ -525,18 +546,17 @@ fn a_script_path_matched_first_by_another_agent_is_a_change_for_both() {
         "the script moved; otherwise this test shows nothing"
     );
     let changed = after.changed_since(&before);
-    assert!(changed.contains(&Agent::new("pi")), "{changed:?}");
+    assert!(changed.contains(&Agent::new("gizmo")), "{changed:?}");
     assert!(changed.contains(&Agent::new("sprocket")), "{changed:?}");
 
     // An agent whose own path keeps its place in the order loses the match all the same when
-    // another path moves past it: here sprocket stays second while pi's moves from third to first.
-    let aardvark = "id = \"aardvark\"\nscript_paths = [\"aardvark/bin\"]\n\
-                    [[rules]]\nid = \"busy\"\nstate = \"working\"\ncontains = [\"busy\"]\n";
+    // another path moves past it: here sprocket stays second while gizmo's moves from third to first.
+    let aardvark = &packaged("aardvark", "aardvark/bin");
     let three =
         Overrides::new("script-three", &[("aardvark.toml", aardvark), ("sprocket.toml", sprocket)]);
-    let (before, _) = load(&[], Some(&three.0));
+    let (before, _) = load(&three);
     assert_eq!(before.agent_for_script_path(script), Some(Agent::new("sprocket")));
-    assert_eq!(after.agent_for_script_path(script), Some(Agent::new("pi")));
+    assert_eq!(after.agent_for_script_path(script), Some(Agent::new("gizmo")));
     let changed = after.changed_since(&before);
     assert!(changed.contains(&Agent::new("sprocket")), "{changed:?}");
 }
@@ -733,7 +753,7 @@ fn a_package_replaces_zeno_s_own_harness_only_when_it_says_so() {
     let packages = Overrides::new(
         "package-replaces",
         &[
-            ("harnesses/pi/manifest.toml", &harness("pi", "1")),
+            ("harnesses/codex/manifest.toml", &harness("codex", "1")),
             ("harnesses/widget/manifest.toml", &harness("widget", "1")),
         ],
     );
@@ -745,34 +765,48 @@ fn a_package_replaces_zeno_s_own_harness_only_when_it_says_so() {
         }]
     };
     let unlisted = layer(Vec::new());
-    let (manifests, warnings) =
-        Manifests::load(&Sources { packages: &unlisted, ..Sources::default() });
+    let (manifests, warnings) = Manifests::load(&Sources {
+        shipped: Some(&extras()),
+        packages: &unlisted,
+        ..Sources::default()
+    });
     let [warning] = warnings.as_slice() else { panic!("{warnings:?}") };
     assert!(!warning.loaded);
     let said = warning.to_string();
-    assert!(said.contains("replaces = [\"pi\"]") && said.contains("[packages.widgets]"), "{said}");
+    assert!(
+        said.contains("replaces = [\"codex\"]") && said.contains("[packages.widgets]"),
+        "{said}"
+    );
     // What to add is all it says to do: updating or removing the package is not the remedy.
     assert!(said.ends_with("then run `zeno pkg fetch`."), "{said}");
     assert!(!said.contains("pkg update") && !said.contains("pkg remove"), "{said}");
     let [unlisted_layer] = layer(Vec::new());
     let namespaced =
         [PackageHarnesses { package: "alice/widgets@0123456789ab".into(), ..unlisted_layer }];
-    let (_, warnings) = Manifests::load(&Sources { packages: &namespaced, ..Sources::default() });
+    let (_, warnings) = Manifests::load(&Sources {
+        shipped: Some(&extras()),
+        packages: &namespaced,
+        ..Sources::default()
+    });
     let said = warnings[0].to_string();
     assert!(said.contains("to [packages.\"alice/widgets\"] in config.toml"), "{said}");
     let listing = manifests.listing();
     let source = |id: &str| {
         listing.iter().find(|listed| listed.agent.id() == id).map(|listed| listed.source.clone())
     };
-    assert_eq!(source("pi"), Some(Source::BuiltIn));
+    assert_eq!(source("codex"), Some(shipped_codex()));
     assert!(matches!(source("widget"), Some(Source::Package { .. })));
 
-    let listed = layer(vec!["pi".into()]);
-    let (manifests, warnings) =
-        Manifests::load(&Sources { packages: &listed, ..Sources::default() });
+    let listed = layer(vec!["codex".into()]);
+    let (manifests, warnings) = Manifests::load(&Sources {
+        shipped: Some(&extras()),
+        packages: &listed,
+        ..Sources::default()
+    });
     assert!(warnings.is_empty(), "{warnings:?}");
-    let pi = manifests.listing().into_iter().find(|listed| listed.agent.id() == "pi").unwrap();
-    assert!(matches!(pi.source, Source::Package { .. }), "{:?}", pi.source);
+    let listed_codex =
+        manifests.listing().into_iter().find(|listed| listed.agent.id() == "codex").unwrap();
+    assert!(matches!(listed_codex.source, Source::Package { .. }), "{:?}", listed_codex.source);
 }
 
 /// A synced directory the loader refuses is one warning naming the synced copy, and tells the
@@ -867,7 +901,10 @@ fn a_directory_placed_among_a_person_s_is_loaded_as_one_of_them() {
 fn a_shipped_directory_adapter_is_found_and_a_harness_without_one_has_none() {
     let manifests = shipped_in_checkout();
     assert_eq!(manifests.adapter_for("codex").map(DirectoryAdapter::name), Some("Codex"));
-    assert!(manifests.adapter_for("gemini").is_none());
+    let unadapted =
+        Overrides::new("unadapted", &[("sprocket/manifest.toml", &harness("sprocket", "1"))]);
+    let (manifests, _) = harnesses(&unadapted.0);
+    assert!(manifests.adapter_for("sprocket").is_none());
 }
 
 /// A named pipe where a manifest or an adapter file should be would hold the loader until
@@ -886,7 +923,7 @@ fn a_file_that_is_not_a_regular_file_is_refused_rather_than_waited_on() {
     for fifo in [
         mine.0.join("piped/manifest.toml"),
         mine.0.join("adapted/adapter.toml"),
-        overrides.0.join("cursor.toml"),
+        overrides.0.join("codex.toml"),
     ] {
         let path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         // SAFETY: path is a NUL-terminated string that lives across the call.
@@ -896,6 +933,7 @@ fn a_file_that_is_not_a_regular_file_is_refused_rather_than_waited_on() {
     let (harnesses, overridden) = (mine.0.clone(), overrides.0.clone());
     std::thread::spawn(move || {
         let _ = sent.send(Manifests::load(&Sources {
+            shipped: Some(&extras()),
             harnesses: Some(&harnesses),
             overrides: Some(&overridden),
             ..Sources::default()
@@ -909,7 +947,7 @@ fn a_file_that_is_not_a_regular_file_is_refused_rather_than_waited_on() {
     // A FIFO adapter.toml drops only the adapter and keeps detection for the valid manifest.
     assert!(manifests.agent_named("adapted").is_some());
     assert!(manifests.adapter_for("adapted").is_none());
-    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
+    assert_eq!(manifests.source(&Agent::new("codex")), Some(&shipped_codex()));
     assert_eq!(warnings.len(), 3, "{warnings:?}");
     for warning in &warnings {
         assert!(warning.problem.contains("not a regular file"), "{warning:?}");
@@ -1113,7 +1151,7 @@ fn a_variant_has_its_base_s_adapter_unless_it_has_its_own() {
         manifests.adapter_for("cog").map(|adapter| adapter.name().to_string()),
         Some("Sprocket".into())
     );
-    assert_eq!(manifests.adapters().len(), Manifests::built_in().adapters().len() + 1);
+    assert_eq!(manifests.adapters().len(), 1);
 
     std::fs::write(dir.0.join("cog/adapter.toml"), adapter("Cog")).unwrap();
     std::fs::write(dir.0.join("cog/README.md"), "").unwrap();
@@ -1133,7 +1171,7 @@ fn a_report_under_a_base_s_name_speaks_for_its_variant_and_not_the_other_way() {
     assert!(manifests.speaks_for(&cog, "sprocket"));
     assert!(manifests.speaks_for(&cog, "sprock"), "a base's alias is its name too");
     assert!(!manifests.speaks_for(&sprocket, "cog"));
-    assert!(!manifests.speaks_for(&cog, "pi"));
+    assert!(!manifests.speaks_for(&cog, "codex"));
     assert!(manifests.speaks_for(&Agent::new("gone"), "gone"));
 }
 
@@ -1285,20 +1323,20 @@ fn a_chain_of_eight_bases_loads_and_a_ninth_is_refused_in_whichever_order_they_a
 
 #[test]
 fn a_cycle_refuses_the_manifest_that_closes_it_whichever_is_read_first() {
-    // An override of cursor extends v, and v extends cursor: v over the built-in cursor is a
+    // An override of codex extends v, and v extends codex: v over the shipped codex is a
     // manifest; the override is the one that makes the loop.
-    let dir = Overrides::new("cycle-v", &[("v/manifest.toml", &variant("v", "cursor", "v waits"))]);
-    let overrides =
-        Overrides::new("cycle-cursor", &[("cursor.toml", &variant("cursor", "v", "x"))]);
+    let dir = Overrides::new("cycle-v", &[("v/manifest.toml", &variant("v", "codex", "v waits"))]);
+    let overrides = Overrides::new("cycle-codex", &[("codex.toml", &variant("codex", "v", "x"))]);
     let (manifests, warnings) = Manifests::load(&Sources {
+        shipped: Some(&extras()),
         harnesses: Some(&dir.0),
         overrides: Some(&overrides.0),
         ..Sources::default()
     });
-    assert_eq!(manifests.source(&Agent::new("cursor")), Some(&Source::BuiltIn));
-    assert_eq!(manifests.bases(&Agent::new("v")), [Agent::new("cursor")]);
+    assert_eq!(manifests.source(&Agent::new("codex")), Some(&shipped_codex()));
+    assert_eq!(manifests.bases(&Agent::new("v")), [Agent::new("codex")]);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert_eq!(warnings[0].source, Source::Override(overrides.0.join("cursor.toml")));
+    assert_eq!(warnings[0].source, Source::Override(overrides.0.join("codex.toml")));
     assert!(warnings[0].problem.contains("extends it in turn"), "{warnings:?}");
 }
 

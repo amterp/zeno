@@ -474,7 +474,7 @@ fn agent_name_from_path_token(token: &str, manifests: &Manifests) -> Option<Stri
 }
 
 /// Follows a path of two or more components to what it really is: `agent` symlinked to
-/// `cursor-agent` is Cursor.
+/// `claude` is Claude Code.
 fn resolved_agent(token: &str, manifests: &Manifests) -> Option<Agent> {
     let path = Path::new(token);
     if path.components().count() < 2 {
@@ -779,8 +779,8 @@ mod tests {
     fn a_path_token_needs_an_exact_agent_basename() {
         let manifests = crate::manifests::shipped_in_checkout();
         assert_eq!(
-            agent_name_from_path_token("/nix/store/example/bin/ghcs", &manifests).as_deref(),
-            Some("copilot")
+            agent_name_from_path_token("/nix/store/example/bin/claude-code", &manifests).as_deref(),
+            Some("claude")
         );
         assert_eq!(agent_name_from_path_token("/tmp/my-codex-helper", &manifests), None);
         assert_eq!(agent_name_from_path_token("--codex", &manifests), None);
@@ -1010,7 +1010,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("zeno-detect-symlink-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let target = dir.join("cursor-agent");
+        let target = dir.join("opencode");
         let link = dir.join("agent");
         std::fs::write(&target, b"#!/bin/sh\n").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
@@ -1031,6 +1031,6 @@ mod tests {
         };
         let identified = identify_in_job(&job, &crate::manifests::shipped_in_checkout());
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(identified, Some((Agent::new("cursor"), "cursor".to_string())));
+        assert_eq!(identified, Some((Agent::new("opencode"), "opencode".to_string())));
     }
 }

@@ -1399,7 +1399,13 @@ impl Session {
                 // about it and a look meanwhile is reported seen rather than lost.
                 let chore_at_work =
                     at_work(state) && record.harness == agent && terminal.io.turn_is_only_a_chore();
-                if !waiting {
+                // Its program can still be at work: only what reads it has gone.
+                let unread = agent.is_none()
+                    && manifests
+                        .as_deref()
+                        .zip(record.harness.as_deref())
+                        .is_some_and(|(known, harness)| known.agent_named(harness).is_none());
+                if !waiting && !unread {
                     // The record's own finish as well as the copy, which a daemon that took the
                     // pane over mid-chore did not receive.
                     record.finished_unseen = if chore_ended {

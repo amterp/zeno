@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use conformance::{CaseError, Conformance, fields};
 use serde_json::{Value, json};
-use zeno_detect::{Job, Process, Processes, probe};
+use zeno_detect::{Job, Manifests, Process, Processes, Sources, probe};
 
 /// A foreground job as a case describes it.
 struct Given {
@@ -62,9 +62,22 @@ fn given(value: &Value) -> Result<Given, CaseError> {
     Ok(Given { job: Job { group, processes }, hints })
 }
 
+/// What Zeno ships, and `pi` as a person adds it: no shipped harness names `script_paths`, which
+/// some of the cases are about.
+fn manifests() -> Manifests {
+    let root = conformance::repo_root();
+    let (manifests, warnings) = Manifests::load(&Sources {
+        shipped: Some(&root.join("extras/harnesses")),
+        harnesses: Some(&root.join("crates/zeno-detect/tests/fixtures/harnesses")),
+        ..Sources::default()
+    });
+    assert!(warnings.is_empty(), "{warnings:?}");
+    manifests
+}
+
 #[test]
 fn identification_conformance() {
-    let manifests = crate::shipped();
+    let manifests = manifests();
     let corpus = Conformance::load("agent-identification.json");
     let ran = corpus.run(|value| {
         let given = given(value)?;

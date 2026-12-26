@@ -7,8 +7,8 @@
 //! (`docs/architecture.md`, agent states).
 //!
 //! The agents are data. Each one is a manifest - the names its executables answer to and the
-//! screen rules that classify it - built in, sent by the app, or overridden in
-//! `~/.zeno/agent-detection/`.
+//! screen rules that classify it - in a harness directory, sent by the app, or
+//! overridden in `~/.zeno/agent-detection/`.
 
 mod capture;
 mod detector;
