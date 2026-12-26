@@ -28,7 +28,7 @@ QA_RUNS = Path.home() / ".zeno-qa"
 # As a tag, `zeno --version` or a person writes one.
 VERSION = re.compile(r"(?:v|zeno )?(\d+)\.(\d+)\.(\d+)(?:-dev)?$")
 # The first release whose usage records name its version.
-RECORDS_ITS_VERSION = (0, 41, 0)
+RECORDS_ITS_VERSION = (0, 40, 1)
 # Longer than a nightly waits, and short enough that reading the records stays quick.
 USE_READ_DAYS = 60
 
