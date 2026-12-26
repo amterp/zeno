@@ -1503,7 +1503,9 @@ drawn when it is unreachable or holds no panes, carries the same swatch.
 Reload Configuration asks for the same thing when you would rather say so yourself - the
 watcher dispatches that action rather than being a second way in. Colours, fonts, the cursor,
 the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`, `open_urls`, `canvas_policy`, `release_track`,
-`[notifications]`, `[telemetry]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `persist_scrollback`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
+`[notifications]`, `[telemetry]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `persist_scrollback`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; a shell at its prompt keeps the cursor style its shell
+integration started with until a new pane is opened, because shell integration reads its cursor
+feature at shell startup. `pane_padding`
 reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]`
 reaches panes opened afterwards too, and for the same shape of reason: the daemon takes it when
 it builds a pane, so a pane you are already typing in keeps the shell it was made with.
