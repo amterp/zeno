@@ -1641,7 +1641,7 @@ end)
 
 | Call | |
 |---|---|
-| `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane. |
+| `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane and adds `devenv` to `zeno.machines()`. |
 | `t.pane_text(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })` | Set what `zeno.pane.read` finds in a pane. `rows` is a list of strings, oldest first, numbered from `oldest_row` (0 when left out). Without `turn_row`, a read of the turn returns `cannot`. |
 | `t.group_log(group, { entries, [held_after], [deleted] })` | Set the log `zeno.msg.history` finds for a group. Each entry is as the API gives it, such as `{ number = 4, post = { author = "otter", body = "Done" } }`. One with no `number` follows the one before it. `t.post` adds its post to the log. |
 | `t.forwards([forwards])` | Set the SSH forwards `zeno.forward.list` finds, such as `{ machine = "devenv", listen = "127.0.0.1:3000", to = "127.0.0.1:3000" }`. `id` is made up and `active` is true when left out. Called with nothing, the read returns `unsupported`, as it does on an SSH machine. |
@@ -1650,7 +1650,7 @@ end)
 | `t.turn(pane, {...})` | Begin a turn. By default, it starts now, takes the next episode number, and has `by = "typed"`. Override `since_ms`, `number`, or `by`. |
 | `t.update_pane(pane, {...})` | Change several pane fields in one batch. Use `t.null` to clear an optional field, such as `rest`. Both this call and `t.pane` accept a `program_status` list in the same format as a live pane. |
 | `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.post` with a Zeno author and `via_plugin` adds that plugin's unread post. `t.read` part way moves a member's first unread message. |
-| `t.link(machine, up)` | Take a link down or bring it up: mirrored panes become `unreachable`, holdings from that machine `stale`, and a try for it waits unsent until the link is back or its deadline ends it. |
+| `t.link(machine, up)` | Take a link down or bring it up. `zeno.machines()` lists the machine as `unreachable` or `current`, even without panes on it. When the link is down, mirrored panes become `unreachable`, holdings from that machine become `stale`, and a try for it waits unsent until the link is back or its deadline ends it. |
 | `t.emit(name, value)` | Another plugin's event, `plugin.<id>.<namespace>.<name>`. It cannot forge a daemon's observation. |
 | `t.drop_observations(n)` | Lose the next `n` observations and deliver `resync`, as a full queue does. |
 | `t.handoff()`, `t.handoff_refused()` | Quiesce, export, and either load a fresh `Runtime` from the import or resume this one (section 8.2). |
