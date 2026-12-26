@@ -476,6 +476,16 @@ impl Session {
         let Some(terminal) = pane.body.terminal() else {
             return Some(format!("pane {name} is not a shell"));
         };
+        if terminal.io.discards().is_restarting() || self.awaits_a_restarted_agent(&record.pane) {
+            return Some(format!("an agent is restarting in pane {name}"));
+        }
+        if !record.pending.is_empty() {
+            return Some(format!("pane {name} has queued work"));
+        }
+        let blockers = self.active_descendants(&record.pane, &[]);
+        if !blockers.is_empty() {
+            return Some(format!("pane {name} has active helpers: {}", blockers.join(", ")));
+        }
         if !terminal.has_shell_in_foreground()
             || terminal.io.screen().program_status.has_running_command()
         {

@@ -1911,7 +1911,8 @@ extension ZenoWindow {
       for helper in children.removeValue(forKey: parent) ?? [] {
         visit.append(helper.key.pane)
         guard let agent = windows.lazy.compactMap({ $0.agents[helper.key] }).first else { continue }
-        if activeStates.contains(agent.state) || activeStates.contains(agent.displayState)
+        if agent.hasPendingWork || activeStates.contains(agent.state)
+          || activeStates.contains(agent.displayState)
           || (!helper.agent.isEmpty && agent.state == "unknown")
         {
           activeHelpers.append(helper)
