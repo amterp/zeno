@@ -190,7 +190,7 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
             .or_else(|| pane(&arrange.onto_pane_id))
             .or_else(|| if arrange.new_tab { pane(&arrange.pane_id) } else { None }),
         Payload::FocusPane(focus) => pane(&focus.pane_id),
-        Payload::ClosePane(close) => pane(&close.pane_id),
+        Payload::ClosePane(close) | Payload::CloseAfterTurn(close) => pane(&close.pane_id),
         Payload::SplitPane(split) => pane(&split.pane_id),
         Payload::SetFloatingPane(set) => pane(&set.pane_id),
         Payload::SetWindowFloat(set) => pane(&set.pane_id),
@@ -265,7 +265,7 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::ArrangePane(arrange) => vec![&mut arrange.pane_id, &mut arrange.onto_pane_id],
         Payload::WatchPanes(watch) => watch.pane_ids.iter_mut().collect(),
         Payload::FocusPane(focus) => vec![&mut focus.pane_id],
-        Payload::ClosePane(close) => vec![&mut close.pane_id],
+        Payload::ClosePane(close) | Payload::CloseAfterTurn(close) => vec![&mut close.pane_id],
         Payload::SplitPane(split) => vec![&mut split.pane_id, &mut split.parent],
         Payload::SetFloatingPane(set) => vec![&mut set.pane_id],
         Payload::SetWindowFloat(set) => vec![&mut set.pane_id],

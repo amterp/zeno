@@ -156,6 +156,9 @@ fn shell_only(request: &Request) -> Option<&'static str> {
         return Some("only the window marks a request as a person's own gesture");
     }
     match request.payload.as_ref()? {
+        request::Payload::ClosePane(close) if !close.accepted_helpers.is_empty() => {
+            Some("only the window can confirm closing a pane with active helpers")
+        }
         request::Payload::LayoutOverlays(_)
         | request::Payload::OverlayResponse(_)
         | request::Payload::ConfirmOverlayEffect(_)
@@ -640,18 +643,8 @@ fn route(
                 Err(refusal) => Response::failure(refusal),
             }
         }
-        request::Payload::ClosePane(close) => {
-            let by = (!from_pane.is_empty()).then(|| PaneId::new(from_pane));
-            let keyboard = if close.after_turn { Keyboard::StaysPut } else { Keyboard::Follows };
-            act(window, &close.daemon_id, &close.pane_id, keyboard, |pane| {
-                BackendIntent::ClosePane {
-                    pane,
-                    by,
-                    after_turn: close.after_turn,
-                    accepted_helpers: close.accepted_helpers,
-                }
-            })
-        }
+        request::Payload::ClosePane(close) => close_pane(window, close, from_pane, false),
+        request::Payload::CloseAfterTurn(close) => close_pane(window, close, from_pane, true),
         request::Payload::ReadBindings(_) => read_bindings(),
         request::Payload::ReadWindow(read) => read_window(window, read.layout),
         request::Payload::ReadPane(read) => read_pane(window, &read),
@@ -2318,6 +2311,22 @@ fn act(
         return nothing_to_act_on(window, &target.daemon);
     };
     placed(submit(window, &target.daemon, &build(pane), keyboard), &target)
+}
+
+fn close_pane(
+    window: WindowId,
+    close: proto::ClosePane,
+    from_pane: &str,
+    after_turn: bool,
+) -> Response {
+    let by = (!from_pane.is_empty()).then(|| PaneId::new(from_pane));
+    let keyboard = if after_turn { Keyboard::StaysPut } else { Keyboard::Follows };
+    act(window, &close.daemon_id, &close.pane_id, keyboard, |pane| BackendIntent::ClosePane {
+        pane,
+        by,
+        after_turn,
+        accepted_helpers: close.accepted_helpers,
+    })
 }
 
 /// Which machine a request is about, and which of its panes.

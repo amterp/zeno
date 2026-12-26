@@ -3753,11 +3753,15 @@ fn pane(
                 take_focus: *focus,
             }))
         }
-        Doing::Close { pane, after_turn, .. } => send(request::Payload::ClosePane(ClosePane {
-            pane_id: pane_ref(pane.as_ref(), environment),
-            after_turn: *after_turn,
-            ..ClosePane::default()
-        })),
+        Doing::Close { pane, after_turn, .. } => {
+            let close =
+                ClosePane { pane_id: pane_ref(pane.as_ref(), environment), ..Default::default() };
+            send(if *after_turn {
+                request::Payload::CloseAfterTurn(close)
+            } else {
+                request::Payload::ClosePane(close)
+            })
+        }
         Doing::Remove { pane, .. } => send(request::Payload::RemoveFromTab(RemoveFromTab {
             pane_id: pane.clone().unwrap_or_default(),
             ..RemoveFromTab::default()

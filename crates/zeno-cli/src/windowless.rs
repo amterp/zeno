@@ -73,6 +73,7 @@ pub fn can_answer(request: &Request) -> bool {
                     | request::Payload::RenamePane(_)
                     | request::Payload::SetPaneColor(_)
                     | request::Payload::ClosePane(_)
+                    | request::Payload::CloseAfterTurn(_)
                     | request::Payload::ReopenPane(_)
                     | request::Payload::ReadClosedPanes(_)
                     | request::Payload::ReadDaemons(_)
@@ -237,9 +238,10 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
             let pane = named(&set.pane_id, "colored")?;
             respond(set_pane_color(&socket, pane, &set.color)?)
         }
-        Some(request::Payload::ClosePane(close)) => {
+        Some(request::Payload::ClosePane(close) | request::Payload::CloseAfterTurn(close)) => {
             let pane = named(&close.pane_id, "closed")?;
-            respond(close_pane(&socket, pane, &request.from_pane, close.after_turn)?)
+            let after_turn = matches!(&request.payload, Some(request::Payload::CloseAfterTurn(_)));
+            respond(close_pane(&socket, pane, &request.from_pane, after_turn)?)
         }
         Some(request::Payload::OpenCanvas(open)) => {
             let from = caller(&request, environment);

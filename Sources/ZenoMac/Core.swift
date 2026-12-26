@@ -3518,6 +3518,7 @@ public enum Core {
     case .setFloatingPane: return "set_floating_pane"
     case .setWindowFloat: return "set_window_float"
     case .closePane: return "close_pane"
+    case .closeAfterTurn: return "close_after_turn"
     case .reattachPane: return "reattach_pane"
     case .reconnectSsh: return "reconnect_ssh"
     case .focusPane: return "focus_pane"
