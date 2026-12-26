@@ -264,7 +264,14 @@ struct MapOverlayPlacer {
     let size = size(of: item)
     var placement = Zeno_OverlayPlacement()
     placement.id = item.id
-    let budget = item.isMessage || expanded ? interior.height : container.height * 0.35
+    let foldReserve: CGFloat =
+      Self.isCentered(inside.position) ? 2 * (28 + Self.gapPt) : 28 + Self.gapPt
+    let budget =
+      item.isMessage
+      ? interior.height
+      : expanded
+        ? max(interior.height - foldReserve, 0)
+        : container.height * 0.35
     let up = Self.growsUp(inside.position)
     let centered = Self.isCentered(inside.position)
     var cursor = stack.isEmpty ? 0 : stack.cursor + Self.gapPt
@@ -305,15 +312,11 @@ struct MapOverlayPlacer {
     else { return }
     let interior = container.intersection(safe).insetBy(dx: inside.insetPt, dy: inside.insetPt)
     let up = Self.growsUp(inside.position)
-    let spans = asked.expandedStacks.contains(name) && !stack.isEmpty
-    let height =
-      spans ? (up ? interior.maxY - stack.end : stack.end - interior.minY) : 28
+    let height: CGFloat = 28
     let y =
-      spans
-      ? (up ? stack.end : interior.minY)
-      : up
-        ? (stack.isEmpty ? interior.maxY : stack.end - Self.gapPt) - height
-        : stack.isEmpty ? interior.minY : stack.end + Self.gapPt
+      up
+      ? (stack.isEmpty ? interior.maxY : stack.end - Self.gapPt) - height
+      : stack.isEmpty ? interior.minY : stack.end + Self.gapPt
     layout.folds.append(
       .with {
         $0.container = first.target

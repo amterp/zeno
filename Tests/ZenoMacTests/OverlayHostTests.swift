@@ -757,6 +757,16 @@ struct OverlayHostTests {
     #expect(fixture.host.expandedStacks.isEmpty, "a stack the core stopped folding is not open")
   }
 
+  @Test("an expanded fold pill keeps counting when cards still do not fit")
+  func expandedFoldLabel() {
+    #expect(OverlayFoldContent.label(hidden: 6, expanded: false) == "6 more")
+    #expect(OverlayFoldContent.spoken(hidden: 6, expanded: false) == "6 more overlays")
+    #expect(OverlayFoldContent.label(hidden: 3, expanded: true) == "3 more")
+    #expect(OverlayFoldContent.spoken(hidden: 3, expanded: true) == "3 more overlays")
+    #expect(OverlayFoldContent.label(hidden: 0, expanded: true) == "Showing all")
+    #expect(OverlayFoldContent.spoken(hidden: 0, expanded: true) == "All overlays shown")
+  }
+
   @Test("the focus overlay action walks the keyboard through cards and then fold pills")
   func keyboardWalk() throws {
     let fixture = Fixture()
