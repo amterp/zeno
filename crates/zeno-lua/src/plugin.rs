@@ -1126,13 +1126,17 @@ fn expect_of(facts: &PaneFacts, names: &[String]) -> mlua::Result<Expect> {
 
 /// Where in the plugin's source the running call was made, as `init.lua:41`.
 pub(crate) fn caller(lua: &Lua) -> String {
+    caller_location(lua).unwrap_or_else(|| "?".to_string())
+}
+
+fn caller_location(lua: &Lua) -> Option<String> {
     for level in 1..12 {
         let Some(location) = lua.inspect_stack(level, source_location) else { break };
-        if let Some(location) = location {
+        if location.is_some() {
             return location;
         }
     }
-    "?".to_string()
+    None
 }
 
 fn source_location(debug: &LuaDebug<'_>) -> Option<String> {
@@ -2483,7 +2487,9 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
             let spent = {
                 let mut state = hooked.state();
                 state.counters.observe_memory(lua.used_memory());
-                state.budget.charge(u64::from(HOOK_EVERY), now, || source_location(debug))
+                state.budget.charge(u64::from(HOOK_EVERY), now, || {
+                    source_location(debug).or_else(|| caller_location(lua))
+                })
             };
             if spent {
                 return Err(mlua::Error::runtime(BUDGET_EXHAUSTED));
@@ -2500,10 +2506,8 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     let context = lua.weak();
     let charge: crate::pattern::Charge = Arc::new(move |steps| {
         let now = charged.env.clock.thread_cpu();
-        let spent = charged.state().budget.charge(steps, now, || {
-            let location = caller(&context.try_upgrade()?);
-            (location != "?").then_some(location)
-        });
+        let spent =
+            charged.state().budget.charge(steps, now, || caller_location(&context.try_upgrade()?));
         if spent { Err(BUDGET_EXHAUSTED.to_string()) } else { Ok(()) }
     });
     crate::pattern::install(&lua, &charge, shared.env.limits().memory_bytes)?;
