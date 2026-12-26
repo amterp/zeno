@@ -2759,7 +2759,7 @@ fn a_reopening_from_before_a_parents_last_close_does_not_reclaim_its_helpers() {
     let _holding = link_at(&near, relay.socket_path(), &mut logging, 1);
     until_some("the near daemon to see the parent", || linked_parent(&near));
 
-    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+    expect(&mut far_control, confirmed_close_request("p1", &["numbered"]), proto::Outcome::Done);
     holds.recv_timeout(LINKING).expect("the first close reached the relay");
     let first_close = proto::pane_request::MakerClosed {
         parent: "p1".into(),
@@ -2771,7 +2771,11 @@ fn a_reopening_from_before_a_parents_last_close_does_not_reclaim_its_helpers() {
     expect(&mut near_control, first_close, proto::Outcome::Done);
     make(&mut near_control, helper("unnumbered", "p1", among_helpers("t3", "p1's helpers")));
     crate::reopen::reopened(&mut far_control, "p1", "t1");
-    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+    expect(
+        &mut far_control,
+        confirmed_close_request("p1", &["numbered", "unnumbered"]),
+        proto::Outcome::Done,
+    );
     report_unnumbered_parent_close(&mut near_control);
 
     release_first.send(()).unwrap();
@@ -2836,7 +2840,7 @@ fn a_parent_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     let holding = link(&near, &far, &mut near_log, 1);
     cut(holding, &mut near_log, &mut far_log, 1);
 
-    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+    expect(&mut far_control, confirmed_close_request("p1", &["p2"]), proto::Outcome::Done);
     let helper = crate::api_panes::current_pane(&far, "p2");
     assert!(helper.orphan.is_some(), "{helper:?}");
     // Proving a negative: twice the second `settle` waits before telling.

@@ -19,6 +19,14 @@ pub fn daemon() -> Daemon {
     Daemon::start(env!("CARGO_BIN_EXE_zeno-daemon"))
 }
 
+pub fn confirmed_close_request(pane_id: &str, helpers: &[&str]) -> proto::request::Service {
+    pane(proto::pane_request::Request::Close(proto::pane_request::Close {
+        pane: pane_id.to_string(),
+        accepted_helpers: helpers.iter().map(ToString::to_string).collect(),
+        ..Default::default()
+    }))
+}
+
 /// Waits until the plugins have handled everything queued for them so far: the worker answers a
 /// plugin's status only once it has delivered every observation queued before the question.
 /// What a handler then asked for may still be on its way to being carried out.

@@ -263,7 +263,7 @@ fn a_quiet_helper_asks_for_the_human_only_while_its_parent_cannot_hear_it() {
     let unheard = next_asking(&mut client, "p2");
     assert_eq!((unheard.ask(), unheard.unheard_helper), (proto::Ask::Blocked, true));
 
-    expect(&mut control, close_request("p1"), DONE);
+    expect(&mut control, confirmed_close_request("p1", &["p2"]), DONE);
     let orphaned = next_asking(&mut client, "p2");
     assert_eq!((orphaned.ask(), orphaned.unheard_helper), (proto::Ask::Blocked, false));
 }

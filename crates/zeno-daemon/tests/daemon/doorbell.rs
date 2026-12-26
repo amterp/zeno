@@ -4978,12 +4978,7 @@ fn a_helper_at_work_outlives_its_parent_until_it_is_idle() {
         );
     }
 
-    let confirmed = pane(proto::pane_request::Request::Close(proto::pane_request::Close {
-        pane: "p1".into(),
-        accepted_helpers: vec!["p2".into()],
-        ..Default::default()
-    }));
-    expect(&mut agent.control, confirmed, proto::Outcome::Done);
+    expect(&mut agent.control, confirmed_close_request("p1", &["p2"]), proto::Outcome::Done);
     let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(settled, &[r#""event":"plugin.helpers.orphans_told""#]), 1);
     // The windows are handed Zeno's words, for the banner to say rather than a count.
@@ -5077,7 +5072,7 @@ fn a_helper_marked_before_a_restart_closes_once_idle_after_it() {
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     make(&mut agent.control, create("p9", in_new_tab("t9")));
-    expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
+    expect(&mut agent.control, confirmed_close_request("p1", &["p2"]), proto::Outcome::Done);
     until_saved(&agent.daemon, "maker_closed");
 
     stop(&mut agent.daemon, &mut agent.control);
@@ -5102,7 +5097,7 @@ fn a_helper_brought_forward_after_its_parent_closed_is_kept() {
     let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
-    expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
+    expect(&mut agent.control, confirmed_close_request("p1", &["p2"]), proto::Outcome::Done);
     let mut api = agent.daemon.api();
     let public = api.subscribe(&[api::Topic::Panes]).snapshot().clone();
     let orphan = public
