@@ -190,8 +190,9 @@ public enum ProblemsModel {
       // has one thing wrong with it almost every time; the rest are reachable by fixing this
       // one, which is the order somebody would work through them anyway.
       let worst = problems[0]
-      message.stringValue = worst.detail
-      message.toolTip = worst.detail
+      let formatted = ProblemsView.formatDetail(worst.detail)
+      message.attributedStringValue = formatted
+      message.toolTip = formatted.string
       message.isHidden = false
       dismiss.isHidden = false
       dot.severity = worst.severity
@@ -310,6 +311,45 @@ public enum ProblemsModel {
   @objc func remedyClicked() {
     guard case .raised(let problems) = display, problems[0].remedy != nil else { return }
     onRemedy?(problems[0])
+  }
+
+  /// Renders backtick-wrapped spans as monospaced code chips instead of literal backticks.
+  static func formatDetail(_ detail: String) -> NSAttributedString {
+    let baseFont = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+    let codeFont = NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+    let base: [NSAttributedString.Key: Any] = [
+      .font: baseFont,
+      .foregroundColor: NSColor.labelColor,
+    ]
+    let code: [NSAttributedString.Key: Any] = [
+      .font: codeFont,
+      .foregroundColor: NSColor.labelColor,
+      .backgroundColor: NSColor.labelColor.withAlphaComponent(0.08),
+    ]
+    let result = NSMutableAttributedString()
+    var rest = detail[...]
+    while let open = rest.firstIndex(of: "`") {
+      let before = rest[..<open]
+      if !before.isEmpty {
+        result.append(NSAttributedString(string: String(before), attributes: base))
+      }
+      let afterOpen = rest.index(after: open)
+      guard let close = rest[afterOpen...].firstIndex(of: "`") else {
+        result.append(NSAttributedString(string: String(rest[open...]), attributes: base))
+        return result
+      }
+      let span = rest[afterOpen..<close]
+      if span.isEmpty {
+        result.append(NSAttributedString(string: "``", attributes: base))
+      } else {
+        result.append(NSAttributedString(string: String(span), attributes: code))
+      }
+      rest = rest[rest.index(after: close)...]
+    }
+    if !rest.isEmpty {
+      result.append(NSAttributedString(string: String(rest), attributes: base))
+    }
+    return result
   }
 }
 
