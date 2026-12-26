@@ -49,8 +49,8 @@ struct CrashDumpTests {
     let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
     try write(
-      "{\"time\":\"\(iso.format(start))\",\"event\":\"app.launch\"}\n"
-        + "{\"time\":\"\(iso.format(start.addingTimeInterval(100)))\",\"event\":\"pane.focus\"}\n",
+      "{\"time\":\"\(iso.format(start))\",\"process\":\"app\",\"event\":\"app.launch\"}\n"
+        + "{\"time\":\"\(iso.format(start.addingTimeInterval(100)))\",\"process\":\"app\",\"event\":\"pane.focus\"}\n",
       to: log)
 
     // A crash from another libghostty process that happened earlier while Zeno was still alive
@@ -92,20 +92,62 @@ struct CrashDumpTests {
 
     let cleanLog = root.appendingPathComponent("logs/clean.jsonl")
     try write(
-      "{\"time\":\"\(iso.format(start))\",\"event\":\"app.launch\"}\n"
-        + "{\"time\":\"\(iso.format(start.addingTimeInterval(90)))\",\"event\":\"app.quit\"}\n",
+      "{\"time\":\"\(iso.format(start))\",\"process\":\"app\",\"event\":\"app.launch\"}\n"
+        + "{\"time\":\"\(iso.format(start.addingTimeInterval(90)))\",\"process\":\"app\",\"event\":\"app.quit\"}\n",
       to: cleanLog)
     #expect(CrashDump.uncleanPreviousRun(previousLog: cleanLog, launchedAt: launch) == nil)
 
     let alreadyReportedLog = root.appendingPathComponent("logs/reported.jsonl")
     let escapedPath = dump.path.replacingOccurrences(of: "\\", with: "\\\\")
     try write(
-      "{\"time\":\"\(iso.format(start))\",\"event\":\"app.launch\"}\n"
-        + "{\"time\":\"\(iso.format(start.addingTimeInterval(0.01)))\",\"event\":\"app.previous_crash\",\"dump\":\"\(escapedPath)\"}\n",
+      "{\"time\":\"\(iso.format(start))\",\"process\":\"app\",\"event\":\"app.launch\"}\n"
+        + "{\"time\":\"\(iso.format(start.addingTimeInterval(0.01)))\",\"process\":\"app\",\"event\":\"app.previous_crash\",\"dump\":\"\(escapedPath)\"}\n",
       to: alreadyReportedLog)
     let run = try #require(
       CrashDump.uncleanPreviousRun(previousLog: alreadyReportedLog, launchedAt: launch))
     #expect(CrashDump.findDump(for: run, crashDirectory: crashDir) == nil)
+  }
+
+  @Test("a daemon whose clock runs ahead does not hide the dump")
+  func daemonClockAheadStillMatches() throws {
+    let root = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let crashDir = root.appendingPathComponent("crash", isDirectory: true)
+    let log = root.appendingPathComponent("logs/ahead.jsonl")
+    let start = Date(timeIntervalSince1970: 1_766_357_400)
+    let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    let app = iso.format(start)
+    let daemon = iso.format(start.addingTimeInterval(30))
+    try write(
+      "{\"time\":\"\(app)\",\"process\":\"app\",\"event\":\"app.launch\"}\n"
+        + "{\"time\":\"\(daemon)\",\"process\":\"daemon\",\"event\":\"daemon.pane.exited\"}\n",
+      to: log)
+    let dump = crashDir.appendingPathComponent("crashed.ghosttycrash")
+    try write(envelope(timestamp: iso.format(start.addingTimeInterval(1))), to: dump)
+
+    let run = try #require(
+      CrashDump.uncleanPreviousRun(previousLog: log, launchedAt: start.addingTimeInterval(120)))
+    let detected = CrashDump.findDump(for: run, crashDirectory: crashDir)
+    #expect(detected?.dump.resolvingSymlinksInPath() == dump.resolvingSymlinksInPath())
+  }
+
+  @Test("a clean quit is found behind what the bridges of forty panes logged after it")
+  func cleanQuitOfAFullWindow() throws {
+    let root = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let log = root.appendingPathComponent("logs/full.jsonl")
+    let time = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+      .format(Date(timeIntervalSince1970: 1_766_357_400))
+    let detail = String(repeating: "x", count: 1000)
+    let bridges = (1...40).map {
+      "{\"time\":\"\(time)\",\"process\":\"bridge:p\($0)\",\"event\":\"bridge.ended\",\"detail\":\"\(detail)\"}\n"
+    }
+    try write(
+      "{\"time\":\"\(time)\",\"process\":\"app\",\"event\":\"app.quit\"}\n" + bridges.joined(),
+      to: log)
+    #expect(CrashDump.uncleanPreviousRun(previousLog: log) == nil)
   }
 
   @MainActor
@@ -120,7 +162,8 @@ struct CrashDumpTests {
     let start = Date(timeIntervalSince1970: 1_766_357_400)
     let launch = start.addingTimeInterval(300)
     let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-    try write("{\"time\":\"\(iso.format(start))\",\"event\":\"app.launch\"}\n", to: log)
+    try write(
+      "{\"time\":\"\(iso.format(start))\",\"process\":\"app\",\"event\":\"app.launch\"}\n", to: log)
 
     let run = try #require(CrashDump.uncleanPreviousRun(previousLog: log, launchedAt: launch))
     let dump = crashDir.appendingPathComponent("delayed.ghosttycrash")
