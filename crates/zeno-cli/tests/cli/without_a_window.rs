@@ -2271,6 +2271,73 @@ fn window_new_focus_and_close_work_with_the_app_absent() {
 }
 
 #[test]
+fn window_forget_refuses_live_work_and_removes_idle_shells() {
+    let here = Here::new(Daemon::start_detecting());
+    let mut control = here.daemon.connect();
+    expect(
+        &mut control,
+        session(session_request::Request::SetMachineLinks(proto::SetMachineLinks::default())),
+        proto::Outcome::Done,
+    );
+    ok(&here.zeno(&["window", "new"]));
+    ok(&here.zeno(&["window", "new"]));
+    let forget = || here.zeno(&["window", "forget", "window-2"]);
+    assert!(refused_with(&forget(), 1).contains("open"));
+    let window = snapshot(&mut control).workspace.unwrap().windows.remove(1);
+    let pane_id = window.tabs[0].regions[0].pane.as_deref().unwrap();
+    let neighbor = "unused-shell";
+    make(&mut control, create(neighbor, beside(pane_id, proto::Side::Right)));
+    here.daemon.run_agent(pane_id);
+    ok(&here.zeno(&["window", "close", "window-2"]));
+    assert!(refused_with(&forget(), 1).contains("agent"));
+    assert_eq!(snapshot(&mut control).panes.len(), 3);
+
+    here.daemon.type_into(pane_id, "quit");
+    zeno_harness::until(
+        "the agent to leave",
+        || {
+            snapshot(&mut control)
+                .panes
+                .iter()
+                .any(|pane| pane.pane == pane_id && pane.harness.is_none() && pane.rest.is_some())
+        },
+        (),
+    );
+    here.daemon.type_into(pane_id, "sleep 60");
+    zeno_harness::until(
+        "sleep to be running",
+        || {
+            snapshot(&mut control).panes.iter().any(|pane| {
+                pane.pane == pane_id
+                    && pane
+                        .program_status
+                        .iter()
+                        .any(|status| status.state() == proto::program_status::State::Working)
+            })
+        },
+        (),
+    );
+    assert!(refused_with(&forget(), 1).contains("running"));
+    assert_eq!(snapshot(&mut control).panes.len(), 3);
+
+    ok(&here.zeno(&["pane", "send", "--pane", pane_id, "--key", "ctrl+c"]));
+    zeno_harness::until(
+        "the shell to come to rest",
+        || {
+            snapshot(&mut control)
+                .panes
+                .iter()
+                .any(|pane| pane.pane == pane_id && pane.rest.is_some())
+        },
+        (),
+    );
+    assert_eq!(ok(&forget()), "window-2");
+    let held = snapshot(&mut control);
+    assert_eq!(held.panes.len(), 1);
+    assert_eq!(held.workspace.unwrap().windows.len(), 1);
+}
+
+#[test]
 #[expect(
     clippy::too_many_lines,
     reason = "walks headless pane new/set-rect/move/float/tile and --pane context resolution"
