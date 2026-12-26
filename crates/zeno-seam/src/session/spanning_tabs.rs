@@ -1232,54 +1232,12 @@ pub(crate) fn reopen_pane(
     };
 
     let fresh = mint_tab();
-    let placed = {
-        let mut session = poison::lock(&SESSION, "session");
-        let tab_still_open =
-            session.windows.values().any(|held| held.composition.tab(&pane.tab).is_some());
-        if !tab_still_open
-            && let Some(place) = session.windows[window].closed_tab_places.get(&pane.id).cloned()
-        {
-            if let Some(before) = place
-                .before
-                .iter()
-                .find(|id| session.windows[window].composition.tab(id).is_some())
-                .cloned()
-            {
-                session.windows[window].composition.hold_before(fresh.clone(), before);
-                true
-            } else if let Some(after) = place
-                .after
-                .iter()
-                .find(|id| session.windows[window].composition.tab(id).is_some())
-                .cloned()
-            {
-                session.windows[window].composition.hold_after(fresh.clone(), after);
-                true
-            } else {
-                false
-            }
-        } else {
-            false
-        }
-    };
+    let placed = hold_reopened_tab_place(window, pane, &fresh);
     let intent =
         BackendIntent::ReopenPane { pane: pane.id.to_string(), tab: fresh.clone(), at: None };
     let outcome = match submit(window, daemon, &intent, keyboard) {
         Ok(outcome) => {
-            if let Some(created_tab) = &outcome.created_tab {
-                let mut session = poison::lock(&SESSION, "session");
-                session.windows[window].closed_tab_places.remove(&pane.id);
-                session.windows[window].removed_tab_places.remove(&pane.tab);
-                for place in session.windows[window].closed_tab_places.values_mut() {
-                    place.replace(&pane.tab, created_tab);
-                }
-                for place in session.windows[window].removed_tab_places.values_mut() {
-                    place.replace(&pane.tab, created_tab);
-                }
-            } else if placed {
-                let mut session = poison::lock(&SESSION, "session");
-                session.windows[window].composition.let_go(&fresh);
-            }
+            finish_reopened_tab_place(window, pane, &fresh, placed, outcome.created_tab.as_ref());
             outcome
         }
         Err(refusal) => {
@@ -1300,6 +1258,56 @@ pub(crate) fn reopen_pane(
         super::clear_problem("pane.reopen", "the pane reopened");
     }
     Ok(outcome)
+}
+
+fn hold_reopened_tab_place(window: WindowId, pane: &ClosedPane, fresh: &TabId) -> bool {
+    let mut session = poison::lock(&SESSION, "session");
+    let tab_still_open =
+        session.windows.values().any(|held| held.composition.tab(&pane.tab).is_some());
+    if tab_still_open {
+        return false;
+    }
+    let Some(place) = session.windows[window].closed_tab_places.get(&pane.id).cloned() else {
+        return false;
+    };
+    if let Some(before) = place
+        .before
+        .iter()
+        .find(|id| session.windows[window].composition.tab(id).is_some())
+        .cloned()
+    {
+        session.windows[window].composition.hold_before(fresh.clone(), before);
+        true
+    } else if let Some(after) =
+        place.after.iter().find(|id| session.windows[window].composition.tab(id).is_some()).cloned()
+    {
+        session.windows[window].composition.hold_after(fresh.clone(), after);
+        true
+    } else {
+        false
+    }
+}
+
+fn finish_reopened_tab_place(
+    window: WindowId,
+    pane: &ClosedPane,
+    fresh: &TabId,
+    placed: bool,
+    created_tab: Option<&TabId>,
+) {
+    let mut session = poison::lock(&SESSION, "session");
+    if let Some(created_tab) = created_tab {
+        session.windows[window].closed_tab_places.remove(&pane.id);
+        session.windows[window].removed_tab_places.remove(&pane.tab);
+        for place in session.windows[window].closed_tab_places.values_mut() {
+            place.replace(&pane.tab, created_tab);
+        }
+        for place in session.windows[window].removed_tab_places.values_mut() {
+            place.replace(&pane.tab, created_tab);
+        }
+    } else if placed {
+        session.windows[window].composition.let_go(fresh);
+    }
 }
 
 /// Puts a pane `daemon` runs into `tab` at `spot`, worked out on the tab's whole tree: the pane's
