@@ -19,6 +19,12 @@
       "body": "2026-12-24: the build cache part is fixed: ./dev now waits 30 seconds, says after 3 what it is waiting for, and the limit no longer fails the gate's own checks under load. The five test timeouts in the table are still open.",
       "author": "Alexander Terp",
       "created_at_millis": 1798174472758
+    },
+    {
+      "id": "c_3O0fjLLBX",
+      "body": "2026-12-25: more, with two full gates and several agents on the machine at once. Hung at the runner's 240 s limit: the zeno-cli cli binary and zeno-detect's four ended_turn::only_an_ended_turn_ends_* tests (32 s for the whole binary when alone). Failed once and passed alone: zeno-bridge link::a_bridge_cut_off_for_not_reading_attaches_again_once, zeno-daemon-client stream::a_surface_that_stalls_falls_behind_once_and_is_caught_up_with_the_screen, zeno-seam ssh_latency::a_machine_over_the_limit_is_warned_about_until_the_limit_is_raised and workspace::leaving_full_screen_is_recorded_however_the_frame_is_reported, and one check of tools/prepare-checkout-test.py.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798257509759
     }
   ],
   "created_at_millis": 1798003032346,
@@ -32,7 +38,7 @@
   ],
   "title": "Five tests and the build cache check time out when the machine is overloaded",
   "type": "bug",
-  "updated_at_millis": 1798174472758,
+  "updated_at_millis": 1798257509759,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798003032346}
   ]
