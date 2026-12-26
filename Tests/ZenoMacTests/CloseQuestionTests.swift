@@ -43,6 +43,14 @@ struct CloseQuestionTests {
     #expect(CloseQuestion.pane(Self.pane("p1")) == nil)
   }
 
+  @Test("a shell with active helpers asks and names them")
+  func aShellWithActiveHelpersAsks() throws {
+    let helpers = [Self.pane("p2", label: "reviewer"), Self.pane("p3", label: "builder")]
+    let question = try #require(CloseQuestion.pane(Self.pane("p1"), activeHelpers: helpers))
+    #expect(
+      question.body == "These helpers are still active and will keep running: reviewer, builder.")
+  }
+
   @Test("a pane the roster has not listed closes at once rather than not at all")
   func anUnknownPaneDoesNotAsk() {
     #expect(CloseQuestion.pane(nil) == nil)

@@ -1903,13 +1903,15 @@ extension ZenoWindow {
       }
     }
     var activeHelpers: [Roster.Pane] = []
+    let activeStates: Set<String> = [
+      "working", "waiting", "sent", "blocked", "stuck", "unreachable", "restarting",
+    ]
     var visit = [pane.pane]
     while let parent = visit.popLast() {
       for helper in children.removeValue(forKey: parent) ?? [] {
         visit.append(helper.key.pane)
         guard let agent = windows.lazy.compactMap({ $0.agents[helper.key] }).first else { continue }
-        if ["working", "waiting", "sent", "blocked", "stuck", "unreachable", "restarting"].contains(
-          agent.displayState)
+        if activeStates.contains(agent.state) || activeStates.contains(agent.displayState)
           || (!helper.agent.isEmpty && agent.state == "unknown")
         {
           activeHelpers.append(helper)
@@ -1917,7 +1919,8 @@ extension ZenoWindow {
       }
     }
     activeHelpers.sort { $0.label < $1.label }
-    let acceptedHelpers = activeHelpers.map(\.key.pane)
+    let question = CloseQuestion.pane(namedPane(pane), activeHelpers: activeHelpers)
+    let acceptedHelpers = question == nil ? [] : activeHelpers.map(\.key.pane)
     let closeIt = { [weak self] in
       guard let self else { return }
       speaking {
@@ -1927,9 +1930,7 @@ extension ZenoWindow {
         }
       }
     }
-    ask(
-      CloseQuestion.pane(namedPane(pane), activeHelpers: activeHelpers),
-      while: Self.holds(pane: pane), then: closeIt)
+    ask(question, while: Self.holds(pane: pane), then: closeIt)
   }
 
   private func ask(
