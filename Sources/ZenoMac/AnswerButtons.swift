@@ -28,20 +28,35 @@ struct AnswerButtons<Focus: Hashable>: View {
     VStack(alignment: .leading, spacing: 4) {
       ForEach(Array(answers.enumerated()), id: \.offset) { index, answer in
         let isPicked = picked == index
+        let isRecommended = recommended == index
         Button(action: { onPick(index) }) {
-          HStack(spacing: 8) {
-            Text("\(index + 1)")
-              .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-              .frame(width: KeycapView.width, height: KeycapView.height)
-              .background(
-                RoundedRectangle(cornerRadius: 4).fill(look.keycapFill)
-              )
-              .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(look.rule))
-            Text(answer)
-            if recommended == index { RecommendedLabel() }
-            Spacer(minLength: 0)
-            if isPicked {
-              Image(systemName: "checkmark").foregroundStyle(look.accent)
+          Group {
+            if isRecommended {
+              ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                  keycap(index)
+                  Text(answer).lineLimit(1)
+                  RecommendedLabel()
+                  Spacer(minLength: 0)
+                  if isPicked { checkmark }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                  HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    keycap(index)
+                    Text(answer).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if isPicked { checkmark }
+                  }
+                  RecommendedLabel()
+                }
+              }
+            } else {
+              HStack(spacing: 8) {
+                keycap(index)
+                Text(answer).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if isPicked { checkmark }
+              }
             }
           }
           .padding(.horizontal, 6)
@@ -81,6 +96,20 @@ struct AnswerButtons<Focus: Hashable>: View {
       }
     }
   }
+
+  private func keycap(_ index: Int) -> some View {
+    Text("\(index + 1)")
+      .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+      .frame(width: KeycapView.width, height: KeycapView.height)
+      .background(
+        RoundedRectangle(cornerRadius: 4).fill(look.keycapFill)
+      )
+      .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(look.rule))
+  }
+
+  private var checkmark: some View {
+    Image(systemName: "checkmark").foregroundStyle(look.accent)
+  }
 }
 
 /// Says which answer a question's author recommends, beside it, in words rather than by a color
@@ -91,6 +120,8 @@ struct RecommendedLabel: View {
   var body: some View {
     Text("Recommended")
       .font(.caption)
+      .lineLimit(1)
+      .fixedSize(horizontal: true, vertical: false)
       .foregroundStyle(look.dimText)
       .padding(.horizontal, 5)
       .padding(.vertical, 1)
