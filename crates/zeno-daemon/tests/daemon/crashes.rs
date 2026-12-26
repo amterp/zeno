@@ -145,6 +145,22 @@ fn typing_into_a_crashed_pane_takes_it_over() {
 }
 
 #[test]
+fn a_closed_window_with_a_crashed_agents_session_is_not_forgotten() {
+    let (daemon, mut control) = running_its_agent("--model opus");
+    report_session(&mut control, "s-1");
+    until_some("the session's resume to be built", || {
+        record(&snapshot(&mut control), "p1").resume.clone()
+    });
+    daemon.type_into("p1", "crash");
+    until_agent_left(&mut control);
+
+    let reason = crate::workspace::refused_to_forget(&daemon, &mut control, "t1");
+
+    assert!(reason.contains("can still be brought back"), "{reason}");
+    assert!(record(&snapshot(&mut control), "p1").crash.is_some());
+}
+
+#[test]
 fn restarting_a_crashed_pane_resumes_the_session_its_agent_reported() {
     let (daemon, mut control) = running_its_agent("--model opus");
     report_session(&mut control, "s-1");
