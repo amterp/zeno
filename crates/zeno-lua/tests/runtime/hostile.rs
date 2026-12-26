@@ -42,6 +42,7 @@ fn assert_stopped_for_instructions(bench: &Bench) {
     assert_eq!(status.errors_total, 5);
     assert_eq!(status.breaker_trips_total, 1);
     assert!(status.disabled[0].last_error.contains("500000 instructions"), "{status:?}");
+    assert!(status.disabled[0].last_error.contains("init.lua:1"), "{status:?}");
     assert_eq!(bench.logged("plugin.handler.timeout").len(), 1);
     assert_eq!(bench.logged("plugin.handler.timeout")[0]["limit"], "instructions");
     assert_eq!(bench.logged("plugin.handler.disabled").len(), 1);
@@ -50,6 +51,18 @@ fn assert_stopped_for_instructions(bench: &Bench) {
 #[test]
 fn an_endless_loop_is_interrupted_and_its_handler_stopped() {
     assert_stopped_for_instructions(&beside_healthy("while true do end", 7));
+}
+
+#[test]
+fn a_budget_exhausted_while_loading_names_the_running_line() {
+    let limits = Limits { init_instructions: 500_000, ..small() };
+    let mut bench = Bench::with(limits, MemoryStore::new());
+    bench.load(&[plugin("hostile", "local ready = true\nwhile ready do end\n")]);
+    let status = bench.status("hostile");
+    let problem = status.problem.expect("the plugin did not load");
+    assert!(problem.contains("init.lua:2"), "{problem}");
+    assert!(problem.contains("500000 instructions"), "{problem}");
+    assert!(!problem.contains("the handler"), "{problem}");
 }
 
 /// Lua's pattern matching is C, where the instruction hook never fires, so a match that
