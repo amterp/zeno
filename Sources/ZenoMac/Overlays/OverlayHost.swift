@@ -162,6 +162,10 @@ final class OverlayHost {
   /// The fold pill the person moved the keyboard onto, until they leave it.
   private(set) var enteredFold: String?
 
+  /// Called when a button press on a card was refused (for example because the card changed).
+  var onButtonRefused: () -> Void = { Beep.play() }
+  private var buttonRefusals: [String: String] = [:]
+
   /// How many passes reached the core, for the tests that count them.
   private(set) var passes = 0
   /// Whether the last card to appear faded in.
@@ -243,6 +247,7 @@ final class OverlayHost {
       }
     }
     told = told.filter { ids.contains($0.key) }
+    buttonRefusals = buttonRefusals.filter { ids.contains($0.key) }
     announced.formIntersection(ids)
     dismissed.formIntersection(ids)
     if let entered, !ids.contains(entered) { self.entered = nil }
@@ -282,6 +287,21 @@ final class OverlayHost {
     if changed.state == .orphaned, let card = drawn[changed.card] {
       returnKeyboard(from: card.chrome)
     }
+    setNeedsLayout()
+  }
+
+  /// A button press on a card was refused by the daemon.
+  func receive(buttonRefused refused: Zeno_OverlayButtonRefused) {
+    noteButtonRefused(card: refused.card, reason: refused.reason)
+  }
+
+  private func noteButtonRefused(card id: String, reason: String) {
+    let message = reason.isEmpty ? "The card changed before your press arrived." : reason
+    onButtonRefused()
+    announce(message)
+    guard drawn[id] != nil else { return }
+    buttonRefusals[id] = message
+    refreshCards()
     setNeedsLayout()
   }
 
@@ -591,6 +611,7 @@ final class OverlayHost {
         : .preferred(for: card, on: target?.role, roomPt: roomPt)
       var model = OverlayCardModel(card, hostAction: target.flatMap(hostAction), size: size)
       model.entered = entered == card.id
+      model.buttonRefusal = buttonRefusals[card.id]
       if var existing = drawn[card.id] {
         var withoutEntered = existing.model
         withoutEntered.entered = model.entered
@@ -835,9 +856,15 @@ final class OverlayHost {
     guard let card = cards.first(where: { $0.id == id }), card.answerable,
       card.content.actions.contains(where: { $0.id == button })
     else { return }
+    if buttonRefusals.removeValue(forKey: id) != nil {
+      refreshCards()
+      setNeedsLayout()
+    }
     var response = response(to: card)
     response.button = button
-    send(response, input: Self.input(of: NSApp.currentEvent))
+    if let reason = send(response, input: Self.input(of: NSApp.currentEvent)) {
+      noteButtonRefused(card: id, reason: reason)
+    }
   }
 
   private func dismiss(_ id: String) {

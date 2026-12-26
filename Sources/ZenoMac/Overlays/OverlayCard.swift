@@ -65,6 +65,8 @@ struct OverlayCardModel: Equatable {
   var choices: [Zeno_OverlayCardChoice]
   var composer: Zeno_OverlayCardComposer?
   var status: String
+  /// Transient note shown when a button press on this card was refused.
+  var buttonRefusal: String? = nil
   /// Who published it and where, drawn outside the publisher's own text.
   var provenance: String
   /// Whether this window answers it; another window draws it without its buttons.
@@ -336,6 +338,11 @@ extension OverlayCardContent {
         answerable: model.answerable, chord: chord, actions: reply)
     }
     buttons
+    if let refusal = model.buttonRefusal, !refusal.isEmpty {
+      Text(refusal)
+        .font(model.size.status)
+        .foregroundStyle(Color(nsColor: OverlayTone(.warning).text(on: look.surface).color))
+    }
     if !model.provenance.isEmpty {
       Text(model.provenance)
         .font(model.size.footer)

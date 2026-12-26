@@ -251,6 +251,31 @@ impl Board {
         (stream.instance == card.instance).then(|| stream.publications.get(&card.generation))?
     }
 
+    /// The live publications on `daemon` that an upsert of `incoming` would replace.
+    pub fn replaced_by(&self, daemon: &str, incoming: &Publication) -> Vec<(CardId, OverlaySpec)> {
+        let Some(stream) = self.streams.get(daemon) else { return Vec::new() };
+        stream
+            .publications
+            .values()
+            .filter(|held| {
+                held.publisher == incoming.publisher
+                    && held.epoch == incoming.epoch
+                    && held.key == incoming.key
+                    && held.generation != incoming.generation
+            })
+            .map(|held| {
+                (
+                    CardId {
+                        daemon: daemon.to_string(),
+                        instance: stream.instance,
+                        generation: held.generation,
+                    },
+                    held.spec.clone(),
+                )
+            })
+            .collect()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.streams.values().all(|stream| !stream.live || stream.publications.is_empty())
     }

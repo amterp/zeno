@@ -59,7 +59,12 @@ impl DaemonOverlays for Link {
         }
     }
 
-    fn report(&self, daemon: &DaemonId, report: daemon_proto::ReportOverlay) {
+    fn report(
+        &self,
+        daemon: &DaemonId,
+        report: daemon_proto::ReportOverlay,
+        origin: Option<overlays::ReportOrigin>,
+    ) {
         let submitted = if let Some(daemon_proto::report_overlay::Report::Submitted(submitted)) =
             &report.report
         {
@@ -67,10 +72,18 @@ impl DaemonOverlays for Link {
         } else {
             None
         };
+        let button =
+            if let Some(daemon_proto::report_overlay::Report::Button(button)) = &report.report {
+                origin.map(|origin| (origin, button.button.clone()))
+            } else {
+                None
+            };
         if let Some(control) = connection(daemon).and_then(|connection| connection.control()) {
             let pending = control.report_overlay(report);
             if let Some((generation, submission)) = submitted {
                 settle_submission(daemon.clone(), generation, submission, pending);
+            } else if let Some((origin, button)) = button {
+                settle_button(origin, button, pending);
             }
             return;
         }
@@ -84,6 +97,13 @@ impl DaemonOverlays for Link {
                 generation,
                 &submission,
                 Unsettled::Uncertain("Zeno is not connected to the machine that asked"),
+            );
+        } else if let Some((origin, button)) = button {
+            overlays::button_refused(
+                &origin.window,
+                &origin.card,
+                &button,
+                "Zeno is not connected to the machine that asked".to_string(),
             );
         }
     }
@@ -110,6 +130,28 @@ fn settle_submission(daemon: DaemonId, generation: u64, submission: String, pend
     });
     if let Err(error) = spawned {
         log::warn("overlay.submit.unwatched", fields! { "error" => error.to_string() });
+    }
+}
+
+/// Waits off the main thread for the daemon's answer to a button press so a refusal (such as
+/// pressing a button that changed as the card was replaced) reaches the originating window instead
+/// of being silently dropped.
+fn settle_button(origin: overlays::ReportOrigin, button: String, pending: Pending) {
+    let named = format!("zeno-overlay-button-{}", origin.card.generation);
+    let spawned = thread::Builder::new().name(named).spawn(move || {
+        let reason = match pending.wait(SUBMISSION_PATIENCE) {
+            Ok(answer) if answer.outcome() == daemon_proto::Outcome::Refused => {
+                // The daemon's reason names streams and generations, which are for the log.
+                log::info("overlay.button.daemon_refused", fields! { "reason" => answer.reason });
+                overlays::CARD_CHANGED.to_string()
+            }
+            Ok(_) => return,
+            Err(_) => "the machine that asked did not answer".to_string(),
+        };
+        overlays::button_refused(&origin.window, &origin.card, &button, reason);
+    });
+    if let Err(error) = spawned {
+        log::warn("overlay.button.unwatched", fields! { "error" => error.to_string() });
     }
 }
 

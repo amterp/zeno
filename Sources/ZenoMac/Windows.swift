@@ -81,6 +81,7 @@ protocol CopyModeWindow: AnyObject {
 protocol OverlayWindow: AnyObject {
   func apply(overlays: Zeno_OverlaysChanged)
   func apply(submission: Zeno_OverlaySubmissionChanged)
+  func apply(buttonRefused: Zeno_OverlayButtonRefused)
 }
 
 @MainActor
