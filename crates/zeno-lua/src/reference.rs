@@ -72,6 +72,7 @@ const FUNCTIONS: &[Item] = items![
     V05 "zeno.window.focused" "()" "Read the focused workstation window, or nil.";
     V05 "zeno.window.new" "(opts)" "Open a window with a new terminal on opts.machine or move opts.tab into it. Requires operation. The result carries the window ID.";
     V05 "zeno.window.close" "(window_id, [opts])" "Close the window and keep its tabs. The last open window and a window held open by a sheet are refused.";
+    V12 "zeno.window.forget" "(window_id, [opts])" "Remove a closed window and close its idle shells. Refuses if a pane holds an agent or a running command.";
     V05 "zeno.window.focus" "(window_id, [opts])" "Bring a window forward, reopening it if closed.";
     V05 "zeno.window.set_frame" "(window_id, {x, y, w, h}, [opts])" "Move and resize a window in logical points. Set opts.display to name a display. Requires a platform that positions windows.";
     V08 "zeno.window.set_sidebar" "(window_id, shown, [opts])" "Show or hide a window's sidebar. Set opts.width_points to resize it as well; a width outside 140 to 480 points is held to the nearer limit.";
@@ -320,6 +321,7 @@ const VERBS: &[Verb] = &[
         call: "pane:close",
         options: items![
             V03 "with_parent" "boolean" "Close an orphaned helper with its parent. The helper must be at rest, without an agent starting, and nobody may have taken it over.";
+            V12 "after_turn" "boolean" "Queue a close for the current agent's next rest. The result acknowledges the queue. An agent must be present.";
         ],
     },
     Verb {

@@ -109,6 +109,7 @@ public enum Windows {
   /// Lets a window go, after it has closed.
   public static func remove(_ window: ShellWindow) {
     open.removeAll { $0 === window }
+    EmptiedWindow.windowRemoved(window.name)
     Core.forgetLane(of: window.name)
     if Core.windowInFront == window.name {
       Core.windowInFront = inFront?.name ?? open.last?.name ?? ""
@@ -141,6 +142,7 @@ public enum Windows {
   /// Forgets every window, for a test that registered some.
   static func forgetAll() {
     open.removeAll()
+    EmptiedWindow.forgetAll()
     Core.windowInFront = ""
   }
 }

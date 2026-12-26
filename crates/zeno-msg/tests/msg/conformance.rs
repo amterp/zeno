@@ -193,6 +193,7 @@ fn refused(refusal: &Refusal) -> String {
         Refusal::NameOfPane { name, pane } => format!("{name} {pane}"),
         Refusal::NoSuchGroup { group }
         | Refusal::PairTooLong { group }
+        | Refusal::GroupMembersChanged { group }
         | Refusal::GroupExists { group } => group.clone(),
         Refusal::GroupNameClash { group, existing } => format!("{group} {existing}"),
         Refusal::NotAMember { name, group, permitted: Some(permitted) } => {

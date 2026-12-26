@@ -1200,6 +1200,12 @@ enum AboutWindows {
         name: Option<String>,
     },
 
+    /// Remove a closed window and close its idle shells
+    Forget {
+        #[arg(value_name = "WINDOW", value_parser = reference)]
+        name: String,
+    },
+
     /// Save a picture of a whole window as a PNG file: its chrome, terminals and canvases, and
     /// the panels and sheets over it. --window says which window
     Screenshot {
@@ -2060,6 +2066,10 @@ enum Doing {
 
     /// Close a pane, which ends what is running in it
     Close {
+        /// Let the pane's agent finish its turn before closing it
+        #[arg(long)]
+        after_turn: bool,
+
         /// The pane to close, or the one this is running in - which ends this command's own shell
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
@@ -2389,8 +2399,8 @@ struct Guards {
     #[arg(long, value_name = "NAME")]
     operation: Option<String>,
 
-    /// Take back what was queued under --operation instead of queuing anything
-    #[arg(long, requires = "operation")]
+    /// Take back queued work under --operation, or unnamed work of this kind in the pane
+    #[arg(long)]
     cancel: bool,
 }
 
@@ -2759,6 +2769,13 @@ pub fn parse(
         What::Window { doing: Some(AboutWindows::Close { name }), .. } => {
             Asking::CloseWindow(closing(name.as_deref(), cli.window.as_deref())?)
         }
+        What::Window { doing: Some(AboutWindows::Forget { name }), .. } => Asking::ChangeWindow {
+            name: "window.forget",
+            request: zeno_api::workspace_request::change::Request::WindowForget(
+                zeno_api::workspace_request::WindowTarget { window: name.clone() },
+            ),
+            window: name.clone(),
+        },
         What::Window { doing: Some(AboutWindows::Screenshot { out }), .. } => {
             Asking::ScreenshotWindow {
                 request: Box::new(Request::new(request::Payload::ScreenshotWindow(
@@ -3736,10 +3753,15 @@ fn pane(
                 take_focus: *focus,
             }))
         }
-        Doing::Close { pane, .. } => send(request::Payload::ClosePane(ClosePane {
-            pane_id: pane_ref(pane.as_ref(), environment),
-            ..ClosePane::default()
-        })),
+        Doing::Close { pane, after_turn, .. } => {
+            let close =
+                ClosePane { pane_id: pane_ref(pane.as_ref(), environment), ..Default::default() };
+            send(if *after_turn {
+                request::Payload::CloseAfterTurn(close)
+            } else {
+                request::Payload::ClosePane(close)
+            })
+        }
         Doing::Remove { pane, .. } => send(request::Payload::RemoveFromTab(RemoveFromTab {
             pane_id: pane.clone().unwrap_or_default(),
             ..RemoveFromTab::default()

@@ -395,7 +395,7 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | clear | `pane:clear{...}` | `pane.clear` | `zeno pane clear` | the same for its clear line |
 | type | `pane:type(text, {...})` | `pane.type` | `zeno pane send --when-ready` | the line was typed at a ready prompt and taken |
 | send | `zeno.pane.send(pane, {...})` | `pane.send` | `zeno pane send` | the input was handed to the pane's terminal, or with `confirm` the pane shows it |
-| close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed |
+| close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed, or the daemon queued `after_turn` |
 | post | `zeno.post{...}` | `msg.post` | `zeno msg post` | the post is kept at its group's home |
 | ring | `zeno.ring{...}` | `msg.ring` | `zeno msg ring` | the wake was handed to the member's doorbell. The holding's `wake` says what became of it |
 | msg.group_new | `zeno.msg.group_new(group, {...})` | `msg.group_new` | `zeno msg group new` | the group was made with its members |
@@ -1045,7 +1045,7 @@ which link or workstation is missing.
 
 | Verb family | Lua functions under `zeno` | What changes |
 |---|---|---|
-| Window | `window.new`, `window.close`, `window.focus`, `window.set_frame`, `window.set_sidebar` | Create a window, close it and retain its tabs, bring it forward, record its rectangle, or show or hide its sidebar |
+| Window | `window.new`, `window.close`, `window.forget`, `window.focus`, `window.set_frame`, `window.set_sidebar` | Create a window, close it and retain its tabs, remove a closed window and its idle shells, bring it forward, record its rectangle, or show or hide its sidebar |
 | Tab layout | `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close`, `tab.hide` | Create, select, place, name, color, close or hide a tab |
 | Tab zoom | `tab.zoom`, `tab.unzoom` | Choose ordered tiled panes to show, or show all of them |
 | Pane layout | `pane.focus`, `pane.move`, `pane.resize`, `pane.set_rect`, `pane.set_font_size` | Select a pane (restoring and raising a float), move or float it without moving its process, move a tiled pane's divider or even a tab's tiles out, resize a floating pane, or size a pane's text |
@@ -1096,7 +1096,8 @@ zeno.workspace.batch({
 ```
 
 An option given both ways, a third element that is not a table and an element past the third
-raise an error that names the change and both shapes. The batch holds the verbs above except `window.new`, `window.close`, `tab.new`,
+raise an error that names the change and both shapes. The batch holds the verbs above except
+`window.new`, `window.close`, `window.forget`, `tab.new`,
 `tab.close`, a `pane.move` with `new_tab` and another batch, since a later change could not name
 what those make. The
 workstation checks every change before any takes effect: it rehearses the changes to frames,
@@ -1925,7 +1926,7 @@ terminal text out of shell strings.
 | `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |
-| `pane.close` | today | takes `operation`, `expect`, `unless`, `with_parent` |
+| `pane.close` | today | takes `operation`, `expect`, `unless`, `with_parent`, `after_turn` |
 | `msg.history`, `msg.ack` | today | |
 | `msg.post` | today | `delivery` replaces `urgent` and `when_idle`; `options` replaces `answers`; takes `between`, `about`, `expect`, `unless`, `give_up_after_ms` |
 | `msg.ring` | new | `msg.wake_again` under the verb's name, without its guard (4.3) |

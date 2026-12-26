@@ -52,6 +52,7 @@ pub(crate) fn from_api(request: api::change::Request) -> Change {
     match request {
         Request::WindowNew(api::WindowNew { tab, machine }) => Change::WindowNew { tab, machine },
         Request::WindowClose(api::WindowTarget { window }) => Change::WindowClose { window },
+        Request::WindowForget(api::WindowTarget { window }) => Change::WindowForget { window },
         Request::WindowFocus(api::WindowTarget { window }) => Change::WindowFocus { window },
         Request::WindowSetFrame(api::WindowSetFrame {
             window,
@@ -152,6 +153,7 @@ pub(crate) fn from_peer(request: peer::Change) -> Change {
     match request {
         Request::WindowNew(peer::WindowNew { tab, machine }) => Change::WindowNew { tab, machine },
         Request::WindowClose(peer::WindowTarget { window }) => Change::WindowClose { window },
+        Request::WindowForget(peer::WindowTarget { window }) => Change::WindowForget { window },
         Request::WindowFocus(peer::WindowTarget { window }) => Change::WindowFocus { window },
         Request::WindowSetFrame(peer::WindowSetFrame {
             window,
@@ -265,6 +267,7 @@ pub(crate) fn to_peer(change: &Change) -> peer::Change {
     match change.clone() {
         Change::WindowNew { tab, machine } => Request::WindowNew(peer::WindowNew { tab, machine }),
         Change::WindowClose { window } => Request::WindowClose(peer::WindowTarget { window }),
+        Change::WindowForget { window } => Request::WindowForget(peer::WindowTarget { window }),
         Change::WindowFocus { window } => Request::WindowFocus(peer::WindowTarget { window }),
         Change::WindowSetFrame { window, frame, display } => {
             Request::WindowSetFrame(peer::WindowSetFrame {

@@ -1,7 +1,7 @@
 //! Ported from herdr v0.8.0 `src/detect/manifest/tests.rs` (Apache-2.0): the evaluator,
 //! validation and region tests, rewritten onto `Manifest::parse` where herdr went through its
 //! override directory. The tests of herdr's loader live with `Manifests`, and those of its
-//! bundled manifests in `corpus/conformance/agent-detection.json`.
+//! manifests in `corpus/conformance/agent-detection.json`.
 
 use super::region::Region;
 use super::*;
@@ -502,7 +502,7 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
 #[test]
 fn top_non_empty_lines_requires_engine_three_when_declared() {
     let manifest = r#"
-id = "grok"
+id = "sprocket"
 version = "1"
 min_engine_version = 2
 
@@ -672,6 +672,49 @@ fn own_processes_are_program_names_and_need_engine_thirteen() {
         format!("helpers = [\"codex-linux-sandbox\"]\n{}", with_prompt(13, "idle", "whole_recent"));
     let error = Manifest::parse(&old).unwrap_err();
     assert!(error.contains("own_processes"), "{error}");
+}
+
+#[test]
+fn own_arguments_are_single_words_and_need_engine_twenty_six() {
+    let with = |engine: u32, own_arguments: &str| {
+        format!("own_arguments = {own_arguments}\n{}", with_prompt(engine, "idle", "whole_recent"))
+    };
+    let manifest = Manifest::parse(&with(26, r#"["--computer-use-helper"]"#)).unwrap();
+    assert_eq!(manifest.own_arguments(), ["--computer-use-helper"]);
+    let error = Manifest::parse(&with(25, r#"["--computer-use-helper"]"#)).unwrap_err();
+    assert!(error.contains("own_arguments needs min_engine_version 26"), "{error}");
+    assert!(Manifest::parse(&with(26, r#"["--helper now"]"#)).is_err(), "two words");
+    assert!(Manifest::parse(&with(26, r#"[""]"#)).is_err(), "empty");
+}
+
+/// A resume recorded from a helper's command line is the agent's once the helper's argument is
+/// out of it, wherever the resume's own words put the arguments.
+#[test]
+fn a_resume_loses_the_argument_that_started_a_helper() {
+    let manifest = Manifest::parse(&format!(
+        "own_arguments = [\"serve-ui\", \"--helper\"]\n{}\n[session]\n\
+         resume = [\"tool\", \"resume\", \"{{args}}\", \"{{session}}\"]\n",
+        with_prompt(26, "idle", "whole_recent")
+    ))
+    .unwrap();
+    let without = |command: &str, session: &str| {
+        let words: Vec<String> = command.split(' ').map(str::to_string).collect();
+        manifest
+            .resume_without_own_argument(session, &words, manifest.own_arguments())
+            .map(|(words, _)| words.join(" "))
+    };
+    assert_eq!(without("tool resume serve-ui s-1", "s-1").as_deref(), Some("tool resume s-1"));
+    assert_eq!(
+        without("/opt/tool resume --helper -m x s-1", "s-1").as_deref(),
+        Some("/opt/tool resume -m x s-1")
+    );
+    assert_eq!(without("tool resume --profile serve-ui s-1", "s-1"), None, "a flag's value");
+    assert_eq!(without("tool resume serve-ui", "serve-ui"), None, "the session itself");
+    assert_eq!(
+        without("wrapper --helper --resume s-1", "s-1").as_deref(),
+        Some("wrapper --resume s-1")
+    );
+    assert_eq!(without("wrapper serve-ui --resume s-1", "s-1"), None, "the wrapper's own word");
 }
 
 #[test]

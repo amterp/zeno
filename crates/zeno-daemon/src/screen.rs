@@ -629,6 +629,11 @@ impl Screen {
         drop(self.feed(&clear));
     }
 
+    /// Writes `line`, which is Zeno's own, on a line of its own ahead of what the program draws.
+    pub(crate) fn note(&mut self, line: &str) {
+        drop(self.feed(format!("\x1b[2m{line}\x1b[0m\r\n").as_bytes()));
+    }
+
     fn read_history(&self) {
         self.history_reads.set(self.history_reads.get() + 1);
     }

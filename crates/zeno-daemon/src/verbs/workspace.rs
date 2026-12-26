@@ -251,6 +251,7 @@ fn perform(
     match change {
         Change::WindowNew { .. }
         | Change::WindowClose { .. }
+        | Change::WindowForget { .. }
         | Change::WindowFocus { .. }
         | Change::WindowSetFrame { .. }
         | Change::WindowSetSidebar { .. } => {
@@ -312,7 +313,9 @@ fn validate(change: &Change) -> Result<(), Ending> {
                 return Err(refused(Reason::Invalid, "window.new takes either a tab or a machine"));
             }
         }
-        Change::WindowClose { window } | Change::WindowFocus { window } => {
+        Change::WindowClose { window }
+        | Change::WindowForget { window }
+        | Change::WindowFocus { window } => {
             named("window", window)?;
         }
         Change::WindowSetFrame { window, display, .. } => {
@@ -432,6 +435,7 @@ fn guard_pane(
         }
         Change::WindowNew { tab: None, .. } => return keyboard(None),
         Change::WindowClose { window }
+        | Change::WindowForget { window }
         | Change::WindowFocus { window }
         | Change::WindowSetFrame { window, .. }
         | Change::WindowSetSidebar { window, .. } => return keyboard(Some(window)),

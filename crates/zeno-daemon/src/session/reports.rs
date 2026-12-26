@@ -17,7 +17,7 @@ use crate::pane::{Pane, PaneIo, TerminalPane, Turns, TypedBy};
 use crate::pty;
 use crate::state_since;
 
-use super::resume::{agent_changing, resumed_by_restart};
+use super::resume::{agent_changing, harness_gone, resumed_by_restart};
 use super::settings::{agent_clears, agent_compacts, agent_trusts_osc_7501, harness_has_resume};
 use super::{Reply, Session, live_record, replaced, sync_episodes, sync_last_input};
 
@@ -1298,6 +1298,8 @@ impl Session {
                 self.pending_changed(index);
             }
             Reported::ShellForegroundChanged => {
+                self.foreground_moved(index);
+                let pane = &mut self.panes[index];
                 if pane.record.harness.is_none() {
                     let before = pane.record.rest;
                     sync_episodes(pane, self.detecting.manifests().as_deref(), clock::now_ms());
@@ -1397,7 +1399,8 @@ impl Session {
                 // about it and a look meanwhile is reported seen rather than lost.
                 let chore_at_work =
                     at_work(state) && record.harness == agent && terminal.io.turn_is_only_a_chore();
-                if !waiting {
+                let unread = harness_gone(record, manifests.as_deref());
+                if !waiting && !unread {
                     // The record's own finish as well as the copy, which a daemon that took the
                     // pane over mid-chore did not receive.
                     record.finished_unseen = if chore_ended {

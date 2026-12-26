@@ -562,6 +562,9 @@ pub(crate) struct Resume {
     /// when the resume runs if the file has gone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) files: Vec<String>,
+    /// What a pane's record says it runs, where that is not `command` ([`Resume::starts_a_helper`]).
+    #[serde(skip)]
+    pub(crate) runs_as: Option<proto::SessionResume>,
 }
 
 /// Variables and their values, which say only their names when debug-printed.
@@ -586,6 +589,43 @@ impl std::fmt::Debug for Environment {
 }
 
 impl Resume {
+    /// This resume without the argument that would start one of the harness's helpers in place of
+    /// the agent (a manifest's `own_arguments`), as one recorded from the helper's own command line
+    /// holds; None when it holds none. The agent's flags were never in it, which `uncarried` says.
+    pub(crate) fn without_own_argument(&self, manifests: &zeno_detect::Manifests) -> Option<Self> {
+        let agent = zeno_detect::Agent::new(&self.agent);
+        let (command, helper) =
+            manifests.resume_without_own_argument(&agent, &self.session, &self.command)?;
+        let uncarried = format!(
+            "it was recorded from a helper process started with {helper}, so any flags the agent \
+             itself had are not known"
+        );
+        Some(Resume { command, uncarried: Some(uncarried), runs_as: None, ..self.clone() })
+    }
+
+    /// Whether it holds such an argument. A pane keeps the resume that way until the agent runs
+    /// from it, which is what says that the pane last ran a helper in the agent's place.
+    pub(crate) fn starts_a_helper(&self, manifests: Option<&zeno_detect::Manifests>) -> bool {
+        manifests.is_some_and(|manifests| self.without_own_argument(manifests).is_some())
+    }
+
+    /// Whether `other` is of the same session. Another harness can give one of its own the same id.
+    pub(crate) fn same_session(
+        &self,
+        other: &Resume,
+        manifests: Option<&zeno_detect::Manifests>,
+    ) -> bool {
+        self.session == other.session
+            && crate::session::shares_sessions(manifests, &self.agent, &other.agent)
+    }
+
+    /// This resume as it starts the agent.
+    pub(crate) fn for_agent(&self, manifests: Option<&zeno_detect::Manifests>) -> Resume {
+        manifests
+            .and_then(|manifests| self.without_own_argument(manifests))
+            .unwrap_or_else(|| self.clone())
+    }
+
     /// The resume as it can run now in `cwd`: less each flag naming a file that has gone, since
     /// the agent would stop at once without it, and saying so in `uncarried`.
     pub(crate) fn runnable(&self, pane: &str, cwd: &Path) -> Resume {
@@ -624,7 +664,10 @@ impl Resume {
 
     /// The resume as a pane's record carries it.
     pub(crate) fn record(&self) -> proto::SessionResume {
-        proto::SessionResume { command: self.command.clone(), uncarried: self.uncarried.clone() }
+        self.runs_as.clone().unwrap_or_else(|| proto::SessionResume {
+            command: self.command.clone(),
+            uncarried: self.uncarried.clone(),
+        })
     }
 }
 

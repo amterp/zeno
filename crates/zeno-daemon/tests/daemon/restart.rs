@@ -20,6 +20,11 @@ pub(crate) fn reported(
 pub(crate) fn reported_on(daemon: Daemon, arguments: &str, session: &str) -> (Daemon, Control) {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
+    report_session(&daemon, &mut control, arguments, session);
+    (daemon, control)
+}
+
+fn report_session(daemon: &Daemon, control: &mut Control, arguments: &str, session: &str) {
     daemon.run_agent_with_arguments("p1", arguments);
     let report = pane_request::Report {
         pane: "p1".to_string(),
@@ -27,16 +32,24 @@ pub(crate) fn reported_on(daemon: Daemon, arguments: &str, session: &str) -> (Da
         session: Some(session.to_string()),
         ..Default::default()
     };
-    expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
-    until_saved(&daemon, session);
-    (daemon, control)
+    expect(control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
+    until_saved(daemon, session);
 }
 
 fn restart(name: &str, env: &[(&str, &str)]) -> proto::request::Service {
+    restart_checking_draft(name, env, false)
+}
+
+fn restart_checking_draft(
+    name: &str,
+    env: &[(&str, &str)],
+    refuse_with_draft: bool,
+) -> proto::request::Service {
     let env = env.iter().map(|(name, value)| ((*name).to_string(), (*value).to_string()));
     pane(pane_request::Request::Restart(pane_request::Restart {
         pane: name.to_string(),
         env: env.collect(),
+        refuse_with_draft,
     }))
 }
 
@@ -301,6 +314,18 @@ fn a_restart_asked_before_the_resumed_agent_is_found_is_refused_as_under_way() {
     assert!(refused.answer.reason.ends_with("agent is already restarting"), "{refused:?}");
 }
 
+#[test]
+fn close_confirmation_includes_a_helper_waiting_for_its_restarted_agent() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    make(&mut control, create("parent", in_new_tab("t2")));
+    make(&mut control, helper("p1", "parent", in_new_tab("t1")));
+    report_session(&daemon, &mut control, "--model opus", "s-helper");
+    restart_into_nothing(&daemon, &mut control, "s-helper");
+    close_blocked_by(&mut control, "parent", &[], &["p1"]);
+    expect(&mut control, confirmed_close_request("parent", &["p1"]), proto::Outcome::Done);
+}
+
 /// The session a restarted agent kept leaves with it, as any agent's does.
 #[test]
 fn a_restarted_agent_that_quits_before_reporting_takes_its_session_with_it() {
@@ -367,18 +392,22 @@ fn a_resumed_agent_can_restart_again_after_a_handoff_without_reporting() {
 /// the shell starts nothing, and the pane goes on showing the session it was restarted in.
 fn restarted_into_nothing(session: &str) -> (Daemon, Control) {
     let (daemon, mut control) = reported_on(Daemon::start_held(), "--model opus", session);
+    restart_into_nothing(&daemon, &mut control, session);
+    (daemon, control)
+}
+
+fn restart_into_nothing(daemon: &Daemon, control: &mut Control, session: &str) {
     let program = daemon.agent_path();
     let agent = std::fs::read_link(&program).expect("the fake agent is a link");
     std::fs::remove_file(&program).expect("the test removes the agent's program");
-    expect(&mut control, restart("p1", &[]), proto::Outcome::Done);
-    assert_eq!(session_and_resume(&mut control), (Some(session.to_string()), true));
+    expect(control, restart("p1", &[]), proto::Outcome::Done);
+    assert_eq!(session_and_resume(control), (Some(session.to_string()), true));
     // However this shell says so: restoring the program any sooner lets the resume start it.
     until_some("the shell to say the resume started nothing", || {
-        let screen = screen_text(&mut control, "p1");
+        let screen = screen_text(control, "p1");
         (screen.contains("not found") || screen.contains("No such file")).then_some(())
     });
     std::os::unix::fs::symlink(agent, &program).expect("the test puts the program back");
-    (daemon, control)
 }
 
 /// The resume a restart typed can fail, and somebody then starts the harness afresh. That one
@@ -538,6 +567,40 @@ fn a_plugin_restarts_an_agent_and_hears_what_was_typed() {
     assert_eq!(fields[..2], ["done", ""], "{said}");
     assert_eq!(fields[3], "false", "{said}");
     assert!(fields[4].ends_with("--model' 'opus' '--resume' 's-9'"), "{said}");
+    assert_ne!(written_again(&daemon, "fake-agent-pid", &pid), pid);
+    daemon.until_agent("p1", proto::AgentState::Idle);
+}
+
+#[test]
+fn restart_refuses_when_prompt_holds_an_unsent_draft_and_proceeds_when_forced() {
+    let (daemon, mut control) = reported(&[], "--model opus", "s-draft");
+    let pid = std::fs::read_to_string(home(&daemon, "fake-agent-pid")).expect("a pid");
+
+    // Type an unsent draft into the idle agent's prompt without pressing Enter.
+    zeno_harness::Input::connect(daemon.socket_path()).send(
+        "p1",
+        proto::input_event::Input::Send(proto::input_event::Send {
+            text: "unfinished prompt".to_string(),
+            enter: false,
+            ..Default::default()
+        }),
+    );
+    until_some("the draft to appear in the prompt", || {
+        screen_text(&mut control, "p1").contains("unfinished prompt").then_some(())
+    });
+
+    let refused =
+        expect(&mut control, restart_checking_draft("p1", &[], true), proto::Outcome::Refused);
+    assert!(restarted(&refused).prompt_has_draft, "{refused:?}");
+    assert_eq!(
+        std::fs::read_to_string(home(&daemon, "fake-agent-pid")).expect("a pid"),
+        pid,
+        "refusing for a draft must leave the running agent untouched"
+    );
+
+    // Confirming without `refuse_with_draft` proceeds with the restart.
+    let done = expect(&mut control, restart("p1", &[]), proto::Outcome::Done);
+    assert!(!restarted(&done).prompt_has_draft, "{done:?}");
     assert_ne!(written_again(&daemon, "fake-agent-pid", &pid), pid);
     daemon.until_agent("p1", proto::AgentState::Idle);
 }

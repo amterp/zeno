@@ -267,6 +267,14 @@ impl Unrestartable {
     }
 }
 
+/// Why `pane`'s agent is not started in a session that `holder` has.
+pub(crate) fn held_by(pane: &str, holder: &str) -> String {
+    format!(
+        "pane {pane}'s session is in pane {holder}, and two agents in one session would write over \
+         each other; go on in {holder}, or close it first"
+    )
+}
+
 /// A checked restart, to run with the session unlocked.
 pub(crate) struct Restarting {
     pub(crate) pane: String,
@@ -275,7 +283,12 @@ pub(crate) struct Restarting {
     pub(crate) line: String,
     /// The variables the line sets, which the pane's resume keeps once the agent is ended.
     pub(crate) env: crate::persist::Environment,
+    pub(crate) refuse_with_draft: bool,
     pub(crate) target: Live,
+    /// The agent's resume, when `line` runs that and the pane keeps one that starts a helper.
+    pub(crate) mended: Option<crate::persist::Resume>,
+    /// The group of the helper being ended in its agent's place, when that is what the pane runs.
+    pub(crate) helper: Option<i32>,
     pub(crate) guard: Option<Guard>,
 }
 
@@ -401,13 +414,51 @@ impl Restarting {
     /// an agent goes through here, so none of them forgets them.
     pub(crate) fn carried_out_for(self, shared: &crate::session::Shared) -> (Reply, bool) {
         let (pane, env) = (self.pane.clone(), self.env.clone());
-        let Restarting { program, session, line, target, guard, .. } = self;
+        let Restarting {
+            program,
+            session,
+            line,
+            refuse_with_draft,
+            target,
+            mended,
+            helper,
+            guard,
+            ..
+        } = self;
+        // A helper being ended in its agent's place has no prompt to hold a draft.
+        if refuse_with_draft
+            && helper.is_none()
+            && target.group.is_some()
+            && matches!(
+                crate::messages::prompt::look(&target.io, &program, &shared.detecting, false),
+                crate::messages::prompt::AtPrompt::Holds(_)
+            )
+        {
+            log::info(
+                "daemon.pane.restart.held_for_draft",
+                fields! { "pane" => pane, "program" => program },
+            );
+            drop(guard);
+            let restarted = proto::Restarted {
+                program,
+                killed: false,
+                typed: String::new(),
+                prompt_has_draft: true,
+            };
+            return (
+                Reply {
+                    detail: Some(Box::new(Detail::Restarted(restarted))),
+                    ..Reply::refused("the prompt holds text that has not been sent")
+                },
+                false,
+            );
+        }
         // Taken while the pane still holds the agent, so that it says which harness.
         let restarted = shared.lock().pane_event(&pane, PaneEvent::Restarted);
         let outcome = restart(&target, &line, Timing::daemon());
         match resume_coming(&outcome) {
             Coming::Typed => {
-                shared.lock().restarted_with(&pane, env);
+                shared.lock().resume_typed(&pane, env, mended);
                 if let Some(restarted) = restarted {
                     shared.telemetry.record(restarted);
                 }
@@ -418,6 +469,11 @@ impl Restarting {
             // Whenever this agent does leave, no restart ended it.
             Coming::StillRunning => target.io.discards().set_ended_by_restart(false),
             Coming::NothingEnded => {}
+        }
+        if let Some(group) = helper
+            && matches!(outcome, Err(Failed::NotFlushed(_) | Failed::StillRunning))
+        {
+            shared.lock().helper_not_ended(&pane, group);
         }
         drop(guard);
         (said(&pane, &program, &session, &line, &outcome), changed_the_pane(&outcome))
@@ -537,6 +593,7 @@ fn said(
                 program: program.to_string(),
                 killed: *ended == Ended::Killed,
                 typed: line.to_string(),
+                prompt_has_draft: false,
             };
             Reply { detail: Some(Box::new(Detail::Restarted(restarted))), ..Reply::done() }
         }

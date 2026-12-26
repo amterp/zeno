@@ -468,6 +468,7 @@ fn close_with_parent(pane: &str, operation: &str) -> api::request::Request {
         pane: pane.to_string(),
         guards: Some(under(operation)),
         with_parent: true,
+        ..Default::default()
     }))
 }
 
@@ -486,6 +487,7 @@ fn a_plain_close_with_guards_closes_the_pane_only_while_they_hold() {
             pane: "p1".to_string(),
             guards: Some(api::Guards { expect: Some(expect), ..under(operation) }),
             with_parent: false,
+            ..Default::default()
         }))
     };
 
@@ -523,6 +525,7 @@ fn a_close_with_its_parent_waits_for_the_parent_to_close_first() {
         pane: "h1".into(),
         guards: Some(api::Guards { expect: Some(stale_expect), ..under("orphan-stale") }),
         with_parent: true,
+        ..Default::default()
     })));
     assert_eq!(stale.outcome(), api::Outcome::Refused, "{:?}", stale.answer);
     assert!(stale.answer.reason.contains("session"), "{:?}", stale.answer);

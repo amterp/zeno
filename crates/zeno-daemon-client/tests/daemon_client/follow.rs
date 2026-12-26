@@ -873,15 +873,18 @@ fn input_can_be_sent_as_soon_as_the_snapshot_arrives() {
 #[test]
 fn a_followed_daemon_is_sent_the_apps_manifests() {
     let daemon = Daemon::start_built();
+    let extras = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras");
+    let commands = daemon.root().join("app");
+    std::fs::create_dir(&commands).unwrap();
+    std::fs::write(commands.join("zeno"), "").unwrap();
+    std::os::unix::fs::symlink(&extras, commands.join("extras")).unwrap();
+    zeno_daemon_client::follow::ship_harnesses_beside(Some(commands));
     let _followed = follow(&daemon);
 
-    let built_in =
-        std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../zeno-detect/manifests"))
-            .unwrap()
-            .filter(|entry| {
-                entry.as_ref().unwrap().path().extension().is_some_and(|ext| ext == "toml")
-            })
-            .count();
+    let shipped = std::fs::read_dir(extras.join("harnesses"))
+        .unwrap()
+        .filter(|entry| entry.as_ref().unwrap().path().join("manifest.toml").is_file())
+        .count();
     let log = daemon.root().join("daemon.log");
     let loaded = until_some("the daemon to load the app's manifests", || {
         std::fs::read_to_string(&log)
@@ -892,7 +895,7 @@ fn a_followed_daemon_is_sent_the_apps_manifests() {
             })
             .map(str::to_string)
     });
-    assert!(loaded.contains(&format!("\"from_app\":\"{built_in}\"")), "{loaded}");
+    assert!(loaded.contains(&format!("\"from_app\":\"{shipped}\"")), "{loaded}");
     assert!(
         loaded.contains("\"ignored\":\"0\""),
         "every manifest the app sent was taken: {loaded}"

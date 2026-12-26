@@ -471,6 +471,8 @@ refused says which guard failed, as `guard session`, `guard context_generation` 
 the work, and the same command with `--cancel` takes it back if it has not been typed yet, leaving
 whatever somebody else queued. A repeat under the name while the work is queued queues nothing,
 and after it was typed says so and types nothing again.
+Without `--operation`, `--cancel` takes back an unnamed compaction or clear of the command's
+kind in the selected pane. It also takes back its follow-up prompt if that prompt is still queued.
 `pane clear` takes the same flags. A request with any of them is refused, saying so, on a daemon
 too old to check them, rather than typed regardless.
 
@@ -611,11 +613,18 @@ nothing to resume; a harness's adapter is what reports the session. So is an age
 has no resume. A restart that stops short says where it left the pane, and the command that
 resumes the session by hand.
 
+Zeno 0.39 and earlier could save a Claude Code session so that it came back as one of Claude Code's
+helper processes rather than the agent. Such a pane now gets its agent back when it restarts or
+reopens. If you had already resumed that session in another pane, the other pane keeps it: restarting
+or reopening the first is refused, naming the pane that has the session, and after a daemon restart
+the first comes back as a shell that says the same. Once the other pane is closed, `zeno pane
+restart` in the first brings the session back there.
+
 The window asks first, naming the pane and showing the command, whenever the restart would cost
-something: the agent is in any state but idle or done, or its program has input it has not read.
-An idle or finished agent with nothing unread restarts at once, and so does a crashed pane,
-which has no agent to lose. Hold Option while picking to be
-asked anyway. That holds for Restart Agent… in the Pane menu, in a pane's and an agent row's
+something: the agent is in any state but idle or done, its program has input it has not read, or its
+prompt holds text or a pasted image that has not been sent. Otherwise an idle or finished agent
+restarts at once, and so does a crashed pane, which has no agent to lose. Hold Option while picking
+to be asked anyway. That holds for Restart Agent… in the Pane menu, in a pane's and an agent row's
 right-click menu, on the `restart_agent` action, which ships with no chord, and for the Restart…
 button on the notice a stuck agent raises. The CLI does not ask, since an agent running it has
 already decided.

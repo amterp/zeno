@@ -162,6 +162,15 @@ pub(super) fn tab_parts(
     state: &WorkspaceState,
     tab: &str,
 ) -> Result<Vec<Copy>, Ending> {
+    held_parts(shared, state, tab, false)
+}
+
+fn held_parts(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+    allow_absent: bool,
+) -> Result<Vec<Copy>, Ending> {
     let held = state
         .tab(&TabId::new(tab))
         .ok_or_else(|| refused(Reason::NoTab, format!("no window holds tab {tab}")))?;
@@ -170,15 +179,19 @@ pub(super) fn tab_parts(
     }
     held.regions
         .iter()
-        .map(|region| {
-            read_part(
-                shared,
-                Owner::named(shared, state, region.daemon.as_str())?,
-                tab,
-                region.weight,
-            )
+        .filter_map(|region| {
+            let owner = Owner::named(shared, state, region.daemon.as_str());
+            let copy = owner.and_then(|owner| read_part(shared, owner, tab, region.weight));
+            present_part(copy, allow_absent).transpose()
         })
         .collect()
+}
+
+fn present_part(copy: Result<Copy, Ending>, allow_absent: bool) -> Result<Option<Copy>, Ending> {
+    match copy {
+        Err(ending) if allow_absent && ending.reason == Some(Reason::NoTab) => Ok(None),
+        copy => copy.map(Some),
+    }
 }
 
 pub(super) fn read_part(
@@ -189,7 +202,7 @@ pub(super) fn read_part(
 ) -> Result<Copy, Ending> {
     let reply = owner.ask(shared, Request::Tab(tab.to_string()), None)?;
     let record = reply.tab.ok_or_else(|| {
-        refused(Reason::NoTab, format!("{} holds no part of tab {tab}", owner.id))
+        refused(Reason::Cannot, format!("{} did not return its part of tab {tab}", owner.id))
     })?;
     let converted = convert::tab(record.clone()).ok_or_else(|| {
         refused(Reason::Cannot, format!("{} returned an unreadable layout for {tab}", owner.id))
@@ -246,18 +259,37 @@ fn every_part(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Vec<
             .map(|owner| read_part(shared, owner, tab, None))
             .collect::<Result<_, _>>()?
     };
+    other_parts(shared, state, tab, latest, false)
+}
+
+/// A retry may find a tab part that closed before its window could be forgotten.
+pub(super) fn remaining_parts(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+) -> Result<Vec<Copy>, Ending> {
+    let latest = held_parts(shared, state, tab, true)?;
+    other_parts(shared, state, tab, latest, true)
+}
+
+fn other_parts(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+    mut latest: Vec<Copy>,
+    allow_absent: bool,
+) -> Result<Vec<Copy>, Ending> {
     let found: BTreeSet<_> = latest.iter().map(|copy| copy.owner.id.clone()).collect();
     let missing: BTreeSet<_> = latest
         .iter()
         .flat_map(|copy| spanning::machines_in(&copy.part.copy))
         .filter(|daemon| !found.contains(daemon))
         .collect();
-    let mut all = latest;
     for daemon in missing {
         let owner = Owner::named(shared, state, daemon.as_str())?;
-        all.push(read_part(shared, owner, tab, None)?);
+        latest.extend(present_part(read_part(shared, owner, tab, None), allow_absent)?);
     }
-    Ok(all)
+    Ok(latest)
 }
 
 pub(super) fn write_parts(

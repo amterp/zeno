@@ -204,8 +204,37 @@ A quoted key names an action the same way a nested one does: `"core.split_right"
 names one both ways has its `[keymap]` refused, since only one of the two could win.
 
 Bind a Lua plugin action by its qualified ID in `[keymap]`, for example
-`wake.snooze = "cmd+shift+s"`. The binding uses the action's defaults. To pass arguments
-explicitly, use `zeno action run wake.snooze minutes=20`.
+`wake.snooze = "cmd+shift+s"`. The binding uses the action's defaults.
+
+Use `[[keymap.bindings]]` to give a chord its own arguments. Each block takes the built-in
+action ID (or its short name), or the plugin's qualified ID. This example binds a split on `build`
+and passes a duration to a plugin:
+
+```toml
+[[daemon]]
+id = "build"
+host = "build.example.net"
+
+[keymap]
+"core.split_down" = "cmd+d"
+
+[[keymap.bindings]]
+action = "core.split_down"
+chord = "cmd+shift+d"
+args = { machine = "build" }
+
+[[keymap.bindings]]
+action = "wake.snooze"
+chord = "cmd+shift+s"
+args = { minutes = 20 }
+```
+
+The ordinary split chord still works, and the second split chord uses `build`. Only the four
+built-in split actions take `machine`. The machine must be named in `[[daemon]]`. If that daemon
+is disconnected when you press the chord, Zeno refuses the split. Plugin actions
+receive the arguments in the block. Use a different chord for each binding, including any
+`[text]` chord. When you use includes, a later `[[keymap.bindings]]` list replaces the whole
+earlier list, as `[[links]]` does. `[global_keymap]` takes plain chord strings.
 
 **Ghostty's own binding actions are here, on Ghostty's macOS chords.** Scrolling to the top
 or bottom (`cmd+home`, `cmd+end`) and by a page (`cmd+pageup`, `cmd+pagedown`), jumping to the
@@ -788,7 +817,7 @@ path = "widgets"               # optional: the directory of the repository the p
 commit = "0123456789abcdef0123456789abcdef01234567"    # the whole commit id it is pinned to
 branch = "main"                # optional: what `update` follows; the source's default otherwise
 auto_update = true             # optional, off by default: update it each time Zeno launches
-replaces = ["pi"]              # optional: Zeno's own harnesses and plugins it may replace
+replaces = ["codex"]           # optional: Zeno's own harnesses and plugins it may replace
 ```
 
 A package whose name has its author's namespace is one block with the name in quotes,
@@ -1384,10 +1413,10 @@ those agents change on their own schedule. When Zeno ran herdr, Claude Code move
 spinner from a Braille character to a half-circle while the one rule that could produce
 `working` still matched Braille, and eleven agent transitions over a day on two machines never
 once said `working`. So a fix to a manifest has to reach a daemon that is already running. The
-daemon's manifests are built in, the app sends its own when it connects, and a file here beats
-both. Zeno fetches nothing a person did not explicitly name: a package you added
+daemon reads the manifests it was installed with, the app sends its own when it connects, and a file
+here beats both. Zeno fetches nothing a person did not explicitly name: a package you added
 (`zeno docs packages`) is the only manifest that comes from a network, and only when you ask. A file is one agent's manifest in herdr's format,
-named for the agent - `claude.toml` replaces the built-in claude, and a new name adds an agent
+named for the agent - `claude.toml` replaces the claude Zeno ships, and a new name adds an agent
 Zeno never knew. A file named for a different agent than its `id`, or needing a newer
 detection engine than the daemon has, is ignored, and `zeno harness list` and the daemon's log
 say why; `zeno harness check <file>` says it before you save the file. A harness directory in
@@ -1474,7 +1503,9 @@ drawn when it is unreachable or holds no panes, carries the same swatch.
 Reload Configuration asks for the same thing when you would rather say so yourself - the
 watcher dispatches that action rather than being a second way in. Colours, fonts, the cursor,
 the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`, `open_urls`, `canvas_policy`, `release_track`,
-`[notifications]`, `[telemetry]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `persist_scrollback`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
+`[notifications]`, `[telemetry]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `persist_scrollback`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; a shell at its prompt keeps the cursor style its shell
+integration started with until a new pane is opened, because shell integration reads its cursor
+feature at shell startup. `pane_padding`
 reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]`
 reaches panes opened afterwards too, and for the same shape of reason: the daemon takes it when
 it builds a pane, so a pane you are already typing in keeps the shell it was made with.

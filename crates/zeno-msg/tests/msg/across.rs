@@ -1547,7 +1547,8 @@ fn a_forwarded_post_is_held_to_the_homes_policy() {
     wire.join(Side::Laptop, &builder, Some("builder"), "council");
     assert_eq!(wire.join(Side::Devenv, &critic, Some("critic"), "council"), "council@lap");
 
-    let refused = wire.post(Side::Devenv, &critic, None, &["builder"], "over the director");
+    let refused =
+        wire.post(Side::Devenv, &critic, Some("council"), &["builder"], "over the director");
     assert_eq!(
         refused.unwrap_err(),
         Refusal::NotAllowed {
@@ -1604,7 +1605,7 @@ fn a_pause_at_the_home_holds_on_every_machine_until_it_is_resumed() {
     let posted = wire.post(Side::Devenv, &critic, None, &[], "while paused").unwrap();
     assert_eq!(woke(&posted), [("builder@lap", Reach::Paused), ("scout", Reach::Paused)]);
     wire.read(Side::Laptop, &builder, None);
-    let posted = wire.post(Side::Laptop, &builder, None, &["scout"], "and this").unwrap();
+    let posted = wire.post(Side::Laptop, &builder, Some("review"), &["scout"], "and this").unwrap();
     assert_eq!(woke(&posted), [("scout@devenv", Reach::Paused)]);
 
     let (devenv, sessions) = wire.split(Side::Devenv);
@@ -1685,7 +1686,7 @@ fn a_replayed_replica_reaches_nobody_who_left() {
     wire.join(Side::Laptop, &builder, Some("builder"), "review");
     wire.join(Side::Laptop, &human(), None, "review");
     wire.post(Side::Devenv, &critic, None, &[], "for everyone").unwrap();
-    wire.post(Side::Devenv, &critic, None, &[HUMAN], "a question for you").unwrap();
+    wire.post(Side::Devenv, &critic, Some("review"), &[HUMAN], "a question for you").unwrap();
     let (laptop, sessions) = wire.split(Side::Laptop);
     let away = laptop.route_leave(&human(), Some("review"), sessions).unwrap();
     for away in away {
@@ -1847,6 +1848,7 @@ fn a_call_acting_as_this_machines_own_or_naming_no_name_is_refused() {
         answering: None,
         cursor: 99,
         head: 0,
+        require_exact_members: false,
         operation: None,
         via_pane: None,
         about_pane: None,
@@ -2786,7 +2788,8 @@ fn a_policy_names_a_member_on_another_machine() {
     let posted = wire.post(Side::Devenv, &director, None, &[], "go").unwrap();
     assert_eq!(woke(&posted), [("builder@lap", Reach::Woken), ("critic", Reach::Woken)]);
     wire.read(Side::Devenv, &critic, None);
-    let refused = wire.post(Side::Devenv, &critic, None, &["builder"], "around the director");
+    let refused =
+        wire.post(Side::Devenv, &critic, Some("council"), &["builder"], "around the director");
     assert_eq!(
         refused.unwrap_err(),
         Refusal::NotAllowed {
@@ -3029,6 +3032,66 @@ fn members_on(wire: &Wire, side: Side, group: &str) -> Vec<String> {
     };
     let summary = service.groups().into_iter().find(|summary| summary.name == group);
     summary.unwrap_or_else(|| panic!("{side:?} holds {group}")).members
+}
+
+#[test]
+fn an_implicit_post_to_the_human_stays_out_of_a_larger_linked_group() {
+    let mut wire = Wire::new();
+    let builder = session("builder");
+    let reviewer = session("reviewer");
+    wire.join(Side::Laptop, &human(), None, "review");
+    wire.join(Side::Laptop, &reviewer, Some("reviewer"), "review");
+    wire.join(Side::Devenv, &builder, Some("builder"), "review");
+
+    let direct = wire.post(Side::Devenv, &builder, None, &[HUMAN], "direct").unwrap();
+    assert_eq!(direct.group, "@human+builder");
+    assert_eq!(members_on(&wire, Side::Devenv, &direct.group), ["@human@lap", "builder"],);
+    assert!(
+        wire.laptop
+            .entries("review")
+            .unwrap()
+            .iter()
+            .all(|entry| !matches!(&entry.what, What::Message { body, .. } if body == "direct"))
+    );
+
+    let explicit = wire.post(Side::Devenv, &builder, Some("review"), &[HUMAN], "shared").unwrap();
+    assert_eq!(explicit.group, "review@lap");
+}
+
+#[test]
+fn an_implicit_post_to_several_names_uses_the_exact_group() {
+    let mut wire = Wire::new();
+    let builder = session("builder");
+    for name in ["builder", "one", "two", "other"] {
+        wire.join(Side::Laptop, &session(name), Some(name), "review");
+    }
+    let post = wire.post(Side::Laptop, &builder, None, &["two", "one", "two"], "handoff").unwrap();
+    assert_eq!(post.group, "builder+one+two");
+    assert_eq!(members_on(&wire, Side::Laptop, &post.group), ["builder", "one", "two"]);
+    let again = wire.post(Side::Laptop, &builder, None, &["one", "two"], "update").unwrap();
+    assert_eq!(again.group, post.group);
+}
+
+#[test]
+fn an_implicit_post_refuses_a_linked_group_that_grew_since_replication() {
+    let mut wire = Wire::new();
+    let builder = session("builder");
+    let reviewer = session("reviewer");
+    wire.join(Side::Laptop, &reviewer, Some("reviewer"), "pair");
+    wire.join(Side::Devenv, &builder, Some("builder"), "pair");
+    wire.losing = true;
+    wire.join(Side::Laptop, &session("other"), Some("other"), "pair");
+    assert_eq!(members_on(&wire, Side::Devenv, "pair@lap"), ["builder", "reviewer@lap"]);
+
+    let result = wire.post(Side::Devenv, &builder, None, &["reviewer"], "direct");
+    assert_eq!(result, Err(Refusal::GroupMembersChanged { group: "pair@lap".to_string() }),);
+    assert!(
+        wire.laptop
+            .entries("pair")
+            .unwrap()
+            .iter()
+            .all(|entry| !matches!(&entry.what, What::Message { body, .. } if body == "direct"))
+    );
 }
 
 fn laptop_pane_in_a_devenv_group(policy: Option<Policy>) -> (Wire, Caller) {

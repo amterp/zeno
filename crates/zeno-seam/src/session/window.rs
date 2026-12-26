@@ -27,6 +27,34 @@ pub(super) struct LeavingConversation {
     pub(super) fell_to: Option<PaneKey>,
 }
 
+/// Where a closed pane's tab stood among this window's tabs, so reopening it into a fresh tab
+/// puts it back in place rather than at the end.
+#[derive(Debug, Clone)]
+pub(super) struct ClosedTabPlace {
+    /// Tabs that stood after the closed tab, nearest first.
+    pub(super) before: Vec<TabId>,
+    /// Tabs that stood before the closed tab, nearest first.
+    pub(super) after: Vec<TabId>,
+}
+
+impl ClosedTabPlace {
+    pub(super) fn of(composition: &Composition, tab: &TabId) -> Option<Self> {
+        let tabs: Vec<TabId> = composition.tabs().map(|held| held.id.clone()).collect();
+        let at = tabs.iter().position(|id| id == tab)?;
+        let before = tabs[at + 1..].to_vec();
+        let after = tabs[..at].iter().rev().cloned().collect();
+        Some(Self { before, after })
+    }
+
+    pub(super) fn replace(&mut self, old: &TabId, fresh: &TabId) {
+        for id in self.before.iter_mut().chain(self.after.iter_mut()) {
+            if id == old {
+                *id = fresh.clone();
+            }
+        }
+    }
+}
+
 /// One window's own state: what it holds and shows, beside the daemons every window shares.
 #[derive(Debug)]
 pub(crate) struct Window {
@@ -50,6 +78,13 @@ pub(crate) struct Window {
     /// The closed panes a daemon remembers that this window showed as they closed, for a bare
     /// reopen here to bring back its own rather than another window's.
     pub(super) closed_here: BTreeSet<PaneId>,
+
+    /// Where each closed pane's tab stood in this window's tab order when it closed.
+    pub(super) closed_tab_places: BTreeMap<PaneId, ClosedTabPlace>,
+
+    /// Where recently removed tabs stood before `reconcile` dropped them, because `TabRemoved`
+    /// arrives ahead of the `PaneRemoved` events for its panes.
+    pub(super) removed_tab_places: BTreeMap<TabId, ClosedTabPlace>,
 
     /// Set while a pane this window shows is being hidden, and when hiding its last tab, here or
     /// at the daemon, emptied it. If the window then shows nothing, the window asks for a tab even of a machine in `tabs_asked_of`.
@@ -256,6 +291,8 @@ impl Default for Window {
             composition: Composition::default(),
             tabs_asked_of: BTreeSet::new(),
             closed_here: BTreeSet::new(),
+            closed_tab_places: BTreeMap::new(),
+            removed_tab_places: BTreeMap::new(),
             hiding: false,
             left: None,
             awaiting: BTreeSet::new(),

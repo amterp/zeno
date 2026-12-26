@@ -434,10 +434,80 @@ impl Session {
             Request::SetFloating(set) => self.set_floating(&set),
             Request::Adopt(adopt) => self.adopt_helper(adopt),
             Request::ParentClosed(closed) => self.parent_closed(&closed, None, clock::now_ms()),
+            Request::IdleTabs(ask) => self.idle_tabs(&ask),
             _ => Reply::unsupported(),
         };
         self.state_changed();
         tab_part_reply(reply)
+    }
+
+    fn idle_tabs(&mut self, ask: &proto::tab_part_request::IdleTabs) -> Reply {
+        for expected in &ask.expected {
+            if let Some(refused) = self.changed_since(Some(expected)) {
+                return refused;
+            }
+            let Some(index) = self.tab_index(&expected.tab) else {
+                return Reply::not_there(format!("no tab {} on this daemon", expected.tab));
+            };
+            for pane in self.tabs[index].layout.local_members() {
+                if let Some(reason) = self.not_idle_shell(pane) {
+                    return Reply::refused(reason);
+                }
+            }
+        }
+        if ask.close {
+            for expected in &ask.expected {
+                self.close_tab(&expected.tab);
+            }
+        }
+        Reply::done()
+    }
+
+    fn not_idle_shell(&self, pane: &str) -> Option<String> {
+        let Some(index) = self.pane_index(pane) else {
+            return Some(format!("pane {pane} disappeared during the request"));
+        };
+        let pane = &self.panes[index];
+        let record = &pane.record;
+        let name = record.name_or_callsign().unwrap_or(&record.pane);
+        if record.harness.is_some() {
+            return Some(format!("pane {name} holds an agent"));
+        }
+        let Some(terminal) = pane.body.terminal() else {
+            return Some(format!("pane {name} is not a shell"));
+        };
+        if terminal.io.discards().is_restarting() || self.awaits_a_restarted_agent(&record.pane) {
+            return Some(format!("an agent is restarting in pane {name}"));
+        }
+        if terminal.crash_resume.is_some() || terminal.gave_way.is_some() {
+            return Some(format!(
+                "pane {name} holds an agent's session that can still be brought back; restart \
+                 its agent or close the pane first"
+            ));
+        }
+        if !record.pending.is_empty() {
+            return Some(format!("pane {name} has queued work"));
+        }
+        let blockers = self.active_descendants(&record.pane);
+        if !blockers.is_empty() {
+            let names: Vec<_> = blockers.iter().map(|helper| helper.name.as_str()).collect();
+            return Some(format!("pane {name} has active helpers: {}", names.join(", ")));
+        }
+        if !terminal.has_shell_in_foreground()
+            || terminal.io.screen().program_status.has_running_command()
+        {
+            return Some(format!("pane {name} has a running command or is still starting"));
+        }
+        let Some(shell) = terminal.process() else {
+            return Some(format!("could not confirm that pane {name} holds an idle shell"));
+        };
+        match crate::pane_ports::descendants(shell) {
+            Ok(pids) if pids.len() == 1 => None,
+            Ok(_) => Some(format!("pane {name} has a running child process")),
+            Err(error) => {
+                Some(format!("could not check pane {name} for running commands: {error}"))
+            }
+        }
     }
 
     /// The refusal of a write worked out from `expected`, when the tab is no longer as it was.

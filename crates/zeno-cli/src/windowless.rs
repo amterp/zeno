@@ -73,6 +73,7 @@ pub fn can_answer(request: &Request) -> bool {
                     | request::Payload::RenamePane(_)
                     | request::Payload::SetPaneColor(_)
                     | request::Payload::ClosePane(_)
+                    | request::Payload::CloseAfterTurn(_)
                     | request::Payload::ReopenPane(_)
                     | request::Payload::ReadClosedPanes(_)
                     | request::Payload::ReadDaemons(_)
@@ -237,9 +238,10 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
             let pane = named(&set.pane_id, "colored")?;
             respond(set_pane_color(&socket, pane, &set.color)?)
         }
-        Some(request::Payload::ClosePane(close)) => {
+        Some(request::Payload::ClosePane(close) | request::Payload::CloseAfterTurn(close)) => {
             let pane = named(&close.pane_id, "closed")?;
-            respond(close_pane(&socket, pane, &request.from_pane)?)
+            let after_turn = matches!(&request.payload, Some(request::Payload::CloseAfterTurn(_)));
+            respond(close_pane(&socket, pane, &request.from_pane, after_turn)?)
         }
         Some(request::Payload::OpenCanvas(open)) => {
             let from = caller(&request, environment);
@@ -446,7 +448,7 @@ fn named<'a>(pane: &'a str, done: &str) -> Result<&'a str, Trouble> {
 }
 
 fn failure(reason: String) -> Response {
-    Response { payload: Some(response::Payload::Failure(zeno_proto::Failure { reason })) }
+    Response::failure(reason)
 }
 
 fn ok() -> Response {
@@ -863,8 +865,8 @@ fn compact_pane(
         daemon_proto::pane_request::Compact { pane: pane.to_string(), focus, then, guards },
     ));
     let answer = asked_of_one_since(socket, service, since, what)?;
-    if compact.guards.as_ref().is_some_and(|guards| guards.cancel) {
-        return Ok(cancelled(answer));
+    if let Some(guards) = compact.guards.as_ref().filter(|guards| guards.cancel) {
+        return Ok(cancelled(answer, guards.operation.as_deref()));
     }
     queued_at_prompt(socket, pane, answer, "compacted")
 }
@@ -885,20 +887,22 @@ fn clear_pane(
         daemon_proto::pane_request::Clear { pane: pane.to_string(), then, guards },
     ));
     let answer = asked_of_one_since(socket, service, since, what)?;
-    if clear.guards.as_ref().is_some_and(|guards| guards.cancel) {
-        return Ok(cancelled(answer));
+    if let Some(guards) = clear.guards.as_ref().filter(|guards| guards.cancel) {
+        return Ok(cancelled(answer, guards.operation.as_deref()));
     }
     queued_at_prompt(socket, pane, answer, "cleared")
 }
 
 /// What taking back a queued compaction or clear answers: it waits on nothing, and says so when
-/// nothing was queued under the operation.
-fn cancelled(answer: daemon_proto::Answer) -> Response {
+/// no matching work was queued.
+fn cancelled(answer: daemon_proto::Answer, operation: Option<&str>) -> Response {
     match answer.outcome() {
         daemon_proto::Outcome::AlreadySo if answer.reason == daemon_proto::CANCEL_ALREADY_TYPED => {
             Response::noted(zeno_core::intent::CANCEL_TOO_LATE)
         }
-        daemon_proto::Outcome::AlreadySo => Response::noted(zeno_core::intent::NOTHING_TO_CANCEL),
+        daemon_proto::Outcome::AlreadySo => {
+            Response::noted(zeno_core::intent::nothing_to_cancel(operation))
+        }
         _ => changed(answer),
     }
 }
@@ -976,6 +980,7 @@ fn restart_agent(
             daemon_proto::pane_request::Restart {
                 pane: pane.to_string(),
                 env: restart.env.clone().into_iter().collect(),
+                refuse_with_draft: restart.refuse_with_draft,
             },
         )),
         daemon_proto::version::RESTARTS,
@@ -990,6 +995,7 @@ fn restart_agent(
                     program: restarted.program,
                     killed: restarted.killed,
                     typed: restarted.typed,
+                    prompt_has_draft: restarted.prompt_has_draft,
                 })),
             }
         }
@@ -1078,6 +1084,11 @@ fn closed_panes(snapshot: &daemon_proto::Snapshot) -> Response {
             closed_at_ms: closed.closed_at_ms,
             until_ms: closed.until_ms,
             home: snapshot.home.clone().unwrap_or_default(),
+            conversation_group: closed
+                .conversation
+                .as_ref()
+                .map(|group| group.group.clone())
+                .unwrap_or_default(),
         })
         .collect();
     Response { payload: Some(response::Payload::ClosedPanes(zeno_proto::ClosedPanes { panes })) }
@@ -1419,13 +1430,25 @@ fn set_pane_color(socket: &Path, pane: &str, color: &str) -> Result<Response, Tr
 }
 
 /// Closes `pane`, as the agent in `by` when the request came from a pane.
-fn close_pane(socket: &Path, pane: &str, by: &str) -> Result<Response, Trouble> {
-    let answer = asked(
-        socket,
-        pane_service(daemon_proto::pane_request::Request::Close(
-            daemon_proto::pane_request::Close { pane: pane.to_string(), by: by.to_string() },
-        )),
-    )?;
+fn close_pane(socket: &Path, pane: &str, by: &str, after_turn: bool) -> Result<Response, Trouble> {
+    let request = pane_service(daemon_proto::pane_request::Request::Close(
+        daemon_proto::pane_request::Close {
+            pane: pane.to_string(),
+            by: by.to_string(),
+            after_turn,
+            ..Default::default()
+        },
+    ));
+    let answer = if after_turn {
+        asked_of_one_since(
+            socket,
+            request,
+            daemon_proto::version::CLOSE_AFTER_TURN,
+            "close a pane after its turn",
+        )?
+    } else {
+        asked(socket, request)?
+    };
     Ok(match answer.outcome() {
         daemon_proto::Outcome::NotThere => not_held(socket, pane, "closed"),
         _ => changed(answer),

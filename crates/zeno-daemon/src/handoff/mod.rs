@@ -587,6 +587,10 @@ struct LiveState {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     resumes_left: HashMap<String, SavedResumeLeft>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    helper_groups: HashMap<String, i32>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    gave_way: HashMap<String, persist::Resume>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     prompt_inputs: HashMap<String, PromptInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     doorbell: Option<SavedDoorbell>,
@@ -600,6 +604,8 @@ impl LiveState {
         let messages = shared.messages();
         Self {
             resumes_left: std::mem::take(&mut handing.resumes_left),
+            helper_groups: std::mem::take(&mut handing.helper_groups),
+            gave_way: std::mem::take(&mut handing.gave_way),
             doorbell: Some(messages.save_doorbell()),
             prompt_inputs: handing
                 .panes
@@ -1025,6 +1031,8 @@ impl Built {
         let tabs = {
             let mut session = self.shared.lock();
             session.say_whose_silence_has_an_adapter();
+            session.drop_helpers_gone();
+            session.mend_resumes();
             session.adopt_tabs(std::mem::take(&mut self.tabs))
         };
         tabs.or_else(|problem| refuse(link, problem))
@@ -1251,6 +1259,8 @@ fn adopt_terminal(
     };
     let resume = saved.resume.as_ref();
     let resume_left = live.resumes_left.remove(&record.pane).and_then(SavedResumeLeft::restore);
+    let helper_group = live.helper_groups.remove(&record.pane);
+    let gave_way = live.gave_way.remove(&record.pane);
     let prompt_input = live.prompt_inputs.remove(&record.pane);
     let quiet_before_orphaned = saved.quiet_before_orphaned;
     let kept_after_parent_closed = saved.kept_after_parent_closed;
@@ -1280,6 +1290,8 @@ fn adopt_terminal(
             session_id: pane.session.as_deref(),
             resume,
             resume_left,
+            helper_group,
+            gave_way,
             prompt_input,
             crash_resume: saved.crash_resume.as_ref(),
             oldest_row: pane.oldest_row,
@@ -1472,6 +1484,7 @@ mod tests {
 
         let live: LiveState = serde_json::from_slice(bytes).expect("optional handoff state");
         assert!(live.resumes_left.is_empty());
+        assert!(live.helper_groups.is_empty());
         assert!(live.prompt_inputs.is_empty());
         assert!(live.doorbell.is_none());
     }

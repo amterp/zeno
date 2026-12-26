@@ -12,17 +12,17 @@ use std::sync::Mutex;
 use prost::Message;
 use std::os::unix::net::UnixStream;
 use zeno::proto::{
-    AttentionChanged, CloseTab, CreateTab, Event, FocusAsking, FocusPane, FocusTab, MoveTab,
-    NotReopened, OpenWindow, ReadKeyboardMoves, ReadWindow, ReopenWindow, Request, Response,
-    Startup, event, request, response,
+    AttentionChanged, ClosePane, CloseTab, CreateTab, Event, FocusAsking, FocusPane, FocusTab,
+    MoveTab, NotReopened, OpenWindow, ReadKeyboardMoves, ReadWindow, ReopenWindow, Request,
+    Response, Startup, event, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_core::composition::holding::{from_toml, to_toml};
 use zeno_core::composition::{DaemonId, HeldWindow, Holders, WindowName};
 use zeno_core::mirror::backend::TabId;
 use zeno_daemon_proto::AgentState;
-use zeno_harness::requests::snapshot;
-use zeno_harness::{Daemon, until};
+use zeno_harness::requests::{capture, helper, in_new_tab, make, snapshot};
+use zeno_harness::{Daemon, until, until_some};
 use zeno_proto::frame::{LARGEST_MESSAGE, read_frame, write_frame};
 
 /// A tab whose window is closed is closed from whichever window was asked.
@@ -45,6 +45,66 @@ fn a_closed_windows_tab_is_closed_from_here() {
         || daemon_tabs(&daemon).len() == before - 1,
         || format!("the daemon still holds {:?}", daemon_tabs(&daemon)),
     );
+}
+
+#[test]
+fn close_confirmation_includes_a_helper_in_a_closed_window() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let ours = open_beside_closed(&daemon, "window-1", "window-8");
+    let parent = panes_listed_in(&listed()[0])[0].clone();
+    let mut control = daemon.connect();
+    let mut worker = helper("worker", &parent, in_new_tab("helpers-tab"));
+    worker.name = Some("builder".into());
+    make(&mut control, worker);
+    until("the helper's tab to be listed", || listed().iter().any(|tab| tab == "helpers-tab"), ());
+    assert_ok(&ask(&ours, move_tab("helpers-tab", "window-8")));
+    assert_eq!(pane_of("helpers-tab"), "worker");
+    assert!(!listed().iter().any(|tab| tab == "helpers-tab"));
+
+    daemon.type_into("worker", "sleep 60");
+    until_some("sleep to be the foreground process", || {
+        capture(&mut control, "worker")
+            .processes
+            .iter()
+            .any(|process| process.name == "sleep")
+            .then_some(())
+    });
+
+    let close = |accepted_helpers| {
+        request::Payload::ClosePane(ClosePane {
+            pane_id: parent.clone(),
+            accepted_helpers,
+            ..Default::default()
+        })
+    };
+    let refusal = match answer(close(Vec::new())).payload {
+        Some(response::Payload::Failure(refusal)) => refusal,
+        other => panic!("closing a pane with a busy helper answered {other:?}"),
+    };
+    assert!(refusal.reason.contains("builder"), "{refusal:?}");
+    assert_eq!(refusal.active_helpers.len(), 1, "{refusal:?}");
+    assert_eq!(refusal.active_helpers[0].pane_id, "worker");
+    assert_eq!(refusal.active_helpers[0].name, "builder");
+    let confirmed = vec!["worker".into()];
+    assert!(matches!(
+        ask(&ours, close(confirmed.clone())).payload,
+        Some(response::Payload::Failure(failure)) if failure.reason.contains("only the window")
+    ));
+    assert_ok(&answer(close(confirmed)));
+}
+
+#[test]
+fn close_confirmation_keeps_ordinary_closes_on_older_daemons() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let older = daemon.saying_protocol_minor(29);
+    open_beside_closed_with_config(&daemon, "window-1", "window-8", &older.zeno_config());
+    let parent = panes_listed_in(&listed()[0])[0].clone();
+    assert_ok(&answer(request::Payload::ClosePane(ClosePane {
+        pane_id: parent,
+        ..Default::default()
+    })));
 }
 
 /// A closed window can be given a tab, by name, and it is there when that window reopens. A name
@@ -379,6 +439,15 @@ fn a_window_opened_to_show_a_tab_shows_it() {
 /// Writes a closed window into the record, then opens `name` beside it, listening on a command
 /// socket of its own; answers that socket.
 fn open_beside_closed(daemon: &Daemon, name: &str, closed: &str) -> PathBuf {
+    open_beside_closed_with_config(daemon, name, closed, &daemon.zeno_config())
+}
+
+fn open_beside_closed_with_config(
+    daemon: &Daemon,
+    name: &str,
+    closed: &str,
+    config: &Path,
+) -> PathBuf {
     let arrangement = daemon.root().join(format!("{closed}.toml"));
     std::fs::write(&arrangement, "").expect("a closed window's arrangement can be written");
     let mut holders = Holders::new();
@@ -396,7 +465,7 @@ fn open_beside_closed(daemon: &Daemon, name: &str, closed: &str) -> PathBuf {
     zeno::ffi::zeno_set_event_callback(Some(note));
     let socket = daemon.root().join(format!("{name}.sock"));
     assert_ok(&answer(request::Payload::Startup(Startup {
-        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        config_path: config.to_string_lossy().into_owned(),
         state_path: daemon.root().join(format!("{name}.toml")).to_string_lossy().into_owned(),
         tab_holders_path: record(daemon).to_string_lossy().into_owned(),
         command_socket_path: socket.to_string_lossy().into_owned(),

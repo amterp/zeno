@@ -1405,6 +1405,7 @@ impl TerminalPane {
 #[derive(Debug)]
 pub(crate) struct TerminalPane {
     pub(crate) io: Arc<PaneIo>,
+    pub(crate) close_after_turn: Option<CloseAfterTurn>,
     /// The write end of a pipe the reader and writer also poll. Dropping it ends them both,
     /// which is how a pane lets go of its master without closing a descriptor another thread
     /// is using.
@@ -1449,6 +1450,14 @@ pub(crate) struct TerminalPane {
     /// forgotten with it. Kept when a wake forgets the id: whether the session can be woken is
     /// a different question from whether it can be resumed.
     pub(crate) resume: Option<crate::persist::Resume>,
+    /// The process group running one of the harness's helpers in place of the agent `resume` is
+    /// for. The session is kept to be brought back only while that group has the terminal.
+    pub(crate) helper_group: Option<i32>,
+    /// The resume this pane came back without running, another pane having its session
+    /// (`session::Session::gives_way`). Saved, and what restarting the pane's agent runs once no
+    /// other pane has the session. Forgotten only when an agent starts here, since what a restart
+    /// types can fail.
+    pub(crate) gave_way: Option<crate::persist::Resume>,
     /// The resume of the agent that last left this pane, which the state file still holds
     /// (`session::RESUME_KEPT_AFTER_AGENT_LEFT`). Not handed over: a daemon that took the pane
     /// over saves it without one.
@@ -1810,6 +1819,7 @@ impl Pane {
                 compaction: Compaction::default(),
                 compaction_start_generation: None,
                 ready: crate::ready_line::Ready::default(),
+                close_after_turn: None,
                 session_id: None,
                 session_group: None,
                 confirms_prompts: false,
@@ -1822,6 +1832,8 @@ impl Pane {
                 unnamed_agent: None,
                 crash_report: None,
                 resume_missed: None,
+                helper_group: None,
+                gave_way: None,
                 block: None,
                 blocked_since_ms: None,
                 answering: false,
@@ -1840,6 +1852,13 @@ impl Pane {
             terminal.hang_up(&self.record.pane, reason);
         }
     }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CloseAfterTurn {
+    pub(crate) session: Option<String>,
+    pub(crate) by: String,
+    pub(crate) linked_author: Option<String>,
 }
 
 /// A resume whose agent left its pane, and when the state file stops holding it.

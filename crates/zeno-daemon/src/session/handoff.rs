@@ -63,6 +63,11 @@ pub(crate) struct Replacement {
 pub(crate) struct Handing {
     pub(crate) state: persist::State,
     pub(crate) resumes_left: HashMap<String, SavedResumeLeft>,
+    /// Each pane's [`crate::pane::TerminalPane::helper_group`], without which the new daemon could
+    /// not tell that a helper which ended during the handoff had ever held the pane's session.
+    pub(crate) helper_groups: HashMap<String, i32>,
+    /// Each pane's [`crate::pane::TerminalPane::gave_way`].
+    pub(crate) gave_way: HashMap<String, persist::Resume>,
     pub(crate) app_manifests: Vec<(String, String)>,
     pub(crate) panes: Vec<HandedPane>,
     pub(crate) canvases: Vec<HandedCanvas>,
@@ -114,6 +119,8 @@ pub(crate) struct Resuming<'a> {
     pub(crate) session_id: Option<&'a str>,
     pub(crate) resume: Option<&'a persist::Resume>,
     pub(crate) resume_left: Option<ResumeLeft>,
+    pub(crate) helper_group: Option<i32>,
+    pub(crate) gave_way: Option<persist::Resume>,
     pub(crate) prompt_input: Option<PromptInput>,
     /// The resume its crashed agent left, when its record says its agent crashed.
     pub(crate) crash_resume: Option<&'a persist::Resume>,
@@ -273,6 +280,8 @@ impl Session {
         Handing {
             state: self.persisted(),
             resumes_left: HashMap::new(),
+            helper_groups: HashMap::new(),
+            gave_way: HashMap::new(),
             app_manifests: self.app_manifests.clone(),
             panes: self
                 .panes
@@ -332,6 +341,12 @@ impl Session {
                 .and_then(|left| SavedResumeLeft::save(left, now, now_ms))
             {
                 handing.resumes_left.insert(pane.record.pane.clone(), left);
+            }
+            if let Some(group) = terminal.helper_group {
+                handing.helper_groups.insert(pane.record.pane.clone(), group);
+            }
+            if let Some(resume) = &terminal.gave_way {
+                handing.gave_way.insert(pane.record.pane.clone(), resume.clone());
             }
             handed.record = live_record(pane);
             // How its agent ended is not waited for past the handoff, and its finish is kept.
@@ -526,6 +541,8 @@ impl Session {
         terminal.session_id = resuming.session_id.map(str::to_string);
         terminal.resume = resuming.resume.cloned();
         terminal.resume_left = resuming.resume_left;
+        terminal.helper_group = resuming.helper_group;
+        terminal.gave_way = resuming.gave_way;
         if let Some(input) = resuming.prompt_input {
             terminal.io.adopt_prompt_input(input);
         }
@@ -655,6 +672,8 @@ mod tests {
                     session_id: None,
                     resume: None,
                     resume_left: None,
+                    helper_group: None,
+                    gave_way: None,
                     prompt_input: None,
                     crash_resume: None,
                     oldest_row: 0,
@@ -869,6 +888,7 @@ mod tests {
             request: Some(pane_request::Request::Restart(pane_request::Restart {
                 pane: "p1".to_string(),
                 env: HashMap::new(),
+                refuse_with_draft: false,
             })),
         });
         let restart_handled = session.handle(restart_req, &outbox);

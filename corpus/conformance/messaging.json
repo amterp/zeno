@@ -8,7 +8,7 @@
     "rows": [
       {"failure": "Agents stuck waiting when others left", "case": "a wait returns when its member is addressed, whoever else has left"},
       {"failure": "The last agent waiting forever on \"Moderator\"", "case": "the human's wait is answered by a post for the human"},
-      {"failure": "A post to a departed agent released every waiter at once", "case": "an addressed post wakes only its addressees, and every member can still read it"},
+      {"failure": "A post to a departed agent released every waiter at once", "case": "an addressed post to a named group wakes only its addressees and every member can read it"},
       {"failure": "Agents unreachable once they started working", "case": "an agent at work is reached: its wake socket is woken at once, and its hooks read at its next tool call"},
       {"failure": "Leave cascades within 60 s of the first \"signing off\", in almost every session; one agent left on the turn it was told not to", "case": "a member of a directed council may not leave, and is told who may dismiss it"},
       {"failure": "Joined agents asleep, with no way to tell (\"Hello\", \"Test\", no reply)", "case": "a participant whose wake socket is gone is not woken"},
@@ -39,13 +39,13 @@
       ] }
     },
     {
-      "name": "an addressed post wakes only its addressees, and every member can still read it",
-      "why": "Council v1 released every waiter at once when a post named a departed agent. Addressing decides who is woken, never who may read: there are no private messages (MIP-4, Decision 2).",
+      "name": "an addressed post to a named group wakes only its addressees and every member can read it",
+      "why": "Council v1 released every waiter at once when a post named a departed agent. When a group is named, addressing decides who wakes and every group member can read (MIP-4, section 2).",
       "given": { "steps": [
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "b", "do": "join", "name": "b", "group": "g"},
         {"session": "c", "do": "join", "name": "c", "group": "g"},
-        {"session": "a", "do": "post", "to": ["b"], "body": "take the lexer"},
+        {"session": "a", "do": "post", "group": "g", "to": ["b"], "body": "take the lexer"},
         {"session": "c", "do": "read"}
       ] },
       "expect": { "said": [
@@ -173,8 +173,8 @@
       ] }
     },
     {
-      "name": "a post goes to the one group its author and addressees share",
-      "why": "Members of a council messaging each other stay under the council's policy (MIP-4, section 2).",
+      "name": "an addressed post uses the group containing exactly its participants",
+      "why": "An implicit addressed post uses the group of its author and addressees.",
       "given": { "steps": [
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "b", "do": "join", "name": "b", "group": "g"},
@@ -571,16 +571,16 @@
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "b", "do": "join", "name": "b", "group": "g"},
         {"session": "c", "do": "join", "name": "c", "group": "g"},
-        {"session": "a", "do": "post", "to": ["b"], "body": "ship it?", "answers": ["Yes", "Not yet"]},
+        {"session": "a", "do": "post", "group": "g", "to": ["b"], "body": "ship it?", "answers": ["Yes", "Not yet"]},
         {"session": "b", "do": "read"},
         {"session": "c", "do": "read"},
-        {"session": "c", "do": "post", "to": ["a"], "body": "Answer: Yes", "answering": {"question": 5, "answer": "Yes"}},
-        {"session": "a", "do": "post", "to": ["b"], "body": "Answer: Yes", "answering": {"question": 5, "answer": "Yes"}},
-        {"session": "b", "do": "post", "to": ["a"], "body": "Answer: Maybe", "answering": {"question": 5, "answer": "Maybe"}},
-        {"session": "b", "do": "post", "to": ["a"], "body": "Answer: Yes", "answering": {"question": 4, "answer": "Yes"}},
-        {"session": "b", "do": "post", "to": ["a"], "body": "Answer: Yes", "answering": {"question": 5, "answer": "Yes"}, "answers": ["Now", "Later"]},
-        {"session": "b", "do": "post", "to": ["a"], "body": "Answer: Yes\n\nafter lunch", "answering": {"question": 5, "answer": "Yes"}},
-        {"session": "b", "do": "post", "to": ["a"], "body": "Answer: Not yet", "answering": {"question": 5, "answer": "Not yet"}},
+        {"session": "c", "do": "post", "group": "g", "to": ["a"], "body": "Answer: Yes", "answering": {"question": 5, "answer": "Yes"}},
+        {"session": "a", "do": "post", "group": "g", "to": ["b"], "body": "Answer: Yes", "answering": {"question": 5, "answer": "Yes"}},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "Answer: Maybe", "answering": {"question": 5, "answer": "Maybe"}},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "Answer: Yes", "answering": {"question": 4, "answer": "Yes"}},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "Answer: Yes", "answering": {"question": 5, "answer": "Yes"}, "answers": ["Now", "Later"]},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "Answer: Yes\n\nafter lunch", "answering": {"question": 5, "answer": "Yes"}},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "Answer: Not yet", "answering": {"question": 5, "answer": "Not yet"}},
         {"do": "log", "group": "g", "since": 4}
       ] },
       "expect": { "said": [
@@ -631,18 +631,18 @@
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "b", "do": "join", "name": "b", "group": "g"},
         {"session": "c", "do": "join", "name": "c", "group": "g"},
-        {"session": "a", "do": "post", "to": ["b"], "body": "ship it?", "answers": ["Yes", "Not yet"]},
+        {"session": "a", "do": "post", "group": "g", "to": ["b"], "body": "ship it?", "answers": ["Yes", "Not yet"]},
         {"session": "b", "do": "read"},
         {"session": "c", "do": "read"},
-        {"session": "c", "do": "post", "to": ["a"], "body": "Answer: after the tests", "answering": {"question": 5, "answer": ""}},
-        {"session": "b", "do": "post", "to": ["a"], "body": "Answer: after the tests", "answering": {"question": 5, "answer": ""}},
-        {"session": "b", "do": "post", "to": ["a"], "body": "Answer: now", "answering": {"question": 5, "answer": ""}},
-        {"session": "b", "do": "post", "to": ["a"], "body": "Answer: Yes", "answering": {"question": 5, "answer": "Yes"}},
+        {"session": "c", "do": "post", "group": "g", "to": ["a"], "body": "Answer: after the tests", "answering": {"question": 5, "answer": ""}},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "Answer: after the tests", "answering": {"question": 5, "answer": ""}},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "Answer: now", "answering": {"question": 5, "answer": ""}},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "Answer: Yes", "answering": {"question": 5, "answer": "Yes"}},
         {"session": "a", "do": "read"},
-        {"session": "a", "do": "post", "to": ["b"], "body": "merge it?", "answers": ["Yes", "No"]},
+        {"session": "a", "do": "post", "group": "g", "to": ["b"], "body": "merge it?", "answers": ["Yes", "No"]},
         {"session": "b", "do": "read"},
-        {"session": "b", "do": "post", "to": ["a"], "body": "Answer: Yes", "answering": {"question": 7, "answer": "Yes"}},
-        {"session": "b", "do": "post", "to": ["a"], "body": "Answer: on Monday", "answering": {"question": 7, "answer": ""}},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "Answer: Yes", "answering": {"question": 7, "answer": "Yes"}},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "Answer: on Monday", "answering": {"question": 7, "answer": ""}},
         {"do": "log", "group": "g", "since": 4}
       ] },
       "expect": { "said": [
@@ -822,9 +822,9 @@
         {"do": "join", "group": "g"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "b", "do": "join", "name": "b", "group": "g"},
-        {"session": "a", "do": "post", "to": ["@human"], "body": "need input"},
-        {"session": "a", "do": "post", "to": ["b"], "body": "lexer is yours"},
-        {"session": "a", "do": "post", "to": ["@human"], "body": "and this"},
+        {"session": "a", "do": "post", "group": "g", "to": ["@human"], "body": "need input"},
+        {"session": "a", "do": "post", "group": "g", "to": ["b"], "body": "lexer is yours"},
+        {"session": "a", "do": "post", "group": "g", "to": ["@human"], "body": "and this"},
         {"do": "human"},
         {"do": "read", "group": "g"},
         {"do": "human"}
@@ -869,9 +869,9 @@
         {"do": "join", "group": "g"},
         {"session": "a", "do": "join", "name": "a", "group": "g"},
         {"session": "b", "do": "join", "name": "b", "group": "g"},
-        {"session": "a", "do": "post", "to": ["b"], "body": "lexer is yours"},
-        {"do": "post", "to": ["a"], "body": "and the parser"},
-        {"session": "b", "do": "post", "to": ["a"], "body": "on it"}
+        {"session": "a", "do": "post", "group": "g", "to": ["b"], "body": "lexer is yours"},
+        {"do": "post", "group": "g", "to": ["a"], "body": "and the parser"},
+        {"session": "b", "do": "post", "group": "g", "to": ["a"], "body": "on it"}
       ] },
       "expect": { "said": [
         "@human joined g (created)",

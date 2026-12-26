@@ -90,12 +90,11 @@ pub(super) fn destination(
 /// or refuse it without saying why: a program's post loses its operation id there, so a retry
 /// would post twice, and an answer in words is refused as not offering the empty answer.
 pub(super) fn unkept_at(
-    shared: &Shared,
+    speaks: proto::Version,
     machine: &str,
     asked: &Asked,
     agent: Option<&str>,
 ) -> Option<Reply> {
-    let speaks = shared.peers.to(machine)?.speaks;
     let (code, words) = unkept(asked, speaks, machine)
         .or_else(|| agent.and_then(|agent| uncarried_agent(agent, speaks, machine)))?;
     Some(super::refused_as("", code, &words))
@@ -159,12 +158,16 @@ fn unkept(asked: &Asked, speaks: proto::Version, machine: &str) -> Option<(&'sta
         );
         return Some(("group_fields_unsupported", words));
     }
-    match asked {
-        Asked::Post(post) if post.via_pane.is_some() => {
-            super::pane_attribution_unsupported(speaks, machine)
-        }
-        _ => None,
+    let Asked::Post(post) = asked else { return None };
+    if post.via_pane.is_some()
+        && let Some(refusal) = super::pane_attribution_unsupported(speaks, machine)
+    {
+        return Some(refusal);
     }
+    if proto::version::implicit_addressed_post(post) {
+        return super::exact_post_unsupported(speaks, machine);
+    }
+    None
 }
 
 /// Whether `asked` may be carried if this machine refuses it, which is what it is kept for.

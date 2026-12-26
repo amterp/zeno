@@ -432,6 +432,9 @@ pub(crate) fn serve(
         // the next, once letting go of this one has done the work it left on panes' terminals,
         // so an answer still means the request has taken effect. A snapshot leaves no such work,
         // and its answer goes under this lock, beside the state it describes.
+        if resumes_a_session(request.service.as_ref()) {
+            shared.await_manifests_to_resume();
+        }
         let SentFrom { sender, left_by } =
             match attribute(&stream, peer, request.service.as_mut(), shared) {
                 Ok(from) => from,
@@ -686,7 +689,11 @@ pub(crate) fn serve(
                 let author = messages::linked_closer(shared, &close.by);
                 let (_canvas, mut session) = shared
                     .lock_canvas_change(&mut locked, |session| session.changes_canvas(service));
-                Handled::Reply(session.close_requested(close, author))
+                let reply = session.close_requested(close, author);
+                if close.after_turn && reply.outcome == proto::Outcome::Done {
+                    shared.doorbell.nudge();
+                }
+                Handled::Reply(reply)
             }
             Some(mut service) => {
                 // Authenticate any delegated token on a report before pane resolution so the
@@ -971,6 +978,19 @@ struct SentFrom {
     sender: Option<attribution::Sender>,
     /// The variable that marks the process as left running by an agent ([`left_running`]).
     left_by: Option<String>,
+}
+
+/// Whether `service` can run a saved resume ([`Shared::await_manifests_to_resume`]).
+fn resumes_a_session(service: Option<&Service>) -> bool {
+    use pane_request::Request as Pane;
+    use session_request::Request as Session;
+    matches!(
+        service,
+        Some(
+            Service::Pane(proto::PaneRequest { request: Some(Pane::Reopen(_) | Pane::Restart(_)) })
+                | Service::Session(proto::SessionRequest { request: Some(Session::ReopenAt(_)) })
+        )
+    )
 }
 
 /// Who a request is from, or the refusal of one that came before anything could say. Read before
@@ -1264,6 +1284,7 @@ fn hung_up(stream: &UnixStream) -> bool {
 fn answer_later(shared: &Arc<Shared>, outbox: &Outbox, restarting: Restarting, answered: Answered) {
     let (shared, outbox) = (Arc::clone(shared), outbox.clone());
     let name = format!("restart {}", restarting.pane);
+    let (pane, helper) = (restarting.pane.clone(), restarting.helper);
     let started = std::thread::Builder::new().name(name).spawn({
         let outbox = outbox.clone();
         let shared = Arc::clone(&shared);
@@ -1277,7 +1298,11 @@ fn answer_later(shared: &Arc<Shared>, outbox: &Outbox, restarting: Restarting, a
             "the daemon could not start a thread to restart the agent ({error}), so nothing was \
              done"
         ));
-        answer(&shared.lock(), &outbox, reply, answered);
+        let mut session = shared.lock();
+        if let Some(group) = helper {
+            session.helper_not_ended(&pane, group);
+        }
+        answer(&session, &outbox, reply, answered);
     }
 }
 

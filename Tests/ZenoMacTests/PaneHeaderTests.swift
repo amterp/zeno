@@ -19,13 +19,14 @@ func testHeaderRow(
   directory: String = "/Users/me/src/zeno", context: Float? = nil, subtitle: String = "",
   now: Date = epoch, color: String = "", decorations: [Zeno_PaneDecoration] = [],
   programStatus: [PaneAgent.ProgramStatus] = [], displayedProgram: String? = nil,
-  terminalProgress: PaneAgent.Progress? = nil
+  terminalProgress: PaneAgent.Progress? = nil, agent harness: String = "claude"
 ) -> SidebarModel.Row {
   let pane = Roster.Pane(
     key: PaneKey(daemon: "local", pane: id), place: press, tabPress: tabPress, press: press,
     label: givenName.isEmpty ? callsign : givenName, subtitle: subtitle, givenName: givenName,
-    onScreen: true, callsign: callsign,
-    besideCallsign: givenName.isEmpty ? "zeno · claude" : givenName, directory: directory,
+    onScreen: true, agent: harness, callsign: callsign,
+    besideCallsign: givenName.isEmpty
+      ? (harness.isEmpty ? "zeno" : "zeno · \(harness)") : givenName, directory: directory,
     color: color)
   var agent = PaneAgent(state: state)
   agent.sinceMS = since.map { Int64((now.timeIntervalSince1970 - $0) * 1000) } ?? 0
@@ -278,6 +279,15 @@ struct PaneHeaderTests {
     #expect(header.shownIcon == "working")
     #expect(header.shownStateWord == nil)
     #expect(!header.showsTint)
+  }
+
+  @Test("a shell pane's header omits Unknown while an agent pane with unknown state keeps it")
+  func aShellHeaderOmitsUnknown() {
+    let shell = header(row: testHeaderRow("w1:p1", state: "unknown", agent: "")).header
+    #expect(shell.shownStateWord == nil)
+
+    let agent = header(row: testHeaderRow("w1:p2", state: "unknown", agent: "claude")).header
+    #expect(agent.shownStateWord == "Unknown")
   }
 
   @Test("only blocked and stuck are tinted, and done says so in words without it")

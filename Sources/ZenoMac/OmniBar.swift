@@ -18,6 +18,7 @@ final class OmniBar {
 
   struct Offered: Equatable {
     let title: String
+    let actionID: String
     let selector: Selector
     let tag: Int
     /// As the menu spells its shortcut, empty for an action with none.
@@ -110,13 +111,15 @@ final class OmniBar {
     bindings: [Core.Binding], machines: [String] = [], isAvailable: (Selector, Int) -> Bool
   ) -> [(name: String, offered: Offered)] {
     var actions: [(name: String, offered: Offered)] = bindings.compactMap { binding in
-      guard let described = MenuActions.byName[binding.action],
+      guard binding.argsJSON == nil,
+        let described = MenuActions.byName[binding.action],
         isAvailable(described.selector, described.tag)
       else { return nil }
       return (
         "core.\(binding.action)",
         Offered(
           title: described.title.replacingOccurrences(of: "…", with: ""),
+          actionID: "core.\(binding.action)",
           selector: described.selector, tag: described.tag,
           chord: Shortcuts.spell(binding))
       )
@@ -135,8 +138,11 @@ final class OmniBar {
             (
               "\(name)@\(machine)",
               Offered(
-                title: "\(action.title) on \(machine)", selector: action.selector, tag: action.tag,
-                chord: "", split: SplitDestination(side: side, daemon: machine))
+                title: "\(action.title) on \(machine)", actionID: action.actionID,
+                selector: action.selector, tag: action.tag,
+                chord: bindings.first { $0.action == action.actionID && $0.splitMachine == machine }
+                  .map(Shortcuts.spell) ?? "",
+                split: SplitDestination(side: side, daemon: machine))
             ))
         }
       }
@@ -189,7 +195,7 @@ final class OmniBar {
       owner.runPluginAction(action.id, daemonID: action.daemonID)
     case .action(let name):
       guard let action = offered[name] else { return }
-      BoundAction.report(BoundAction.record(omniBar: name))
+      BoundAction.report(BoundAction.record(omniBar: action.actionID))
       if let split = action.split {
         owner.split(side: split.side.rawValue, onto: split.daemon)
         return

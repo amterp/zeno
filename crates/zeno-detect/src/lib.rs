@@ -7,8 +7,8 @@
 //! (`docs/architecture.md`, agent states).
 //!
 //! The agents are data. Each one is a manifest - the names its executables answer to and the
-//! screen rules that classify it - built in, sent by the app, or overridden in
-//! `~/.zeno/agent-detection/`.
+//! screen rules that classify it - in a harness directory, sent by the app, or
+//! overridden in `~/.zeno/agent-detection/`.
 
 mod capture;
 mod detector;
@@ -29,8 +29,8 @@ pub use detector::{
     UnreadableReason, UnreadableScreen,
 };
 pub use identify::{
-    Probe, agent_arguments, agent_process, agent_program, identify_in_job, identify_process, probe,
-    server_of,
+    Probe, agent_arguments, agent_process, agent_program, helper_resumed, identify_in_job,
+    identify_process, probe, server_of, without_helpers,
 };
 pub use manifest::{
     Detection, ENGINE_VERSION, Explanation, Input, Manifest, Pass, Prompt, RegionText, RuleReading,

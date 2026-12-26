@@ -419,6 +419,34 @@ struct AppMenuTests {
   }
 
   @MainActor
+  @Test("every bindable menu and omni bar action has an ID from the keymap")
+  func bindableMenuAndOmniBarActionsHaveIDs() throws {
+    let bindings = Core.bindings()
+    let ids = Set(bindings.map { "core.\($0.shortAction)" })
+    try #require(ids.contains("core.split_down"))
+    for item in AppMenu.paneItems(bindings) where item.group != .plugins {
+      #expect(ids.contains("core.\(item.name)"))
+    }
+    let actions = OmniBar.offered(bindings: bindings, machines: ["local", "build"]) { _, _ in true }
+    try #require(actions.contains { $0.offered.split?.daemon == "build" })
+    for action in actions {
+      #expect(ids.contains(action.offered.actionID))
+    }
+    for side in [DropSide.right, .down, .left, .up] {
+      let entries = ContextMenuModel.pane(
+        machines: ["local", "build"], splitSide: side, hasSelection: false, canPaste: false)
+      let menu = ContextMenu.build(entries, subject: [:]) { _ in }
+      let machines = try #require(
+        menu.item(withTitle: "Split \(side.rawValue.capitalized)")?.submenu)
+      #expect(machines.items.count == 2)
+      for item in machines.items {
+        let name = try #require(BoundAction.name(of: item))
+        #expect(ids.contains("core.\(name)"))
+      }
+    }
+  }
+
+  @MainActor
   @Test("the two ways out of Zeno sit together, and only one of them has a chord")
   func quittingIsAPair() {
     // The choice the card asked to be made visible. Leaving sessions running has always been
@@ -525,6 +553,20 @@ struct AppMenuTests {
     await until("a chord to run tour.start") { tours() == 3 }
     await settled()
     #expect(tours() == 3, "a held-down chord ran the action again")
+
+    let args = #"{"minutes":20}"#
+    let binding = Core.Binding(
+      action: "wake.snooze", key: "KeyT", modifiers: ["super"], argsJSON: args)
+    item.representedObject = binding
+    zeno.runBoundPluginAction(item, during: click)
+    await until("the configured arguments to reach the plugin") {
+      recording.sent(since: mark) {
+        if case .runAction(let run) = $0.payload {
+          return run.action == "wake.snooze" && run.argsJson == args
+        }
+        return false
+      }.count == 1
+    }
   }
 
   @MainActor

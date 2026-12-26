@@ -43,6 +43,96 @@ struct CloseQuestionTests {
     #expect(CloseQuestion.pane(Self.pane("p1")) == nil)
   }
 
+  @Test("a shell with active helpers asks and names them")
+  func aShellWithActiveHelpersAsks() {
+    let question = CloseQuestion.activeHelpers(["reviewer", "builder"], pane: "p1")
+    #expect(
+      question.body == "These helpers are still active and will keep running: reviewer, builder.")
+  }
+
+  @MainActor
+  @Test(
+    "a pane close confirms the helpers named by each refusal", .ownsTheSeam,
+    arguments: [false, true])
+  func aCloseConfirmsTheDaemonsHelpers(parentHasAgent: Bool) async throws {
+    _ = NSApplication.shared
+    let renderer = try sharedRenderer(installAsCurrent: false)
+    let parent = PaneKey(daemon: "laptop", pane: "parent")
+    let recording = seam(
+      RecordingDispatcher { request in
+        guard case .closePane(let close) = request.payload else { return nil }
+        var helper = Zeno_Failure.ActiveHelper()
+        helper.paneID = "p1"
+        helper.name = "reviewer"
+        var later = Zeno_Failure.ActiveHelper()
+        later.paneID = "p2"
+        later.name = "builder"
+        var refused = Zeno_Failure()
+        refused.reason = "active helpers must finish before closing parent"
+        switch close.acceptedHelpers {
+        case []: refused.activeHelpers = [helper]
+        case ["p1"]: refused.activeHelpers = [helper, later]
+        case ["p1", "p2"]: return .ok(Zeno_Ok())
+        default: break
+        }
+        return .failure(refused)
+      })
+    let previousWindow = Core.windowInFront
+    let shell = ZenoWindow(renderer: renderer, executable: "/unused")
+    shell.name = "window-close-confirmation"
+    defer {
+      Windows.remove(shell)
+      shell.window.delegate = nil
+      shell.window.close()
+      Core.windowInFront = previousWindow
+    }
+    shell.apply(
+      Roster(
+        tabs: [
+          Roster.Tab(
+            id: "t1", place: 1, label: "work", onScreen: true,
+            panes: [
+              Roster.Pane(
+                key: parent, label: "parent", onScreen: true, agent: parentHasAgent ? "claude" : "")
+            ])
+        ], machines: [], numbering: .panes))
+
+    func views(_ root: NSView) -> [NSView] {
+      [root] + root.subviews.flatMap(views)
+    }
+    func confirm(hearing names: String) async throws {
+      await until("the close question saying \(names)") {
+        guard let view = shell.window.attachedSheet?.contentView else { return false }
+        return views(view).compactMap { ($0 as? NSTextField)?.stringValue }.contains {
+          $0.contains(names)
+        }
+      }
+      let view = try #require(shell.window.attachedSheet?.contentView)
+      let button = try #require(
+        views(view).compactMap { $0 as? NSButton }.first { $0.title == "Close Pane" })
+      button.performClick(nil)
+    }
+
+    func closes() -> [Zeno_ClosePane] {
+      recording.requests.compactMap { request in
+        guard case .closePane(let close) = request.payload else { return nil }
+        return close
+      }
+    }
+
+    shell.close(pane: parent)
+    if parentHasAgent { try await confirm(hearing: "interrupts its work") }
+    shell.close(pane: parent)
+    try await confirm(hearing: "reviewer")
+    shell.close(pane: parent)
+    try await confirm(hearing: "reviewer, builder")
+    await until("the confirmed close to be sent") { closes().count == 3 }
+    await settled()
+    #expect(shell.window.attachedSheet == nil)
+    #expect(closes().map(\.acceptedHelpers) == [[], ["p1"], ["p1", "p2"]])
+    #expect(closes().map(\.paneID) == [parent.pane, parent.pane, parent.pane])
+  }
+
   @Test("a pane the roster has not listed closes at once rather than not at all")
   func anUnknownPaneDoesNotAsk() {
     #expect(CloseQuestion.pane(nil) == nil)

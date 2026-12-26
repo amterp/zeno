@@ -118,6 +118,13 @@ pub(crate) fn is_open_as(daemon: &DaemonId, pane: &PaneId, reopened_after: Optio
     })
 }
 
+pub(crate) fn image_held(daemon: &DaemonId, pane: &PaneId) -> bool {
+    poison::lock(&SESSION, "session")
+        .backends
+        .get(daemon)
+        .is_some_and(|backend| backend.images.holds(pane))
+}
+
 pub(crate) fn image_queued_inputs(daemon: &DaemonId, pane: &PaneId) -> usize {
     poison::lock(&SESSION, "session")
         .backends

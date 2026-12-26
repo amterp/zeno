@@ -326,6 +326,7 @@ impl Session {
         let changed = self.detecting.adopt(loaded);
         self.refresh_manifest_capabilities();
         self.say_whose_silence_has_an_adapter();
+        self.mend_resumes();
         self.plugins.settings_changed();
         let unchanged = changed.is_empty() && loading.app == self.app_manifests;
         self.app_manifests = loading.app;

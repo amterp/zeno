@@ -1030,6 +1030,8 @@ pub enum Intent {
         /// The pane closes as part of its parent's closing, so reopening the parent reopens it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         with_parent: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        after_turn: bool,
         #[serde(flatten)]
         guards: Guards,
     },
@@ -1692,6 +1694,7 @@ impl Bound {
                 | Verb::CanvasOpen
                 | Verb::WindowNew
                 | Verb::WindowClose
+                | Verb::WindowForget
                 | Verb::WindowFocus
                 | Verb::WindowSetFrame
                 | Verb::WindowSetSidebar

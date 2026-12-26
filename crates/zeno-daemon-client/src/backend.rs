@@ -15,10 +15,11 @@ use zeno_core::Key;
 use zeno_core::canvas::{CanvasDocumentKind, CanvasRead, ScriptErrors};
 use zeno_core::input::{InputEvent, InputSink, NotSent};
 use zeno_core::intent::{
-    ActionCaller, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards, Directory,
-    ExpectedSession, Grid, InTree, LuaRan, LuaScript, LuaWatch, LuaWatched, MoveDestination,
-    NewPane, NewPaneBody, Outcome, PanePlacement, PluginActionOutcome, PluginActionStep,
-    PluginAnswer, PluginLinkClick, PluginPrompt, Refusal, Reopened, Restarted, Side,
+    ActionCaller, ActiveHelper, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards,
+    Directory, ExpectedSession, Grid, InTree, LuaRan, LuaScript, LuaWatch, LuaWatched,
+    MoveDestination, NewPane, NewPaneBody, Outcome, PanePlacement, PluginActionOutcome,
+    PluginActionStep, PluginAnswer, PluginLinkClick, PluginPrompt, Refusal, Reopened, Restarted,
+    Side,
 };
 use zeno_core::mirror::Mirror;
 use zeno_core::mirror::backend::{PaneId, TabId};
@@ -189,9 +190,27 @@ impl DaemonBackend {
             {
                 Err(Refusal::Unanswered { detail: answer.reason, made: None })
             }
-            proto::Outcome::Refused | proto::Outcome::Unspecified => {
-                Err(Refusal::Declined(answer.reason))
+            proto::Outcome::Refused
+                if matches!(&answer.detail, Some(answer::Detail::Restarted(restarted))
+                    if restarted.prompt_has_draft) =>
+            {
+                Ok(answer)
             }
+            proto::Outcome::Refused => Err(match answer.detail {
+                Some(answer::Detail::CloseBlocked(blocked)) => Refusal::CloseBlocked {
+                    detail: answer.reason,
+                    helpers: blocked
+                        .helpers
+                        .into_iter()
+                        .map(|helper| ActiveHelper {
+                            pane: PaneId::new(helper.pane),
+                            name: helper.name,
+                        })
+                        .collect(),
+                },
+                _ => Refusal::Declined(answer.reason),
+            }),
+            proto::Outcome::Unspecified => Err(Refusal::Declined(answer.reason)),
         }
     }
 
@@ -574,10 +593,18 @@ impl BackendChannel for DaemonBackend {
                 };
                 Ok(Outcome { canvas_revision: Some(written.revision), ..Outcome::default() })
             }
-            BackendIntent::ClosePane { pane, by } => {
+            BackendIntent::ClosePane { pane, by, after_turn, accepted_helpers } => {
+                if after_turn {
+                    self.speaks_since(
+                        proto::version::CLOSE_AFTER_TURN,
+                        "close a pane after its turn",
+                    )?;
+                }
                 self.pane_request(pane_request::Request::Close(pane_request::Close {
                     pane: pane.to_string(),
                     by: by.map(|by| by.to_string()).unwrap_or_default(),
+                    after_turn,
+                    accepted_helpers,
                 }))?;
                 done
             }
@@ -718,11 +745,12 @@ impl BackendChannel for DaemonBackend {
                 ))?;
                 Ok(unchanged_if_already_so(&answer))
             }
-            BackendIntent::RestartAgent { pane, env } => {
+            BackendIntent::RestartAgent { pane, env, refuse_with_draft } => {
                 self.speaks_since(zeno_daemon_proto::version::RESTARTS, "restart an agent")?;
                 let restart = pane_request::Restart {
                     pane: pane.to_string(),
                     env: env.into_iter().collect(),
+                    refuse_with_draft,
                 };
                 let service = Service::Pane(proto::PaneRequest {
                     request: Some(pane_request::Request::Restart(restart)),
@@ -733,6 +761,7 @@ impl BackendChannel for DaemonBackend {
                         program: restarted.program,
                         killed: restarted.killed,
                         typed: restarted.typed,
+                        prompt_has_draft: restarted.prompt_has_draft,
                     }),
                     _ => None,
                 };

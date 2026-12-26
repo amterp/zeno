@@ -20,7 +20,7 @@ mod parents;
 pub(crate) mod peer;
 mod plugin_posts;
 mod presence;
-mod prompt;
+pub(crate) mod prompt;
 mod ready_lines;
 pub(crate) use prompt::views;
 mod renames;
@@ -934,17 +934,19 @@ impl Carrying {
             Destination::HumanHome(home) => (&home.machine, None),
             Destination::GroupHome { machine, agent } => (machine, agent.as_deref()),
         };
-        if let Some(refusal) = carry::unkept_at(shared, machine, &asked, agent) {
-            return (refusal, false);
-        }
-        let carried = match destination {
-            Destination::HumanHome(home) => {
-                peer::carry(shared, &home.machine, asked, None, hung_up)
+        let carried = if let Some(link) = shared.peers.to(machine) {
+            if let Some(refusal) = carry::unkept_at(link.speaks, machine, &asked, agent) {
+                return (refusal, false);
             }
-            Destination::GroupHome { machine, agent } => {
-                peer::carry(shared, &machine, asked, agent, hung_up)
-                    .map(|carried| peer::named_here(shared, &machine, carried))
+            let reply = peer::carry(&link, asked, agent, hung_up);
+            match destination {
+                Destination::HumanHome(_) => reply,
+                Destination::GroupHome { .. } => {
+                    reply.map(|reply| carry::named_here(&link.peer, reply))
+                }
             }
+        } else {
+            None
         };
         let reached = carried.is_some();
         let reply = naming_the_human(shared, carried.unwrap_or(fallback));
@@ -2400,10 +2402,14 @@ fn posting(
         Ok((Some(route), found)) => (route, found),
     };
     let delivered = if let Route::Away(away) = route {
-        if let Some(refusal) = unknown_at(shared, post, &away) {
+        let Some(link) = shared.peers.to(&away.machine) else {
+            let group = format!("{}@{}", away.call.group(), away.machine);
+            return refused("", &Refusal::Unreachable { group, machine: away.machine });
+        };
+        if let Some(refusal) = unknown_at(link.speaks, post, &away) {
             return refusal;
         }
-        let (settle, holding) = peer::call_away(shared, &away);
+        let (settle, holding) = peer::call_away_on(shared, &link, &away);
         let rang = ring(shared, holding);
         match settle.result {
             Ok(Settled::Posted(posted)) => {
@@ -2438,8 +2444,16 @@ fn posting(
 }
 
 /// A refusal for a post bound for a machine whose daemon cannot keep all of it.
-fn unknown_at(shared: &Shared, post: &proto::msg_request::Post, away: &Away) -> Option<Reply> {
-    let speaks = shared.peers.to(&away.machine)?.speaks;
+fn unknown_at(
+    speaks: proto::Version,
+    post: &proto::msg_request::Post,
+    away: &Away,
+) -> Option<Reply> {
+    if matches!(away.call, zeno_msg::Call::Post { require_exact_members: true, .. })
+        && let Some((code, words)) = exact_post_unsupported(speaks, &away.machine)
+    {
+        return Some(refused_as("", code, &words));
+    }
     let (code, words) =
         unsupported(post, speaks, away.call.group(), &away.machine).or_else(|| {
             // Routing can add the pane's attribution after the request was received.
@@ -2447,6 +2461,16 @@ fn unknown_at(shared: &Shared, post: &proto::msg_request::Post, away: &Away) -> 
             pane_attribution_unsupported(speaks, &away.machine)
         })?;
     Some(refused_as("", code, &words))
+}
+
+fn exact_post_unsupported(speaks: proto::Version, machine: &str) -> Option<(&'static str, String)> {
+    (speaks.minor < proto::version::EXACT_POST_MEMBERS).then(|| {
+        let words = format!(
+            "the zeno-daemon on {machine} speaks protocol {speaks} and cannot check the members \
+             of an implicit conversation. Update Zeno there or choose the destination with --group"
+        );
+        ("exact_post_members_unsupported", words)
+    })
 }
 
 fn pane_attribution_unsupported(
@@ -3643,6 +3667,11 @@ pub(super) fn words(refusal: &Refusal) -> String {
         ),
         Refusal::WhichGroup { candidates } => {
             format!("this post could go to {}; say which with --group", candidates.join(" or "))
+        }
+        Refusal::GroupMembersChanged { group } => {
+            format!(
+                "{group} now has other members. Retry to find a direct conversation, or use `--group {group}`."
+            )
         }
         Refusal::Unread { group, count } => format!(
             "{count} unread message{} in {group}; read {} with `{}`, then post again",

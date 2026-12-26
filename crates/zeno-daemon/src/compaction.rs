@@ -324,21 +324,24 @@ impl Compaction {
 
     /// Takes back what the use has queued and not typed. True when there was some.
     pub(crate) fn cancel(&mut self, use_id: &UseId) -> bool {
-        let ours = |ticket: Option<&Ticket>| ticket.is_some_and(|ticket| ticket.use_id == *use_id);
-        if self
-            .wanted
-            .as_ref()
-            .is_some_and(|wanted| ours(wanted.ticket.as_ref()) && wanted.dispatched.is_none())
-        {
+        self.cancel_matching(|ticket, _| ticket.is_some_and(|ticket| ticket.use_id == *use_id))
+    }
+
+    pub(crate) fn cancel_unnamed(&mut self, clears: bool) -> bool {
+        self.cancel_matching(|ticket, is_clear| ticket.is_none() && is_clear == clears)
+    }
+
+    fn cancel_matching(&mut self, matches: impl Fn(Option<&Ticket>, bool) -> bool) -> bool {
+        if self.wanted.as_ref().is_some_and(|wanted| {
+            wanted.dispatched.is_none() && matches(wanted.ticket.as_ref(), wanted.clears)
+        }) {
             let wanted = self.wanted.take().expect("just matched");
             self.end(wanted.ticket, Ending::cancelled());
             return true;
         }
-        if self
-            .follow_up
-            .as_ref()
-            .is_some_and(|then| ours(then.ticket.as_ref()) && !then.dispatched)
-        {
+        if self.follow_up.as_ref().is_some_and(|then| {
+            !then.dispatched && matches(then.ticket.as_ref(), then.produced.clears)
+        }) {
             let then = self.follow_up.take().expect("just matched");
             self.end(then.ticket, Ending::cancelled().at(VerbStep::Then));
             return true;

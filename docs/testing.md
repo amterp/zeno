@@ -74,7 +74,7 @@ Zeno's principles, adapted to that evidence:
   with `zeno_config()`. The daemon's fake agent drives the same detector as a real agent:
   `Daemon::start_detecting()` gives the daemon a home holding a fake agent (`crates/zeno-harness/fake-agent/`)
   under the name `claude` and an override manifest that reads its markers - `start_detecting_as` puts both under
-  an id no built-in manifest has, and `start_detecting_laid_out` lays that harness out as a person's harness
+  an id no shipped manifest has, and `start_detecting_laid_out` lays that harness out as a person's harness
   directory, with or without an adapter, which `crates/zeno-cli/tests/cli/unknown_harness.rs` holds to every
   capability - `run_agent` starts it in a pane, and
   `set_agent_state` tells it what to paint - so no test sets a state the detector did not reach. Every daemon the

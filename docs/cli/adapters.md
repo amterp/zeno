@@ -435,11 +435,27 @@ the newest key you use, from this table:
 | `script_paths` | 4 | Path components that make a script run by `node`, `bun` or `python` this harness, for a program whose script is not named for it |
 | `[session]` | 8 | What Zeno can do to a running session, below |
 | `own_processes` | 13 | Names the harness runs its own binary under for work that is not a session, such as a sandbox: the agent's process, but not the agent |
+| `own_arguments` | 26 | First arguments the harness starts its own binary with for work that is not a session, where the process keeps the harness's name, below |
 | `[server]` | 14 | `subcommand` and `remedy`: the subcommand under which the binary serves other sessions than its own, whose reports Zeno refuses, and what to tell the person |
 | `defer_idle_while_working` | 19 | Holds idle readings back behind a positive working signal |
 | `[[rows]]`, `[regions.<name>]` | 21 | Screen regions of the manifest's own, below |
 | `trust_osc_7501` | 22 | Lets the harness's own OSC 7501 report set the pane's displayed state, below a hook report or a screen rule |
 | `extends` | 23 | Makes the manifest a variant of another harness's, below |
+
+`own_arguments` is for a harness that runs its own binary again as a helper. Claude Code drives other
+apps through `claude --computer-use-helper`, so its manifest holds:
+
+    own_arguments = ["--computer-use-helper"]
+
+A process named for the harness whose first argument is one of these is never the pane's agent. Zeno
+resumes a session with the arguments its agent is running with, and without the key it could read the
+helper's instead and start the helper in the agent's place. When a manifest gains the key, a resume
+already recorded from a helper is put right: read again from the agent if it is running, and otherwise
+without the helper's argument, in which case any flags the agent had are lost and the pane's
+`resume.uncarried` says so.
+
+A manifest that `extends` another keeps its base's `own_arguments` and adds its own to them, since it
+runs the same binary.
 
 A rule matches when every matcher it has matches the text of its `region` (the whole recent
 screen unless it names one), and the matching rule with the highest `priority` decides, the first
@@ -686,9 +702,9 @@ window or daemon, so a folder of screens replays in a script:
         jq -r '.state + " " + (.rule // "(no rule)")'
     done
 
-Without `--manifest`, a saved screen is read with the built-in manifests, the harness directories
-Zeno ships, those synced from another machine, those in `~/.zeno/harnesses/` and the overrides
-in `~/.zeno/agent-detection/`, as a daemon on this machine would read it.
+Without `--manifest`, a saved screen is read with the harness directories Zeno ships, those synced
+from another machine, those in `~/.zeno/harnesses/` and the overrides in `~/.zeno/agent-detection/`,
+as a daemon on this machine would read it.
 
 `--screen` with `--manifest` lays a variant over this machine's base, since a saved screen has no
 pane to ask.

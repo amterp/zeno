@@ -16,6 +16,82 @@ use zeno_core::link_latency::SshLatency;
 use zeno_core::telemetry::TelemetrySettings;
 
 #[test]
+fn keymap_accepts_an_argument_binding_beside_the_actions_ordinary_chord() {
+    let config = config::parse(
+        r#"
+        [[daemon]]
+        id = "build"
+        host = "build-host"
+
+        [keymap]
+        "core.split_down" = "cmd+d"
+
+        [[keymap.bindings]]
+        action = "split_down"
+        chord = "cmd+shift+d"
+        args = { machine = "build" }
+
+        [[keymap.bindings]]
+        action = "notes.open"
+        chord = "cmd+shift+n"
+        args = { page = { day = 2026-12-25, tags = ["draft", "review"] } }
+        "#,
+    )
+    .unwrap();
+    assert!(config.refused_sections.is_empty(), "{:?}", config.refused_sections);
+    assert_eq!(config.bindings.chord(Action::SplitDown), Chord::parse("cmd+d").ok());
+    let [bound, plugin] = config.bindings.argument_bindings() else {
+        panic!("expected two bindings")
+    };
+    assert_eq!(bound.action, "core.split_down");
+    assert_eq!(bound.chord, Chord::parse("cmd+shift+d").unwrap());
+    assert_eq!(bound.args["machine"], "build");
+    assert_eq!(plugin.action, "notes.open");
+    assert_eq!(plugin.args["page"], json!({"day": "2026-12-25", "tags": ["draft", "review"]}));
+}
+
+#[test]
+fn argument_binding_refusals_name_both_chords_or_the_rejected_argument() {
+    for (file, expected) in [
+        (
+            "[keymap]\ncore.split_down = 'cmd+d'\n[[keymap.bindings]]\naction='notes.new'\nchord='Super+KeyD'",
+            ["core.split_down", "block 1 for notes.new", "same chord"],
+        ),
+        (
+            "[[keymap.bindings]]\naction='notes.new'\nchord='cmd+d'\n[[keymap.bindings]]\naction='notes.old'\nchord='cmd+d'",
+            ["block 1 for notes.new", "block 2 for notes.old", "cmd+d"],
+        ),
+        (
+            "[text]\n'cmd+d' = 'hi'\n[[keymap.bindings]]\naction='notes.new'\nchord='cmd+d'",
+            ["[text]", "block 1 for notes.new", "cmd+d"],
+        ),
+        (
+            "[[keymap.bindings]]\naction='split_down'\nchord='cmd+d'\nargs={host='a'}",
+            ["core.split_down", "`host`", "`machine`"],
+        ),
+        (
+            "[[keymap.bindings]]\naction='core.split_down'\nchord='cmd+d'\nargs={machine='missing'}",
+            ["core.split_down", "missing", "[[daemon]]"],
+        ),
+    ] {
+        let config = config::parse(file).unwrap();
+        let [refused] = config.refused_sections.as_slice() else { panic!("{file} was accepted") };
+        assert_eq!(refused.section, "keymap");
+        for needle in expected {
+            assert!(refused.detail.contains(needle), "{needle:?} in {}", refused.detail);
+        }
+    }
+    let global = config::parse(
+        "[[global_keymap.bindings]]\naction='core.split_down'\nchord='ctrl+d'\nargs={machine='build'}",
+    )
+    .unwrap_err();
+    assert!(
+        global.contains("[global_keymap]") && global.contains("[[keymap.bindings]]"),
+        "{global}"
+    );
+}
+
+#[test]
 fn global_keymap_uses_the_same_action_ids_as_keymap() {
     assert!(config::parse("").unwrap().global_keymap.is_empty());
     let parsed = config::parse(
@@ -183,6 +259,47 @@ mod includes {
             Err(ReadError::Refused(detail)) => detail,
             other => panic!("expected a config refusal, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn keymap_argument_bindings_can_name_a_machine_from_another_file() {
+        let files = Files::new("keymap-machine");
+        files.write("config.toml", "include=['keymap.toml', 'machines.toml']");
+        files.write(
+            "keymap.toml",
+            "[[keymap.bindings]]\naction='split_down'\nchord='cmd+d'\nargs={machine='build'}",
+        );
+        files.write("machines.toml", "[[daemon]]\nid='build'\nhost='build.example.net'");
+        let config = files.read().config.unwrap();
+        assert_eq!(config.bindings.argument_bindings()[0].args["machine"], "build");
+
+        files.write("machines.toml", "[[daemon]]\nid='other'\nhost='other.example.net'");
+        let detail = refusal(files.read());
+        assert!(detail.contains("keymap.toml") && detail.contains("machine `build`"), "{detail}");
+    }
+
+    #[test]
+    fn keymap_argument_bindings_in_a_later_file_replace_the_whole_list() {
+        let files = Files::new("keymap-arguments");
+        files.write(
+            "base.toml",
+            "[keymap]\ncore.split_down = 'cmd+s'\n\
+             [[keymap.bindings]]\naction='notes.base'\nchord='cmd+d'\nargs={note='base'}",
+        );
+        files.write(
+            "config.toml",
+            "include=['base.toml']\n\
+             [[keymap.bindings]]\naction='notes.local'\nchord='cmd+d'\nargs={note='local'}",
+        );
+        let config = files.read().config.unwrap();
+        assert!(config.refused_sections.is_empty(), "{:?}", config.refused_sections);
+        assert_eq!(
+            config.bindings.chord(zeno_core::input::Action::SplitDown),
+            zeno_core::input::Chord::parse("cmd+s").ok(),
+        );
+        let [binding] = config.bindings.argument_bindings() else { panic!("expected one binding") };
+        assert_eq!(binding.action, "notes.local");
+        assert_eq!(binding.args["note"], "local");
     }
 
     #[test]

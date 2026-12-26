@@ -231,6 +231,8 @@ pub enum BackendIntent {
         pane: PaneId,
         /// The pane whose agent asked for it, or nothing when a person did.
         by: Option<PaneId>,
+        after_turn: bool,
+        accepted_helpers: Vec<String>,
     },
     /// Grows or shrinks a pane against its neighbour, by a share of the region.
     ///
@@ -387,6 +389,8 @@ pub enum BackendIntent {
         pane: PaneId,
         /// Set for the resumed agent alone.
         env: BTreeMap<String, String>,
+        /// When true, refuse without ending the agent if its prompt holds unsent text.
+        refuse_with_draft: bool,
     },
 
     /// Makes a pane quiet, or lets it ask for the person again.
@@ -570,8 +574,8 @@ impl BackendIntent {
                 counted(then.as_ref())
             ),
             // A variable's value can be a proxy's password.
-            BackendIntent::RestartAgent { pane, env } => format!(
-                "RestartAgent {{ pane: {pane}, env: {:?} }}",
+            BackendIntent::RestartAgent { pane, env, refuse_with_draft } => format!(
+                "RestartAgent {{ pane: {pane}, env: {:?}, refuse_with_draft: {refuse_with_draft} }}",
                 env.keys().collect::<Vec<_>>()
             ),
             other => format!("{other:?}"),
@@ -659,6 +663,13 @@ pub struct Outcome {
 /// What a compaction's or a clear's cancel says when nothing was queued under its operation.
 pub const NOTHING_TO_CANCEL: &str = "(nothing was queued under that operation)";
 
+pub fn nothing_to_cancel(operation: Option<&str>) -> &'static str {
+    match operation {
+        Some(name) if !name.is_empty() => NOTHING_TO_CANCEL,
+        _ => "(no matching unnamed work was queued)",
+    }
+}
+
 /// What the cancel says when the operation's work was typed before the cancel came.
 pub const CANCEL_TOO_LATE: &str =
     "(that operation's work was already typed, so nothing was taken back)";
@@ -685,14 +696,15 @@ pub struct Restarted {
     pub killed: bool,
     /// The line typed at the pane's shell to resume the session.
     pub typed: String,
+    /// True when `refuse_with_draft` stopped the restart before ending the agent.
+    pub prompt_has_draft: bool,
 }
 
 /// Why a backend did not come back saying a change was made.
 ///
 /// Mostly prose to hand back to whoever asked, because there is usually no second thing to
 /// try: a refused split is a split that did not happen, and the honest response is to say so
-/// rather than to answer as though it had. Two kinds are different, and are why this is not
-/// just a string.
+/// rather than to answer as though it had. A few replies carry facts the window can act on.
 ///
 /// A request whose state already holds is a success, not one of these (`architecture.md`,
 /// degradation).
@@ -716,6 +728,9 @@ pub enum Refusal {
     /// with, so whoever asked can find it or close it rather than ask for a second.
     Unanswered { detail: String, made: Option<PaneId> },
 
+    /// A fresh list of active helpers for the window to confirm before retrying.
+    CloseBlocked { detail: String, helpers: Vec<ActiveHelper> },
+
     /// Anything else. The request did not happen, and saying so is all there is to do.
     Declined(String),
 }
@@ -726,6 +741,7 @@ impl Refusal {
         match self {
             Refusal::NotThere(detail)
             | Refusal::Unanswered { detail, .. }
+            | Refusal::CloseBlocked { detail, .. }
             | Refusal::Declined(detail) => detail,
         }
     }
@@ -735,6 +751,12 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.detail())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveHelper {
+    pub pane: PaneId,
+    pub name: String,
 }
 
 /// How big a pane's terminal is, in cells: the size its program last saw.

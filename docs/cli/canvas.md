@@ -8,7 +8,9 @@ Press `cmd+f` in a canvas to search the page's text. Use `cmd+g` or `cmd+shift+g
 select the next or previous match. Press Escape to close the Find bar.
 
 Moving a canvas between open Zeno windows keeps its live page, including what you typed
-into a form and where you are in the page's navigation history.
+into a form and where you are in the page's navigation history. Closing the window tears down its
+web view, so reopening the window reloads the saved document from the top and drops unsaved form
+entries and scroll position.
 
 ```sh
 zeno canvas open report.md --title "Test results"
@@ -142,9 +144,9 @@ window cannot reach the daemon, as when an SSH connection is down, is shown in t
 reaches the list once the daemon is connected again. Reading them requires daemon protocol 1.23
 or later.
 
-You can type into an HTML canvas's inputs, textareas and editable regions, but the typing stays
-in the window. `read` returns the document as it was last written, and the next `write` replaces
-what you typed.
+You can type into an HTML canvas's inputs, textareas and editable regions, but the typing stays in
+the open window's web view. Closing the window drops unsaved form entries and scroll position,
+`read` returns the document as it was last written, and the next `write` replaces what you typed.
 
 When no window answers, or with `--no-window`, the commands ask the local daemon. From a plain
 terminal, `open` puts the canvas in a new tab unless you name a pane to split. `--tab` opens a

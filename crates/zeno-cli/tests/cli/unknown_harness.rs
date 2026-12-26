@@ -1,13 +1,13 @@
 //! A harness Zeno has never heard of, held to every capability a bundled one has.
 //!
-//! The fake agent runs as `sprocket`, an id no built-in manifest has, known to the daemon only
+//! The fake agent runs as `sprocket`, an id no shipped manifest has, known to the daemon only
 //! by its harness directory in its home's `~/.zeno/harnesses/`, the way a person's own harness
 //! would be: a manifest, and an adapter whose install runs the directory's own script. Each
 //! check drives it through the commands that person would run - `zeno window`, `zeno pane`,
 //! `zeno msg`, `zeno harness` - against a real daemon, with no window answering.
 
 use std::fmt::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
@@ -15,7 +15,7 @@ use zeno_daemon_proto as proto;
 use zeno_harness::requests::{capture, create, in_new_tab, make, snapshot};
 use zeno_harness::{Control, Daemon, Layout, until, until_some};
 
-/// The fake harness's id. [`no_built_in_manifest_has_the_id`] keeps it unknown to Zeno.
+/// The fake harness's id. [`no_shipped_manifest_has_the_id`] keeps it unknown to Zeno.
 const ID: &str = "sprocket";
 
 /// The daemon's quiet period: how long nothing may have been typed into a pane before a post
@@ -142,7 +142,7 @@ impl Sprocket {
     }
 }
 
-fn lines(path: &std::path::Path) -> Vec<String> {
+fn lines(path: &Path) -> Vec<String> {
     std::fs::read_to_string(path).unwrap_or_default().lines().map(str::to_string).collect()
 }
 
@@ -181,11 +181,13 @@ fn ok(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).trim_end().to_string()
 }
 
-/// Without this, the suite would quietly become one more test of a bundled harness.
+/// Without this, the suite would quietly become one more test of a harness Zeno ships.
 #[test]
-fn no_built_in_manifest_has_the_id() {
-    let built_in = zeno_detect::Manifests::built_in();
-    assert_eq!(built_in.agent_named(ID), None, "a built-in manifest answers to {ID}");
+fn no_shipped_manifest_has_the_id() {
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");
+    let (shipped, _) = zeno_detect::Manifests::shipped(&shipped);
+    assert!(shipped.agents().count() > 0);
+    assert_eq!(shipped.agent_named(ID), None, "a shipped manifest answers to {ID}");
 }
 
 /// The precondition of every other check: with its harness directory gone from the daemon's

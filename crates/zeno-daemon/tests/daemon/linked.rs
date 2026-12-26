@@ -1313,10 +1313,42 @@ fn an_older_human_home_cannot_accept_a_carried_post_that_needs_pane_attribution(
     assert!(refused.answer.reason.contains("1.19"), "{:?}", refused.answer.reason);
     expect(
         &mut far_control,
-        post(&person, None, &["critic"], "from the person"),
+        post(&person, Some("review"), &["critic"], "from the person"),
         proto::Outcome::Done,
     );
     assert_eq!(read(&mut near_control, &named("critic")).0, ["review @human: from the person"]);
+}
+
+#[test]
+fn an_older_group_home_only_accepts_an_explicit_addressed_post() {
+    let near = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.29")]);
+    let far = daemon();
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let _holding = link(&near, &far, &mut following(&near), 1);
+    join(&mut far_control, &named("reviewer"), "reviewer", "pair");
+    let builder = named("builder");
+    let group = join(&mut near_control, &builder, "builder", "pair");
+    assert_eq!(group, "pair@far");
+
+    let implicit = expect(
+        &mut near_control,
+        post(&builder, None, &["reviewer"], "implicit"),
+        proto::Outcome::Refused,
+    );
+    assert_eq!(msg_answer(&implicit).refusal, "exact_post_members_unsupported");
+    assert!(read(&mut far_control, &named("reviewer")).0.is_empty());
+
+    expect(
+        &mut near_control,
+        post(&builder, Some(&group), &["reviewer"], "explicit"),
+        proto::Outcome::Done,
+    );
+    let received = read(&mut far_control, &named("reviewer")).0;
+    assert_eq!(received.len(), 1);
+    assert!(
+        received[0].starts_with("pair builder@") && received[0].ends_with(": explicit"),
+        "{received:?}"
+    );
 }
 
 /// A post `--to` a pane on the other machine, whose agent never joined anything and shares no
@@ -2759,7 +2791,7 @@ fn a_reopening_from_before_a_parents_last_close_does_not_reclaim_its_helpers() {
     let _holding = link_at(&near, relay.socket_path(), &mut logging, 1);
     until_some("the near daemon to see the parent", || linked_parent(&near));
 
-    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+    expect(&mut far_control, confirmed_close_request("p1", &["numbered"]), proto::Outcome::Done);
     holds.recv_timeout(LINKING).expect("the first close reached the relay");
     let first_close = proto::pane_request::MakerClosed {
         parent: "p1".into(),
@@ -2771,7 +2803,11 @@ fn a_reopening_from_before_a_parents_last_close_does_not_reclaim_its_helpers() {
     expect(&mut near_control, first_close, proto::Outcome::Done);
     make(&mut near_control, helper("unnumbered", "p1", among_helpers("t3", "p1's helpers")));
     crate::reopen::reopened(&mut far_control, "p1", "t1");
-    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+    expect(
+        &mut far_control,
+        confirmed_close_request("p1", &["numbered", "unnumbered"]),
+        proto::Outcome::Done,
+    );
     report_unnumbered_parent_close(&mut near_control);
 
     release_first.send(()).unwrap();
@@ -2836,7 +2872,7 @@ fn a_parent_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     let holding = link(&near, &far, &mut near_log, 1);
     cut(holding, &mut near_log, &mut far_log, 1);
 
-    expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
+    expect(&mut far_control, confirmed_close_request("p1", &["p2"]), proto::Outcome::Done);
     let helper = crate::api_panes::current_pane(&far, "p2");
     assert!(helper.orphan.is_some(), "{helper:?}");
     // Proving a negative: twice the second `settle` waits before telling.

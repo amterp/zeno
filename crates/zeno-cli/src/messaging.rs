@@ -43,9 +43,9 @@ moves your place, so a message is read once.
 A post is refused while you have unread messages in that group: read, then post again. This \
 keeps you from answering a conversation you have not seen. The human is not held to it.
 
-An unaddressed post wakes every member of its group but you; `--to NAME` wakes only NAME, \
-though every member can still read it. With no --group, a post goes to the one group you share \
-with the people you address, or to a new group of exactly you and them.
+An unaddressed post wakes every member of its group but you. With `--group`, `--to NAME` chooses \
+who wakes, and the whole group can read it. With no `--group`, an addressed post goes to a \
+conversation containing only you and the people you named, creating one if needed.
 
 A post reaches an agent in a pane at once, while it works too: its hooks hand it over at its \
 next tool call, or it is typed into its prompt for the turn it is running. `--when-idle` waits \
@@ -122,7 +122,8 @@ pub enum Verb {
     /// Post a message, waking whom it is for
     #[command(name = POST)]
     Post {
-        /// The group to post to; without it, the one group you share with --to, or a new one
+        /// The group to post to. Without it, an addressed post uses a conversation of exactly
+        /// you and the named recipients
         #[arg(long, value_name = "GROUP")]
         group: Option<String>,
         /// Whom the message is for, comma-separated; everyone else in the group can still read it
@@ -1669,6 +1670,22 @@ mod tests {
             proto::version::msg_needs(&new).map(|(_, minor)| minor),
             Some(proto::version::DELIVERY)
         );
+    }
+
+    #[test]
+    fn implicit_addressed_posts_require_a_daemon_that_keeps_them_direct() {
+        let needs = |group| {
+            proto::version::msg_needs(&proto::MsgRequest {
+                request: Some(Asked::Post(msg_request::Post {
+                    group,
+                    to: vec!["reviewer".to_string()],
+                    ..Default::default()
+                })),
+                ..Default::default()
+            })
+        };
+        assert_eq!(needs(None).map(|(_, minor)| minor), Some(proto::version::EXACT_POST_MEMBERS));
+        assert_eq!(needs(Some("review".to_string())), None);
     }
 
     /// A daemon before 1.8 would keep a question without its answers and answer a page with the

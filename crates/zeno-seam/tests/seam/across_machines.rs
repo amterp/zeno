@@ -853,6 +853,27 @@ fn a_split_asked_for_by_machine_lands_on_that_machine() {
     );
 }
 
+#[test]
+fn a_split_action_uses_its_machine_argument() {
+    let _turn = zeno::testing::fresh_session();
+    let TwoMachines { laptop, devenv } = a_window_showing_two_machines();
+    let on_laptop = pane_on("laptop").expect("the fixture waited for it");
+    let (before, elsewhere) = (panes(&laptop).len(), panes(&devenv).len());
+    let run = |args_json: &str| {
+        request::Payload::RunAction(zeno::proto::RunAction {
+            action: "core.split_down".to_string(),
+            pane: on_laptop.clone(),
+            args_json: args_json.to_string(),
+            ..Default::default()
+        })
+    };
+    let reason = refusal(run(r#"{"machine":"offline"}"#));
+    assert!(reason.contains("offline"), "{reason}");
+    assert_eq!((panes(&laptop).len(), panes(&devenv).len()), (before, elsewhere));
+    assert_ok(&answer(run(r#"{"machine":"devenv"}"#)));
+    assert_eq!((panes(&laptop).len(), panes(&devenv).len()), (before, elsewhere + 1));
+}
+
 /// A pane split onto another machine lands beside the pane that was split, in its tab.
 ///
 /// What right-clicking a laptop pane and picking the devenv asks for. Naming the machine alone
@@ -1288,6 +1309,7 @@ fn a_closed_pane_reopens_in_its_spanning_tab() {
     assert_ok(&answer(request::Payload::ClosePane(ClosePane {
         pane_id: remote.clone(),
         daemon_id: "devenv".into(),
+        ..Default::default()
     })));
     let ready_to_reopen = || {
         let listed = answer(request::Payload::ReadClosedPanes(ReadClosedPanes::default()));
@@ -1357,6 +1379,7 @@ fn a_closed_pane_reopens_alone_when_its_spanning_tab_has_an_unreachable_machine(
     assert_ok(&answer(request::Payload::ClosePane(ClosePane {
         pane_id: local.clone(),
         daemon_id: "laptop".into(),
+        ..Default::default()
     })));
     let alone = format!("{remote}@devenv");
     until(
@@ -1592,6 +1615,7 @@ fn closing_panes_goes_back_through_the_ones_used_before_on_either_machine() {
         assert_ok(&answer(request::Payload::ClosePane(ClosePane {
             pane_id: closed.clone(),
             daemon_id: on.into(),
+            ..Default::default()
         })));
         until(
             "the keyboard to go back to the pane used before",

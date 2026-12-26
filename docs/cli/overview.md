@@ -197,6 +197,11 @@ tabs it kept. Going to one of its tabs, `zeno tab focus <TAB>`, reopens a closed
 it is closed; with no name it closes the window this command is about. The last window open is
 refused rather than closed, because closing it would quit Zeno - `cmd+q` does that.
 
+`zeno window forget window-2` removes a closed window and closes its idle shells. If a pane holds
+an agent, the session of a crashed one, a running command, or a canvas or conversation, Zeno
+refuses and names the pane. Every machine holding a tab in the window must be reachable and able to
+check its panes.
+
 The workstation daemon can record `window new`, `window focus NAME` and `tab focus TAB` while the
 app is off. The next attach shows the result. `window reopen` starts the app when it is off.
 Every window open when Zeno quits or crashes opens again at the next launch.

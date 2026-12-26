@@ -442,6 +442,9 @@ fn described_pane_or_window(payload: &request::Payload) -> Value {
         request::Payload::ClosePane(close) => json!({
             "close_pane": fields([("pane_id", said(&close.pane_id))])
         }),
+        request::Payload::CloseAfterTurn(close) => json!({
+            "close_after_turn": fields([("pane_id", said(&close.pane_id))])
+        }),
         request::Payload::FocusPane(focus) => json!({
             "focus_pane": fields([("pane_id", said(&focus.pane_id))])
         }),

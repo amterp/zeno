@@ -1,0 +1,33 @@
+id = "no-state-label-without-agent"
+question = "What state label does a pane with no agent show in the sidebar and pane header?"
+tags = ["ui", "agent-list", "pane-headers"]
+paths = ["Sources/ZenoMac/Sidebar.swift", "Sources/ZenoMac/PaneHeader.swift"]
+
+[[revisions]]
+id = "ydzc9jls"
+date = 2026-12-26
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Show no state label when a pane has no detected agent and no unreadable-agent flag, rather than
+showing Unknown, Shell, or Canvas. Keep Unknown for a pane running an agent whose state cannot be
+read, keep command/program status and Unreachable when they apply, and keep CLI and API state
+answers unchanged.'''
+why = '''
+A healthy plain shell pane reading Unknown in both the sidebar and pane header looks like a fault
+and adds redundant words to an already dense interface. Leaving the label empty removes noise
+without hiding genuine unreadable-agent states.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-25
+  quote = "I would actually just leave it empty"
+  note = "Asked what state label a pane with no agent should show in the sidebar and header (Unknown, Shell/Canvas, or empty)."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-25
+  quote = "there's a lot of words and a lot of things ... this is kind of an opportunity to kind of clear out some of that noise."
+  note = "Explaining the overall UI direction for clearing out redundant labels and text."

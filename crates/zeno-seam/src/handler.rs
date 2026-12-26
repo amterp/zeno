@@ -27,7 +27,7 @@ use zeno_core::intent::Refusal;
 use zeno_core::intent::{
     BackendIntent, Branch, Directory, NewPane, NewPaneBody, Outcome, PanePlacement, Parent, Side,
 };
-use zeno_core::intent::{CANCEL_TOO_LATE, CompactionGuards, ExpectedSession, NOTHING_TO_CANCEL};
+use zeno_core::intent::{CANCEL_TOO_LATE, CompactionGuards, ExpectedSession, nothing_to_cancel};
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::pane_text::{self, Scope, rows_of};
 use zeno_core::problems::Severity;
@@ -156,6 +156,9 @@ fn shell_only(request: &Request) -> Option<&'static str> {
         return Some("only the window marks a request as a person's own gesture");
     }
     match request.payload.as_ref()? {
+        request::Payload::ClosePane(close) if !close.accepted_helpers.is_empty() => {
+            Some("only the window can confirm closing a pane with active helpers")
+        }
         request::Payload::LayoutOverlays(_)
         | request::Payload::OverlayResponse(_)
         | request::Payload::ConfirmOverlayEffect(_)
@@ -640,12 +643,8 @@ fn route(
                 Err(refusal) => Response::failure(refusal),
             }
         }
-        request::Payload::ClosePane(close) => {
-            let by = (!from_pane.is_empty()).then(|| PaneId::new(from_pane));
-            act(window, &close.daemon_id, &close.pane_id, Keyboard::Follows, |pane| {
-                BackendIntent::ClosePane { pane, by }
-            })
-        }
+        request::Payload::ClosePane(close) => close_pane(window, close, from_pane, false),
+        request::Payload::CloseAfterTurn(close) => close_pane(window, close, from_pane, true),
         request::Payload::ReadBindings(_) => read_bindings(),
         request::Payload::ReadWindow(read) => read_window(window, read.layout),
         request::Payload::ReadPane(read) => read_pane(window, &read),
@@ -1382,11 +1381,13 @@ fn queued_at_prompt(
     pane: &PaneId,
     intent: &BackendIntent,
 ) -> Response {
-    if cancels(intent) {
+    if let Some(guards) = cancel_guards(intent) {
         let asked = session::submit(window, &target.daemon, intent, Keyboard::StaysPut);
         return match asked {
             Ok(outcome) if outcome.already_typed => Response::noted(CANCEL_TOO_LATE),
-            Ok(outcome) if outcome.unchanged => Response::noted(NOTHING_TO_CANCEL),
+            Ok(outcome) if outcome.unchanged => {
+                Response::noted(nothing_to_cancel(guards.operation.as_deref()))
+            }
             asked => placed(asked.map(made_or_ok), target),
         };
     }
@@ -1404,12 +1405,12 @@ fn queued_at_prompt(
 }
 
 /// Whether `intent` takes back a queued line rather than queuing one, which waits on nothing.
-fn cancels(intent: &BackendIntent) -> bool {
+fn cancel_guards(intent: &BackendIntent) -> Option<&CompactionGuards> {
     match intent {
         BackendIntent::CompactPane { guards, .. } | BackendIntent::ClearPane { guards, .. } => {
-            guards.cancel
+            guards.cancel.then_some(guards)
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -1424,10 +1425,36 @@ fn restart_agent(window: WindowId, restart: proto::RestartAgent) -> Response {
     let Some(pane) = target.pane.clone() else {
         return nothing_to_act_on(window, &target.daemon);
     };
-    let intent =
-        BackendIntent::RestartAgent { pane: pane.clone(), env: restart.env.into_iter().collect() };
-    session::cancel_image(&target.daemon, &pane);
+    let intent = BackendIntent::RestartAgent {
+        pane: pane.clone(),
+        env: restart.env.into_iter().collect(),
+        refuse_with_draft: restart.refuse_with_draft,
+    };
+    if restart.refuse_with_draft {
+        if session::image_held(&target.daemon, &pane) {
+            return placed(
+                Ok(Response {
+                    payload: Some(response::Payload::Restarted(proto::Restarted {
+                        pane_id: pane.to_string(),
+                        program: String::new(),
+                        killed: false,
+                        typed: String::new(),
+                        prompt_has_draft: true,
+                    })),
+                }),
+                &target,
+            );
+        }
+    } else {
+        session::cancel_image(&target.daemon, &pane);
+    }
     let outcome = session::submit(window, &target.daemon, &intent, Keyboard::StaysPut);
+    if restart.refuse_with_draft
+        && let Ok(ref outcome) = outcome
+        && !outcome.restarted.as_ref().is_some_and(|restarted| restarted.prompt_has_draft)
+    {
+        session::cancel_image(&target.daemon, &pane);
+    }
     placed(outcome.map(|outcome| restarted(&pane, outcome)), &target)
 }
 
@@ -1439,6 +1466,7 @@ fn restarted(pane: &PaneId, outcome: Outcome) -> Response {
             program: restarted.program,
             killed: restarted.killed,
             typed: restarted.typed,
+            prompt_has_draft: restarted.prompt_has_draft,
         })),
     }
 }
@@ -1533,6 +1561,7 @@ fn read_closed_panes(window: WindowId) -> Response {
             until_ms: pane.until_ms,
             closed_with_parent: pane.closed_with_parent,
             home: session::home(&daemon).unwrap_or_default(),
+            conversation_group: pane.conversation.map(|group| group.group).unwrap_or_default(),
         })
         .collect();
     Response { payload: Some(response::Payload::ClosedPanes(proto::ClosedPanes { panes })) }
@@ -2312,6 +2341,22 @@ fn act(
     placed(submit(window, &target.daemon, &build(pane), keyboard), &target)
 }
 
+fn close_pane(
+    window: WindowId,
+    close: proto::ClosePane,
+    from_pane: &str,
+    after_turn: bool,
+) -> Response {
+    let by = (!from_pane.is_empty()).then(|| PaneId::new(from_pane));
+    let keyboard = if after_turn { Keyboard::StaysPut } else { Keyboard::Follows };
+    act(window, &close.daemon_id, &close.pane_id, keyboard, |pane| BackendIntent::ClosePane {
+        pane,
+        by,
+        after_turn,
+        accepted_helpers: close.accepted_helpers,
+    })
+}
+
 /// Which machine a request is about, and which of its panes.
 ///
 /// One rule for every verb that takes a ref, because they all take the same kind of ref. A
@@ -2423,6 +2468,18 @@ pub(crate) fn relayed(answer: Result<Response, Refusal>) -> Response {
     match answer {
         Ok(response) => response,
         Err(Refusal::Unanswered { detail, made }) => unanswered(&detail, made.as_ref()),
+        Err(Refusal::CloseBlocked { detail, helpers }) => Response {
+            payload: Some(response::Payload::Failure(proto::Failure {
+                reason: daemon_refusal_reason(&detail),
+                active_helpers: helpers
+                    .into_iter()
+                    .map(|helper| proto::failure::ActiveHelper {
+                        pane_id: helper.pane.to_string(),
+                        name: helper.name,
+                    })
+                    .collect(),
+            })),
+        },
         Err(refusal) => refused(refusal.detail()),
     }
 }
@@ -3272,7 +3329,11 @@ fn answer(outcome: Result<(), String>) -> Response {
 }
 
 fn refused(detail: &str) -> Response {
-    Response::failure(format!("the daemon did not make that change: {detail}"))
+    Response::failure(daemon_refusal_reason(detail))
+}
+
+fn daemon_refusal_reason(detail: &str) -> String {
+    format!("the daemon did not make that change: {detail}")
 }
 
 /// A change the daemon was asked for and never answered about.
@@ -3505,11 +3566,16 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
     }
     let pane_id = asked.pane.clone();
     let daemon_id = asked.daemon_id.clone();
+    let machine = match action.split_machine_from_json(&asked.args_json) {
+        Ok(machine) => machine.unwrap_or_default(),
+        Err(why) => return Response::failure(why),
+    };
     let split = |side: &str| {
         request::Payload::SplitPane(proto::SplitPane {
             daemon_id: daemon_id.clone(),
             pane_id: pane_id.clone(),
             side: side.to_string(),
+            new_pane_daemon_id: machine.clone(),
             ..proto::SplitPane::default()
         })
     };
@@ -3613,7 +3679,11 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
             pane_id,
             ..proto::QuietPane::default()
         }),
-        Action::ClosePane => request::Payload::ClosePane(proto::ClosePane { daemon_id, pane_id }),
+        Action::ClosePane => request::Payload::ClosePane(proto::ClosePane {
+            daemon_id,
+            pane_id,
+            ..Default::default()
+        }),
         Action::ReopenPane => request::Payload::ReopenPane(proto::ReopenPane::default()),
         Action::NextPane => focus_rel("next"),
         Action::NextInRoster => request::Payload::FocusRosterRelative(proto::FocusRosterRelative {
@@ -4028,6 +4098,21 @@ fn bindings_message() -> proto::Bindings {
                 ..binding_message(action.as_str(), chord)
             })
             .chain(bindings.plugins().map(|(action, chord)| binding_message(action, Some(chord))))
+            .collect(),
+        with_arguments: bindings
+            .argument_bindings()
+            .iter()
+            .map(|argument| {
+                let action = Action::parse_catalog(&argument.action);
+                proto::bindings::ArgumentBinding {
+                    binding: Some(proto::Binding {
+                        in_text_field: action.is_some_and(Action::in_text_field),
+                        in_url_canvas: action.is_some_and(Action::in_url_canvas),
+                        ..binding_message(&argument.action, Some(argument.chord))
+                    }),
+                    args_json: argument.args_json(),
+                }
+            })
             .collect(),
     }
 }

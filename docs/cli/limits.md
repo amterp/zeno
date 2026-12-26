@@ -507,12 +507,17 @@ rename too.
 ## Closing with no --pane closes the pane you are in
 
 Run `zeno pane close` inside a pane without `--pane` to close that pane, ending the shell that ran
-the command. The CLI closes the pane immediately, even if it runs an agent. In the window,
-closing a pane that runs an agent asks first.
+the command. A pane with an active helper anywhere below it is refused, with the helpers named.
+From the window, the confirmation names the active helpers and lets you close the parent while
+those helpers continue running.
 
 `zeno pane close --pane <pane>` reaches the daemon holding the named pane, including one in a
 background tab or a tab belonging to a closed window. The window stays closed. Zeno refuses
 targets that no attached daemon holds.
+
+`zeno pane close --after-turn` queues the close on the daemon holding the pane. The command returns
+once queued. The daemon waits for the agent to rest and for its helpers to finish. The queue belongs
+to the current agent and the current daemon process. A restart of either clears it.
 
 `zeno tab close --tab <tab>` follows the same rule and closes every pane in the tab. With no
 `--tab`, it closes the tab the keyboard is in.
@@ -651,7 +656,7 @@ them answered: each heading is followed by the words `a pane's text` or `a list 
 A zoom fills the whole tab, whatever machines its panes are on, and the pane the keyboard moves to
 fills it next. A tab whose machines all run a zeno-daemon older than this Zeno is the
 exception: each machine records the zoom on its own part, so moving the keyboard to another
-machine's pane while one is zoomed - from the agent list, or with `zeno pane focus` - brings
+machine's pane while one is zoomed - from the agent list, or with `zeno pane show --focus` - brings
 that part back beside the zoomed one, which then fills only its own part.
 
 Zooming two or more panes together requires protocol 1.23 on every reachable daemon that can

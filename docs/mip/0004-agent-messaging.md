@@ -189,13 +189,11 @@ it to come back.
 MIP-9 a message may also offer up to six answers, which make it a question, or name the question
 it answers and the answer it picks (MIP-9, section 6).
 
-**Group.** A named set of participants with a policy and one log. Every message belongs to
-exactly one group. A post names its group with `--group`. Without one, it goes to the group its
-author and addressees share, if exactly one; if they share none, to the group of exactly them,
-created on first use with the default policy; if they share several, or the post has no
-addressees and its author is in more than one group, it is refused and asks for `--group`. So two
-agents can message each other without convening anything, members of a council messaging each
-other stay under the council's policy, and there is one kind of log.
+**Group.** A named set of participants with a policy and one log. Every message belongs to exactly
+one group. A post with `--group` goes to that group under its policy. An addressed post without
+`--group` goes to a group containing exactly the author and addressees, created on first use with
+the default policy if none exists. Without addressees or an explicit group, a post goes to the
+author's only group. If more than one group fits, the post is refused and asks for `--group`.
 
 **Delivery.** From each new message the daemon computes who to wake, coalesces, and hands each
 wake to an adapter. A read cursor per participant per group makes `read` mean "what I have not

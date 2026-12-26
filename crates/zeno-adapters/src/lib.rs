@@ -1,6 +1,5 @@
-//! Zeno's bundled harness catalog and installation plans.
+//! What a harness directory holds, and how its adapter is installed.
 
-pub mod catalog;
 pub mod contained;
 pub mod directory;
 pub mod install;

@@ -1043,8 +1043,24 @@ fn the_human() -> msg_request::Caller {
 }
 
 fn post_to(caller: &msg_request::Caller, to: &str, body: &str) -> Service {
-    let to = vec![to.to_string()];
-    msg(caller, Asked::Post(msg_request::Post { to, body: body.to_string(), ..Default::default() }))
+    addressed_post(caller, None, to, body)
+}
+
+fn addressed_post(
+    caller: &msg_request::Caller,
+    group: Option<&str>,
+    to: &str,
+    body: &str,
+) -> Service {
+    msg(
+        caller,
+        Asked::Post(msg_request::Post {
+            group: group.map(str::to_string),
+            to: vec![to.to_string()],
+            body: body.to_string(),
+            ..Default::default()
+        }),
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -1343,15 +1359,16 @@ fn a_window_hears_each_message_for_the_human_once_and_no_chatter() {
     join(&mut control, &named("a"), "a", "g");
     join(&mut control, &named("b"), "b", "g");
 
-    let posted = expect(&mut control, post_to(&named("a"), "@human", "need input"), DONE);
+    let post = |to, body| addressed_post(&named("a"), Some("g"), to, body);
+    let posted = expect(&mut control, post("@human", "need input"), DONE);
     assert_eq!(reached(&posted), [("@human".to_string(), msg_answer::Reach::Woken)]);
     let told = human_notice(&mut window);
     assert_eq!(told.said, "", "an agent's words stay in the transcript");
     assert_eq!((told.group.as_str(), told.first, told.last, told.count), ("g", 5, 5, 1));
     assert_eq!(told.from, ["a"]);
 
-    expect(&mut control, post_to(&named("a"), "b", "the lexer is yours"), DONE);
-    expect(&mut control, post_to(&named("a"), "@human", "and this"), DONE);
+    expect(&mut control, post("b", "the lexer is yours"), DONE);
+    expect(&mut control, post("@human", "and this"), DONE);
     // The next word is about the third message: the second, to b, said nothing to the window.
     let told = human_notice(&mut window);
     assert_eq!((told.first, told.last, told.count, told.to_you), (5, 7, 2, 2));
@@ -1587,7 +1604,7 @@ fn deleting_a_group_removes_its_log_and_ends_what_was_kept_to_it() {
     human_joined(&mut window, "g");
     join(&mut control, &named("a"), "a", "g");
     join(&mut control, &named("b"), "b", "g");
-    expect(&mut control, post_to(&named("a"), "@human", "need input"), DONE);
+    expect(&mut control, addressed_post(&named("a"), Some("g"), "@human", "need input"), DONE);
     assert_eq!(human_notice(&mut window).count, 1);
     let log = daemon.socket_path().with_extension("msg").join("groups/g.log");
     assert!(log.exists());

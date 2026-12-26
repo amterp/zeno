@@ -159,7 +159,9 @@ final class MessageBoxTextView: NSTextView {
 
   override func keyDown(with event: NSEvent) {
     guard let box, !hasMarkedText() else { return super.keyDown(with: event) }
-    if box.sendChord?.matches(event) == true {
+    if box.sendChord?.matches(event) == true
+      || box.alternateSendChords.contains(where: { $0.matches(event) })
+    {
       box.send()
       return
     }

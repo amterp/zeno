@@ -15,12 +15,12 @@ use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
 use zeno_core::telemetry::event::PaneEvent;
 use zeno_daemon_proto::{self as proto, compaction as thresholds};
-use zeno_verbs::{Expect, GuardWord};
+use zeno_verbs::Expect;
 
 use crate::canvas::{self, Canvas, Document, Failure as CanvasFailure};
 use crate::clock;
 use crate::control::Outbox;
-use crate::pane::{Pane, PaneBody, Process, Turns, Watching};
+use crate::pane::{CloseAfterTurn, Pane, PaneBody, Process, Turns, Watching};
 use crate::persist;
 use crate::program_resume;
 use crate::pty::{self, Grid, Launch};
@@ -993,7 +993,81 @@ impl Session {
         if self.replacing.is_frozen() {
             return Reply::refused(HANDING_OVER);
         }
-        self.close_pane(&close.pane, &close.by, linked_author)
+        if close.after_turn {
+            return self.queue_close(&close.pane, &close.by, linked_author);
+        }
+        self.close_confirmed(&close.pane, &close.by, linked_author, &close.accepted_helpers)
+    }
+
+    fn queue_close(&mut self, pane: &str, by: &str, linked_author: Option<String>) -> Reply {
+        let Some(index) = self.pane_index(pane) else {
+            return Reply::not_there(format!("no pane {pane} on this daemon"));
+        };
+        let held = &mut self.panes[index];
+        let Some(terminal) = held.body.terminal_mut().filter(|terminal| {
+            held.record.harness.is_some() && !terminal.io.discards().is_restarting()
+        }) else {
+            return Reply::refused(format!("pane {pane} has no agent whose turn can finish"));
+        };
+        terminal.close_after_turn = Some(CloseAfterTurn {
+            session: held.record.session.clone(),
+            by: by.into(),
+            linked_author,
+        });
+        Reply::done()
+    }
+
+    pub(crate) fn queue_close_expecting(
+        &mut self,
+        pane: &str,
+        expect: &Expect,
+    ) -> zeno_verbs::Ending {
+        use zeno_verbs::{Detail, Ending, Reason};
+
+        let Some(record) = self.pane_record(pane) else {
+            return Ending::refused(Reason::NoPane);
+        };
+        if let Err(word) = expect.check(&close_facts(record)) {
+            return Ending::guard(word);
+        }
+        let reply = self.queue_close(pane, "", None);
+        if reply.outcome == proto::Outcome::Done {
+            Ending::done()
+        } else {
+            Ending::refused(Reason::Cannot).with(Detail::Explanation { message: reply.reason })
+        }
+    }
+
+    pub(crate) fn close_at_rest(&mut self) -> bool {
+        if self.stopping || self.replacing.is_frozen() {
+            return false;
+        }
+        let ready = self
+            .panes
+            .iter_mut()
+            .filter_map(|pane| {
+                let terminal = pane.body.terminal_mut()?;
+                let close = terminal.close_after_turn.as_ref()?;
+                let record = &pane.record;
+                let changed = close
+                    .session
+                    .as_ref()
+                    .zip(record.session.as_ref())
+                    .is_some_and(|(asked, now)| asked != now);
+                if changed || record.harness.is_none() || terminal.io.discards().is_restarting() {
+                    terminal.close_after_turn = None;
+                    return None;
+                }
+                record.rest.as_ref()?;
+                Some((record.pane.clone(), close.clone()))
+            })
+            .collect::<Vec<_>>();
+        let mut waiting = false;
+        for (pane, close) in ready {
+            let reply = self.close_pane(&pane, &close.by, close.linked_author);
+            waiting |= reply.outcome == proto::Outcome::Refused;
+        }
+        waiting
     }
 
     pub(super) fn close_pane(
@@ -1002,8 +1076,32 @@ impl Session {
         by: &str,
         linked_author: Option<String>,
     ) -> Reply {
+        self.close_confirmed(pane, by, linked_author, &[])
+    }
+
+    fn close_confirmed(
+        &mut self,
+        pane: &str,
+        by: &str,
+        linked_author: Option<String>,
+        accepted_helpers: &[String],
+    ) -> Reply {
         if self.pane_index(pane).is_none() {
             return Reply::not_there(format!("no pane {pane} on this daemon"));
+        }
+        let helpers = self.active_descendants(pane);
+        let unconfirmed: Vec<_> = helpers
+            .iter()
+            .filter(|helper| !accepted_helpers.contains(&helper.pane))
+            .map(|helper| helper.name.as_str())
+            .collect();
+        if !unconfirmed.is_empty() {
+            let mut refusal = Reply::refused(format!(
+                "active helpers must finish before closing {pane}: {}",
+                unconfirmed.join(", ")
+            ));
+            refusal.detail = Some(Box::new(Detail::CloseBlocked(proto::CloseBlocked { helpers })));
+            return refusal;
         }
         self.closing_by = (!by.is_empty()).then(|| ClosingBy {
             pane: pane.to_string(),
@@ -1023,12 +1121,20 @@ impl Session {
         &mut self,
         pane: &str,
         expect: &Expect,
-    ) -> Result<(), Result<GuardWord, &'static str>> {
-        let Some(index) = self.pane_index(pane) else { return Err(Err("no_pane")) };
+    ) -> Result<(), zeno_verbs::Ending> {
+        use zeno_verbs::{Detail, Ending, Reason};
+
+        let Some(index) = self.pane_index(pane) else {
+            return Err(Ending::refused(Reason::NoPane));
+        };
         let facts = close_facts(&self.panes[index].record);
-        expect.check(&facts).map_err(Ok)?;
-        self.close_pane(pane, "", None);
-        Ok(())
+        expect.check(&facts).map_err(Ending::guard)?;
+        let reply = self.close_pane(pane, "", None);
+        if reply.outcome == proto::Outcome::Done {
+            Ok(())
+        } else {
+            Err(Ending::refused(Reason::Busy).with(Detail::Explanation { message: reply.reason }))
+        }
     }
 
     /// The panes closed since this was last asked, oldest first.

@@ -1,5 +1,4 @@
-//! Every agent Zeno can recognise: Zeno's own manifests (compiled in, or in the harness
-//! directories it ships), the app's, harness directories synced from the machine an app runs on,
+//! Every agent Zeno can recognise: the manifests of the harness directories Zeno ships, the app's, harness directories synced from the machine an app runs on,
 //! a person's harness directories, and a person's overrides, layered in that order.
 //!
 //! Ported from herdr v0.8.0 `src/detect/manifest.rs` (the loader) and `src/detect/mod.rs` (the
@@ -18,7 +17,6 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use zeno_adapters::catalog::BUNDLED;
 use zeno_adapters::directory::{self, AdapterFile};
 use zeno_adapters::wake_socket::WakeSocketSpec;
 
@@ -32,7 +30,6 @@ pub use extends::{Derived, Written};
 /// Where a manifest in use came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    BuiltIn,
     /// A harness directory Zeno ships, by its path.
     Shipped(PathBuf),
     /// Sent by the app, under the name it gave.
@@ -53,7 +50,7 @@ pub enum Source {
 impl Source {
     fn rank(&self) -> u8 {
         match self {
-            Source::BuiltIn | Source::Shipped(_) => 0,
+            Source::Shipped(_) => 0,
             Source::App(_) => 1,
             Source::Package { .. } => 2,
             Source::Synced(_) => 3,
@@ -66,7 +63,6 @@ impl Source {
 impl fmt::Display for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Source::BuiltIn => f.write_str("the built-in manifest"),
             Source::Shipped(path) => write!(f, "Zeno's harness directory {}", path.display()),
             Source::App(name) => write!(f, "the app's manifest {name}"),
             Source::Package { package, path } => {
@@ -136,7 +132,6 @@ impl fmt::Display for Warning {
                 "That agent is detected by the manifest the daemon already had. An app and \
                  daemon from the same release always agree, so this is a version skew.",
             ),
-            Source::BuiltIn => f.write_str("This is a bug in Zeno's build."),
         }
     }
 }
@@ -315,60 +310,14 @@ pub struct Manifests {
 }
 
 impl Manifests {
-    /// The manifests compiled into this crate.
-    pub fn built_in() -> Manifests {
-        let entries: Vec<Entry> = BUNDLED
-            .iter()
-            .map(|harness| {
-                let (file, text) = (harness.manifest_file, harness.manifest);
-                // The manifests are fixed at build time and a test parses every one, so a
-                // failure here is this crate's own bug, not an input to handle.
-                let manifest = Manifest::parse(text)
-                    .unwrap_or_else(|error| panic!("built-in manifest {file} is invalid: {error}"));
-                assert_eq!(manifest.id(), harness.id, "catalog ID for {file}");
-                Entry {
-                    agent: Agent::new(harness.id),
-                    manifest,
-                    source: Source::BuiltIn,
-                    text: Arc::from(text),
-                    shadowed: Vec::new(),
-                    bases: Vec::new(),
-                }
-            })
-            .collect();
-        let offered: Vec<String> =
-            entries.iter().map(|entry| entry.agent.id().to_string()).collect();
-        Manifests::indexed(entries, HashMap::new(), offered)
-    }
-
-    /// The built-in manifests as the lowest layer of candidates.
-    fn built_in_candidates() -> Vec<Candidate> {
-        Manifests::built_in()
-            .entries
-            .into_iter()
-            .map(|entry| Candidate {
-                written: Written::Plain(Box::new(entry.manifest)),
-                source: entry.source,
-                text: entry.text,
-                adapter: None,
-            })
-            .collect()
-    }
-
-    /// The manifests compiled into this crate as written, by file name: what an app built
-    /// against it sends a daemon, which may be older than the app.
-    pub fn built_in_sources() -> impl Iterator<Item = (&'static str, &'static str)> {
-        BUNDLED.iter().map(|harness| (harness.manifest_file, harness.manifest))
-    }
-
-    /// The manifests compiled in and those in the harness directories Zeno ships: what a
-    /// daemon detects with before anything else is read.
+    /// The manifests of the harness directories Zeno ships: what a daemon detects with before
+    /// anything else is read.
     pub fn shipped(dir: &Path) -> (Manifests, Vec<Warning>) {
         Manifests::load(&Sources { shipped: Some(dir), ..Sources::default() })
     }
 
     /// The manifest of each harness directory under `dir` that loads, by agent id: what an app
-    /// sends a daemon that may be older than it, beside [`Manifests::built_in_sources`].
+    /// sends a daemon that may be older than it.
     pub fn shipped_sources(dir: &Path) -> Vec<(String, String)> {
         directory::directories(dir)
             .unwrap_or_default()
@@ -411,7 +360,7 @@ impl Manifests {
         pane_manifests: &[(&str, &str)],
         draft: Draft<'_>,
     ) -> Manifests {
-        let mut candidates = Manifests::built_in_candidates();
+        let mut candidates = Vec::new();
         for &(label, text) in pane_manifests {
             if let Ok(written) = Written::parse(text) {
                 candidates.push(candidate(written, Source::App(label.to_string()), text));
@@ -432,7 +381,7 @@ impl Manifests {
         mut draft: Option<Draft<'_>>,
         directory: Option<(&Path, HarnessDirectory)>,
     ) -> (Manifests, Vec<Warning>) {
-        let mut candidates = Manifests::built_in_candidates();
+        let mut candidates = Vec::new();
         let mut warnings = Vec::new();
 
         if let Some(root) = sources.shipped {
@@ -773,6 +722,33 @@ impl Manifests {
         })
     }
 
+    /// Whether `argument`, the first a process named for `agent` was started with, says the process
+    /// is one of the harness's own rather than a session.
+    pub fn is_own_argument(&self, agent: &Agent, argument: &str) -> bool {
+        self.own_arguments(agent).any(|own| own == argument)
+    }
+
+    /// The `own_arguments` of `agent` and of every harness it extends: a variant that lists its own
+    /// still runs its base's binary, which still starts the base's helpers.
+    fn own_arguments<'a>(&'a self, agent: &'a Agent) -> impl Iterator<Item = &'a String> {
+        std::iter::once(agent)
+            .chain(self.bases(agent))
+            .filter_map(|agent| self.entry(agent))
+            .flat_map(|entry| entry.manifest.own_arguments())
+    }
+
+    /// `command`, recorded as what resumes `session` of `agent`, less the argument that starts one
+    /// of the harness's own processes instead, and that argument; None when it holds none.
+    pub fn resume_without_own_argument(
+        &self,
+        agent: &Agent,
+        session: &str,
+        command: &[String],
+    ) -> Option<(Vec<String>, String)> {
+        let own: Vec<String> = self.own_arguments(agent).cloned().collect();
+        self.entry(agent)?.manifest.resume_without_own_argument(session, command, &own)
+    }
+
     /// How `agent`'s binary looks when it serves sessions other than its own, if it does.
     pub fn server(&self, agent: &Agent) -> Option<&Server> {
         self.entry(agent)?.manifest.server()
@@ -955,8 +931,8 @@ impl Manifests {
     }
 }
 
-/// Every manifest this checkout ships, compiled in or in `extras/harnesses/`: what a daemon built
-/// from it detects with before anything else is read.
+/// Every manifest this checkout ships: what a daemon built from it detects with before anything
+/// else is read.
 #[cfg(test)]
 pub(crate) fn shipped_in_checkout() -> Manifests {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");

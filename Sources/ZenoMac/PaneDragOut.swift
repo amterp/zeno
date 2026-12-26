@@ -286,3 +286,90 @@ extension Core {
     }
   }
 }
+
+/// A window that a cross-window drag will leave empty, captured before the move so it can be
+/// closed once the core accepts the drop and the window's mirror has let go of the moved item.
+@MainActor
+struct EmptiedWindow {
+  private static var pending: [String: EmptiedWindow] = [:]
+
+  private weak var source: ShellWindow?
+  private let sourceName: String
+  private let moved: Moved
+
+  private enum Moved {
+    case pane(PaneKey)
+    case tab(String)
+  }
+
+  static func byMoving(_ pane: PaneKey, to destination: String) -> EmptiedWindow? {
+    find(destination: destination, moved: .pane(pane))
+  }
+
+  static func byMoving(tab: String, to destination: String) -> EmptiedWindow? {
+    find(destination: destination, moved: .tab(tab))
+  }
+
+  private static func find(destination: String, moved: Moved) -> EmptiedWindow? {
+    guard Windows.all.count > 1 else { return nil }
+    for window in Windows.all where window.name != destination {
+      if let roster = Core.roster(of: window.name), isOnly(moved, in: roster) {
+        return EmptiedWindow(source: window, sourceName: window.name, moved: moved)
+      }
+    }
+    return nil
+  }
+
+  /// Closes the source window now if its roster is already empty, or waits for the empty roster
+  /// update that follows an async daemon move.
+  func finish() {
+    guard let source, Windows.all.count > 1, Windows.all.contains(where: { $0 === source }) else {
+      return
+    }
+    guard let roster = Core.roster(of: sourceName) else { return }
+    if Self.isEmpty(roster) {
+      Self.pending.removeValue(forKey: sourceName)
+      source.close()
+    } else if Self.isOnly(moved, in: roster) {
+      Self.pending[sourceName] = self
+    }
+  }
+
+  static func rosterArrived(for window: ShellWindow, roster: Roster) {
+    guard let awaiting = pending[window.name] else { return }
+    if isEmpty(roster) {
+      pending.removeValue(forKey: window.name)
+      guard Windows.all.count > 1, Windows.all.contains(where: { $0 === window }) else { return }
+      window.close()
+    } else if !isOnly(awaiting.moved, in: roster) {
+      pending.removeValue(forKey: window.name)
+    }
+  }
+
+  static func windowRemoved(_ name: String) {
+    pending.removeValue(forKey: name)
+  }
+
+  static func forgetAll() {
+    pending.removeAll()
+  }
+
+  private static func isEmpty(_ roster: Roster) -> Bool {
+    roster.tabs.isEmpty && roster.windowFloating.isEmpty
+  }
+
+  private static func isOnly(_ moved: Moved, in roster: Roster) -> Bool {
+    switch moved {
+    case .pane(let pane):
+      let onlyTab =
+        roster.tabs.count == 1 && roster.tabs[0].panes.count == 1
+        && roster.tabs[0].panes[0].key == pane && roster.windowFloating.isEmpty
+      let onlyFloat =
+        roster.tabs.isEmpty && roster.windowFloating.count == 1
+        && roster.windowFloating[0].key == pane
+      return onlyTab || onlyFloat
+    case .tab(let tab):
+      return roster.tabs.count == 1 && roster.tabs[0].id == tab && roster.windowFloating.isEmpty
+    }
+  }
+}

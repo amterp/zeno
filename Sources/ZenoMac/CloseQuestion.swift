@@ -28,6 +28,14 @@ struct CloseQuestion: Equatable {
       confirm: "Close Pane")
   }
 
+  static func activeHelpers(_ names: [String], pane: String) -> CloseQuestion {
+    let helpers = names.joined(separator: ", ")
+    return CloseQuestion(
+      heading: "Close \(pane)?",
+      body: "These helpers are still active and will keep running: \(helpers).",
+      confirm: "Close Pane")
+  }
+
   /// A tab asks when any pane it holds runs an agent, and says how many panes and agents that is.
   static func tab(_ tab: Roster.Tab?) -> CloseQuestion? {
     guard let tab else { return nil }

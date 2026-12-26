@@ -146,6 +146,15 @@ pub const VERBS: u32 = 20;
 /// owner-side tab part requests.
 pub const WORKSPACE_VERBS: u32 = 23;
 
+/// The first minor whose tab owners check and close idle shells for `window.forget`.
+pub const WINDOW_FORGET: u32 = 30;
+
+/// The first minor that accepts a close to carry out when an agent's turn ends.
+pub const CLOSE_AFTER_TURN: u32 = 30;
+
+/// The first minor whose daemon checks the exact member set of an implicit addressed post.
+pub const EXACT_POST_MEMBERS: u32 = 30;
+
 /// The first minor whose daemon hides its part of a tab when its workstation asks
 /// (`TabPartRequest.tab_write` holding a `SetHidden`). An older one answers it as unsupported.
 pub const TAB_PART_HIDES: u32 = 28;
@@ -441,6 +450,10 @@ pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
         .is_some_and(|caller| caller.token.is_some())
         .then_some(("accept a delegated attachment token", DELEGATED_ATTACHMENTS));
     let verb = match &request.request {
+        Some(Asked::Post(post)) if implicit_addressed_post(post) => Some((
+            "choose a conversation containing only the sender and recipients",
+            EXACT_POST_MEMBERS,
+        )),
         Some(Asked::Log(log)) if log.newest.is_some() || log.before.is_some() => {
             Some(("send a log a page at a time", PAGED_LOG))
         }
@@ -488,6 +501,10 @@ pub fn msg_needs(request: &crate::MsgRequest) -> Option<(&'static str, u32)> {
         (Some(t), None) => Some(t),
         (None, v) => v,
     }
+}
+
+pub fn implicit_addressed_post(post: &msg_request::Post) -> bool {
+    post.group.is_none() && !post.to.is_empty() && post.between.is_empty()
 }
 
 /// Whether two ends speaking these versions can talk.

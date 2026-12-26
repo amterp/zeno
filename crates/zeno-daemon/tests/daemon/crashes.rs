@@ -18,7 +18,7 @@ fn running_its_agent(arguments: &str) -> (Daemon, Control) {
     running_its_agent_on(Daemon::start_detecting(), arguments)
 }
 
-fn running_its_agent_on(daemon: Daemon, arguments: &str) -> (Daemon, Control) {
+pub(crate) fn running_its_agent_on(daemon: Daemon, arguments: &str) -> (Daemon, Control) {
     let mut control = daemon.connect();
     let command = format!("{} {arguments}", daemon.agent_path().display());
     let create = pane_request::Create {
@@ -142,6 +142,22 @@ fn typing_into_a_crashed_pane_takes_it_over() {
 
     let pane = until_not_crashed(&mut control);
     assert_eq!(pane.shown_state(), proto::PaneState::Unknown);
+}
+
+#[test]
+fn a_closed_window_with_a_crashed_agents_session_is_not_forgotten() {
+    let (daemon, mut control) = running_its_agent("--model opus");
+    report_session(&mut control, "s-1");
+    until_some("the session's resume to be built", || {
+        record(&snapshot(&mut control), "p1").resume.clone()
+    });
+    daemon.type_into("p1", "crash");
+    until_agent_left(&mut control);
+
+    let reason = crate::workspace::refused_to_forget(&daemon, &mut control, "t1");
+
+    assert!(reason.contains("can still be brought back"), "{reason}");
+    assert!(record(&snapshot(&mut control), "p1").crash.is_some());
 }
 
 #[test]
@@ -621,4 +637,22 @@ fn a_program_that_reported_no_session_or_quit_did_not_crash() {
     report_session(&mut control, "s-quit");
     let_it_end(&daemon, &mut control);
     assert_eq!(record(&snapshot(&mut control), "p1").crash, None, "it exited 0");
+}
+
+/// Deleting a harness's directory takes its agent's name from the pane, with its program still
+/// running. However that program ends, no agent crashed.
+#[test]
+fn a_program_whose_harness_was_deleted_under_it_does_not_crash() {
+    let (daemon, mut control) =
+        running_its_agent_on(Daemon::start_detecting_as("sprocket", &[]), "");
+    let agent = std::fs::read_to_string(daemon.root().join("home/fake-agent-pid")).unwrap();
+    std::fs::remove_file(daemon.root().join("home/.zeno/agent-detection/sprocket.toml")).unwrap();
+    assert_eq!(until_agent_left(&mut control).crash, None);
+    // Not by typing, which takes a pane over from an agent that crashed.
+    let killed = Command::new("kill").args(["-KILL", agent.trim()]).status().unwrap();
+    assert!(killed.success());
+    until_text(&mut control, "p1", "$");
+    // A crash is written down once the shell has said how its command ended, just after its prompt.
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(record(&snapshot(&mut control), "p1").crash, None);
 }

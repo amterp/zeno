@@ -4978,7 +4978,7 @@ fn a_helper_at_work_outlives_its_parent_until_it_is_idle() {
         );
     }
 
-    expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
+    expect(&mut agent.control, confirmed_close_request("p1", &["p2"]), proto::Outcome::Done);
     let settled = agent.daemon.advance(PARENT_TOLD);
     assert_eq!(agent.logged(settled, &[r#""event":"plugin.helpers.orphans_told""#]), 1);
     // The windows are handed Zeno's words, for the banner to say rather than a count.
@@ -5021,6 +5021,83 @@ fn a_helpers_helper_closes_after_it() {
     assert_eq!(open_panes(&mut agent.control), ["p9"]);
 }
 
+#[test]
+fn a_running_grandchild_refuses_its_parents_parent_close() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
+    agent.daemon.set_agent_state("p3", proto::AgentState::Working);
+    let blocker = snapshot(&mut agent.control)
+        .panes
+        .into_iter()
+        .find(|pane| pane.pane == "p3")
+        .unwrap()
+        .callsign
+        .unwrap();
+    let answer = expect(&mut agent.control, close_request("p1"), proto::Outcome::Refused);
+    assert!(answer.answer.reason.contains(&blocker), "{:?}", answer.answer);
+    assert_eq!(open_panes(&mut agent.control), ["p1", "p2", "p3"]);
+
+    agent.daemon.set_agent_state("p3", proto::AgentState::Idle);
+    expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
+    agent.pass(PARENT_TOLD, 2);
+    assert!(open_panes(&mut agent.control).is_empty());
+}
+
+#[test]
+fn close_confirmation_includes_an_idle_helper_with_unread_input() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    expect(
+        &mut agent.control,
+        pane(proto::pane_request::Request::Send(proto::pane_request::Send {
+            pane: "p2".to_string(),
+            text: "check the review notes".to_string(),
+            when_idle: true,
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    until_some("the helper to have input queued at rest", || {
+        let pane = snapshot(&mut agent.control).panes.into_iter().find(|pane| pane.pane == "p2")?;
+        (pane.rest.is_some() && pane.pending.contains(&i32::from(proto::PanePending::Line)))
+            .then_some(())
+    });
+
+    close_blocked_by(&mut agent.control, "p1", &[], &["p2"]);
+    expect(&mut agent.control, confirmed_close_request("p1", &["p2"]), proto::Outcome::Done);
+}
+
+#[test]
+fn close_confirmation_replaces_the_list_when_another_helper_becomes_active() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    close_blocked_by(&mut agent.control, "p1", &[], &["p2"]);
+    agent.daemon.set_agent_state("p3", proto::AgentState::Working);
+    close_blocked_by(&mut agent.control, "p1", &["p2"], &["p2", "p3"]);
+    expect(&mut agent.control, confirmed_close_request("p1", &["p2", "p3"]), proto::Outcome::Done);
+}
+
+#[test]
+fn close_after_turn_waits_for_a_running_grandchild() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.daemon.set_agent_state("p3", proto::AgentState::Working);
+    let close = pane(proto::pane_request::Request::Close(proto::pane_request::Close {
+        pane: "p1".into(),
+        after_turn: true,
+        ..Default::default()
+    }));
+    expect(&mut agent.control, close, proto::Outcome::Done);
+
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.pass(PARENT_TOLD, 1);
+    assert_eq!(open_panes(&mut agent.control), ["p1", "p2", "p3"]);
+
+    agent.daemon.set_agent_state("p3", proto::AgentState::Idle);
+    agent.pass(PARENT_TOLD, 3);
+    assert!(open_panes(&mut agent.control).is_empty());
+}
+
 /// A helper marked before its daemon restarted closes once it is at rest after it, as one whose
 /// parent closes now does: the mark is in the state file, and nothing else is needed.
 #[test]
@@ -5030,7 +5107,7 @@ fn a_helper_marked_before_a_restart_closes_once_idle_after_it() {
     agent.daemon.run_agent("p2");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     make(&mut agent.control, create("p9", in_new_tab("t9")));
-    expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
+    expect(&mut agent.control, confirmed_close_request("p1", &["p2"]), proto::Outcome::Done);
     until_saved(&agent.daemon, "maker_closed");
 
     stop(&mut agent.daemon, &mut agent.control);
@@ -5055,7 +5132,7 @@ fn a_helper_brought_forward_after_its_parent_closed_is_kept() {
     let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     let mut logging = following(&agent.daemon);
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
-    expect(&mut agent.control, close_request("p1"), proto::Outcome::Done);
+    expect(&mut agent.control, confirmed_close_request("p1", &["p2"]), proto::Outcome::Done);
     let mut api = agent.daemon.api();
     let public = api.subscribe(&[api::Topic::Panes]).snapshot().clone();
     let orphan = public

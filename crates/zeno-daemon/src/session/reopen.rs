@@ -156,6 +156,7 @@ pub(crate) fn asking_back(pane: &str) -> pane_request::Reopen {
 /// Brings back a pane closed here. Also says whether what it runs had started, after which a pane
 /// that was lost may have done something.
 pub(crate) fn reopen_here(shared: &Shared, reopen: pane_request::Reopen) -> (Reply, bool) {
+    shared.await_manifests_to_resume();
     let prepared = {
         let mut session = shared.lock();
         match session.unavailable() {
@@ -226,8 +227,7 @@ impl Session {
                  its time to be reopened is up, or it was reopened already"
             )));
         };
-        self.check_reopenable(&self.closed[index], with_parent)?;
-        let closed = self.closed[index].clone();
+        let (closed, resume) = self.closed_to_reopen(index, with_parent)?;
         let saved = closed.pane.clone();
         let pane = saved.name.clone();
         let target = if let Some(at) = at {
@@ -266,7 +266,6 @@ impl Session {
         let called = given_name(label.as_deref()).unwrap_or(&callsign).to_string();
         let which = spawn::Which { pane: &pane, name: &called, callsign: &callsign };
         let shell = self.settings.shell.clone().unwrap_or_default();
-        let resume = saved.resume.as_ref().map(|resume| resume.runnable(&pane, &saved.cwd));
         let ((argv, environment), plain) = self.reopening_launch(&shell, which, resume.as_ref());
         let shell_fallback = self.shell_fallback(&shell, |default| {
             let (launch, plain) = self.reopening_launch(default, which, resume.as_ref());
@@ -313,6 +312,27 @@ impl Session {
         })))
     }
 
+    /// The closed pane at `index`, once checked, and the resume it starts with. Its reopen waits for
+    /// every process group it lists to end: also what another closed pane ran in the session, when
+    /// this one last ran a helper in it.
+    fn closed_to_reopen(
+        &self,
+        index: usize,
+        with_parent: bool,
+    ) -> Result<(persist::ClosedPane, Option<persist::Resume>), Reply> {
+        let manifests = self.detecting.manifests();
+        let manifests = manifests.as_deref();
+        self.check_reopenable(&self.closed[index], with_parent, manifests)?;
+        let mut closed = self.closed[index].clone();
+        let Some(resume) = closed.pane.resume.as_ref() else { return Ok((closed, None)) };
+        let runs = resume.for_agent(manifests).runnable(&closed.pane.name, &closed.pane.cwd);
+        if resume.starts_a_helper(manifests) {
+            let others = self.groups_closing_in(resume, manifests);
+            closed.groups.extend(others);
+        }
+        Ok((closed, Some(runs)))
+    }
+
     fn reopen_tree_target(
         &self,
         closed: &persist::ClosedPane,
@@ -346,6 +366,7 @@ impl Session {
         &self,
         closed: &persist::ClosedPane,
         with_parent: bool,
+        manifests: Option<&zeno_detect::Manifests>,
     ) -> Result<(), Reply> {
         let pane = &closed.pane.name;
         if closed.reopening || self.pane_index(pane).is_some() || self.reserved.contains(pane) {
@@ -358,6 +379,11 @@ impl Session {
         }
         if let Some(target) = &closed.pane.conversation {
             self.check_conversation_available(target)?;
+        }
+        if let Some(holder) =
+            closed.pane.resume.as_ref().and_then(|resume| self.gives_way(resume, pane, manifests))
+        {
+            return Err(Reply::refused(crate::restart::held_by(pane, &holder)));
         }
         Ok(())
     }
@@ -520,6 +546,7 @@ impl Session {
             terminal.restart_env.clone_from(&resume.env);
             terminal.resume = Some(resume.clone());
         }
+        self.mend_resume(index);
         let (tab, made_tab) = self.place_reopen_target(&record.pane, target);
         self.record_pane(&record.pane, PaneEvent::Reopened);
         self.rejoin_helpers(&record.pane, saved.episodes.reopened_after());
@@ -663,6 +690,9 @@ impl Session {
         let restarted = held.body.terminal().and_then(|terminal| terminal.resume_left.as_ref());
         if let Some(left) = restarted.filter(|left| left.restarted && saved.resume.is_none()) {
             saved.resume = Some(left.resume.clone());
+        }
+        if saved.resume.is_none() {
+            saved.resume = held.body.terminal().and_then(|terminal| terminal.gave_way.clone());
         }
         if saved.resume.is_some() {
             saved.program_resume = None;

@@ -405,3 +405,13 @@ entry = "ui.put_overlay.spec.at.group"
 field = "zeno.api.OverlayAnchor.number"
 minor = 17
 entry = "ui.put_overlay.spec.at.number"
+
+[[options]]
+field = "zeno.api.ClosePane.after_turn"
+minor = 17
+entry = "pane.close.after_turn"
+
+[[options]]
+field = "zeno.api.WorkspaceRequest.Change.window_forget"
+minor = 17
+entry = "workspace.change.window_forget"

@@ -240,6 +240,11 @@ pub(super) fn carry(
             };
             queued(pane, shared.lock().ask_ready_line(pane, asked, unless(Unless::Pending)))
         }
+        Intent::Close { with_parent: true, after_turn: true, .. } => {
+            Carried::Ended(Ending::refused(Reason::Invalid).with(Detail::Explanation {
+                message: "a close takes either with_parent or after_turn".into(),
+            }))
+        }
         Intent::Close { pane, with_parent: true, .. } => {
             close_with_parent(verbs, shared, use_id, pane, intent)
         }
@@ -260,11 +265,17 @@ fn act(
         return Carried::Ended(ending);
     }
     match intent {
+        Intent::Close { pane, after_turn: true, .. } => {
+            let queued = shared.lock().queue_close_expecting(pane, &intent.guards().expect);
+            if queued.outcome == zeno_verbs::Outcome::Done {
+                shared.doorbell.nudge();
+            }
+            Carried::Ended(queued)
+        }
         Intent::Close { pane, .. } => {
             match shared.lock().close_expecting(pane, &intent.guards().expect) {
                 Ok(()) => Carried::Ended(Ending::done()),
-                Err(Ok(word)) => Carried::Ended(Ending::guard(word)),
-                Err(Err(reason)) => Carried::Ended(ending_for(reason, None)),
+                Err(ending) => Carried::Ended(ending),
             }
         }
         Intent::Post { .. } | Intent::Ring { .. } => {
@@ -496,8 +507,12 @@ fn restart(
     {
         return refused(Reason::Invalid, &fault);
     }
-    let asked =
-        pane_request::Restart { pane: pane.to_string(), env: env.clone().into_iter().collect() };
+    let asked = pane_request::Restart {
+        pane: pane.to_string(),
+        env: env.clone().into_iter().collect(),
+        refuse_with_draft: false,
+    };
+    shared.await_manifests_to_resume();
     let restarting = match shared.lock().restarting(&asked) {
         Ok(restarting) => restarting,
         Err(reply) if reply.outcome == proto::Outcome::NotThere => {
@@ -505,6 +520,7 @@ fn restart(
         }
         Err(reply) => return refused(Reason::Cannot, &reply.reason),
     };
+    let (restarted_pane, helper) = (restarting.pane.clone(), restarting.helper);
     let work = {
         let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
         move || {
@@ -516,6 +532,9 @@ fn restart(
         Ok(_) => Carried::Working,
         // The restart was checked and not begun, and a crashed pane's resume is with it.
         Err(error) => {
+            if let Some(group) = helper {
+                shared.lock().helper_not_ended(&restarted_pane, group);
+            }
             log::warn(
                 "verb.restart.unstarted",
                 fields! {

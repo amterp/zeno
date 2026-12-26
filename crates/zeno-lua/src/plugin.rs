@@ -1806,6 +1806,7 @@ fn intent_from(
         "close" => Intent::Close {
             pane: needs_pane(pane)?,
             with_parent: opts.flag("with_parent")?,
+            after_turn: opts.flag("after_turn")?,
             guards: opts.guards(now_ms)?,
         },
         "post" => post_intent(pane, opts, now_ms)?,
@@ -2012,6 +2013,7 @@ fn workspace_change(
             Change::WindowNew { tab: opts.string("tab")?, machine: opts.string("machine")? }
         }
         "window.close" => Change::WindowClose { window: target()? },
+        "window.forget" => Change::WindowForget { window: target()? },
         "window.focus" => Change::WindowFocus { window: target()? },
         "window.set_frame" => Change::WindowSetFrame {
             window: target()?,

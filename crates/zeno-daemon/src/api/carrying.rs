@@ -85,7 +85,9 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             }
             Pane::Reopen(asked) => Some(("pane.reopen", About::Closed(&asked.pane))),
             Pane::Send(asked) => Some(("pane.send", About::Pane(&asked.pane))),
-            Pane::Close(asked) if !asked.with_parent && asked.guards.is_none() => {
+            Pane::Close(asked)
+                if !asked.with_parent && !asked.after_turn && asked.guards.is_none() =>
+            {
                 Some(("pane.close", About::Pane(&asked.pane)))
             }
             Pane::Restart(asked) => Some(("pane.restart", About::Pane(&asked.pane))),
@@ -447,21 +449,27 @@ mod tests {
     }
 
     #[test]
-    fn a_guarded_or_with_parent_close_is_bound_here_not_carried_raw() {
-        let close = |with_parent: bool, guards: Option<api::Guards>| api::Request {
-            request: Some(api::request::Request::Pane(api::PaneRequest {
-                request: Some(api::pane_request::Request::Close(api::ClosePane {
-                    pane: "p1".to_string(),
-                    with_parent,
-                    guards,
+    fn a_close_with_options_is_bound_here_not_carried_raw() {
+        let close =
+            |with_parent: bool, after_turn: bool, guards: Option<api::Guards>| api::Request {
+                request: Some(api::request::Request::Pane(api::PaneRequest {
+                    request: Some(api::pane_request::Request::Close(api::ClosePane {
+                        pane: "p1".to_string(),
+                        with_parent,
+                        after_turn,
+                        guards,
+                    })),
                 })),
-            })),
-            ..api::Request::default()
-        };
-        assert!(matches!(about(&close(false, None)), Some(("pane.close", About::Pane("p1")))));
-        assert!(about(&close(true, None)).is_none());
+                ..api::Request::default()
+            };
+        assert!(matches!(
+            about(&close(false, false, None)),
+            Some(("pane.close", About::Pane("p1")))
+        ));
+        assert!(about(&close(true, false, None)).is_none());
+        assert!(about(&close(false, true, None)).is_none());
         let guarded =
             api::Guards { operation: Some("cleanup".to_string()), ..api::Guards::default() };
-        assert!(about(&close(false, Some(guarded))).is_none());
+        assert!(about(&close(false, false, Some(guarded))).is_none());
     }
 }

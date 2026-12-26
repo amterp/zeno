@@ -23,6 +23,30 @@ fn identity(daemon: &Daemon) -> String {
     daemon.api().welcome().machine.as_ref().and_then(|m| m.source.clone()).unwrap().daemon
 }
 
+#[test]
+fn close_after_turn_is_refused_on_an_older_linked_daemon() {
+    let near = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.29")]);
+    let far = Daemon::start_detecting();
+    let mut far_control = far.connect();
+    let _link = link(&near, &far, &mut following(&near), 1);
+    make(&mut far_control, create("f1", in_new_tab("t1")));
+    far.run_agent("f1");
+    far.set_agent_state("f1", proto::AgentState::Working);
+    let mut client = near.api();
+    until_some("the near daemon to read f1", || {
+        (client.ask(read_pane("f1", None)).outcome() == api::Outcome::Done).then_some(())
+    });
+
+    let close = client.ask(on_pane(Pane::Close(api::ClosePane {
+        pane: "f1".into(),
+        after_turn: true,
+        ..Default::default()
+    })));
+    assert_eq!(close.outcome(), api::Outcome::Refused, "{:?}", close.answer);
+    assert!(close.answer.reason.contains("peer_too_old"), "{:?}", close.answer);
+    assert_eq!(snapshot(&mut far_control).panes[0].agent_state(), proto::AgentState::Working);
+}
+
 fn send(pane: &str, text: &str) -> api::request::Request {
     on_pane(Pane::Send(api::SendToPane {
         pane: pane.to_string(),
@@ -588,7 +612,7 @@ fn a_link_catching_up_reopens_the_helpers_after_two_parent_reopens() {
     until_machine(&[&near, &far], &mut api, &far_machine, api::SourceState::Current);
 
     cut(holding, &mut near_log, &mut far_log, 1);
-    expect(&mut far_control, close_request(&parent), proto::Outcome::Done);
+    expect(&mut far_control, confirmed_close_request(&parent, &["p2"]), proto::Outcome::Done);
     let closed = snapshot(&mut far_control)
         .closed
         .into_iter()
@@ -620,7 +644,7 @@ fn a_link_catching_up_reopens_the_helpers_after_two_parent_reopens() {
         assert_eq!(reopened.outcome(), api::Outcome::Done, "{:?}", reopened.answer);
     };
     reopen("reopen-parent");
-    expect(&mut far_control, close_request(&parent), proto::Outcome::Done);
+    expect(&mut far_control, confirmed_close_request(&parent, &["p2"]), proto::Outcome::Done);
     reopen("reopen-parent-again");
 
     let _holding = link(&near, &far, &mut near_log, 2);
@@ -1273,6 +1297,7 @@ fn a_guarded_close_of_a_linked_pane_binds_its_operation_on_the_near_daemon() {
             operation: Some("cleanup".to_string()),
             ..api::Guards::default()
         }),
+        ..Default::default()
     })));
     assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
 

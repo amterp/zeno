@@ -218,7 +218,7 @@ impl Session {
         };
         let Some(operation) = guarded.operation.as_deref() else {
             if guarded.cancel {
-                return Reply::refused("a cancel names the operation it takes back");
+                return self.cancel_unnamed(asked);
             }
             return self
                 .ask_compaction(asked, queueing(None))
@@ -271,6 +271,21 @@ impl Session {
                  shortly",
             ),
         }
+    }
+
+    fn cancel_unnamed(&mut self, asked: &Asking<'_>) -> Reply {
+        let pane = asked.pane();
+        let index = match self.typed_index(pane) {
+            Ok(index) => index,
+            Err(refused) => return refused.reply,
+        };
+        let terminal = self.panes[index].body.terminal_mut().expect("request checked terminal");
+        if !terminal.compaction.cancel_unnamed(matches!(asked, Asking::Clear(_))) {
+            return Reply::already();
+        }
+        log::info("daemon.compact.cancelled", fields! { "pane" => pane, "verb" => asked.what() });
+        self.pending_changed(index);
+        Reply::done()
     }
 
     /// Queues a compaction or a clear as `queueing` says. Every guard about the pane's own

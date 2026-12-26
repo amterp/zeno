@@ -174,6 +174,8 @@ message Request {
     ScrollCanvas scroll_canvas = 346;
     // The shell's answer to a ScrollCanvasPage event.
     CanvasScrollAnswered canvas_scroll_answered = 347;
+    // Separate from ClosePane so an older window cannot read a deferred close as immediate.
+    ClosePane close_after_turn = 351;
     ExpandLinkPreview expand_link_preview = 250;
     ReportLinkRules report_link_rules = 251;
     ReportCanvasScriptErrors report_canvas_script_errors = 240;
@@ -595,6 +597,9 @@ message RestartAgent {
 
   // Variables set for the resumed agent alone, as `NAME=value` ahead of its resume.
   map<string, string> env = 3;
+
+  // When true, refuse without ending the agent if its prompt holds unsent text.
+  bool refuse_with_draft = 4;
 }
 
 // What a RestartAgent did.
@@ -609,6 +614,9 @@ message Restarted {
 
   // The line typed at the pane's shell.
   string typed = 4;
+
+  // True when `refuse_with_draft` stopped the restart before ending the agent.
+  bool prompt_has_draft = 5;
 }
 
 // Brings back a pane its daemon remembers closing, on any machine this window is attached to:
@@ -1053,6 +1061,9 @@ message ClosedPane {
   // The callsign of the pane that made it, while that pane is open on an attached machine or its
   // daemon can still reopen it; empty otherwise.
   string parent_callsign = 12;
+
+  // When the closed pane was a conversation, the group it showed; empty otherwise.
+  string conversation_group = 13;
 }
 
 // Takes a pane out of every window, its agent still running, into the list of hidden panes.
@@ -2773,6 +2784,9 @@ message CreateTab {
 message ClosePane {
   string daemon_id = 2;
   string pane_id = 1;
+  reserved 3;
+  // Active helpers named in the person's confirmation.
+  repeated string accepted_helpers = 4;
 }
 
 // Asks for a bridge for a pane that has none.
@@ -3809,6 +3823,12 @@ message Machine {
 // then arranging it then moving around it is what somebody scanning one expects.
 message Bindings {
   repeated Binding bindings = 1;
+  repeated ArgumentBinding with_arguments = 2;
+
+  message ArgumentBinding {
+    Binding binding = 1;
+    string args_json = 2;
+  }
 }
 
 message Binding {
@@ -3846,11 +3866,14 @@ message Ok {
 
 message Failure {
   // Written for whoever reads it in a log at 2am: what broke, what it costs, what to
-  // check. Not an error code - a Failure is a change that did not happen, and there are no
-  // kinds of that worth branching on; pretending otherwise would invite handling instead of
-  // reporting. The one answer a caller does have to tell apart is not a Failure: see
-  // Unanswered.
+  // check. A Failure is a change that did not happen. See Unanswered for an unknown outcome.
   string reason = 1;
+  message ActiveHelper {
+    string pane_id = 1;
+    string name = 2;
+  }
+  // On a pane close refused by the daemon because helpers are still active.
+  repeated ActiveHelper active_helpers = 2;
 }
 
 // A change the core asked a daemon for, and the daemon never said what came of it.

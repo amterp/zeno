@@ -1,0 +1,20 @@
+id = "supported-harnesses"
+question = "Which coding harnesses does Zeno recognize without a person adding one?"
+tags = ["harnesses", "detection"]
+paths = ["extras/harnesses/**", "docs/cli/harnesses.md"]
+
+[[revisions]]
+id = "4m44by9w"
+date = 2026-12-26
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Four: Antigravity, Claude Code, Codex and OpenCode, each a directory in `extras/harnesses/`. A harness joins them only with recordings of the real program that the tests replay and a live check of its current version. Any other harness is a person's own, in `~/.zeno/harnesses/` or a package. A pane running one that Zeno does not recognize keeps running and shows the state of a command its shell runs."
+why = "Zeno also shipped screen rules for 15 harnesses that came with the port of herdr's detection. No recording covered them and nothing checked them against a current version, so once one of those programs changed its screen, Zeno showed a wrong state as confidently as a right one. This narrows what ships and leaves Zeno open to any harness (`harness-degrades-by-capability`, `harness-catalog`). Rejected: keeping the 15 marked as unverified, which still shows wrong states."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-25
+  quote = "yes, I agree with this harness plan"
+  note = "Agreeing to a plan with several parts: keep Claude Code, Codex, Antigravity and OpenCode, remove the other 15, and check the four against their newest versions."

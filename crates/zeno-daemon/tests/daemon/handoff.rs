@@ -1395,6 +1395,7 @@ fn a_handoff_waits_for_an_in_flight_agent_restart_to_finish() {
         let request = pane(pane_request::Request::Restart(pane_request::Restart {
             pane: "p1".to_string(),
             env: std::collections::HashMap::new(),
+            refuse_with_draft: false,
         }));
         restarter.ask(request)
     });
@@ -1430,4 +1431,99 @@ fn a_handoff_waits_for_an_in_flight_agent_restart_to_finish() {
         "--model opus --resume s-handoff"
     );
     daemon.until_agent("p1", proto::AgentState::Idle);
+}
+
+/// A daemon that has taken over p1 with its agent, `sprocket`, at work, and whose home has lost
+/// that harness since: `in_its_place` then lays out what the successor finds there. Nothing is
+/// detected until the caller removes the file returned.
+fn handed_over_without_its_harness(
+    test: &str,
+    in_its_place: impl FnOnce(&std::path::Path),
+) -> (Daemon, std::path::PathBuf) {
+    let hold = std::env::temp_dir().join(format!("zeno-{test}-{}", std::process::id()));
+    let environment = [("ZENO_DAEMON_DETECT_HOLD", hold.to_str().unwrap())];
+    let mut daemon = Daemon::start_detecting_as("sprocket", &environment);
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    // Held, so that only the successor sees the harness gone.
+    std::fs::write(&hold, "").unwrap();
+    let zeno = daemon.root().join("home/.zeno");
+    std::fs::remove_file(zeno.join("agent-detection/sprocket.toml")).unwrap();
+    in_its_place(&zeno);
+    replaced(&mut daemon);
+    (daemon, hold)
+}
+
+/// A newer Zeno can ship fewer harnesses than the one before it. A pane still running one that is
+/// gone keeps it running, and reads as the command its shell runs rather than as an agent whose
+/// state nothing can read any more.
+#[test]
+fn a_pane_whose_harness_the_successor_does_not_know_reads_as_its_shells_command() {
+    let (daemon, hold) = handed_over_without_its_harness("harness-gone", |_| {});
+    let mut control = daemon.connect();
+    let mut events = daemon.connect();
+    events.ask(subscribe_request());
+    std::fs::remove_file(&hold).unwrap();
+
+    let p1 = |control: &mut Control| snapshot(control).panes.remove(0);
+    until("p1 to have no agent", || p1(&mut control).harness.is_none(), ());
+    let now = p1(&mut control);
+    assert_eq!(now.agent_state(), proto::AgentState::Unknown);
+    assert!(!now.finished_unseen, "an agent nothing reads any more has not finished");
+    let command: Vec<_> = now.program_status.iter().map(proto::ProgramStatus::state).collect();
+    assert_eq!(command, [proto::program_status::State::Working]);
+    let said = events_until(&mut events, "p1's agent to go", |events| {
+        changed_panes(events).any(|pane| pane.harness.is_none())
+    });
+    let idle = changed_panes(&said).any(|pane| pane.agent_state() == proto::AgentState::Idle);
+    assert!(!idle, "it read idle on the way");
+
+    daemon.type_into("p1", "quit");
+    until(
+        "p1's command to end",
+        || {
+            p1(&mut control)
+                .program_status
+                .iter()
+                .all(|status| status.state() != proto::program_status::State::Working)
+        },
+        (),
+    );
+}
+
+/// A harness of the person's own can take the name of one that is gone as an alias. A pane running
+/// it is read by those rules from then on.
+#[test]
+fn a_pane_whose_harness_is_now_an_alias_of_another_reads_as_that_one() {
+    let (daemon, hold) = handed_over_without_its_harness("harness-aliased", |zeno| {
+        let manifest = zeno_harness::fake_agent_manifest("cog");
+        let aliased = manifest.replace("id = \"cog\"", "id = \"cog\"\naliases = [\"sprocket\"]");
+        assert_ne!(aliased, manifest);
+        let directory = zeno.join("harnesses/cog");
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("manifest.toml"), aliased).unwrap();
+    });
+    let mut events = daemon.connect();
+    events.ask(subscribe_request());
+    std::fs::remove_file(&hold).unwrap();
+
+    let read_as_cog = |pane: &proto::Pane| {
+        pane.harness.as_deref() == Some("cog") && pane.agent_state() == proto::AgentState::Working
+    };
+    let said = events_until(&mut events, "p1's agent to be cog, at work", |events| {
+        changed_panes(events).any(read_as_cog)
+    });
+    for pane in changed_panes(&said) {
+        assert_ne!(pane.agent_state(), proto::AgentState::Idle, "its agent is still at work");
+        assert!(!pane.finished_unseen, "its agent is still at work");
+    }
+}
+
+/// The records of the panes that `events` say changed.
+fn changed_panes(events: &[proto::Event]) -> impl Iterator<Item = &proto::Pane> {
+    events.iter().filter_map(|event| match &event.event {
+        Some(proto::event::Event::PaneChanged(changed)) => changed.pane.as_ref(),
+        _ => None,
+    })
 }

@@ -19,6 +19,32 @@ pub fn daemon() -> Daemon {
     Daemon::start(env!("CARGO_BIN_EXE_zeno-daemon"))
 }
 
+pub fn confirmed_close_request(pane_id: &str, helpers: &[&str]) -> proto::request::Service {
+    pane(proto::pane_request::Request::Close(proto::pane_request::Close {
+        pane: pane_id.to_string(),
+        accepted_helpers: helpers.iter().map(ToString::to_string).collect(),
+        ..Default::default()
+    }))
+}
+
+pub fn close_blocked_by(control: &mut Control, pane_id: &str, seen: &[&str], helpers: &[&str]) {
+    let asked = expect(control, confirmed_close_request(pane_id, seen), proto::Outcome::Refused);
+    let Some(proto::answer::Detail::CloseBlocked(blocked)) = asked.answer.detail else {
+        panic!("close refusal did not carry helper ids: {:?}", asked.answer);
+    };
+    let snapshot = snapshot(control);
+    assert!(snapshot.panes.iter().any(|pane| pane.pane == pane_id));
+    assert_eq!(blocked.helpers.len(), helpers.len(), "{blocked:?}");
+    for id in helpers {
+        let pane = snapshot.panes.iter().find(|pane| pane.pane == *id).unwrap();
+        let name = pane.name.as_deref().or(pane.callsign.as_deref()).unwrap_or(id);
+        assert!(
+            blocked.helpers.iter().any(|helper| helper.pane == *id && helper.name == name),
+            "missing {id} ({name}) from {blocked:?}"
+        );
+    }
+}
+
 /// Waits until the plugins have handled everything queued for them so far: the worker answers a
 /// plugin's status only once it has delivered every observation queued before the question.
 /// What a handler then asked for may still be on its way to being carried out.

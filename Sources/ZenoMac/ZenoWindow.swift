@@ -395,18 +395,14 @@ public final class ZenoWindow: NSObject {
     }
     sidebar.onPaneArranged = { [weak self] pane, onto in
       guard let self else { return }
-      speaking {
-        Core.arrange(pane: pane, onto: onto) { [weak self] why in
-          if let why { self?.tell(PaneRefusal.move, why) }
-        }
+      Self.dropPane(pane, onto: onto, in: name) { [weak self] why in
+        if let why { self?.tell(PaneRefusal.move, why) }
       }
     }
     sidebar.onPaneGrouped = { [weak self] pane, tab in
       guard let self else { return }
-      speaking {
-        Core.arrange(pane: pane, intoTab: tab) { [weak self] why in
-          if let why { self?.tell(PaneRefusal.move, why) }
-        }
+      Self.dropPane(pane, intoTab: tab, in: name) { [weak self] why in
+        if let why { self?.tell(PaneRefusal.move, why) }
       }
     }
     // The same request `zeno tab move` and `zeno tab reorder` send, naming this window by
@@ -421,10 +417,8 @@ public final class ZenoWindow: NSObject {
         }
       Core.info("tab.dropped", ["tab": tab, "before": before, "after": after])
       guard let self else { return }
-      speaking {
-        Core.moveTab(tab, to: "", before: before, after: after) { [weak self] why in
-          if let why { self?.tell(TabRefusal.move, why) }
-        }
+      Self.dropTab(tab, before: before, after: after, in: name) { [weak self] why in
+        if let why { self?.tell(TabRefusal.move, why) }
       }
     }
     // Both halves name their subject outright rather than leaving it to whatever has the
@@ -781,6 +775,7 @@ public final class ZenoWindow: NSObject {
   /// The sheet last raised about a pane or a tab, and whether any window still holds that.
   private var question: (sheet: NSWindow, isHere: () -> Bool)?
   private var questionGoing: Task<Void, Never>?
+  private var closingPanes = Set<PaneKey>()
 
   /// How long what a sheet asks about has to be missing before the sheet goes. A pane moving to
   /// another window is in neither's roster for a moment, and one whose daemon restarts is in none
@@ -1229,7 +1224,7 @@ extension ZenoWindow: NSMenuItemValidation {
       return action == #selector(selectAllInPane(_:)) && textBeingEdited != nil
     }
     if item.action == #selector(runBoundPluginAction(_:)),
-      let actionID = item.representedObject as? String,
+      let actionID = BoundAction.name(of: item),
       actionID == "tour.start"
     {
       return !SetupSheet.shared.isPresented
@@ -1496,6 +1491,45 @@ extension ZenoWindow: ShellWindow {
   @discardableResult
   func speaking<T>(_ body: () throws -> T) rethrows -> T {
     try Core.speaking(for: name, body)
+  }
+
+  static func dropPane(
+    _ pane: PaneKey, onto: PaneKey, in window: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
+    let emptied = EmptiedWindow.byMoving(pane, to: window)
+    Core.speaking(for: window) {
+      Core.arrange(pane: pane, onto: onto) { why in
+        if why == nil { emptied?.finish() }
+        then(why)
+      }
+    }
+  }
+
+  static func dropPane(
+    _ pane: PaneKey, intoTab tab: String, in window: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
+    let emptied = EmptiedWindow.byMoving(pane, to: window)
+    Core.speaking(for: window) {
+      Core.arrange(pane: pane, intoTab: tab) { why in
+        if why == nil { emptied?.finish() }
+        then(why)
+      }
+    }
+  }
+
+  static func dropTab(
+    _ tab: String, before: String, after: String, in window: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
+    let emptied = EmptiedWindow.byMoving(tab: tab, to: window)
+    Core.speaking(for: window) {
+      Core.moveTab(tab, to: "", before: before, after: after) { why in
+        if why == nil { emptied?.finish() }
+        then(why)
+      }
+    }
   }
 }
 
@@ -1890,29 +1924,48 @@ extension ZenoWindow {
     ask(CloseQuestion.tab(roster), while: Self.holds(tab: tab), then: closeIt)
   }
 
-  /// Closes a pane by its key, asking first when it runs an agent. The one place the keyboard
-  /// and every pane menu close a pane through, and not `zeno pane close`, which agents drive.
+  /// Asks before ending the pane's own agent. The daemon reports any active helpers when the
+  /// close reaches it, including helpers that have no open window.
   func close(pane: PaneKey) {
-    let closeIt = { [weak self] in
-      guard let self else { return }
-      speaking {
-        Core.closePane(daemonID: pane.daemon, paneID: pane.pane) { [weak self] why in
-          if let why { self?.tell(PaneRefusal.close, why) }
+    guard !isUnderSheet, closingPanes.insert(pane).inserted else { return }
+    askToClose(pane: pane, question: CloseQuestion.pane(namedPane(pane)), accepting: [])
+  }
+
+  private func askToClose(pane: PaneKey, question: CloseQuestion?, accepting helpers: [String]) {
+    ask(
+      question, while: Self.holds(pane: pane),
+      otherwise: { [weak self] in self?.closingPanes.remove(pane) },
+      then: { [weak self] in self?.requestClose(pane: pane, acceptedHelpers: helpers) })
+  }
+
+  private func requestClose(pane: PaneKey, acceptedHelpers: [String]) {
+    speaking {
+      Core.closePane(
+        daemonID: pane.daemon, paneID: pane.pane, acceptedHelpers: acceptedHelpers,
+        confirmHelpers: { [weak self] helpers in
+          guard let self else { return }
+          let question = CloseQuestion.activeHelpers(
+            helpers.map(\.name), pane: namedPane(pane)?.label ?? pane.pane)
+          askToClose(pane: pane, question: question, accepting: helpers.map(\.paneID))
         }
+      ) { [weak self] why in
+        self?.closingPanes.remove(pane)
+        if let why { self?.tell(PaneRefusal.close, why) }
       }
     }
-    ask(CloseQuestion.pane(namedPane(pane)), while: Self.holds(pane: pane), then: closeIt)
   }
 
   private func ask(
     _ question: CloseQuestion?, while isHere: @escaping () -> Bool,
+    otherwise cancelled: @escaping () -> Void = {},
     then act: @escaping () -> Void
   ) {
     guard let question else { return act() }
+    guard !isUnderSheet else { return cancelled() }
     raise(while: isHere) {
       ConfirmSheet.ask(
         on: window, question: question.heading, body: question.body, confirm: question.confirm,
-        confirmOnReturn: true, then: act)
+        confirmOnReturn: true, afterDismissal: true, then: act, otherwise: cancelled)
     }
   }
 
@@ -2107,19 +2160,32 @@ extension ZenoWindow {
   /// click. Only a key event has `isARepeat`; AppKit raises on reading it from any other.
   func runBoundPluginAction(_ sender: NSMenuItem, during event: NSEvent?) {
     guard event.map({ $0.type == .keyDown && $0.isARepeat }) != true,
-      let binding = sender.representedObject as? String,
-      binding.contains("."), !binding.hasPrefix("core.")
+      let id = BoundAction.name(of: sender),
+      id.contains("."), !id.hasPrefix("core.")
     else { return }
-    runPluginAction(binding)
+    let binding = sender.representedObject as? Core.Binding
+    runPluginAction(id, argsJSON: binding?.argsJSON ?? "")
+  }
+
+  @objc public func runConfiguredSplit(_ sender: NSMenuItem) {
+    guard let binding = sender.representedObject as? Core.Binding,
+      let machine = binding.splitMachine
+    else { return }
+    split(side: String(binding.shortAction.dropFirst("split_".count)), onto: machine)
   }
 
   func runPluginAction(_ id: String, daemonID: String = "") {
+    runPluginAction(id, daemonID: daemonID, argsJSON: "")
+  }
+
+  private func runPluginAction(_ id: String, daemonID: String = "", argsJSON: String) {
     if isUnderSheet || (id == "tour.start" && SetupSheet.shared.isPresented) { return }
     let pane = keyboardKey.flatMap { key in
       daemonID.isEmpty || daemonID == key.daemon ? key.pane : nil
     }
     speaking {
-      pluginPrompts.run(id, daemonID: daemonID, pane: pane, selection: keyboardSelection)
+      pluginPrompts.run(
+        id, daemonID: daemonID, pane: pane, selection: keyboardSelection, argsJSON: argsJSON)
     }
   }
 
@@ -2458,27 +2524,38 @@ extension ZenoWindow {
           + "harness has no way to resume one (`zeno docs harnesses`).")
       return
     }
-    let restart = { [weak self] in
+    let ask = { [weak self] (hasDraft: Bool) in
       guard let self else { return }
-      Core.restartAgent(daemonID: pane.daemon, paneID: pane.pane, window: self.name) {
-        [weak self] refused in
-        if let refused { self?.tell(PaneRefusal.restart, refused) }
+      raise(while: Self.holds(pane: pane)) {
+        ConfirmSheet.ask(
+          on: window, question: "Restart the agent in \(row.label)?",
+          body: RestartQuestion.body(hasDraft: hasDraft),
+          confirm: "Restart Agent", preview: row.resumesAs
+        ) { [weak self] in
+          guard let self else { return }
+          Core.restartAgent(
+            daemonID: pane.daemon, paneID: pane.pane, window: self.name, refuseWithDraft: false
+          ) { [weak self] outcome in
+            if case .refused(let refused) = outcome { self?.tell(PaneRefusal.restart, refused) }
+          }
+        }
       }
     }
     guard
       RestartQuestion.asks(agents[pane], optionHeld: NSEvent.modifierFlags.contains(.option))
     else {
-      restart()
+      Core.restartAgent(
+        daemonID: pane.daemon, paneID: pane.pane, window: self.name, refuseWithDraft: true
+      ) { [weak self] outcome in
+        switch outcome {
+        case .restarted: break
+        case .promptHasDraft: ask(true)
+        case .refused(let refused): self?.tell(PaneRefusal.restart, refused)
+        }
+      }
       return
     }
-    raise(while: Self.holds(pane: pane)) {
-      ConfirmSheet.ask(
-        on: window, question: "Restart the agent in \(row.label)?",
-        body: "Ends the agent, interrupting whatever it is doing, and resumes its session in the "
-          + "same pane with the command below. Anything typed while the agent was not reading "
-          + "is discarded.",
-        confirm: "Restart Agent", preview: row.resumesAs, then: restart)
-    }
+    ask(false)
   }
 
   /// This window's roster entry for a pane, if it has one.

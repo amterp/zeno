@@ -895,6 +895,8 @@ message PaneRequest {
     string pane = 1;
     // Variables set for the resumed agent alone, typed ahead of its resume as `NAME=value`.
     map<string, string> env = 2;
+    // When true, refuse without ending the agent if its prompt holds unsent text. Since 1.30.
+    bool refuse_with_draft = 3;
   }
 
   // A helper's parent, a pane on another daemon, has closed (MIP-7, section 6): a window saw it
@@ -985,6 +987,10 @@ message PaneRequest {
     // Since 1.16. The pane whose agent asked for the close, empty for a person: the stall watch
     // holds nobody up on its own messages to a pane it closed.
     string by = 2;
+    // Since 1.30. Queue the close until the current agent rests.
+    bool after_turn = 3;
+    // Since 1.30. Active helpers named in the person's confirmation.
+    repeated string accepted_helpers = 4;
   }
 
   // Brings back a pane closed within `Settings.reopen_closed_minutes` (`ClosedPane`), under its
@@ -2638,7 +2644,18 @@ message Answer {
     PaneMatches pane_matches = 125;
     // Since 1.29.
     LinkPreviewLoaded link_preview_loaded = 126;
+    // Since 1.30.
+    CloseBlocked close_blocked = 127;
   }
+}
+
+message CloseBlocked {
+  message Helper {
+    string pane = 1;
+    string name = 2;
+  }
+  // Every active helper at the time of the refusal, including any already accepted.
+  repeated Helper helpers = 1;
 }
 
 message PaneMatches {
@@ -3340,7 +3357,7 @@ message Reopened {
   optional string name_taken = 7;
 }
 
-// What a restart did, on its DONE.
+// What a restart did, on its DONE (or on REFUSED with `prompt_has_draft`).
 message Restarted {
   // The program that was ended: its process group's leader.
   string program = 1;
@@ -3348,6 +3365,8 @@ message Restarted {
   bool killed = 2;
   // The line typed at the pane's shell.
   string typed = 3;
+  // True when `refuse_with_draft` stopped the restart before ending the agent. Since 1.30.
+  bool prompt_has_draft = 4;
 }
 
 // The detection manifests a daemon has in use, and the ones it was offered and ignored.
@@ -5776,6 +5795,8 @@ message WorkspaceVerb {
     MsgOpen msg_open = 35;
     // Since 1.28.
     MsgClose msg_close = 36;
+    // Since 1.30. Removes a closed window whose tabs contain only idle shells.
+    WindowTarget window_forget = 37;
   }
 
   message TabNew {
@@ -5970,6 +5991,8 @@ message VerbTry {
     string pane = 1;
     // The pane closes as part of its parent's closing, so reopening the parent reopens it.
     bool with_parent = 2;
+    // Since 1.30. Queue the close until the current agent rests.
+    bool after_turn = 3;
   }
   // The names are the receiving machine's.
   message Post {
@@ -6503,9 +6526,17 @@ message TabPartRequest {
     // Since 1.28. The parent an `adopt` named closed before the workstation had finished, so its
     // helpers here are orphans.
     PaneRequest.MakerClosed parent_closed = 14;
+    // Since 1.30. Checks or closes several idle tab parts together on their owner.
+    IdleTabs idle_tabs = 15;
   }
   Tab expected = 10;
   optional string create_from_pane = 11;
+
+  message IdleTabs {
+    repeated Tab expected = 1;
+    // Recheck before closing. The default checks only.
+    bool close = 2;
+  }
 }
 
 message TabPartReply {
@@ -6721,6 +6752,8 @@ message PeerCall {
     optional string via_pane = 23;
     // Since 1.20. The pane a program's post is about (`Entry.Message.about_pane`).
     optional string about_pane = 24;
+    // Since 1.30. Refuse if the group holds anyone besides the author and addressees.
+    bool require_exact_members = 25;
   }
 
   message Since {
