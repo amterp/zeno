@@ -173,12 +173,23 @@ fn helper_left(record: &mut proto::Pane, terminal: &mut TerminalPane, reason: &s
 
 /// Whether `found`, the agent detected in a pane, is of the harness `left`, the one that left it:
 /// the same, or either a variant of the other, since a variant's hooks can report its base's name.
-pub(crate) fn same_harness(manifests: Option<&Manifests>, left: &str, found: Option<&str>) -> bool {
+fn same_harness(manifests: Option<&Manifests>, left: &str, found: Option<&str>) -> bool {
     let Some(found) = found else { return false };
     let speaks_for = |agent: &str, named: &str| {
         manifests.is_some_and(|known| known.speaks_for(&zeno_detect::Agent::new(agent), named))
     };
     found == left || speaks_for(found, left) || speaks_for(left, found)
+}
+
+/// Whether agents of `one` and `other` keep their sessions in one place, as a harness and all its
+/// variants do.
+pub(crate) fn shares_sessions(manifests: Option<&Manifests>, one: &str, other: &str) -> bool {
+    let harness = |agent: &str| {
+        let agent = zeno_detect::Agent::new(agent);
+        let base = manifests.and_then(|known| known.bases(&agent).last().cloned());
+        base.unwrap_or(agent)
+    };
+    harness(one) == harness(other) || same_harness(manifests, one, Some(other))
 }
 
 fn drop_first_prompt_for_other_harness(
@@ -641,7 +652,7 @@ impl Session {
                 && record
                     .harness
                     .as_deref()
-                    .is_none_or(|agent| same_harness(manifests, &resume.agent, Some(agent)));
+                    .is_none_or(|agent| shares_sessions(manifests, &resume.agent, agent));
             // One that left can still be running, stopped, and is one the shell can bring back.
             let left = terminal.resume_left.as_ref().map(|left| &left.resume);
             running
@@ -854,7 +865,8 @@ impl Session {
         let Some(index) = self.pane_index(pane) else { return };
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
-        let Some(resume) = terminal.crash_resume.take().or_else(|| terminal.gave_way.take()) else {
+        let Some(resume) = terminal.crash_resume.take().or_else(|| terminal.gave_way.clone())
+        else {
             return;
         };
         terminal.crash_report = None;
@@ -1262,6 +1274,28 @@ impl Session {
 mod tests {
     use super::super::tests::{mixed_tab, scratch};
     use super::*;
+
+    #[test]
+    fn variants_of_one_harness_share_its_sessions_and_other_harnesses_do_not() {
+        let dir = scratch("shared-sessions");
+        for (id, base) in [("work", "claude"), ("review", "claude"), ("other", "codex")] {
+            std::fs::create_dir_all(dir.join(id)).unwrap();
+            let manifest =
+                format!("id = \"{id}\"\nextends = \"{base}\"\nmin_engine_version = 26\n");
+            std::fs::write(dir.join(id).join("manifest.toml"), manifest).unwrap();
+        }
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");
+        let (known, warnings) = Manifests::load(&zeno_detect::Sources {
+            shipped: Some(&shipped),
+            harnesses: Some(&dir),
+            ..zeno_detect::Sources::default()
+        });
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let shares = |one, other| shares_sessions(Some(&known), one, other);
+        assert!(shares("work", "review") && shares("work", "claude") && shares("claude", "work"));
+        assert!(!shares("work", "other") && !shares("claude", "codex"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     fn helper_holding(session: &mut Session, group: i32) {
         let terminal = session.terminal_mut("terminal").unwrap();
