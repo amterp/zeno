@@ -54,6 +54,7 @@ pub(crate) use reports::{PromptReport, Turn};
 use reports::{is_waiting, silence};
 use restore::{Launched, ProgramLaunch, Started, flag_names, saved_canvas_record, saved_pane};
 pub(crate) use restore::{restore, saved_conversation_record};
+pub(crate) use resume::same_harness;
 pub(crate) use schedules::{PaneStanding, RunPlaces};
 pub(crate) use settings::Loading;
 use settings::harness_has_resume;
@@ -1862,6 +1863,7 @@ pub(crate) mod tests {
                     resume: None,
                     resume_left: None,
                     helper_group: None,
+                    gave_way: None,
                     prompt_input: None,
                     crash_resume: None,
                     oldest_row: 0,

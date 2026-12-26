@@ -102,6 +102,7 @@ pub(super) fn agent_changing(
     if agent.is_some() {
         unsaved |= helper_left(record, terminal, RESUME_AGENT_STARTED);
         terminal.unnamed_agent = None;
+        unsaved |= terminal.gave_way.take().is_some();
         // Another agent is here before it was known how the last one ended: not a crash.
         settle_left(record, terminal, None);
         // However the last command in the pane ended, it was not this agent's ending.
@@ -149,9 +150,12 @@ fn group_of_resumed_helper(terminal: &TerminalPane, manifests: Option<&Manifests
 /// Whether the helper `terminal` keeps its session for no longer runs in its foreground. Its group
 /// alone does not say so: what launched the helper can outlive it there.
 fn helper_gone(terminal: &TerminalPane, manifests: Option<&Manifests>) -> bool {
+    let known = terminal.resume.as_ref().is_some_and(|resume| {
+        manifests.is_some_and(|manifests| manifests.agent_named(&resume.agent).is_some())
+    });
     terminal.helper_group.is_some()
         && (terminal.helper_group != terminal.io.foreground_group()
-            || (manifests.is_some() && group_of_resumed_helper(terminal, manifests).is_none()))
+            || (known && group_of_resumed_helper(terminal, manifests).is_none()))
 }
 
 /// Lets go of the session kept while a helper ran in its agent's place, the helper having gone or
@@ -169,7 +173,7 @@ fn helper_left(record: &mut proto::Pane, terminal: &mut TerminalPane, reason: &s
 
 /// Whether `found`, the agent detected in a pane, is of the harness `left`, the one that left it:
 /// the same, or either a variant of the other, since a variant's hooks can report its base's name.
-fn same_harness(manifests: Option<&Manifests>, left: &str, found: Option<&str>) -> bool {
+pub(crate) fn same_harness(manifests: Option<&Manifests>, left: &str, found: Option<&str>) -> bool {
     let Some(found) = found else { return false };
     let speaks_for = |agent: &str, named: &str| {
         manifests.is_some_and(|known| known.speaks_for(&zeno_detect::Agent::new(agent), named))
@@ -213,13 +217,11 @@ const RESUME_SESSION_CHANGED: &str = "its agent reported another session";
 const RESUME_AGENT_STARTED: &str = "an agent started in the pane after its agent left";
 const RESUME_FORGOTTEN: &str = "its agent asked for the session to be forgotten";
 const RESUME_HELPER_LEFT: &str = "the helper running in its agent's place left the pane";
-pub(super) const RESUME_GAVE_WAY: &str =
-    "it last ran a helper in its agent's place, and another pane has the session";
 const RESUME_NOT_BACK: &str = "its agent was restarted and did not come back";
 
 /// Says that `pane` no longer comes back in `resume`'s session after a restart, and why. A pane
 /// that comes back as a shell has otherwise nothing in the log to say when its resume went.
-pub(super) fn resume_dropped(pane: &str, resume: &persist::Resume, reason: &str) {
+fn resume_dropped(pane: &str, resume: &persist::Resume, reason: &str) {
     log::info(
         "session.resume.dropped",
         fields! {
@@ -525,6 +527,7 @@ impl Session {
         }
         if id.is_some() {
             terminal.helper_group = None;
+            terminal.gave_way = None;
         }
         let changed = terminal.session_id != id || forgotten.is_some();
         let group = id.as_ref().and_then(|_| terminal.io.foreground_group());
@@ -620,46 +623,73 @@ impl Session {
         self.persister.changed();
     }
 
-    /// The pane other than `pane` whose agent has `session`, or is being started in it, by what a
-    /// person calls it. Not one that only keeps the session to be brought back there, having run a
-    /// helper in its agent's place.
-    fn holder_of(&self, session: &str, pane: &str) -> Option<String> {
-        let manifests = self.detecting.manifests();
-        let ran_the_agent = |resume: &persist::Resume| {
-            resume.session == session && !resume.starts_a_helper(manifests.as_deref())
+    /// The pane other than `pane` whose agent has the session `resume` starts, or is being started
+    /// in it, by what a person calls it. Not one that only keeps the session to be brought back
+    /// there, having run a helper in its agent's place.
+    fn holder_of(
+        &self,
+        resume: &persist::Resume,
+        pane: &str,
+        manifests: Option<&Manifests>,
+    ) -> Option<String> {
+        let ran_the_agent = |other: &persist::Resume| {
+            resume.same_session(other, manifests) && !other.starts_a_helper(manifests)
         };
-        let holds = |terminal: &TerminalPane| {
-            let restarting = terminal.resume_left.as_ref().filter(|left| left.restarted);
-            (terminal.helper_group.is_none() && terminal.session_id.as_deref() == Some(session))
-                || restarting.is_some_and(|left| left.resume.session == session)
+        let holds = |record: &proto::Pane, terminal: &TerminalPane| {
+            let running = terminal.helper_group.is_none()
+                && terminal.session_id.as_ref() == Some(&resume.session)
+                && record
+                    .harness
+                    .as_deref()
+                    .is_none_or(|agent| same_harness(manifests, &resume.agent, Some(agent)));
+            // One that left can still be running, stopped, and is one the shell can bring back.
+            let left = terminal.resume_left.as_ref().map(|left| &left.resume);
+            running
+                || left.is_some_and(|left| resume.same_session(left, manifests))
                 || terminal.resume.as_ref().is_some_and(ran_the_agent)
                 || terminal.crash_resume.as_ref().is_some_and(ran_the_agent)
         };
-        let called = |callsign: Option<&String>, pane: &String| callsign.unwrap_or(pane).clone();
-        let open = self
-            .panes
-            .iter()
-            .filter(|other| other.record.pane != pane)
-            .find(|other| other.body.terminal().is_some_and(holds))
-            .map(|other| called(other.record.callsign.as_ref(), &other.record.pane));
-        open.or_else(|| {
-            self.closed
-                .iter()
-                .filter(|closed| closed.reopening && closed.pane.name != pane)
-                .find(|closed| {
-                    closed.pane.resume.as_ref().is_some_and(|resume| resume.session == session)
-                })
-                .map(|closed| called(closed.pane.callsign.as_ref(), &closed.pane.name))
+        let open = self.panes.iter().find(|other| {
+            other.record.pane != pane
+                && other.body.terminal().is_some_and(|terminal| holds(&other.record, terminal))
+        });
+        if let Some(open) = open {
+            return Some(open.record.callsign.as_ref().unwrap_or(&open.record.pane).clone());
+        }
+        let starting = self
+            .closed_in(resume, manifests)
+            .find(|closed| closed.reopening && closed.pane.name != pane)?;
+        Some(starting.pane.callsign.as_ref().unwrap_or(&starting.pane.name).clone())
+    }
+
+    fn closed_in<'a>(
+        &'a self,
+        resume: &'a persist::Resume,
+        manifests: Option<&'a Manifests>,
+    ) -> impl Iterator<Item = &'a persist::ClosedPane> {
+        self.closed.iter().filter(move |closed| {
+            closed.pane.resume.as_ref().is_some_and(|other| resume.same_session(other, manifests))
         })
+    }
+
+    /// The process groups that ran in the session `resume` starts, in panes that have closed.
+    pub(super) fn groups_closing_in(
+        &self,
+        resume: &persist::Resume,
+        manifests: Option<&Manifests>,
+    ) -> Vec<i32> {
+        self.closed_in(resume, manifests).flat_map(|closed| closed.groups.iter().copied()).collect()
     }
 
     /// The pane that has the session `resume` starts, when `pane` must leave it there: `pane` last
     /// ran one of the harness's helpers in it, and the other ran the agent.
-    pub(super) fn gives_way(&self, resume: &persist::Resume, pane: &str) -> Option<String> {
-        resume
-            .starts_a_helper(self.detecting.manifests().as_deref())
-            .then(|| self.holder_of(&resume.session, pane))
-            .flatten()
+    pub(super) fn gives_way(
+        &self,
+        resume: &persist::Resume,
+        pane: &str,
+        manifests: Option<&Manifests>,
+    ) -> Option<String> {
+        resume.starts_a_helper(manifests).then(|| self.holder_of(resume, pane, manifests)).flatten()
     }
 
     /// Says once per session that its resume could not be built, which otherwise leaves a pane
@@ -769,6 +799,7 @@ impl Session {
             return;
         }
         self.restarted_with(pane, env);
+        let manifests = self.detecting.manifests();
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
         if let Some(resume) = terminal.resume.take() {
@@ -787,6 +818,13 @@ impl Session {
             let until = clock::now() + kept;
             terminal.resume_left =
                 Some(crate::pane::ResumeLeft { resume, until, restarted: false });
+        } else if terminal
+            .resume_left
+            .as_ref()
+            .is_some_and(|left| left.resume.starts_a_helper(manifests.as_deref()))
+        {
+            // Nothing ran, so the pane goes on keeping the session it gave way on.
+            terminal.gave_way = terminal.resume_left.take().map(|left| left.resume);
         } else if let Some(left) = &mut terminal.resume_left {
             left.restarted = false;
         }
@@ -807,7 +845,8 @@ impl Session {
         self.persister.changed();
     }
 
-    /// A restart is about to type the resume of the agent that crashed in `pane`. The pane stops
+    /// A restart is about to type the resume of the agent that crashed in `pane`, or of the one it
+    /// came back without. The pane stops
     /// reading crashed now, before the typing can be taken for somebody's, and the resume is
     /// kept as one a restart is bringing back ([`crate::pane::ResumeLeft::restarted`]): the
     /// agent that starts takes it as its own, and one that never does loses it.
@@ -815,7 +854,9 @@ impl Session {
         let Some(index) = self.pane_index(pane) else { return };
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
-        let Some(resume) = terminal.crash_resume.take() else { return };
+        let Some(resume) = terminal.crash_resume.take().or_else(|| terminal.gave_way.take()) else {
+            return;
+        };
         terminal.crash_report = None;
         pane.record.crash = None;
         let until = clock::now() + RESUME_KEPT_AFTER_AGENT_LEFT;
@@ -854,17 +895,23 @@ impl Session {
         self.foreground_moved(index);
     }
 
-    /// A restart typed `pane`'s resume, with `env`: the agent runs from it now, not a helper.
-    pub(crate) fn resume_typed(&mut self, pane: &str, env: persist::Environment) {
-        if let Some(manifests) = self.detecting.manifests()
+    /// A restart typed `pane`'s resume, with `env`. `mended` is the agent's resume, when it typed
+    /// that and the pane keeps one that starts a helper.
+    pub(crate) fn resume_typed(
+        &mut self,
+        pane: &str,
+        env: persist::Environment,
+        mended: Option<persist::Resume>,
+    ) {
+        if let Some(mended) = mended
             && let Some(index) = self.pane_index(pane)
             && let Some(terminal) = self.panes[index].body.terminal_mut()
         {
             let kept = terminal.resume_left.as_mut().filter(|left| left.restarted);
             if let Some(resume) = terminal.resume.as_mut().or(kept.map(|left| &mut left.resume))
-                && let Some(ran) = resume.without_own_argument(&manifests)
+                && resume.session == mended.session
             {
-                *resume = ran;
+                *resume = mended;
                 self.session_described(index, false);
             }
         }
@@ -1044,21 +1091,15 @@ impl Session {
                 return Err(Reply::refused(Unrestartable::CrashedUnresumable.said(name, "")));
             };
             (resume.session.clone(), crash.harness.clone(), resume, None, shell)
+        } else if let (Some(resume), Some(shell)) = (&terminal.gave_way, terminal.io.shell()) {
+            (resume.session.clone(), resume.agent.clone(), resume, None, shell)
         } else {
             let Some(session) = terminal
                 .session_id
                 .clone()
                 .or_else(|| terminal.resume.as_ref().map(|resume| resume.session.clone()))
             else {
-                let holder = terminal
-                    .gave_way_on
-                    .as_deref()
-                    .filter(|_| pane.record.harness.is_none())
-                    .and_then(|session| self.holder_of(session, name));
-                return Err(Reply::refused(match holder {
-                    Some(holder) => restart::held_by(name, &holder),
-                    None => Unrestartable::NoSession.said(name, "its agent"),
-                }));
+                return Err(Reply::refused(Unrestartable::NoSession.said(name, "its agent")));
             };
             let agent = pane.record.harness.clone().unwrap_or_else(|| "its agent".to_string());
             let Some(resume) = &terminal.resume else {
@@ -1081,8 +1122,18 @@ impl Session {
             }
             (session, agent, resume, Some(group), shell)
         };
-        if let Some(holder) = self.gives_way(resume, name) {
+        let manifests = self.detecting.manifests();
+        let manifests = manifests.as_deref();
+        if let Some(holder) = self.gives_way(resume, name, manifests) {
             return Err(Reply::refused(restart::held_by(name, &holder)));
+        }
+        if resume.starts_a_helper(manifests)
+            && self.groups_closing_in(resume, manifests).into_iter().any(pty::group_exists)
+        {
+            return Err(Reply::refused(format!(
+                "pane {name}'s session is still ending in a pane that has closed; ask again in a \
+                 few seconds"
+            )));
         }
         let mut variables: Vec<(&str, &str)> =
             restart.env.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
@@ -1095,7 +1146,9 @@ impl Session {
         let shell_path = self.settings.shell.as_ref().and_then(|shell| shell.command.as_deref());
         let shell_path = pty::shell(shell_path, &self.inherited);
         let env = persist::Environment(restart.env.clone().into_iter().collect());
-        let runnable = self.runnable(resume, name, Path::new(&pane.record.directory));
+        let mended = manifests.and_then(|manifests| resume.without_own_argument(manifests));
+        let directory = Path::new(&pane.record.directory);
+        let runnable = mended.as_ref().unwrap_or(resume).runnable(name, directory);
         let flags = flag_names(runnable.command.get(1..).unwrap_or_default());
         let line = persist::Resume { env: env.clone(), ..runnable }.line(&shell_path);
         log::info(
@@ -1121,6 +1174,7 @@ impl Session {
                 group,
                 shell,
             },
+            mended,
             helper: None,
             guard: None,
         })

@@ -21,7 +21,6 @@ use crate::scrollback::Saver;
 use crate::spawn;
 use crate::test_hold;
 
-use super::resume::{RESUME_GAVE_WAY, resume_dropped};
 use super::{Session, Shared, given_name};
 
 /// A process started for a pane, or why it did not.
@@ -61,10 +60,11 @@ struct RestoringTerminal {
     fallback: Launched,
 }
 
-/// The session a pane comes back without, and the pane that has it, by what a person calls it.
+/// What a pane comes back without running, and the pane that has its session, by what a person
+/// calls it.
 #[derive(Debug)]
 struct GaveWay {
-    session: String,
+    resume: persist::Resume,
     holder: String,
 }
 
@@ -461,12 +461,18 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
         // They say whether a saved resume would start a harness's helper instead of its agent.
         shared.detecting.manifests_within(RESUME_MANIFESTS_PATIENCE);
     }
-    let elsewhere = given_way(&saved, shared.detecting.manifests().as_deref());
+    // One set for the whole restore, so that every pane is judged as the others were.
+    let manifests = shared.detecting.manifests();
+    let manifests = manifests.as_deref();
+    let elsewhere = given_way(&saved, manifests, |cwd| {
+        directories.get(cwd).copied().flatten().unwrap_or(false)
+    });
     let mut lost = Lost::default();
     let mut done = 0;
     let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for tab in state.tabs {
-            let restoring = shared.lock().prepare_restore(tab, &saved, &elsewhere, &mut lost);
+            let restoring =
+                shared.lock().prepare_restore(tab, &saved, &elsewhere, manifests, &mut lost);
             if let Some(restoring) = restoring {
                 let started = restoring.start(
                     &directories,
@@ -528,36 +534,39 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
 /// The pane that comes back in its session, by what a person calls it, for each of `saved` that
 /// leaves it there. Where several were saved with one session, those that last ran one of the
 /// harness's helpers in it give way to any that ran the agent, or else to the first of them.
+/// `resumes_in` says whether a session can be resumed from a directory.
 fn given_way(
     saved: &HashMap<String, persist::Pane>,
     manifests: Option<&zeno_detect::Manifests>,
+    resumes_in: impl Fn(&Path) -> bool,
 ) -> HashMap<String, String> {
-    let mut holders: HashMap<&str, (bool, &str)> = HashMap::new();
-    let mut helpers = Vec::new();
-    for (name, pane) in saved {
+    let ranked = |pane: &persist::Pane, resume: &persist::Resume| {
+        let resumed = pane
+            .resume
+            .as_ref()
+            .filter(|other| resumes_in(&pane.cwd) && resume.same_session(other, manifests))
+            .map(|other| other.starts_a_helper(manifests));
         // A crashed agent is not started again here, so a helper's crash claims nothing.
-        let crashed = pane.crash_resume.as_ref().map(|resume| (resume, true));
-        for (resume, crashed) in pane.resume.iter().map(|resume| (resume, false)).chain(crashed) {
-            let helper = resume.starts_a_helper(manifests);
-            if helper && crashed {
-                continue;
-            }
-            if helper {
-                helpers.push((name, &resume.session));
-            }
-            let rank = (helper, name.as_str());
-            let first = holders.entry(&resume.session).or_insert(rank);
-            *first = rank.min(*first);
+        let crashed = pane.crash_resume.as_ref().filter(|other| {
+            resume.same_session(other, manifests) && !other.starts_a_helper(manifests)
+        });
+        resumed.into_iter().chain(crashed.map(|_| false)).min()
+    };
+    let mut elsewhere = HashMap::new();
+    for (name, pane) in saved {
+        let Some(resume) = pane.resume.as_ref().filter(|it| it.starts_a_helper(manifests)) else {
+            continue;
+        };
+        let first = saved
+            .values()
+            .filter_map(|other| Some((ranked(other, resume)?, &other.name, other)))
+            .min_by_key(|&(helper, name, _)| (helper, name));
+        if let Some((_, _, holder)) = first.filter(|(_, first, _)| *first != name) {
+            let called = holder.callsign.as_ref().unwrap_or(&holder.name);
+            elsewhere.insert(name.clone(), called.clone());
         }
     }
-    helpers
-        .into_iter()
-        .filter_map(|(name, session)| {
-            let (_, holder) = holders[session.as_str()];
-            let callsign = saved[holder].callsign.as_deref();
-            (holder != name).then(|| (name.clone(), callsign.unwrap_or(holder).to_string()))
-        })
-        .collect()
+    elsewhere
 }
 
 /// Ends a restore, however it went: a client waits for [`proto::Restored`] before deciding
@@ -670,6 +679,9 @@ impl Session {
             {
                 saved.resume = Some(left.resume.clone());
             }
+            if saved.resume.is_none() {
+                saved.resume = pane.body.terminal().and_then(|terminal| terminal.gave_way.clone());
+            }
             if saved.resume.is_some() {
                 saved.program_resume = None;
             }
@@ -745,6 +757,7 @@ impl Session {
         tab: Tab,
         saved: &HashMap<String, persist::Pane>,
         elsewhere: &HashMap<String, String>,
+        manifests: Option<&zeno_detect::Manifests>,
         lost: &mut Lost,
     ) -> Option<Restoring> {
         if self.stopping {
@@ -809,18 +822,12 @@ impl Session {
             let called = given_name(pane.label.as_deref()).unwrap_or(&callsign).to_string();
             let which = spawn::Which { pane: name, name: &called, callsign: &callsign };
             let shell = self.settings.shell.clone().unwrap_or_default();
-            let gave_way =
-                pane.resume.as_ref().filter(|_| self.resumes_agents()).and_then(|resume| {
-                    let holder =
-                        elsewhere.get(name).cloned().or_else(|| self.gives_way(resume, name))?;
-                    resume_dropped(name, resume, RESUME_GAVE_WAY);
-                    Some(GaveWay { session: resume.session.clone(), holder })
-                });
+            let gave_way = self.giving_way(&pane, elsewhere, manifests);
             let resume = pane
                 .resume
                 .as_ref()
                 .filter(|_| self.resumes_agents() && gave_way.is_none())
-                .map(|resume| self.runnable(resume, name, &pane.cwd));
+                .map(|resume| resume.for_agent(manifests).runnable(name, &pane.cwd));
             let command = resume
                 .as_ref()
                 .map(|resume| resume.line(&pty::shell(shell.command.as_deref(), &self.inherited)));
@@ -850,16 +857,30 @@ impl Session {
         Some(Restoring { tab, panes, home: self.home.clone(), settled: Arc::clone(&self.settled) })
     }
 
-    /// `resume` as it can run now in `cwd`, for the agent rather than one of its helpers.
-    pub(super) fn runnable(
+    /// What `saved` leaves to the pane that has its session, when it does.
+    fn giving_way(
         &self,
-        resume: &persist::Resume,
-        pane: &str,
-        cwd: &Path,
-    ) -> persist::Resume {
-        let mended =
-            self.detecting.manifests().and_then(|known| resume.without_own_argument(&known));
-        mended.as_ref().unwrap_or(resume).runnable(pane, cwd)
+        saved: &persist::Pane,
+        elsewhere: &HashMap<String, String>,
+        manifests: Option<&zeno_detect::Manifests>,
+    ) -> Option<GaveWay> {
+        let name = &saved.name;
+        let resume = saved.resume.as_ref().filter(|_| self.resumes_agents())?;
+        let holder =
+            elsewhere.get(name).cloned().or_else(|| self.gives_way(resume, name, manifests))?;
+        log::info(
+            "session.resume.gave_way",
+            fields! {
+                "pane" => name,
+                "agent" => resume.agent,
+                "session" => resume.session,
+                "holder" => holder,
+                "impact" => "the pane comes back as a shell and keeps the session, having last run \
+                             a helper in its agent's place; restarting its agent resumes it once \
+                             the holder closes",
+            },
+        );
+        Some(GaveWay { resume: resume.clone(), holder })
     }
 
     fn restore_canvas(
@@ -913,7 +934,7 @@ impl Session {
             return false;
         }
         let terminal = terminal.expect("a terminal was started");
-        let gave_way_on = terminal.gave_way.map(|gave_way| gave_way.session);
+        let gave_way = terminal.gave_way.map(|gave_way| gave_way.resume);
         let resume = terminal.resume.filter(|_| resumed);
         let mut episodes = saved.episodes;
         // Settled before the pane opens, since opening it is what tells plugins and clients. A
@@ -974,7 +995,7 @@ impl Session {
         let pane = &mut self.panes[index];
         let terminal = pane.body.terminal_mut().expect("just opened a terminal pane");
         terminal.crash_resume = crash_resume;
-        terminal.gave_way_on = gave_way_on;
+        terminal.gave_way = gave_way;
         if let Some(resume) = resume {
             Self::resumed(&name, &resume);
             let index = self.pane_index(&name).expect("the pane just opened");

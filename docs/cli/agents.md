@@ -617,7 +617,8 @@ Zeno 0.39 and earlier could save a Claude Code session so that it came back as o
 helper processes rather than the agent. Such a pane now gets its agent back when it restarts or
 reopens. If you had already resumed that session in another pane, the other pane keeps it: restarting
 or reopening the first is refused, naming the pane that has the session, and after a daemon restart
-the first comes back as a shell that says the same.
+the first comes back as a shell that says the same. Once the other pane is closed, `zeno pane
+restart` in the first brings the session back there.
 
 The window asks first, naming the pane and showing the command, whenever the restart would cost
 something: the agent is in any state but idle or done, or its program has input it has not read.
