@@ -131,7 +131,7 @@
         "cleared": [],
         "asked": [],
         "next_wake": 10000000000,
-        "detail": "The pane devenv/p206y9q4kd lost the connection carrying it and has not got one back within 5s. It shows what it last painted and takes no keystrokes; the agent behind it is untouched, and panes on other machines in this window are unaffected. Check that the machine holding it is reachable - the run log says `tunnel.down` when the connection is the reason, and Zeno keeps asking for a bridge until one dials. `zeno pane reattach --pane p206y9q4kd` asks now, once the machine is back.",
+        "detail": "Pane devenv/p206y9q4kd lost its connection over 5s ago; the agent is untouched. Zeno keeps retrying, or run `zeno pane reattach --pane p206y9q4kd` once the machine is reachable. See `tunnel.down` in the run log.",
         "remedy": "reattach devenv/p206y9q4kd",
         "severity": "error"
       }

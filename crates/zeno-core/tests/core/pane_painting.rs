@@ -287,6 +287,11 @@ fn a_pane_that_stopped_painting_is_told_how_to_get_a_bridge_back_without_losing_
         "the sentence should name the command that asks for a new bridge: {told}"
     );
     assert!(
+        told.len() < 320,
+        "the notice should fit in the sidebar without truncating before its remedy ({} bytes): {told}",
+        told.len()
+    );
+    assert!(
         !told.to_lowercase().contains("closing this pane"),
         "closing the pane ends the agent, so the sentence may not advise it: {told}"
     );

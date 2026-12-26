@@ -585,12 +585,9 @@ fn detail(pane: &PaneKey, deadline: u64, last: Option<&Ended>) -> String {
         // either. Naming the host is the remedy: this is what a dropped VPN looks like from a
         // pane, and it recovers on its own the moment the machine is reachable again.
         Some(Ending::Lost) => format!(
-            "The pane {pane} lost the connection carrying it and has not got one back within \
-             {waited}. It shows what it last painted and takes no keystrokes; the agent behind \
-             it is untouched, and panes on other machines in this window are unaffected. Check \
-             that the machine holding it is reachable - the run log says `tunnel.down` when the \
-             connection is the reason, and Zeno keeps asking for a bridge until one dials. \
-             {reattach} asks now, once the machine is back."
+            "Pane {pane} lost its connection over {waited} ago; the agent is untouched. Zeno \
+             keeps retrying, or run {reattach} once the machine is reachable. See `tunnel.down` \
+             in the run log."
         ),
     }
 }
