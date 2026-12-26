@@ -229,9 +229,9 @@ fn installing(name: &str, environment: &BTreeMap<String, String>) -> Result<Inst
         }
         Trouble::Refused(format!(
             "Zeno has no adapter for {name:?}, so there is nothing to install. It has one for \
-             {}; every other harness is read off its screen (`zeno docs harnesses`), and a \
-             harness directory with an adapter.toml in ~/.zeno/harnesses/ adds one \
-             (`zeno harness list` shows each harness's adapter).",
+             {}. A directory of your own in ~/.zeno/harnesses/ adds another harness, and an \
+             adapter.toml in it gives that one an adapter (`zeno docs harnesses`; \
+             `zeno harness list` shows each harness's adapter).",
             known.join(", ")
         ))
     })

@@ -92,7 +92,8 @@ pub(super) fn agent_changing(
     };
     let awaited =
         helper_group.is_some().then(|| (terminal.session_id.clone(), terminal.resume.take()));
-    let mut unsaved = replaced && agent_left(record, terminal, pane, agent);
+    let unread = harness_gone(record, manifests);
+    let mut unsaved = replaced && agent_left(record, terminal, pane, agent, unread);
     if let Some((session_id, resume)) = awaited {
         terminal.session_id = session_id;
         terminal.resume = resume;
@@ -132,6 +133,15 @@ pub(super) fn agent_changing(
     }
     terminal.session_name.agent_changed(pane, replaced, record.name.as_deref());
     unsaved
+}
+
+/// Whether no manifest has rules for the harness of `record`'s agent, as after a handoff from a
+/// daemon that shipped one this does not. Its program can still be at work: only what reads it has
+/// gone.
+pub(super) fn harness_gone(record: &proto::Pane, manifests: Option<&Manifests>) -> bool {
+    manifests.zip(record.harness.as_deref()).is_some_and(|(manifests, harness)| {
+        manifests.source(&zeno_detect::Agent::new(harness)).is_none()
+    })
 }
 
 /// The pane's foreground group, when what it runs is one of its harness's helpers, started by a
@@ -313,12 +323,14 @@ fn agent_crashed(
 /// ended is coming back in its session, so until then the pane's record goes on showing it.
 ///
 /// An agent whose shell says it ended abnormally is written down as crashed
-/// ([`crash::crashed`]), with its resume kept past that time for a restart.
+/// ([`crash::crashed`]), with its resume kept past that time for a restart. Not one that is only
+/// `unread` ([`harness_gone`]), which has not ended.
 fn agent_left(
     record: &mut proto::Pane,
     terminal: &mut TerminalPane,
     name: &str,
     replaced_by: Option<&str>,
+    unread: bool,
 ) -> bool {
     record.facts = None;
     record.session_transcript = None;
@@ -337,7 +349,7 @@ fn agent_left(
     let mut ending = Ending::Unsaid;
     terminal.io.screen().program_status.command(|command| {
         ending = command.agent_left(now_ms, run_is_one_command);
-        if restarting || replaced_by.is_some() {
+        if restarting || replaced_by.is_some() || unread {
             command.forget_owed_status();
             ending = Ending::Unsaid;
         }

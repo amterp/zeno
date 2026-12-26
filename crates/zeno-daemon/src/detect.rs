@@ -916,7 +916,7 @@ impl Detection {
         };
         // The daemon that handed this pane over can have shipped a harness this one does not. With
         // no rules left to read it by, its agent would settle as idle, whatever it is doing.
-        let unknown = |agent: &Agent| manifests.agent_named(agent.id()).is_none();
+        let unknown = |agent: &Agent| manifests.source(agent).is_none();
         if reset || self.detector.agent().is_some_and(unknown) {
             self.detector.reset();
         }

@@ -74,7 +74,7 @@ pub const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "harnesses",
-        about: "what Zeno gets from Claude Code, Codex and every other harness",
+        about: "the harnesses Zeno ships, what it gets from each, and adding another",
         text: include_str!("../../../docs/cli/harnesses.md"),
     },
     Topic {

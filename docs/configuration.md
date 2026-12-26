@@ -817,7 +817,7 @@ path = "widgets"               # optional: the directory of the repository the p
 commit = "0123456789abcdef0123456789abcdef01234567"    # the whole commit id it is pinned to
 branch = "main"                # optional: what `update` follows; the source's default otherwise
 auto_update = true             # optional, off by default: update it each time Zeno launches
-replaces = ["pi"]              # optional: Zeno's own harnesses and plugins it may replace
+replaces = ["codex"]           # optional: Zeno's own harnesses and plugins it may replace
 ```
 
 A package whose name has its author's namespace is one block with the name in quotes,
