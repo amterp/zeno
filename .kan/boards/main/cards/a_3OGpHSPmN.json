@@ -1,0 +1,37 @@
+{
+  "_v": 4,
+  "alias": "a-daemon-handover-is",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3OHCT7RVW",
+      "body": "Through the app, 0.39.2 to 0.39.3-dev was refused in 5 of 12 runs (upgrade-test 3 of 4, the same steps by hand 2 of 8). Asking again with 'zeno-daemon replace' succeeded both times it was tried after a refusal, with every pane and process kept. Agent-approved under the first test: it fixes a defect.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798296900695
+    },
+    {
+      "id": "c_3OHjqdalv",
+      "body": "Fixed on main: 880da6298 (the sending daemon waits for room) and 53340c60b (the app asks an older daemon again).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798298183792
+    }
+  ],
+  "created_at_millis": 1798296009919,
+  "creator": "Alexander Terp",
+  "description": "On macOS a Unix stream socket with fewer than 16 bytes of room answers sendmsg with EMSGSIZE at once when the message carries a descriptor, on a blocking socket too, where plain bytes would wait. The handover sends each pane's terminal straight after the last pane's scrollback, so a new daemon that is slow to read leaves the socket full, and the old daemon gives up on the whole handover: 'could not send pane p2yt66x1hr's terminal: Message too long (os error 40)'.\n\nSeen 2026-12-26 in tools/upgrade-test from 0.39.2 to main at e4b1c2573. The same test passed the night before, and 12 handovers of 15 panes each from 0.38.1 passed.\n\nImpact: no pane is lost, and the old daemon goes on serving all of them. The app asks once per launch, so the person runs a new app on an old daemon until they open Zeno again or run 'zeno-daemon replace'.\n\nThe bug is in the daemon that hands over, so a fix helps upgrades from the version that has it.\n\nFix: in crates/zeno-daemon/src/handoff/fds.rs, wait for room and send again, within the socket's write timeout. Test: fill a socket pair, send a descriptor, and drain the other end from a thread.",
+  "id": "a_3OGpHSPmN",
+  "position": "Ycm",
+  "provenance": "agent-approved",
+  "title": "A daemon handover is refused when the socket to the new daemon is full as a pane's terminal is sent",
+  "type": "bug",
+  "updated_at_millis": 1798298184223,
+  "history": [
+    {"field":"column","value":"next","at":1798296009919},
+    {"field":"column","value":"in-progress","at":1798296905944},
+    {"field":"column","value":"done","at":1798298184223}
+  ]
+}
