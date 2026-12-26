@@ -3849,7 +3849,10 @@ public enum Core {
     case .rosterChanged(let changed):
       let roster = Roster(changed)
       let cost = ApplyCost()
-      window(for: event)?.apply(roster)
+      if let target = window(for: event) {
+        target.apply(roster)
+        EmptiedWindow.rosterArrived(for: target, roster: roster)
+      }
       info(
         "roster.received",
         cost.fields.merging(

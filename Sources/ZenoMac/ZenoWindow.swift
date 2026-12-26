@@ -395,18 +395,14 @@ public final class ZenoWindow: NSObject {
     }
     sidebar.onPaneArranged = { [weak self] pane, onto in
       guard let self else { return }
-      speaking {
-        Core.arrange(pane: pane, onto: onto) { [weak self] why in
-          if let why { self?.tell(PaneRefusal.move, why) }
-        }
+      Self.dropPane(pane, onto: onto, in: name) { [weak self] why in
+        if let why { self?.tell(PaneRefusal.move, why) }
       }
     }
     sidebar.onPaneGrouped = { [weak self] pane, tab in
       guard let self else { return }
-      speaking {
-        Core.arrange(pane: pane, intoTab: tab) { [weak self] why in
-          if let why { self?.tell(PaneRefusal.move, why) }
-        }
+      Self.dropPane(pane, intoTab: tab, in: name) { [weak self] why in
+        if let why { self?.tell(PaneRefusal.move, why) }
       }
     }
     // The same request `zeno tab move` and `zeno tab reorder` send, naming this window by
@@ -421,10 +417,8 @@ public final class ZenoWindow: NSObject {
         }
       Core.info("tab.dropped", ["tab": tab, "before": before, "after": after])
       guard let self else { return }
-      speaking {
-        Core.moveTab(tab, to: "", before: before, after: after) { [weak self] why in
-          if let why { self?.tell(TabRefusal.move, why) }
-        }
+      Self.dropTab(tab, before: before, after: after, in: name) { [weak self] why in
+        if let why { self?.tell(TabRefusal.move, why) }
       }
     }
     // Both halves name their subject outright rather than leaving it to whatever has the
@@ -1496,6 +1490,45 @@ extension ZenoWindow: ShellWindow {
   @discardableResult
   func speaking<T>(_ body: () throws -> T) rethrows -> T {
     try Core.speaking(for: name, body)
+  }
+
+  static func dropPane(
+    _ pane: PaneKey, onto: PaneKey, in window: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
+    let emptied = EmptiedWindow.byMoving(pane, to: window)
+    Core.speaking(for: window) {
+      Core.arrange(pane: pane, onto: onto) { why in
+        if why == nil { emptied?.finish() }
+        then(why)
+      }
+    }
+  }
+
+  static func dropPane(
+    _ pane: PaneKey, intoTab tab: String, in window: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
+    let emptied = EmptiedWindow.byMoving(pane, to: window)
+    Core.speaking(for: window) {
+      Core.arrange(pane: pane, intoTab: tab) { why in
+        if why == nil { emptied?.finish() }
+        then(why)
+      }
+    }
+  }
+
+  static func dropTab(
+    _ tab: String, before: String, after: String, in window: String,
+    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  ) {
+    let emptied = EmptiedWindow.byMoving(tab: tab, to: window)
+    Core.speaking(for: window) {
+      Core.moveTab(tab, to: "", before: before, after: after) { why in
+        if why == nil { emptied?.finish() }
+        then(why)
+      }
+    }
   }
 }
 
