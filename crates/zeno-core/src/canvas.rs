@@ -665,11 +665,12 @@ fn is_network_url(url: &str) -> bool {
         })
 }
 
-/// Standard lowercase HTML element names allowed through raw in Markdown. Unknown tags such as
+/// Standard HTML element names allowed through raw in Markdown. Unknown tags such as
 /// `Vec<String>` or `Option<i32>` are escaped as text instead of disappearing in the web view.
 const KNOWN_HTML_TAGS: &[&str] = &[
     "a",
     "abbr",
+    "acronym",
     "address",
     "area",
     "article",
@@ -679,12 +680,14 @@ const KNOWN_HTML_TAGS: &[&str] = &[
     "base",
     "bdi",
     "bdo",
+    "big",
     "blockquote",
     "body",
     "br",
     "button",
     "canvas",
     "caption",
+    "center",
     "cite",
     "code",
     "col",
@@ -696,6 +699,7 @@ const KNOWN_HTML_TAGS: &[&str] = &[
     "details",
     "dfn",
     "dialog",
+    "dir",
     "div",
     "dl",
     "dt",
@@ -704,6 +708,7 @@ const KNOWN_HTML_TAGS: &[&str] = &[
     "fieldset",
     "figcaption",
     "figure",
+    "font",
     "footer",
     "form",
     "h1",
@@ -730,10 +735,13 @@ const KNOWN_HTML_TAGS: &[&str] = &[
     "main",
     "map",
     "mark",
+    "marquee",
+    "math",
     "menu",
     "meta",
     "meter",
     "nav",
+    "nobr",
     "noscript",
     "object",
     "ol",
@@ -758,6 +766,7 @@ const KNOWN_HTML_TAGS: &[&str] = &[
     "small",
     "source",
     "span",
+    "strike",
     "strong",
     "style",
     "sub",
@@ -776,12 +785,26 @@ const KNOWN_HTML_TAGS: &[&str] = &[
     "title",
     "tr",
     "track",
+    "tt",
     "u",
     "ul",
     "var",
     "video",
     "wbr",
 ];
+
+fn is_known_tag_name(name: &str) -> bool {
+    if KNOWN_HTML_TAGS.binary_search(&name).is_ok() {
+        return true;
+    }
+    // Accept all-uppercase HTML tags of at least two letters (`<BR>`, `<DIV>`) while keeping
+    // single-letter (`Vec<S>`) and mixed-case (`Vec<String>`) generic type arguments escaped.
+    if name.len() >= 2 && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) {
+        let lower = name.to_ascii_lowercase();
+        return KNOWN_HTML_TAGS.binary_search(&lower.as_str()).is_ok();
+    }
+    false
+}
 
 fn is_known_html(raw: &str) -> bool {
     let trimmed = raw.trim_start_matches(is_html_whitespace);
@@ -794,24 +817,95 @@ fn is_known_html(raw: &str) -> bool {
     let rest = rest.strip_prefix('/').unwrap_or(rest);
     let end =
         rest.find(|c: char| is_html_whitespace(c) || matches!(c, '/' | '>')).unwrap_or(rest.len());
-    KNOWN_HTML_TAGS.binary_search(&&rest[..end]).is_ok()
+    is_known_tag_name(&rest[..end])
+}
+
+/// Tracks open `<svg>` and `<math>` containers so their child elements (`<path>`, `<mi>`, etc.)
+/// pass through raw even when pulldown-cmark splits them across inline or block HTML events.
+fn update_raw_container_depth(raw: &str, depth: &mut usize) {
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        if raw[i..].starts_with("<!--") {
+            if let Some(end) = raw[i + 4..].find("-->") {
+                i += 4 + end + 3;
+                continue;
+            }
+            break;
+        }
+        let mut cursor = i + 1;
+        let closing = cursor < bytes.len() && bytes[cursor] == b'/';
+        if closing {
+            cursor += 1;
+        }
+        let name_start = cursor;
+        while cursor < bytes.len()
+            && !is_html_whitespace(bytes[cursor] as char)
+            && !matches!(bytes[cursor], b'/' | b'>')
+        {
+            cursor += 1;
+        }
+        let name = &raw[name_start..cursor];
+        let is_raw_container = is_known_tag_name(name)
+            && (name.eq_ignore_ascii_case("svg") || name.eq_ignore_ascii_case("math"));
+        if !is_raw_container {
+            i = cursor.max(i + 1);
+            continue;
+        }
+        let mut quote: Option<u8> = None;
+        let mut tag_end = cursor;
+        while tag_end < bytes.len() {
+            let b = bytes[tag_end];
+            if let Some(q) = quote {
+                if b == q {
+                    quote = None;
+                }
+            } else if b == b'"' || b == b'\'' {
+                quote = Some(b);
+            } else if b == b'>' {
+                break;
+            }
+            tag_end += 1;
+        }
+        if closing {
+            *depth = depth.saturating_sub(1);
+        } else {
+            let before_end = raw[cursor..tag_end].trim_end_matches(is_html_whitespace);
+            if !before_end.ends_with('/') {
+                *depth += 1;
+            }
+        }
+        i = (tag_end + 1).min(bytes.len());
+    }
 }
 
 fn escape_unknown_html<'a>(
     events: impl Iterator<Item = Event<'a>>,
 ) -> impl Iterator<Item = Event<'a>> {
     let mut html_block_known: Option<bool> = None;
+    let mut raw_container_depth: usize = 0;
     events.map(move |event| match event {
         Event::Start(Tag::HtmlBlock) | Event::End(TagEnd::HtmlBlock) => {
             html_block_known = None;
             event
         }
         Event::Html(raw) => {
-            let known = *html_block_known.get_or_insert_with(|| is_known_html(&raw));
-            if known { Event::Html(raw) } else { Event::Text(raw) }
+            let known = *html_block_known
+                .get_or_insert_with(|| raw_container_depth > 0 || is_known_html(&raw));
+            if known {
+                update_raw_container_depth(&raw, &mut raw_container_depth);
+                Event::Html(raw)
+            } else {
+                Event::Text(raw)
+            }
         }
         Event::InlineHtml(raw) => {
-            if is_known_html(&raw) {
+            if raw_container_depth > 0 || is_known_html(&raw) {
+                update_raw_container_depth(&raw, &mut raw_container_depth);
                 Event::InlineHtml(raw)
             } else {
                 Event::Text(raw)
