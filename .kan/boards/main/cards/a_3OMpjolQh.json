@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-conversation-that",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3OMplGu7U",
+      "body": "Agent-approved under the first test: it fixes a defect.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798310327501
+    }
+  ],
+  "created_at_millis": 1798310326760,
+  "creator": "Alexander Terp",
+  "description": "`aConversationComesBackWhereItWasLeft` (`Tests/ZenoMacTests/ConversationTests.swift`) fails often on 0.40.0: 5 of 8 runs on the released commit, on a Mac at a load of about 10. It passed in the release's own gate. The case with one very long message, `[8, 90, 8]`, is the one that fails when it runs alone.\n\nIt is not the test's timing. After the conversation has come back to where it was left, `thread.isAt(left)` is true and `thread.atEnd` is also true, and both stayed that way for the 600 ms it was watched, in 8 of 8 runs.\n\nSo the app can believe that the end is on screen while the reader is further up. By the code, that has three effects:\n\n- the next message scrolls the reader to the end, which is what keeping the place was meant to stop\n- the \"New messages below\" button does not show\n- the core is told that the end was seen\n\nLikely cause, not confirmed: `atEnd` is told by a marker at the end of the thread, through `onGeometryChange` and `onDisappear`. The thread is drawn at its end first and then scrolled back, and neither seems to fire when the marker leaves in that jump.\n\nNot checked: whether it happens in a window that is on screen, and whether reading a message is recorded wrongly.\n\nDone when the test passes 50 times in a row, on its own and in the whole suite.",
+  "id": "a_3OMpjolQh",
+  "position": "Zz",
+  "provenance": "agent-approved",
+  "title": "A conversation that comes back where it was left can still count as being at its end",
+  "type": "bug",
+  "updated_at_millis": 1798310327501,
+  "history": [
+    {"field":"column","value":"next","at":1798310326760}
+  ]
+}
