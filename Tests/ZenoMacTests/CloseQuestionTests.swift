@@ -51,8 +51,10 @@ struct CloseQuestionTests {
   }
 
   @MainActor
-  @Test("a pane close confirms the helpers named by each refusal", .ownsTheSeam)
-  func aCloseConfirmsTheDaemonsHelpers() async throws {
+  @Test(
+    "a pane close confirms the helpers named by each refusal", .ownsTheSeam,
+    arguments: [false, true])
+  func aCloseConfirmsTheDaemonsHelpers(parentHasAgent: Bool) async throws {
     _ = NSApplication.shared
     let renderer = try sharedRenderer(installAsCurrent: false)
     let parent = PaneKey(daemon: "laptop", pane: "parent")
@@ -89,37 +91,46 @@ struct CloseQuestionTests {
         tabs: [
           Roster.Tab(
             id: "t1", place: 1, label: "work", onScreen: true,
-            panes: [Roster.Pane(key: parent, label: "parent", onScreen: true)])
+            panes: [
+              Roster.Pane(
+                key: parent, label: "parent", onScreen: true, agent: parentHasAgent ? "claude" : "")
+            ])
         ], machines: [], numbering: .panes))
 
-    func confirm(hearing names: String) throws {
-      let view = try #require(shell.window.attachedSheet?.contentView)
-      func views(_ root: NSView) -> [NSView] {
-        [root] + root.subviews.flatMap(views)
-      }
-      let contents = views(view)
-      #expect(
-        contents.compactMap { ($0 as? NSTextField)?.stringValue }.contains {
+    func views(_ root: NSView) -> [NSView] {
+      [root] + root.subviews.flatMap(views)
+    }
+    func confirm(hearing names: String) async throws {
+      await until("the close question saying \(names)") {
+        guard let view = shell.window.attachedSheet?.contentView else { return false }
+        return views(view).compactMap { ($0 as? NSTextField)?.stringValue }.contains {
           $0.contains(names)
-        })
+        }
+      }
+      let view = try #require(shell.window.attachedSheet?.contentView)
       let button = try #require(
-        contents.compactMap { $0 as? NSButton }.first { $0.title == "Close Pane" })
+        views(view).compactMap { $0 as? NSButton }.first { $0.title == "Close Pane" })
       button.performClick(nil)
     }
 
+    func closes() -> [Zeno_ClosePane] {
+      recording.requests.compactMap { request in
+        guard case .closePane(let close) = request.payload else { return nil }
+        return close
+      }
+    }
+
     shell.close(pane: parent)
-    await settled()
-    try confirm(hearing: "reviewer")
-    await settled()
-    try confirm(hearing: "reviewer, builder")
+    if parentHasAgent { try await confirm(hearing: "interrupts its work") }
+    shell.close(pane: parent)
+    try await confirm(hearing: "reviewer")
+    shell.close(pane: parent)
+    try await confirm(hearing: "reviewer, builder")
+    await until("the confirmed close to be sent") { closes().count == 3 }
     await settled()
     #expect(shell.window.attachedSheet == nil)
-    let closes = recording.requests.compactMap { request -> Zeno_ClosePane? in
-      guard case .closePane(let close) = request.payload else { return nil }
-      return close
-    }
-    #expect(closes.map(\.acceptedHelpers) == [[], ["p1"], ["p1", "p2"]])
-    #expect(closes.map(\.paneID) == [parent.pane, parent.pane, parent.pane])
+    #expect(closes().map(\.acceptedHelpers) == [[], ["p1"], ["p1", "p2"]])
+    #expect(closes().map(\.paneID) == [parent.pane, parent.pane, parent.pane])
   }
 
   @Test("a pane the roster has not listed closes at once rather than not at all")
