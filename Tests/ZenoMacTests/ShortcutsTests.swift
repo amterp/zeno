@@ -45,7 +45,7 @@ struct ShortcutsTests {
       bindings: [Core.Binding(action: "show_shortcuts", key: "Slash", modifiers: ["super"])])
 
     #expect(app.helpMenu?.title == "Help")
-    #expect(app.helpMenu?.items.contains { $0.title == "zeno Shortcuts" } == true)
+    #expect(app.helpMenu?.items.contains { $0.title == "Zeno Shortcuts" } == true)
   }
 
   @MainActor
@@ -60,7 +60,7 @@ struct ShortcutsTests {
     #expect(listed.contains("Cut"))
     #expect(listed.contains("Copy"))
     #expect(listed.contains("Paste"))
-    #expect(listed.contains("Quit zeno"))
+    #expect(listed.contains("Quit Zeno"))
   }
 
   @MainActor

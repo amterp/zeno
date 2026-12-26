@@ -493,7 +493,7 @@ def the_release_says_what_changed_and_how_to_install_it(checkout):
 
 Apple Silicon, macOS 26.4 or newer. Notarized and stapled.
 
-This is a nightly release. [How to be given these](https://github.com/amterp/zeno/blob/main/docs/configuration.md#release-tracks) by **Upgrade zeno** and `zeno upgrade`.
+This is a nightly release. [How to be given these](https://github.com/amterp/zeno/blob/main/docs/configuration.md#release-tracks) by **Upgrade Zeno** and `zeno upgrade`.
 Zeno 0.39.2 and earlier refuse a `config.toml` that names a release track, so read that first.
 
 sha256 `{sha}`

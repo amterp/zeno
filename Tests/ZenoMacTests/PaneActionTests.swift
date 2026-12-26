@@ -460,7 +460,7 @@ struct AppMenuTests {
     let app = menu.items.first?.submenu
     let titles = app?.items.map(\.title) ?? []
 
-    #expect(titles == ["Quit zeno, Leaving Sessions Running", "Quit zeno and Close Sessions…"])
+    #expect(titles == ["Quit Zeno, Leaving Sessions Running", "Quit Zeno and Close Sessions…"])
     // ⌘Q stays on the one that costs nothing. The destructive item ships unbound, because the
     // reflex it exists to interrupt is a keystroke.
     #expect(app?.items.first?.keyEquivalent == "q")
@@ -482,8 +482,8 @@ struct AppMenuTests {
 
     #expect(
       titles == [
-        "Upgrade zeno", "", "Quit zeno, Leaving Sessions Running",
-        "Quit zeno and Close Sessions…",
+        "Upgrade Zeno", "", "Quit Zeno, Leaving Sessions Running",
+        "Quit Zeno and Close Sessions…",
       ])
   }
 
@@ -497,7 +497,7 @@ struct AppMenuTests {
         Core.Binding(action: "show_shortcuts", key: "Slash", modifiers: ["super"]),
       ])
     let help = try #require(menu.items.first { $0.submenu?.title == "Help" }?.submenu)
-    #expect(help.items.map(\.title) == ["Set Up Zeno…", "Zeno Tour", "zeno Shortcuts"])
+    #expect(help.items.map(\.title) == ["Set Up Zeno…", "Zeno Tour", "Zeno Shortcuts"])
     let tour = help.items[1]
     #expect(tour.action == #selector(ZenoWindow.runBoundPluginAction(_:)))
     #expect(tour.representedObject as? String == "tour.start")
@@ -1015,7 +1015,7 @@ struct AppMenuTests {
     let menu = AppMenu.build(target: NSApplication.shared, bindings: AppMenuTests.published)
 
     let titles = menu.items.compactMap { $0.submenu?.items.map(\.title) }.flatMap { $0 }
-    #expect(titles.contains("Quit zeno, Leaving Sessions Running"))
+    #expect(titles.contains("Quit Zeno, Leaving Sessions Running"))
     #expect(titles.contains("Paste"))
     #expect(titles.contains("Split Right"))
     // Copy went missing for as long as a pane's selection was believed to live in the

@@ -67,7 +67,7 @@ cask "zeno" do
   ]
 
   caveats <<~EOS
-    To upgrade, choose Upgrade zeno in the app menu or run `zeno upgrade`, which
+    To upgrade, choose Upgrade Zeno in the app menu or run `zeno upgrade`, which
     keep the old app so that you can go back to it. `brew upgrade` works too, and
     deletes the old app.
 

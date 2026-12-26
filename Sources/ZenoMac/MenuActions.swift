@@ -25,7 +25,7 @@ public enum MenuActions {
     /// quitting lives in the app menu on this platform, and an item about quitting that sat
     /// under "Window" would be somewhere nobody looks. It is still an action, published and
     /// rebindable like every other, rather than a second hard-wired item beside the first.
-    case app = "zeno"
+    case app = "Zeno"
     case window = "Window"
     case tab = "Tab"
     case pane = "Pane"
@@ -280,17 +280,17 @@ public enum MenuActions {
     "set_up_zeno": Described(
       title: "Set Up Zeno…", selector: #selector(ZenoWindow.setUpZeno(_:)), group: .help),
     "show_shortcuts": Described(
-      title: "zeno Shortcuts", selector: #selector(ZenoWindow.showShortcuts(_:)),
+      title: "Zeno Shortcuts", selector: #selector(ZenoWindow.showShortcuts(_:)),
       group: .help),
     // No ellipsis, because it asks nothing first: the release installer changes nothing when
     // Zeno is up to date, and the quit it makes costs nothing, since the daemon keeps every pane.
     "upgrade_zeno": Described(
-      title: "Upgrade zeno", selector: #selector(ZenoWindow.upgradeZeno(_:)), group: .app),
+      title: "Upgrade Zeno", selector: #selector(ZenoWindow.upgradeZeno(_:)), group: .app),
     // The ellipsis is the platform's promise that this asks before it does anything, which
     // matters more here than on the two rename items: it is the only thing in this menu that
     // ends somebody's work.
     "quit_and_close_sessions": Described(
-      title: "Quit zeno and Close Sessions…",
+      title: "Quit Zeno and Close Sessions…",
       selector: #selector(ZenoWindow.quitAndCloseSessions(_:)), group: .app),
   ]
 }

@@ -157,9 +157,9 @@ public enum PaneAppearance {
     hasPane: Bool, health: String, detail: String, daemon: String = "",
     problem: String? = nil, rendererCheck: Bool = false, unseenProblems: Int = 0
   ) -> String {
-    if rendererCheck { return "zeno (renderer check - keyboard not connected)" }
-    if let problem, !hasPane { return "zeno - \(problem)" }
-    let title = hasPane ? "zeno" : "zeno - no panes"
+    if rendererCheck { return "Zeno (renderer check - keyboard not connected)" }
+    if let problem, !hasPane { return "Zeno - \(problem)" }
+    let title = hasPane ? "Zeno" : "Zeno - no panes"
     let status = daemonStatus(health: health, detail: detail, daemon: daemon)
     return title + (status.map { " · \($0)" } ?? "") + counted(problems: unseenProblems)
   }

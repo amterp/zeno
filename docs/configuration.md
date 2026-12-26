@@ -324,7 +324,7 @@ Quiet Pane stops that pane raising anything for you, and is checked in the menu 
 (`zeno docs agents`, "Out of sight").
 
 `upgrade_zeno` is the eleventh: it is reached for once a release, and a chord for it would be
-taken from something used every day. Upgrade zeno in the app menu and `zeno upgrade` are the
+taken from something used every day. Upgrade Zeno in the app menu and `zeno upgrade` are the
 same act (`zeno docs overview`, "Upgrading").
 
 `restart_agent` is the twelfth. It ends the agent in the pane the keyboard is on and resumes its
@@ -610,7 +610,7 @@ A cmd-click on a custom URL rule obeys the setting because the rule builds its d
 template. Clicking a URL printed in the terminal opens the address you clicked. Existing URL
 canvases follow `canvas_policy` when loading pages.
 
-<a id="release-tracks"></a>`release_track` decides which releases **Upgrade zeno** and `zeno upgrade`
+<a id="release-tracks"></a>`release_track` decides which releases **Upgrade Zeno** and `zeno upgrade`
 install. Every release starts as a nightly, and one that holds up for several days is promoted to
 stable, as the same download. `"stable"`, the default, installs only promoted ones. `"nightly"`
 installs the newest release, promoted or not. The next upgrade follows the saved setting, with no
