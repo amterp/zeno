@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3NJRm1X1e",
@@ -18,21 +18,25 @@
       "body": "2026-12-25, answers on the mock. It covers the settings people are likely to change; advanced ones stay in the file, and a button opens it. Sections run down the side. A change goes to whichever file sets the value now, included files among them. A person's own harness directories get a group under Agents. Still open: whether Agents lists every harness Zeno knows or only used ones and the person's own, and whether adding a machine (host, name, color, with an SSH check before anything is written) is right as mocked.",
       "author": "Alexander Terp",
       "created_at_millis": 1798250202997
+    },
+    {
+      "id": "c_3Nxqmc1R6",
+      "body": "2026-12-25, the design is settled, so this is approved to build. Agents lists the harnesses a person has used and every one of their own. Machines lists what is attached, with a color for each, and says to add one through an agent or a [[daemon]] block: a form would have to handle SSH setup, and someone doing that by hand can edit the file. The slow-machine limits stay in the file only.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798250784782
     }
   ],
   "created_at_millis": 1798090523933,
   "creator": "Alexander Terp",
   "description": "Somebody new to Zeno looks for its settings where other Mac apps keep them: Settings… in the app menu, on cmd+,. Zeno has neither, and the omni bar finds nothing for \"settings\", \"preferences\" or \"theme\". The only clue in the app is the Appearance page of Help \u003e Set Up Zeno, which names the path of `config.toml`.\n\nSmallest useful version: a Settings… item on cmd+, that opens `config.toml` in the person's editor, writing a commented one first if there is none, and the same action in the omni bar.\n\nThis is a new action and a new default key, so it needs the owner's approval. Recommendation: build it. Found by QA on 2026-12-23 (f004).",
   "id": "a_3Msbf5yVR",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b4S",
-  "provenance": "human-raised",
+  "position": "a0",
+  "provenance": "approved",
   "title": "A settings window, on cmd+, and in the app menu",
   "type": "feature",
-  "updated_at_millis": 1798250202997,
+  "updated_at_millis": 1798250789353,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1798090523933}
+    {"field":"column","value":"backlog-hi","at":1798090523933},
+    {"field":"column","value":"in-progress","at":1798250789353}
   ]
 }
