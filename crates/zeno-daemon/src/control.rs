@@ -1284,6 +1284,7 @@ fn hung_up(stream: &UnixStream) -> bool {
 fn answer_later(shared: &Arc<Shared>, outbox: &Outbox, restarting: Restarting, answered: Answered) {
     let (shared, outbox) = (Arc::clone(shared), outbox.clone());
     let name = format!("restart {}", restarting.pane);
+    let (pane, helper) = (restarting.pane.clone(), restarting.helper);
     let started = std::thread::Builder::new().name(name).spawn({
         let outbox = outbox.clone();
         let shared = Arc::clone(&shared);
@@ -1297,7 +1298,11 @@ fn answer_later(shared: &Arc<Shared>, outbox: &Outbox, restarting: Restarting, a
             "the daemon could not start a thread to restart the agent ({error}), so nothing was \
              done"
         ));
-        answer(&shared.lock(), &outbox, reply, answered);
+        let mut session = shared.lock();
+        if let Some(group) = helper {
+            session.helper_not_ended(&pane, group);
+        }
+        answer(&session, &outbox, reply, answered);
     }
 }
 
