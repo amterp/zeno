@@ -27,6 +27,8 @@ final class OverlayTestWindow: OverlayTargets {
   /// How many message cards fit before the rest fold.
   var messagesThatFit = Int.max
   var reserved: [Zeno_OverlayReserved] = []
+  /// Optional override for laying out cards when a test moves corners or simulates folding.
+  var customLayout: ((Zeno_LayoutOverlays) -> Zeno_OverlayLayout)?
 
   init() {
     window.isReleasedWhenClosed = false
@@ -47,7 +49,7 @@ final class OverlayTestWindow: OverlayTargets {
     host.requests = OverlayRequests(
       layout: { [unowned self] request in
         asked.append(request)
-        return place(request)
+        return customLayout?(request) ?? place(request)
       },
       respond: { [unowned self] in
         responses.append(($0, $1))
@@ -265,6 +267,7 @@ struct OverlayReplyTests {
     changed.revision = 1
     var window = Zeno_OverlayTarget()
     window.id = "window"
+    window.role = .window
     changed.targets = [window]
     changed.cards = cards
     fixture.host.apply(changed)
@@ -616,6 +619,109 @@ struct MessageCardTests {
       #expect(heightPt <= roomPt - 2 * 16, "with the find bar \(barTopPt) points down")
       #expect(heightPt > roomPt - 2 * 16 - 20, "the message has the room there is")
     }
+  }
+
+  @Test(
+    "a find bar outside the banner column does not shorten a banner, and folding keeps the column")
+  func aFindBarOutsideTheBannerColumnDoesNotShortenIt() throws {
+    var banner = aBanner("a", seq: 1)
+    var paragraph = Zeno_MarkdownBlock()
+    var run = Zeno_MarkdownRun()
+    run.text = String(repeating: "abcdefghij ", count: 400)
+    paragraph.paragraph.runs = [run]
+    banner.body = [paragraph]
+    let (fixture, banners, _) = messageWindow(banner)
+    defer { withExtendedLifetime(banners) {} }
+    fixture.host.view.setFrameSize(NSSize(width: 900, height: 600))
+    fixture.root.setFrameSize(NSSize(width: 900, height: 600))
+
+    // Find bar in the left pane (x: 8..300), outside the right-side banner column.
+    let leftBar = CGRect(x: 8, y: 200, width: 292, height: 42)
+    fixture.reserved = [OverlayGeometry.reserved(leftBar, for: .editor)]
+    fixture.host.layoutNow()
+    let heightPt = try #require(fixture.asked.last?.measured.first).heightPt
+    #expect(heightPt > 600 - 2 * 16 - 20, "left-pane find bar must not shorten right-side banner")
+    #expect(fixture.host.messageRoomPt == 600)
+
+    // Folding all banners (e.g. under an omni bar) keeps the remembered column without oscillating.
+    fixture.messagesThatFit = 0
+    let beforeFold = fixture.asked.count
+    fixture.host.layoutNow()
+    fixture.host.layoutNow()
+    #expect(fixture.host.messageRoomPt == 600, "folded banners keep their remembered column")
+    #expect(fixture.asked.count == beforeFold + 2, "no extra re-layout passes while folded")
+
+    // Changing the safe area clears the remembered column until a banner is placed again.
+    fixture.root.setFrameSize(NSSize(width: 900, height: 500))
+    fixture.host.view.setFrameSize(NSSize(width: 900, height: 500))
+    fixture.host.layoutNow()
+    #expect(fixture.host.messageRoomPt < 500, "new safe area clears the old column while folded")
+  }
+
+  @Test("changing banner corner while a find bar is open re-measures for the new column")
+  func liveBannerCornerChangeRespectsFindBar() throws {
+    var banner = aBanner("a", seq: 1)
+    var paragraph = Zeno_MarkdownBlock()
+    var run = Zeno_MarkdownRun()
+    run.text = String(repeating: "abcdefghij ", count: 400)
+    paragraph.paragraph.runs = [run]
+    banner.body = [paragraph]
+    let (fixture, banners, _) = messageWindow(banner)
+    defer { withExtendedLifetime(banners) {} }
+    fixture.host.view.setFrameSize(NSSize(width: 900, height: 600))
+    fixture.root.setFrameSize(NSSize(width: 900, height: 600))
+
+    let leftBar = CGRect(x: 8, y: 200, width: 292, height: 42)
+    fixture.reserved = [OverlayGeometry.reserved(leftBar, for: .editor)]
+
+    var onLeft = false
+    var lastLayout: Zeno_OverlayLayout?
+    fixture.customLayout = { request in
+      var layout = Zeno_OverlayLayout()
+      layout.revision = request.revision
+      layout.layoutEpoch = request.layoutEpoch
+      layout.placements = request.measured.map { measured in
+        var placement = Zeno_OverlayPlacement()
+        placement.id = measured.id
+        if onLeft {
+          if measured.heightPt > 342 {
+            placement.presentation = .folded
+          } else {
+            placement.presentation = .shown
+            placement.rect = .with {
+              $0.xPt = 16
+              $0.yPt = 250
+              $0.widthPt = measured.widthPt
+              $0.heightPt = measured.heightPt
+            }
+          }
+        } else {
+          placement.presentation = .shown
+          placement.rect = .with {
+            $0.xPt = 900 - measured.widthPt - 16
+            $0.yPt = 16
+            $0.widthPt = measured.widthPt
+            $0.heightPt = measured.heightPt
+          }
+        }
+        return placement
+      }
+      lastLayout = layout
+      return layout
+    }
+
+    fixture.host.layoutNow()
+    #expect(fixture.host.messageRoomPt == 600)
+
+    onLeft = true
+    fixture.host.refresh()
+    fixture.host.layoutNow()
+    #expect(fixture.host.messageRoomPt < 600)
+    #expect(lastLayout?.placements.first?.presentation == .shown)
+
+    onLeft = false
+    fixture.host.layoutNow()
+    #expect(fixture.host.messageRoomPt == 600)
   }
 
   @Test("a banner says that its message goes on whenever any of it is out of sight")
