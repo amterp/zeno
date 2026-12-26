@@ -175,7 +175,7 @@ message Request {
     // The shell's answer to a ScrollCanvasPage event.
     CanvasScrollAnswered canvas_scroll_answered = 347;
     // Separate from ClosePane so an older window cannot read a deferred close as immediate.
-    ClosePane close_after_turn = 350;
+    ClosePane close_after_turn = 351;
     ExpandLinkPreview expand_link_preview = 250;
     ReportLinkRules report_link_rules = 251;
     ReportCanvasScriptErrors report_canvas_script_errors = 240;
