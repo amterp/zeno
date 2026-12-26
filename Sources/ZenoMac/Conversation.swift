@@ -167,6 +167,10 @@ final class ConversationThread: ObservableObject {
   @Published private(set) var seenThrough: UInt64 = 0
   /// Whether the end of the thread is on screen.
   @Published private(set) var atEnd = false
+  private var endIsDrawn = false
+  /// What SwiftUI last reported, which it repeats only once it changes: an end that goes and comes
+  /// back is not reported again.
+  private var endOnScreen = false
   /// Counts what the core has sent, for the thread's end to say where it is again after each: the
   /// core forgets that when the conversation comes back on screen.
   private(set) var applied = 0
@@ -199,8 +203,19 @@ final class ConversationThread: ObservableObject {
     tellSoon()
   }
 
-  func endSeen(_ onScreen: Bool) {
-    if atEnd != onScreen { atEnd = onScreen }
+  func endMoved(onScreen: Bool) {
+    endOnScreen = onScreen
+    endChanged()
+  }
+
+  func endDrawn(_ drawn: Bool) {
+    endIsDrawn = drawn
+    endChanged()
+  }
+
+  private func endChanged() {
+    let seen = endIsDrawn && endOnScreen
+    if atEnd != seen { atEnd = seen }
     tellSoon()
   }
 
@@ -1004,9 +1019,10 @@ struct ConversationThreadView: View {
             .onGeometryChange(for: End.self) { [applied = thread.applied] in
               End(applied: applied, onScreen: Self.startIsOnScreen($0))
             } action: {
-              thread.endSeen($0.onScreen)
+              thread.endMoved(onScreen: $0.onScreen)
             }
-            .onDisappear { thread.endSeen(false) }
+            .onAppear { thread.endDrawn(true) }
+            .onDisappear { thread.endDrawn(false) }
             // Outermost: under `onGeometryChange`, `scrollTo` finds no id until the marker is drawn.
             .id(ThreadScroll.end)
         }

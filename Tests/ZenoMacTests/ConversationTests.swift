@@ -928,6 +928,74 @@ struct ConversationTests {
     #expect(thread.seenThrough == 21)
   }
 
+  /// The thread's scroll view, once its rows are taller than the window.
+  private func scroller(in view: NSView) -> NSScrollView? {
+    if let found = view as? NSScrollView,
+      found.documentView.map({ $0.frame.height > 600 }) == true
+    {
+      return found
+    }
+    return view.subviews.lazy.compactMap(scroller).first
+  }
+
+  /// Scrolls as a mouse does, `pt` toward the start or, below zero, the end. SwiftUI does not take
+  /// moving the clip view for somebody scrolling, and goes back to where it last scrolled itself.
+  private func turnWheel(over scrolled: NSScrollView, by pt: Int32) async throws {
+    let stepPt: Int32 = 100
+    for _ in 0..<(abs(pt) / stepPt) {
+      let turn = try #require(
+        CGEvent(
+          scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: pt.signum() * stepPt,
+          wheel2: 0, wheel3: 0))
+      scrolled.scrollWheel(with: try #require(NSEvent(cgEvent: turn)))
+      scrolled.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(5))
+    }
+  }
+
+  @Test(
+    "a conversation scrolled up and down again is at its end",
+    arguments: [[8, 90, 8], Array(repeating: 8, count: 12)])
+  func scrollingBackDownReachesTheEnd(lines: [Int]) async throws {
+    let recorder = ConversationRecorder()
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "g"), requests: recorder.requests)
+    pane.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    let window = NSWindow(
+      contentRect: pane.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = pane
+    let thread = pane.host.thread
+    var changed = Zeno_ConversationChanged()
+    changed.daemonID = "local"
+    changed.group = "g"
+    changed.rows = lines.enumerated().map { tallRow(UInt64($0 + 1), lines: $1) }
+    thread.apply(changed)
+    await until("the thread to open at its end") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.atEnd
+    }
+
+    let scrolled = try #require(scroller(in: pane))
+    try await turnWheel(over: scrolled, by: 900)
+    await until("the thread to notice it is not at its end") {
+      pane.layoutSubtreeIfNeeded()
+      return !thread.atEnd
+    }
+    try await turnWheel(over: scrolled, by: -5000)
+    await until("the thread to notice it is at its end again") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.atEnd
+    }
+
+    changed.rows.append(tallRow(UInt64(lines.count + 1)))
+    thread.apply(changed)
+    await until("a new message to be followed") {
+      pane.layoutSubtreeIfNeeded()
+      return thread.seenThrough == UInt64(lines.count + 1) && thread.atEnd
+    }
+  }
+
   @Test(
     "a conversation scrolled away from its end comes back where it was left",
     arguments: [[8, 90, 8], Array(repeating: 8, count: 12)])
@@ -948,14 +1016,6 @@ struct ConversationTests {
       changed.rows = rows
       changed.loading = loading
       thread.apply(changed)
-    }
-    func scroller(in view: NSView) -> NSScrollView? {
-      if let found = view as? NSScrollView,
-        found.documentView.map({ $0.frame.height > 600 }) == true
-      {
-        return found
-      }
-      return view.subviews.lazy.compactMap(scroller).first
     }
     // A message several screens long, whose row alone does not say where it was read, or many
     // short ones.
