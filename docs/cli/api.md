@@ -126,7 +126,8 @@ says so rather than answering nothing.
 ### msg.post
 
 Posts as `zeno msg post` does: as the human unless `as` names another participant, to the group
-it names or, naming none, the group the author and `to` share, made for it when there is none.
+it names or, naming none, the conversation holding only the author and `to`, made for it when there
+is none.
 Every post records the client's name from its Hello, shown beside the author as `Alex (@human) via
 lookout`. That name is attribution, not identity: any program can give any name. Since 0.8, a
 post Zeno made for a plugin, by `@zeno`, names that plugin in `via_plugin`
@@ -268,6 +269,16 @@ so asking again is safe without an operation id, until somebody reopens the pane
 again after that closes the reopened pane. The DONE answer carries `closed.reopen_until_ms`, the
 latest `pane.reopen` can bring the pane back, on the daemon's clock, and leaves it out when the
 pane is not remembered. A pane can be pushed out sooner, when 64 more close after it.
+
+Since 0.17, a plain close is refused while any of the pane's helpers, or a helper of theirs, is
+still working, and the answer's message names them. Close it again once they have finished, or hand
+them to another pane first with `pane.adopt`.
+
+Also since 0.17, `after_turn` closes the pane once its agent rests and its helpers have finished,
+as `zeno pane close --after-turn` does. DONE says the close is queued, with no `closed`, and the
+pane's PaneClosed event reports it when it happens. It needs an agent in the pane, is refused
+INVALID with `with_parent`, and is forgotten if the agent leaves or the daemon restarts. Welcome
+lists the option `pane.close.after_turn`.
 
 Since 0.8, `with_parent` closes the pane as part of its parent's closing, so reopening the parent
 reopens it, as a plugin's `pane:close{ with_parent = true }` does. It is refused `busy` unless the
@@ -471,7 +482,7 @@ with no pane runs on the daemon asked. The handler's `ctx.caller` is `api`.
 A core action runs in a Zeno window attached to the daemon asked, as `zeno action run` runs
 it: in the window showing its pane, else the one in front. An action that takes a pane never moves
 the person's keyboard. The focus actions, such as `core.next_pane` and `core.next_tab`, move it
-to another pane or tab while the person may be typing, as `zeno pane focus` and `zeno tab
+to another pane or tab while the person may be typing, as `zeno pane show --focus` and `zeno tab
 focus` do. A window on the daemon's own machine runs it before one attached over ssh. The daemon
 waits up to 10 seconds for the window to say what it did: DONE carries what the window noted as
 `stdout`, a window that refuses it answers REFUSED with its reason, and a window that does not
@@ -841,6 +852,10 @@ it, with its panes still running, and is ALREADY_SO for a hidden tab. `pane_set_
 far a pane's text is from the configured size, in whole points held to 64 either way, or steps it
 `larger` or `smaller`, or clears it with `reset`. Welcome lists the options
 `workspace.change.tab_hide` and `workspace.change.pane_set_font_size`.
+
+Since 0.17, `window_forget` removes a closed window and closes the idle shells in it, as `zeno
+window forget` does. It is refused while the window is open, or while a pane in it holds anything
+but an idle shell. Welcome lists the option `workspace.change.window_forget`.
 
 ## Other machines
 
