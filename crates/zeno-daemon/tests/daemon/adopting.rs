@@ -43,6 +43,30 @@ fn two_parents_and_a_helper(control: &mut Control) {
     quiet_helper(control, "h1", "m1", "t3");
 }
 
+#[test]
+fn a_fork_reporting_its_originals_session_name_keeps_the_originals_helpers_with_it() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    two_parents_and_a_helper(&mut control);
+    for (id, session) in [("m1", "original"), ("m2", "fork")] {
+        daemon.run_agent(id);
+        let report = pane_request::Report {
+            pane: id.into(),
+            harness: "claude".into(),
+            session: Some(session.into()),
+            session_name: Some("Shared title".into()),
+            ..Default::default()
+        };
+        expect(&mut control, pane(pane_request::Request::Report(report)), proto::Outcome::Done);
+    }
+
+    close(&mut control, "m2");
+    let held = snapshot(&mut control);
+    let helper = record(&held, "h1");
+    assert_eq!(helper.parent.as_deref(), Some("m1"));
+    assert!(!helper.parent_closed);
+}
+
 /// A hidden helper handed to another pane moves into a hidden tab made for that pane's helpers,
 /// and the tab it shared with no one closes. The new parent is written down, so a restart keeps
 /// it.
