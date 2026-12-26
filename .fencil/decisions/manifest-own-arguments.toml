@@ -24,3 +24,21 @@ reversibility = "two-way"
 answer = "By `own_arguments` in manifest.toml (detection engine 26), a list of first arguments beside `own_processes`, a list of names. A process named for the harness whose first argument is in the list is never the pane's agent, whatever its `ZENO_AGENT` says. When manifests load, a resume already recorded from such a helper is built again from the running agent, or, where no agent is running, loses the helper's argument and says in `uncarried` that the agent's own flags are not known. A pane whose helper was given the session's id, as a resume gives it, keeps that session while the helper runs, so `pane restart` ends the helper and resumes the agent; once the helper leaves, the session goes with it."
 why = "Claude Code runs its own binary again as `claude --computer-use-helper` in the agent's process group, so the name alone cannot tell the two apart, and a session was resumed as the helper. Naming the argument in Rust would break harness-catalog, and would leave a person's own harness without the fix. Rejected: repairing only new recordings, which would leave every session already saved wrong to come back as the helper."
 change = "After review: a pane running only the helper keeps its session only while that helper runs, and is told by the session id among the helper's arguments."
+
+[[revisions]]
+id = "9yner1t5"
+base = "oph64fww"
+date = 2026-12-26
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+By `own_arguments` in manifest.toml (detection engine 26), a list of first arguments beside `own_processes`, a list of names. A process named for the harness whose first argument is in the list is never the pane's agent, whatever its `ZENO_AGENT` says, and neither is what it starts unless that is named for an agent. A resume already recorded from such a helper is built again from the running agent. Where no agent is running it stays as recorded until it runs, then loses the helper's argument and says in `uncarried` that the agent's own flags are not known. A pane whose helper was given the session's id, as a resume gives it, keeps that session while the helper runs, so `pane restart` ends the helper and resumes the agent; once the helper leaves, the session goes with it.
+
+A pane whose resume is still the helper's gives way to a pane that ran the agent in the same session: a daemon restart brings it back as a shell that names the other pane, and restarting or reopening it is refused while the other is open. Between two panes that both ran only the helper, the first by name gets the session.'''
+why = '''
+Claude Code runs its own binary again as `claude --computer-use-helper` in the agent's process group, so the name alone cannot tell the two apart, and a session was resumed as the helper. Naming the argument in Rust would break harness-catalog, and would leave a person's own harness without the fix. Rejected: repairing only new recordings, which would leave every session already saved wrong to come back as the helper.
+
+Somebody whose pane came back as the helper may have resumed the session by hand in another pane and left the first open. Repairing the first then puts two agents in one conversation. The helper's argument, left in the saved resume, is what says which pane never ran the agent, with nothing added to the state file.'''
+change = "After review: a repaired resume could start a second agent in a session already recovered in another pane, so the repair now waits until the resume runs and gives way to that pane."

@@ -1453,6 +1453,9 @@ pub(crate) struct TerminalPane {
     /// The process group running one of the harness's helpers in place of the agent `resume` is
     /// for. The session is kept to be brought back only while that group has the terminal.
     pub(crate) helper_group: Option<i32>,
+    /// The session this pane came back without, another pane having come back in it
+    /// (`session::Session::gives_way`): asking to restart its agent says which.
+    pub(crate) gave_way_on: Option<String>,
     /// The resume of the agent that last left this pane, which the state file still holds
     /// (`session::RESUME_KEPT_AFTER_AGENT_LEFT`). Not handed over: a daemon that took the pane
     /// over saves it without one.
@@ -1828,6 +1831,7 @@ impl Pane {
                 crash_report: None,
                 resume_missed: None,
                 helper_group: None,
+                gave_way_on: None,
                 block: None,
                 blocked_since_ms: None,
                 answering: false,

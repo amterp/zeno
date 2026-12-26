@@ -42,6 +42,9 @@ pub(crate) fn look(shared: &Arc<Shared>, parents: &mut Parents) -> Duration {
         })
         .collect();
     let mut to_confirm = Vec::new();
+    if shared.lock().has_reopens() {
+        shared.await_manifests_to_resume();
+    }
     let (any_helpers, attended) = {
         let mut session = shared.lock();
         for (parent, number, machine) in reopened {

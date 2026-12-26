@@ -562,6 +562,9 @@ pub(crate) struct Resume {
     /// when the resume runs if the file has gone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) files: Vec<String>,
+    /// What a pane's record says it runs, where that is not `command` ([`Resume::starts_a_helper`]).
+    #[serde(skip)]
+    pub(crate) runs_as: Option<proto::SessionResume>,
 }
 
 /// Variables and their values, which say only their names when debug-printed.
@@ -597,7 +600,13 @@ impl Resume {
             "it was recorded from a helper process started with {helper}, so any flags the agent \
              itself had are not known"
         );
-        Some(Resume { command, uncarried: Some(uncarried), ..self.clone() })
+        Some(Resume { command, uncarried: Some(uncarried), runs_as: None, ..self.clone() })
+    }
+
+    /// Whether it holds such an argument. A pane keeps the resume that way until the agent runs
+    /// from it, which is what says that the pane last ran a helper in the agent's place.
+    pub(crate) fn starts_a_helper(&self, manifests: Option<&zeno_detect::Manifests>) -> bool {
+        manifests.is_some_and(|manifests| self.without_own_argument(manifests).is_some())
     }
 
     /// The resume as it can run now in `cwd`: less each flag naming a file that has gone, since
@@ -638,7 +647,10 @@ impl Resume {
 
     /// The resume as a pane's record carries it.
     pub(crate) fn record(&self) -> proto::SessionResume {
-        proto::SessionResume { command: self.command.clone(), uncarried: self.uncarried.clone() }
+        self.runs_as.clone().unwrap_or_else(|| proto::SessionResume {
+            command: self.command.clone(),
+            uncarried: self.uncarried.clone(),
+        })
     }
 }
 
