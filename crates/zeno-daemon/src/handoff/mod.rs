@@ -589,6 +589,8 @@ struct LiveState {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     helper_groups: HashMap<String, i32>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    gave_way: HashMap<String, persist::Resume>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     prompt_inputs: HashMap<String, PromptInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     doorbell: Option<SavedDoorbell>,
@@ -603,6 +605,7 @@ impl LiveState {
         Self {
             resumes_left: std::mem::take(&mut handing.resumes_left),
             helper_groups: std::mem::take(&mut handing.helper_groups),
+            gave_way: std::mem::take(&mut handing.gave_way),
             doorbell: Some(messages.save_doorbell()),
             prompt_inputs: handing
                 .panes
@@ -1257,6 +1260,7 @@ fn adopt_terminal(
     let resume = saved.resume.as_ref();
     let resume_left = live.resumes_left.remove(&record.pane).and_then(SavedResumeLeft::restore);
     let helper_group = live.helper_groups.remove(&record.pane);
+    let gave_way = live.gave_way.remove(&record.pane);
     let prompt_input = live.prompt_inputs.remove(&record.pane);
     let quiet_before_orphaned = saved.quiet_before_orphaned;
     let kept_after_parent_closed = saved.kept_after_parent_closed;
@@ -1287,6 +1291,7 @@ fn adopt_terminal(
             resume,
             resume_left,
             helper_group,
+            gave_way,
             prompt_input,
             crash_resume: saved.crash_resume.as_ref(),
             oldest_row: pane.oldest_row,

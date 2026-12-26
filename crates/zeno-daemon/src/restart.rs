@@ -285,6 +285,8 @@ pub(crate) struct Restarting {
     pub(crate) env: crate::persist::Environment,
     pub(crate) refuse_with_draft: bool,
     pub(crate) target: Live,
+    /// The agent's resume, when `line` runs that and the pane keeps one that starts a helper.
+    pub(crate) mended: Option<crate::persist::Resume>,
     /// The group of the helper being ended in its agent's place, when that is what the pane runs.
     pub(crate) helper: Option<i32>,
     pub(crate) guard: Option<Guard>,
@@ -412,8 +414,17 @@ impl Restarting {
     /// an agent goes through here, so none of them forgets them.
     pub(crate) fn carried_out_for(self, shared: &crate::session::Shared) -> (Reply, bool) {
         let (pane, env) = (self.pane.clone(), self.env.clone());
-        let Restarting { program, session, line, refuse_with_draft, target, helper, guard, .. } =
-            self;
+        let Restarting {
+            program,
+            session,
+            line,
+            refuse_with_draft,
+            target,
+            mended,
+            helper,
+            guard,
+            ..
+        } = self;
         if refuse_with_draft
             && target.group.is_some()
             && matches!(
@@ -445,7 +456,7 @@ impl Restarting {
         let outcome = restart(&target, &line, Timing::daemon());
         match resume_coming(&outcome) {
             Coming::Typed => {
-                shared.lock().resume_typed(&pane, env);
+                shared.lock().resume_typed(&pane, env, mended);
                 if let Some(restarted) = restarted {
                     shared.telemetry.record(restarted);
                 }

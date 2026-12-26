@@ -609,6 +609,24 @@ impl Resume {
         manifests.is_some_and(|manifests| self.without_own_argument(manifests).is_some())
     }
 
+    /// Whether `other` is of the same session: a harness and its variants share their sessions, and
+    /// another harness can give one of its own the same id.
+    pub(crate) fn same_session(
+        &self,
+        other: &Resume,
+        manifests: Option<&zeno_detect::Manifests>,
+    ) -> bool {
+        self.session == other.session
+            && crate::session::same_harness(manifests, &self.agent, Some(&other.agent))
+    }
+
+    /// This resume as it starts the agent.
+    pub(crate) fn for_agent(&self, manifests: Option<&zeno_detect::Manifests>) -> Resume {
+        manifests
+            .and_then(|manifests| self.without_own_argument(manifests))
+            .unwrap_or_else(|| self.clone())
+    }
+
     /// The resume as it can run now in `cwd`: less each flag naming a file that has gone, since
     /// the agent would stop at once without it, and saying so in `uncarried`.
     pub(crate) fn runnable(&self, pane: &str, cwd: &Path) -> Resume {

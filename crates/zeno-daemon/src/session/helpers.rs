@@ -531,6 +531,7 @@ mod tests {
                     resume: None,
                     resume_left: None,
                     helper_group: None,
+                    gave_way: None,
                     prompt_input: None,
                     crash_resume: None,
                     oldest_row: 0,

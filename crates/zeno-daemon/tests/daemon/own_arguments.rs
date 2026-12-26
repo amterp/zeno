@@ -337,3 +337,56 @@ fn a_helper_that_leaves_its_launcher_behind_takes_the_session_with_it() {
     assert!(refused.contains("nothing to resume"), "{refused}");
     assert!(record(&snapshot(&mut control), "p1").session.is_none());
 }
+
+/// The command it gave way on is kept through another daemon restart, for when the pane that has the
+/// session is done with.
+#[test]
+fn a_pane_that_gave_way_gets_its_agent_back_once_the_other_closes() {
+    let mut daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    agent_in(&daemon, &mut control, "p1", "--model sonnet", "s-12");
+    agent_in(&daemon, &mut control, "p2", &format!("{HELPER} --model opus"), "s-12");
+    let mut control = upgraded(&mut daemon, &mut control);
+    daemon.until_agent("p1", proto::AgentState::Idle);
+    gave_way(&mut control, "p2", "p1");
+    stop(&mut daemon, &mut control);
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 2);
+    daemon.until_agent("p1", proto::AgentState::Idle);
+    gave_way(&mut control, "p2", "p1");
+
+    close(&mut control, "p1");
+    let typed = until_some("p1's agent to have ended and p2's to be asked for", || {
+        let asked = control.ask(restart_of("p2"));
+        (asked.answer.outcome() == proto::Outcome::Done).then(|| restarted(&asked).typed)
+    });
+
+    assert!(typed.ends_with("--model' 'opus' '--resume' 's-12'"), "{typed}");
+    daemon.until_agent("p2", proto::AgentState::Idle);
+    assert_eq!(record(&snapshot(&mut control), "p2").session.as_deref(), Some("s-12"));
+}
+
+/// A session is found only from the directory it ran in, so a pane whose directory has gone comes
+/// back as a shell, and does not keep the session from one that can resume it.
+#[test]
+fn a_pane_that_cannot_resume_a_session_does_not_keep_it_from_one_that_can() {
+    let mut daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    let gone = daemon.root().join("gone");
+    std::fs::create_dir(&gone).unwrap();
+    let elsewhere = pane_request::Create {
+        directory: Some(gone.display().to_string()),
+        ..create("p1", in_new_tab("tab-p1"))
+    };
+    make(&mut control, elsewhere);
+    daemon.run_agent_with_arguments("p1", &format!("{HELPER} --model opus"));
+    report_in(&mut control, "p1", "s-13");
+    agent_in(&daemon, &mut control, "p2", &format!("{HELPER} --model opus"), "s-13");
+    std::fs::remove_dir(&gone).unwrap();
+
+    let mut control = upgraded(&mut daemon, &mut control);
+
+    daemon.until_agent("p2", proto::AgentState::Idle);
+    assert_eq!(record(&snapshot(&mut control), "p2").session.as_deref(), Some("s-13"));
+}
