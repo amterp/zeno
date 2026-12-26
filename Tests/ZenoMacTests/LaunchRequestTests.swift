@@ -28,6 +28,24 @@ func anUnknownFlagIsRefused() {
   #expect(launchRequest(arguments: ["--render-check"]) == .unknown("--render-check"))
 }
 
+@Test("an extra flag after a pane or renderer check is refused")
+func anUnknownFlagAfterTheRequestIsRefused() {
+  #expect(launchRequest(arguments: ["p1", "--typo"]) == .unknown("--typo"))
+  #expect(launchRequest(arguments: ["--renderer-check", "--typo"]) == .unknown("--typo"))
+}
+
+@Test("an extra word after a pane is refused")
+func anExtraWordIsRefused() {
+  #expect(launchRequest(arguments: ["p1", "p2"]) == .unknown("p2"))
+}
+
+@Test("the process serial number from Launch Services does not pick a launch")
+func launchServicesCanStillOpenTheApp() {
+  #expect(launchRequest(arguments: ["-psn_0_1234"]) == .open)
+  #expect(launchRequest(arguments: ["-psn_0_1234", "--typo"]) == .unknown("--typo"))
+  #expect(launchRequest(arguments: ["-psn_typo"]) == .unknown("-psn_typo"))
+}
+
 @Test("a window somebody asked for says so, and still opens")
 func aFreshWindowIsStillAnOrdinaryLaunch() {
   // Both options describe how the launch was arranged rather than what it should do, so a
