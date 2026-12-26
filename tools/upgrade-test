@@ -252,7 +252,7 @@ def have_it_work(trial, callsign):
 
 
 def idle_with_session(trial, callsign):
-    return any(pane["callsign"] == callsign and pane["session"] and pane["state"] in ("idle", "done")
+    return any(pane.get("callsign") == callsign and pane.get("session") and pane["state"] in ("idle", "done")
                for pane in trial.window()["panes"])
 
 
