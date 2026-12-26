@@ -68,13 +68,16 @@ fn asked_for(checks: &str) -> bool {
 /// A daemon whose panes can run Antigravity as this user does, but without `ZENO_DAEMON`: that
 /// silences an adapter installed for this user, which would report beside the checkout's or in its
 /// place. Their `agy` is a script that takes the variable away, so that one a restart types is
-/// silenced too. `test` names the script's directory, since the tests run side by side.
+/// silenced too. `test` and this process name the script's directory, since the tests, and two runs of
+/// them, can go side by side.
 fn agy_daemon(test: &str) -> Daemon {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let real = std::env::split_paths(&path)
         .find(|directory| directory.join("agy").is_file())
         .expect("agy ran a moment ago");
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agy-live").join(test);
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("agy-live-{}", std::process::id()))
+        .join(test);
     std::fs::create_dir_all(&directory).unwrap();
     // Started as `agy`, which is then what a restart types, and finds this script by.
     let script = format!(
@@ -194,12 +197,19 @@ fn agy_reads_working_then_idle_and_compacts_through_its_adapter_and_through_its_
     }
     let watched = [Watched::HookedTurn, Watched::HooklessTurn];
     let settled = until_settled(&mut events, PANES, watched);
-    for (name, seen) in PANES.into_iter().zip(settled) {
+    for (name, seen) in PANES.into_iter().zip(&settled) {
         let summary: Vec<_> =
-            seen.iter().map(|record| (record.agent_state(), record.state_reported)).collect();
+            seen.iter().map(|record| (record.agent_state(), record.state_source())).collect();
         eprintln!("agy: {name}: {summary:?}");
         assert_eq!(seen.last().and_then(|record| record.harness.clone()).as_deref(), Some("agy"));
     }
+    // An agent whose screen no rule matches reads idle too, from its process.
+    let screen = Some(proto::StateSource::Screen);
+    let working = settled[1].iter().find(|pane| pane.agent_state() == proto::AgentState::Working);
+    assert_eq!(working.map(proto::Pane::state_source), screen, "working was not read by a rule");
+    let idle = settled[1].last();
+    assert_eq!(idle.map(proto::Pane::state_source), screen, "idle was not read by a rule");
+
     let facts = |control: &mut Control, name: &str| record(&snapshot(control), name).facts.clone();
     let reported = until_turns(Duration::from_secs(20), "the hooked pane's context", || {
         facts(&mut control, "hooked").is_some_and(|facts| facts.context_used.is_some())
