@@ -105,7 +105,9 @@ fn sentence(ours: &str, ours_is_checkout: bool, others: &[&Census]) -> String {
             } else {
                 format!("{}, ", other.version)
             };
-            format!("{install} ({version}{} pane(s)) at {}", held_panes(other), other.socket)
+            let count = held_panes(other);
+            let panes = if count == 1 { "1 pane".to_string() } else { format!("{count} panes") };
+            format!("{install} ({version}{panes}) at {}", other.socket)
         })
         .collect();
     let mut detail = format!(
@@ -170,7 +172,7 @@ mod tests {
         let release = daemon("/home/a/.zeno/daemon/release.sock", State::Answering, 18);
         let detail = sentence("dev-0a1b2c3d4e5f", true, &[&release]);
         assert!(
-            detail.contains("release (0.17.0, 18 pane(s)) at /home/a/.zeno/daemon/release.sock"),
+            detail.contains("release (0.17.0, 18 panes) at /home/a/.zeno/daemon/release.sock"),
             "{detail}"
         );
         assert!(detail.contains("install dev-0a1b2c3d4e5f"), "{detail}");
@@ -181,7 +183,7 @@ mod tests {
     fn a_release_finding_a_stray_development_daemon_is_not_told_about_building() {
         let stray = daemon("/home/a/.zeno/daemon/dev-0a1b2c3d4e5f.sock", State::Answering, 1);
         let detail = sentence("release", false, &[&stray]);
-        assert!(detail.contains("dev-0a1b2c3d4e5f (0.17.0, 1 pane(s))"), "{detail}");
+        assert!(detail.contains("dev-0a1b2c3d4e5f (0.17.0, 1 pane)"), "{detail}");
         assert!(!detail.contains("ZENO_INSTALL"), "{detail}");
     }
 }

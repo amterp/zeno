@@ -741,7 +741,7 @@ agent.
 
     zeno daemons
 
-    answering · 0.17.0 · 3 pane(s) in ~/src/zeno, ~/src/rad · this window
+    answering · 0.17.0 · 3 panes in ~/src/zeno, ~/src/rad · this window
       /Users/you/.zeno/daemon/release.sock
     answering · 0.17.0 · holding nothing
       /Users/you/.zeno/daemon/dev-3f9a0c41be27.sock

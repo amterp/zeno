@@ -740,12 +740,14 @@ pub fn windows(
                 return format!("  {} {}", styled(&row.socket, NAME), styled(detail, QUIET));
             }
             let mark = if row.here { "▸" } else { " " };
+            let panes = if row.panes == 1 { "pane" } else { "panes" };
+            let tabs = if row.tabs == 1 { "tab" } else { "tabs" };
             let mut line = format!(
                 "{mark} {}  {}",
                 styled(&format!("{:width$}", row.name), NAME),
                 styled(
                     &format!(
-                        "{} panes, {} tabs{}",
+                        "{} {panes}, {} {tabs}{}",
                         row.panes,
                         row.tabs,
                         attention_said(row.needing_attention)
@@ -2805,15 +2807,18 @@ fn described(daemon: &zeno_proto::KnownDaemon) -> String {
             daemon.holdings_unknown
         ),
         "answering" if daemon.panes == 0 => format!("answering{version} · holding nothing"),
-        "answering" => format!(
-            "answering{version} · {} pane(s){}",
-            daemon.panes,
-            if daemon.directories.is_empty() {
-                String::new()
-            } else {
-                format!(" in {}", daemon.directories.join(", "))
-            }
-        ),
+        "answering" => {
+            let panes = if daemon.panes == 1 { "pane" } else { "panes" };
+            format!(
+                "answering{version} · {} {panes}{}",
+                daemon.panes,
+                if daemon.directories.is_empty() {
+                    String::new()
+                } else {
+                    format!(" in {}", daemon.directories.join(", "))
+                }
+            )
+        }
         // Both of the not-answering cases say what to conclude, because the conclusions differ
         // and neither is obvious from the word alone.
         "silent" => "silent · its socket file is there and nothing answers on it, so this daemon \
@@ -3184,8 +3189,8 @@ mod tests {
             },
             &Local::default(),
         );
-        assert!(text.contains("answering · 0.17.1-dev · 2 pane(s)"), "{text}");
-        assert!(text.contains("answering · 2 pane(s)"), "{text}");
+        assert!(text.contains("answering · 0.17.1-dev · 2 panes"), "{text}");
+        assert!(text.contains("answering · 2 panes"), "{text}");
     }
 
     fn unreadable_daemon() -> zeno_proto::KnownDaemon {
@@ -4431,8 +4436,8 @@ mod tests {
 
         let answer = Response { payload: Some(response::Payload::Window(window.clone())) };
         let listed = unstyled(&windows(&[("s".to_string(), Ok(answer))], None, true, false));
-        assert!(listed.contains("3 panes, 1 tabs, 2 need attention"), "{listed}");
-        assert!(listed.contains("1 panes, 1 tabs, 1 needs attention"), "{listed}");
+        assert!(listed.contains("3 panes, 1 tab, 2 need attention"), "{listed}");
+        assert!(listed.contains("1 pane, 1 tab, 1 needs attention"), "{listed}");
 
         window.windows.remove(2);
         window.panes.retain(|pane| pane.state == "idle");

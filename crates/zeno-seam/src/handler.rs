@@ -5433,13 +5433,16 @@ fn attach_pane(window: WindowId, pane_id: &str) -> Response {
         // who typed a Zeno command and got a refusal should not have to learn which daemon
         // is underneath it to act on one, and the schema-drift half of this belongs to
         // whoever is debugging Zeno - it is already a `mirror.entries_dropped` record.
-        Err(AttachError::NoSuchPane { pane, held, dropped }) => Response::failure(format!(
-            "no pane called {pane} exists, so this window has nothing to show and would \
-             render and ignore the keyboard. The attached sessions hold {held} pane(s) \
-             between them - run `zeno` with no arguments to open onto them and see the \
-             list. {dropped} more could not be read, so if this id is one of those, the run \
-             log says what went unread."
-        )),
+        Err(AttachError::NoSuchPane { pane, held, dropped }) => {
+            let panes = if held == 1 { "1 pane".to_string() } else { format!("{held} panes") };
+            Response::failure(format!(
+                "no pane called {pane} exists, so this window has nothing to show and would \
+                 render and ignore the keyboard. The attached sessions hold {panes} \
+                 between them - run `zeno` with no arguments to open onto them and see the \
+                 list. {dropped} more could not be read, so if this id is one of those, the run \
+                 log says what went unread."
+            ))
+        }
         Err(AttachError::NoChannel(detail)) => Response::failure(format!(
             "the core could not open a channel to this pane: {detail} Nothing typed into it \
              would reach it, so it would render and ignore the keyboard."
