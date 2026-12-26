@@ -950,6 +950,22 @@ pub(crate) fn workspace_verb(
     }))
 }
 
+/// Why the workstation will not forget a closed window that holds only `tab`.
+pub(crate) fn refused_to_forget(daemon: &Daemon, control: &mut Control, tab: &str) -> String {
+    use api::workspace_request::{WindowTarget, change::Request as Verb};
+
+    configure(control);
+    put(control, "window-1", &[]);
+    let closed = wire::Window { open: false, ..window("window-2", &[tab]) };
+    let ask = Ask::PutWindow(workspace_request::PutWindow { window: Some(closed) });
+    expect(control, asking(ask), proto::Outcome::Done);
+    let forget = Verb::WindowForget(WindowTarget { window: "window-2".into() });
+    let refused = workspace_verb(&mut daemon.api(), "forget", forget);
+    assert_eq!(refused.outcome(), api::Outcome::Refused, "{:?}", refused.answer);
+    assert!(get(control).windows.iter().any(|window| window.window_id == "window-2"));
+    refused.answer.reason
+}
+
 #[test]
 #[expect(clippy::too_many_lines, reason = "checks one workspace through several verbs and replays")]
 fn the_workstation_applies_tab_and_pane_verbs_with_no_app() {

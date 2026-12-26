@@ -479,6 +479,12 @@ impl Session {
         if terminal.io.discards().is_restarting() || self.awaits_a_restarted_agent(&record.pane) {
             return Some(format!("an agent is restarting in pane {name}"));
         }
+        if terminal.crash_resume.is_some() || terminal.gave_way.is_some() {
+            return Some(format!(
+                "pane {name} holds an agent's session that can still be brought back; restart \
+                 its agent or close the pane first"
+            ));
+        }
         if !record.pending.is_empty() {
             return Some(format!("pane {name} has queued work"));
         }

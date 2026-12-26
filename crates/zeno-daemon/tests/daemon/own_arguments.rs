@@ -280,6 +280,8 @@ fn a_restarted_daemon_brings_back_one_of_two_panes_that_ran_a_helper() {
     daemon.until_agent("p1", proto::AgentState::Idle);
     assert_eq!(record(&snapshot(&mut control), "p1").session.as_deref(), Some("s-9"));
     gave_way(&mut control, "p2", "p1");
+    let kept = crate::workspace::refused_to_forget(&daemon, &mut control, "tab-p2");
+    assert!(kept.contains("can still be brought back"), "{kept}");
 }
 
 /// While another pane runs the agent in the session, neither restarting nor reopening the pane
