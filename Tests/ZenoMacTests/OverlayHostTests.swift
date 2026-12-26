@@ -1212,6 +1212,25 @@ struct OverlayHostTests {
     }
   }
 
+  @Test("an open card keeps its shadow when the window switches between dark and light")
+  func cardKeepsItsShadowAcrossAppearances() throws {
+    let fixture = Fixture()
+    fixture.window.appearance = NSAppearance(named: .darkAqua)
+    fixture.answer = { self.shown($0) }
+    fixture.host.apply(changed(targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+    fixture.window.displayIfNeeded()
+    let chrome = try #require(fixture.host.chrome(for: "c1"))
+    #expect(chrome.layer?.shadowOpacity ?? 0 > 0)
+    #expect(chrome.layer?.shadowRadius ?? 0 > 0)
+
+    fixture.window.appearance = NSAppearance(named: .aqua)
+    fixture.window.displayIfNeeded()
+
+    #expect(chrome.layer?.shadowOpacity ?? 0 > 0)
+    #expect(chrome.layer?.shadowRadius ?? 0 > 0)
+  }
+
   @Test("a press says whether it came from a key, the pointer or an accessibility action")
   func inputs() throws {
     let key = try #require(

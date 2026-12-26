@@ -535,6 +535,12 @@ final class OverlayCardChrome: NSView {
     self.content = content
     super.init(frame: .zero)
     wantsLayer = true
+    // The view's shadow and not its layer's, which AppKit clears when light turns to dark or back.
+    let cast = NSShadow()
+    cast.shadowColor = NSColor.black.withAlphaComponent(0.25)
+    cast.shadowBlurRadius = 6
+    cast.shadowOffset = NSSize(width: 0, height: -2)
+    shadow = cast
     layer?.addSublayer(shape)
     shape.actions = ["path": NSNull(), "fillColor": NSNull(), "strokeColor": NSNull()]
     addSubview(content)
@@ -610,10 +616,6 @@ final class OverlayCardChrome: NSView {
     shape.fillColor = look.surface.raised.color.cgColor
     shape.strokeColor = look.surface.keycapEdge.color.cgColor
     shape.lineWidth = increasedContrast ? 2 : 1
-    layer?.shadowColor = NSColor.black.cgColor
-    layer?.shadowOpacity = 0.25
-    layer?.shadowRadius = 6
-    layer?.shadowOffset = CGSize(width: 0, height: -2)
   }
 
   /// A click lands on the card's own controls, or passes through where the view is only the
