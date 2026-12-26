@@ -378,6 +378,18 @@ struct OmniBarTests {
       "a helper somebody closed comes back on its own, so its title says nothing of its parent")
   }
 
+  @Test("Recently Closed names a closed conversation the way its pane header does")
+  func closedConversationTitle() {
+    let unnamed = Core.ClosedPane(
+      id: "p3", callsign: "temple", label: "", agent: "", cwd: "", home: "/home/me",
+      conversationGroup: "moss+orbit")
+    #expect(unnamed.title == "temple - Conversation, moss+orbit")
+    let named = Core.ClosedPane(
+      id: "p4", callsign: "temple", label: "Review", agent: "", cwd: "", home: "/home/me",
+      conversationGroup: "review")
+    #expect(named.title == "Review (temple) - Conversation, review")
+  }
+
   @MainActor
   @Test("an action reads as its menu title with its chord, or alone when it has none")
   func actionRow() {
