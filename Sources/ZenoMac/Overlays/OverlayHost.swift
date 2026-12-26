@@ -534,10 +534,16 @@ final class OverlayHost {
       var model = OverlayCardModel(card, hostAction: target.flatMap(hostAction), size: size)
       model.entered = entered == card.id
       if var existing = drawn[card.id] {
+        var withoutEntered = existing.model
+        withoutEntered.entered = model.entered
+        let sizeChanged = withoutEntered != model || rechorded
         if existing.model != model || rechorded {
           existing.model = model
-          existing.cutPt = nil
-          existing.hosting.rootView = content(model, card: card)
+          if sizeChanged {
+            existing.cutPt = nil
+            existing.wholePt = nil
+          }
+          existing.hosting.rootView = content(model, card: card, heightPt: existing.cutPt)
           existing.chrome.setAccessibilityLabel(Self.label(model))
           drawn[card.id] = existing
         }
@@ -702,12 +708,8 @@ final class OverlayHost {
   }
 
   /// Has a card keep its title and buttons inside `heightPt` when it needs more than that.
-  /// A card that asks is left whole: drawing it cut swaps the views under the person's cursor, and
-  /// their typing would lose the keyboard.
   private func cut(_ card: Zeno_OverlayCardView, to heightPt: CGFloat) {
-    guard let existing = drawn[card.id], let whole = existing.wholePt,
-      !existing.model.asks
-    else { return }
+    guard let existing = drawn[card.id], let whole = existing.wholePt else { return }
     let wanted = heightPt < whole.height - 1 ? heightPt : nil
     guard wanted != existing.cutPt else { return }
     drawn[card.id]?.cutPt = wanted

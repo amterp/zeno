@@ -448,8 +448,8 @@ struct OverlayHostTests {
     #expect(!scrolls(in: chrome.content))
   }
 
-  @Test("a card that asks keeps its one layout in less height than it needs")
-  func anAskingCardIsNeverCut() throws {
+  @Test("a card that asks stays inside its given height without replacing its reply field")
+  func anAskingCardCutsWithoutLosingItsField() throws {
     let fixture = Fixture()
     var cutByPt = 0.0
     fixture.answer = { request in
@@ -460,13 +460,27 @@ struct OverlayHostTests {
     let question = aQuestionCard()
     fixture.host.apply(changed(targets: [target("window", role: .window)], cards: [question]))
     fixture.host.layoutNow()
-    let content = try #require(fixture.host.chrome(for: question.id)).content
+    let chrome = try #require(fixture.host.chrome(for: question.id))
+    let content = chrome.content
     let whole = content.fittingSize.height
+    #expect(scrolls(in: content))
 
-    for given in [30.0, 60, 0] {
+    let field = try #require(OverlayHost.firstField(in: content))
+    #expect(fixture.host.enterCard(question.id))
+    #expect(fixture.window.firstResponder === field)
+
+    for given in [30.0, 60.0, 0.0] {
       cutByPt = given
       fixture.host.layoutNow()
-      #expect(content.fittingSize.height == whole, "\(given) pt short")
+      #expect(
+        abs(content.fittingSize.height - (whole - given)) <= 1,
+        "cut by \(given) pt stays inside its box")
+      #expect(
+        OverlayHost.firstField(in: content) === field,
+        "the reply field is kept across height changes (\(given) pt)")
+      #expect(
+        fixture.window.firstResponder === field,
+        "keyboard focus stays in the reply field (\(given) pt)")
     }
   }
 

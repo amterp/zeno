@@ -262,8 +262,6 @@ pub struct CardRequest {
     pub emphasis: Emphasis,
     /// False for emphasis alone, which draws a ring or a spotlight and no card.
     pub has_content: bool,
-    /// It takes an answer, and the shell draws it whole at any height it is given.
-    pub asks: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -994,11 +992,7 @@ impl<'a> Pass<'a> {
             cursor = past;
             // A card already cut to the whole budget would never fit past anything.
             let left = budget - cursor;
-            if !card.asks
-                && !state.any_shown
-                && size.height_pt + EPSILON >= budget
-                && left >= LEAST_CUT_PT
-            {
+            if !state.any_shown && size.height_pt + EPSILON >= budget && left >= LEAST_CUT_PT {
                 size.height_pt = left;
             }
             rect = stacked_rect(stack.position, interior, cursor, size);
