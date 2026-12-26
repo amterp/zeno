@@ -314,13 +314,14 @@ Plain output is for a person to read. `--json` answers the same thing for a prog
 goes to a terminal only - a pipe, a file, or `NO_COLOR` gets none. A refusal goes to stderr
 either way, under `--json` as `{"error": "..."}`, so stdout holds the answer or nothing.
 
-A few verbs have no page of their own, because `--help` says all there is: `zeno pane rename`
-names a pane, `zeno tab close` closes a tab, `zeno reload` reads the config again, and
-`zeno config check` says whether
-every setting in it would apply, with no window (exit 1 when one would not; `--json` adds the
-`release_track` an upgrade would follow, or null when that setting is refused), `zeno sidebar` shows
-or hides the agent list, `zeno font larger`, `smaller` and `reset` size the text of the pane the
-keyboard is on, and `zeno completions <shell>` prints a completion script. `zeno docs` lists these pages.
+A few verbs have no page of their own. `zeno pane rename` names a pane, `zeno tab close` closes a tab,
+and `zeno reload` reads the config again. `zeno sidebar` shows or hides the agent list.
+`zeno font larger`, `smaller` and `reset` size the text of the pane the keyboard is on.
+`zeno completions <shell>` prints a completion script.
+
+`zeno config check` validates the config file without opening a window and exits 1 when it refuses
+a setting. The window checks whether the `[font] family` is installed. With `--json`, the check
+includes the `release_track` an upgrade would follow, or null when the file is refused.
 
 `zeno zoom [REF]` toggles zoom on one pane. `zeno zoom REF1 REF2 ...` zooms those panes
 together and focuses `REF1` if the keyboard was outside the selection. The panes must be tiled
