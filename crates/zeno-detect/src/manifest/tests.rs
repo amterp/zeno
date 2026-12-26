@@ -675,6 +675,43 @@ fn own_processes_are_program_names_and_need_engine_thirteen() {
 }
 
 #[test]
+fn own_arguments_are_single_words_and_need_engine_twenty_six() {
+    let with = |engine: u32, own_arguments: &str| {
+        format!("own_arguments = {own_arguments}\n{}", with_prompt(engine, "idle", "whole_recent"))
+    };
+    let manifest = Manifest::parse(&with(26, r#"["--computer-use-helper"]"#)).unwrap();
+    assert_eq!(manifest.own_arguments(), ["--computer-use-helper"]);
+    let error = Manifest::parse(&with(25, r#"["--computer-use-helper"]"#)).unwrap_err();
+    assert!(error.contains("own_arguments needs min_engine_version 26"), "{error}");
+    assert!(Manifest::parse(&with(26, r#"["--helper now"]"#)).is_err(), "two words");
+    assert!(Manifest::parse(&with(26, r#"[""]"#)).is_err(), "empty");
+}
+
+/// A resume recorded from a helper's command line is the agent's once the helper's argument is
+/// out of it, wherever the resume's own words put the arguments.
+#[test]
+fn a_resume_loses_the_argument_that_started_a_helper() {
+    let manifest = Manifest::parse(&format!(
+        "own_arguments = [\"serve-ui\"]\n{}\n[session]\n\
+         resume = [\"tool\", \"resume\", \"{{args}}\", \"{{session}}\"]\n\
+         resume_values = [\"--profile\"]\n",
+        with_prompt(26, "idle", "whole_recent")
+    ))
+    .unwrap();
+    let without = |command: &str| {
+        let words: Vec<String> = command.split(' ').map(str::to_string).collect();
+        manifest.resume_without_own_argument(&words).map(|(words, _)| words.join(" "))
+    };
+    assert_eq!(without("tool resume serve-ui s-1").as_deref(), Some("tool resume s-1"));
+    assert_eq!(
+        without("wrapper serve-ui --profile work --resume s-1").as_deref(),
+        Some("wrapper --profile work --resume s-1")
+    );
+    assert_eq!(without("tool resume --profile serve-ui s-1"), None, "a flag's value");
+    assert_eq!(without("tool resume --profile work s-1"), None);
+}
+
+#[test]
 fn a_server_is_one_subcommand_with_a_remedy_and_needs_engine_fourteen() {
     let with = |engine: u32, subcommand: &str, remedy: &str| {
         format!(

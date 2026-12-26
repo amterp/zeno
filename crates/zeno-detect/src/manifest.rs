@@ -44,8 +44,11 @@ use region::{Definitions, RawRegion, RawRow, Region, Screen};
 /// flags whose value may name a file a resume drops once it has gone. Engine 21 lets manifests
 /// define their own screen regions. Engine 22 adds `trust_osc_7501`. Engine 23 adds `extends`, a
 /// manifest made of another harness's with some of it replaced, which only the loader can read.
-/// Engine 24 adds `compaction_queue`. Engine 25 can paste only a compaction's focus.
-pub const ENGINE_VERSION: u32 = 25;
+/// Engine 24 adds `compaction_queue`. Engine 25 can paste only a compaction's focus. Engine 26 adds
+/// `own_arguments`, the first arguments the harness starts its own binary with for work that is not
+/// a session.
+pub const ENGINE_VERSION: u32 = 26;
+const OWN_ARGUMENTS_ENGINE_VERSION: u32 = 26;
 const PASTED_FOCUS_ENGINE_VERSION: u32 = 25;
 const COMPACTION_QUEUE_ENGINE_VERSION: u32 = 24;
 
@@ -199,6 +202,9 @@ pub struct Manifest {
     /// The argv[0] names the harness runs its own binary under for work that is not a session,
     /// such as Codex's sandbox process: the agent's process, but not the agent.
     own_processes: Vec<String>,
+    /// The first arguments the harness starts its own binary with for work that is not a session,
+    /// where the process keeps the agent's name.
+    own_arguments: Vec<String>,
     defer_idle_while_working: bool,
     trust_osc_7501: bool,
     server: Option<Server>,
@@ -325,6 +331,32 @@ impl Manifest {
     /// The argv[0] names the harness runs its own binary under for work that is not a session.
     pub fn own_processes(&self) -> &[String] {
         &self.own_processes
+    }
+
+    /// The first arguments the harness starts its own binary with for work that is not a session.
+    pub fn own_arguments(&self) -> &[String] {
+        &self.own_arguments
+    }
+
+    /// `command`, a resume recorded from a process that was one of the harness's helpers, less the
+    /// argument that made it one, and that argument; None when it holds none.
+    pub(crate) fn resume_without_own_argument(
+        &self,
+        command: &[String],
+    ) -> Option<(Vec<String>, String)> {
+        let values = self.resume.as_ref().map_or(&[][..], |resume| &resume.values);
+        let mut words = command.iter().enumerate().skip(1);
+        while let Some((at, word)) = words.next() {
+            if self.own_arguments.contains(word) {
+                let mut command = command.to_vec();
+                let removed = command.remove(at);
+                return Some((command, removed));
+            }
+            if values.contains(word) {
+                words.next();
+            }
+        }
+        None
     }
 
     pub(crate) fn defers_idle_while_working(&self) -> bool {
@@ -747,6 +779,8 @@ struct RawManifest {
     script_paths: Vec<String>,
     #[serde(default)]
     own_processes: Vec<String>,
+    #[serde(default)]
+    own_arguments: Vec<String>,
     /// Read only to refuse the old key name and point to `own_processes`.
     helpers: Option<toml::Value>,
     #[serde(default)]
@@ -978,6 +1012,7 @@ fn validate(manifest: &RawManifest, regions: &Definitions) -> Result<(), String>
         validate_session(manifest, session)?;
     }
     validate_own_processes(manifest)?;
+    validate_own_arguments(manifest)?;
     validate_server(manifest)
 }
 
@@ -1068,6 +1103,26 @@ fn validate_own_processes(manifest: &RawManifest) -> Result<(), String> {
             || name.chars().any(char::is_whitespace)
     }) {
         return Err(format!("own_processes holds {bad:?}, which is not a program's name"));
+    }
+    Ok(())
+}
+
+/// An own argument is compared with one word of a process's arguments.
+fn validate_own_arguments(manifest: &RawManifest) -> Result<(), String> {
+    if manifest.own_arguments.is_empty() {
+        return Ok(());
+    }
+    if manifest.min_engine_version.unwrap_or(0) < OWN_ARGUMENTS_ENGINE_VERSION {
+        return Err(format!(
+            "own_arguments needs min_engine_version {OWN_ARGUMENTS_ENGINE_VERSION} or later"
+        ));
+    }
+    if let Some(bad) = manifest
+        .own_arguments
+        .iter()
+        .find(|argument| argument.is_empty() || argument.chars().any(char::is_whitespace))
+    {
+        return Err(format!("own_arguments holds {bad:?}, which is not one argument"));
     }
     Ok(())
 }
@@ -1499,6 +1554,7 @@ fn compile(raw: RawManifest, regions: Definitions) -> Result<Manifest, String> {
         aliases: raw.aliases,
         script_paths: raw.script_paths,
         own_processes: raw.own_processes,
+        own_arguments: raw.own_arguments,
         defer_idle_while_working: raw.defer_idle_while_working,
         trust_osc_7501: raw.trust_osc_7501,
         server: raw

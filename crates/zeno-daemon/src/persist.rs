@@ -586,6 +586,19 @@ impl std::fmt::Debug for Environment {
 }
 
 impl Resume {
+    /// This resume without the argument that would start one of the harness's helpers in place of
+    /// the agent (a manifest's `own_arguments`), as one recorded from the helper's own command line
+    /// holds; None when it holds none. The agent's flags were never in it, which `uncarried` says.
+    pub(crate) fn without_own_argument(&self, manifests: &zeno_detect::Manifests) -> Option<Self> {
+        let agent = zeno_detect::Agent::new(&self.agent);
+        let (command, helper) = manifests.resume_without_own_argument(&agent, &self.command)?;
+        let uncarried = format!(
+            "it was recorded from a helper process started with {helper}, so any flags the agent \
+             itself had are not known"
+        );
+        Some(Resume { command, uncarried: Some(uncarried), ..self.clone() })
+    }
+
     /// The resume as it can run now in `cwd`: less each flag naming a file that has gone, since
     /// the agent would stop at once without it, and saying so in `uncarried`.
     pub(crate) fn runnable(&self, pane: &str, cwd: &Path) -> Resume {

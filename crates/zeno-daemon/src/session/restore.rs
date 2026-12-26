@@ -387,6 +387,11 @@ pub(crate) fn saved_conversation_record(saved: &persist::Pane) -> proto::Pane {
     }
 }
 
+/// How long a restore holding a resume waits for the first manifests, which take tens of
+/// milliseconds on an idle machine. A machine that has just started is not one, and resuming
+/// without them can start a harness's helper in place of its agent.
+const RESUME_MANIFESTS_PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// What a restore could not bring back, as [`proto::Restored`] names it.
 #[derive(Debug, Default)]
 struct Lost {
@@ -433,6 +438,10 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
         }
         Some((pane.name.as_str(), pane.program_resume.as_ref()?))
     }));
+    if saved.values().any(|pane| pane.resume.is_some()) {
+        // They say whether a saved resume would start a harness's helper instead of its agent.
+        shared.detecting.manifests_within(RESUME_MANIFESTS_PATIENCE);
+    }
     let mut lost = Lost::default();
     let mut done = 0;
     let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -747,7 +756,7 @@ impl Session {
                 .resume
                 .as_ref()
                 .filter(|_| self.resumes_agents())
-                .map(|resume| resume.runnable(name, &pane.cwd));
+                .map(|resume| self.runnable(resume, name, &pane.cwd));
             let command = resume
                 .as_ref()
                 .map(|resume| resume.line(&pty::shell(shell.command.as_deref(), &self.inherited)));
@@ -774,6 +783,18 @@ impl Session {
             self.reserved.insert(pane.saved.name.clone());
         }
         Some(Restoring { tab, panes, home: self.home.clone(), settled: Arc::clone(&self.settled) })
+    }
+
+    /// `resume` as it can run now in `cwd`, for the agent rather than one of its helpers.
+    pub(super) fn runnable(
+        &self,
+        resume: &persist::Resume,
+        pane: &str,
+        cwd: &Path,
+    ) -> persist::Resume {
+        let mended =
+            self.detecting.manifests().and_then(|known| resume.without_own_argument(&known));
+        mended.as_ref().unwrap_or(resume).runnable(pane, cwd)
     }
 
     fn restore_canvas(

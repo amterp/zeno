@@ -773,6 +773,23 @@ impl Manifests {
         })
     }
 
+    /// Whether `argument`, the first a process named for `agent` was started with, says the process
+    /// is one of the harness's own rather than a session.
+    pub fn is_own_argument(&self, agent: &Agent, argument: &str) -> bool {
+        self.entry(agent)
+            .is_some_and(|entry| entry.manifest.own_arguments().iter().any(|own| own == argument))
+    }
+
+    /// `command`, recorded as what resumes a session of `agent`, less the argument that starts one
+    /// of the harness's own processes instead, and that argument; None when it holds none.
+    pub fn resume_without_own_argument(
+        &self,
+        agent: &Agent,
+        command: &[String],
+    ) -> Option<(Vec<String>, String)> {
+        self.entry(agent)?.manifest.resume_without_own_argument(command)
+    }
+
     /// How `agent`'s binary looks when it serves sessions other than its own, if it does.
     pub fn server(&self, agent: &Agent) -> Option<&Server> {
         self.entry(agent)?.manifest.server()

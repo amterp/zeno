@@ -1025,6 +1025,7 @@ impl Built {
         let tabs = {
             let mut session = self.shared.lock();
             session.say_whose_silence_has_an_adapter();
+            session.mend_resumes();
             session.adopt_tabs(std::mem::take(&mut self.tabs))
         };
         tabs.or_else(|problem| refuse(link, problem))

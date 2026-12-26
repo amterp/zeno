@@ -1,8 +1,12 @@
 id = "claude"
-version = "2026.12.25.1"
-min_engine_version = 25
+version = "2026.12.25.2"
+min_engine_version = 26
 updated_at = "2026-12-25T00:00:00Z"
 aliases = ["claude-code"]
+
+# Claude Code drives other apps through a second process of its own binary, in the agent's process
+# group and under its name. 2.1.357 starts it as `claude --computer-use-helper`.
+own_arguments = ["--computer-use-helper"]
 
 # The lower rule starts at the left edge. Draft continuations and status lines are indented.
 [[rows]]
