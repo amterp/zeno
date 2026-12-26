@@ -179,7 +179,9 @@ public enum CrashDump {
     return Date(timeIntervalSince1970: seconds)
   }
 
-  private static let windowBytes = 16 * 1024
+  /// Every pane's bridge logs about a kilobyte after `app.quit`, so a clean quit of a full window
+  /// leaves that record well short of the end.
+  private static let windowBytes = 256 * 1024
   private static let envelopeHeaderBytes = 2048
 
   private static func parseISO8601(_ text: String) -> Date? {
@@ -207,21 +209,19 @@ public enum CrashDump {
   }
 
   private static func endedCleanly(_ tail: String) -> Bool {
-    for line in tail.split(separator: "\n", omittingEmptySubsequences: true) {
-      guard let event = jsonObject(from: line)?["event"] as? String else { continue }
+    for line in tail.split(separator: "\n", omittingEmptySubsequences: true).reversed() {
+      guard let event = appRecord(from: line)?["event"] as? String else { continue }
       if event == "app.quit" || event == "app.setup.failed" { return true }
     }
     return false
   }
 
   private static func lastLogDate(of url: URL, head: String, tail: String) -> Date? {
-    for line in tail.split(separator: "\n", omittingEmptySubsequences: true).reversed() {
-      guard let text = jsonObject(from: line)?["time"] as? String else { continue }
-      if let parsed = parseISO8601(text) { return parsed }
-    }
-    for line in head.split(separator: "\n", omittingEmptySubsequences: true).reversed() {
-      guard let text = jsonObject(from: line)?["time"] as? String else { continue }
-      if let parsed = parseISO8601(text) { return parsed }
+    for part in [tail, head] {
+      for line in part.split(separator: "\n", omittingEmptySubsequences: true).reversed() {
+        guard let text = appRecord(from: line)?["time"] as? String else { continue }
+        if let parsed = parseISO8601(text) { return parsed }
+      }
     }
     let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey])
     return values?.contentModificationDate ?? values?.creationDate
@@ -230,7 +230,7 @@ public enum CrashDump {
   private static func reportedDumps(in head: String) -> Set<String> {
     var seen: Set<String> = []
     for line in head.split(separator: "\n", omittingEmptySubsequences: true) {
-      guard let object = jsonObject(from: line),
+      guard let object = appRecord(from: line),
         object["event"] as? String == "app.previous_crash",
         let dump = object["dump"] as? String
       else { continue }
@@ -239,8 +239,13 @@ public enum CrashDump {
     return seen
   }
 
-  private static func jsonObject(from line: Substring) -> [String: Any]? {
-    guard line.first == "{", let data = line.data(using: .utf8) else { return nil }
-    return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+  /// The record on `line` if the app itself wrote it. The log also holds what each daemon sent,
+  /// stamped by the clock of the machine that daemon runs on.
+  private static func appRecord(from line: Substring) -> [String: Any]? {
+    guard line.first == "{", let data = line.data(using: .utf8),
+      let record = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      record["process"] as? String == "app"
+    else { return nil }
+    return record
   }
 }
