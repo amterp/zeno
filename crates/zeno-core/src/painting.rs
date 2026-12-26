@@ -531,17 +531,9 @@ pub fn stopped(pane: &PaneKey, deadline: u64) -> String {
     let waited = describe(deadline);
     let reattach = reattach_command(&pane.pane);
     format!(
-        "Input reached the pane {pane} over {waited} ago and it has painted nothing since. It \
-         shows whatever it painted last, so it reads as a program that has stopped rather than a \
-         pane that has - the agent behind it goes on working and every other pane in the window \
-         is unaffected. Usual causes: the bridge carrying this pane's output has wedged or gone \
-         without saying so, or its daemon has stopped sending this one pane's output while it \
-         goes on answering everything else. The run log carries `bridge.painted` for as long as \
-         output arrives, and `bridge.ended` or `link.bridge.gone` when a bridge ends; output \
-         the daemon did not send is explained in the daemon's own log on its own machine. \
-         {reattach} starts a new bridge and leaves the agent alone. A pane that is fine says \
-         this too if what is running in it turned echo off - a password prompt - and takes it \
-         back the moment anything paints."
+        "Pane {pane} has not painted for over {waited} since input. Run {reattach} to start a new \
+         bridge without touching the agent (or ignore this if the program turned echo off, such \
+         as a password prompt). See `bridge.painted` / `bridge.ended` in the run log."
     )
 }
 
