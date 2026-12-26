@@ -12,6 +12,12 @@
       "body": "2026-12-24: the owner would rather have a proper settings window than an item that opens config.toml, so that version is not to be built. Mock a window first, then ask him.",
       "author": "Alexander Terp",
       "created_at_millis": 1798154492211
+    },
+    {
+      "id": "c_3NxbeFDq0",
+      "body": "2026-12-25, answers on the mock. It covers the settings people are likely to change; advanced ones stay in the file, and a button opens it. Sections run down the side. A change goes to whichever file sets the value now, included files among them. A person's own harness directories get a group under Agents. Still open: whether Agents lists every harness Zeno knows or only used ones and the person's own, and whether adding a machine (host, name, color, with an SSH check before anything is written) is right as mocked.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798250202997
     }
   ],
   "created_at_millis": 1798090523933,
@@ -25,7 +31,7 @@
   "provenance": "human-raised",
   "title": "A settings window, on cmd+, and in the app menu",
   "type": "feature",
-  "updated_at_millis": 1798154492211,
+  "updated_at_millis": 1798250202997,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798090523933}
   ]
