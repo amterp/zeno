@@ -221,7 +221,11 @@ pub(super) fn read_part(
     Ok(Copy { owner, tab: record, part })
 }
 
-fn every_part(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Vec<Copy>, Ending> {
+pub(super) fn every_part(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+) -> Result<Vec<Copy>, Ending> {
     // A hide takes the tab out of its window while its processes and their trees stay live.
     let latest = if state.tab(&TabId::new(tab)).is_some() {
         tab_parts(shared, state, tab)?

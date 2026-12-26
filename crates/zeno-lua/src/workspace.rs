@@ -127,6 +127,9 @@ pub enum Change {
     WindowClose {
         window: String,
     },
+    WindowForget {
+        window: String,
+    },
     WindowFocus {
         window: String,
     },
@@ -262,6 +265,7 @@ impl Change {
         match self {
             Self::WindowNew { .. } => Verb::WindowNew,
             Self::WindowClose { .. } => Verb::WindowClose,
+            Self::WindowForget { .. } => Verb::WindowForget,
             Self::WindowFocus { .. } => Verb::WindowFocus,
             Self::WindowSetFrame { .. } => Verb::WindowSetFrame,
             Self::WindowSetSidebar { .. } => Verb::WindowSetSidebar,
@@ -313,6 +317,7 @@ impl Change {
                 machine.as_deref().unwrap_or_default()
             ),
             Self::WindowClose { window }
+            | Self::WindowForget { window }
             | Self::WindowFocus { window }
             | Self::WindowSetFrame { window, .. }
             | Self::WindowSetSidebar { window, .. } => window.clone(),

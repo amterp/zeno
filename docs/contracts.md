@@ -1045,7 +1045,7 @@ which link or workstation is missing.
 
 | Verb family | Lua functions under `zeno` | What changes |
 |---|---|---|
-| Window | `window.new`, `window.close`, `window.focus`, `window.set_frame`, `window.set_sidebar` | Create a window, close it and retain its tabs, bring it forward, record its rectangle, or show or hide its sidebar |
+| Window | `window.new`, `window.close`, `window.forget`, `window.focus`, `window.set_frame`, `window.set_sidebar` | Create a window, close it and retain its tabs, remove a closed window and its idle shells, bring it forward, record its rectangle, or show or hide its sidebar |
 | Tab layout | `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close`, `tab.hide` | Create, select, place, name, color, close or hide a tab |
 | Tab zoom | `tab.zoom`, `tab.unzoom` | Choose ordered tiled panes to show, or show all of them |
 | Pane layout | `pane.focus`, `pane.move`, `pane.resize`, `pane.set_rect`, `pane.set_font_size` | Select a pane (restoring and raising a float), move or float it without moving its process, move a tiled pane's divider or even a tab's tiles out, resize a floating pane, or size a pane's text |
@@ -1096,7 +1096,8 @@ zeno.workspace.batch({
 ```
 
 An option given both ways, a third element that is not a table and an element past the third
-raise an error that names the change and both shapes. The batch holds the verbs above except `window.new`, `window.close`, `tab.new`,
+raise an error that names the change and both shapes. The batch holds the verbs above except
+`window.new`, `window.close`, `window.forget`, `tab.new`,
 `tab.close`, a `pane.move` with `new_tab` and another batch, since a later change could not name
 what those make. The
 workstation checks every change before any takes effect: it rehearses the changes to frames,

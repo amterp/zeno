@@ -324,6 +324,7 @@ pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), Guar
         | Verb::PaneSetFontSize
         | Verb::WindowNew
         | Verb::WindowClose
+        | Verb::WindowForget
         | Verb::WindowFocus
         | Verb::WindowSetFrame
         | Verb::WindowSetSidebar

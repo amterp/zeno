@@ -59,6 +59,7 @@ fn batchable(change: &Change) -> bool {
         change,
         Change::WindowNew { .. }
             | Change::WindowClose { .. }
+            | Change::WindowForget { .. }
             | Change::TabNew { .. }
             | Change::TabClose { .. }
             | Change::PaneMove { new_tab: true, .. }

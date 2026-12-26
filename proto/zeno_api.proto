@@ -519,6 +519,8 @@ message WorkspaceRequest {
       MsgOpen msg_open = 35;
       // Since 0.15. "msg.close": closes a conversation's pane. The person stays in the group.
       MsgClose msg_close = 36;
+      // Since 0.17. Removes a closed window whose tabs contain only idle shells.
+      WindowTarget window_forget = 37;
     }
   }
 

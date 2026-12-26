@@ -1,6 +1,8 @@
+use std::collections::BTreeMap;
+
 use zeno_core::composition::{Frame, WindowName};
 use zeno_core::mirror::backend::TabId;
-use zeno_daemon_proto::{CoreActionEnding, RunCoreAction};
+use zeno_daemon_proto::{self as proto, CoreActionEnding, RunCoreAction, TabPartRequest};
 use zeno_lua::host::WindowScreenshot;
 use zeno_lua::workspace::Change;
 use zeno_verbs::{Detail, Ending, Reason};
@@ -41,6 +43,7 @@ pub(super) fn perform(
                 state.close_window(&window)
             })
         }
+        Change::WindowForget { window } => forget(shared, state, &WindowName::new(window), guard),
         Change::WindowFocus { window } => update(shared, |_, state| {
             guard(state)?;
             state.raise_window(&WindowName::new(window), now_ms())
@@ -68,6 +71,107 @@ pub(super) fn perform(
         }),
         _ => unreachable!("only window changes reach this worker"),
     }
+}
+
+fn forget(
+    shared: &Shared,
+    state: &WorkspaceState,
+    window: &WindowName,
+    guard: impl Fn(&WorkspaceState) -> Result<(), Refused>,
+) -> Result<Ending, Ending> {
+    let record = state
+        .window(window)
+        .ok_or_else(|| state_refusal(&Refused::NoSuchWindow(window.clone())))?;
+    let tabs = record.tabs.iter().map(|tab| tab.id.clone()).collect::<Vec<_>>();
+    let check_window = |state: &WorkspaceState| {
+        guard(state)?;
+        if let Some(record) = state.window(window) {
+            if record.open {
+                return Err(Refused::InvalidPlacement(format!(
+                    "{window} is open. Close it first."
+                )));
+            }
+            if !record.floating.is_empty() || record.tabs.iter().any(|tab| !tabs.contains(&tab.id))
+            {
+                return Err(Refused::InvalidPlacement(format!(
+                    "{window}'s panes changed during the request"
+                )));
+            }
+        }
+        if state.parts().windows.iter().any(|record| {
+            &record.window_id != window && record.tabs.iter().any(|tab| tabs.contains(&tab.id))
+        }) {
+            return Err(Refused::InvalidPlacement(format!(
+                "a tab moved out of {window} during the request"
+            )));
+        }
+        Ok(())
+    };
+    check_window(state).map_err(|why| state_refusal(&why))?;
+
+    let mut owners = BTreeMap::new();
+    for tab in &tabs {
+        for copy in layout::every_part(shared, state, tab.as_str())? {
+            if copy
+                .owner
+                .link
+                .as_ref()
+                .is_some_and(|link| link.speaks.minor < proto::version::WINDOW_FORGET)
+            {
+                return Err(refused(
+                    Reason::PeerTooOld,
+                    format!("{} cannot check its panes for window.forget", copy.owner.id),
+                ));
+            }
+            let (_, expected) =
+                owners.entry(copy.owner.id.clone()).or_insert_with(|| (copy.owner, Vec::new()));
+            expected.push(copy.tab);
+        }
+    }
+
+    let ask = |owner: &Owner, expected: &[proto::Tab], close| {
+        let request = proto::tab_part_request::IdleTabs { expected: expected.to_vec(), close };
+        let request = proto::tab_part_request::Request::IdleTabs(request);
+        let request = TabPartRequest { request: Some(request), ..Default::default() };
+        owner.send(shared, request, close).map(drop)
+    };
+    for (owner, expected) in owners.values() {
+        ask(owner, expected, false)?;
+    }
+    let mut finished = Vec::new();
+    for (owner, expected) in owners.values() {
+        let current = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why));
+        let result = current
+            .and_then(|state| check_window(&state).map_err(|why| state_refusal(&why)))
+            .and_then(|()| ask(owner, expected, true));
+        match result {
+            Ok(()) => finished.push(owner.id.as_str()),
+            Err(ending) if finished.is_empty() => return Err(ending),
+            Err(ending) => {
+                return Err(uncertain(format!(
+                    "closed idle shells on {}, then stopped forgetting {window}: {}",
+                    finished.join(", "),
+                    layout::explanation(&ending)
+                )));
+            }
+        }
+    }
+    update(shared, |_, state| {
+        check_window(state)?;
+        if state.window(window).is_none() {
+            return Ok(false);
+        }
+        state.remove_window(window)
+    })
+    .map_err(|ending| {
+        if finished.is_empty() {
+            return ending;
+        }
+        uncertain(format!(
+            "closed the idle shells but could not remove {window}: {}",
+            layout::explanation(&ending)
+        ))
+    })
 }
 
 fn new(
