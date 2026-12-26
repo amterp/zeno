@@ -699,7 +699,9 @@ fn a_resume_loses_the_argument_that_started_a_helper() {
     .unwrap();
     let without = |command: &str, session: &str| {
         let words: Vec<String> = command.split(' ').map(str::to_string).collect();
-        manifest.resume_without_own_argument(session, &words).map(|(words, _)| words.join(" "))
+        manifest
+            .resume_without_own_argument(session, &words, manifest.own_arguments())
+            .map(|(words, _)| words.join(" "))
     };
     assert_eq!(without("tool resume serve-ui s-1", "s-1").as_deref(), Some("tool resume s-1"));
     assert_eq!(

@@ -509,6 +509,7 @@ fn restart(
     }
     let asked =
         pane_request::Restart { pane: pane.to_string(), env: env.clone().into_iter().collect() };
+    shared.await_manifests_to_resume();
     let restarting = match shared.lock().restarting(&asked) {
         Ok(restarting) => restarting,
         Err(reply) if reply.outcome == proto::Outcome::NotThere => {

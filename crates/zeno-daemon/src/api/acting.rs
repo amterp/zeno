@@ -57,6 +57,7 @@ pub(super) fn restart(
         pane: asked.pane.clone(),
         env: asked.env.clone().into_iter().collect(),
     };
+    shared.await_manifests_to_resume();
     let answer =
         match handled(shared, caller, &correlation, pane_request::Request::Restart(restart)) {
             Err(unavailable) => *unavailable,

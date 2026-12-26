@@ -526,6 +526,7 @@ mod tests {
                     session_id: Some("s2"),
                     resume: None,
                     resume_left: None,
+                    helper_group: None,
                     prompt_input: None,
                     crash_resume: None,
                     oldest_row: 0,

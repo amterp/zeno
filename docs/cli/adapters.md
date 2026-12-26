@@ -454,6 +454,9 @@ already recorded from a helper is put right: read again from the agent if it is 
 without the helper's argument, in which case any flags the agent had are lost and the pane's
 `resume.uncarried` says so.
 
+A manifest that `extends` another keeps its base's `own_arguments` and adds its own to them, since it
+runs the same binary.
+
 A rule matches when every matcher it has matches the text of its `region` (the whole recent
 screen unless it names one), and the matching rule with the highest `priority` decides, the first
 of two equal ones winning. A known agent that no rule matches is idle.

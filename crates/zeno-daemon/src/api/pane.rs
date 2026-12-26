@@ -289,6 +289,7 @@ fn reopened(
     let asked_for = operations::fingerprint(
         &[b"pane.reopen\0".as_slice(), &unaddressed.encode_to_vec()].concat(),
     );
+    shared.await_manifests_to_resume();
     let mut session = shared.lock();
     begun(&mut session, operation, asked_for, "nothing was reopened", UNCERTAIN_STARTED_PANE)?;
     let reopen = session::asking_back(&asked.pane);

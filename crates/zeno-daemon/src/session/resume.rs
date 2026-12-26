@@ -20,7 +20,7 @@ use crate::state_since;
 use super::panes::{LabelFrom, given_name, relabel};
 use super::restore::flag_names;
 use super::verbs::forget_compaction;
-use super::{Reply, Session, live_record};
+use super::{Reply, Session, Shared, live_record};
 
 /// Whether `agent`, which detection has just found in the pane, is the one a restart resumed in
 /// the session the pane kept for it ([`crate::pane::ResumeLeft::restarted`]): the same harness,
@@ -415,6 +415,14 @@ fn unnamed_agent_ended(
     true
 }
 
+impl Shared {
+    /// Waits briefly for a starting daemon's manifests, before the session's lock is taken for
+    /// something that can run a saved resume: they say how to put one recorded from a helper right.
+    pub(crate) fn await_manifests_to_resume(&self) {
+        self.detecting.manifests_within(crate::control::MANIFESTS_PATIENCE);
+    }
+}
+
 impl Session {
     /// The pane at `index` runs something else in its foreground now.
     pub(super) fn foreground_moved(&mut self, index: usize) {
@@ -427,6 +435,14 @@ impl Session {
             self.persister.changed();
             let record = pane.record.clone();
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+    }
+
+    /// Lets go of each session kept for a helper that left its pane while no daemon was reading what
+    /// the pane runs, as during a handoff.
+    pub(crate) fn drop_helpers_gone(&mut self) {
+        for index in 0..self.panes.len() {
+            self.foreground_moved(index);
         }
     }
 
@@ -768,17 +784,30 @@ impl Session {
 
     /// A restart is about to end the helper `pane` runs in its agent's place. The session is the
     /// restart's to bring back from here, as a crashed agent's is ([`Session::crash_restarting`]).
-    fn helper_restarting(&mut self, pane: &str) {
-        let Some(terminal) = self.terminal_mut(pane) else { return };
-        if terminal.helper_group.take().is_none() {
-            return;
-        }
+    /// The helper's process group, or None when the pane runs no helper.
+    fn helper_restarting(&mut self, pane: &str) -> Option<i32> {
+        let terminal = self.terminal_mut(pane)?;
+        let group = terminal.helper_group.take()?;
         terminal.session_id = None;
         if let Some(resume) = terminal.resume.take() {
             let until = clock::now() + RESUME_KEPT_AFTER_AGENT_LEFT;
             terminal.resume_left = Some(crate::pane::ResumeLeft { resume, until, restarted: true });
         }
         self.persister.changed();
+        Some(group)
+    }
+
+    /// A restart ended nothing, so the pane goes back to how [`Session::helper_restarting`] found
+    /// it, to be restarted again; unless the helper in `group` has since left by itself.
+    pub(crate) fn helper_not_ended(&mut self, pane: &str, group: i32) {
+        let Some(index) = self.pane_index(pane) else { return };
+        let Some(terminal) = self.panes[index].body.terminal_mut() else { return };
+        let Some(left) = terminal.resume_left.take_if(|left| left.restarted) else { return };
+        terminal.session_id = Some(left.resume.session.clone());
+        terminal.resume = Some(left.resume);
+        terminal.helper_group = Some(group);
+        self.persister.changed();
+        self.foreground_moved(index);
     }
 
     /// The agent in `pane` was restarted with `env`: it runs with those variables now, so each
@@ -916,7 +945,7 @@ impl Session {
             self.mend_resume(index);
         }
         let mut restarting = self.restart(restart)?;
-        self.helper_restarting(&restarting.pane);
+        restarting.helper = self.helper_restarting(&restarting.pane);
         if let Some(group) = restarting.target.group {
             if let Some(terminal) = self
                 .pane_index(&restarting.pane)
@@ -1017,6 +1046,7 @@ impl Session {
                 group,
                 shell,
             },
+            helper: None,
             guard: None,
         })
     }
@@ -1096,5 +1126,72 @@ impl Session {
         if let Some(terminal) = self.terminal_mut(pane) {
             terminal.io.chore_taken();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{mixed_tab, scratch};
+    use super::*;
+
+    fn helper_holding(session: &mut Session, group: i32) {
+        let terminal = session.terminal_mut("terminal").unwrap();
+        terminal.session_id = Some("s-1".to_string());
+        terminal.resume = Some(persist::Resume {
+            agent: "claude".to_string(),
+            session: "s-1".to_string(),
+            command: ["claude", "--resume", "s-1"].map(str::to_string).to_vec(),
+            uncarried: None,
+            env: persist::Environment::default(),
+            files: Vec::new(),
+        });
+        terminal.helper_group = Some(group);
+    }
+
+    fn sessions(session: &mut Session) -> (Option<String>, bool, bool) {
+        let terminal = session.terminal_mut("terminal").unwrap();
+        (terminal.session_id.clone(), terminal.resume.is_some(), terminal.resume_left.is_some())
+    }
+
+    #[test]
+    fn a_restart_that_ends_nothing_leaves_the_helpers_session_to_be_asked_for_again() {
+        let dir = scratch("helper-not-ended");
+        let (shared, _events, pid) = mixed_tab(&dir);
+        let mut session = shared.lock();
+        helper_holding(&mut session, pid);
+
+        assert_eq!(session.helper_restarting("terminal"), Some(pid));
+        assert_eq!(sessions(&mut session), (None, false, true));
+        session.helper_not_ended("terminal", pid);
+        assert_eq!(sessions(&mut session), (Some("s-1".to_string()), true, false));
+
+        assert_eq!(session.helper_restarting("terminal"), Some(pid), "it can be asked again");
+        session.helper_not_ended("terminal", pid + 1);
+        assert_eq!(
+            sessions(&mut session),
+            (None, false, false),
+            "the helper has left the terminal"
+        );
+        drop(session);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_handoff_says_which_helper_holds_a_session_and_the_next_daemon_checks_it_still_does() {
+        let dir = scratch("helper-handed");
+        let (shared, _events, pid) = mixed_tab(&dir);
+        let mut session = shared.lock();
+        helper_holding(&mut session, pid);
+        let mut handing = session.handing();
+        session.recapture(&mut handing).unwrap();
+        assert_eq!(handing.helper_groups.get("terminal"), Some(&pid));
+
+        session.drop_helpers_gone();
+        assert_eq!(sessions(&mut session), (Some("s-1".to_string()), true, false));
+        session.terminal_mut("terminal").unwrap().helper_group = Some(pid + 1);
+        session.drop_helpers_gone();
+        assert_eq!(sessions(&mut session), (None, false, false));
+        drop(session);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
