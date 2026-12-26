@@ -40,6 +40,52 @@ final class FindState: ObservableObject {
   }
 }
 
+/// Which pieces of the find bar fit in a pane of `containerWidth` points without hiding the
+/// insertion point. The counter goes first, then the buttons, so the text field stays inside the
+/// pane at any width.
+struct FindBarLayout: Equatable {
+  let outerPadding: CGFloat
+  let innerPadding: CGFloat
+  let showCounter: Bool
+  let showButtons: Bool
+  let maxBarWidth: CGFloat
+  let fieldTrailingPadding: CGFloat
+  let maxFieldWidth: CGFloat
+
+  init(containerWidth: CGFloat) {
+    outerPadding = containerWidth < 120 ? 4 : 8
+    innerPadding = containerWidth < 120 ? 4 : 8
+    showCounter = containerWidth >= 240
+    showButtons = containerWidth >= 160
+    maxBarWidth = max(0, containerWidth - 2 * outerPadding)
+    fieldTrailingPadding = showCounter ? 68 : 8
+    maxFieldWidth = min(180, max(0, maxBarWidth - 2 * innerPadding))
+  }
+}
+
+/// Labels and tooltips for the find bar's icon buttons.
+enum FindBarControl: CaseIterable {
+  case previous
+  case next
+  case close
+
+  var label: String {
+    switch self {
+    case .previous: "Previous match"
+    case .next: "Next match"
+    case .close: "Close find"
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .previous: "chevron.up"
+    case .next: "chevron.down"
+    case .close: "xmark"
+    }
+  }
+}
+
 /// The bar drawn over a pane.
 struct FindBarView: View {
   @ObservedObject var state: FindState
@@ -47,6 +93,7 @@ struct FindBarView: View {
   /// Called whenever the needle changes, which is once per keystroke.
   let onNeedle: (String) -> Void
   let onStep: (_ forward: Bool) -> Void
+  let onArrow: (_ up: Bool) -> Void
   let onClose: () -> Void
   /// Called with where the bar is drawn in this view, each time that changes.
   let onMove: (CGRect) -> Void
@@ -55,27 +102,29 @@ struct FindBarView: View {
   @State private var dragOffset: CGSize = .zero
   @State private var barSize: CGSize = .zero
 
-  private let padding: CGFloat = 8
-  private static let space = "find bar's pane"
+  private nonisolated static let space = "find bar's pane"
 
   var body: some View {
     GeometryReader { geometry in
+      let layout = FindBarLayout(containerWidth: geometry.size.width)
       HStack(spacing: 4) {
         TextField("Find", text: $state.needle)
           .textFieldStyle(.plain)
-          .frame(minWidth: 0, idealWidth: 180, maxWidth: 180)
+          .frame(minWidth: 0, idealWidth: layout.maxFieldWidth, maxWidth: layout.maxFieldWidth)
           .padding(.leading, 8)
-          .padding(.trailing, 68)
+          .padding(.trailing, layout.fieldTrailingPadding)
           .padding(.vertical, 6)
           .background(Color.primary.opacity(0.1))
           .cornerRadius(6)
           .overlay(alignment: .trailing) {
-            Text(state.counter)
-              .font(.caption)
-              .foregroundColor(.secondary)
-              .monospacedDigit()
-              .lineLimit(1)
-              .padding(.trailing, 8)
+            if layout.showCounter {
+              Text(state.counter)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .padding(.trailing, 8)
+            }
           }
           .onChange(of: state.needle) { _, needle in onNeedle(needle) }
           .onSubmit { onStep(true) }
@@ -89,19 +138,28 @@ struct FindBarView: View {
             return .handled
           }
 
-        // Never focusable, with Full Keyboard Access on too: a button holding the keyboard is
-        // typing that goes nowhere, and the field is the only thing here anybody types into.
-        Button(action: { onStep(true) }) { Image(systemName: "chevron.up") }
-          .buttonStyle(FindButtonStyle())
-          .focusable(false)
-        Button(action: { onStep(false) }) { Image(systemName: "chevron.down") }
-          .buttonStyle(FindButtonStyle())
-          .focusable(false)
-        Button(action: onClose) { Image(systemName: "xmark") }
-          .buttonStyle(FindButtonStyle())
-          .focusable(false)
+        if layout.showButtons {
+          // Never focusable, with Full Keyboard Access on too: a button holding the keyboard is
+          // typing that goes nowhere, and the field is the only thing here anybody types into.
+          Button(action: { onArrow(true) }) { Image(systemName: FindBarControl.previous.symbol) }
+            .buttonStyle(FindButtonStyle())
+            .focusable(false)
+            .help(FindBarControl.previous.label)
+            .accessibilityLabel(FindBarControl.previous.label)
+          Button(action: { onArrow(false) }) { Image(systemName: FindBarControl.next.symbol) }
+            .buttonStyle(FindButtonStyle())
+            .focusable(false)
+            .help(FindBarControl.next.label)
+            .accessibilityLabel(FindBarControl.next.label)
+          Button(action: onClose) { Image(systemName: FindBarControl.close.symbol) }
+            .buttonStyle(FindButtonStyle())
+            .focusable(false)
+            .help(FindBarControl.close.label)
+            .accessibilityLabel(FindBarControl.close.label)
+        }
       }
-      .padding(8)
+      .padding(layout.innerPadding)
+      .frame(maxWidth: layout.maxBarWidth)
       .background(.background)
       .clipShape(RoundedRectangle(cornerRadius: 8))
       .shadow(radius: 4)
@@ -111,14 +169,14 @@ struct FindBarView: View {
         barSize = frame.size
         onMove(frame)
       }
-      .padding(padding)
+      .padding(layout.outerPadding)
       .offset(dragOffset)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner.alignment)
       .gesture(
         DragGesture()
           .onChanged { drag in dragOffset = drag.translation }
           .onEnded { drag in
-            let centre = centre(of: corner, in: geometry.size)
+            let centre = centre(of: corner, in: geometry.size, padding: layout.outerPadding)
             let dropped = CGPoint(
               x: centre.x + drag.translation.width, y: centre.y + drag.translation.height)
             withAnimation(.easeOut(duration: 0.2)) {
@@ -144,7 +202,7 @@ struct FindBarView: View {
     }
   }
 
-  private func centre(of corner: Corner, in container: CGSize) -> CGPoint {
+  private func centre(of corner: Corner, in container: CGSize, padding: CGFloat) -> CGPoint {
     let halfWidth = barSize.width / 2 + padding
     let halfHeight = barSize.height / 2 + padding
     switch corner {
@@ -213,6 +271,7 @@ public final class FindBar {
         state: state,
         onNeedle: { [weak self] needle in self?.typed(needle) },
         onStep: { [weak self] forward in self?.step(forward: forward) },
+        onArrow: { [weak self] up in self?.stepArrow(up: up) },
         onClose: { [weak self] in self?.close() },
         onMove: { [weak self] frame in
           self?.barFrame = frame
@@ -344,6 +403,13 @@ public final class FindBar {
   public func step(forward: Bool) {
     chrome?.terminal?.navigateSearch(next: forward)
     chrome?.canvas?.stepFind(forward: forward)
+  }
+
+  /// Steps in the direction of an arrow button: up moves earlier (older in terminal scrollback,
+  /// higher on a canvas page) and down moves later.
+  public func stepArrow(up: Bool) {
+    chrome?.terminal?.navigateSearch(next: up)
+    chrome?.canvas?.stepFind(forward: !up)
   }
 
   /// Takes the bar down, and ends the search with it.
