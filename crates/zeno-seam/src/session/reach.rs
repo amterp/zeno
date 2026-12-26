@@ -240,9 +240,8 @@ fn installed_there(daemon: &DaemonId, install: &RemoteInstall) -> bool {
 /// then says whether `here`, where it is this machine's, has an app macOS can charge it to.
 ///
 /// Off the window's way, because the new daemon's first launch can take most of a minute. The
-/// follower already connected hears `Replaced` and connects again by itself. Asked once, and
-/// not again until the next launch: a daemon that refused keeps every pane exactly as it was,
-/// and asking again in a loop would only repeat the refusal.
+/// follower already connected hears `Replaced` and connects again by itself. Once it has refused,
+/// it is not asked again until the next launch: it keeps every pane exactly as it was.
 pub(super) fn hand_over_later(
     daemon: &DaemonId,
     socket: String,

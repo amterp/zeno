@@ -2,12 +2,14 @@
 //! daemon-live-handoff).
 //!
 //! A newer app used to adopt whatever daemon answered, so a daemon fix reached a machine only
-//! when that daemon restarted, which ends every agent in it. The app asks instead, once, when it
-//! adopts a daemon older than the one it carries; a daemon that refuses keeps serving as it was.
+//! when that daemon restarted, which ends every agent in it. The app asks instead, when it adopts
+//! a daemon older than the one it carries; a daemon that refuses keeps serving as it was.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use zeno_core::diagnostics::log;
+use zeno_core::fields;
 use zeno_daemon_proto::launch::LAUNCH_PATIENCE;
 use zeno_daemon_proto::version::PANE_KINDS;
 use zeno_daemon_proto::{self as proto, ConnectionKind, Welcome};
@@ -90,7 +92,20 @@ pub enum NotHanded {
 /// binaries that already say it.
 const UNDER_WAY: &str = "the daemon is already being replaced";
 
+/// What a daemon before 0.40.0 on macOS says when its socket to the new daemon was full as it
+/// sent a pane's terminal. It ends that new daemon and keeps its panes. Asking again starts
+/// another on a socket of its own, and whether that one fills depends on timing, so it usually
+/// succeeds. Matched by its text for the same reason as [`UNDER_WAY`].
+const SOCKET_FULL: &str = "Message too long (os error 40)";
+
+/// How often a daemon that met a full socket is asked in all, and how long it is left alone
+/// between two.
+const ASKS: usize = 4;
+const BETWEEN_ASKS: Duration = Duration::from_millis(500);
+
 /// Asks the daemon on `socket` to hand every pane to `program`, and waits for it to answer.
+/// It is asked again only when it met a full socket: any other refusal would be repeated, and
+/// each handoff holds up the daemon's panes while it lasts.
 ///
 /// `found` is the instance the caller adopted and decided to ask about, and only that one is
 /// asked. Several windows, or a relaunch, can adopt the same older daemon; one that asked after
@@ -99,6 +114,27 @@ const UNDER_WAY: &str = "the daemon is already being replaced";
 /// The follower already connected there goes on by itself: it hears `Replaced` and connects
 /// again, as it does after any handoff.
 pub fn hand_over(
+    socket: &Path,
+    program: &Path,
+    data: Option<&Path>,
+    found: u64,
+) -> Result<Handed, NotHanded> {
+    for _ in 1..ASKS {
+        match ask(socket, program, data, found) {
+            Err(NotHanded::Kept(reason)) if reason.contains(SOCKET_FULL) => {
+                log::info(
+                    "daemon.handover.asking_again",
+                    fields! { "socket" => socket.display(), "refused" => reason },
+                );
+                std::thread::sleep(BETWEEN_ASKS);
+            }
+            asked => return asked,
+        }
+    }
+    ask(socket, program, data, found)
+}
+
+fn ask(
     socket: &Path,
     program: &Path,
     data: Option<&Path>,
