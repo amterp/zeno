@@ -3006,6 +3006,42 @@ struct SidebarTests {
     #expect(line(agent("blocked")) == "Blocked")
   }
 
+  @Test("a pane with no agent shows no Unknown state label, while an agent pane keeps it")
+  @MainActor func aPlainShellShowsNoUnknownLabel() {
+    let shellKey = PaneKey(daemon: "local", pane: "p1")
+    let agentKey = PaneKey(daemon: "local", pane: "p2")
+    let unreadableKey = PaneKey(daemon: "local", pane: "p3")
+    let shell = Roster.Pane(
+      key: shellKey, label: "otter", onScreen: true, agent: "", callsign: "otter",
+      directory: "/Users/me/src/zeno", home: "/Users/me")
+    let claude = Roster.Pane(
+      key: agentKey, label: "wren", onScreen: true, agent: "claude", callsign: "wren",
+      directory: "/Users/me/src/zeno", home: "/Users/me")
+    let unreadable = Roster.Pane(
+      key: unreadableKey, label: "finch", onScreen: true, agent: "", callsign: "finch",
+      directory: "/Users/me/src/zeno", home: "/Users/me")
+
+    var unreadableAgent = PaneAgent(state: "unknown")
+    unreadableAgent.unreadable = true
+    let rows = SidebarModel.rows(
+      roster: roster([shell, claude, unreadable]),
+      agents: [shellKey: "unknown", agentKey: "unknown", unreadableKey: unreadableAgent],
+      now: now
+    ).filter(\.isPane)
+
+    #expect(rows[0].state == "unknown")
+    #expect(rows[0].stateLine.isEmpty)
+    #expect(!SidebarModel.details(of: rows[0]).contains("unknown"))
+    #expect(rows[1].stateLine == "Unknown")
+    #expect(SidebarModel.details(of: rows[1]).contains("unknown"))
+    #expect(rows[2].stateLine == "Unknown")
+
+    let unreachableRows = SidebarModel.rows(
+      roster: roster([shell]), agents: [shellKey: "unreachable"], now: now
+    ).filter(\.isPane)
+    #expect(unreachableRows[0].stateLine == "Unreachable")
+  }
+
   @Test("how long a state has held is rounded down and never negative")
   func heldFor() {
     func held(_ seconds: Double) -> String {
