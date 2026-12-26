@@ -11,7 +11,7 @@ use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::helpers;
 use zeno_core::intent::{BackendChannel, BackendIntent};
-use zeno_core::mirror::backend::PaneId;
+use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::mirror::{Change, Health, Mirror, Restart, Restored};
 use zeno_core::problems::Severity;
 use zeno_daemon_client::follow::Notice;
@@ -31,28 +31,56 @@ use super::{
     unconfirmed_panes, workspace_sync,
 };
 
+/// Notes where `tab` stood in the window holding it, right before `reconcile` drops it.
+/// `TabRemoved` arrives before `PaneRemoved` for the tab's panes, so [`note_closed_in`] reads
+/// this back when those panes arrive.
+fn note_tab_removed(tab: &TabId) {
+    let mut session = poison::lock(&SESSION, "session");
+    let Some(window) = session.window_holding(tab) else { return };
+    if let Some(place) =
+        super::window::ClosedTabPlace::of(&session.windows[window].composition, tab)
+    {
+        session.windows[window].removed_tab_places.insert(tab.clone(), place);
+    }
+}
+
 /// Notes which window showed a pane its daemon has just said it remembers closing. Asked before
-/// the close is reconciled, while a window still holds the pane's tab.
+/// the close is reconciled, while a window still holds the pane's tab (or using the place saved
+/// when `TabRemoved` arrived just before this event).
 fn note_closed_in(daemon: &DaemonId, pane: &PaneId) {
     let now_ms = now_ms();
     let mut session = poison::lock(&SESSION, "session");
     let mut remembered = BTreeSet::new();
+    let mut remembered_tabs = BTreeSet::new();
     let mut tab = None;
     for (id, backend) in &session.backends {
         let mirror = poison::lock(&backend.mirror, "mirror");
         for closed in mirror.closed(now_ms) {
             remembered.insert(closed.id.clone());
+            remembered_tabs.insert(closed.tab.clone());
             if id == daemon && closed.id == *pane {
                 tab = Some(closed.tab.clone());
             }
         }
     }
-    let showing = tab.and_then(|tab| session.window_holding(&tab));
+    let showing = tab.as_ref().and_then(|tab| {
+        session.window_holding(tab).map(|window| {
+            let place =
+                super::window::ClosedTabPlace::of(&session.windows[window].composition, tab)
+                    .or_else(|| session.windows[window].removed_tab_places.get(tab).cloned());
+            (window, place)
+        })
+    });
     for window in session.windows.values_mut() {
         window.closed_here.retain(|closed| remembered.contains(closed));
+        window.closed_tab_places.retain(|closed, _| remembered.contains(closed));
+        window.removed_tab_places.retain(|closed_tab, _| remembered_tabs.contains(closed_tab));
     }
-    if let Some(window) = showing {
+    if let Some((window, place)) = showing {
         session.windows[window].closed_here.insert(pane.clone());
+        if let Some(place) = place {
+            session.windows[window].closed_tab_places.insert(pane.clone(), place);
+        }
     }
 }
 
@@ -140,6 +168,9 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
                 }
                 ffi::emit(&event);
                 return;
+            }
+            if let Change::TabRemoved(tab) = &change {
+                note_tab_removed(tab);
             }
             if let Change::PaneRemoved { pane, .. } = &change {
                 note_closed_in(daemon, pane);
