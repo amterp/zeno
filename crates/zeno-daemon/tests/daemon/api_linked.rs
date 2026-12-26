@@ -23,6 +23,30 @@ fn identity(daemon: &Daemon) -> String {
     daemon.api().welcome().machine.as_ref().and_then(|m| m.source.clone()).unwrap().daemon
 }
 
+#[test]
+fn close_after_turn_is_refused_on_an_older_linked_daemon() {
+    let near = daemon();
+    let far = Daemon::start_detecting_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.29")]);
+    let mut far_control = far.connect();
+    let _link = link(&near, &far, &mut following(&near), 1);
+    make(&mut far_control, create("f1", in_new_tab("t1")));
+    far.run_agent("f1");
+    far.set_agent_state("f1", proto::AgentState::Working);
+    let mut client = near.api();
+    until_some("the near daemon to read f1", || {
+        (client.ask(read_pane("f1", None)).outcome() == api::Outcome::Done).then_some(())
+    });
+
+    let close = client.ask(on_pane(Pane::Close(api::ClosePane {
+        pane: "f1".into(),
+        after_turn: true,
+        ..Default::default()
+    })));
+    assert_eq!(close.outcome(), api::Outcome::Refused, "{:?}", close.answer);
+    assert!(close.answer.reason.contains("peer_too_old"), "{:?}", close.answer);
+    assert_eq!(snapshot(&mut far_control).panes[0].agent_state(), proto::AgentState::Working);
+}
+
 fn send(pane: &str, text: &str) -> api::request::Request {
     on_pane(Pane::Send(api::SendToPane {
         pane: pane.to_string(),
