@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "zeno-pane-send-takes",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3ONNKWg1w",
+      "body": "Agent-approved under the first test: it fixes a defect.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798311617881
+    }
+  ],
+  "created_at_millis": 1798311614411,
+  "creator": "Alexander Terp",
+  "description": "Codex 0.180.0 opens a table of hook events when its \"Hooks need review\" screen is answered with \"Review hooks\". `zeno pane send --pane \u003cp\u003e \"t\"`, the key that screen asks for, was refused on 2026-12-26 with 0.40.0:\n\n    nothing was sent: the prompt in pane p2yvqm17s0 already holds \"PreToolUse 4 3 1 Before a tool executes PermissionRequest 1 ...\"\n\nThe table marks the selected row with the same `›` as the composer, so the row and what follows it read as the prompt. Zeno had reported the pane as blocked at a dialog just before. `--key` got through.\n\nDone when a recording of that screen is in `corpus/`, no prompt is found on it, and `pane send` treats it as the dialog it is.",
+  "id": "a_3ONNEe3gX",
+  "position": "b8g",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "zeno pane send takes Codex's hooks table for a half-typed prompt",
+  "type": "bug",
+  "updated_at_millis": 1798311617881,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798311614411}
+  ]
+}
