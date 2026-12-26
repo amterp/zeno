@@ -1,4 +1,5 @@
 use mlua::{Function, Lua, MultiValue, Table, Value};
+use regex_syntax::ast::{ErrorKind, parse::Parser};
 use zeno_core::link_rules::{LinkRule, PluginLayer, PluginLinkRule, Target};
 use zeno_core::overlay::{
     self, Context, DraftAnchor, DraftCard, DraftLinkPreview, Limits, PreviewLoad, RejectionCode,
@@ -91,6 +92,24 @@ pub(crate) fn parse(
         line,
     )
     .map_err(invalid)?;
+    // Oniguruma also accepts constructs such as lookarounds and backreferences. Only reject
+    // errors shared by both dialects here, where no renderer is available.
+    if let Err(error) = Parser::new().parse(&rule.pattern) {
+        let invalid_in_both = match error.kind() {
+            ErrorKind::ClassUnclosed | ErrorKind::GroupUnclosed | ErrorKind::GroupUnopened => true,
+            ErrorKind::RepetitionMissing => {
+                // Oniguruma can read an opening brace as a literal.
+                matches!(
+                    rule.pattern.as_bytes().get(error.span().start.offset),
+                    Some(b'*' | b'+' | b'?')
+                )
+            }
+            _ => false,
+        };
+        if invalid_in_both {
+            return Err(invalid(&format!("invalid pattern {:?}: {}", rule.pattern, error.kind())));
+        }
+    }
     rule.overlay = overlay;
     Ok((PluginLinkRule { plugin: plugin.to_string(), layer, id, priority, rule }, loader))
 }

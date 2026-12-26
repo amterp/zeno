@@ -1535,6 +1535,7 @@ dependencies = [
  "prost",
  "prost-reflect",
  "regex",
+ "regex-syntax",
  "serde",
  "serde_json",
  "toml",

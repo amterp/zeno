@@ -100,12 +100,13 @@ fn check_refuses_an_unclosed_link_pattern_at_its_source_line() {
 }
 
 #[test]
-fn check_accepts_a_link_pattern_with_oniguruma_lookbehind() {
+fn check_accepts_link_patterns_supported_by_oniguruma() {
     let home = Scratch::named(
         "home",
         &[(
             "init.lua",
-            "zeno.link_rule{ id = 'build', pattern = '(?<=build-)[0-9]+', url = 'https://example.com/' }",
+            r#"zeno.link_rule{ id = 'build', pattern = '(?<=build-)[0-9]+', url = 'https://example.com/' }
+zeno.link_rule{ id = 'json', pattern = '{"id":([0-9]+)}', url = 'https://example.com/' }"#,
         )],
     );
     let (code, out, error) = zeno("check", &home.0.join("init.lua"), &[]);
