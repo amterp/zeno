@@ -58,6 +58,8 @@ fn zeno(verb: &str, path: &Path, more: &[&str]) -> (i32, String, String) {
 }
 
 const MANIFEST: &str = "name = \"scratch\"\nversion = \"0.1.0\"\napi = \"0.3\"\n";
+const BROKEN_LINK_RULE: &str =
+    "\nzeno.link_rule{ id = 'broken', pattern = '([', url = 'https://example.com/' }";
 
 #[test]
 fn check_lists_what_a_plugin_registers_and_exits_zero() {
@@ -86,6 +88,28 @@ fn check_names_each_problem_and_exits_one() {
     assert!(out.contains("error: lib/half.lua:1:"), "{out}");
     assert!(out.contains("error: init.lua:1: zeno.on: `pane.exploded` is not a kind"), "{out}");
     assert!(out.ends_with("\nfailed\n"), "{out}");
+}
+
+#[test]
+fn check_refuses_an_unclosed_link_pattern_at_its_source_line() {
+    let broken = Scratch::named("home", &[("init.lua", BROKEN_LINK_RULE)]);
+    let (code, out, _) = zeno("check", &broken.0.join("init.lua"), &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("init.lua:2:") && out.contains("link rule `broken`"), "{out}");
+    assert!(out.contains("(["), "{out}");
+}
+
+#[test]
+fn check_accepts_a_link_pattern_with_oniguruma_lookbehind() {
+    let home = Scratch::named(
+        "home",
+        &[(
+            "init.lua",
+            "zeno.link_rule{ id = 'build', pattern = '(?<=build-)[0-9]+', url = 'https://example.com/' }",
+        )],
+    );
+    let (code, out, error) = zeno("check", &home.0.join("init.lua"), &[]);
+    assert_eq!((code, error.as_str()), (0, ""), "{out}");
 }
 
 #[test]
@@ -494,6 +518,39 @@ fn disk_reload_exits_nonzero_with_the_source_line_of_a_failed_plugin() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{error}");
     assert!(error.contains("init.lua:1:") && error.contains("disk plugin failure"), "{error}");
+}
+
+#[test]
+fn disk_reload_refuses_an_unclosed_link_pattern_at_its_source_line() {
+    use zeno_daemon_proto::{
+        Outcome,
+        session_request::{Request, SetPlugins},
+    };
+    use zeno_harness::requests::{expect, session};
+
+    let daemon = zeno_harness::Daemon::start_with_plugins(zeno_harness::built_daemon(), &[]);
+    expect(
+        &mut daemon.connect(),
+        session(Request::SetPlugins(SetPlugins {
+            link_rules_generation: "workstation".to_string(),
+            ..Default::default()
+        })),
+        Outcome::Done,
+    );
+    let config = daemon.zeno_config();
+    std::fs::write(config.with_file_name("init.lua"), BROKEN_LINK_RULE).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_zeno"))
+        .args(["plugin", "reload", "--from-disk"])
+        .env_clear()
+        .env("HOME", daemon.root().join("home"))
+        .env("ZENO_CONFIG", config)
+        .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{error}");
+    assert!(error.contains("init.lua:2:") && error.contains("link rule `broken`"), "{error}");
+    assert!(error.contains("(["), "{error}");
 }
 
 #[test]
