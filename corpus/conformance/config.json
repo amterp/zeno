@@ -1037,7 +1037,7 @@
         ]
       },
       "expect": {
-        "refused": "`background` in the config file's [colors]: `#gg0000` is not a colour Zeno can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
+        "refused": "`background` in the config file's [colors]: `#gg0000` is not a color Zeno can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
       }
     },
     {
@@ -1301,7 +1301,7 @@
         ]
       },
       "expect": {
-        "refused": "the third entry of `palette` in the config file's [colors]: `nope` is not a colour Zeno can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
+        "refused": "the third entry of `palette` in the config file's [colors]: `nope` is not a color Zeno can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
       }
     },
     {
@@ -2673,7 +2673,7 @@
         ]
       },
       "expect": {
-        "refused": "`agent_working` in the config file's [colors]: `cyan` is not a colour Zeno can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
+        "refused": "`agent_working` in the config file's [colors]: `cyan` is not a color Zeno can read. Write six hex digits, with or without a leading hash - `#4a4a4a`. None of the file was applied."
       }
     },
     {

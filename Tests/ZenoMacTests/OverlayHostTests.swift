@@ -1303,7 +1303,7 @@ struct OverlayHostTests {
     fixture.host.receive(buttonRefused: refused)
 
     #expect(beeps == 1)
-    #expect(fixture.announced.last == "the card changed before your press arrived")
+    #expect(fixture.announced.last == "The card changed before your press arrived.")
   }
 
   @Test("a press says whether it came from a key, the pointer or an accessibility action")

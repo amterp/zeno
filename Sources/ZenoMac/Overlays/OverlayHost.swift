@@ -296,7 +296,8 @@ final class OverlayHost {
   }
 
   private func noteButtonRefused(card id: String, reason: String) {
-    let message = reason.isEmpty ? "The card changed before your press arrived." : reason
+    let reason = reason.isEmpty ? "the card changed before your press arrived" : reason
+    let message = reason.prefix(1).uppercased() + reason.dropFirst() + "."
     onButtonRefused()
     announce(message)
     guard drawn[id] != nil else { return }
