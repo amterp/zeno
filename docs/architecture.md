@@ -2289,6 +2289,13 @@ set logs to `logs/` under that home instead, so an isolated run - a test, a bug 
 records into the person's own runs nor takes `latest.jsonl` from them. `ZENO_LOG_FILE` names one file outright and
 wins over both.
 
+When Zeno itself traps, libghostty's sentry-native crash handler saves an envelope in its cache
+and ends the process with `_exit(6)` before macOS can write a crash report or Zeno can finish its
+log. On the next launch, `ghostty_init` flushes that envelope into a `.ghosttycrash` dump under
+`~/.local/state/ghostty/crash` (or `$XDG_STATE_HOME/ghostty/crash`). Zeno matches that dump's
+event timestamp against the previous unclosed run log, prints the dump path to stderr, and records
+`app.previous_crash` in the new run log.
+
 ## Usage records
 
 How Zeno is used is recorded apart from the diagnostic log, as typed events in `zeno_core::telemetry` (Fencil:

@@ -26,6 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // opens sockets. Reported a few lines further down, once there is somewhere to report to.
     let descriptors = DescriptorLimit.raise()
 
+    // Look at the previous run's log before `startLogging` replaces `latest.jsonl`. The crash dump
+    // itself is flushed by libghostty's sentry handler once `startRenderer` runs below.
+    let uncleanPreviousRun = CrashDump.uncleanPreviousRun(previousLog: previousRunLog())
+
     // First, so that everything after it is on the record - including the failures that
     // terminate this method.
     let logPath = startLogging()
@@ -152,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let appearance = Core.appearance()
       let renderer = try Core.startRenderer(
         appearance: appearance, configPath: rendererConfigPath())
+      CrashDump.reportAfterRendererStart(uncleanPreviousRun)
       for complaint in renderer.diagnostics where complaint != renderer.linkRegistrationProblem {
         Core.warn(
           "renderer.config.rejected",
@@ -292,6 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    Core.info("app.quit")
     GlobalHotkeys.stop()
     QuickTerminalController.stop()
   }
