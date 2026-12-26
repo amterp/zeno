@@ -1395,6 +1395,7 @@ fn a_handoff_waits_for_an_in_flight_agent_restart_to_finish() {
         let request = pane(pane_request::Request::Restart(pane_request::Restart {
             pane: "p1".to_string(),
             env: std::collections::HashMap::new(),
+            refuse_with_draft: false,
         }));
         restarter.ask(request)
     });

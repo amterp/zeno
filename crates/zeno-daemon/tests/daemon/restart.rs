@@ -33,10 +33,19 @@ pub(crate) fn reported_on(daemon: Daemon, arguments: &str, session: &str) -> (Da
 }
 
 fn restart(name: &str, env: &[(&str, &str)]) -> proto::request::Service {
+    restart_checking_draft(name, env, false)
+}
+
+fn restart_checking_draft(
+    name: &str,
+    env: &[(&str, &str)],
+    refuse_with_draft: bool,
+) -> proto::request::Service {
     let env = env.iter().map(|(name, value)| ((*name).to_string(), (*value).to_string()));
     pane(pane_request::Request::Restart(pane_request::Restart {
         pane: name.to_string(),
         env: env.collect(),
+        refuse_with_draft,
     }))
 }
 
@@ -538,6 +547,40 @@ fn a_plugin_restarts_an_agent_and_hears_what_was_typed() {
     assert_eq!(fields[..2], ["done", ""], "{said}");
     assert_eq!(fields[3], "false", "{said}");
     assert!(fields[4].ends_with("--model' 'opus' '--resume' 's-9'"), "{said}");
+    assert_ne!(written_again(&daemon, "fake-agent-pid", &pid), pid);
+    daemon.until_agent("p1", proto::AgentState::Idle);
+}
+
+#[test]
+fn restart_refuses_when_prompt_holds_an_unsent_draft_and_proceeds_when_forced() {
+    let (daemon, mut control) = reported(&[], "--model opus", "s-draft");
+    let pid = std::fs::read_to_string(home(&daemon, "fake-agent-pid")).expect("a pid");
+
+    // Type an unsent draft into the idle agent's prompt without pressing Enter.
+    zeno_harness::Input::connect(daemon.socket_path()).send(
+        "p1",
+        proto::input_event::Input::Send(proto::input_event::Send {
+            text: "unfinished prompt".to_string(),
+            enter: false,
+            ..Default::default()
+        }),
+    );
+    until_some("the draft to appear in the prompt", || {
+        screen_text(&mut control, "p1").contains("unfinished prompt").then_some(())
+    });
+
+    let refused =
+        expect(&mut control, restart_checking_draft("p1", &[], true), proto::Outcome::Refused);
+    assert!(restarted(&refused).prompt_has_draft, "{refused:?}");
+    assert_eq!(
+        std::fs::read_to_string(home(&daemon, "fake-agent-pid")).expect("a pid"),
+        pid,
+        "refusing for a draft must leave the running agent untouched"
+    );
+
+    // Confirming without `refuse_with_draft` proceeds with the restart.
+    let done = expect(&mut control, restart("p1", &[]), proto::Outcome::Done);
+    assert!(!restarted(&done).prompt_has_draft, "{done:?}");
     assert_ne!(written_again(&daemon, "fake-agent-pid", &pid), pid);
     daemon.until_agent("p1", proto::AgentState::Idle);
 }
