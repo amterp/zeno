@@ -21,6 +21,9 @@ end)
 zeno.action("spin", { title = "Spin" }, function()
   while true do end
 end)
+zeno.action("echo", { title = "Echo", args = { text = { type = "string", required = true } } }, function(ctx)
+  return ctx.args.text
+end)
 zeno.action("ask", { title = "Ask", interactive = true }, function()
   local color = ui.pick{ title = "Which color?", options = { "red", "green" } }
   local name = ui.input{ title = "Name it", placeholder = "a name" }
@@ -276,8 +279,10 @@ fn plugin_menus_filter_and_run_on_the_clicked_pane_or_tab() {
         [
             "fixture.ask".into(),
             "fixture.colors".into(),
+            "fixture.echo".into(),
             "fixture.private-panes".into(),
             "fixture.restart".into(),
+            "fixture.spin".into(),
             "fixture.whoami".into()
         ]
         .into()
@@ -343,6 +348,14 @@ fn a_window_sees_where_an_action_ran_out_of_budget() {
     let problem = reason(&answer);
     assert!(problem.contains("init.lua:6") && problem.contains("fixture.spin"), "{problem}");
     assert!(!problem.contains("Run with arguments"), "{problem}");
+
+    let missing = run("fixture.echo");
+    let problem = reason(&missing);
+    assert!(problem.contains("needs `text`"), "{problem}");
+    assert!(
+        problem.contains("Run with arguments using `zeno action run fixture.echo`"),
+        "{problem}"
+    );
 }
 
 #[test]

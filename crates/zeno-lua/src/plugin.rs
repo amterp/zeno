@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use mlua::chunk::ChunkMode;
+use mlua::debug::Debug as LuaDebug;
 use mlua::{Function, HookTriggers, Lua, MultiValue, Table, Value, Variadic, VmState};
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::diagnostics::poison;
@@ -45,6 +46,7 @@ use crate::watch::Watch;
 
 /// How often the instruction hook runs.
 const HOOK_EVERY: u32 = 10_000;
+const BUDGET_EXHAUSTED: &str = "Lua budget exhausted";
 
 /// What a handler stopped because its plugin was turned off meanwhile raises.
 pub(crate) const TURNED_OFF: &str = "the plugin was turned off while this handler ran";
@@ -272,10 +274,16 @@ pub(crate) enum Phase {
     Reconfiguring,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Spent {
+#[derive(Debug)]
+enum Spent {
     Instructions,
     Cpu,
+}
+
+#[derive(Debug)]
+struct BudgetOverrun {
+    spent: Spent,
+    location: Option<String>,
 }
 
 #[derive(Debug)]
@@ -285,36 +293,47 @@ pub(crate) struct Budget {
     /// The thread's CPU time when the handler began.
     started: Duration,
     cpu: Duration,
-    pub(crate) spent: Option<Spent>,
+    overrun: Option<BudgetOverrun>,
 }
 
 impl Budget {
     /// Counts `instructions` more, marks the budget spent once they or the CPU time (`now`, the
-    /// thread's) run past it, and says why it is spent, if it is.
-    fn charge(&mut self, instructions: u64, now: Duration) -> Option<String> {
+    /// thread's) run past it, and captures the location before Lua unwinds.
+    fn charge(
+        &mut self,
+        instructions: u64,
+        now: Duration,
+        locate: impl FnOnce() -> Option<String>,
+    ) -> bool {
         self.used += instructions;
-        if self.spent.is_none() {
-            if self.used > self.limit {
-                self.spent = Some(Spent::Instructions);
+        if self.overrun.is_none() {
+            let spent = if self.used > self.limit {
+                Some(Spent::Instructions)
             } else if now.saturating_sub(self.started) > self.cpu {
-                self.spent = Some(Spent::Cpu);
-            }
+                Some(Spent::Cpu)
+            } else {
+                None
+            };
+            self.overrun = spent.map(|spent| BudgetOverrun { spent, location: locate() });
         }
-        self.message()
+        self.overrun.is_some()
     }
 
-    fn message(&self) -> Option<String> {
-        Some(match self.spent? {
-            Spent::Instructions => {
-                format!("the handler ran past its budget of {} instructions", self.limit)
-            }
-            Spent::Cpu => {
-                format!(
-                    "the handler ran past its budget of {} ms of CPU time",
-                    self.cpu.as_millis()
-                )
-            }
-        })
+    pub(crate) fn failure(
+        &self,
+        subject: impl FnOnce() -> String,
+    ) -> Option<(&'static str, String)> {
+        let overrun = self.overrun.as_ref()?;
+        let (kind, allowance) = match overrun.spent {
+            Spent::Instructions => ("instructions", format!("{} instructions", self.limit)),
+            Spent::Cpu => ("cpu", format!("{} ms of CPU time", self.cpu.as_millis())),
+        };
+        let detail = format!("{} ran past its budget of {allowance}", subject());
+        let detail = match &overrun.location {
+            Some(location) => format!("{location}: {detail}"),
+            None => detail,
+        };
+        Some((kind, detail))
     }
 }
 
@@ -569,7 +588,7 @@ impl Shared {
                 used: 0,
                 started: Duration::ZERO,
                 cpu: env.limits().handler_cpu,
-                spent: None,
+                overrun: None,
             },
             out_of_memory: false,
             told_but_for_stopped: Vec::new(),
@@ -724,7 +743,7 @@ impl Shared {
         state.budget.used = 0;
         state.budget.started = self.env.clock.thread_cpu();
         state.budget.cpu = cpu;
-        state.budget.spent = None;
+        state.budget.overrun = None;
     }
 
     pub(crate) fn world(&self) -> Arc<World> {
@@ -1108,23 +1127,25 @@ fn expect_of(facts: &PaneFacts, names: &[String]) -> mlua::Result<Expect> {
 /// Where in the plugin's source the running call was made, as `init.lua:41`.
 pub(crate) fn caller(lua: &Lua) -> String {
     for level in 1..12 {
-        let found = lua.inspect_stack(level, |debug| {
-            let source = debug.source();
-            let file = source.short_src.map(|file| file.to_string()).unwrap_or_default();
-            (file, source.what, debug.current_line())
-        });
-        match found {
-            Some((file, what, line)) if what != "C" && file != "zeno" => {
-                return match line {
-                    Some(line) => format!("{file}:{line}"),
-                    None => file,
-                };
-            }
-            Some(_) => {}
-            None => break,
+        let Some(location) = lua.inspect_stack(level, source_location) else { break };
+        if let Some(location) = location {
+            return location;
         }
     }
     "?".to_string()
+}
+
+fn source_location(debug: &LuaDebug<'_>) -> Option<String> {
+    let source = debug.source();
+    let file = source.short_src?;
+    if source.what == "C" || file == "zeno" {
+        return None;
+    }
+    let file = file.into_owned();
+    Some(match debug.current_line() {
+        Some(line) => format!("{file}:{line}"),
+        None => file,
+    })
 }
 
 /// A table of named options, taken apart key by key. A key nobody took is a mistake in the
@@ -2455,27 +2476,35 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     lua.globals().set("os", sandbox::os_table(&lua, &shared.env.clock)?)?;
 
     let hooked = Arc::clone(shared);
-    lua.set_global_hook(HookTriggers::new().every_nth_instruction(HOOK_EVERY), move |lua, _| {
-        let now = hooked.env.clock.thread_cpu();
-        let spent = {
-            let mut state = hooked.state();
-            state.counters.observe_memory(lua.used_memory());
-            state.budget.charge(u64::from(HOOK_EVERY), now)
-        };
-        if let Some(message) = spent {
-            return Err(mlua::Error::runtime(message));
-        }
-        if hooked.env.interrupts().stops(hooked.id(), hooked.source.layer) {
-            return Err(mlua::Error::runtime(TURNED_OFF));
-        }
-        Ok(VmState::Continue)
-    })?;
+    lua.set_global_hook(
+        HookTriggers::new().every_nth_instruction(HOOK_EVERY),
+        move |lua, debug| {
+            let now = hooked.env.clock.thread_cpu();
+            let spent = {
+                let mut state = hooked.state();
+                state.counters.observe_memory(lua.used_memory());
+                state.budget.charge(u64::from(HOOK_EVERY), now, || source_location(debug))
+            };
+            if spent {
+                return Err(mlua::Error::runtime(BUDGET_EXHAUSTED));
+            }
+            if hooked.env.interrupts().stops(hooked.id(), hooked.source.layer) {
+                return Err(mlua::Error::runtime(TURNED_OFF));
+            }
+            Ok(VmState::Continue)
+        },
+    )?;
     // Lua's pattern matcher is C, where the hook above never fires; this one charges the same
     // budget a step per position it tries.
     let charged = Arc::clone(shared);
+    let context = lua.weak();
     let charge: crate::pattern::Charge = Arc::new(move |steps| {
         let now = charged.env.clock.thread_cpu();
-        charged.state().budget.charge(steps, now).map_or(Ok(()), Err)
+        let spent = charged.state().budget.charge(steps, now, || {
+            let location = caller(&context.try_upgrade()?);
+            (location != "?").then_some(location)
+        });
+        if spent { Err(BUDGET_EXHAUSTED.to_string()) } else { Ok(()) }
     });
     crate::pattern::install(&lua, &charge, shared.env.limits().memory_bytes)?;
 
@@ -2531,7 +2560,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     crate::workspace::register(lua, &raw, shared)?;
 
     let this = Arc::clone(shared);
-    raw.set("spent", lua.create_function(move |_, ()| Ok(this.state().budget.message()))?)?;
+    raw.set(
+        "spent",
+        lua.create_function(move |_, ()| {
+            Ok(this.state().budget.overrun.as_ref().map(|_| BUDGET_EXHAUSTED))
+        })?,
+    )?;
 
     let this = Arc::clone(shared);
     raw.set(

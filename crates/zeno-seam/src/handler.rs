@@ -3808,12 +3808,9 @@ fn run_plugin_action(
     caller_pane: Option<&PaneId>,
 ) -> Response {
     match session::run_plugin_action(window, asked, program, caller_pane) {
-        Ok((daemon, step)) => plugin_action_stepped(&daemon, step).unwrap_or_else(|reason| {
-            Response::failure(format!(
-                "{reason}\n\nRun with arguments using `zeno action run {}`.",
-                asked.action
-            ))
-        }),
+        Ok((daemon, step)) => {
+            plugin_action_stepped(&daemon, step).unwrap_or_else(Response::failure)
+        }
         Err(refusal) => plugin_action_refused(refusal),
     }
 }
