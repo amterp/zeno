@@ -57,7 +57,8 @@ elif name == "dev" and arguments != ["--deps"]:
     if left:
         world["tier_failures"][arguments[0]] = left - 1
         (root / "world.json").write_text(json.dumps(world))
-        print(world["tier_says"])
+        said = world["tier_says"]
+        print(said if isinstance(said, str) else said[-left])
         sys.exit(1)
 """
 
@@ -162,6 +163,14 @@ class LiveChecks(unittest.TestCase):
         self.assertEqual(self.results()["codex"]["failed_version"], "0.180.0")
         self.assertIn("a secret on the screen", (self.home / "logs/codex-0.180.0.log").read_text())
         self.assertEqual(self.results()["opencode"]["passed_version"], "1.20.0")
+
+    def test_two_runs_that_each_fail_another_test_file_nothing(self):
+        self.world["tier_failures"] = {"--codex": 2}
+        self.world["tier_says"] = [FAILED, FAILED.replace("reads_idle", "answers_a_post")]
+        done = self.run_it("codex")
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("no test failed in both runs", done.stderr)
+        self.assertEqual(self.kan_writes(), [])
 
     def test_a_failure_comments_on_the_card_still_open_for_that_harness(self):
         self.world["cards"] = [{"id": "a_done", "title": CODEX_CARD, "column": "done"},
