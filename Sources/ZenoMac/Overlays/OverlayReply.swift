@@ -209,11 +209,37 @@ struct OverlayReplyArea: View {
   }
 
   private func field(_ composer: Zeno_OverlayCardComposer) -> some View {
-    TextEditor(text: Binding(get: { draft.text }, set: { draft.text = $0 }))
+    let sizing = (draft.text.isEmpty ? " " : draft.text) + (draft.text.hasSuffix("\n") ? " " : "")
+    return Text(sizing)
       .font(.callout)
-      .scrollContentBackground(.hidden)
-      .frame(minHeight: 22, maxHeight: 88)
+      // NSTextView's default lineFragmentPadding is 5 pt on each side, so match its wrap width.
+      .padding(.horizontal, 5)
+      .frame(maxWidth: .infinity, minHeight: 22, alignment: .topLeading)
       .fixedSize(horizontal: false, vertical: true)
+      .frame(maxHeight: 88, alignment: .topLeading)
+      .clipped()
+      .opacity(0)
+      .accessibilityHidden(true)
+      .overlay {
+        TextEditor(text: Binding(get: { draft.text }, set: { draft.text = $0 }))
+          .font(.callout)
+          .scrollContentBackground(.hidden)
+          .onKeyPress(phases: .down) { press in
+            // Escape while composing ends the composition and nothing else, as in a banner's reply.
+            if press.key == .escape, actions.endComposition() { return .handled }
+            if press.key == .tab, !choices.isEmpty, answerable, !draft.isLocked {
+              focus = .answer(press.modifiers.contains(.shift) ? choices.count - 1 : 0)
+              return .handled
+            }
+            guard actions.sends(press) else { return .ignored }
+            actions.submit()
+            return .handled
+          }
+          .onExitCommand { actions.leave() }
+          .disabled(!answerable || draft.isLocked)
+          .focused($focus, equals: .field)
+          .accessibilityLabel(composer.placeholder.isEmpty ? "Reply" : composer.placeholder)
+      }
       .padding(4)
       .background(look.raised)
       .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -227,21 +253,6 @@ struct OverlayReplyArea: View {
             .allowsHitTesting(false)
         }
       }
-      .onKeyPress(phases: .down) { press in
-        // Escape while composing ends the composition and nothing else, as in a banner's reply.
-        if press.key == .escape, actions.endComposition() { return .handled }
-        if press.key == .tab, !choices.isEmpty, answerable, !draft.isLocked {
-          focus = .answer(press.modifiers.contains(.shift) ? choices.count - 1 : 0)
-          return .handled
-        }
-        guard actions.sends(press) else { return .ignored }
-        actions.submit()
-        return .handled
-      }
-      .onExitCommand { actions.leave() }
-      .disabled(!answerable || draft.isLocked)
-      .focused($focus, equals: .field)
-      .accessibilityLabel(composer.placeholder.isEmpty ? "Reply" : composer.placeholder)
   }
 
   private var submitButton: some View {

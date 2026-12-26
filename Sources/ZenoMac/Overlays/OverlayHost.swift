@@ -462,11 +462,21 @@ final class OverlayHost {
   }
 
   /// What a card needs to show all of itself. One drawn cut keeps the size it had before that, or
-  /// it would never be given more room again.
+  /// it would never be given more room again; an asking card re-measures its live draft offscreen
+  /// so edits and Sending state update its natural height without touching the focused view.
   private func wholeSize(of id: String) -> CGSize? {
-    guard let card = drawn[id] else { return nil }
-    if card.cutPt != nil, let whole = card.wholePt { return whole }
-    let whole = card.hosting.fittingSize
+    guard let drawnCard = drawn[id] else { return nil }
+    if drawnCard.cutPt != nil {
+      if drawnCard.model.asks, let card = cards.first(where: { $0.id == id }) {
+        let probe = NSHostingView(rootView: content(drawnCard.model, card: card, heightPt: nil))
+        probe.sizingOptions = [.intrinsicContentSize]
+        let whole = probe.fittingSize
+        drawn[id]?.wholePt = whole
+        return whole
+      }
+      if let whole = drawnCard.wholePt { return whole }
+    }
+    let whole = drawnCard.hosting.fittingSize
     drawn[id]?.wholePt = whole
     return whole
   }
@@ -493,7 +503,13 @@ final class OverlayHost {
   /// is shorter at that size. Narrower text can take more lines than a smaller font saves.
   private func crowded(by layout: Zeno_OverlayLayout, asked: Zeno_LayoutOverlays) -> [String] {
     let larger = layout.placements.filter { placement in
-      drawn[placement.id].map { $0.model.size != OverlayCardSize.standard.within(roomPt) } ?? false
+      guard let card = drawn[placement.id],
+        card.model.size != OverlayCardSize.standard.within(roomPt)
+      else { return false }
+      if card.model.asks, !card.chrome.isHidden || drafts[placement.id]?.delivery != .editing {
+        return false
+      }
+      return true
     }
     let leftOut = layout.placements.contains { placement in
       drawn[placement.id] != nil
