@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3NzBKAQOs",
       "body": "2026-12-25: the owner agreed to this plan and asked for it to be carded, not started. Nothing here needs another answer from them.",
       "author": "Alexander Terp",
       "created_at_millis": 1798253957661
+    },
+    {
+      "id": "c_3O0FkMvZg",
+      "body": "2026-12-25: the owner said to start this now.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798256510944
     }
   ],
   "created_at_millis": 1798251579107,
   "creator": "Alexander Terp",
   "description": "Zeno recognizes 19 harnesses. Claude Code, Codex, Antigravity and OpenCode have an adapter and recordings of the real program that the tests replay. The other 15 (Amp, Cline, Copilot, Cursor, Devin, Droid, Gemini, Grok, Hermes, Kilo, Kimi, Kiro, Maki, Pi, Qoder) are screen rules that came with the port of herdr's detection, 987 lines in crates/zeno-detect/manifests. No recording in corpus/ covers any of them, and nothing checks them against a current version. When one of those programs changes its spinner or a dialog, Zeno shows a wrong state as confidently as a right one.\n\nKeep the four and remove the 15. Say in the README and docs/cli/harnesses.md which four are supported, and that anyone can add a harness as a directory in ~/.zeno/harnesses/. Decide what a person who relied on one sees after the upgrade, and put it in the release notes. The entries in licenses/ stay while any of herdr's code does.\n\nThis changes the bundled set, not the rule that Zeno stays open to any harness (Fencil: harness-degrades-by-capability, harness-catalog). Record the supported set as a decision when it is built.\n\nCopilot, Cursor and Pi are the likeliest next, each only with recordings of the real program and a live check.",
   "id": "a_3NyBRX7ng",
-  "position": "YzI",
+  "position": "Zx",
   "provenance": "approved",
   "title": "Recognize only the harnesses Zeno supports, and drop the 15 it inherited",
   "type": "feature",
-  "updated_at_millis": 1798253957661,
+  "updated_at_millis": 1798256510944,
   "history": [
     {"field":"column","value":"ideas","at":1798251579107},
-    {"field":"column","value":"backlog-hi","at":1798253957409}
+    {"field":"column","value":"backlog-hi","at":1798253957409},
+    {"field":"column","value":"in-progress","at":1798256510702}
   ]
 }

@@ -6,20 +6,26 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3JGKLG9Y5",
       "body": "2026-12-17 re-triage: kept ai-proposed in ideas (new workspace/windowing primitive needing design).",
       "author": "Alexander Terp",
       "created_at_millis": 1797556003265
+    },
+    {
+      "id": "c_3O0Fn9d3S",
+      "body": "2026-12-25: the owner chose this for tonight: a design, and a build to try. It lands only after he has tried it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798256512671
     }
   ],
   "created_at_millis": 1797556003113,
   "creator": "Alexander Terp",
   "description": "Floating panes today can only be scoped to a tab or a window, so they are always clipped to an existing Zeno window. QuickTerminalPanel is a hardcoded special case.\n\nExplore a general primitive for panes (terminal or canvas, driven by global hotkeys or plugins) that float outside any Zeno window on the active monitor over other apps and Spaces, potentially unifying Quick Terminal, monitor-relative pop-outs (a_3HyPqQufF), and multiple named drop-down slots (a_3HyPoeJ7f).\n\nRaised from tooling feedback a_3J1rTEHCZ (2026-12-17).",
   "id": "a_3JGKKqZzq",
-  "position": "YzV",
+  "position": "Zw",
   "provenance": "approved",
   "related": [
     "a_3HyPqQufF",
@@ -27,9 +33,10 @@
   ],
   "title": "Support panes floating outside of windows on the active monitor",
   "type": "feature",
-  "updated_at_millis": 1797567646300,
+  "updated_at_millis": 1798256512671,
   "history": [
     {"field":"column","value":"ideas","at":1797556003113},
-    {"field":"column","value":"backlog-hi","at":1797567646299}
+    {"field":"column","value":"backlog-hi","at":1797567646299},
+    {"field":"column","value":"in-progress","at":1798256512446}
   ]
 }

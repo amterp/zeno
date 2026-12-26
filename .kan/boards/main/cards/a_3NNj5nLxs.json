@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3NPnp2qF3",
@@ -18,19 +18,26 @@
       "body": "2026-12-25: this now costs more than one pane. After a machine restart, five sessions came back as the computer-use helper, and `zeno pane restart` repeated the wrong command (details on a_3MryVUOcJ). Recommendation unchanged and more pressing: approve `own_arguments` in the manifest, which unblocks the fix. Still the owner's decision.",
       "author": "Alexander Terp",
       "created_at_millis": 1798247994812
+    },
+    {
+      "id": "c_3O0FijvXS",
+      "body": "2026-12-25: the owner approved own_arguments as a key in a harness's manifest.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798256509939
     }
   ],
   "created_at_millis": 1798164691227,
   "creator": "Alexander Terp",
   "description": "Claude Code runs its own binary again as a computer-use helper, and Zeno took that for the agent. The fix keeps one entry in `HELPER_ARGUMENTS` in `crates/zeno-detect/src/identify.rs`, so a harness added by a user cannot do the same.\n\nProposed: `own_arguments = [\"--computer-use-helper\"]` at the top of `manifest.toml`, meaning \"this binary with one of these as its first argument is a helper, not a session\".\n\nNeeds the owner: it is a new public key. Recommendation: wait until a second harness needs it.",
   "id": "a_3NNj5nLxs",
-  "position": "YzK",
-  "provenance": "ai-proposed",
+  "position": "Zz",
+  "provenance": "approved",
   "title": "A harness manifest cannot say which of its processes are helpers",
   "type": "enhancement",
-  "updated_at_millis": 1798247994813,
+  "updated_at_millis": 1798256509939,
   "history": [
     {"field":"column","value":"ideas","at":1798164691227},
-    {"field":"column","value":"backlog-hi","at":1798169639817}
+    {"field":"column","value":"backlog-hi","at":1798169639817},
+    {"field":"column","value":"in-progress","at":1798256509718}
   ]
 }

@@ -5,17 +5,26 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-hi",
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3O0FlMTJ6",
+      "body": "2026-12-25: the owner said to start this now.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798256511567
+    }
+  ],
   "created_at_millis": 1798253958225,
   "creator": "Alexander Terp",
   "description": "Claude Code, Codex and OpenCode each have a tier that drives the real program: --claude-code, --codex and --opencode. Antigravity has an adapter and recordings but no such tier, so an update that breaks its hooks or its screen rules is found by whoever is using it.\n\nAdd ./dev --agy: a pane with the adapter and one without read working and then idle, a message to an idle agent is rung and answered, and a compaction and a restart keep the session. Fail, saying which is missing, when there is no login.",
   "id": "a_3NzBKnlNE",
-  "position": "b4h",
+  "position": "Zz",
   "provenance": "approved",
   "title": "Check Antigravity live, as ./dev --codex does for Codex",
   "type": "feature",
-  "updated_at_millis": 1798253958225,
+  "updated_at_millis": 1798256511567,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1798253958225}
+    {"field":"column","value":"backlog-hi","at":1798253958225},
+    {"field":"column","value":"next","at":1798256511342}
   ]
 }

@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "list-the-words-zeno",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "next",
+  "created_at_millis": 1798256518130,
+  "creator": "Alexander Terp",
+  "description": "The owner finds that Zeno's interface has a lot of words and a lot of things in it, and wants some of that noise cleared out. Go through every screen in the UI map and list each label, hint, badge and line that a person could do without, with its screen, the reason, and what would be lost. Rank them by how often they are seen. Change nothing: the owner picks from the list.",
+  "id": "a_3O0Fvhy4J",
+  "position": "a5",
+  "provenance": "approved",
+  "title": "List the words Zeno's interface could do without",
+  "type": "chore",
+  "updated_at_millis": 1798256518130,
+  "history": [
+    {"field":"column","value":"next","at":1798256518130}
+  ]
+}

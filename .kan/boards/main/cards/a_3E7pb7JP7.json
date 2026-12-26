@@ -12,6 +12,12 @@
       "body": "Separate first-impression issue in 0.38.0. A perfectly healthy prompt read Unknown twice, in the sidebar and header, including on both sides of a fresh split. A working HTML tour canvas also read Unknown in the sidebar. Consider displaying Shell and Canvas (or omitting the label) when no agent state applies, independent of any change to wait semantics. Keep unknown visible when an agent really is unclassified.",
       "author": "Alexander Terp",
       "created_at_millis": 1797709611519
+    },
+    {
+      "id": "c_3O0FuBQWi",
+      "body": "2026-12-25: the owner decided part of this: a pane with no agent shows no state label at all, neither Unknown nor Shell or Canvas, because the interface has too many words. What pane wait should do after a quick command is still open.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798256517037
     }
   ],
   "created_at_millis": 1796796938519,
@@ -22,7 +28,7 @@
   "provenance": "ai-proposed",
   "title": "Should a plain shell pane read idle after a quick or interrupted command?",
   "type": "enhancement",
-  "updated_at_millis": 1797709611519,
+  "updated_at_millis": 1798256517037,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796796938519}
   ]
