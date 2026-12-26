@@ -444,11 +444,16 @@ fn a_scroll_is_to_one_place_or_by_pages() {
 #[test]
 fn markdown_keeps_generic_types_and_known_html_tags() {
     let source = concat!(
-        "Returns Vec<String>, Option<i32>, Vec<S>, and Result<Option, Error>.\n\n",
+        "Returns Vec<String>, Option<i32>, Vec<S>, Vec<A>, Option<ID>, Vec<Math>, and Result<Option, Error>.\n\n",
         "<String>\n\n",
         "<details>\n<summary>More</summary>\n\n",
         "Inside details: Map<Key, u64>.\n\n",
-        "</details>\n",
+        "</details>\n\n",
+        "<center>Centered<BR><DIV>Caps</DIV></center>\n\n",
+        "<svg viewBox=\"0 0 10 10\"><path d=\"M0 0h9\"/></svg>\n\n",
+        "<svg viewBox=\"0 0 10 10\"\n  width=\"10\">\n\n<circle cx=\"5\" cy=\"5\" r=\"4\"/>\n</svg>\n\n",
+        "<math><msup><mi>x</mi><mn>2</mn></msup></math>\n\n",
+        "After svg and math: Vec<u8>.\n",
     );
     let page = canvas::render(
         &CanvasDocument {
@@ -462,10 +467,22 @@ fn markdown_keeps_generic_types_and_known_html_tags() {
     assert!(page.html.contains("Vec&lt;String&gt;"), "{}", page.html);
     assert!(page.html.contains("Option&lt;i32&gt;"), "{}", page.html);
     assert!(page.html.contains("Vec&lt;S&gt;"), "{}", page.html);
+    assert!(page.html.contains("Vec&lt;A&gt;"), "{}", page.html);
+    assert!(page.html.contains("Option&lt;ID&gt;"), "{}", page.html);
+    assert!(page.html.contains("Vec&lt;Math&gt;"), "{}", page.html);
     assert!(page.html.contains("Result&lt;Option, Error&gt;"), "{}", page.html);
     assert!(page.html.contains("&lt;String&gt;"), "{}", page.html);
     assert!(page.html.contains("<details>"), "{}", page.html);
     assert!(page.html.contains("<summary>More</summary>"), "{}", page.html);
     assert!(page.html.contains("Map&lt;Key, u64&gt;"), "{}", page.html);
     assert!(page.html.contains("</details>"), "{}", page.html);
+    assert!(page.html.contains("<center>Centered<BR><DIV>Caps</DIV></center>"), "{}", page.html);
+    assert!(
+        page.html.contains("<svg viewBox=\"0 0 10 10\"><path d=\"M0 0h9\"/></svg>"),
+        "{}",
+        page.html
+    );
+    assert!(page.html.contains("<circle cx=\"5\" cy=\"5\" r=\"4\"/>"), "{}", page.html);
+    assert!(page.html.contains("<math><msup><mi>x</mi><mn>2</mn></msup></math>"), "{}", page.html);
+    assert!(page.html.contains("Vec&lt;u8&gt;"), "{}", page.html);
 }
