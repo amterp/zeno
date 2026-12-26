@@ -15,7 +15,7 @@
 //! The run log names each card by id and generation, its role, why it is hidden and where it
 //! went. Never its text, a match's text, a button's label or anything typed.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -38,12 +38,25 @@ use super::{SESSION, Session, WindowId};
 use crate::proto::{self, Event, Response, event, response};
 use crate::{convert, ffi};
 
+/// Which window and card generation sent a report, so asynchronous refusals return to the right
+/// window and only match replacements from the same daemon instance.
+#[derive(Clone, Debug)]
+pub(crate) struct ReportOrigin {
+    pub(crate) window: String,
+    pub(crate) card: CardId,
+}
+
 /// What the seam asks of the daemons that publish overlays.
 pub(crate) trait DaemonOverlays: Send + Sync {
     /// Follows `daemon`'s overlays again: a new stream, starting with a snapshot.
     fn follow(&self, daemon: &DaemonId, foreground: bool);
     /// Tells `daemon` what became of one of its overlays here, or what the person did with it.
-    fn report(&self, daemon: &DaemonId, report: daemon_proto::ReportOverlay);
+    fn report(
+        &self,
+        daemon: &DaemonId,
+        report: daemon_proto::ReportOverlay,
+        origin: Option<ReportOrigin>,
+    );
 }
 
 /// Where reports and requests to follow again go. Until one is connected they are logged and
@@ -82,7 +95,28 @@ struct Overlays {
     identities: BTreeMap<String, DaemonId>,
     /// The window that last drew each live card, which is told when its generation ends.
     last_window: HashMap<CardId, String>,
+    /// The button last pressed on each live card.
+    pressed: HashMap<CardId, String>,
+    /// Recent in-place replacements by old card id, so that a press arriving just after one counts
+    /// on a card that asks the same thing, and a refusal is shown on the card there now.
+    replaced: HashMap<String, ReplacedCard>,
+    replaced_order: VecDeque<String>,
     link: Option<Arc<dyn DaemonOverlays>>,
+}
+
+const MAX_REPLACED_CARDS: usize = 256;
+const MAX_REPLACEMENT_HOPS: usize = 16;
+
+/// What the person is told of a press the card changed under.
+pub(crate) const CARD_CHANGED: &str = "the card changed before your press arrived";
+
+#[derive(Clone, Debug)]
+struct ReplacedCard {
+    old_card: CardId,
+    next: CardId,
+    spec: OverlaySpec,
+    /// The button last pressed on the old card, whose repeat must not count on the new one.
+    pressed: Option<String>,
 }
 
 #[derive(Default)]
@@ -193,7 +227,6 @@ pub(crate) fn received(
     stream: daemon_proto::OverlayStream,
     followed: &dyn Fn() -> bool,
 ) {
-    use daemon_proto::overlay_stream::Change;
     let scope = scope_of(daemon);
     let mut stream = stream;
     let mut reports = Vec::new();
@@ -208,36 +241,21 @@ pub(crate) fn received(
         let epoch = stream.stream_epoch;
         let sequence = stream.sequence;
         let mut receipt = None;
-        let applied = match stream.change {
-            Some(Change::Snapshot(snapshot)) => {
-                let publications = snapshot
-                    .publications
-                    .into_iter()
-                    .filter_map(|wire| accepted(daemon, wire, &scope, &limits))
-                    .collect();
-                overlays.board.snapshot(daemon.as_str(), instance, epoch, sequence, publications)
-            }
-            Some(Change::Upsert(wire)) => {
-                match accepted(daemon, *wire, &scope, &limits) {
-                    Some(publication) => {
-                        overlays.board.upsert(daemon.as_str(), epoch, sequence, publication)
-                    }
-                    // Refused here as the daemon should have: what it held under the key stays.
-                    None => overlays.board.pass(daemon.as_str(), epoch, sequence),
-                }
-            }
-            Some(Change::Withdrawn(withdrawn)) => {
-                overlays.board.withdraw(daemon.as_str(), epoch, sequence, withdrawn.generation)
-            }
-            Some(Change::Receipt(wire)) => {
-                receipt = Some(wire);
-                overlays.board.pass(daemon.as_str(), epoch, sequence)
-            }
-            None => overlays.board.pass(daemon.as_str(), epoch, sequence),
-        };
+        let applied = apply_stream_change(
+            &mut overlays,
+            daemon,
+            instance,
+            &scope,
+            &limits,
+            epoch,
+            sequence,
+            stream.change,
+            &mut receipt,
+        );
         for card in &applied.gone {
             overlays.observer.end(card);
             overlays.reported.remove(card);
+            overlays.pressed.remove(card);
         }
         if applied.gap {
             overlays.observer.forget_daemon(daemon.as_str());
@@ -549,7 +567,8 @@ pub(crate) fn refresh() {
     send(reports);
 }
 
-type Reports = Vec<(Arc<dyn DaemonOverlays>, DaemonId, daemon_proto::ReportOverlay)>;
+type Reports =
+    Vec<(Arc<dyn DaemonOverlays>, DaemonId, daemon_proto::ReportOverlay, Option<ReportOrigin>)>;
 
 /// Projects the board onto the windows, and answers the events and reports that are owed.
 fn settle(overlays: &mut Overlays, places: &Places) -> (Vec<Event>, Reports) {
@@ -933,7 +952,7 @@ fn report_presence(
             })
         }
     };
-    queue_report(overlays, card, stream_epoch, report, reports);
+    queue_report(overlays, card, stream_epoch, report, None, reports);
 }
 
 fn queue_report(
@@ -941,6 +960,7 @@ fn queue_report(
     card: &CardId,
     stream_epoch: u64,
     report: daemon_proto::report_overlay::Report,
+    origin: Option<ReportOrigin>,
     reports: &mut Reports,
 ) {
     let wire = daemon_proto::ReportOverlay {
@@ -949,7 +969,7 @@ fn queue_report(
         report: Some(report),
     };
     match &overlays.link {
-        Some(link) => reports.push((Arc::clone(link), DaemonId::new(&card.daemon), wire)),
+        Some(link) => reports.push((Arc::clone(link), DaemonId::new(&card.daemon), wire, origin)),
         None => log::debug(
             "overlay.report.unsent",
             fields! { "daemon" => card.daemon.clone(), "generation" => card.generation },
@@ -958,7 +978,7 @@ fn queue_report(
 }
 
 fn send(reports: Reports) {
-    for (link, daemon, report) in reports {
+    for (link, daemon, report, origin) in reports {
         log::info(
             "overlay.report",
             fields! {
@@ -968,7 +988,7 @@ fn send(reports: Reports) {
                 "report" => report_name(report.report.as_ref()),
             },
         );
-        link.report(&daemon, report);
+        link.report(&daemon, report, origin);
     }
 }
 
@@ -1196,37 +1216,23 @@ pub(crate) fn respond(window: WindowId, asked: &proto::OverlayResponse) -> Respo
     use proto::overlay_response::Response as Asked;
     let name = super::window_name(window);
     let mut reports = Vec::new();
-    let mut withdrawn_link = false;
     let outcome = {
         let mut overlays = poison::lock(&OVERLAYS, "overlays");
-        let Some(drawn) = overlays
-            .windows
-            .get(&name)
-            .and_then(|shown| shown.cards.iter().find(|drawn| drawn.id == asked.card))
-            .cloned()
-        else {
-            log::info(
-                "overlay.response.stale",
-                fields! { "window" => name, "card" => asked.card.clone() },
-            );
-            return Response::failure("that overlay is no longer shown in this window");
-        };
-        let Some(card) = drawn.card.clone() else {
-            // A link card: only dismissing it means anything to the core.
-            if matches!(asked.response, Some(Asked::Dismiss(_))) {
-                let handle = drawn.id.trim_start_matches("link.").to_string();
-                withdrawn_link = overlays.links.remove(&handle).is_some();
+        let (answerable, card) = match resolve_response_card(&mut overlays, &name, asked) {
+            ResponseTarget::Card { answerable, card } => (answerable, card),
+            ResponseTarget::Link(withdrawn) => {
+                drop(overlays);
+                return finish_link(withdrawn);
             }
-            drop(overlays);
-            return finish_link(withdrawn_link);
+            ResponseTarget::Repeated => {
+                log::info(
+                    "overlay.response.repeated",
+                    fields! { "window" => name, "card" => asked.card.clone() },
+                );
+                return Response::ok();
+            }
+            ResponseTarget::Rejected(message) => return Response::failure(message),
         };
-        if card.generation != asked.generation {
-            log::info(
-                "overlay.response.stale",
-                fields! { "window" => name, "card" => asked.card.clone(), "generation" => asked.generation },
-            );
-            return Response::failure("that overlay was replaced; nothing was sent");
-        }
         let Some(stream_epoch) = overlays.board.epoch(&card.daemon) else {
             return Response::failure("the daemon that published that overlay is gone");
         };
@@ -1255,14 +1261,21 @@ pub(crate) fn respond(window: WindowId, asked: &proto::OverlayResponse) -> Respo
                 report_presence(&mut overlays, &card, presence, &mut reports);
                 "presented"
             }
-            Some(_) if !drawn.answerable => {
+            Some(_) if !answerable => {
                 return Response::failure("another window answers that overlay");
             }
             Some(answer) => {
                 let Some((report, said)) = answer_report(answer) else {
                     return Response::failure("an overlay response said nothing");
                 };
-                queue_report(&overlays, &card, stream_epoch, report, &mut reports);
+                if let Asked::Button(button) = answer {
+                    overlays.pressed.insert(card.clone(), button.clone());
+                    if let Some(replaced) = overlays.replaced.get_mut(&asked.card) {
+                        replaced.pressed = Some(button.clone());
+                    }
+                }
+                let origin = Some(ReportOrigin { window: name.clone(), card: card.clone() });
+                queue_report(&overlays, &card, stream_epoch, report, origin, &mut reports);
                 said
             }
             None => return Response::failure("an overlay response said nothing"),
@@ -1290,6 +1303,145 @@ pub(crate) fn respond(window: WindowId, asked: &proto::OverlayResponse) -> Respo
     }
     send(reports);
     Response::ok()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_stream_change(
+    overlays: &mut Overlays,
+    daemon: &DaemonId,
+    instance: u64,
+    scope: &OwnedScope,
+    limits: &Limits,
+    epoch: u64,
+    sequence: u64,
+    change: Option<daemon_proto::overlay_stream::Change>,
+    receipt: &mut Option<daemon_proto::OverlayReceipt>,
+) -> zeno_core::overlay::Applied {
+    use daemon_proto::overlay_stream::Change;
+    match change {
+        Some(Change::Snapshot(snapshot)) => {
+            let publications: Vec<_> = snapshot
+                .publications
+                .into_iter()
+                .filter_map(|wire| accepted(daemon, wire, scope, limits))
+                .collect();
+            let mut replaced = Vec::new();
+            for publication in &publications {
+                let next_card = CardId {
+                    daemon: daemon.to_string(),
+                    instance,
+                    generation: publication.generation,
+                };
+                for (old_card, spec) in overlays.board.replaced_by(daemon.as_str(), publication) {
+                    if old_card.instance == instance {
+                        replaced.push((old_card, spec, next_card.clone()));
+                    }
+                }
+            }
+            let applied =
+                overlays.board.snapshot(daemon.as_str(), instance, epoch, sequence, publications);
+            if !applied.gap && !applied.stale {
+                for (old_card, spec, next_card) in replaced {
+                    record_replaced(overlays, old_card, spec, next_card);
+                }
+            }
+            applied
+        }
+        Some(Change::Upsert(wire)) => match accepted(daemon, *wire, scope, limits) {
+            Some(publication) => {
+                let next_card = CardId {
+                    daemon: daemon.to_string(),
+                    instance,
+                    generation: publication.generation,
+                };
+                let replaced = overlays.board.replaced_by(daemon.as_str(), &publication);
+                let applied = overlays.board.upsert(daemon.as_str(), epoch, sequence, publication);
+                if !applied.gap && !applied.stale {
+                    for (old_card, spec) in replaced {
+                        if old_card.instance == instance {
+                            record_replaced(overlays, old_card, spec, next_card.clone());
+                        }
+                    }
+                }
+                applied
+            }
+            // Refused here as the daemon should have: what it held under the key stays.
+            None => overlays.board.pass(daemon.as_str(), epoch, sequence),
+        },
+        Some(Change::Withdrawn(withdrawn)) => {
+            overlays.board.withdraw(daemon.as_str(), epoch, sequence, withdrawn.generation)
+        }
+        Some(Change::Receipt(wire)) => {
+            *receipt = Some(wire);
+            overlays.board.pass(daemon.as_str(), epoch, sequence)
+        }
+        None => overlays.board.pass(daemon.as_str(), epoch, sequence),
+    }
+}
+
+enum ResponseTarget {
+    Card {
+        answerable: bool,
+        card: CardId,
+    },
+    Link(bool),
+    /// The second press of a double-click whose first one is already counted.
+    Repeated,
+    Rejected(&'static str),
+}
+
+fn resolve_response_card(
+    overlays: &mut Overlays,
+    window: &str,
+    asked: &proto::OverlayResponse,
+) -> ResponseTarget {
+    use proto::overlay_response::Response as Asked;
+    let drawn = overlays
+        .windows
+        .get(window)
+        .and_then(|shown| shown.cards.iter().find(|drawn| drawn.id == asked.card))
+        .cloned();
+    if let Some(drawn) = drawn {
+        let Some(card) = drawn.card else {
+            // A link card: only dismissing it means anything to the core.
+            let withdrawn = matches!(asked.response, Some(Asked::Dismiss(_)))
+                && overlays.links.remove(drawn.id.trim_start_matches("link.")).is_some();
+            return ResponseTarget::Link(withdrawn);
+        };
+        if card.generation == asked.generation {
+            return ResponseTarget::Card { answerable: drawn.answerable, card };
+        }
+    } else if let Some(Asked::Button(button)) = &asked.response
+        && let Some(replaced) = overlays.replaced.get(&asked.card)
+    {
+        if replaced.pressed.as_ref() == Some(button) {
+            return ResponseTarget::Repeated;
+        }
+        if let Some((answerable, card)) = asking_the_same(overlays, window, replaced) {
+            return ResponseTarget::Card { answerable, card };
+        }
+    }
+    log::info(
+        "overlay.response.stale",
+        fields! { "window" => window, "card" => asked.card.clone(), "generation" => asked.generation },
+    );
+    ResponseTarget::Rejected(if overlays.replaced.contains_key(&asked.card) {
+        CARD_CHANGED
+    } else {
+        "that overlay is no longer shown in this window"
+    })
+}
+
+fn record_replaced(overlays: &mut Overlays, old_card: CardId, spec: OverlaySpec, next: CardId) {
+    let old_id = old_card.to_string();
+    let pressed = overlays.pressed.get(&old_card).cloned();
+    overlays.replaced.insert(old_id.clone(), ReplacedCard { old_card, next, spec, pressed });
+    overlays.replaced_order.push_back(old_id);
+    while overlays.replaced_order.len() > MAX_REPLACED_CARDS {
+        if let Some(oldest) = overlays.replaced_order.pop_front() {
+            overlays.replaced.remove(&oldest);
+        }
+    }
 }
 
 /// What a person's answer to a card tells its publisher, and its name in the run log.
@@ -1338,6 +1490,72 @@ fn suspend_reason(because: proto::OverlayVisibility) -> daemon_proto::OverlaySus
 pub(crate) enum Unsettled {
     Refused(String),
     Uncertain(&'static str),
+}
+
+/// Tells the window that sent a button press that it was refused, so a lost click is never
+/// dropped silently even if the card was replaced or removed before settlement arrived.
+pub(crate) fn button_refused(origin_window: &str, card: &CardId, button: &str, reason: String) {
+    let target_card = {
+        let overlays = poison::lock(&OVERLAYS, "overlays");
+        let origin_id = card.to_string();
+        let shown = overlays.windows.get(origin_window);
+        if shown.is_some_and(|s| s.cards.iter().any(|drawn| drawn.id == origin_id)) {
+            origin_id
+        } else {
+            let mut resolved = None;
+            let mut current = origin_id.clone();
+            for _ in 0..MAX_REPLACEMENT_HOPS {
+                let Some(hop) = overlays.replaced.get(&current) else { break };
+                if hop.old_card.instance != card.instance {
+                    break;
+                }
+                let next_id = hop.next.to_string();
+                if shown.is_some_and(|s| s.cards.iter().any(|drawn| drawn.id == next_id)) {
+                    resolved = Some(next_id);
+                    break;
+                }
+                current = next_id;
+            }
+            resolved.unwrap_or(origin_id)
+        }
+    };
+    log::info(
+        "overlay.button.refused",
+        fields! {
+            "window" => origin_window, "card" => target_card.clone(), "generation" => card.generation,
+            "reason" => reason.clone(),
+        },
+    );
+    ffi::emit(
+        &Event::new(event::Payload::OverlayButtonRefused(proto::OverlayButtonRefused {
+            card: target_card,
+            generation: card.generation,
+            button: button.to_string(),
+            reason,
+        }))
+        .for_window(origin_window),
+    );
+}
+
+/// The card `window` now shows in place of `first`, if it asks the same thing, and whether this
+/// window answers it.
+fn asking_the_same(
+    overlays: &Overlays,
+    window: &str,
+    first: &ReplacedCard,
+) -> Option<(bool, CardId)> {
+    let shown = overlays.windows.get(window)?;
+    let mut next = &first.next;
+    for _ in 0..MAX_REPLACEMENT_HOPS {
+        let next_id = next.to_string();
+        if let Some(drawn) = shown.cards.iter().find(|drawn| drawn.id == next_id) {
+            let card = drawn.card.clone()?;
+            let live = overlays.board.publication(&card)?;
+            return live.spec.asks_the_same_as(&first.spec).then_some((drawn.answerable, card));
+        }
+        next = &overlays.replaced.get(&next_id)?.next;
+    }
+    None
 }
 
 /// Tells the window holding `daemon`'s card of `generation` that its submission was refused, or
@@ -1824,7 +2042,7 @@ fn complete(invocation: &str, outcome: &Outcome) {
                         pane: credit.subject.pane.clone(),
                     }),
                 });
-            queue_report(&overlays, &credit.card, stream_epoch, report, &mut reports);
+            queue_report(&overlays, &credit.card, stream_epoch, report, None, &mut reports);
         }
         credits
     };

@@ -1286,6 +1286,26 @@ struct OverlayHostTests {
     #expect(chrome.layer?.shadowRadius ?? 0 > 0)
   }
 
+  @Test("a refused button press notifies the person instead of vanishing silently")
+  func refusedButtonPressNotifies() {
+    let fixture = Fixture()
+    var beeps = 0
+    fixture.host.onButtonRefused = { beeps += 1 }
+    fixture.answer = { self.shown($0) }
+    fixture.host.apply(changed(targets: [target()], cards: [card()]))
+    fixture.host.layoutNow()
+
+    var refused = Zeno_OverlayButtonRefused()
+    refused.card = "c1"
+    refused.generation = 3
+    refused.button = "retry"
+    refused.reason = "the card changed before your press arrived"
+    fixture.host.receive(buttonRefused: refused)
+
+    #expect(beeps == 1)
+    #expect(fixture.announced.last == "the card changed before your press arrived")
+  }
+
   @Test("a press says whether it came from a key, the pointer or an accessibility action")
   func inputs() throws {
     let key = try #require(

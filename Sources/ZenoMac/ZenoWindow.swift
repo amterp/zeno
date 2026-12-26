@@ -2887,6 +2887,10 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
     overlays.receive(changed)
   }
 
+  func apply(buttonRefused refused: Zeno_OverlayButtonRefused) {
+    overlays.receive(buttonRefused: refused)
+  }
+
   fileprivate func attachOverlays() {
     overlays.targets = self
     overlays.windowName = { [weak self] in self?.name ?? "" }

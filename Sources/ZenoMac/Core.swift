@@ -4221,6 +4221,11 @@ public enum Core {
     case .overlaySubmissionChanged(let changed):
       (window(for: event) as? OverlayWindow)?.apply(submission: changed)
       info("overlays.submission", ["card": changed.card, "state": "\(changed.state)"])
+    case .overlayButtonRefused(let refused):
+      (window(for: event) as? OverlayWindow)?.apply(buttonRefused: refused)
+      info(
+        "overlays.button_refused",
+        ["card": refused.card, "generation": String(refused.generation), "reason": refused.reason])
     case nil:
       break
     }

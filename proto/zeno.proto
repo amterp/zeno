@@ -4646,6 +4646,7 @@ message Event {
     CopyModeRequested copy_mode_requested = 240;
     OverlaysChanged overlays_changed = 250;
     OverlaySubmissionChanged overlay_submission_changed = 251;
+    OverlayButtonRefused overlay_button_refused = 252;
     TakeCanvasScreenshot take_canvas_screenshot = 340;
     TakeWindowScreenshot take_window_screenshot = 342;
     GiveInput give_input = 344;
@@ -6325,6 +6326,15 @@ message OverlaySubmissionChanged {
   string submission = 3;
   OverlaySubmissionState state = 4;
   string reason = 5;
+}
+
+// A button press on a card was refused (for example, because the card changed before the press
+// arrived).
+message OverlayButtonRefused {
+  string card = 1;
+  uint64 generation = 2;
+  string button = 3;
+  string reason = 4;
 }
 
 enum OverlaySubmissionState {

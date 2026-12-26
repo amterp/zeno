@@ -20,11 +20,17 @@ use crate::session::Reply;
 
 const MAX_PUBLICATIONS: usize = 256;
 const MAX_PLUGIN_FEEDBACK: usize = 256;
+const MAX_REPLACED: usize = 256;
+const MAX_REPLACEMENT_HOPS: usize = 16;
 
 #[derive(Debug, Default)]
 pub(crate) struct Overlays {
     ledger: Ledger,
     publications: BTreeMap<u64, Publication>,
+    /// Generations replaced in place, so that a press on its way while a card's status changes
+    /// still counts on the replacement, when that asks the same thing.
+    replaced: HashMap<u64, Replaced>,
+    replaced_order: VecDeque<u64>,
     subscribers: BTreeMap<u64, Subscriber>,
     app_features: BTreeMap<u64, Features>,
     connections: HashMap<u64, (Outbox, bool)>,
@@ -36,13 +42,29 @@ pub(crate) struct Overlays {
 }
 
 #[derive(Debug)]
+struct Replaced {
+    next_generation: u64,
+    answerer: Option<u64>,
+    was_visible: bool,
+    spec: overlay::OverlaySpec,
+    pressed: Option<String>,
+}
+
+#[derive(Debug)]
 struct Publication {
     owner: Owner,
     wire: proto::OverlayPublication,
+    spec: overlay::OverlaySpec,
+    /// The button last pressed on this generation. Its repeat, as in a double-click, must not
+    /// count on the card the first press brought up.
+    pressed: Option<String>,
     needed: Features,
     interactive: bool,
     answerer: Option<u64>,
     visible: bool,
+    /// The subscriber for which the replaced generation was visible, bridging button presses
+    /// until the replacement's own Visible report arrives.
+    inherited_visible: Option<u64>,
     applied: bool,
     expires_at_ms: Option<u64>,
 }
@@ -123,6 +145,8 @@ impl Overlays {
     pub(crate) fn handoff(&mut self) {
         self.end_where(EndReason::Removed, |_| true);
         self.notices.clear();
+        self.replaced.clear();
+        self.replaced_order.clear();
     }
 
     pub(crate) fn expire(&mut self, now_ms: u64) {
@@ -222,7 +246,7 @@ impl Overlays {
         let expires_at_ms = spec.ttl_ms.map(|ttl_ms| now_ms.saturating_add(ttl_ms));
         let role = spec.anchor.target.role();
         let spec_wire = wire::to_wire(&spec);
-        let accepted = self.ledger.put(owner, key, spec, now_ms, limits, &mut OsRandom)?;
+        let accepted = self.ledger.put(owner, key, spec.clone(), now_ms, limits, &mut OsRandom)?;
         let generation = accepted.generation;
         let publisher = match &owner.identity {
             Identity::Connection { .. } => {
@@ -235,7 +259,7 @@ impl Overlays {
                 })
             }
         };
-        let entry = Publication {
+        let mut entry = Publication {
             owner: owner.clone(),
             wire: proto::OverlayPublication {
                 key: key.to_string(),
@@ -247,28 +271,17 @@ impl Overlays {
                 spec: Some(spec_wire),
                 answerable: false,
             },
+            spec,
+            pressed: None,
             needed,
             interactive,
             answerer,
             visible: false,
+            inherited_visible: None,
             applied: false,
             expires_at_ms,
         };
-        for ended in accepted.ended {
-            self.feedback(ended.feedback());
-            for receipt in ended.receipts() {
-                self.receipt(&receipt);
-            }
-            if let Some(previous) = self.publications.remove(&ended.generation) {
-                for (&id, subscriber) in &mut self.subscribers {
-                    if previous.for_subscriber(id, subscriber.features).is_some()
-                        && entry.for_subscriber(id, subscriber.features).is_none()
-                    {
-                        subscriber.send(withdrawn(ended.generation, ended.reason));
-                    }
-                }
-            }
-        }
+        self.retire_ended(accepted.ended, generation, answerer, &mut entry);
         for (&id, subscriber) in &mut self.subscribers {
             if let Some(publication) = entry.for_subscriber(id, subscriber.features) {
                 subscriber.send(Change::Upsert(Box::new(publication)));
@@ -289,6 +302,46 @@ impl Overlays {
             generation,
             handle: accepted.handle.as_str().to_string(),
         })
+    }
+
+    fn retire_ended(
+        &mut self,
+        ended_list: Vec<overlay::Ended>,
+        generation: u64,
+        answerer: Option<u64>,
+        entry: &mut Publication,
+    ) {
+        for ended in ended_list {
+            self.feedback(ended.feedback());
+            for receipt in ended.receipts() {
+                self.receipt(&receipt);
+            }
+            let Some(previous) = self.publications.remove(&ended.generation) else { continue };
+            if ended.reason == EndReason::Replaced {
+                let was_visible =
+                    previous.visible || previous.inherited_visible == previous.answerer;
+                if was_visible && previous.answerer == answerer {
+                    entry.inherited_visible = answerer;
+                }
+                self.record_replaced(
+                    ended.generation,
+                    Replaced {
+                        next_generation: generation,
+                        answerer: previous.answerer,
+                        was_visible,
+                        spec: previous.spec.clone(),
+                        pressed: previous.pressed.clone(),
+                    },
+                );
+            }
+            for (&id, subscriber) in &mut self.subscribers {
+                if previous.for_subscriber(id, subscriber.features).is_some()
+                    && entry.for_subscriber(id, subscriber.features).is_none()
+                {
+                    subscriber.send(withdrawn(ended.generation, ended.reason));
+                }
+            }
+        }
     }
 
     pub(crate) fn remove(&mut self, owner: &Owner, key: &str) {
@@ -371,6 +424,7 @@ impl Overlays {
         for publication in self.publications.values_mut() {
             if publication.answerer == Some(outbox.id) {
                 publication.visible = false;
+                publication.inherited_visible = None;
             }
         }
         self.subscribers.insert(
@@ -420,6 +474,7 @@ impl Overlays {
             }
             let previous = std::mem::replace(&mut publication.answerer, next);
             publication.visible = false;
+            publication.inherited_visible = None;
             if let Some(old) = previous.and_then(|id| self.subscribers.get_mut(&id)) {
                 if publication.interactive {
                     old.send(withdrawn(generation, EndReason::NeedsWindow));
@@ -449,68 +504,29 @@ impl Overlays {
             .get(&id)
             .filter(|s| s.epoch == asked.stream_epoch)
             .ok_or_else(stale)?;
+        let subscriber_features = subscriber.features;
+        if let Some(Report::Button(button)) = &asked.report
+            && !self.publications.contains_key(&generation)
+        {
+            self.press_replaced(generation, id, subscriber_features, &button.button)?;
+            return Ok(None);
+        }
         let publication = self
             .publications
             .get_mut(&generation)
-            .filter(|entry| entry.answerer == Some(id) && subscriber.features.covers(entry.needed))
+            .filter(|entry| entry.answerer == Some(id) && subscriber_features.covers(entry.needed))
             .ok_or_else(stale)?;
         let spec = self.ledger.spec(generation).ok_or_else(stale)?;
         let signal = match asked.report {
-            Some(Report::Visible(visible)) => {
-                if visible.window.is_empty()
-                    || visible.window.len() > overlay::MAX_REF_BYTES
-                    || visible.tab.as_ref().is_some_and(|tab| tab.len() > overlay::MAX_REF_BYTES)
-                    || spec.window.as_ref().is_some_and(|w| *w != visible.window)
-                    || spec.tab.as_ref().is_some_and(|t| Some(t) != visible.tab.as_ref())
-                {
-                    return Err(stale());
-                }
-                publication.visible = true;
-                Signal::Visible { window: visible.window, tab: visible.tab }
-            }
-            Some(Report::Suspended(suspended)) => {
-                let reason = match suspended.reason() {
-                    proto::OverlaySuspendReason::Covered => SuspendReason::Covered,
-                    proto::OverlaySuspendReason::Folded => SuspendReason::Folded,
-                    proto::OverlaySuspendReason::Hidden => SuspendReason::Hidden,
-                    proto::OverlaySuspendReason::Unspecified => {
-                        return Err(Rejection::new(
-                            RejectionCode::Invalid,
-                            "unknown suspension reason",
-                        ));
-                    }
-                };
-                publication.visible = false;
-                Signal::Suspended { reason }
-            }
-            Some(Report::Applied(applied)) => {
-                let effect = spec
-                    .observe
-                    .filter(|effect| effect.name() == effect_name(applied.effect))
-                    .filter(|_| !publication.applied)
-                    .ok_or_else(stale)?;
-                let subject = spec
-                    .anchor
-                    .target
-                    .subject()
-                    .filter(|subject| {
-                        applied.subject.as_ref().is_some_and(|reported| {
-                            reported.daemon == subject.daemon && reported.pane == subject.pane
-                        })
-                    })
-                    .ok_or_else(stale)?
-                    .clone();
-                if applied.invocation.is_empty()
-                    || applied.invocation.len() > overlay::MAX_ANSWER_ID_BYTES
-                {
-                    return Err(Rejection::new(RejectionCode::Invalid, "invalid invocation id"));
-                }
-                publication.applied = true;
-                Signal::Applied { effect, invocation: applied.invocation, subject }
-            }
-            Some(Report::Button(button)) if publication.visible => {
-                let pressed = self.ledger.press(generation, &button.button)?;
-                self.feedback(pressed);
+            Some(Report::Visible(visible)) => report_visible(publication, spec, visible)?,
+            Some(Report::Suspended(suspended)) => report_suspended(publication, suspended)?,
+            Some(Report::Applied(applied)) => report_applied(publication, spec, applied)?,
+            Some(Report::Button(button))
+                if publication.visible || publication.inherited_visible == Some(id) =>
+            {
+                let feedback = self.ledger.press(generation, &button.button)?;
+                publication.pressed = Some(button.button);
+                self.feedback(feedback);
                 return Ok(None);
             }
             Some(Report::Submitted(submitted)) if publication.visible => {
@@ -538,6 +554,71 @@ impl Overlays {
         let feedback = Feedback { key: publication.wire.key.clone(), generation, signal };
         self.feedback(feedback);
         Ok(None)
+    }
+
+    fn record_replaced(&mut self, generation: u64, info: Replaced) {
+        self.replaced.insert(generation, info);
+        self.replaced_order.push_back(generation);
+        while self.replaced_order.len() > MAX_REPLACED {
+            if let Some(oldest) = self.replaced_order.pop_front() {
+                self.replaced.remove(&oldest);
+            }
+        }
+    }
+
+    /// Counts a press on a replaced generation for the card now under its key, or ignores one
+    /// that repeats a press already counted.
+    fn press_replaced(
+        &mut self,
+        generation: u64,
+        subscriber_id: u64,
+        features: Features,
+        button_id: &str,
+    ) -> Result<(), Rejection> {
+        let stale =
+            || Rejection::new(RejectionCode::Stale, "this stream cannot answer that generation");
+        let replaced = self
+            .replaced
+            .get(&generation)
+            .filter(|old| old.was_visible && old.answerer == Some(subscriber_id))
+            .ok_or_else(stale)?;
+        if replaced.pressed.as_deref() == Some(button_id) {
+            return Ok(());
+        }
+        let target = self.asking_the_same(replaced, subscriber_id, features).ok_or_else(stale)?;
+        let feedback = self.ledger.press(target, button_id)?;
+        if let Some(live) = self.publications.get_mut(&target) {
+            live.pressed = Some(button_id.to_string());
+        }
+        if let Some(replaced) = self.replaced.get_mut(&generation) {
+            replaced.pressed = Some(button_id.to_string());
+        }
+        self.feedback(feedback);
+        Ok(())
+    }
+
+    /// The live card that took the place of `first`, if it asks the same thing.
+    fn asking_the_same(
+        &self,
+        first: &Replaced,
+        subscriber_id: u64,
+        features: Features,
+    ) -> Option<u64> {
+        let mut current = first.next_generation;
+        for _ in 0..MAX_REPLACEMENT_HOPS {
+            if let Some(live) = self.publications.get(&current) {
+                return (live.answerer == Some(subscriber_id)
+                    && features.covers(live.needed)
+                    && live.spec.asks_the_same_as(&first.spec))
+                .then_some(current);
+            }
+            let hop = self.replaced.get(&current)?;
+            if hop.answerer != Some(subscriber_id) {
+                return None;
+            }
+            current = hop.next_generation;
+        }
+        None
     }
 
     fn feedback(&mut self, feedback: Feedback) {
@@ -704,6 +785,74 @@ fn withdrawn(generation: u64, reason: EndReason) -> Change {
     })
 }
 
+fn report_visible(
+    publication: &mut Publication,
+    spec: &overlay::OverlaySpec,
+    visible: proto::OverlayVisible,
+) -> Result<Signal, Rejection> {
+    if visible.window.is_empty()
+        || visible.window.len() > overlay::MAX_REF_BYTES
+        || visible.tab.as_ref().is_some_and(|tab| tab.len() > overlay::MAX_REF_BYTES)
+        || spec.window.as_ref().is_some_and(|w| *w != visible.window)
+        || spec.tab.as_ref().is_some_and(|t| Some(t) != visible.tab.as_ref())
+    {
+        return Err(Rejection::new(
+            RejectionCode::Stale,
+            "this stream cannot answer that generation",
+        ));
+    }
+    publication.visible = true;
+    publication.inherited_visible = None;
+    Ok(Signal::Visible { window: visible.window, tab: visible.tab })
+}
+
+fn report_suspended(
+    publication: &mut Publication,
+    suspended: proto::OverlaySuspended,
+) -> Result<Signal, Rejection> {
+    let reason = match suspended.reason() {
+        proto::OverlaySuspendReason::Covered => SuspendReason::Covered,
+        proto::OverlaySuspendReason::Folded => SuspendReason::Folded,
+        proto::OverlaySuspendReason::Hidden => SuspendReason::Hidden,
+        proto::OverlaySuspendReason::Unspecified => {
+            return Err(Rejection::new(RejectionCode::Invalid, "unknown suspension reason"));
+        }
+    };
+    publication.visible = false;
+    publication.inherited_visible = None;
+    Ok(Signal::Suspended { reason })
+}
+
+fn report_applied(
+    publication: &mut Publication,
+    spec: &overlay::OverlaySpec,
+    applied: proto::OverlayApplied,
+) -> Result<Signal, Rejection> {
+    let stale =
+        || Rejection::new(RejectionCode::Stale, "this stream cannot answer that generation");
+    let effect = spec
+        .observe
+        .filter(|effect| effect.name() == effect_name(applied.effect))
+        .filter(|_| !publication.applied)
+        .ok_or_else(stale)?;
+    let subject = spec
+        .anchor
+        .target
+        .subject()
+        .filter(|subject| {
+            applied.subject.as_ref().is_some_and(|reported| {
+                reported.daemon == subject.daemon && reported.pane == subject.pane
+            })
+        })
+        .ok_or_else(stale)?
+        .clone();
+    if applied.invocation.is_empty() || applied.invocation.len() > overlay::MAX_ANSWER_ID_BYTES {
+        return Err(Rejection::new(RejectionCode::Invalid, "invalid invocation id"));
+    }
+    publication.applied = true;
+    Ok(Signal::Applied { effect, invocation: applied.invocation, subject })
+}
+
 fn effect_name(effect: i32) -> &'static str {
     match proto::OverlayEffect::try_from(effect) {
         Ok(proto::OverlayEffect::PaneSplitRight) => "pane.split_right",
@@ -867,5 +1016,98 @@ mod tests {
         assert_eq!(receipt.delivery(), proto::OverlayDelivery::Uncertain);
         assert!(matches!(read(&mut window), control_message::Message::Overlays(update)
             if matches!(update.change.as_ref(), Some(Change::Withdrawn(ended)) if ended.generation == card.generation)));
+    }
+
+    #[test]
+    fn a_press_across_a_replacement_counts_once_and_only_on_the_same_question() {
+        let mut overlays = Overlays::default();
+        let (mut window, following) = connection();
+        let (mut client, publishing) = connection();
+        let owner = Overlays::connection(&publishing);
+        let features = Features::all();
+        let limits = Limits::default();
+        overlays.begin(&owner).unwrap();
+        overlays.connections.insert(publishing.id, (publishing.clone(), false));
+
+        overlays.follow(&following, features, true);
+        let control_message::Message::Overlays(snapshot) = read(&mut window) else {
+            panic!("expected snapshot")
+        };
+
+        let publish = |overlays: &mut Overlays, status: &str, title: &str| {
+            let draft: Draft = serde_json::from_str(&format!(
+                r#"{{
+                    "window":"window-1","at":{{"role":"window","position":"top_right"}},
+                    "card":{{"title":"{title}","status":"{status}","actions":[{{"id":"ok","label":"Confirm"}}]}}
+                }}"#
+            ))
+            .unwrap();
+            let spec = overlay::validate(
+                "tour",
+                &draft,
+                &Context { scope: Scope::Workstation, features, limits: &limits },
+            )
+            .unwrap();
+            overlays.publish_validated(&owner, "test", "tour", spec, 0, &limits).unwrap()
+        };
+
+        let press = |overlays: &mut Overlays, card: &proto::OverlayAccepted| {
+            let report = Report::Button(proto::OverlayButtonPressed { button: "ok".into() });
+            let asked = proto::ReportOverlay {
+                stream_epoch: snapshot.stream_epoch,
+                generation: card.generation,
+                report: Some(report),
+            };
+            overlays.report(following.id, asked)
+        };
+
+        let gen1 = publish(&mut overlays, "waiting", "Delete the build folder?");
+        let _ = read(&mut window);
+        overlays
+            .report(
+                following.id,
+                proto::ReportOverlay {
+                    stream_epoch: snapshot.stream_epoch,
+                    generation: gen1.generation,
+                    report: Some(Report::Visible(proto::OverlayVisible {
+                        window: "window-1".into(),
+                        tab: None,
+                    })),
+                },
+            )
+            .unwrap();
+        let _ = read(&mut client);
+
+        // Only the status changes, so the question is the one the person read.
+        let gen2 = publish(&mut overlays, "ready", "Delete the build folder?");
+        let _ = read(&mut window);
+        let _ = read(&mut client); // Ended(Replaced) for gen1
+
+        // A press on gen1 before the app sees gen2 counts on gen2.
+        press(&mut overlays, &gen1).unwrap();
+        let control_message::Message::OverlayFeedback(feedback) = read(&mut client) else {
+            panic!("expected button feedback")
+        };
+        assert_eq!(feedback.generation, gen2.generation);
+        assert_eq!(feedback.signal(), proto::OverlaySignal::Button);
+        assert_eq!(feedback.button, "ok");
+
+        // The second click of a double-click names gen1 too, and counts for nothing.
+        press(&mut overlays, &gen1).unwrap();
+
+        // The same button under another question is one the person has not answered.
+        let gen3 = publish(&mut overlays, "ready", "Delete the database?");
+        let _ = read(&mut window);
+        let control_message::Message::OverlayFeedback(feedback) = read(&mut client) else {
+            panic!("expected gen2 to end")
+        };
+        assert_eq!(feedback.generation, gen2.generation, "the repeated press reached the client");
+        assert_ne!(feedback.signal(), proto::OverlaySignal::Button);
+        let gen4 = publish(&mut overlays, "ready", "Delete the archive?");
+        assert_ne!(gen3.generation, gen4.generation);
+        let _ = read(&mut window);
+        let _ = read(&mut client);
+        let err = press(&mut overlays, &gen3).unwrap_err();
+        assert_eq!(err.code, RejectionCode::Stale);
     }
 }

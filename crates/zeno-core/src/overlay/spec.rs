@@ -115,6 +115,21 @@ impl OverlaySpec {
     pub fn is_interactive(&self) -> bool {
         self.card.as_ref().is_some_and(Card::is_interactive)
     }
+
+    /// Whether a person who read `self` has read all of `other` but its status line, so that a
+    /// press meant for one may count for the other. What the card points at is part of that:
+    /// "Close this pane?" on another pane is another question.
+    pub fn asks_the_same_as(&self, other: &OverlaySpec) -> bool {
+        let read = |spec: &OverlaySpec| {
+            let mut spec = spec.clone();
+            spec.ttl_ms = None;
+            if let Some(card) = &mut spec.card {
+                card.status = None;
+            }
+            spec
+        };
+        read(self) == read(other)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -284,7 +284,12 @@ impl session::overlays::DaemonOverlays for Recorder {
         lock_traffic().follows.push(daemon.to_string());
     }
 
-    fn report(&self, daemon: &DaemonId, report: zeno_daemon_proto::ReportOverlay) {
+    fn report(
+        &self,
+        daemon: &DaemonId,
+        report: zeno_daemon_proto::ReportOverlay,
+        _origin: Option<session::overlays::ReportOrigin>,
+    ) {
         lock_traffic().reports.push((daemon.to_string(), report));
     }
 }
@@ -300,6 +305,24 @@ pub fn record_overlay_traffic() {
     *lock_traffic() = OverlayTraffic::default();
     session::overlays::connect(std::sync::Arc::new(Recorder));
     session::daemon_overlays::stand_in_for_daemons();
+}
+
+/// Delivers an asynchronous button refusal from `daemon`'s `instance` back to `window`, as
+/// `daemon_overlays::settle_button` does when the daemon refuses a reported press.
+pub fn overlay_button_refused(
+    window: &str,
+    daemon: &str,
+    instance: u64,
+    generation: u64,
+    button: &str,
+    reason: &str,
+) {
+    session::overlays::button_refused(
+        window,
+        &zeno_core::overlay::CardId { daemon: daemon.to_string(), instance, generation },
+        button,
+        reason.to_string(),
+    );
 }
 
 /// Takes what the window has told daemons about overlays since the last call.

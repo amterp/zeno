@@ -11,10 +11,11 @@ use std::sync::Mutex;
 use prost::Message;
 use zeno::proto::{
     BeginShellAction, ConfirmOverlayEffect, Event, HumanInput, HumanInvocation, LayoutOverlays,
-    LinkMatchEnded, LinkMatchOverlay, LinkMatchStarted, OpenWindow, OverlayConfirmedEffect,
-    OverlayLayout, OverlayMeasuredCard, OverlayPresentation, OverlayPresented, OverlayRect,
-    OverlayResponse, OverlayTargetGeometry, OverlayVisibility, OverlaysChanged, Request, Response,
-    RunAction, Startup, event, link_match_overlay, overlay_response, request, response,
+    LinkMatchEnded, LinkMatchOverlay, LinkMatchStarted, OpenWindow, OverlayButtonRefused,
+    OverlayConfirmedEffect, OverlayLayout, OverlayMeasuredCard, OverlayPresentation,
+    OverlayPresented, OverlayRect, OverlayResponse, OverlayTargetGeometry, OverlayVisibility,
+    OverlaysChanged, Request, Response, RunAction, Startup, event, link_match_overlay,
+    overlay_response, request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_core::overlay::{
@@ -76,6 +77,82 @@ fn a_snapshot_tells_the_window_its_cards_and_a_layout_places_them() {
     let placement = &placed.placements[0];
     assert_eq!(placement.presentation(), OverlayPresentation::Shown);
     assert_eq!(placement.rect.as_ref().map(|rect| rect.x_pt), Some(208.0));
+}
+
+#[test]
+fn a_press_during_a_replacement_counts_once_and_only_on_the_same_question() {
+    let (_turn, _daemon) = window_on_one_pane();
+    let card_with = |status: &str, title: &str| Draft {
+        at: DraftAnchor {
+            role: "sidebar.row".into(),
+            daemon: Some("local".into()),
+            pane: Some("p1".into()),
+            side: Some("right".into()),
+            ..DraftAnchor::default()
+        },
+        card: Some(DraftCard {
+            title: Some(title.into()),
+            status: Some(status.into()),
+            actions: vec![DraftButton { id: "ok".into(), label: "Confirm".into() }],
+            ..DraftCard::default()
+        }),
+        ..Draft::default()
+    };
+
+    snapshot(1, vec![publication("tour", 1, &card_with("waiting", "Delete the build folder?"))]);
+    let first = until_changed(|changed| changed.cards.len() == 1);
+    show(&first);
+
+    // Only the status changes, so the question is the one the person read.
+    stream_change(
+        1,
+        2,
+        daemon_proto::overlay_stream::Change::Upsert(Box::new(publication(
+            "tour",
+            2,
+            &card_with("ready", "Delete the build folder?"),
+        ))),
+    );
+    let _second = until_changed(|changed| changed.cards.iter().any(|card| card.id == card_id(2)));
+
+    // A press on gen 1 after gen 2 arrived counts on gen 2, and its repeat counts for nothing.
+    assert_ok(&respond(first.revision, 1, overlay_response::Response::Button("ok".into())));
+    assert_ok(&respond(first.revision, 1, overlay_response::Response::Button("ok".into())));
+    let button_reports: Vec<(u64, String)> = zeno::testing::overlay_traffic()
+        .reports
+        .into_iter()
+        .filter_map(|(_, report)| match report.report {
+            Some(Report::Button(pressed)) => Some((report.generation, pressed.button)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(button_reports, vec![(2, "ok".to_string())]);
+
+    // The same button under another question is one the person has not answered.
+    for (generation, title) in [(3, "Delete the database?"), (4, "Delete the archive?")] {
+        stream_change(
+            1,
+            generation,
+            daemon_proto::overlay_stream::Change::Upsert(Box::new(publication(
+                "tour",
+                generation,
+                &card_with("ready", title),
+            ))),
+        );
+        until_changed(|changed| changed.cards.iter().any(|card| card.id == card_id(generation)));
+    }
+    assert!(is_failure(&respond(
+        first.revision,
+        3,
+        overlay_response::Response::Button("ok".into()),
+    )));
+    assert!(
+        zeno::testing::overlay_traffic()
+            .reports
+            .iter()
+            .all(|(_, report)| !matches!(report.report, Some(Report::Button(_)))),
+        "a press on one question was counted as the answer to another"
+    );
 }
 
 #[test]
@@ -361,14 +438,26 @@ fn a_link_match_against_old_rules_is_refused_and_ending_an_unknown_one_is_quiet(
 // --- the window and its daemon -------------------------------------------------------------
 
 static CHANGED: Mutex<Vec<OverlaysChanged>> = Mutex::new(Vec::new());
+static LAST_WINDOW: Mutex<String> = Mutex::new(String::new());
+static REFUSED: Mutex<Vec<(String, OverlayButtonRefused)>> = Mutex::new(Vec::new());
 
 extern "C" fn note(bytes: *const u8, len: usize) {
     // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which is
     // the contract in include/zeno.h.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
     let event = Event::decode(bytes).expect("the core emits events this build can decode");
-    if let Some(event::Payload::OverlaysChanged(changed)) = event.payload {
-        CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(changed);
+    match event.payload {
+        Some(event::Payload::OverlaysChanged(changed)) => {
+            *LAST_WINDOW.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = event.window;
+            CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(changed);
+        }
+        Some(event::Payload::OverlayButtonRefused(refused)) => {
+            REFUSED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((event.window, refused));
+        }
+        _ => {}
     }
 }
 
@@ -376,6 +465,8 @@ extern "C" fn note(bytes: *const u8, len: usize) {
 fn window_on_one_pane() -> (zeno::testing::Turn, Daemon) {
     let turn = zeno::testing::fresh_session();
     CHANGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    LAST_WINDOW.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    REFUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     zeno::ffi::zeno_set_event_callback(Some(note));
     zeno::testing::record_overlay_traffic();
     let daemon = Daemon::start_built();
@@ -622,4 +713,100 @@ fn dispatch(payload: request::Payload) -> Response {
 fn answer(request: &Request) -> Response {
     let reply = zeno::dispatch(&request.encode_to_vec());
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
+}
+
+#[test]
+fn delayed_button_refusal_survives_snapshot_replacement_removal_and_restart() {
+    let (_turn, _daemon) = window_on_one_pane();
+    let take_refused =
+        || std::mem::take(&mut *REFUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+
+    let draft_with = |label: &str| {
+        let mut draft = guide(None);
+        draft.card.as_mut().expect("guide has card").actions =
+            vec![DraftButton { id: "skip".into(), label: label.into() }];
+        draft
+    };
+
+    // Publish generation 1 on INSTANCE.
+    snapshot(1, vec![publication("step", 1, &draft_with("Skip"))]);
+    until_changed(|changed| changed.cards.iter().any(|card| card.id == card_id(1)));
+    let window = LAST_WINDOW.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    assert!(!window.is_empty());
+
+    // Replace via a refollow Snapshot (generation 2, same INSTANCE, different button label).
+    snapshot(2, vec![publication("step", 2, &draft_with("Cancel"))]);
+    until_changed(|changed| changed.cards.iter().any(|card| card.id == card_id(2)));
+
+    // A delayed refusal for generation 1 must arrive in `window` pointing at live replacement gen 2.
+    zeno::testing::overlay_button_refused(
+        &window,
+        "local",
+        INSTANCE,
+        1,
+        "skip",
+        "the card changed before your press arrived",
+    );
+    let after_snapshot = take_refused();
+    assert_eq!(after_snapshot.len(), 1);
+    assert_eq!(after_snapshot[0].0, window);
+    assert_eq!(after_snapshot[0].1.card, card_id(2));
+
+    // Withdraw generation 2 completely: a delayed refusal must still reach `window`.
+    stream_change(
+        2,
+        2,
+        daemon_proto::overlay_stream::Change::Withdrawn(daemon_proto::OverlayWithdrawn {
+            generation: 2,
+            reason: 0,
+        }),
+    );
+    until_changed(|changed| changed.cards.is_empty());
+
+    zeno::testing::overlay_button_refused(
+        &window,
+        "local",
+        INSTANCE,
+        2,
+        "skip",
+        "the card changed before your press arrived",
+    );
+    let after_remove = take_refused();
+    assert_eq!(after_remove.len(), 1);
+    assert_eq!(after_remove[0].0, window);
+    assert_eq!(after_remove[0].1.card, card_id(2));
+
+    // Restart daemon (INSTANCE + 1) reusing generation 1: a delayed refusal for INSTANCE gen 1
+    // must NOT target the new daemon instance's card.
+    let next_instance = INSTANCE + 1;
+    let restarted_id =
+        overlay::CardId { daemon: "local".into(), instance: next_instance, generation: 1 }
+            .to_string();
+    zeno::testing::overlay_stream(
+        "local",
+        next_instance,
+        daemon_proto::OverlayStream {
+            stream_epoch: 1,
+            sequence: 1,
+            change: Some(daemon_proto::overlay_stream::Change::Snapshot(
+                daemon_proto::OverlaySnapshot {
+                    publications: vec![publication("step", 1, &draft_with("Fresh"))],
+                },
+            )),
+        },
+    );
+    until_changed(|changed| changed.cards.iter().any(|card| card.id == restarted_id));
+
+    zeno::testing::overlay_button_refused(
+        &window,
+        "local",
+        INSTANCE,
+        1,
+        "skip",
+        "the card changed before your press arrived",
+    );
+    let after_restart = take_refused();
+    assert_eq!(after_restart.len(), 1);
+    assert_eq!(after_restart[0].0, window);
+    assert_ne!(after_restart[0].1.card, restarted_id);
 }
