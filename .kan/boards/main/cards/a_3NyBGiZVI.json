@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "try-the-changes-in",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "next",
+  "created_at_millis": 1798251572380,
+  "creator": "Alexander Terp",
+  "description": "What tests cannot settle about the changes in pull request 1. The first five are the most likely to show a problem. Try them before the next release.\n\n- Zoom, float, move and drag out panes at full speed, in `push` and `bloom`. Drag one onto a second display.\n- Zoom and unzoom a full-screen program in an SSH pane.\n- Scroll up in a long conversation, change tab and come back. No headless run showed this working; only its tests do.\n- Install from source on a Mac that has never built Zeno, and from a ZIP that a browser downloaded.\n- Click the tour's own buttons, and try step 7 at 960x600.\n\n- Drop a pane on each side of a canvas, and a file on a canvas page that takes one.\n- Reply above several long unread messages: the conversation ends on your reply without jumping.\n- Click Cancel, the confirm button and a pick's footer. Type into a confirm with an input method.\n- Reload a plugin while its question is open, then use Copy and Discard.\n- Run a selection action on an SSH pane, with both `run_on` values.\n- Split an SSH pane from a plugin onto the Mac: the new pane takes the keyboard.\n- Crash an agent and answer \"Restart it\": the line reads \"Zeno has your answer: Restart it\".\n- Close a window, close its last pane from the CLI, and see what Reopen Closed Window offers.\n- Hover a link with Cmd held in an agent that captures the mouse, and again with a light theme on a dark Mac.\n- Open a window behind another app, then uncover it: its terminals draw at once.\n- Post to an Antigravity agent just before `/compact`: it handles the message afterward.",
+  "id": "a_3NyBGiZVI",
+  "position": "a3",
+  "provenance": "human-raised",
+  "title": "Try the changes in pull request 1 by hand before releasing them",
+  "type": "chore",
+  "updated_at_millis": 1798251572380,
+  "history": [
+    {"field":"column","value":"next","at":1798251572380}
+  ]
+}

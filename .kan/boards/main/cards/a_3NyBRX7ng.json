@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "support-a-few",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1798251579107,
+  "creator": "Alexander Terp",
+  "description": "Zeno recognizes 19 harnesses. Claude Code, Codex, Antigravity and OpenCode have an adapter and recordings of the real program that the tests replay. The other 15 (Amp, Cline, Copilot, Cursor, Devin, Droid, Gemini, Grok, Hermes, Kilo, Kimi, Kiro, Maki, Pi, Qoder) are screen rules that came with the port of herdr's detection, 987 lines in crates/zeno-detect/manifests. No recording in corpus/ covers any of them, and nothing checks them against a current version.\n\nThey cost little to carry, since they are data and nobody edits them. The cost is a wrong state: a harness that changes its spinner or a dialog reads as idle or never as blocked, and Zeno shows that as confidently as a right answer. a_2XO9XaBwG records this happening to Claude Code's own rules.\n\nRecommendation:\n- Support the four with adapters, and say so in the docs and README.\n- Consider Copilot CLI, Cursor and Pi next, by use. Add each only with recordings from the real program and a live check.\n- Remove the rest from the app. Offer them as an example package or keep them in history; anyone can add one as a directory in ~/.zeno/harnesses/.\n- Give each supported harness a live check like ./dev --codex. Antigravity has none. Run them on a schedule against each harness's newest version, and file a card when one fails.\n\nIf the 15 are removed, a_2XO9XaBwG closes: there is no catalog left to follow.\n\nWaits on the owner: which harnesses to support, and whether to remove the rest. Removing them changes what an existing user sees, so it is not an agent's to decide.",
+  "id": "a_3NyBRX7ng",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b1L",
+  "provenance": "human-raised",
+  "title": "Support a few harnesses well, and stop recognizing the rest from old screen rules",
+  "type": "feature",
+  "updated_at_millis": 1798251579107,
+  "history": [
+    {"field":"column","value":"ideas","at":1798251579107}
+  ]
+}

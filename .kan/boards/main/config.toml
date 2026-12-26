@@ -41,7 +41,7 @@ default_column = "backlog-lo"
 [[columns]]
   name = "done"
   color = "#9333ea"
-  description = "Built, reviewed by a fresh agent and landed: tests green, docs updated where the change needed them. Anything only a person can check goes in the pull request that lands it, not here."
+  description = "Built, reviewed by a fresh agent and landed: tests green, docs updated where the change needed them. Anything only a person can check goes on a card of its own."
   limit = 0
   category = "done"
 
