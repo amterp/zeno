@@ -5,6 +5,8 @@ use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 
+use crate::clock;
+
 /// Room for the control message carrying `count` descriptors, in u64s so the buffer is aligned
 /// as a `cmsghdr` must be; how much of it the message takes, which macOS wants exactly; and
 /// how many bytes of descriptors it carries.
@@ -43,13 +45,44 @@ pub(crate) fn send(socket: &UnixStream, fds: &[BorrowedFd<'_>]) -> io::Result<()
             libc::CMSG_DATA(header),
             bytes as usize,
         );
+        let mut waited = false;
         loop {
             match libc::sendmsg(socket.as_raw_fd(), &raw const message, 0) {
                 1 => return Ok(()),
-                -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => {}
-                -1 => return Err(io::Error::last_os_error()),
+                -1 => {}
                 _ => return Err(io::Error::other("the descriptors' byte was not sent")),
             }
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            // macOS answers so, rather than waiting, when the socket is too full for the control
+            // message. With room made, the same answer means the message itself is too long.
+            if error.raw_os_error() != Some(libc::EMSGSIZE) || waited {
+                return Err(error);
+            }
+            wait_for_room(socket)?;
+            waited = true;
+        }
+    }
+}
+
+/// Waits until the other end has read enough for `socket` to take more, or its write timeout.
+fn wait_for_room(socket: &UnixStream) -> io::Result<()> {
+    let until = socket.write_timeout()?.map(|timeout| clock::machine_now() + timeout);
+    loop {
+        let timeout_ms = until.map_or(-1, |until| {
+            let left = until.saturating_duration_since(clock::machine_now());
+            i32::try_from(left.as_millis()).unwrap_or(i32::MAX)
+        });
+        let mut writable =
+            libc::pollfd { fd: socket.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
+        // SAFETY: poll reads and writes the one pollfd it is given, which outlives the call.
+        match unsafe { libc::poll(&raw mut writable, 1, timeout_ms) } {
+            0 => return Err(io::ErrorKind::TimedOut.into()),
+            -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => {}
+            -1 => return Err(io::Error::last_os_error()),
+            _ => return Ok(()),
         }
     }
 }
