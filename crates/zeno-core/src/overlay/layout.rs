@@ -828,10 +828,30 @@ impl<'a> Pass<'a> {
         let cross = cross_wanted.min(cross_room);
         let main = if vertical { card.height_pt } else { card.width_pt };
         let main_start = match side {
-            Side::Above => target.y_pt - gap_pt - main,
-            Side::Below => target.bottom() + gap_pt,
-            Side::Left => target.x_pt - gap_pt - main,
-            Side::Right | Side::Auto => target.right() + gap_pt,
+            Side::Above => {
+                let wanted = target.y_pt - gap_pt - main;
+                if target.y_pt >= safe.bottom() - EPSILON {
+                    wanted.min(safe.bottom() - main)
+                } else {
+                    wanted
+                }
+            }
+            Side::Below => {
+                let wanted = target.bottom() + gap_pt;
+                if target.bottom() <= safe.y_pt + EPSILON { wanted.max(safe.y_pt) } else { wanted }
+            }
+            Side::Left => {
+                let wanted = target.x_pt - gap_pt - main;
+                if target.x_pt >= safe.right() - EPSILON {
+                    wanted.min(safe.right() - main)
+                } else {
+                    wanted
+                }
+            }
+            Side::Right | Side::Auto => {
+                let wanted = target.right() + gap_pt;
+                if target.right() <= safe.x_pt + EPSILON { wanted.max(safe.x_pt) } else { wanted }
+            }
         };
         let (main_min, main_max) =
             if vertical { (safe.y_pt, safe.bottom()) } else { (safe.x_pt, safe.right()) };
@@ -849,6 +869,11 @@ impl<'a> Pass<'a> {
         let tries = [centered, target_start, target_end - cross];
         tries.into_iter().find_map(|wanted| {
             let start = wanted.clamp(cross_min, (cross_max - cross).max(cross_min));
+            // The card's facing edge has to overlap the target along the cross axis so its arrow
+            // points at the target rather than into empty space beside it.
+            if start + cross <= target_start + EPSILON || start >= target_end - EPSILON {
+                return None;
+            }
             let clamped = shrunk || (start - wanted).abs() > EPSILON;
             let rect = if vertical {
                 Rect::new(start, main_start, cross, main)

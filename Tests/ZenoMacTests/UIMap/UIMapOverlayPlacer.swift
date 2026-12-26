@@ -196,16 +196,17 @@ struct MapOverlayPlacer {
       let isVertical = side == .above || side == .below
       let start: CGFloat =
         switch side {
-        case .above: target.minY - gap - size.height
-        case .below: target.maxY + gap
-        case .left: target.minX - gap - size.width
-        default: target.maxX + gap
+        case .above: min(target.minY - gap - size.height, safe.maxY - size.height)
+        case .below: max(target.maxY + gap, safe.minY)
+        case .left: min(target.minX - gap - size.width, safe.maxX - size.width)
+        default: max(target.maxX + gap, safe.minX)
         }
       let length = isVertical ? size.width : size.height
       let (low, high) = isVertical ? (target.minX, target.maxX) : (target.minY, target.maxY)
       let (floor, ceiling) = isVertical ? (safe.minX, safe.maxX) : (safe.minY, safe.maxY)
-      let rects = [(low + high - length) / 2, low, high - length].map { wanted -> CGRect in
+      let rects = [(low + high - length) / 2, low, high - length].compactMap { wanted -> CGRect? in
         let across = min(max(wanted, floor), max(ceiling - length, floor))
+        guard across + length > low && across < high else { return nil }
         return CGRect(
           origin: isVertical ? CGPoint(x: across, y: start) : CGPoint(x: start, y: across),
           size: size)
