@@ -1631,7 +1631,7 @@ pub(crate) mod tests {
         dir
     }
 
-    fn mixed_tab(dir: &Path) -> (Arc<Shared>, UnixStream, i32) {
+    pub(super) fn mixed_tab(dir: &Path) -> (Arc<Shared>, UnixStream, i32) {
         let (shared, events) = session(&dir.join("daemon.state.json"));
         let argv = [
             "/bin/sh".into(),
@@ -1861,6 +1861,7 @@ pub(crate) mod tests {
                     session_id: None,
                     resume: None,
                     resume_left: None,
+                    helper_group: None,
                     prompt_input: None,
                     crash_resume: None,
                     oldest_row: 0,

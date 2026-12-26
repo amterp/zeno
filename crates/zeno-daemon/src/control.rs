@@ -433,7 +433,7 @@ pub(crate) fn serve(
         // so an answer still means the request has taken effect. A snapshot leaves no such work,
         // and its answer goes under this lock, beside the state it describes.
         if resumes_a_session(request.service.as_ref()) {
-            shared.detecting.manifests_within(MANIFESTS_PATIENCE);
+            shared.await_manifests_to_resume();
         }
         let SentFrom { sender, left_by } =
             match attribute(&stream, peer, request.service.as_mut(), shared) {
@@ -980,14 +980,16 @@ struct SentFrom {
     left_by: Option<String>,
 }
 
-/// Whether `service` can run a saved resume, which the manifests say how to put right.
+/// Whether `service` can run a saved resume ([`Shared::await_manifests_to_resume`]).
 fn resumes_a_session(service: Option<&Service>) -> bool {
     use pane_request::Request as Pane;
+    use session_request::Request as Session;
     matches!(
         service,
-        Some(Service::Pane(proto::PaneRequest {
-            request: Some(Pane::Reopen(_) | Pane::Restart(_))
-        }))
+        Some(
+            Service::Pane(proto::PaneRequest { request: Some(Pane::Reopen(_) | Pane::Restart(_)) })
+                | Service::Session(proto::SessionRequest { request: Some(Session::ReopenAt(_)) })
+        )
     )
 }
 

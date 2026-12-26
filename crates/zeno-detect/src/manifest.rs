@@ -339,13 +339,14 @@ impl Manifest {
     }
 
     /// `command`, recorded as what resumes `session` from a process that was one of the harness's
-    /// helpers, less the argument that made it one, and that argument; None when it holds none.
+    /// helpers, less the one of `own` that made it one, and that argument; None when it holds none.
     pub(crate) fn resume_without_own_argument(
         &self,
         session: &str,
         command: &[String],
+        own: &[String],
     ) -> Option<(Vec<String>, String)> {
-        let at = self.resume.as_ref()?.own_argument(session, command, &self.own_arguments)?;
+        let at = self.resume.as_ref()?.own_argument(session, command, own)?;
         let mut command = command.to_vec();
         let removed = command.remove(at);
         Some((command, removed))

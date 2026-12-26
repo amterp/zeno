@@ -776,8 +776,16 @@ impl Manifests {
     /// Whether `argument`, the first a process named for `agent` was started with, says the process
     /// is one of the harness's own rather than a session.
     pub fn is_own_argument(&self, agent: &Agent, argument: &str) -> bool {
-        self.entry(agent)
-            .is_some_and(|entry| entry.manifest.own_arguments().iter().any(|own| own == argument))
+        self.own_arguments(agent).any(|own| own == argument)
+    }
+
+    /// The `own_arguments` of `agent` and of every harness it extends: a variant that lists its own
+    /// still runs its base's binary, which still starts the base's helpers.
+    fn own_arguments<'a>(&'a self, agent: &'a Agent) -> impl Iterator<Item = &'a String> {
+        std::iter::once(agent)
+            .chain(self.bases(agent))
+            .filter_map(|agent| self.entry(agent))
+            .flat_map(|entry| entry.manifest.own_arguments())
     }
 
     /// `command`, recorded as what resumes `session` of `agent`, less the argument that starts one
@@ -788,7 +796,8 @@ impl Manifests {
         session: &str,
         command: &[String],
     ) -> Option<(Vec<String>, String)> {
-        self.entry(agent)?.manifest.resume_without_own_argument(session, command)
+        let own: Vec<String> = self.own_arguments(agent).cloned().collect();
+        self.entry(agent)?.manifest.resume_without_own_argument(session, command, &own)
     }
 
     /// How `agent`'s binary looks when it serves sessions other than its own, if it does.

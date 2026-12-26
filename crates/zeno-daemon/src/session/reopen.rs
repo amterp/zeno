@@ -156,6 +156,7 @@ pub(crate) fn asking_back(pane: &str) -> pane_request::Reopen {
 /// Brings back a pane closed here. Also says whether what it runs had started, after which a pane
 /// that was lost may have done something.
 pub(crate) fn reopen_here(shared: &Shared, reopen: pane_request::Reopen) -> (Reply, bool) {
+    shared.await_manifests_to_resume();
     let prepared = {
         let mut session = shared.lock();
         match session.unavailable() {
