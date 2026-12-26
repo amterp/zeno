@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "two-suite-tests-fail",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3OCbJlVjh",
+      "body": "2026-12-26: a third, on Linux under load, also passed twice alone: `program_status::close_confirmation_includes_an_ignored_foreground_program` (zeno-daemon) waited 60 seconds for `sleep` in the foreground. It types into the pane right after making it, without waiting for the shell's prompt, so the shell may have dropped the input as it started. That cause is not confirmed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798285939498
+    }
+  ],
+  "created_at_millis": 1798284383862,
+  "creator": "Alexander Terp",
+  "description": "Both failed once in a full gate at a load of about 50, then passed twice alone (2026-12-26). The drive that holds the build caches was also close to full at the time.\n\n- `across_machines::a_pane_removed_while_its_machine_was_down_comes_back_in_a_tab_of_its_own` (zeno-seam) read the tree while the pane was still marked `?p1spanbb00`, so it reads once where it should wait for the machine to be heard again.\n- `claude_code_hooks::a_subagents_compaction_says_nothing_about_its_parent` (zeno-cli) found no report at all, so the hook under `/bin/sh` had not run, or its stand-in daemon gave up, before the check.",
+  "id": "a_3OBwqTeBi",
+  "position": "b4N",
+  "provenance": "agent-approved",
+  "title": "Two suite tests fail on a very busy machine",
+  "type": "bug",
+  "updated_at_millis": 1798285939499,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798284383862}
+  ]
+}

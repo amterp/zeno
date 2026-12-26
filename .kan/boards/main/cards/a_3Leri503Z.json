@@ -5,25 +5,32 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "done",
   "comments": [
     {
       "id": "c_3MsdBya9I",
       "body": "2026-12-23: QA ran into it again (f013), with twelve presses of cmd+d: the newest pane was a tenth of a point wide and had the keyboard, so typed commands ran unseen. Preferred of the two answers: refuse a split that leaves a pane with no room for its header and a few columns, since equalizing changes sizes the person chose.",
       "author": "Alexander Terp",
       "created_at_millis": 1798090582584
+    },
+    {
+      "id": "c_3OGLH3bmA",
+      "body": "Decided not to limit splits. A person may make panes as small as they like, and Equalize Panes brings them back to a usable size. A limit was built and taken out before it landed: it refused agents after three splits of one pane, and it depended on the window's size. Closed with no change.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798294855893
     }
   ],
   "created_at_millis": 1797910011513,
   "creator": "Alexander Terp",
   "description": "Splitting the newest pane six times in the default window leaves the last ones a few points tall or wide: no header, no readable text, and the keyboard in there. Equalize Panes makes all of them usable again. Three QA testers ran into it on their own.\n\nWorth deciding: refuse a split with no room for a usable pane, or equalize when one would come out too small.\n\nFound by QA on 2026-12-21 (f008, f019, f023).",
   "id": "a_3Leri503Z",
-  "position": "b7L",
+  "position": "Yda",
   "provenance": "agent-approved",
   "title": "Repeated splits leave a focused pane too small to show anything",
   "type": "bug",
-  "updated_at_millis": 1798090582585,
+  "updated_at_millis": 1798294856303,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797910011513}
+    {"field":"column","value":"backlog-lo","at":1797910011513},
+    {"field":"column","value":"done","at":1798294856303}
   ]
 }

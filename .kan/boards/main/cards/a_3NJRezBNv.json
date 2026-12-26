@@ -12,6 +12,12 @@
       "body": "2026-12-24: agent-approved. It extends a rule that quoted messages from agents already follow. It overturns no owner decision and adds no interface.",
       "author": "Alexander Terp",
       "created_at_millis": 1798154518950
+    },
+    {
+      "id": "c_3O93a1Z8l",
+      "body": "2026-12-26: back to ai-proposed. The approval above was wrong: the decision wake-carried-read is the owner's and says that answers to questions stay on ordinary `msg read`. Question for the owner: when a wake shows the whole of your answer and you added no note, may accepting that prompt count as reading it, as it already does for an agent's short message? Recommendation: yes. The agent sees the same text either way, and it saves one command per answer. An answer with a note would still need the read.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798277492774
     }
   ],
   "created_at_millis": 1798154488025,
@@ -19,10 +25,13 @@
   "description": "The wake for a person's answer can carry all of it, yet the agent has to run `zeno msg read` to mark it read, and gets the same text again. Nothing in the wake says so.\n\nWhen the wake shows the whole answer and there is no note, let accepting the prompt mark the answer and its question read, as a short quoted message from an agent already does, and drop the `Read:` part. Keep it when the adapter cannot confirm that the prompt was accepted.\n\nRaised from tooling feedback a_3MfdyPcJU (2026-12-24).",
   "id": "a_3NJRezBNv",
   "position": "b8S",
-  "provenance": "agent-approved",
+  "provenance": "ai-proposed",
+  "tags": [
+    "needs-decision"
+  ],
   "title": "A wake that quotes the whole answer still needs a read",
   "type": "enhancement",
-  "updated_at_millis": 1798154518950,
+  "updated_at_millis": 1798277504058,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798154488025}
   ]

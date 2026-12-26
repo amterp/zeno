@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-claude-code-recap",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "created_at_millis": 1798294838568,
+  "creator": "Alexander Terp",
+  "description": "Seen on 2026-12-26 on 0.38.1-dev. An agent's turn ended with two background shells running, and the pane read `waiting`. About three minutes later Claude Code printed its recap, and the pane read `done` and notified the owner, with both shells still running.\n\n`background_shells_waiting` in `extras/harnesses/claude/manifest.toml` needs `· 2 shells still running` to be the last text above the composer. Claude Code prints `※ recap: ...` between that line and the composer, so the rule stops matching, `live_prompt_box` decides, and the wait is cleared by the screen. `zeno pane detect` showed exactly this: the rule had ✗ while the line was on the screen.\n\n    ✻ Crunched for 9m 48s · done 8:15 am · 2 shells still running\n\n    ※ recap: \u003ca sentence or two, wrapped\u003e\n\n    ────\n    ❯\n\nThe program status Claude Code reports (OSC 7501) still said `working: 2 shells still running`, with each shell listed, so Zeno already held the right answer. Worth checking whether the wait should be read from that first, with the screen as the fallback.\n\nTwo more things to check:\n- The same wait was cleared by the screen and found again 5 to 8 seconds later three times before the recap (08:16:35, 08:17:11 and 08:17:40). What was on the screen then is not known.\n- A wait read off the screen ends after 10 minutes whatever is running, which would have raised the same early `done`.\n\nNeeds a recording with a recap in `corpus/`, and a test that a recap leaves the wait in place.",
+  "id": "a_3OGKorG5u",
+  "position": "a6",
+  "provenance": "agent-approved",
+  "title": "A Claude Code recap makes a pane waiting on its background shells read done",
+  "type": "bug",
+  "updated_at_millis": 1798294844426,
+  "history": [
+    {"field":"column","value":"next","at":1798294838568}
+  ]
+}

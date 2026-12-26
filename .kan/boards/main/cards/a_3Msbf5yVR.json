@@ -24,6 +24,12 @@
       "body": "2026-12-25, the design is settled, so this is approved to build. Agents lists the harnesses a person has used and every one of their own. Machines lists what is attached, with a color for each, and says to add one through an agent or a [[daemon]] block: a form would have to handle SSH setup, and someone doing that by hand can edit the file. The slow-machine limits stay in the file only.",
       "author": "Alexander Terp",
       "created_at_millis": 1798250784782
+    },
+    {
+      "id": "c_3O7vCHoy5",
+      "body": "2026-12-26: the window is built on the local branch `settings` (71d5a937a, 12 commits), looks right in screenshots and passes ./dev --changed, but it is held back. Three independent reviews each found new ways for a save to damage a config file. The first two were about unusual TOML, and are settled: it now edits only a setting on one simple line, and refuses the rest. What is left is timing:\n\n- A Set queued behind a Reset is retargeted to whichever file wins after the Reset, and can overwrite the fallback in an included file.\n- An external save that lands while one of ours is under way is taken for ours, and the next queued Set overwrites it.\n- The config is checked before the write lock is taken, so another writer can make the result invalid. A symlink swapped during a save redirects the write to another file, Undo included.\n- The check that only the requested line changed accepts a comment that moved to the line above.\n\nRecommendation, which removes most of this rather than patching it: allow one save at a time and drop the queue, with controls disabled until the answer comes (a save takes milliseconds). Take the lock first, then read, check, write and answer under it, on the physical path resolved under that same lock. Compare whole lines when checking, not just comment text. Then have somebody who did not write it try to break it again before it lands.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798274787259
     }
   ],
   "created_at_millis": 1798090523933,
@@ -34,7 +40,7 @@
   "provenance": "approved",
   "title": "A settings window, on cmd+, and in the app menu",
   "type": "feature",
-  "updated_at_millis": 1798250789353,
+  "updated_at_millis": 1798274787260,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798090523933},
     {"field":"column","value":"in-progress","at":1798250789353}

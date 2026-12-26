@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "two-rare-cases-left",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3OBTDI8Sf",
+      "body": "2026-12-26: agent-approved, as it fixes a defect. It overturns no decision and adds no interface.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798283244681
+    }
+  ],
+  "created_at_millis": 1798283241147,
+  "creator": "Alexander Terp",
+  "description": "Two cases, both found by reading the code and neither reproduced.\n\n1. A deliberate second press of the same button, landing at the moment the card's status changes, is dropped without a word, however long after the first press it comes. The record of the last pressed button (`pressed` in `crates/zeno-daemon/src/overlays/mod.rs` and `crates/zeno-seam/src/session/overlays.rs`) has no time on it. Forget it after about a second, which still covers a double-click.\n2. Opening a folded, centered stack in a pane under about 100 points high can draw a card smaller than it was while folded: `budget_pt` for an expanded stack in `crates/zeno-core/src/overlay/layout.rs` has no least height.",
+  "id": "a_3OBT7KysC",
+  "position": "b8e",
+  "provenance": "agent-approved",
+  "title": "Two rare cases left in overlay cards",
+  "type": "bug",
+  "updated_at_millis": 1798283244681,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798283241147}
+  ]
+}
