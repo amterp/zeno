@@ -2644,7 +2644,18 @@ message Answer {
     PaneMatches pane_matches = 125;
     // Since 1.29.
     LinkPreviewLoaded link_preview_loaded = 126;
+    // Since 1.30.
+    CloseBlocked close_blocked = 127;
   }
+}
+
+message CloseBlocked {
+  message Helper {
+    string pane = 1;
+    string name = 2;
+  }
+  // Every active helper at the time of the refusal, including any already accepted.
+  repeated Helper helpers = 1;
 }
 
 message PaneMatches {

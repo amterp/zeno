@@ -550,7 +550,10 @@ fn holding(path: &str, pane: &str) -> Receiver<Request> {
                     response::Payload::Window(holding_window(&pane))
                 }
                 (_, Some(Names::Pane(named))) if named != pane => {
-                    response::Payload::Failure(Failure { reason: format!("no pane {named}") })
+                    response::Payload::Failure(Failure {
+                        reason: format!("no pane {named}"),
+                        ..Failure::default()
+                    })
                 }
                 (Some(request::Payload::ReadCanvas(_)), _) => {
                     response::Payload::CanvasRead(zeno_proto::CanvasRead {
@@ -649,6 +652,7 @@ fn reading(home: &Path, pid: u32, holds: &str) {
                 }),
                 _ => response::Payload::Failure(Failure {
                     reason: "no window here holds that pane".to_string(),
+                    ..Failure::default()
                 }),
             };
             let _ = frame::write_frame(

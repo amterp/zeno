@@ -429,6 +429,36 @@ fn a_command_named_to_be_ignored_is_not_shown_and_a_programs_report_still_is() {
 }
 
 #[test]
+fn close_confirmation_includes_an_ignored_foreground_program() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("parent", in_new_tab("t1")));
+    make(&mut control, helper("helper", "parent", in_new_tab("t2")));
+    let set = proto::SetShell {
+        shell: Some(proto::Shell {
+            ignore_commands: vec!["sleep".to_string()],
+            ..Default::default()
+        }),
+    };
+    expect(
+        &mut control,
+        session(proto::session_request::Request::SetShell(set)),
+        proto::Outcome::Done,
+    );
+    daemon.type_into("helper", "sleep 60");
+    until_some("sleep in the foreground without a published state", || {
+        let captured = capture(&mut control, "helper");
+        (captured.harness.is_none()
+            && captured.program_status.is_empty()
+            && captured.processes.iter().any(|process| process.name == "sleep"))
+        .then_some(())
+    });
+
+    close_blocked_by(&mut control, "parent", &[], &["helper"]);
+    expect(&mut control, confirmed_close_request("parent", &["helper"]), proto::Outcome::Done);
+}
+
+#[test]
 fn a_shell_without_integration_has_its_command_read_from_the_foreground() {
     let daemon = daemon();
     let mut control = terminal(&daemon, "ENV=/dev/null PS1='ready> ' exec /bin/dash -i");

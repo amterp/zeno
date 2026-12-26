@@ -354,12 +354,13 @@ impl App {
                     let reason = format!("this Zeno follows no machine called {}", ask.daemon);
                     heard.lock().expect("a test thread panicked").push(ask);
                     if unfollowed {
-                        response::Payload::Failure(Failure { reason })
+                        response::Payload::Failure(Failure { reason, ..Failure::default() })
                     } else if opens.is_some() {
                         response::Payload::Ok(Accepted::default())
                     } else {
                         response::Payload::Failure(Failure {
                             reason: "this app belongs to another install".to_string(),
+                            ..Failure::default()
                         })
                     }
                 } else {

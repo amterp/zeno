@@ -2538,6 +2538,7 @@ fn a_daemon_created_window_can_be_addressed_as_soon_as_it_is_printed() {
                     registered = true;
                     response::Payload::Failure(Failure {
                         reason: "this Zeno has no window called window-2".into(),
+                        ..Failure::default()
                     })
                 }
                 Some(request::Payload::ReadWindow(_)) => {
@@ -2561,6 +2562,7 @@ fn a_daemon_created_window_can_be_addressed_as_soon_as_it_is_printed() {
                 }
                 _ => response::Payload::Failure(Failure {
                     reason: "this Zeno has no window called window-2".into(),
+                    ..Failure::default()
                 }),
             };
             frame::write_frame(&mut stream, &Response { payload: Some(answer) }.encode_to_vec())
