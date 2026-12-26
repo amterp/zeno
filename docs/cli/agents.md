@@ -621,10 +621,10 @@ the first comes back as a shell that says the same. Once the other pane is close
 restart` in the first brings the session back there.
 
 The window asks first, naming the pane and showing the command, whenever the restart would cost
-something: the agent is in any state but idle or done, or its program has input it has not read.
-An idle or finished agent with nothing unread restarts at once, and so does a crashed pane,
-which has no agent to lose. Hold Option while picking to be
-asked anyway. That holds for Restart Agent… in the Pane menu, in a pane's and an agent row's
+something: the agent is in any state but idle or done, its program has input it has not read, or its
+prompt holds text or a pasted image that has not been sent. Otherwise an idle or finished agent
+restarts at once, and so does a crashed pane, which has no agent to lose. Hold Option while picking
+to be asked anyway. That holds for Restart Agent… in the Pane menu, in a pane's and an agent row's
 right-click menu, on the `restart_agent` action, which ships with no chord, and for the Restart…
 button on the notice a stuck agent raises. The CLI does not ask, since an agent running it has
 already decided.
