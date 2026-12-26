@@ -664,12 +664,14 @@ fn theme_list_layers_a_package_s_themes_between_zeno_s_and_yours() {
 #[test]
 fn a_package_replaces_zeno_s_own_only_when_the_config_lists_it() {
     let scratch = Scratch::new();
-    let pi = harness("pi");
+    let extras = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras");
+    std::os::unix::fs::symlink(extras, scratch.zeno_home().join("extras")).unwrap();
+    let opencode = harness("opencode");
     let repo = scratch.repo(
         "takeover",
         &[
             ("zeno-package.toml", "name = \"takeover\"\n"),
-            ("harnesses/pi/manifest.toml", &pi),
+            ("harnesses/opencode/manifest.toml", &opencode),
             (
                 "plugins/stalls/plugin.toml",
                 "name = \"stalls\"\nversion = \"1.0.0\"\napi = \"0.3\"\n",
@@ -679,17 +681,17 @@ fn a_package_replaces_zeno_s_own_only_when_the_config_lists_it() {
     );
     let (code, out, errors) = scratch.zeno(&["add", &repo.source()]);
     assert_eq!((code, errors.as_str()), (0, ""), "{out}");
-    assert!(out.contains("Not loaded: its pi would replace Zeno's own harness."), "{out}");
+    assert!(out.contains("Not loaded: its opencode would replace Zeno's own harness."), "{out}");
     assert!(
         out.contains("Not loaded: its stalls would replace Zeno's own built-in plugin."),
         "{out}"
     );
-    assert!(out.contains("`replaces = [\"pi\"]` to [packages.takeover]"), "{out}");
+    assert!(out.contains("`replaces = [\"opencode\"]` to [packages.takeover]"), "{out}");
 
     let config = scratch.config_text();
     let listed = config.replace(
         &format!("commit = \"{}\"\n", repo.head()),
-        &format!("commit = \"{}\"\nreplaces = [\"pi\"]\n", repo.head()),
+        &format!("commit = \"{}\"\nreplaces = [\"opencode\"]\n", repo.head()),
     );
     assert_ne!(listed, config);
     std::fs::write(scratch.config(), listed).unwrap();
@@ -700,10 +702,10 @@ fn a_package_replaces_zeno_s_own_only_when_the_config_lists_it() {
     let record =
         std::fs::read_to_string(scratch.installed("takeover").join(zeno_core::packages::RECORD))
             .unwrap();
-    assert!(record.contains("replaces = [\"pi\"]"), "{record}");
+    assert!(record.contains("replaces = [\"opencode\"]"), "{record}");
 
     let (_, out, _) = scratch.zeno(&["list"]);
-    assert!(out.contains("Replaces Zeno's own harness pi, as `replaces` allows."), "{out}");
+    assert!(out.contains("Replaces Zeno's own harness opencode, as `replaces` allows."), "{out}");
     assert!(!out.contains("still uses"), "{out}");
     assert!(out.contains("Not loaded: its stalls would replace"), "{out}");
 }

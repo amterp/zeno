@@ -51,7 +51,7 @@ impl Installable {
 }
 
 /// The manifests this CLI can read for itself, every layer a daemon here would load but the
-/// app's: those compiled in, the harness directories Zeno ships beside it, those synced from the
+/// app's: the harness directories Zeno ships beside it, those synced from the
 /// machine an app runs on, a person's harness directories and override files. Not a daemon's:
 /// installing an adapter or checking a manifest is about this machine, and needs no daemon.
 pub(crate) fn loaded(environment: &BTreeMap<String, String>) -> Manifests {
@@ -98,8 +98,8 @@ pub(crate) fn loaded_with_package(
     loading_packages(environment, |found| *found = packages, Manifests::load)
 }
 
-/// The ids and aliases of Zeno's own harnesses, built in and shipped beside this CLI: those a
-/// package replaces only where `[packages.<name>] replaces` lists them.
+/// The ids and aliases of Zeno's own harnesses, shipped beside this CLI: those a package replaces
+/// only where `[packages.<name>] replaces` lists them.
 pub(crate) fn own_harness_names(environment: &BTreeMap<String, String>) -> Vec<String> {
     let shipped = extras(environment, std::env::current_exe().ok())
         .ok()

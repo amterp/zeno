@@ -327,8 +327,8 @@ pub(crate) fn explain_saved(
     Ok(render(&Report { label, capture: &capture, judge, identified, published: None }, json))
 }
 
-/// The manifests compiled in, the harness directories and this machine's overrides, as a daemon
-/// here would load them.
+/// The manifests of the harness directories and this machine's overrides, as a daemon here would
+/// load them.
 fn in_use(judging: &Judging<'_>) -> Manifests {
     Manifests::load(&judging.sources()).0
 }

@@ -334,8 +334,8 @@ pub fn check(
     Ok(())
 }
 
-/// Whether `id` is a harness Zeno has of its own: compiled in, or in the harness directories
-/// it ships beside this CLI.
+/// Whether `id` is a harness Zeno has of its own, in the harness directories it ships beside this
+/// CLI.
 fn zenos_own(environment: &BTreeMap<String, String>, id: &str) -> bool {
     let shipped = super::extras(environment, std::env::current_exe().ok())
         .ok()

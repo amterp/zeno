@@ -490,8 +490,7 @@ mod tests {
         }
     }
 
-    /// What a daemon built from this checkout detects with: Claude Code's manifest is one of
-    /// the harness directories Zeno ships rather than compiled in.
+    /// What a daemon built from this checkout detects with.
     fn manifests() -> Manifests {
         let shipped =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");
