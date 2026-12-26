@@ -2111,6 +2111,16 @@
       }
     },
     {
+      "name": "closing after a turn uses a separate request",
+      "why": "A window built before deferred closes must refuse the request without closing the pane.",
+      "given": {
+        "argv": ["pane", "close", "--after-turn", "p1w3r07bsd"]
+      },
+      "expect": {
+        "request": { "close_after_turn": { "pane_id": "p1w3r07bsd" } }
+      }
+    },
+    {
       "name": "reattaching a pane names the pane and nothing else",
       "why": "The way back from a pane the window has stopped drawing while its agent is still running. Every other way back ends the agent - `pane close` by design, quitting the app for every pane at once - so this asks for the one thing a dark pane needs, and the request carries nothing but which pane, because there is nothing else to say about it.",
       "given": {
