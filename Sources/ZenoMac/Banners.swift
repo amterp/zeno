@@ -384,7 +384,7 @@ extension View {
 struct MarkdownBlocksView: View {
   let blocks: [Zeno_MarkdownBlock]
 
-  private static let codePaddingPt: CGFloat = 6
+  static let codePaddingPt: CGFloat = 6
 
   /// How wide a code block holding `text` is drawn with no line wrapped.
   static func codeWidthPt(_ text: String) -> CGFloat {
@@ -418,6 +418,7 @@ struct MarkdownBlocksView: View {
         case .code(let code):
           Text(code.text)
             .font(.system(.body, design: .monospaced))
+            .typesettingLanguage(.explicit(Locale.Language(identifier: "zxx")))
             .textSelection(.enabled)
             .padding(Self.codePaddingPt)
             .frame(maxWidth: .infinity, alignment: .leading)
