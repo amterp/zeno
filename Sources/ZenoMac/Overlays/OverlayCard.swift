@@ -208,7 +208,22 @@ struct OverlayCardContent: View {
 
   var body: some View {
     Group {
-      if let heightPt {
+      if model.asks {
+        AskingCardColumn(
+          spacingPt: model.size.spacingPt,
+          limitPt: heightPt.map { max($0 - 2 * model.size.paddingPt, 0) } ?? .infinity
+        ) {
+          heading
+          ScrollView(.vertical) {
+            column {
+              text
+              below
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .scrollIndicators(heightPt == nil ? .hidden : .automatic)
+        }
+      } else if let heightPt {
         cut.frame(height: max(heightPt - 2 * model.size.paddingPt, 0), alignment: .top)
       } else {
         column {
@@ -235,6 +250,43 @@ struct OverlayCardContent: View {
   private func column(@ViewBuilder _ parts: () -> some View) -> some View {
     VStack(alignment: .leading, spacing: model.size.spacingPt, content: parts)
   }
+}
+
+/// One layout for a card that asks, cut or not: the heading stays fixed at the top and the rest
+/// scrolls underneath, so cutting the card never swaps its view tree or drops keyboard focus.
+private struct AskingCardColumn: Layout {
+  let spacingPt: CGFloat
+  let limitPt: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard subviews.count == 2 else { return .zero }
+    let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+    let heading = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+    let rest = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+    let available = max(0, limitPt - heading - spacingPt)
+    let shownRest = min(rest, available)
+    let natural = heading + spacingPt + shownRest
+    return CGSize(width: width, height: min(limitPt, natural))
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    guard subviews.count == 2 else { return }
+    let heading = min(
+      bounds.height,
+      subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height)
+    let rest = max(0, bounds.height - heading - spacingPt)
+    subviews[0].place(
+      at: CGPoint(x: bounds.minX, y: bounds.minY),
+      proposal: ProposedViewSize(width: bounds.width, height: heading))
+    subviews[1].place(
+      at: CGPoint(x: bounds.minX, y: bounds.minY + heading + spacingPt),
+      proposal: ProposedViewSize(width: bounds.width, height: rest))
+  }
+}
+
+extension OverlayCardContent {
 
   /// The card in less height than it needs. The title and the close button stay put. The body
   /// scrolls, or everything under the title does when the rest leaves the body no room.
