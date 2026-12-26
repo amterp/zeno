@@ -1430,10 +1430,31 @@ fn restart_agent(window: WindowId, restart: proto::RestartAgent) -> Response {
         env: restart.env.into_iter().collect(),
         refuse_with_draft: restart.refuse_with_draft,
     };
-    if !restart.refuse_with_draft {
+    if restart.refuse_with_draft {
+        if session::image_held(&target.daemon, &pane) {
+            return placed(
+                Ok(Response {
+                    payload: Some(response::Payload::Restarted(proto::Restarted {
+                        pane_id: pane.to_string(),
+                        program: String::new(),
+                        killed: false,
+                        typed: String::new(),
+                        prompt_has_draft: true,
+                    })),
+                }),
+                &target,
+            );
+        }
+    } else {
         session::cancel_image(&target.daemon, &pane);
     }
     let outcome = session::submit(window, &target.daemon, &intent, Keyboard::StaysPut);
+    if restart.refuse_with_draft
+        && let Ok(ref outcome) = outcome
+        && !outcome.restarted.as_ref().is_some_and(|restarted| restarted.prompt_has_draft)
+    {
+        session::cancel_image(&target.daemon, &pane);
+    }
     placed(outcome.map(|outcome| restarted(&pane, outcome)), &target)
 }
 
