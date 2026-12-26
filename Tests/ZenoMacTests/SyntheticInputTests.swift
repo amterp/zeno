@@ -299,7 +299,7 @@ struct SyntheticInputTests {
         let bar = NSMenu()
         let helpMenu = NSMenu(title: "Help")
         let shortcutsItem = helpMenu.addItem(
-          withTitle: "zeno Shortcuts", action: #selector(Pad.closed), keyEquivalent: "/")
+          withTitle: "Zeno Shortcuts", action: #selector(Pad.closed), keyEquivalent: "/")
         shortcutsItem.target = left
         shortcutsItem.keyEquivalentModifierMask = [.command]
         let windowMenu = NSMenu(title: "Window")
@@ -316,14 +316,14 @@ struct SyntheticInputTests {
         var escape = Zeno_InputKey()
         escape.key = "Escape"
 
-        // Reproduces opening Shortcuts, pressing Escape, opening Help -> zeno Shortcuts,
+        // Reproduces opening Shortcuts, pressing Escape, opening Help -> Zeno Shortcuts,
         // pressing Escape, opening Window, and closing with Escape (unnamed and named).
         shortcuts.show(bindings: [])
         _ = try SyntheticInput.give(.key(escape), to: window)
         #expect(try SyntheticInput.give(.menuItem("Help"), to: window) == "Help")
         #expect(HeadlessScreen.shared.menu?.host == nil)
         #expect(
-          try SyntheticInput.give(.menuItem("zeno Shortcuts"), to: window) == "zeno Shortcuts")
+          try SyntheticInput.give(.menuItem("Zeno Shortcuts"), to: window) == "Zeno Shortcuts")
         shortcuts.show(bindings: [])
         _ = try SyntheticInput.give(.key(escape), to: window)
         #expect(try SyntheticInput.give(.menuItem("Window"), to: window) == "Window")

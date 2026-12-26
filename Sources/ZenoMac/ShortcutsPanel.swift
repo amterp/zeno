@@ -67,7 +67,7 @@ public final class ShortcutsPanel: NSObject {
       styleMask: [.titled, .closable, .resizable, .utilityWindow],
       backing: .buffered,
       defer: false)
-    panel.title = "zeno Shortcuts"
+    panel.title = "Zeno Shortcuts"
     panel.isFloatingPanel = true
     // So it does not take the keyboard away from the pane somebody is about to type the
     // shortcut into. Reading a list of chords while unable to press one would be a poor joke.

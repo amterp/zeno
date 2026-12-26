@@ -487,7 +487,7 @@ fn release_body(notes, install, sha):
 
 fn nightly_body(target, sha):
     guide = "https://github.com/{REPO}/blob/main/docs/configuration.md#release-tracks"
-    install = ["This is a nightly release. [How to be given these]({guide}) by **Upgrade zeno** and `zeno upgrade`.",
+    install = ["This is a nightly release. [How to be given these]({guide}) by **Upgrade Zeno** and `zeno upgrade`.",
                "Zeno 0.39.2 and earlier refuse a `config.toml` that names a release track, so read that first."]
     return release_body(read_file("packaging/release-notes/{target}.md").content.trim_right(), install, sha)
 
@@ -526,7 +526,7 @@ fn newest_first(versions):
 
 fn stable_body(stable, target, sha):
     install = ["```", "brew install --cask amterp/tap/zeno", "```", "",
-               "If you already have Zeno, choose **Upgrade zeno** in its app menu or run `zeno upgrade`."]
+               "If you already have Zeno, choose **Upgrade Zeno** in its app menu or run `zeno upgrade`."]
     changelog = "**Full Changelog**: https://github.com/{REPO}/compare/v{stable}...v{target}"
     return release_body(notes_since(stable, target), install, sha) + "\n\n{changelog}"
 

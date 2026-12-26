@@ -287,7 +287,7 @@ In a local Zeno pane, `zeno upgrade` runs the installer in the calling shell's e
 returns its exit status. Installer prompts and output appear in that pane or in the shell tool
 that ran the command.
 
-**Upgrade zeno** in the app menu and `zeno upgrade` from an SSH pane or outside Zeno start the
+**Upgrade Zeno** in the app menu and `zeno upgrade` from an SSH pane or outside Zeno start the
 installer in a new tab on the Mac. In those cases the CLI prints the new pane's callsign. After
 an upgrade, the app updates remote daemons when they reconnect.
 

@@ -90,7 +90,7 @@ public enum Shortcuts {
     Row(title: "Cut", chord: "⌘X", note: "in Zeno's own text fields; a pane gets the key"),
     Row(title: "Copy", chord: "⌘C", note: "the selection in the focused pane"),
     Row(title: "Paste", chord: "⌘V", note: ""),
-    Row(title: "Quit zeno", chord: "⌘Q", note: "sessions keep running; agents are unaffected"),
+    Row(title: "Quit Zeno", chord: "⌘Q", note: "sessions keep running; agents are unaffected"),
   ]
 
   /// What you can do here that has no chord at all.

@@ -111,12 +111,12 @@ public enum AppMenu {
       appMenu.addItem(entry(for: item, target: target))
     }
     if !others.isEmpty { appMenu.addItem(.separator()) }
-    // Named for what it leaves behind rather than just "Quit zeno". Quitting has always left
+    // Named for what it leaves behind rather than just "Quit Zeno". Quitting has always left
     // every session running, which is the founding promise and stays the default - and it was
     // invisible, so nobody could rely on it and nobody could ask for the other thing. The pair
     // is what makes the choice a choice (kan a_28YghIUw2).
     appMenu.addItem(
-      withTitle: "Quit zeno, Leaving Sessions Running",
+      withTitle: "Quit Zeno, Leaving Sessions Running",
       action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     for item in items where item.group == .app && quitting.contains(item.name) {
       appMenu.addItem(entry(for: item, target: target))

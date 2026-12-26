@@ -201,7 +201,7 @@ struct PaneChromeTests {
   func connectedIsQuiet() {
     let title = PaneAppearance.title(
       hasPane: true, health: "connected", detail: "")
-    #expect(title == "zeno")
+    #expect(title == "Zeno")
   }
 
   @Test("a title counts the problems that have nowhere else to appear")
@@ -211,11 +211,11 @@ struct PaneChromeTests {
     // all. The title has no room for the sentence, so it says there is one.
     let one = PaneAppearance.title(
       hasPane: true, health: "connected", detail: "", unseenProblems: 1)
-    #expect(one == "zeno · 1 problem")
+    #expect(one == "Zeno · 1 problem")
 
     let several = PaneAppearance.title(
       hasPane: true, health: "connected", detail: "", unseenProblems: 3)
-    #expect(several == "zeno · 3 problems")
+    #expect(several == "Zeno · 3 problems")
   }
 
   @Test("a title says nothing about problems the roster is already showing")
@@ -224,7 +224,7 @@ struct PaneChromeTests {
     // screen. Saying it twice would spend the title's one line on something already readable.
     let title = PaneAppearance.title(
       hasPane: true, health: "connected", detail: "", unseenProblems: 0)
-    #expect(title == "zeno")
+    #expect(title == "Zeno")
   }
 
   @Test("a window with no panes still counts its problems")
@@ -321,7 +321,7 @@ struct PaneChromeTests {
     // first told a user their ordinary window had turned into something else.
     let title = PaneAppearance.title(
       hasPane: false, health: "connected", detail: "", daemon: "local")
-    #expect(title == "zeno - no panes")
+    #expect(title == "Zeno - no panes")
   }
 
   @Test("an empty window still says its daemon went away")
