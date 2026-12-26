@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import os
 
 @testable import ZenoMac
 
@@ -264,6 +265,203 @@ struct PaneDragTests {
     #expect(sent.first?.window == "window-2")
     #expect(sent.first?.arrangePane.side == "left")
   }
+
+  @Test("dragging a window's last pane onto another window closes the emptied window")
+  func draggingLastPaneClosesEmptiedWindow() async {
+    let source = StandIn("window-1", closes: true)
+    let destination = StandIn("window-2", closes: true)
+    let rosters = OSAllocatedUnfairLock(initialState: [
+      "window-1": [["p1"]],
+      "window-2": [["p2"]],
+    ])
+    let _ = seam(
+      RecordingDispatcher { request in
+        switch request.payload {
+        case .readWindow:
+          let tabs = rosters.withLock { $0[request.window] ?? [] }
+          return .window(rosterWindow(tabs))
+        case .arrangePane:
+          rosters.withLock {
+            $0["window-1"] = []
+            $0["window-2"] = [["p2", "p1"]]
+          }
+          return nil
+        default: return nil
+        }
+      })
+    Windows.forgetAll()
+    defer { Windows.forgetAll() }
+    Windows.register(source)
+    Windows.register(destination)
+
+    PaneSurfaces.drop(laptop, onto: neighbor, side: .left, in: "window-2")
+    await settled()
+
+    #expect(source.applied.contains("close"))
+    #expect(!destination.applied.contains("close"))
+  }
+
+  @Test("an emptied source window closes once its empty roster arrives after the drop reply")
+  func draggingLastPaneWaitsForEmptyRoster() async {
+    let source = StandIn("window-1", closes: true)
+    let destination = StandIn("window-2", closes: true)
+    let rosters = OSAllocatedUnfairLock(initialState: [
+      "window-1": [["p1"]],
+      "window-2": [["p2"]],
+    ])
+    let _ = seam(
+      RecordingDispatcher { request in
+        switch request.payload {
+        case .readWindow:
+          let tabs = rosters.withLock { $0[request.window] ?? [] }
+          return .window(rosterWindow(tabs))
+        default: return nil
+        }
+      })
+    Windows.forgetAll()
+    defer { Windows.forgetAll() }
+    Windows.register(source)
+    Windows.register(destination)
+
+    PaneSurfaces.drop(laptop, onto: neighbor, side: .left, in: "window-2")
+    await settled()
+    #expect(!source.applied.contains("close"), "still waiting while the mirror holds the pane")
+
+    rosters.withLock { $0["window-1"] = [] }
+    EmptiedWindow.rosterArrived(for: source, roster: Roster(Zeno_RosterChanged()))
+    #expect(source.applied.contains("close"))
+  }
+
+  @Test("dragging a window's last pane or tab into another window's sidebar closes the source")
+  func sidebarDragClosesEmptiedWindow() async {
+    for action in ["arrange", "group", "tab"] {
+      let source = StandIn("window-1", closes: true)
+      let destination = StandIn("window-2", closes: true)
+      let rosters = OSAllocatedUnfairLock(initialState: [
+        "window-1": action == "tab" ? [["p1", "p3"]] : [["p1"]],
+        "window-2": [["p2"]],
+      ])
+      let _ = seam(
+        RecordingDispatcher { request in
+          switch request.payload {
+          case .readWindow:
+            let tabs = rosters.withLock { $0[request.window] ?? [] }
+            return .window(rosterWindow(tabs))
+          case .arrangePane, .moveTab:
+            rosters.withLock { $0["window-1"] = [] }
+            return nil
+          default: return nil
+          }
+        })
+      Windows.forgetAll()
+      Windows.register(source)
+      Windows.register(destination)
+
+      switch action {
+      case "arrange":
+        ZenoWindow.dropPane(laptop, onto: neighbor, in: "window-2")
+      case "group":
+        ZenoWindow.dropPane(laptop, intoTab: "tab-2", in: "window-2")
+      default:
+        ZenoWindow.dropTab("window-1-tab-1", before: "", after: "", in: "window-2")
+      }
+      await settled()
+
+      #expect(source.applied.contains("close"), "action \(action) closes emptied window")
+      #expect(!destination.applied.contains("close"))
+      Windows.forgetAll()
+    }
+  }
+
+  @Test("a source window stays open when it keeps another pane, the drop fails, or a tab arrives")
+  func sourceStaysOpenWhenNotEmptied() async {
+    // Keeps a second pane in its tab.
+    do {
+      let source = StandIn("window-1", closes: true)
+      let destination = StandIn("window-2", closes: true)
+      let _ = seam(
+        RecordingDispatcher { request in
+          switch request.payload {
+          case .readWindow:
+            let tabs = request.window == "window-1" ? [["p1", "p3"]] : [["p2"]]
+            return .window(rosterWindow(tabs))
+          default: return nil
+          }
+        })
+      Windows.forgetAll()
+      Windows.register(source)
+      Windows.register(destination)
+      PaneSurfaces.drop(laptop, onto: neighbor, side: .left, in: "window-2")
+      await settled()
+      #expect(!source.applied.contains("close"))
+      Windows.forgetAll()
+    }
+
+    // Refused drop leaves the source window open.
+    do {
+      let source = StandIn("window-1", closes: true)
+      let destination = StandIn("window-2", closes: true)
+      let _ = seam(
+        RecordingDispatcher { request in
+          switch request.payload {
+          case .readWindow:
+            let tabs = request.window == "window-1" ? [["p1"]] : [["p2"]]
+            return .window(rosterWindow(tabs))
+          case .arrangePane:
+            return .failure(.with { $0.reason = "refused" })
+          default: return nil
+          }
+        })
+      Windows.forgetAll()
+      Windows.register(source)
+      Windows.register(destination)
+      PaneSurfaces.drop(laptop, onto: neighbor, side: .left, in: "window-2")
+      await settled()
+      #expect(!source.applied.contains("close"))
+      Windows.forgetAll()
+    }
+
+    // A new pane arrives in the source window before the empty roster.
+    do {
+      let source = StandIn("window-1", closes: true)
+      let destination = StandIn("window-2", closes: true)
+      let _ = seam(
+        RecordingDispatcher { request in
+          switch request.payload {
+          case .readWindow:
+            let tabs = request.window == "window-1" ? [["p1"]] : [["p2"]]
+            return .window(rosterWindow(tabs))
+          default: return nil
+          }
+        })
+      Windows.forgetAll()
+      Windows.register(source)
+      Windows.register(destination)
+      PaneSurfaces.drop(laptop, onto: neighbor, side: .left, in: "window-2")
+      await settled()
+      EmptiedWindow.rosterArrived(for: source, roster: Roster(rosterWindow([["p3"]]).roster))
+      EmptiedWindow.rosterArrived(for: source, roster: Roster(Zeno_RosterChanged()))
+      #expect(!source.applied.contains("close"))
+      Windows.forgetAll()
+    }
+  }
+}
+
+private func rosterWindow(_ tabs: [[String]], prefix: String = "window-1") -> Zeno_Window {
+  var window = Zeno_Window()
+  window.roster.tabs = tabs.enumerated().map { index, panes in
+    .with { tab in
+      tab.tabID = "\(prefix)-tab-\(index + 1)"
+      tab.panes = panes.map { pane in
+        .with {
+          $0.daemonID = "laptop"
+          $0.paneID = pane
+          $0.label = pane
+        }
+      }
+    }
+  }
+  return window
 }
 
 /// `neighbor`'s chrome, laid out.
