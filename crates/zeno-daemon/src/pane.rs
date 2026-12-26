@@ -1450,6 +1450,9 @@ pub(crate) struct TerminalPane {
     /// forgotten with it. Kept when a wake forgets the id: whether the session can be woken is
     /// a different question from whether it can be resumed.
     pub(crate) resume: Option<crate::persist::Resume>,
+    /// The process group running one of the harness's helpers in place of the agent `resume` is
+    /// for. The session is kept to be brought back only while that group has the terminal.
+    pub(crate) helper_group: Option<i32>,
     /// The resume of the agent that last left this pane, which the state file still holds
     /// (`session::RESUME_KEPT_AFTER_AGENT_LEFT`). Not handed over: a daemon that took the pane
     /// over saves it without one.
@@ -1824,6 +1827,7 @@ impl Pane {
                 unnamed_agent: None,
                 crash_report: None,
                 resume_missed: None,
+                helper_group: None,
                 block: None,
                 blocked_since_ms: None,
                 answering: false,

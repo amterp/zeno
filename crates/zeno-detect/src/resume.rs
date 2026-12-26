@@ -173,6 +173,38 @@ impl Spelling {
         arguments.strip_prefix(words).unwrap_or(arguments)
     }
 
+    /// Where `command`, which resumes `session`, holds one of `own` as the first of the arguments it
+    /// carries: a helper's first argument is what makes it one, and arguments are carried in order.
+    ///
+    /// A command a wrapper named does not say where its own words end, so there only an option is
+    /// taken for one: a plain word could be the wrapper's.
+    pub(crate) fn own_argument(
+        &self,
+        session: &str,
+        command: &[String],
+        own: &[String],
+    ) -> Option<usize> {
+        let placeholder = self.command.iter().position(|word| word == ARGUMENTS_PLACEHOLDER);
+        if let Some(first) = placeholder {
+            let after = &self.command[first + 1..];
+            let arguments_end = command.len().checked_sub(after.len())?;
+            let spelled = command.get(1..first) == Some(&self.command[1..first])
+                && command.get(arguments_end..).is_some_and(|words| {
+                    words.iter().zip(after).all(|(word, spelling)| {
+                        word == if spelling == SESSION_PLACEHOLDER { session } else { spelling }
+                    })
+                });
+            if spelled {
+                return (first < arguments_end && own.contains(&command[first])).then_some(first);
+            }
+        }
+        command
+            .iter()
+            .skip(1)
+            .position(|word| word.starts_with('-') && own.contains(word))
+            .map(|at| at + 1)
+    }
+
     /// The flags in `keeps` and their values, read out of arguments that cannot be read whole:
     /// `--model opus` or `--model=opus`, wherever they stand.
     fn kept(&self, arguments: &[String]) -> Vec<String> {

@@ -85,15 +85,22 @@ pub(super) fn agent_changing(
     let replaced = record.harness.is_some();
     // A helper resumed in the agent's place was never the agent, so the session is still the
     // pane's to bring back.
-    let awaited = (replaced && agent.is_none() && runs_only_a_helper(terminal, manifests))
-        .then(|| (terminal.session_id.clone(), terminal.resume.take()));
+    let helper_group = if replaced && agent.is_none() {
+        group_of_resumed_helper(terminal, manifests)
+    } else {
+        None
+    };
+    let awaited =
+        helper_group.is_some().then(|| (terminal.session_id.clone(), terminal.resume.take()));
     let mut unsaved = replaced && agent_left(record, terminal, pane, agent);
     if let Some((session_id, resume)) = awaited {
         terminal.session_id = session_id;
         terminal.resume = resume;
+        terminal.helper_group = helper_group;
         terminal.describe_session(record);
     }
     if agent.is_some() {
+        unsaved |= helper_left(record, terminal, RESUME_AGENT_STARTED);
         terminal.unnamed_agent = None;
         // Another agent is here before it was known how the last one ended: not a crash.
         settle_left(record, terminal, None);
@@ -126,22 +133,30 @@ pub(super) fn agent_changing(
     unsaved
 }
 
-/// Whether what the pane runs in place of the agent its resume is for is one of that harness's
-/// helpers alone ([`zeno_detect::helper_in_front`]).
-fn runs_only_a_helper(terminal: &TerminalPane, manifests: Option<&Manifests>) -> bool {
+/// The pane's foreground group, when what it runs is one of its harness's helpers, started by a
+/// resume in place of the agent ([`zeno_detect::helper_resumed`]).
+fn group_of_resumed_helper(terminal: &TerminalPane, manifests: Option<&Manifests>) -> Option<i32> {
     use zeno_detect::Processes as _;
-    let (Some(resume), Some(manifests)) = (&terminal.resume, manifests) else { return false };
-    let io = &terminal.io;
-    let Some(group) = io.foreground_group().and_then(|group| u32::try_from(group).ok()) else {
+    let resume = terminal.resume.as_ref()?;
+    let foreground = terminal.io.foreground_group()?;
+    let group = u32::try_from(foreground).ok()?;
+    let shell = terminal.io.shell().and_then(|shell| u32::try_from(shell).ok()).unwrap_or(group);
+    let job = zeno_detect::System.job(shell, group)?;
+    let agent = zeno_detect::Agent::new(&resume.agent);
+    zeno_detect::helper_resumed(&job, &agent, &resume.session, manifests?).then_some(foreground)
+}
+
+/// Lets go of the session kept while a helper ran in its agent's place, the helper having gone or
+/// an agent having started: whatever runs now is not known to be in that session.
+fn helper_left(record: &mut proto::Pane, terminal: &mut TerminalPane, reason: &str) -> bool {
+    if terminal.helper_group.take().is_none() {
         return false;
-    };
-    let shell = io.shell().and_then(|shell| u32::try_from(shell).ok()).unwrap_or(group);
-    zeno_detect::System
-        .job(shell, group)
-        .and_then(|job| zeno_detect::helper_in_front(&job, manifests))
-        .is_some_and(|harness| {
-            manifests.speaks_for(&zeno_detect::Agent::new(&resume.agent), harness.id())
-        })
+    }
+    terminal.session_id = None;
+    if let Some(resume) = terminal.resume.take() {
+        resume_dropped(&record.pane, &resume, reason);
+    }
+    terminal.describe_session(record)
 }
 
 /// Whether `found`, the agent detected in a pane, is of the harness `left`, the one that left it:
@@ -189,6 +204,7 @@ const RESUME_AGENT_REPLACED: &str = "another agent replaced its agent";
 const RESUME_SESSION_CHANGED: &str = "its agent reported another session";
 const RESUME_AGENT_STARTED: &str = "an agent started in the pane after its agent left";
 const RESUME_FORGOTTEN: &str = "its agent asked for the session to be forgotten";
+const RESUME_HELPER_LEFT: &str = "the helper running in its agent's place left the pane";
 const RESUME_NOT_BACK: &str = "its agent was restarted and did not come back";
 
 /// Says that `pane` no longer comes back in `resume`'s session after a restart, and why. A pane
@@ -400,6 +416,20 @@ fn unnamed_agent_ended(
 }
 
 impl Session {
+    /// The pane at `index` runs something else in its foreground now.
+    pub(super) fn foreground_moved(&mut self, index: usize) {
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        if terminal.helper_group.is_some()
+            && terminal.helper_group != terminal.io.foreground_group()
+            && helper_left(&mut pane.record, terminal, RESUME_HELPER_LEFT)
+        {
+            self.persister.changed();
+            let record = pane.record.clone();
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+    }
+
     /// The shell of the pane at `index` has said how the agent that left it ended, or will not say.
     pub(super) fn agent_ended(&mut self, index: usize, exit: Option<Exit>) {
         let pane = &mut self.panes[index];
@@ -467,6 +497,9 @@ impl Session {
         if let Some(left) = &forgotten {
             resume_dropped(&pane.record.pane, &left.resume, RESUME_FORGOTTEN);
         }
+        if id.is_some() {
+            terminal.helper_group = None;
+        }
         let changed = terminal.session_id != id || forgotten.is_some();
         let group = id.as_ref().and_then(|_| terminal.io.foreground_group());
         let group_changed = group.is_some() && terminal.session_group != group;
@@ -512,53 +545,62 @@ impl Session {
     /// manifests now in use: built again from the agent where it is running, which knows its own
     /// flags, and otherwise without the argument that starts the helper.
     pub(crate) fn mend_resumes(&mut self) {
-        let Some(manifests) = self.detecting.manifests() else { return };
         for index in 0..self.panes.len() {
-            let pane = &self.panes[index];
-            let Some(terminal) = pane.body.terminal() else { continue };
-            let mended = |resume: Option<&persist::Resume>| {
-                resume.and_then(|resume| resume.without_own_argument(&manifests))
-            };
-            let left = mended(terminal.resume_left.as_ref().map(|left| &left.resume));
-            let crashed = mended(terminal.crash_resume.as_ref());
-            let current = mended(terminal.resume.as_ref());
-            if left.is_none() && crashed.is_none() && current.is_none() {
-                continue;
-            }
-            let rebuilt = current.as_ref().and_then(|resume| {
-                let group = terminal.io.foreground_group()?;
-                self.resume_of(index, &resume.agent, &resume.session, group)
-            });
-            log::info(
-                "session.resume.mended",
-                fields! {
-                    "pane" => pane.record.pane,
-                    "agent" => current.as_ref().or(crashed.as_ref()).or(left.as_ref())
-                        .map(|resume| resume.agent.as_str()).unwrap_or_default(),
-                    "from_running_agent" => rebuilt.is_some(),
-                    "why" => "its resume held an argument that starts one of its harness's helpers \
-                              rather than the agent",
-                },
-            );
-            let pane = &mut self.panes[index];
-            let Some(terminal) = pane.body.terminal_mut() else { continue };
-            if let (Some(kept), Some(left)) = (terminal.resume_left.as_mut(), left) {
-                kept.resume = left;
-            }
-            if let Some(crashed) = crashed {
-                terminal.crash_resume = Some(crashed);
-            }
-            if let Some(current) = current {
-                // Its agent's next report builds it again, with the flags this one lacks.
-                terminal.resume_missed = rebuilt.is_none().then(|| current.session.clone());
-                terminal.resume = Some(rebuilt.unwrap_or(current));
-            }
-            if terminal.describe_session(&mut pane.record) {
-                let record = pane.record.clone();
-                self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
-            }
-            self.persister.changed();
+            self.mend_resume(index);
         }
+    }
+
+    pub(super) fn mend_resume(&mut self, index: usize) {
+        let Some(manifests) = self.detecting.manifests() else { return };
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        if pane.record.harness.is_none() && terminal.helper_group.is_none() {
+            terminal.helper_group = group_of_resumed_helper(terminal, Some(&manifests));
+        }
+        let pane = &self.panes[index];
+        let Some(terminal) = pane.body.terminal() else { return };
+        let mended = |resume: Option<&persist::Resume>| {
+            resume.and_then(|resume| resume.without_own_argument(&manifests))
+        };
+        let left = mended(terminal.resume_left.as_ref().map(|left| &left.resume));
+        let crashed = mended(terminal.crash_resume.as_ref());
+        let current = mended(terminal.resume.as_ref());
+        if left.is_none() && crashed.is_none() && current.is_none() {
+            return;
+        }
+        let rebuilt = current.as_ref().and_then(|resume| {
+            let group = terminal.io.foreground_group()?;
+            self.resume_of(index, &resume.agent, &resume.session, group)
+        });
+        log::info(
+            "session.resume.mended",
+            fields! {
+                "pane" => pane.record.pane,
+                "agent" => current.as_ref().or(crashed.as_ref()).or(left.as_ref())
+                    .map(|resume| resume.agent.as_str()).unwrap_or_default(),
+                "from_running_agent" => rebuilt.is_some(),
+                "why" => "its resume held an argument that starts one of its harness's helpers \
+                          rather than the agent",
+            },
+        );
+        let pane = &mut self.panes[index];
+        let Some(terminal) = pane.body.terminal_mut() else { return };
+        if let (Some(kept), Some(left)) = (terminal.resume_left.as_mut(), left) {
+            kept.resume = left;
+        }
+        if let Some(crashed) = crashed {
+            terminal.crash_resume = Some(crashed);
+        }
+        if let Some(current) = current {
+            // Its agent's next report builds it again, from the process that runs the session.
+            terminal.resume_missed = Some(current.session.clone());
+            terminal.resume = Some(rebuilt.unwrap_or(current));
+        }
+        if terminal.describe_session(&mut pane.record) {
+            let record = pane.record.clone();
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+        self.persister.changed();
     }
 
     /// Says once per session that its resume could not be built, which otherwise leaves a pane
@@ -607,11 +649,12 @@ impl Session {
         let io = &terminal.io;
         let group = u32::try_from(group).ok()?;
         let shell = io.shell().and_then(|shell| u32::try_from(shell).ok()).unwrap_or(group);
-        let job = zeno_detect::System.job(shell, group)?;
-        let (found, arguments) = zeno_detect::agent_arguments(&job, &manifests)?;
         // A wrapper that names a variant in ZENO_AGENT runs its base's binary, which is what the
         // job shows; the variant's manifest, with the base's [session] laid under it, resumes it.
         let agent_in_pane = zeno_detect::Agent::new(agent);
+        let job = zeno_detect::System.job(shell, group)?;
+        let job = zeno_detect::without_helpers(job, &agent_in_pane, &manifests);
+        let (found, arguments) = zeno_detect::agent_arguments(&job, &manifests)?;
         if !manifests.speaks_for(&agent_in_pane, found.id()) {
             return None;
         }
@@ -720,6 +763,21 @@ impl Session {
         terminal.describe_session(&mut pane.record);
         let record = pane.record.clone();
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        self.persister.changed();
+    }
+
+    /// A restart is about to end the helper `pane` runs in its agent's place. The session is the
+    /// restart's to bring back from here, as a crashed agent's is ([`Session::crash_restarting`]).
+    fn helper_restarting(&mut self, pane: &str) {
+        let Some(terminal) = self.terminal_mut(pane) else { return };
+        if terminal.helper_group.take().is_none() {
+            return;
+        }
+        terminal.session_id = None;
+        if let Some(resume) = terminal.resume.take() {
+            let until = clock::now() + RESUME_KEPT_AFTER_AGENT_LEFT;
+            terminal.resume_left = Some(crate::pane::ResumeLeft { resume, until, restarted: true });
+        }
         self.persister.changed();
     }
 
@@ -854,7 +912,11 @@ impl Session {
         if self.awaits_a_restarted_agent(&restart.pane) {
             return already();
         }
+        if let Some(index) = self.pane_index(&restart.pane) {
+            self.mend_resume(index);
+        }
         let mut restarting = self.restart(restart)?;
+        self.helper_restarting(&restarting.pane);
         if let Some(group) = restarting.target.group {
             if let Some(terminal) = self
                 .pane_index(&restarting.pane)
@@ -903,12 +965,14 @@ impl Session {
             let Some(resume) = &terminal.resume else {
                 return Err(Reply::refused(Unrestartable::NoResume.said(name, &agent)));
             };
-            let helpers = || {
-                let group = terminal.io.foreground_group()?.cast_unsigned();
-                runs_only_a_helper(terminal, self.detecting.manifests().as_deref()).then_some(group)
+            let helper = || {
+                terminal
+                    .helper_group
+                    .filter(|&group| terminal.io.foreground_group() == Some(group))
+                    .map(i32::cast_unsigned)
             };
             let (Some(group), Some(shell)) =
-                (terminal.io.agent_group().or_else(helpers), terminal.io.shell())
+                (terminal.io.agent_group().or_else(helper), terminal.io.shell())
             else {
                 return Err(Reply::refused(Unrestartable::GroupUnknown.said(name, &agent)));
             };

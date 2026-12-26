@@ -1298,6 +1298,8 @@ impl Session {
                 self.pending_changed(index);
             }
             Reported::ShellForegroundChanged => {
+                self.foreground_moved(index);
+                let pane = &mut self.panes[index];
                 if pane.record.harness.is_none() {
                     let before = pane.record.rest;
                     sync_episodes(pane, self.detecting.manifests().as_deref(), clock::now_ms());
