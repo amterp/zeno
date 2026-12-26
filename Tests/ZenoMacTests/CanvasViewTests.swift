@@ -276,6 +276,77 @@ struct CanvasViewTests {
     try await eventually("the find selection to clear") { await selectedParagraph() == nil }
   }
 
+  @Test("canvas find arrows move up to earlier matches and down to later matches")
+  func findArrowsMatchPageDirection() async throws {
+    _ = NSApplication.shared
+    _ = recorder()
+    let source = TestCanvasSource()
+    let browser = WKCanvasBrowser()
+    let canvas = CanvasView(
+      pane: canvasPane, revision: 1, title: "Opening", source: source,
+      terminalAppearance: Appearance(), browser: browser, openLink: { _ in })
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let chrome = PaneChrome(frame: try #require(window.contentView).bounds, content: canvas)
+    window.contentView?.addSubview(chrome)
+    let bar = FindBar()
+    defer {
+      bar.close()
+      canvas.tearDown()
+      window.close()
+    }
+
+    await until("the first canvas page request") { source.requested == [1] }
+    try source.answer(
+      1,
+      with: CanvasPage(
+        revision: 1, kind: .html, title: "Long page",
+        html: """
+          <p id="first">Aster</p>
+          <div style="height: 2000px"></div>
+          <p id="middle">Aster</p>
+          <div style="height: 2000px"></div>
+          <p id="last">Aster</p>
+          """,
+        policy: CanvasPolicy(
+          loadSchemes: ["zeno-canvas", "data", "blob", "about"], scriptsEnabled: false,
+          externalLinkSchemes: ["http", "https", "mailto"])))
+    await until("the canvas page to load") { canvas.title == "Long page" }
+    let webView = try #require(browser.focusTarget as? WKWebView)
+    func selectedParagraph() async -> String? {
+      try? await webView.callAsyncJavaScript(
+        "return getSelection().anchorNode?.parentElement?.id;",
+        arguments: [:], in: nil, contentWorld: .defaultClient) as? String
+    }
+
+    bar.toggle(over: chrome)
+    bar.typed("aster")
+    try await eventually("the first match") { await selectedParagraph() == "first" }
+    // Return / cmd+G stays Next and moves to the middle hit.
+    bar.step(forward: true)
+    try await eventually("the middle match") { await selectedParagraph() == "middle" }
+
+    // Upper arrow moves earlier on the page; lower arrow moves later.
+    bar.stepArrow(up: true)
+    try await eventually("the earlier match on up arrow") { await selectedParagraph() == "first" }
+    bar.stepArrow(up: false)
+    try await eventually("back to middle on down arrow") { await selectedParagraph() == "middle" }
+    bar.stepArrow(up: false)
+    try await eventually("the later match on down arrow") { await selectedParagraph() == "last" }
+    bar.stepArrow(up: true)
+    try await eventually("back to middle on up arrow") { await selectedParagraph() == "middle" }
+
+    // Return / cmd+G and Shift+Return / cmd+shift+G still step Next and Previous.
+    bar.step(forward: true)
+    try await eventually("next match via Return") { await selectedParagraph() == "last" }
+    bar.step(forward: false)
+    try await eventually("previous match via Shift+Return") {
+      await selectedParagraph() == "middle"
+    }
+  }
+
   @Test("a hidden canvas keeps its view and loads revisions without starting a terminal")
   func paneLifetime() async throws {
     let source = TestCanvasSource()

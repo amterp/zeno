@@ -203,6 +203,58 @@ struct FindTests {
   }
 
   @MainActor
+  @Test("terminal arrow buttons step older on up and newer on down, with accessible labels")
+  func terminalArrowsAndControlLabels() async throws {
+    let surface = RecordingSurface()
+    let bar = FindBar()
+    let (window, pane) = windowed(surface)
+    let root = try #require(window.contentView)
+    bar.toggle(over: pane)
+    defer { bar.close() }
+
+    await until("the find bar controls to lay out") {
+      root.layoutSubtreeIfNeeded()
+      return bar.frame(in: root) != nil
+    }
+
+    bar.stepArrow(up: true)
+    bar.stepArrow(up: false)
+    #expect(surface.navigations == [true, false])
+
+    #expect(FindBarControl.previous.label == "Previous match")
+    #expect(FindBarControl.next.label == "Next match")
+    #expect(FindBarControl.close.label == "Close find")
+    #expect(Set(FindBarControl.allCases.map(\.label)).count == 3)
+  }
+
+  @MainActor
+  @Test("a narrow pane drops the counter first and then the buttons so the field stays inside")
+  func narrowPaneKeepsFieldVisible() async throws {
+    let wide = FindBarLayout(containerWidth: 300)
+    #expect(wide.showCounter && wide.showButtons)
+    let medium = FindBarLayout(containerWidth: 200)
+    #expect(!medium.showCounter && medium.showButtons && medium.fieldTrailingPadding == 8)
+    let narrow = FindBarLayout(containerWidth: 90)
+    #expect(!narrow.showCounter && !narrow.showButtons && narrow.maxBarWidth <= 90)
+
+    let bar = FindBar()
+    let (window, pane) = windowed(RecordingSurface())
+    let root = try #require(window.contentView)
+    pane.setFrameSize(NSSize(width: 90, height: 300))
+    bar.toggle(over: pane)
+    defer { bar.close() }
+
+    await until("the narrow find bar to fit within the pane") {
+      root.layoutSubtreeIfNeeded()
+      let body = root.convert(pane.content.view.bounds, from: pane.content.view)
+      guard let drawn = bar.frame(in: root), let field = Self.field(in: pane) else { return false }
+      let fieldRect = root.convert(field.bounds, from: field)
+      return drawn.minX >= body.minX && drawn.maxX <= body.maxX && fieldRect.minX >= body.minX
+        && fieldRect.maxX <= body.maxX && fieldRect.width >= 36
+    }
+  }
+
+  @MainActor
   @Test("closing ends the search, and stops listening to the pane")
   func closingEndsTheSearch() {
     // A pane still searched is a terminal with marked text in it and nothing on screen
