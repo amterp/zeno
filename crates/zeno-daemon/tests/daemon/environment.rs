@@ -395,3 +395,42 @@ fn a_command_after_a_profile_that_resets_path_still_finds_zeno() {
     make(&mut control, asked);
     assert_eq!(written(&said), format!("{reached}run\n"));
 }
+
+/// A live tier can be given a copy of a harness to check, in a directory of its own. A person's
+/// profile puts the directory of the copy they use first, and the tier must not run that one.
+#[test]
+fn a_pane_given_a_directory_of_programs_runs_the_one_there_whatever_the_profile_does() {
+    let scratch = std::env::temp_dir().join(format!("zeno-own-programs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    let program = |directory: &str| {
+        let directory = scratch.join(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        zeno_harness::write_local_script(&directory.join("some-harness"), "");
+        directory.display().to_string()
+    };
+    let (own, persons) = (program("own"), program("persons"));
+    let home = scratch.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(".profile"), format!("PATH={persons}:$PATH\n")).unwrap();
+
+    let home = home.display().to_string();
+    let mut daemon = daemon_running_programs_in(Some(&own), &[("HOME", &home)]);
+    let found = |daemon: &Daemon, pane: &str| {
+        let mut control = daemon.connect();
+        let command = Some("echo \"runs $(command -v some-harness)\"".to_string());
+        let grid = Some(proto::Grid { cols: 200, rows: 24, width_px: 2000, height_px: 480 });
+        let made = proto::pane_request::Create {
+            command,
+            grid,
+            ..create(pane, in_new_tab(&format!("t-{pane}")))
+        };
+        make(&mut control, made);
+        until_text(&mut control, pane, &format!("runs {own}/some-harness"));
+    };
+    found(&daemon, "p1");
+    let mut control = daemon.connect();
+    crate::persistence::stop(&mut daemon, &mut control);
+    daemon.restart();
+    found(&daemon, "p2");
+    std::fs::remove_dir_all(&scratch).unwrap();
+}

@@ -10,12 +10,14 @@
 //! `./dev --agy` runs it; any other run of the ignored tests passes it by without trying. Each
 //! pane trusts its own scratch folder through `--settings`, which Antigravity never saves.
 
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::claude_code_live::{quoted, until_settled};
+use crate::api_panes::current_pane;
+use crate::claude_code_live::quoted;
 use crate::claude_code_wake_socket::{log_of, pair_group, until_turns};
-use crate::codex_live::{as_integrator, built_zeno, type_line};
+use crate::codex_live::{Watched, as_integrator, built_zeno, type_line, until_settled};
 use crate::persistence::{record, state_file, stop, until_restored};
 use crate::restart::restarted;
 use crate::support::*;
@@ -63,19 +65,34 @@ fn asked_for(checks: &str) -> bool {
     true
 }
 
-/// A daemon whose panes can run Antigravity as this user does.
-fn agy_daemon() -> Daemon {
+/// A daemon whose panes can run Antigravity as this user does, but without `ZENO_DAEMON`: that
+/// silences an adapter installed for this user, which would report beside the checkout's or in its
+/// place. Their `agy` is a script that takes the variable away, so that one a restart types is
+/// silenced too. `test` names the script's directory, since the tests run side by side.
+fn agy_daemon(test: &str) -> Daemon {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let real = std::env::split_paths(&path)
+        .find(|directory| directory.join("agy").is_file())
+        .expect("agy ran a moment ago");
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agy-live").join(test);
+    std::fs::create_dir_all(&directory).unwrap();
+    // Started as `agy`, which is then what a restart types, and finds this script by.
+    let script = format!(
+        "unset ZENO_DAEMON\nPATH={}:$PATH\nexport PATH\nexec agy \"$@\"\n",
+        quoted(&real.display().to_string())
+    );
+    zeno_harness::write_local_script(&directory.join("agy"), &script);
     let home = std::env::var("HOME").expect("HOME is set");
     let user = std::env::var("USER").unwrap_or_default();
-    daemon_with(&[("HOME", &home), ("USER", &user)])
+    let directory = directory.display().to_string();
+    daemon_running_programs_in(Some(&directory), &[("HOME", &home), ("USER", &user)])
 }
 
 /// A scratch folder for one pane, with this checkout's adapter in it when `hooked`, and the
 /// command that runs Antigravity there.
 ///
-/// Antigravity starts without `ZENO_DAEMON`, which silences an adapter installed for this user:
-/// the checkout's hooks and status line are given it back, so what a hooked pane reports is
-/// theirs, and the other pane has none.
+/// The checkout's hooks and status line are given back the `ZENO_DAEMON` that [`agy_daemon`] takes
+/// from Antigravity, and keep what they write down in the folder.
 fn project(daemon: &Daemon, name: &str, hooked: bool) -> (String, String) {
     let folder = daemon.root().join(name);
     std::fs::create_dir_all(folder.join(".agents")).unwrap();
@@ -86,10 +103,15 @@ fn project(daemon: &Daemon, name: &str, hooked: bool) -> (String, String) {
         "permissions": { "allow": [format!("command({})", built_zeno().display())] },
     });
     if hooked {
-        let daemon = quoted(&zeno_harness::built_daemon().display().to_string());
+        let kept = folder.join("adapter");
+        std::fs::create_dir_all(&kept).unwrap();
+        let given = format!(
+            "TMPDIR={} ZENO_DAEMON={}",
+            quoted(&kept.display().to_string()),
+            quoted(&zeno_harness::built_daemon().display().to_string())
+        );
         let hooks = std::fs::read_to_string(format!("{PLUGIN}/hooks.json")).unwrap();
-        let report =
-            format!("ZENO_DAEMON={daemon} python3 {}", quoted(&format!("{PLUGIN}/report.py")));
+        let report = format!("{given} python3 {}", quoted(&format!("{PLUGIN}/report.py")));
         let mut hooks: serde_json::Value = serde_json::from_str(&hooks).unwrap();
         for groups in hooks["zeno"].as_object_mut().unwrap().values_mut() {
             for hook in groups.as_array_mut().unwrap() {
@@ -100,14 +122,14 @@ fn project(daemon: &Daemon, name: &str, hooked: bool) -> (String, String) {
             }
         }
         std::fs::write(folder.join(".agents/hooks.json"), hooks.to_string()).unwrap();
-        let line = format!("ZENO_DAEMON={daemon} {}", quoted(&format!("{PLUGIN}/statusline.sh")));
+        let line = format!("{given} {}", quoted(&format!("{PLUGIN}/statusline.sh")));
         settings["statusLine"] = serde_json::json!({ "command": line, "stack_with_default": true });
     }
     let saved = folder.join("session-settings.json");
     std::fs::write(&saved, settings.to_string()).unwrap();
     let model = std::env::var("ZENO_AGY_MODEL").unwrap_or_else(|_| MODEL.into());
     let command = format!(
-        "env -u ZENO_DAEMON agy --model {} --settings {}",
+        "agy --model {} --settings {}",
         quoted(&model),
         quoted(&saved.display().to_string())
     );
@@ -158,7 +180,7 @@ fn agy_reads_working_then_idle_and_compacts_through_its_adapter_and_through_its_
     if !asked_for("Antigravity's adapter and screen still read working and idle") {
         return;
     }
-    let daemon = agy_daemon();
+    let daemon = agy_daemon("states");
     let mut events = daemon.connect();
     events.ask(subscribe_request());
     for (index, name) in PANES.into_iter().enumerate() {
@@ -170,18 +192,12 @@ fn agy_reads_working_then_idle_and_compacts_through_its_adapter_and_through_its_
     for name in PANES {
         prompt(&mut control, &mut input, name);
     }
-    let settled = until_settled(&mut events, PANES);
+    let watched = [Watched::HookedTurn, Watched::HooklessTurn];
+    let settled = until_settled(&mut events, PANES, watched);
     for (name, seen) in PANES.into_iter().zip(settled) {
         let summary: Vec<_> =
             seen.iter().map(|record| (record.agent_state(), record.state_reported)).collect();
         eprintln!("agy: {name}: {summary:?}");
-        let hooked = name == "hooked";
-        let reported_working = seen.iter().any(|record| {
-            record.agent_state() == proto::AgentState::Working && record.state_reported
-        });
-        let idle = seen.iter().rev().find(|record| record.agent_state() == proto::AgentState::Idle);
-        assert_eq!(reported_working, hooked, "{name}: working");
-        assert_eq!(idle.map(|record| record.state_reported), Some(hooked), "{name}: idle");
         assert_eq!(seen.last().and_then(|record| record.harness.clone()).as_deref(), Some("agy"));
     }
     let facts = |control: &mut Control, name: &str| record(&snapshot(control), name).facts.clone();
@@ -229,7 +245,7 @@ fn a_message_posted_to_an_idle_agy_pane_is_rung_read_and_answered() {
         return;
     }
     let zeno = built_zeno();
-    let daemon = agy_daemon();
+    let daemon = agy_daemon("message");
     let mut control = daemon.connect();
     let (folder, command) = project(&daemon, "worker", true);
     make_pane(&mut control, "worker", &folder, command, true);
@@ -258,16 +274,44 @@ fn a_message_posted_to_an_idle_agy_pane_is_rung_read_and_answered() {
     );
 }
 
+/// Gives the Antigravity just resumed in the hooked pane `text`, and waits until it is in the
+/// transcript of `session`, after the first turn's prompt. The pane's screen and record show the
+/// session as soon as it is resumed, from before the restart; only the new process adds a turn.
+fn takes_a_turn_in(session: &str, text: &str, daemon: &Daemon) {
+    let mut control = daemon.connect();
+    let started = until_turns(TURN, "the resumed Antigravity's own report", || {
+        let pane = record(&snapshot(&mut control), "hooked").clone();
+        pane.harness.as_deref() == Some("agy")
+            && pane.agent_state() == proto::AgentState::Idle
+            && pane.state_reported
+    });
+    assert!(started, "{}", read_text(&mut control, "hooked", 0, 0).text);
+    std::thread::sleep(Duration::from_secs(4));
+    type_line(&mut Input::connect(daemon.socket_path()), "hooked", text);
+    let mut transcript = None;
+    let continued = until_turns(TURN, "the turn in the session's transcript", || {
+        transcript = current_pane(daemon, "hooked").session_transcript;
+        transcript.as_ref().is_some_and(|transcript| {
+            let turns = std::fs::read_to_string(&transcript.path).unwrap_or_default();
+            transcript.session_id == session && turns.contains(FIRST_PROMPT) && turns.contains(text)
+        })
+    });
+    let screen = read_text(&mut control, "hooked", 0, 0).text;
+    assert!(
+        continued,
+        "no turn of {session} holds {text:?}; {transcript:?}, and the pane:\n{screen}"
+    );
+}
+
 /// A session reported by the adapter comes back in the same conversation twice: restarted in its
-/// pane, and then across a daemon restart. Each resumed pane shows the first turn's prompt, so it
-/// is that conversation and not a new one.
+/// pane, and then across a daemon restart.
 #[test]
 #[ignore = "reaches the network with the real Antigravity; run through ./dev --agy"]
 fn an_agy_session_comes_back_resumed_after_a_pane_restart_and_a_daemon_restart() {
     if !asked_for("an Antigravity session comes back after a restart") {
         return;
     }
-    let mut daemon = agy_daemon();
+    let mut daemon = agy_daemon("restarts");
     let mut events = daemon.connect();
     events.ask(subscribe_request());
     let (folder, command) = project(&daemon, "hooked", true);
@@ -275,50 +319,32 @@ fn an_agy_session_comes_back_resumed_after_a_pane_restart_and_a_daemon_restart()
     let mut input = Input::connect(daemon.socket_path());
     let mut control = daemon.connect();
     prompt(&mut control, &mut input, "hooked");
-    until_settled(&mut events, ["hooked"]);
+    until_settled(&mut events, ["hooked"], [Watched::HookedTurn]);
     let session = record(&snapshot(&mut control), "hooked").session.clone();
     let session = session.expect("the hooks reported the session");
 
-    let shown = |control: &mut Control| {
-        read_text(control, "hooked", 0, 0).text.matches("write the numbers from 1 to 80").count()
-    };
-    let shown_before = shown(&mut control);
     let restart = proto::pane_request::Restart { pane: "hooked".to_string(), ..Default::default() };
     let asked = control.ask(pane(proto::pane_request::Request::Restart(restart)));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "the pane restart: {}", asked.answer.reason);
     let restarted = restarted(&asked);
     eprintln!("agy: restarted in its pane: {restarted:?}");
     assert!(!restarted.killed, "Antigravity had to be killed: {restarted:?}");
+    assert!(
+        restarted.typed.starts_with("'agy' "),
+        "not through agy_daemon's script: {restarted:?}"
+    );
     assert!(restarted.typed.contains("'--settings'"), "{restarted:?}");
     assert!(restarted.typed.ends_with(&format!("'--conversation' '{session}'")), "{restarted:?}");
-    let back = until_turns(TURN, "the conversation drawn again", || {
-        record(&snapshot(&mut control), "hooked").harness.as_deref() == Some("agy")
-            && shown(&mut control) > shown_before
-    });
-    assert!(back, "after the pane restart: {}", read_text(&mut control, "hooked", 0, 0).text);
+    takes_a_turn_in(&session, "Reply with the single word ok.", &daemon);
 
-    // A resumed Antigravity says which conversation it is in as its next turn starts.
-    until_ready(&mut control, "hooked");
-    std::thread::sleep(Duration::from_secs(4));
-    type_line(&mut input, "hooked", "Reply with the single word ok.");
-    let resumed = until_turns(TURN, "the resumed session to be reported and saved", || {
-        record(&snapshot(&mut control), "hooked").session.as_deref() == Some(&session)
-            && written(&state_file(&daemon)).contains(&session)
-    });
-    assert!(resumed, "the resumed pane is not in {session}");
-
+    let state = state_file(&daemon);
+    until("the session to be saved", || written(&state).contains(&session), ());
     stop(&mut daemon, &mut control);
     daemon.restart();
     let mut control = daemon.connect();
     let restored = until_restored(&mut control, 1);
     let command = record(&restored, "hooked").command.clone().unwrap_or_default();
+    assert!(command.starts_with("agy "), "not through agy_daemon's script: {command}");
     assert!(command.ends_with(&format!(" --conversation {session}")), "{command}");
-    until_shown(&mut control, "hooked", "the conversation after the daemon restart", |screen| {
-        screen.contains("write the numbers from 1 to 80")
-    });
-    until(
-        "the resumed Antigravity to be found",
-        || record(&snapshot(&mut control), "hooked").harness.as_deref() == Some("agy"),
-        (),
-    );
+    takes_a_turn_in(&session, "Reply with the single word yes.", &daemon);
 }
