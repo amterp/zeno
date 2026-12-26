@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "next",
   "comments": [
     {
       "id": "c_32xprCj4P",
@@ -18,18 +18,25 @@
       "body": "2026-12-25: put to the owner, who asked for a clearer explanation before deciding.",
       "author": "Alexander Terp",
       "created_at_millis": 1798256520192
+    },
+    {
+      "id": "c_3O0Oz1sCK",
+      "body": "2026-12-25: the owner agreed: zeno msg post --to \u003cagent\u003e goes to a conversation with that agent alone, and starts one when the only group the two share has other members. --group still posts to a shared group.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798256865995
     }
   ],
   "created_at_millis": 1795147690387,
   "creator": "Alexander Terp",
   "description": "A worker ran `zeno msg post --to lily -` meaning a private handoff; it posted into a round-wide group both were in, one the owner had reserved for announcements. The destination is said only after the post is written. Options: a direct-message form of `--to` that never reuses a group with other members, or refusing when `--to` would pick a group with others in it and asking for `--group`. From tooling feedback a_2xvFLXWI3.",
   "id": "a_32xp7YCeM",
-  "position": "b3I",
-  "provenance": "ai-proposed",
+  "position": "Zq",
+  "provenance": "approved",
   "title": "msg post --to can post into a shared group the sender meant to keep out of",
   "type": "enhancement",
-  "updated_at_millis": 1798256520192,
+  "updated_at_millis": 1798256865995,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1795147690387}
+    {"field":"column","value":"backlog-lo","at":1795147690387},
+    {"field":"column","value":"next","at":1798256865750}
   ]
 }
