@@ -1,6 +1,6 @@
 //! A `Host` that records what plugins ask for and answers as a daemon would, without one.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -14,9 +14,9 @@ use super::FixtureWorld;
 use super::fixtures::Tag;
 use super::io::{Execs, Files, Processes, SpawnFixtureEvent};
 use crate::host::{
-    Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
-    PanePlacement, PaneRead, PluginId, PluginIdentity, Publication, RecordPane, Refused, World,
-    caps, intent_ended,
+    Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap,
+    MachineStatus, Observation, PanePlacement, PaneRead, PluginId, PluginIdentity, Publication,
+    RecordPane, Refused, World, caps, intent_ended,
 };
 use crate::host::{
     Exec, ExecId, ExecResult, FileStat, IoFailure, PidInfo, PidWatch, ProcessEvent, ProcessId,
@@ -112,6 +112,7 @@ pub struct Recorded {
     rates: BTreeMap<PluginId, caps::PublicationRate>,
     pub records: Vec<Record>,
     pub decorations: Vec<Drawn>,
+    linked_machines: BTreeSet<String>,
     /// Machines whose link is down.
     pub down: HashSet<String>,
     /// Refuses every intent, as `zeno plugin check` wants.
@@ -155,6 +156,32 @@ pub struct Recorded {
 }
 
 impl Recorded {
+    pub(super) fn remember_machine(&mut self, machine: &str) {
+        if !machine.is_empty() && machine != self.world.machine.daemon {
+            self.linked_machines.insert(machine.to_string());
+        }
+    }
+
+    fn machines(&self) -> Vec<MachineStatus> {
+        let here = &self.world.machine;
+        let mut machines = Vec::with_capacity(self.linked_machines.len() + 1);
+        if !here.daemon.is_empty() {
+            machines.push(MachineStatus {
+                daemon: here.daemon.clone(),
+                name: here.name.clone(),
+                version: here.version.clone(),
+                state: "current".into(),
+            });
+        }
+        machines.extend(self.linked_machines.iter().map(|daemon| MachineStatus {
+            daemon: daemon.clone(),
+            name: daemon.clone(),
+            version: here.version.clone(),
+            state: if self.down.contains(daemon) { "unreachable" } else { "current" }.into(),
+        }));
+        machines
+    }
+
     /// Why a canvas of `kind` in `pane` could not be reached, if it could not.
     fn require_canvas(&self, pane: &str, kind: zeno_api::CanvasKind) -> Result<(), Reason> {
         let fixture =
@@ -200,6 +227,7 @@ impl Default for Recorded {
             rates: BTreeMap::new(),
             records: Vec::new(),
             decorations: Vec::new(),
+            linked_machines: BTreeSet::new(),
             down: HashSet::new(),
             refuse_all: false,
             refuse_with: None,
@@ -580,6 +608,7 @@ impl Host for RecordingHost {
     fn world(&self) -> World {
         let recorded = self.recorded();
         let mut world = recorded.world.project();
+        world.machines = recorded.machines();
         world.holdings.clone_from(&recorded.holdings);
         let mut seen = HashSet::new();
         for (plugin, post) in &recorded.unread_plugin_posts {

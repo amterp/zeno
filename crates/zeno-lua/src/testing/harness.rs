@@ -571,6 +571,7 @@ impl Harness {
                 return Err(format!("t.pane: `{}` is already open", pane.callsign));
             }
             pane.project().map_err(|error| format!("t.pane: {error}"))?;
+            recorded.remember_machine(&pane.machine);
             recorded.world.forget_closed(&pane.id);
             recorded.world.panes.push(pane.clone());
         }
@@ -1036,6 +1037,7 @@ impl Harness {
     pub fn link(&mut self, machine: &str, up: bool) {
         let (mirrored, held) = {
             let mut recorded = self.host.recorded();
+            recorded.remember_machine(machine);
             if up {
                 recorded.down.remove(machine);
                 recorded.link_returned(machine);
