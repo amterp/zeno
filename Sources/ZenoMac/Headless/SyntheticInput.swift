@@ -32,7 +32,7 @@ enum SyntheticInput {
       return send(.mouseMoved, try aim(at: move.at, in: window), [])
     case .scroll(let scroll): return try self.scroll(scroll, in: window)
     case .key(let key):
-      try takeKeyboard(window, named: named)
+      if HeadlessScreen.shared.menu == nil { try takeKeyboard(window, named: named) }
       try press(key)
       return name(of: HeadlessScreen.shared.key?.firstResponder)
     case .text(let text):
@@ -420,7 +420,9 @@ enum SyntheticInput {
     throws(InputRefusal)
   {
     guard let open = HeadlessScreen.shared.menu else { return }
-    if let host = open.host, !WindowPicture.stack(over: window).contains(where: { $0 === host }) {
+    if let host = open.host, !WindowPicture.stack(over: window).contains(where: { $0 === host }),
+      !(host is NSPanel && host.parent == nil && !host.isSheet)
+    {
       let over = Windows.all.first {
         WindowPicture.stack(over: $0.platformWindow).contains { $0 === host }
       }
@@ -490,10 +492,14 @@ enum SyntheticInput {
     }
     let screen = HeadlessScreen.shared
     if let submenu = item.submenu {
+      let fromMenuBar =
+        item.menu === NSApp.mainMenu || (screen.menu != nil && screen.menu?.host == nil)
       let corner =
-        screen.menu?.corner ?? screen.key.map { NSPoint(x: $0.frame.minX, y: $0.frame.maxY) }
-      screen.open(submenu, at: corner ?? .zero, in: nil, over: screen.menu?.host)
-      return item.title
+        screen.menu?.corner
+        ?? (screen.main ?? screen.key).map { NSPoint(x: $0.frame.minX, y: $0.frame.maxY) }
+      screen.open(
+        submenu, at: corner ?? .zero, in: nil, over: screen.menu?.host, fromMenuBar: fromMenuBar)
+      return title(of: item)
     }
     // Held across the closing, because an item does not keep its menu and a context menu has no
     // other owner once it is closed.
