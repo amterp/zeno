@@ -1226,6 +1226,40 @@ fn window_verbs_adopt_keep_and_reopen_tabs_without_a_shell() {
 }
 
 #[test]
+fn window_forget_can_recover_after_a_tab_part_already_closed() {
+    use api::workspace_request::{WindowTarget, change::Request as Verb};
+    use proto::tab_request::{Close, Request};
+
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    for tab in ["main", "spare", "already-closed"] {
+        make(&mut control, create(&format!("pane-of-{tab}"), in_new_tab(tab)));
+    }
+    put(&mut control, "window-1", &["main"]);
+    let mut closed = window("window-2", &["spare", "already-closed"]);
+    closed.open = false;
+    let ask = Ask::PutWindow(workspace_request::PutWindow { window: Some(closed) });
+    expect(&mut control, asking(ask), proto::Outcome::Done);
+    let old_part =
+        zeno_harness::requests::tab(Request::Close(Close { tab: "already-closed".into() }));
+    expect(&mut control, old_part, proto::Outcome::Done);
+    assert_eq!(tabs_of(&get(&mut control), "window-2"), ["spare", "already-closed"]);
+    until_some("the remaining shell to be idle", || {
+        snapshot(&mut control)
+            .panes
+            .iter()
+            .any(|pane| pane.pane == "pane-of-spare" && pane.rest.is_some())
+            .then_some(())
+    });
+
+    let forget = Verb::WindowForget(WindowTarget { window: "window-2".into() });
+    let answer = workspace_verb(&mut daemon.api(), "forget", forget);
+    assert_eq!(answer.outcome(), api::Outcome::Done, "{:?}", answer.answer);
+    assert_eq!(get(&mut control).windows.len(), 1);
+    assert_eq!(snapshot(&mut control).panes[0].pane, "pane-of-main");
+}
+
+#[test]
 fn a_linked_window_request_changes_only_its_workstation() {
     use api::workspace_request::{self as request, change::Request as Verb};
 
