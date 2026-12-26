@@ -2066,6 +2066,10 @@ enum Doing {
 
     /// Close a pane, which ends what is running in it
     Close {
+        /// Let the pane's agent finish its turn before closing it
+        #[arg(long)]
+        after_turn: bool,
+
         /// The pane to close, or the one this is running in - which ends this command's own shell
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
@@ -3749,8 +3753,9 @@ fn pane(
                 take_focus: *focus,
             }))
         }
-        Doing::Close { pane, .. } => send(request::Payload::ClosePane(ClosePane {
+        Doing::Close { pane, after_turn, .. } => send(request::Payload::ClosePane(ClosePane {
             pane_id: pane_ref(pane.as_ref(), environment),
+            after_turn: *after_turn,
             ..ClosePane::default()
         })),
         Doing::Remove { pane, .. } => send(request::Payload::RemoveFromTab(RemoveFromTab {

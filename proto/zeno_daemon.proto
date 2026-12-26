@@ -985,6 +985,10 @@ message PaneRequest {
     // Since 1.16. The pane whose agent asked for the close, empty for a person: the stall watch
     // holds nobody up on its own messages to a pane it closed.
     string by = 2;
+    // Since 1.30. Queue the close until the current agent rests.
+    bool after_turn = 3;
+    // Since 1.30. Active helpers named in the person's confirmation.
+    repeated string accepted_helpers = 4;
   }
 
   // Brings back a pane closed within `Settings.reopen_closed_minutes` (`ClosedPane`), under its
@@ -5972,6 +5976,8 @@ message VerbTry {
     string pane = 1;
     // The pane closes as part of its parent's closing, so reopening the parent reopens it.
     bool with_parent = 2;
+    // Since 1.30. Queue the close until the current agent rests.
+    bool after_turn = 3;
   }
   // The names are the receiving machine's.
   message Post {

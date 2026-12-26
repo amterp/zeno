@@ -1,0 +1,14 @@
+id = "close-pane-after-turn"
+question = "When does a pane.close request with after_turn take effect?"
+tags = ["daemon", "panes", "helpers"]
+paths = ["crates/zeno-daemon/src/session/panes.rs", "crates/zeno-daemon/src/messages/parents.rs", "proto/zeno_api.proto"]
+
+[[revisions]]
+id = "p7cdrfc6"
+date = 2026-12-26
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The pane's daemon acknowledges the queued close, then closes it once its current agent rests and its helper descendants are idle. A queued close is cleared when its agent or daemon goes away."
+why = "An agent can ask to close its pane as its final act and still send its reply. Waiting for helper descendants protects ongoing work. Tying the queue to the live agent keeps an unrelated replacement from being closed by the previous agent's request."

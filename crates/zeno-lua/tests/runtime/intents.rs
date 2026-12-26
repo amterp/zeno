@@ -103,6 +103,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
             Intent::Close {
                 pane: pane(),
                 with_parent: true,
+                after_turn: false,
                 guards: Guards {
                     expect: episodes(vec![
                         (
@@ -121,6 +122,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
             Intent::Close {
                 pane: pane(),
                 with_parent: false,
+                after_turn: false,
                 guards: expecting(Expect {
                     session: Some(Want::Is("s1".into())),
                     ..Expect::default()
@@ -376,6 +378,7 @@ fn pane_expect_builds_the_guard_from_the_panes_record() {
         [Intent::Close {
             pane: otter.id,
             with_parent: true,
+            after_turn: false,
             guards: Guards {
                 expect: Expect {
                     session: Some(Want::Is("s1".into())),

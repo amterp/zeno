@@ -1273,6 +1273,7 @@ fn a_guarded_close_of_a_linked_pane_binds_its_operation_on_the_near_daemon() {
             operation: Some("cleanup".to_string()),
             ..api::Guards::default()
         }),
+        ..Default::default()
     })));
     assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
 

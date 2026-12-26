@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use proto::event::Event as Payload;
 use proto::pane_request;
@@ -26,6 +26,51 @@ fn parent_closing(orphan: Option<&proto::PaneOrphan>) -> Option<u64> {
 }
 
 impl Session {
+    pub(super) fn active_descendants(&self, pane: &str, accepted: &[String]) -> Vec<String> {
+        let linked = self.api.linked.pane_records();
+        let unreachable = self.api.linked.out_of_reach();
+        let mut children = HashMap::<&str, Vec<(&str, &str, bool)>>::new();
+        for helper in &self.panes {
+            let record = &helper.record;
+            let Some(parent) = record.parent.as_deref().filter(|_| !record.parent_closed) else {
+                continue;
+            };
+            let busy = helper.body.terminal().is_some_and(|terminal| {
+                if record.harness.is_some() {
+                    record.rest.is_none() || !record.pending.is_empty()
+                } else {
+                    !terminal.has_shell_in_foreground()
+                        || terminal.io.screen().program_status.has_running_command()
+                }
+            });
+            let label = record.name_or_callsign().unwrap_or(&record.pane);
+            children.entry(parent).or_default().push((&record.pane, label, busy));
+        }
+        for (helper, machine) in &linked {
+            let Some(parent) = helper.parent.as_deref().filter(|_| helper.orphan.is_none()) else {
+                continue;
+            };
+            let busy = unreachable.contains(machine)
+                || helper.rest.is_none()
+                || !helper.pending.is_empty();
+            let label =
+                helper.name.as_deref().or(helper.callsign.as_deref()).unwrap_or(&helper.pane);
+            children.entry(parent).or_default().push((&helper.pane, label, busy));
+        }
+        let mut blockers = Vec::new();
+        let mut visit = vec![pane];
+        while let Some(parent) = visit.pop() {
+            for (helper, label, busy) in children.remove(parent).into_iter().flatten() {
+                visit.push(helper);
+                if busy && !accepted.iter().any(|accepted| accepted == helper) {
+                    blockers.push(label.to_string());
+                }
+            }
+        }
+        blockers.sort_unstable();
+        blockers
+    }
+
     /// Joins `parent`, open here again, with its helpers here that its close left marked: each
     /// is its helper again, with the quiet it had, and the person is not told of a close that has
     /// been undone.

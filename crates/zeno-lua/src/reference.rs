@@ -321,6 +321,7 @@ const VERBS: &[Verb] = &[
         call: "pane:close",
         options: items![
             V03 "with_parent" "boolean" "Close an orphaned helper with its parent. The helper must be at rest, without an agent starting, and nobody may have taken it over.";
+            V12 "after_turn" "boolean" "Queue a close for the current agent's next rest. The result acknowledges the queue. An agent must be present.";
         ],
     },
     Verb {

@@ -20,10 +20,10 @@ pub(super) fn send(shared: &Shared, caller: &Caller, correlation: String, asked:
 pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked: &api::ClosePane) {
     // A close with its parent, with guards or under an operation is the close verb, answered
     // when it ends.
-    if asked.with_parent || asked.guards.is_some() {
+    if asked.with_parent || asked.after_turn || asked.guards.is_some() {
         return super::intents::close(shared, caller, correlation, asked);
     }
-    let close = pane_request::Close { pane: asked.pane.clone(), by: String::new() };
+    let close = pane_request::Close { pane: asked.pane.clone(), ..Default::default() };
     let answer = match handled(shared, caller, &correlation, pane_request::Request::Close(close)) {
         Ok(handled) => {
             let mut answer = answered(correlation, &replied(handled));

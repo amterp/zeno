@@ -1324,6 +1324,9 @@ message ClosePane {
   // Answered when it ends, with no ClosedPane: the pane comes back with its parent. Called
   // `with_maker` before 0.9.
   bool with_parent = 42;
+  // Since 0.17. Accept a close to run when the current agent rests. Incompatible with with_parent.
+  // DONE acknowledges the queue. The Panes feed reports the actual close.
+  bool after_turn = 43;
 }
 
 // What a pane.close leaves to undo, since 0.3.

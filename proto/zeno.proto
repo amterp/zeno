@@ -2773,6 +2773,9 @@ message CreateTab {
 message ClosePane {
   string daemon_id = 2;
   string pane_id = 1;
+  bool after_turn = 3;
+  // Active helpers named in the person's confirmation.
+  repeated string accepted_helpers = 4;
 }
 
 // Asks for a bridge for a pane that has none.

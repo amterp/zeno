@@ -686,7 +686,11 @@ pub(crate) fn serve(
                 let author = messages::linked_closer(shared, &close.by);
                 let (_canvas, mut session) = shared
                     .lock_canvas_change(&mut locked, |session| session.changes_canvas(service));
-                Handled::Reply(session.close_requested(close, author))
+                let reply = session.close_requested(close, author);
+                if close.after_turn && reply.outcome == proto::Outcome::Done {
+                    shared.doorbell.nudge();
+                }
+                Handled::Reply(reply)
             }
             Some(mut service) => {
                 // Authenticate any delegated token on a report before pane resolution so the

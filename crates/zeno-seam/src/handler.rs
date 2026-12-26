@@ -642,8 +642,14 @@ fn route(
         }
         request::Payload::ClosePane(close) => {
             let by = (!from_pane.is_empty()).then(|| PaneId::new(from_pane));
-            act(window, &close.daemon_id, &close.pane_id, Keyboard::Follows, |pane| {
-                BackendIntent::ClosePane { pane, by }
+            let keyboard = if close.after_turn { Keyboard::StaysPut } else { Keyboard::Follows };
+            act(window, &close.daemon_id, &close.pane_id, keyboard, |pane| {
+                BackendIntent::ClosePane {
+                    pane,
+                    by,
+                    after_turn: close.after_turn,
+                    accepted_helpers: close.accepted_helpers,
+                }
             })
         }
         request::Payload::ReadBindings(_) => read_bindings(),
@@ -3615,7 +3621,11 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
             pane_id,
             ..proto::QuietPane::default()
         }),
-        Action::ClosePane => request::Payload::ClosePane(proto::ClosePane { daemon_id, pane_id }),
+        Action::ClosePane => request::Payload::ClosePane(proto::ClosePane {
+            daemon_id,
+            pane_id,
+            ..Default::default()
+        }),
         Action::ReopenPane => request::Payload::ReopenPane(proto::ReopenPane::default()),
         Action::NextPane => focus_rel("next"),
         Action::NextInRoster => request::Payload::FocusRosterRelative(proto::FocusRosterRelative {

@@ -2778,6 +2778,7 @@ mod tests {
             let intent = Intent::Close {
                 pane: "p1".into(),
                 with_parent: false,
+                after_turn: false,
                 guards: host::Guards::default(),
             };
             let call = Call {

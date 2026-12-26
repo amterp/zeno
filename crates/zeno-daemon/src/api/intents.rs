@@ -129,6 +129,7 @@ pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked
     let intent = guarded_or(guards, "nothing was closed").map(|guards| Intent::Close {
         pane: asked.pane.clone(),
         with_parent: asked.with_parent,
+        after_turn: asked.after_turn,
         guards,
     });
     let answer = match called(shared, caller, operation(guards), intent) {

@@ -178,6 +178,7 @@ pub fn close_request_by(name: &str, by: &str) -> Service {
     pane(pane_request::Request::Close(pane_request::Close {
         pane: name.to_string(),
         by: by.to_string(),
+        ..Default::default()
     }))
 }
 

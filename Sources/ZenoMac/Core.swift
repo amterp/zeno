@@ -2364,11 +2364,13 @@ public enum Core {
   @MainActor
   public static func closePane(
     daemonID: String = "", paneID: String = "",
+    acceptedHelpers: [String] = [],
     then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
   ) {
     var close = Zeno_ClosePane()
     close.daemonID = daemonID
     close.paneID = paneID
+    close.acceptedHelpers = acceptedHelpers
     var request = Zeno_Request()
     request.closePane = close
     act(

@@ -231,6 +231,8 @@ pub enum BackendIntent {
         pane: PaneId,
         /// The pane whose agent asked for it, or nothing when a person did.
         by: Option<PaneId>,
+        after_turn: bool,
+        accepted_helpers: Vec<String>,
     },
     /// Grows or shrinks a pane against its neighbour, by a share of the region.
     ///

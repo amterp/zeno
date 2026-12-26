@@ -262,6 +262,7 @@ fn agent_left(
     terminal.session_group = None;
     terminal.confirms_prompts = false;
     terminal.context_session = None;
+    terminal.close_after_turn = None;
     let ended_by_restart = terminal.io.discards().take_ended_by_restart();
     let restarting = ended_by_restart || terminal.io.discards().is_restarting();
     let now_ms = clock::now_ms();

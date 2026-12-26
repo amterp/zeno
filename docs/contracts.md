@@ -395,7 +395,7 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | clear | `pane:clear{...}` | `pane.clear` | `zeno pane clear` | the same for its clear line |
 | type | `pane:type(text, {...})` | `pane.type` | `zeno pane send --when-ready` | the line was typed at a ready prompt and taken |
 | send | `zeno.pane.send(pane, {...})` | `pane.send` | `zeno pane send` | the input was handed to the pane's terminal, or with `confirm` the pane shows it |
-| close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed |
+| close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed, or the daemon queued `after_turn` |
 | post | `zeno.post{...}` | `msg.post` | `zeno msg post` | the post is kept at its group's home |
 | ring | `zeno.ring{...}` | `msg.ring` | `zeno msg ring` | the wake was handed to the member's doorbell. The holding's `wake` says what became of it |
 | msg.group_new | `zeno.msg.group_new(group, {...})` | `msg.group_new` | `zeno msg group new` | the group was made with its members |
@@ -1926,7 +1926,7 @@ terminal text out of shell strings.
 | `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |
-| `pane.close` | today | takes `operation`, `expect`, `unless`, `with_parent` |
+| `pane.close` | today | takes `operation`, `expect`, `unless`, `with_parent`, `after_turn` |
 | `msg.history`, `msg.ack` | today | |
 | `msg.post` | today | `delivery` replaces `urgent` and `when_idle`; `options` replaces `answers`; takes `between`, `about`, `expect`, `unless`, `give_up_after_ms` |
 | `msg.ring` | new | `msg.wake_again` under the verb's name, without its guard (4.3) |
