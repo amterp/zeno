@@ -1516,7 +1516,10 @@ fn the_daemons_on_this_machine_are_listed_with_no_window() {
 
     let text = ok(&here.zeno(&["daemons"]));
     assert!(text.starts_with("No window answered"), "{text}");
-    assert!(text.contains("1 pane(s)") && text.contains(&socket), "{text}");
+    assert!(
+        text.contains("1 pane") && !text.contains("pane(s)") && text.contains(&socket),
+        "{text}"
+    );
     assert!(text.contains("gone ·") && text.contains(&ended), "{text}");
     assert!(!text.contains("this window"), "{text}");
 
