@@ -3891,6 +3891,7 @@ public enum Core {
       for window in windows(for: event) {
         window.apply(appearance: appearance)
       }
+      QuickTerminalController.current?.recolor()
       // The family may have changed with everything else, and the answer to whether this
       // machine has it can only be looked up here.
       reportFontFamily(appearance.pane.fontFamily)
