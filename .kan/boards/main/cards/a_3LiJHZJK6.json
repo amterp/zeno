@@ -9,7 +9,7 @@
   "comments": [
     {
       "id": "c_3MuEso646",
-      "body": "2026-12-24: built in b10badeaf on `overnight`, reviewed by a fresh agent. To check: post to an agent, close its pane before it reads, reopen the pane.",
+      "body": "2026-12-24: built in ee543b6a0 on `overnight`, reviewed by a fresh agent. To check: post to an agent, close its pane before it reads, reopen the pane.",
       "author": "Alexander Terp",
       "created_at_millis": 1798094414703
     }

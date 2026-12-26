@@ -15,7 +15,7 @@
     },
     {
       "id": "c_3MwGk0mwW",
-      "body": "2026-12-24: built with tests, `615f16a46` on local branch overnight4. Left out of 0.39.1 because it changes core state close to the freeze. Left: a review, then cherry-pick.",
+      "body": "2026-12-24: built with tests, `cd90b80ab` on local branch overnight4. Left out of 0.39.1 because it changes core state close to the freeze. Left: a review, then cherry-pick.",
       "author": "Alexander Terp",
       "created_at_millis": 1798099252686
     },

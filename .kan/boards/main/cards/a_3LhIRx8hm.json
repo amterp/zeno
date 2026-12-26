@@ -15,7 +15,7 @@
     },
     {
       "id": "c_3MwAo674K",
-      "body": "2026-12-24: built but not finished, `7ae291cb6` on local branch overnight2. Left out of 0.39.1 because it is a larger change than the last half hour before the freeze allows. Docs, the Fencil revision and tests are written. Left: zeno-seam's tests to the end, clippy, a headless trial (an earlier build of it opened a fully read conversation at its top after a relaunch), and a review. Card a_3MvU0K6OU holds the find bar and banner part.",
+      "body": "2026-12-24: built but not finished, `605b1576c` on local branch overnight2. Left out of 0.39.1 because it is a larger change than the last half hour before the freeze allows. Docs, the Fencil revision and tests are written. Left: zeno-seam's tests to the end, clippy, a headless trial (an earlier build of it opened a fully read conversation at its top after a relaunch), and a review. Card a_3MvU0K6OU holds the find bar and banner part.",
       "author": "Alexander Terp",
       "created_at_millis": 1798099024580
     },
