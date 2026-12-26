@@ -234,8 +234,12 @@ public final class PaneSurfaces {
     _ dragged: PaneKey, onto: PaneKey, side: DropSide, in window: String,
     then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
   ) {
+    let emptied = EmptiedWindow.byMoving(dragged, to: window)
     Core.speaking(for: window) {
-      Core.arrange(pane: dragged, onto: onto, side: side, then: then)
+      Core.arrange(pane: dragged, onto: onto, side: side) { why in
+        if why == nil { emptied?.finish() }
+        then(why)
+      }
     }
   }
 
