@@ -51,6 +51,28 @@ fn a_refused_handoff_leaves_the_daemon_serving_and_says_why() {
     );
 }
 
+/// A daemon before 0.40.0 refuses when its socket to the new one fills. That depends on timing, so
+/// the window asks again rather than leaving it to the next launch.
+#[test]
+fn a_daemon_that_met_a_full_socket_is_asked_again() {
+    let mut daemon = Daemon::start_with(
+        built_daemon(),
+        &[
+            ("ZENO_DAEMON_VERSION_SAID", "0.0.1"),
+            ("ZENO_DAEMON_HANDOFF_FAULT", "refuse-full-socket-once"),
+        ],
+    );
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let found = daemon.connect().welcome().instance;
+
+    let after = handed(ask(&daemon, found));
+    daemon.served_by(after.pid.cast_signed());
+
+    let panes: Vec<String> =
+        snapshot(&mut daemon.connect()).panes.into_iter().map(|pane| pane.pane).collect();
+    assert_eq!(panes, ["p1"], "the pane did not come through the handoff");
+}
+
 #[test]
 fn a_window_that_found_the_old_daemon_does_not_ask_the_new_one() {
     // Two windows adopt the same older daemon, and the first hands it over before the second

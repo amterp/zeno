@@ -847,6 +847,12 @@ pub(crate) fn take_over(
     if faults.has("refuse") {
         return refuse(&mut link, format!("{FAULT}=refuse"));
     }
+    // What a daemon before 0.40.0 answers when the socket is full, and only the first time.
+    if faults.has("refuse-full-socket-once")
+        && std::fs::File::create_new(socket.with_extension("refused-once")).is_ok()
+    {
+        return refuse(&mut link, "Message too long (os error 40)".to_string());
+    }
     let mut protocol = PROTOCOL;
     if faults.has("accept-1.16") {
         protocol.minor = CANVASES - 1;
