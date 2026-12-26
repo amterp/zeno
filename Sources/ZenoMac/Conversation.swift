@@ -958,8 +958,9 @@ struct ConversationThreadView: View {
   /// The row that was first when "Load earlier" was chosen, to stay on once the page lands, or
   /// the end once the human has sent something since.
   @State private var keeping: String?
-  /// The scroll to the end still under way.
+  /// The scroll still under way, to the end or back to where somebody was reading.
   @State private var settling: Task<Void, Never>?
+  @State private var settlingAtEnd = false
   /// Which question's answer holds the keyboard, if one does.
   @FocusState private var answerFocus: AnswerFocus?
 
@@ -1042,8 +1043,9 @@ struct ConversationThreadView: View {
       }
       // A group left and shown again can come back with the rows it had, which changes no id.
       .onChange(of: thread.opening) { _, _ in scroll(proxy, from: [], to: rows.map(\.id)) }
-      // Somebody scrolling away has the last word, also once the end has been on screen.
-      .onChange(of: thread.atEnd) { _, atEnd in if atEnd { settling?.cancel() } }
+      // Somebody scrolling away has the last word, also once the end has been on screen. A scroll
+      // back to a place can pass the end on its way there, while the rows' heights are guesses.
+      .onChange(of: thread.atEnd) { _, atEnd in if atEnd, settlingAtEnd { settling?.cancel() } }
       .onScrollPhaseChange { _, phase in if phase == .interacting { settling?.cancel() } }
       .onChange(of: thread.bringing) { _, message in
         guard let message else { return }
@@ -1123,7 +1125,7 @@ struct ConversationThreadView: View {
       // A row not drawn yet has only a guessed height, and the place is a share of it. SwiftUI
       // ignores a second ask in the same turn.
       settle(
-        until: { thread.isAt(place) },
+        atEnd: false, until: { thread.isAt(place) },
         again: { proxy.scrollTo(row, anchor: anchor) })
     case .open(let row):
       scrolledFor = thread.opening
@@ -1153,14 +1155,17 @@ struct ConversationThreadView: View {
     // that one, and finds the end below it.
     proxy.scrollTo(last, anchor: .top)
     settle(
-      until: { thread.atEnd }, again: { proxy.scrollTo(ThreadScroll.end, anchor: .bottom) })
+      atEnd: true, until: { thread.atEnd },
+      again: { proxy.scrollTo(ThreadScroll.end, anchor: .bottom) })
   }
 
   /// Scrolls again as rows are drawn, until `there` or somebody scrolls.
   private func settle(
-    until there: @escaping @MainActor () -> Bool, again scroll: @escaping @MainActor () -> Void
+    atEnd: Bool, until there: @escaping @MainActor () -> Bool,
+    again scroll: @escaping @MainActor () -> Void
   ) {
     settling?.cancel()
+    settlingAtEnd = atEnd
     settling = Task {
       for _ in 0..<Self.settleRetries {
         try? await Task.sleep(for: Self.settleRetryDelay)

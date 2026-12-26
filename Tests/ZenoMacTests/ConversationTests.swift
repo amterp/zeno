@@ -1025,9 +1025,7 @@ struct ConversationTests {
       pane.layoutSubtreeIfNeeded()
       return thread.atEnd
     }
-    let scrolled = try #require(scroller(in: pane))
-    scrolled.contentView.scroll(to: NSPoint(x: 0, y: scrolled.documentVisibleRect.minY - 900))
-    scrolled.reflectScrolledClipView(scrolled.contentView)
+    try await turnWheel(over: #require(scroller(in: pane)), by: 900)
     await until("the thread to notice it is not at its end") {
       pane.layoutSubtreeIfNeeded()
       return !thread.atEnd
