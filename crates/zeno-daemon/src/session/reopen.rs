@@ -360,6 +360,11 @@ impl Session {
         if let Some(target) = &closed.pane.conversation {
             self.check_conversation_available(target)?;
         }
+        if let Some(holder) =
+            closed.pane.resume.as_ref().and_then(|resume| self.gives_way(resume, pane))
+        {
+            return Err(Reply::refused(crate::restart::held_by(pane, &holder)));
+        }
         Ok(())
     }
 

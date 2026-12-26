@@ -21,6 +21,7 @@ use crate::scrollback::Saver;
 use crate::spawn;
 use crate::test_hold;
 
+use super::resume::{RESUME_GAVE_WAY, resume_dropped};
 use super::{Session, Shared, given_name};
 
 /// A process started for a pane, or why it did not.
@@ -50,6 +51,7 @@ struct RestoringPane {
 struct RestoringTerminal {
     /// What starts its agent's session again, when it starts with that rather than a shell.
     resume: Option<persist::Resume>,
+    gave_way: Option<GaveWay>,
     program_resume: Option<ProgramLaunch>,
     /// The configured shell, running the resume when there is one.
     launch: Launched,
@@ -57,6 +59,13 @@ struct RestoringTerminal {
     plain: Launched,
     /// The default shell, for when the configured one will not start.
     fallback: Launched,
+}
+
+/// The session a pane comes back without, and the pane that has it, by what a person calls it.
+#[derive(Debug)]
+struct GaveWay {
+    session: String,
+    holder: String,
 }
 
 #[derive(Debug)]
@@ -141,12 +150,21 @@ impl Restoring {
                     let restarted =
                         self.start_terminal(&pane.saved, terminal, directories, resume_directories);
                     let grid = pane.saved.grid.expect("the state file checked this grid");
-                    let screen = restarted
+                    let mut screen = restarted
                         .started
                         .is_ok()
                         .then(|| scrollback.brought_back(&pane.saved.name, grid, &self.settled))
-                        .flatten()
-                        .map(Box::new);
+                        .flatten();
+                    if let Some(GaveWay { holder, .. }) = &terminal.gave_way {
+                        screen = screen.or_else(|| Screen::new(grid, &self.settled).ok());
+                        if let Some(screen) = &mut screen {
+                            screen.note(&format!(
+                                "Zeno: this pane's session came back in pane {holder}, so no \
+                                 agent was started here."
+                            ));
+                        }
+                    }
+                    let screen = screen.map(Box::new);
                     RestoredBody::Terminal(restarted, screen)
                 }
             })
@@ -443,11 +461,12 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
         // They say whether a saved resume would start a harness's helper instead of its agent.
         shared.detecting.manifests_within(RESUME_MANIFESTS_PATIENCE);
     }
+    let elsewhere = given_way(&saved, shared.detecting.manifests().as_deref());
     let mut lost = Lost::default();
     let mut done = 0;
     let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for tab in state.tabs {
-            let restoring = shared.lock().prepare_restore(tab, &saved, &mut lost);
+            let restoring = shared.lock().prepare_restore(tab, &saved, &elsewhere, &mut lost);
             if let Some(restoring) = restoring {
                 let started = restoring.start(
                     &directories,
@@ -504,6 +523,41 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
         );
     }
     finish_restore(shared, lost, failed.as_deref());
+}
+
+/// The pane that comes back in its session, by what a person calls it, for each of `saved` that
+/// leaves it there. Where several were saved with one session, those that last ran one of the
+/// harness's helpers in it give way to any that ran the agent, or else to the first of them.
+fn given_way(
+    saved: &HashMap<String, persist::Pane>,
+    manifests: Option<&zeno_detect::Manifests>,
+) -> HashMap<String, String> {
+    let mut holders: HashMap<&str, (bool, &str)> = HashMap::new();
+    let mut helpers = Vec::new();
+    for (name, pane) in saved {
+        // A crashed agent is not started again here, so a helper's crash claims nothing.
+        let crashed = pane.crash_resume.as_ref().map(|resume| (resume, true));
+        for (resume, crashed) in pane.resume.iter().map(|resume| (resume, false)).chain(crashed) {
+            let helper = resume.starts_a_helper(manifests);
+            if helper && crashed {
+                continue;
+            }
+            if helper {
+                helpers.push((name, &resume.session));
+            }
+            let rank = (helper, name.as_str());
+            let first = holders.entry(&resume.session).or_insert(rank);
+            *first = rank.min(*first);
+        }
+    }
+    helpers
+        .into_iter()
+        .filter_map(|(name, session)| {
+            let (_, holder) = holders[session.as_str()];
+            let callsign = saved[holder].callsign.as_deref();
+            (holder != name).then(|| (name.clone(), callsign.unwrap_or(holder).to_string()))
+        })
+        .collect()
 }
 
 /// Ends a restore, however it went: a client waits for [`proto::Restored`] before deciding
@@ -690,6 +744,7 @@ impl Session {
         &mut self,
         tab: Tab,
         saved: &HashMap<String, persist::Pane>,
+        elsewhere: &HashMap<String, String>,
         lost: &mut Lost,
     ) -> Option<Restoring> {
         if self.stopping {
@@ -754,10 +809,17 @@ impl Session {
             let called = given_name(pane.label.as_deref()).unwrap_or(&callsign).to_string();
             let which = spawn::Which { pane: name, name: &called, callsign: &callsign };
             let shell = self.settings.shell.clone().unwrap_or_default();
+            let gave_way =
+                pane.resume.as_ref().filter(|_| self.resumes_agents()).and_then(|resume| {
+                    let holder =
+                        elsewhere.get(name).cloned().or_else(|| self.gives_way(resume, name))?;
+                    resume_dropped(name, resume, RESUME_GAVE_WAY);
+                    Some(GaveWay { session: resume.session.clone(), holder })
+                });
             let resume = pane
                 .resume
                 .as_ref()
-                .filter(|_| self.resumes_agents())
+                .filter(|_| self.resumes_agents() && gave_way.is_none())
                 .map(|resume| self.runnable(resume, name, &pane.cwd));
             let command = resume
                 .as_ref()
@@ -773,6 +835,7 @@ impl Session {
                 saved: pane,
                 terminal: Some(RestoringTerminal {
                     resume,
+                    gave_way,
                     program_resume,
                     launch,
                     plain,
@@ -849,7 +912,9 @@ impl Session {
             pty::abandon(started.child.id().cast_signed());
             return false;
         }
-        let resume = terminal.expect("a terminal was started").resume.filter(|_| resumed);
+        let terminal = terminal.expect("a terminal was started");
+        let gave_way_on = terminal.gave_way.map(|gave_way| gave_way.session);
+        let resume = terminal.resume.filter(|_| resumed);
         let mut episodes = saved.episodes;
         // Settled before the pane opens, since opening it is what tells plugins and clients. A
         // session being started again is no crash, as on a machine that shut down mid-crash.
@@ -909,6 +974,7 @@ impl Session {
         let pane = &mut self.panes[index];
         let terminal = pane.body.terminal_mut().expect("just opened a terminal pane");
         terminal.crash_resume = crash_resume;
+        terminal.gave_way_on = gave_way_on;
         if let Some(resume) = resume {
             Self::resumed(&name, &resume);
             let index = self.pane_index(&name).expect("the pane just opened");

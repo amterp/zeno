@@ -267,6 +267,14 @@ impl Unrestartable {
     }
 }
 
+/// Why `pane`'s agent is not started in a session that `holder` has.
+pub(crate) fn held_by(pane: &str, holder: &str) -> String {
+    format!(
+        "pane {pane}'s session is in pane {holder}, and two agents in one session would write over \
+         each other; go on in {holder}, or close it first"
+    )
+}
+
 /// A checked restart, to run with the session unlocked.
 pub(crate) struct Restarting {
     pub(crate) pane: String,
@@ -437,7 +445,7 @@ impl Restarting {
         let outcome = restart(&target, &line, Timing::daemon());
         match resume_coming(&outcome) {
             Coming::Typed => {
-                shared.lock().restarted_with(&pane, env);
+                shared.lock().resume_typed(&pane, env);
                 if let Some(restarted) = restarted {
                     shared.telemetry.record(restarted);
                 }

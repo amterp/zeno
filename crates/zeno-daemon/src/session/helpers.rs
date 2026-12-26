@@ -367,6 +367,10 @@ impl Session {
                 }))
     }
 
+    pub(crate) fn has_reopens(&self) -> bool {
+        !self.reopens.is_empty()
+    }
+
     /// The helpers to reopen after their parent, reopened since this was last asked.
     pub(crate) fn take_reopens(&mut self) -> Vec<String> {
         std::mem::take(&mut self.reopens)

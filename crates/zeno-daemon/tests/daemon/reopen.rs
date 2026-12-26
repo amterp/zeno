@@ -15,7 +15,7 @@ const AGENT_TO_COME: Duration = Duration::from_secs(30);
 /// How long a helper whose parent closed is at rest before it closes (`helpers.settle`).
 const HELPER_SETTLES: Duration = Duration::from_secs(10);
 
-fn reopen_request(pane: &str, tab: &str) -> proto::request::Service {
+pub(crate) fn reopen_request(pane: &str, tab: &str) -> proto::request::Service {
     pane_request_of(pane_request::Request::Reopen(pane_request::Reopen {
         pane: pane.to_string(),
         tab: tab.to_string(),

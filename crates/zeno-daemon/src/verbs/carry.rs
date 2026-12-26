@@ -520,6 +520,7 @@ fn restart(
         }
         Err(reply) => return refused(Reason::Cannot, &reply.reason),
     };
+    let (restarted_pane, helper) = (restarting.pane.clone(), restarting.helper);
     let work = {
         let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
         move || {
@@ -531,6 +532,9 @@ fn restart(
         Ok(_) => Carried::Working,
         // The restart was checked and not begun, and a crashed pane's resume is with it.
         Err(error) => {
+            if let Some(group) = helper {
+                shared.lock().helper_not_ended(&restarted_pane, group);
+            }
             log::warn(
                 "verb.restart.unstarted",
                 fields! {

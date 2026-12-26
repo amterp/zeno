@@ -613,6 +613,12 @@ nothing to resume; a harness's adapter is what reports the session. So is an age
 has no resume. A restart that stops short says where it left the pane, and the command that
 resumes the session by hand.
 
+Zeno 0.39 and earlier could save a Claude Code session so that it came back as one of Claude Code's
+helper processes rather than the agent. Such a pane now gets its agent back when it restarts or
+reopens. If you had already resumed that session in another pane, the other pane keeps it: restarting
+or reopening the first is refused, naming the pane that has the session, and after a daemon restart
+the first comes back as a shell that says the same.
+
 The window asks first, naming the pane and showing the command, whenever the restart would cost
 something: the agent is in any state but idle or done, or its program has input it has not read.
 An idle or finished agent with nothing unread restarts at once, and so does a crashed pane,

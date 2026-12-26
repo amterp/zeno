@@ -102,6 +102,7 @@ pub fn probe(
             process_name: None,
         };
     };
+    let started_by_helper = started_by(&job, is_helper);
     job.processes.retain(|process| !is_helper(process));
     if let Some(agent) = job.leader().and_then(hint) {
         return hinted(&job, agent, job.group);
@@ -115,6 +116,12 @@ pub fn probe(
     if let Some((agent, pid)) =
         job.processes.iter().filter(|process| process.pid != job.group).find_map(|process| {
             let agent = hint(process)?;
+            // The hint says what started the helper, not what the helper started.
+            if started_by_helper.contains(&process.pid)
+                && identify_process(process, manifests).is_none()
+            {
+                return None;
+            }
             // Everything an agent starts inherits its hint, so a process not named for the agent
             // gives way to a hinted parent. A hint put on a launcher therefore makes the launcher
             // the agent, unless what it started is named for the agent.
@@ -316,6 +323,22 @@ fn topmost<'job>(
         process = parent;
     }
     process
+}
+
+/// The members of `job` below one that `is_starter` holds of, at any depth.
+fn started_by(job: &Job, is_starter: impl Fn(&Process) -> bool) -> Vec<u32> {
+    let mut below = Vec::new();
+    let mut parents: Vec<u32> =
+        job.processes.iter().filter(|process| is_starter(process)).map(|it| it.pid).collect();
+    while let Some(parent) = parents.pop() {
+        for child in job.processes.iter().filter(|child| child.parent == Some(parent)) {
+            if !below.contains(&child.pid) {
+                below.push(child.pid);
+                parents.push(child.pid);
+            }
+        }
+    }
+    below
 }
 
 /// The path the job's agent was started from, when its first word is one and names the agent
@@ -869,6 +892,26 @@ mod tests {
             hint: "claude",
         };
         assert_eq!(probe(1, Some(10), &beside, &manifests).pid, Some(11));
+    }
+
+    /// What a helper starts inherits the hint too, and is an agent only when named for one.
+    #[test]
+    fn a_hint_does_not_make_what_a_helper_started_the_agent() {
+        let manifests = crate::manifests::shipped_in_checkout();
+        let helper = process(10, "claude", &["claude", "--computer-use-helper"]);
+        let below = |last: Process| Wrapped {
+            members: vec![
+                forked(11, last),
+                forked(10, process(11, "sh", &["/bin/sh", "-c", "run"])),
+                helper.clone(),
+            ],
+            hinted: vec![10, 11, 12],
+            hint: "claude",
+        };
+        let tool = below(process(12, "screencapture", &["screencapture", "-x"]));
+        assert_eq!(probe(1, Some(10), &tool, &manifests).agent, None);
+        let agent = below(process(12, "claude", &["claude", "--model", "opus"]));
+        assert_eq!(probe(1, Some(10), &agent, &manifests).pid, Some(12));
     }
 
     /// The helper runs as the base's binary, and only the variant's manifest says it is one.
