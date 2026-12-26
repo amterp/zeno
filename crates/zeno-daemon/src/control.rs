@@ -432,6 +432,9 @@ pub(crate) fn serve(
         // the next, once letting go of this one has done the work it left on panes' terminals,
         // so an answer still means the request has taken effect. A snapshot leaves no such work,
         // and its answer goes under this lock, beside the state it describes.
+        if resumes_a_session(request.service.as_ref()) {
+            shared.detecting.manifests_within(MANIFESTS_PATIENCE);
+        }
         let SentFrom { sender, left_by } =
             match attribute(&stream, peer, request.service.as_mut(), shared) {
                 Ok(from) => from,
@@ -975,6 +978,17 @@ struct SentFrom {
     sender: Option<attribution::Sender>,
     /// The variable that marks the process as left running by an agent ([`left_running`]).
     left_by: Option<String>,
+}
+
+/// Whether `service` can run a saved resume, which the manifests say how to put right.
+fn resumes_a_session(service: Option<&Service>) -> bool {
+    use pane_request::Request as Pane;
+    matches!(
+        service,
+        Some(Service::Pane(proto::PaneRequest {
+            request: Some(Pane::Reopen(_) | Pane::Restart(_))
+        }))
+    )
 }
 
 /// Who a request is from, or the refusal of one that came before anything could say. Read before

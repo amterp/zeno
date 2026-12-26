@@ -591,7 +591,8 @@ impl Resume {
     /// holds; None when it holds none. The agent's flags were never in it, which `uncarried` says.
     pub(crate) fn without_own_argument(&self, manifests: &zeno_detect::Manifests) -> Option<Self> {
         let agent = zeno_detect::Agent::new(&self.agent);
-        let (command, helper) = manifests.resume_without_own_argument(&agent, &self.command)?;
+        let (command, helper) =
+            manifests.resume_without_own_argument(&agent, &self.session, &self.command)?;
         let uncarried = format!(
             "it was recorded from a helper process started with {helper}, so any flags the agent \
              itself had are not known"

@@ -692,23 +692,27 @@ fn own_arguments_are_single_words_and_need_engine_twenty_six() {
 #[test]
 fn a_resume_loses_the_argument_that_started_a_helper() {
     let manifest = Manifest::parse(&format!(
-        "own_arguments = [\"serve-ui\"]\n{}\n[session]\n\
-         resume = [\"tool\", \"resume\", \"{{args}}\", \"{{session}}\"]\n\
-         resume_values = [\"--profile\"]\n",
+        "own_arguments = [\"serve-ui\", \"--helper\"]\n{}\n[session]\n\
+         resume = [\"tool\", \"resume\", \"{{args}}\", \"{{session}}\"]\n",
         with_prompt(26, "idle", "whole_recent")
     ))
     .unwrap();
-    let without = |command: &str| {
+    let without = |command: &str, session: &str| {
         let words: Vec<String> = command.split(' ').map(str::to_string).collect();
-        manifest.resume_without_own_argument(&words).map(|(words, _)| words.join(" "))
+        manifest.resume_without_own_argument(session, &words).map(|(words, _)| words.join(" "))
     };
-    assert_eq!(without("tool resume serve-ui s-1").as_deref(), Some("tool resume s-1"));
+    assert_eq!(without("tool resume serve-ui s-1", "s-1").as_deref(), Some("tool resume s-1"));
     assert_eq!(
-        without("wrapper serve-ui --profile work --resume s-1").as_deref(),
-        Some("wrapper --profile work --resume s-1")
+        without("/opt/tool resume --helper -m x s-1", "s-1").as_deref(),
+        Some("/opt/tool resume -m x s-1")
     );
-    assert_eq!(without("tool resume --profile serve-ui s-1"), None, "a flag's value");
-    assert_eq!(without("tool resume --profile work s-1"), None);
+    assert_eq!(without("tool resume --profile serve-ui s-1", "s-1"), None, "a flag's value");
+    assert_eq!(without("tool resume serve-ui", "serve-ui"), None, "the session itself");
+    assert_eq!(
+        without("wrapper --helper --resume s-1", "s-1").as_deref(),
+        Some("wrapper --resume s-1")
+    );
+    assert_eq!(without("wrapper serve-ui --resume s-1", "s-1"), None, "the wrapper's own word");
 }
 
 #[test]

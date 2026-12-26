@@ -12,3 +12,15 @@ proposed_by = "other"
 reversibility = "two-way"
 answer = "By `own_arguments` in manifest.toml (detection engine 26), a list of first arguments beside `own_processes`, a list of names. A process named for the harness whose first argument is in the list is never the pane's agent. When manifests load, a resume already recorded from such a helper is built again from the running agent, or, where no agent is running, loses the helper's argument and says in `uncarried` that the agent's own flags are not known. A pane running only the helper keeps its session, so `pane restart` ends the helper and resumes the agent."
 why = "Claude Code runs its own binary again as `claude --computer-use-helper` in the agent's process group, so the name alone cannot tell the two apart, and a session was resumed as the helper. Naming the argument in Rust would break harness-catalog, and would leave a person's own harness without the fix. Rejected: repairing only new recordings, which would leave every session already saved wrong to come back as the helper."
+
+[[revisions]]
+id = "oph64fww"
+base = "aa8h29rw"
+date = 2026-12-26
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "By `own_arguments` in manifest.toml (detection engine 26), a list of first arguments beside `own_processes`, a list of names. A process named for the harness whose first argument is in the list is never the pane's agent, whatever its `ZENO_AGENT` says. When manifests load, a resume already recorded from such a helper is built again from the running agent, or, where no agent is running, loses the helper's argument and says in `uncarried` that the agent's own flags are not known. A pane whose helper was given the session's id, as a resume gives it, keeps that session while the helper runs, so `pane restart` ends the helper and resumes the agent; once the helper leaves, the session goes with it."
+why = "Claude Code runs its own binary again as `claude --computer-use-helper` in the agent's process group, so the name alone cannot tell the two apart, and a session was resumed as the helper. Naming the argument in Rust would break harness-catalog, and would leave a person's own harness without the fix. Rejected: repairing only new recordings, which would leave every session already saved wrong to come back as the helper."
+change = "After review: a pane running only the helper keeps its session only while that helper runs, and is told by the session id among the helper's arguments."

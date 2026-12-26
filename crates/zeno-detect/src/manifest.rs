@@ -338,25 +338,17 @@ impl Manifest {
         &self.own_arguments
     }
 
-    /// `command`, a resume recorded from a process that was one of the harness's helpers, less the
-    /// argument that made it one, and that argument; None when it holds none.
+    /// `command`, recorded as what resumes `session` from a process that was one of the harness's
+    /// helpers, less the argument that made it one, and that argument; None when it holds none.
     pub(crate) fn resume_without_own_argument(
         &self,
+        session: &str,
         command: &[String],
     ) -> Option<(Vec<String>, String)> {
-        let values = self.resume.as_ref().map_or(&[][..], |resume| &resume.values);
-        let mut words = command.iter().enumerate().skip(1);
-        while let Some((at, word)) = words.next() {
-            if self.own_arguments.contains(word) {
-                let mut command = command.to_vec();
-                let removed = command.remove(at);
-                return Some((command, removed));
-            }
-            if values.contains(word) {
-                words.next();
-            }
-        }
-        None
+        let at = self.resume.as_ref()?.own_argument(session, command, &self.own_arguments)?;
+        let mut command = command.to_vec();
+        let removed = command.remove(at);
+        Some((command, removed))
     }
 
     pub(crate) fn defers_idle_while_working(&self) -> bool {

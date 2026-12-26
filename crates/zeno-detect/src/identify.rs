@@ -39,12 +39,16 @@ pub fn probe(
     processes: &impl Processes,
     manifests: &Manifests,
 ) -> Probe {
-    let hint = |pid| processes.agent_hint(pid).and_then(|name| manifests.agent_named(&name));
+    let hint = |process: &Process| {
+        let agent = manifests.agent_named(&processes.agent_hint(process.pid)?)?;
+        // A helper inherits the hint its agent was started with.
+        (!is_helper_of(process, &agent, manifests)).then_some(agent)
+    };
     let is_shell = |job: &Job| {
         job.processes.iter().any(|process| {
             process.pid == shell
                 && identify_process(process, manifests).is_none()
-                && (has_shell_name(process) || hint(process.pid).is_none())
+                && (has_shell_name(process) || hint(process).is_none())
         })
     };
     let found = |job: &Job, agent: Agent, pid: u32, process_name: String| Probe {
@@ -70,7 +74,7 @@ pub fn probe(
     };
 
     if let Some(job) = processes.leader(group) {
-        if let Some(agent) = hint(job.group) {
+        if let Some(agent) = job.leader().and_then(hint) {
             return hinted(&job, agent, job.group);
         }
         if let Some((agent, name)) = identify_in_job(&job, manifests) {
@@ -87,7 +91,7 @@ pub fn probe(
             process_name: None,
         };
     };
-    if let Some(agent) = hint(job.group) {
+    if let Some(agent) = job.leader().and_then(hint) {
         return hinted(&job, agent, job.group);
     }
     let leader_alone =
@@ -98,12 +102,12 @@ pub fn probe(
     }
     if let Some((agent, pid)) =
         job.processes.iter().filter(|process| process.pid != job.group).find_map(|process| {
-            let agent = hint(process.pid)?;
+            let agent = hint(process)?;
             // Everything an agent starts inherits its hint, so a process not named for the agent
             // gives way to a hinted parent. A hint put on a launcher therefore makes the launcher
             // the agent, unless what it started is named for the agent.
             let agent_process = topmost(&job, process, |child, parent| {
-                hint(parent.pid).as_ref() == Some(&agent)
+                hint(parent).as_ref() == Some(&agent)
                     && (runs_the_same(child, parent)
                         || !identify_process(child, manifests)
                             .is_some_and(|named| manifests.speaks_for(&agent, named.id())))
@@ -191,21 +195,33 @@ fn arguments_after_agent<'p>(
     argv.get(at + 1..)
 }
 
-/// Whether `process` is `agent`'s binary started with one of the harness's own arguments, which is
-/// a helper of the agent's under the agent's own name.
-fn has_own_argument(process: &Process, agent: &Agent, manifests: &Manifests) -> bool {
-    arguments_after_agent(process, agent, manifests)
-        .and_then(<[String]>::first)
-        .is_some_and(|first| manifests.is_own_argument(agent, first))
+/// Whether `process` is one of `agent`'s helpers, told by its first argument: the binary of the
+/// agent, or of the harness it is a variant of, started with one of the agent's `own_arguments`.
+fn is_helper_of(process: &Process, agent: &Agent, manifests: &Manifests) -> bool {
+    let named = manifests.agent_named(&normalized_process_name(process, manifests));
+    [Some(agent), named.as_ref()].into_iter().flatten().any(|name| {
+        arguments_after_agent(process, name, manifests)
+            .and_then(<[String]>::first)
+            .is_some_and(|first| manifests.is_own_argument(agent, first))
+    })
 }
 
-/// The harness whose helper, told by its first argument, leads the job, where no process in the job
-/// is an agent: what a resume recorded from a helper's command line starts in place of the agent.
-pub fn helper_in_front(job: &Job, manifests: &Manifests) -> Option<Agent> {
-    let leader = job.leader()?;
-    let agent = manifests.agent_named(&normalized_process_name(leader, manifests))?;
-    (has_own_argument(leader, &agent, manifests) && identify_in_job(job, manifests).is_none())
-        .then_some(agent)
+/// `job` without `agent`'s helpers, which a variant's manifest can name where its base's, by whose
+/// name the process is found, does not.
+pub fn without_helpers(mut job: Job, agent: &Agent, manifests: &Manifests) -> Job {
+    job.processes.retain(|process| !is_helper_of(process, agent, manifests));
+    job
+}
+
+/// Whether the job runs one of `agent`'s helpers and no agent, the helper having been given
+/// `session` as an agent resuming it is: what a resume recorded from a helper's command line starts
+/// in the agent's place. A helper the harness started itself is given no session.
+pub fn helper_resumed(job: &Job, agent: &Agent, session: &str, manifests: &Manifests) -> bool {
+    identify_in_job(job, manifests).is_none()
+        && job.processes.iter().any(|process| {
+            is_helper_of(process, agent, manifests)
+                && process.argv.iter().flatten().any(|word| word == session)
+        })
 }
 
 /// The agent `name` means for `process`, unless the process is one of that agent's helpers - its
@@ -221,7 +237,7 @@ fn named_agent(process: &Process, name: &str, manifests: &Manifests) -> Option<A
     match program {
         Some(program) if manifests.is_own_process(&agent, program) => None,
         _ if serving(process, &agent, manifests).is_some() => None,
-        _ if has_own_argument(process, &agent, manifests) => None,
+        _ if is_helper_of(process, &agent, manifests) => None,
         _ => Some(agent),
     }
 }
@@ -813,12 +829,65 @@ mod tests {
 
         let left_alone = Job { group: 1, processes: vec![helper, launcher] };
         assert_eq!(identify_in_job(&left_alone, &manifests), None);
-        assert_eq!(helper_in_front(&left_alone, &manifests), None, "the launcher leads");
+        let claude = Agent::new("claude");
+        assert!(!helper_resumed(&left_alone, &claude, "s-1", &manifests), "given no session");
 
-        let replayed = &["claude", "--computer-use-helper", "--resume", "s-1"];
-        let replayed = Job { group: 4, processes: vec![process(4, "claude", replayed)] };
+        let replayed = child(4, 1, &["claude", "--computer-use-helper", "--resume", "s-1"]);
+        let replayed = Job { group: 1, processes: vec![replayed, process(1, "rad", &["rad"])] };
         assert_eq!(identify_in_job(&replayed, &manifests), None);
-        assert_eq!(helper_in_front(&replayed, &manifests), Some(Agent::new("claude")));
+        assert!(helper_resumed(&replayed, &claude, "s-1", &manifests));
+        assert!(!helper_resumed(&replayed, &claude, "s-2", &manifests), "another session");
+    }
+
+    /// Everything an agent starts inherits its `ZENO_AGENT`, its helpers included.
+    #[test]
+    fn a_hint_does_not_make_a_helper_the_agent() {
+        let manifests = crate::manifests::shipped_in_checkout();
+        let helper = |pid| process(pid, "claude", &["claude", "--computer-use-helper"]);
+        let alone = Wrapped { members: vec![helper(10)], hinted: vec![10], hint: "claude" };
+        assert_eq!(probe(1, Some(10), &alone, &manifests).agent, None);
+
+        let beside = Wrapped {
+            members: vec![
+                forked(11, helper(12)),
+                forked(10, process(11, "claude", &["claude"])),
+                process(10, "rad", &["rad", "/home/a/bin/start-agent"]),
+            ],
+            hinted: vec![11, 12],
+            hint: "claude",
+        };
+        assert_eq!(probe(1, Some(10), &beside, &manifests).pid, Some(11));
+    }
+
+    /// The helper runs as the base's binary, and only the variant's manifest says it is one.
+    #[test]
+    fn a_variants_own_arguments_name_helpers_among_its_bases_processes() {
+        use crate::{Draft, Sources, Written};
+
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");
+        let text = "id = \"my-codex\"\nextends = \"codex\"\nmin_engine_version = 26\n\
+                    own_arguments = [\"--indexer\"]\n";
+        let (manifests, warnings) = Manifests::load_with_draft(
+            &Sources { shipped: Some(&shipped), ..Sources::default() },
+            Draft {
+                manifest: Written::parse(text).unwrap(),
+                text,
+                path: Path::new("my-codex.toml"),
+            },
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let members = vec![
+            forked(11, process(12, "codex", &["codex", "--indexer"])),
+            forked(10, process(11, "codex", &["codex", "--model", "gpt"])),
+            process(10, "rad", &["rad", "/home/a/bin/start-agent"]),
+        ];
+        let hinted = Wrapped { members: members.clone(), hinted: vec![11, 12], hint: "my-codex" };
+        assert_eq!(probe(1, Some(10), &hinted, &manifests).pid, Some(11));
+
+        let job = Job { group: 10, processes: members };
+        let job = without_helpers(job, &Agent::new("my-codex"), &manifests);
+        let arguments = agent_arguments(&job, &manifests).map(|(_, arguments)| arguments.join(" "));
+        assert_eq!(arguments.as_deref(), Some("--model gpt"));
     }
 
     /// The path an agent was started from, which is what resumes it, only where its own first

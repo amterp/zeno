@@ -520,6 +520,7 @@ impl Session {
             terminal.restart_env.clone_from(&resume.env);
             terminal.resume = Some(resume.clone());
         }
+        self.mend_resume(index);
         let (tab, made_tab) = self.place_reopen_target(&record.pane, target);
         self.record_pane(&record.pane, PaneEvent::Reopened);
         self.rejoin_helpers(&record.pane, saved.episodes.reopened_after());

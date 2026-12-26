@@ -389,8 +389,9 @@ pub(crate) fn saved_conversation_record(saved: &persist::Pane) -> proto::Pane {
 
 /// How long a restore holding a resume waits for the first manifests, which take tens of
 /// milliseconds on an idle machine. A machine that has just started is not one, and resuming
-/// without them can start a harness's helper in place of its agent.
-const RESUME_MANIFESTS_PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
+/// without them can start a harness's helper in place of its agent. Past this, whatever is keeping
+/// them, such as a mount that hangs, keeps the panes no longer.
+const RESUME_MANIFESTS_PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// What a restore could not bring back, as [`proto::Restored`] names it.
 #[derive(Debug, Default)]
@@ -438,7 +439,7 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
         }
         Some((pane.name.as_str(), pane.program_resume.as_ref()?))
     }));
-    if saved.values().any(|pane| pane.resume.is_some()) {
+    if saved.values().any(|pane| pane.resume.is_some() || pane.crash_resume.is_some()) {
         // They say whether a saved resume would start a harness's helper instead of its agent.
         shared.detecting.manifests_within(RESUME_MANIFESTS_PATIENCE);
     }
@@ -483,6 +484,7 @@ pub(crate) fn restore(shared: &Shared, state: persist::State) {
         let open: HashSet<String> =
             session.panes.iter().map(|pane| pane.record.pane.clone()).collect();
         session.closed.retain(|closed| !open.contains(&closed.pane.name));
+        session.mend_resumes();
     }
     {
         // Taken apart from the session's lock, which is never held with it. Wakes for panes

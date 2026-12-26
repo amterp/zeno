@@ -2,10 +2,11 @@
 //! for work that is not a session. Such a helper is never the pane's agent, and a resume recorded
 //! from one's command line, as a daemon from before the key recorded it, brings the agent back.
 
+use crate::crashes::running_its_agent_on;
 use crate::persistence::{record, state_file, stop, until_restored, until_saved};
 use crate::reopen::{close, reopened};
 use crate::restart::restarted;
-use crate::resume::reported;
+use crate::resume::{RESUME_KEPT, reported};
 use crate::support::*;
 use proto::pane_request;
 
@@ -80,15 +81,68 @@ fn a_reopened_pane_resumes_the_agent_where_a_helpers_command_was_saved() {
     assert!(resume.ends_with("claude --model opus --resume s-2"), "{resume}");
 }
 
-/// The helper was started in place of the agent, so the pane has no agent to end: the helper is
-/// ended instead, and the session comes back.
-#[test]
-fn restarting_a_pane_that_runs_only_the_helper_brings_the_agent_back() {
-    let (daemon, mut control) = reported(&format!("{HELPER} --model opus"), "s-3");
+/// `p1` running the helper as a resume of `session` started it, and known to.
+fn running_only_a_helper(session: &str) -> (Daemon, Control) {
+    let arguments = format!("{HELPER} --model opus --resume {session}");
+    let (daemon, mut control) = reported(&arguments, session);
     name_the_helper(&daemon);
     until_some("the helper to stop being p1's agent", || {
         record(&snapshot(&mut control), "p1").harness.is_none().then_some(())
     });
+    (daemon, control)
+}
+
+/// Nothing says that whatever runs in the pane next is in that session.
+#[test]
+fn a_helper_that_leaves_takes_the_session_it_was_resumed_in_with_it() {
+    let (daemon, mut control) = running_only_a_helper("s-5");
+    daemon.type_into("p1", "quit");
+
+    until_some("p1 to show no session", || {
+        let p1 = record(&snapshot(&mut control), "p1").clone();
+        (p1.session.is_none() && p1.resume.is_none()).then_some(())
+    });
+
+    daemon.run_agent_with_arguments("p1", "--model sonnet");
+    let refused = expect(&mut control, restart(), proto::Outcome::Refused);
+    assert!(refused.answer.reason.contains("nothing to resume"), "{}", refused.answer.reason);
+}
+
+/// A crash keeps its resume for a restart alone, and one saved wrong is put right as well.
+#[test]
+fn a_crashed_panes_saved_resume_is_the_agents_after_a_daemon_restart() {
+    let (mut daemon, mut control) =
+        running_its_agent_on(Daemon::start_held(), &format!("{HELPER} --model opus"));
+    report(&mut control, "s-6");
+    assert!(resume_of(&mut control).contains(HELPER), "a manifest without the key records it");
+    daemon.type_into("p1", "crash");
+    until_some("p1 to read crashed", || record(&snapshot(&mut control), "p1").crash.clone());
+    // Past the time a restarted daemon runs the session of an agent that just left.
+    daemon.advance(RESUME_KEPT);
+    until(
+        "the state file to hold the resume for a restart alone",
+        || {
+            let saved = written(&state_file(&daemon));
+            saved.contains("crash_resume") && !saved.contains("\"resume\"")
+        },
+        (),
+    );
+    stop(&mut daemon, &mut control);
+    name_the_helper(&daemon);
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 1);
+
+    let typed = restarted(&expect(&mut control, restart(), proto::Outcome::Done)).typed;
+
+    assert!(typed.ends_with("--model' 'opus' '--resume' 's-6'") && !typed.contains(HELPER));
+}
+
+/// The helper was started in place of the agent, so the pane has no agent to end: the helper is
+/// ended instead, and the session comes back.
+#[test]
+fn restarting_a_pane_that_runs_only_the_helper_brings_the_agent_back() {
+    let (daemon, mut control) = running_only_a_helper("s-3");
     let p1 = record(&snapshot(&mut control), "p1").clone();
     assert_eq!(p1.session.as_deref(), Some("s-3"), "the session is still to be brought back");
 

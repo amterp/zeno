@@ -18,7 +18,7 @@ fn running_its_agent(arguments: &str) -> (Daemon, Control) {
     running_its_agent_on(Daemon::start_detecting(), arguments)
 }
 
-fn running_its_agent_on(daemon: Daemon, arguments: &str) -> (Daemon, Control) {
+pub(crate) fn running_its_agent_on(daemon: Daemon, arguments: &str) -> (Daemon, Control) {
     let mut control = daemon.connect();
     let command = format!("{} {arguments}", daemon.agent_path().display());
     let create = pane_request::Create {
