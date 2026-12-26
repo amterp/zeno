@@ -5043,6 +5043,41 @@ fn a_running_grandchild_refuses_its_parents_parent_close() {
 }
 
 #[test]
+fn close_confirmation_includes_an_idle_helper_with_unread_input() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    expect(
+        &mut agent.control,
+        pane(proto::pane_request::Request::Send(proto::pane_request::Send {
+            pane: "p2".to_string(),
+            text: "check the review notes".to_string(),
+            when_idle: true,
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    until_some("the helper to have input queued at rest", || {
+        let pane = snapshot(&mut agent.control).panes.into_iter().find(|pane| pane.pane == "p2")?;
+        (pane.rest.is_some() && pane.pending.contains(&i32::from(proto::PanePending::Line)))
+            .then_some(())
+    });
+
+    close_blocked_by(&mut agent.control, "p1", &[], &["p2"]);
+    expect(&mut agent.control, confirmed_close_request("p1", &["p2"]), proto::Outcome::Done);
+}
+
+#[test]
+fn close_confirmation_replaces_the_list_when_another_helper_becomes_active() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    close_blocked_by(&mut agent.control, "p1", &[], &["p2"]);
+    agent.daemon.set_agent_state("p3", proto::AgentState::Working);
+    close_blocked_by(&mut agent.control, "p1", &["p2"], &["p2", "p3"]);
+    expect(&mut agent.control, confirmed_close_request("p1", &["p2", "p3"]), proto::Outcome::Done);
+}
+
+#[test]
 fn close_after_turn_waits_for_a_running_grandchild() {
     let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);

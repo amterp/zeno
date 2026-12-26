@@ -448,7 +448,7 @@ fn named<'a>(pane: &'a str, done: &str) -> Result<&'a str, Trouble> {
 }
 
 fn failure(reason: String) -> Response {
-    Response { payload: Some(response::Payload::Failure(zeno_proto::Failure { reason })) }
+    Response::failure(reason)
 }
 
 fn ok() -> Response {

@@ -381,7 +381,12 @@ impl Response {
     /// A refusal, written for whoever finds it in a log rather than for a caller that
     /// might branch on it.
     pub fn failure(reason: impl Into<String>) -> Response {
-        Response { payload: Some(response::Payload::Failure(Failure { reason: reason.into() })) }
+        Response {
+            payload: Some(response::Payload::Failure(Failure {
+                reason: reason.into(),
+                ..Failure::default()
+            })),
+        }
     }
 
     /// A change a daemon was asked for and never answered about, which may have happened - or a

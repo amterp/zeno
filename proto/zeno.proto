@@ -3866,11 +3866,14 @@ message Ok {
 
 message Failure {
   // Written for whoever reads it in a log at 2am: what broke, what it costs, what to
-  // check. Not an error code - a Failure is a change that did not happen, and there are no
-  // kinds of that worth branching on; pretending otherwise would invite handling instead of
-  // reporting. The one answer a caller does have to tell apart is not a Failure: see
-  // Unanswered.
+  // check. A Failure is a change that did not happen. See Unanswered for an unknown outcome.
   string reason = 1;
+  message ActiveHelper {
+    string pane_id = 1;
+    string name = 2;
+  }
+  // On a pane close refused by the daemon because helpers are still active.
+  repeated ActiveHelper active_helpers = 2;
 }
 
 // A change the core asked a daemon for, and the daemon never said what came of it.
