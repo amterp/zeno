@@ -536,6 +536,17 @@ fn a_closed_conversation_cannot_reopen_beside_its_replacement() {
     let mut open = Open::built();
     let original = open_group("window-1", "g");
     assert_ok(&answer(leave()));
+    let closed =
+        match answer(request::Payload::ReadClosedPanes(zeno::proto::ReadClosedPanes {})).payload {
+            Some(response::Payload::ClosedPanes(list)) => list.panes,
+            other => panic!("closed panes answered {other:?}"),
+        };
+    let closed_original = closed.iter().find(|pane| pane.pane_id == original.pane_id);
+    assert_eq!(
+        closed_original.map(|pane| pane.conversation_group.as_str()),
+        Some("g"),
+        "{closed:?}"
+    );
     let replacement = open_group("window-1", "g");
     assert_ne!(replacement.pane_id, original.pane_id);
     let reopen = || {
