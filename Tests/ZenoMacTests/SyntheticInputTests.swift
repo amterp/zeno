@@ -287,6 +287,71 @@ struct SyntheticInputTests {
     }
   }
 
+  @Test("Escape closes a menu opened while the Shortcuts panel has the keyboard")
+  func menuOverShortcutsPanelClosesOnEscape() async {
+    await #expect(processExitsWith: .success) {
+      try await MainActor.run {
+        startHeadless()
+        let (window, left, _) = pads()
+        window.makeFirstResponder(left)
+
+        let shortcuts = ShortcutsPanel()
+        let bar = NSMenu()
+        let helpMenu = NSMenu(title: "Help")
+        let shortcutsItem = helpMenu.addItem(
+          withTitle: "zeno Shortcuts", action: #selector(Pad.closed), keyEquivalent: "/")
+        shortcutsItem.target = left
+        shortcutsItem.keyEquivalentModifierMask = [.command]
+        let windowMenu = NSMenu(title: "Window")
+        let newWindowItem = windowMenu.addItem(
+          withTitle: "New Window", action: #selector(Pad.closed), keyEquivalent: "n")
+        newWindowItem.target = left
+        for submenu in [helpMenu, windowMenu] {
+          let title = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
+          title.submenu = submenu
+          bar.addItem(title)
+        }
+        NSApp.mainMenu = bar
+
+        var escape = Zeno_InputKey()
+        escape.key = "Escape"
+
+        // Reproduces opening Shortcuts, pressing Escape, opening Help -> zeno Shortcuts,
+        // pressing Escape, opening Window, and closing with Escape (unnamed and named).
+        shortcuts.show(bindings: [])
+        _ = try SyntheticInput.give(.key(escape), to: window)
+        #expect(try SyntheticInput.give(.menuItem("Help"), to: window) == "Help")
+        #expect(HeadlessScreen.shared.menu?.host == nil)
+        #expect(
+          try SyntheticInput.give(.menuItem("zeno Shortcuts"), to: window) == "zeno Shortcuts")
+        shortcuts.show(bindings: [])
+        _ = try SyntheticInput.give(.key(escape), to: window)
+        #expect(try SyntheticInput.give(.menuItem("Window"), to: window) == "Window")
+        #expect(HeadlessScreen.shared.menu?.menu === windowMenu)
+        _ = try SyntheticInput.give(.key(escape), to: window)
+        #expect(HeadlessScreen.shared.menu == nil)
+
+        // Closing the menu bar menu also succeeds when `--window` names the main window.
+        #expect(try SyntheticInput.give(.menuItem("Window"), to: window) == "Window")
+        _ = try SyntheticInput.give(.key(escape), to: window, named: true)
+        #expect(HeadlessScreen.shared.menu == nil)
+
+        // A context menu opened over a standalone panel also closes on Escape without deadlocking.
+        let panel = NSPanel(
+          contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+          styleMask: [.titled, .utilityWindow], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.makeKeyAndOrderFront(nil)
+        let context = NSMenu(title: "Panel")
+        context.addItem(withTitle: "Copy", action: nil, keyEquivalent: "")
+        HeadlessScreen.shared.open(context, at: .zero, in: nil, over: panel)
+        _ = try SyntheticInput.give(.key(escape), to: window, named: true)
+        #expect(HeadlessScreen.shared.menu == nil)
+        panel.close()
+      }
+    }
+  }
+
   @Test("a click SwiftUI would lose is refused, and one on a text field in it is not")
   @MainActor
   func swiftUI() {
