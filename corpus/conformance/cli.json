@@ -1889,12 +1889,16 @@
       }
     },
     {
-      "name": "a cancel needs the operation it takes back",
-      "why": "Cancelling takes back only work queued under a name, so a cancel with no name could mean nothing.",
+      "name": "a compaction can be cancelled without an operation name",
+      "why": "Someone who queued a compaction without naming it can take it back from the same pane.",
       "given": {
         "argv": ["pane", "compact", "--pane", "p1w3r07bsd", "--cancel"]
       },
-      "expect": { "usage": "MissingRequiredArgument" }
+      "expect": {
+        "request": {
+          "compact_pane": { "pane_id": "p1w3r07bsd", "guards": { "cancel": true } }
+        }
+      }
     },
     {
       "name": "clearing a pane's agent names it bare and says what to start on",
