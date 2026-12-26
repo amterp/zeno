@@ -16,6 +16,28 @@ use zeno_core::link_latency::SshLatency;
 use zeno_core::telemetry::TelemetrySettings;
 
 #[test]
+fn keymap_accepts_an_argument_binding_beside_the_actions_ordinary_chord() {
+    let config = config::parse(
+        r#"
+        [[daemon]]
+        id = "build"
+        host = "build-host"
+
+        [keymap]
+        "core.split_down" = "cmd+d"
+
+        [[keymap.bindings]]
+        action = "split_down"
+        chord = "cmd+shift+d"
+        args = { machine = "build" }
+        "#,
+    )
+    .unwrap();
+    assert!(config.refused_sections.is_empty(), "{:?}", config.refused_sections);
+    assert_eq!(config.bindings.chord(Action::SplitDown), Chord::parse("cmd+d").ok());
+}
+
+#[test]
 fn global_keymap_uses_the_same_action_ids_as_keymap() {
     assert!(config::parse("").unwrap().global_keymap.is_empty());
     let parsed = config::parse(
