@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::TelemetrySettings;
-use super::event::{ConfigSnapshot, Envelope, Setup, SnapshotTrigger, TelemetryEvent};
+use super::event::{ConfigSnapshot, Envelope, Setup, SnapshotTrigger, TelemetryEvent, ZenoVersion};
 use super::files::Files;
 use crate::diagnostics::{log, poison};
 use crate::fields;
@@ -115,7 +115,11 @@ impl Recorder {
             SnapshotTrigger::Launch
         };
         snapshots.last = Some(setup.clone());
-        self.record(TelemetryEvent::ConfigSnapshot(ConfigSnapshot { trigger, setup }));
+        self.record(TelemetryEvent::ConfigSnapshot(ConfigSnapshot {
+            trigger,
+            zeno_version: ZenoVersion::running(),
+            setup,
+        }));
     }
 
     pub fn settings(&self) -> TelemetrySettings {

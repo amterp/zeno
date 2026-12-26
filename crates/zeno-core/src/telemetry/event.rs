@@ -84,6 +84,10 @@ pub enum TelemetryEvent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigSnapshot {
     pub trigger: SnapshotTrigger,
+    /// Which Zeno wrote this, and so everything the same writer records until its next launch.
+    /// Absent from what a Zeno before 0.41 wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zeno_version: Option<ZenoVersion>,
     #[serde(flatten)]
     pub setup: Setup,
 }
@@ -299,6 +303,14 @@ names! {
     /// The id Zeno drew for a pane. **Take it from the pane, never from an argument**: some
     /// names a person could give one, such as `pagebreaks`, are spelled as an id is.
     MintedPaneId: is_minted_pane;
+    /// A release's number, or a development build's such as `0.40.1-dev`.
+    ZenoVersion: is_version;
+}
+
+impl ZenoVersion {
+    pub fn running() -> Option<ZenoVersion> {
+        ZenoVersion::new(env!("CARGO_PKG_VERSION"))
+    }
 }
 
 fn is_word(text: &str) -> bool {
@@ -309,6 +321,14 @@ fn is_word(text: &str) -> bool {
 
 fn is_minted_pane(text: &str) -> bool {
     names::is_spelled_as_minted(text, 'p')
+}
+
+fn is_version(text: &str) -> bool {
+    let parts: Vec<&str> = text.strip_suffix("-dev").unwrap_or(text).split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| (1..=4).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
 #[cfg(test)]
@@ -383,6 +403,7 @@ mod tests {
             (
                 TelemetryEvent::ConfigSnapshot(ConfigSnapshot {
                     trigger: SnapshotTrigger::Launch,
+                    zeno_version: Some(word(ZenoVersion::new, "0.40.1-dev")),
                     setup: Setup {
                         canvas_policy: Some(CanvasPolicyMode::NoScripts),
                         open_urls: Some(OpenUrlsPolicy::Allow),
@@ -390,7 +411,7 @@ mod tests {
                         ..Setup::default()
                     },
                 }),
-                r#"{"kind":"config_snapshot","trigger":"launch","canvas_policy":"no_scripts","open_urls":"allow","include_count":0}"#,
+                r#"{"kind":"config_snapshot","trigger":"launch","zeno_version":"0.40.1-dev","canvas_policy":"no_scripts","open_urls":"allow","include_count":0}"#,
             ),
             (
                 TelemetryEvent::PaneLifecycle {
@@ -469,7 +490,11 @@ mod tests {
         .with_plugins(names(), names())
         .with_harnesses(names());
         assert_eq!(setup.names_left_out, 24);
-        let snapshot = ConfigSnapshot { trigger: SnapshotTrigger::Reload, setup };
+        let snapshot = ConfigSnapshot {
+            trigger: SnapshotTrigger::Reload,
+            zeno_version: ZenoVersion::new("9999.9999.9999-dev"),
+            setup,
+        };
         let envelope = Envelope::new(u64::MAX, TelemetryEvent::ConfigSnapshot(snapshot));
         assert!(serde_json::to_vec(&envelope).unwrap().len() < MAXIMUM_LINE_BYTES);
     }
@@ -479,5 +504,22 @@ mod tests {
         let setup = Setup::default().with_harnesses(["claude", "My Agent"]);
         assert_eq!(setup.configured_harnesses, Some(vec![HarnessName::new("claude").unwrap()]));
         assert_eq!(setup.names_left_out, 1);
+    }
+
+    #[test]
+    fn a_version_is_three_numbers_and_the_one_running_reads() {
+        assert!(ZenoVersion::running().is_some());
+        for text in ["0.40", "0.40.0.1", "0.40.x", "0..1", "0.40.0-my-branch", "v0.40.0", ""] {
+            assert_eq!(ZenoVersion::new(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_snapshot_from_before_versions_were_recorded_still_reads() {
+        let line = r#"{"kind":"config_snapshot","trigger":"launch","include_count":0}"#;
+        let TelemetryEvent::ConfigSnapshot(snapshot) = serde_json::from_str(line).unwrap() else {
+            panic!("a snapshot reads as one");
+        };
+        assert_eq!(snapshot.zeno_version, None);
     }
 }

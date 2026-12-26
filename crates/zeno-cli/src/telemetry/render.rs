@@ -210,7 +210,13 @@ fn snapshots(summary: &Summary) -> String {
             Role::Daemon => "daemon",
             Role::Cli => "cli",
         };
-        lines.push(format!("  {} on {}, {}", role, held.machine, date(held.ts_ms)));
+        let version = held
+            .config
+            .zeno_version
+            .as_ref()
+            .map(|version| format!(" {version}"))
+            .unwrap_or_default();
+        lines.push(format!("  {role}{version} on {}, {}", held.machine, date(held.ts_ms)));
         let setup = serde_json::to_value(&held.config.setup).unwrap_or_default();
         for (name, value) in setup.as_object().into_iter().flatten() {
             lines.push(format!("    {name}: {}", plain(value)));

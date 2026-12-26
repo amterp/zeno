@@ -421,7 +421,8 @@ mod tests {
         let scratch = Scratch::new("long");
         let names = vec![PluginName::new(&"a".repeat(32)).unwrap(); 200];
         let setup = Setup { enabled_plugins: Some(names), ..Setup::default() };
-        let snapshot = ConfigSnapshot { trigger: SnapshotTrigger::Launch, setup };
+        let snapshot =
+            ConfigSnapshot { trigger: SnapshotTrigger::Launch, zeno_version: None, setup };
         let envelope = Envelope::new(NOVEMBER, TelemetryEvent::ConfigSnapshot(snapshot));
         let refused = files(&scratch, Role::App).append(&envelope).unwrap_err();
         assert_eq!(refused.kind(), ErrorKind::InvalidData);

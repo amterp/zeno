@@ -611,7 +611,7 @@ template. Clicking a URL printed in the terminal opens the address you clicked. 
 canvases follow `canvas_policy` when loading pages.
 
 <a id="release-tracks"></a>`release_track` decides which releases **Upgrade Zeno** and `zeno upgrade`
-install. Every release starts as a nightly, and one that holds up for several days is promoted to
+install. Every release starts as a nightly, and one that holds up in use for a few days is promoted to
 stable, as the same download. `"stable"`, the default, installs only promoted ones. `"nightly"`
 installs the newest release, promoted or not. The next upgrade follows the saved setting, with no
 relaunch. Changing back to `"stable"` installs nothing older: Zeno stays at its version until a newer
@@ -947,8 +947,8 @@ machine it is attached to, and Zeno sends them nowhere else:
 
 | Written by | File | What its records hold |
 |---|---|---|
-| the app | `~/.zeno/state/<install>/telemetry/app-YYYY-MM.jsonl` | each action you pick, and whether by chord, menu or omni bar; each of Zeno's own actions a program runs through the app; each config reload that was refused; each time an SSH machine stopped answering; and how the app is set up: `canvas_policy`, `open_urls`, whether the theme is one of your own, and how many included files, changed chords, `[[schedule]]` blocks and `[[daemon]]` blocks there are |
-| each daemon | `~/.zeno/daemon/<install>.telemetry/daemon-YYYY-MM.jsonl`, on its own machine | each action a program or a plugin asks it for, and each plugin command; what happens to each pane, such as created, closed, hidden, crashed, compacted, or a harness seen in it; each plugin, scheduled run, canvas or handoff that failed; and the names of the plugins that are on, the plugins that are off, and the harnesses it detects |
+| the app | `~/.zeno/state/<install>/telemetry/app-YYYY-MM.jsonl` | each action you pick, and whether by chord, menu or omni bar; each of Zeno's own actions a program runs through the app; each config reload that was refused; each time an SSH machine stopped answering; and which version of Zeno it is and how the app is set up: `canvas_policy`, `open_urls`, whether the theme is one of your own, and how many included files, changed chords, `[[schedule]]` blocks and `[[daemon]]` blocks there are |
+| each daemon | `~/.zeno/daemon/<install>.telemetry/daemon-YYYY-MM.jsonl`, on its own machine | each action a program or a plugin asks it for, and each plugin command; what happens to each pane, such as created, closed, hidden, crashed, compacted, or a harness seen in it; each plugin, scheduled run, canvas or handoff that failed; and which version of Zeno it is, and the names of the plugins that are on, the plugins that are off, and the harnesses it detects |
 | each `zeno` command | `cli-YYYY-MM.jsonl` in that machine's daemon's directory | the command (`pane new`), the names of the flags it was given, its exit code, how long it took, the id of the pane it ran in, and whether an agent ran it, when `$AI_AGENT` says so |
 
 How Zeno is set up is recorded when the app or a daemon starts and again when that changes. The
