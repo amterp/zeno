@@ -190,7 +190,7 @@ fn folder_trust_takes_a_down_arrow_and_return_in_one_send() {
     }
     // The folder-trust dialog in corpus/claude-code-2.1.290/dialog-keys.txt starts on "No, exit".
     // Use the same fresh-folder case without using the user's login or writing its config.
-    let daemon = daemon();
+    let daemon = daemon_for_harness(&[]);
     let project = daemon.root().join("project");
     let config = daemon.root().join("claude-config");
     std::fs::create_dir(&project).unwrap();

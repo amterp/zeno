@@ -12,6 +12,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 TOOL = Path(__file__).resolve().parent / "live-checks"
@@ -51,15 +52,25 @@ elif name == "dev" and arguments != ["--deps"]:
     found = pathlib.Path(os.environ["PATH"].split(os.pathsep)[0])
     with (root / "tiers").open("a") as tiers:
         tiers.write(json.dumps([arguments[0], str(found), os.environ["ZENO_HARNESS_BIN"]]) + "\\n")
+    (root / "opencode_binary").write_text(os.environ["ZENO_OPENCODE_BINARY"])
     left = world["tier_failures"].get(arguments[0], 0)
     if left:
         world["tier_failures"][arguments[0]] = left - 1
         (root / "world.json").write_text(json.dumps(world))
-        print("test codex_live::reads_idle ... FAILED\\n\\nfailures:\\n    codex_live::reads_idle\\na secret on the screen")
+        print(world["tier_says"])
         sys.exit(1)
 """
 
 CLAUDE, CODEX, OPENCODE = "@anthropic-ai/claude-code", "@openai/codex", "opencode-ai"
+FAILED = """a secret on the screen
+    private::path
+failures:
+
+failures:
+    codex_live::reads_idle
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored
+error: test failed, to rerun pass `-p zeno-daemon --test daemon`"""
 CODEX_CARD = "Codex's live check fails on its newest version"
 
 
@@ -86,7 +97,7 @@ class LiveChecks(unittest.TestCase):
         build = {"url": "https://example.com/darwin-x64/agy.tar.gz",
                  "sha256": hashlib.sha256((self.root / "agy.tar.gz").read_bytes()).hexdigest()}
         self.world = {
-            "broken": [], "cards": [], "tier_failures": {}, "says": {},
+            "broken": [], "cards": [], "tier_failures": {}, "tier_says": FAILED, "says": {},
             "versions": {CLAUDE: "2.2.0", CODEX: "0.180.0", OPENCODE: "1.20.0"},
             "programs": {CLAUDE: "claude", CODEX: "codex", OPENCODE: "opencode"},
             "cask": {"version": "1.0.9,123", **build, "variations": {"sequoia": build}},
@@ -145,6 +156,7 @@ class LiveChecks(unittest.TestCase):
         self.assertIn("0.180.0", filed[2])
         self.assertIn("- `codex_live::reads_idle`", filed[2])
         self.assertNotIn("secret", filed[2])
+        self.assertNotIn("private", filed[2])
         self.assertNotIn(str(self.root), filed[2])
         self.assertIn("--non-interactive", filed)
         self.assertEqual(self.results()["codex"]["failed_version"], "0.180.0")
@@ -183,6 +195,22 @@ class LiveChecks(unittest.TestCase):
         self.assertIn("does not match the checksum", done.stderr)
         self.assertEqual([tier[0] for tier in self.lines("tiers")], ["--claude-code", "--opencode"])
         self.assertEqual(self.kan_writes(), [])
+
+    def test_a_tier_that_ends_before_a_test_fails_or_cannot_start_files_nothing(self):
+        for said, why in [("error: could not compile `zeno-daemon`", "ended before a test failed"),
+                          (f"codex: no login.\n  Impact: so this tier did not pass.\n{FAILED}", "could not start")]:
+            with self.subTest(why):
+                self.world["tier_failures"], self.world["tier_says"] = {"--codex": 2}, said
+                done = self.run_it("codex")
+                self.assertEqual(done.returncode, 2)
+                self.assertIn(why, done.stderr)
+                self.assertEqual(self.kan_writes(), [])
+                self.assertFalse((self.home / "results.json").exists())
+
+    def test_the_opencode_checked_is_the_one_installed_whatever_the_person_names(self):
+        with unittest.mock.patch.dict(os.environ, {"ZENO_OPENCODE_BINARY": "/persons/opencode"}):
+            self.run_it("opencode")
+        self.assertTrue((self.root / "opencode_binary").read_text().startswith(str(self.home / "versions/opencode")))
 
     def test_a_checkout_that_does_not_build_blames_no_harness(self):
         self.world["broken"] = ["cargo"]

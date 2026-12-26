@@ -76,6 +76,15 @@ def ui_map(root):
     return [root / "tools/ui-map/ui-map", "render", "--only", "none"]
 
 
+def live_checks(root):
+    # It checks the checkout it is in, and stops at the harness its stand-in npm does not install.
+    (root / "tools").mkdir()
+    shutil.copy2(TOOLS / "live-checks", root / "tools")
+    for name in ("dev", "git", "kan", "npm", "rad"):
+        (root / name).symlink_to(SHARED_STANDIN)
+    return ["/usr/bin/env", f"ZENO_LIVE_CHECKS_HOME={root / 'home'}", root / "tools/live-checks", "claude"]
+
+
 TARGET = "x86_64-unknown-linux-musl"
 # Each tool that starts cargo, or that starts one of these, with how to run it as far as that. None is for
 # one whose cargo compiles nothing.
@@ -86,6 +95,7 @@ STARTS_CARGO = {
     "linux-run/build-tests": linux_run("build-tests", TARGET, "tests.tar.gz"),
     "linux-run/on": linux_run("on", "elsewhere"),
     "ui-map/ui-map": ui_map,
+    "live-checks": live_checks,
     "changed-suites.py": None,
     "failed_tests.py": None,
     "gate-report.py": None,
