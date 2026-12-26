@@ -1,33 +1,43 @@
 {
   "_v": 4,
-  "alias": "a-conversation-that",
+  "alias": "a-conversation-can",
   "alias_explicit": false,
   "area": [
     "shell"
   ],
   "blocks_stable": "no",
-  "column": "next",
+  "column": "done",
   "comments": [
     {
       "id": "c_3OMplGu7U",
       "body": "Agent-approved under the first test: it fixes a defect.",
       "author": "Alexander Terp",
       "created_at_millis": 1798310327501
+    },
+    {
+      "id": "c_3OPL6Yift",
+      "body": "Fixed in d047060ea (the end is noticed again) and d0cc84cd5 (the place is kept). Both tests passed 50 times in a row, and the whole conversation suite passed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798316298909
     }
   ],
   "created_at_millis": 1798310326760,
   "creator": "Alexander Terp",
-  "description": "`aConversationComesBackWhereItWasLeft` (`Tests/ZenoMacTests/ConversationTests.swift`) fails often on 0.40.0: 5 of 8 runs on the released commit, on a Mac at a load of about 10. It passed in the release's own gate. The case with one very long message, `[8, 90, 8]`, is the one that fails when it runs alone.\n\nIt is not the test's timing. After the conversation has come back to where it was left, `thread.isAt(left)` is true and `thread.atEnd` is also true, and both stayed that way for the 600 ms it was watched, in 8 of 8 runs.\n\nSo the app can believe that the end is on screen while the reader is further up. By the code, that has three effects:\n\n- the next message scrolls the reader to the end, which is what keeping the place was meant to stop\n- the \"New messages below\" button does not show\n- the core is told that the end was seen\n\nLikely cause, not confirmed: `atEnd` is told by a marker at the end of the thread, through `onGeometryChange` and `onDisappear`. The thread is drawn at its end first and then scrolled back, and neither seems to fire when the marker leaves in that jump.\n\nNot checked: whether it happens in a window that is on screen, and whether reading a message is recorded wrongly.\n\nDone when the test passes 50 times in a row, on its own and in the whole suite.",
+  "description": "Two defects in how a conversation follows its end. 0.39.2 has the first as well. The second is in keeping your place, which is new in 0.40.0: before, a conversation never came back to it.\n\n**The end is missed after scrolling away.** Scroll up in a conversation and back down to the bottom, and Zeno still takes you to be further up: new messages are not followed, and \"New messages below\" shows although you are looking at them. It happened in 18 of 18 tries, at every wheel speed. `ConversationThread.atEnd` was set by two callbacks on the marker at the thread's end. `onDisappear` cleared it, and `onGeometryChange` does not repeat a value that has not changed, so nothing set it again when the marker came back.\n\n**The place is lost on coming back.** Leave a conversation part way up a message several screens long and come back, and it can open at its end instead (8 of 25 runs of the test). The scroll back passes the end while the rows' heights are still guesses, and reaching the end cancelled the scroll, whichever way it was going. Every run in which that happened failed, and no other run did.\n\n`aConversationComesBackWhereItWasLeft` showed both, but it scrolled by moving the clip view, which SwiftUI undoes, so some of its failures were its own. The tests now send wheel events.\n\nDone when the tests pass 50 times in a row, and in the whole suite.",
+  "fixed_in": "0.40.1",
   "id": "a_3OMpjolQh",
-  "position": "Zz",
+  "position": "Yci",
   "provenance": "agent-approved",
   "seen_in": [
+    "0.39.2",
     "0.40.0"
   ],
-  "title": "A conversation that comes back where it was left can still count as being at its end",
+  "title": "A conversation can miss its own end, or lose the place you left it at",
   "type": "bug",
-  "updated_at_millis": 1798311300385,
+  "updated_at_millis": 1798316299235,
   "history": [
-    {"field":"column","value":"next","at":1798310326760}
+    {"field":"column","value":"next","at":1798310326760},
+    {"field":"column","value":"in-progress","at":1798313302368},
+    {"field":"column","value":"done","at":1798316299234}
   ]
 }
