@@ -623,6 +623,35 @@ fn a_compaction_is_asked_of_the_daemon(here: &Here) {
     a_panes_plugin_setting_is_checked_and_kept_at_the_daemon(here);
 }
 
+#[test]
+fn a_bare_cancel_takes_back_matching_unnamed_work() {
+    let here = panes();
+    here.daemon.set_agent_state("p3", proto::AgentState::Working);
+    let ask = |verb: &str, options: &[&str]| {
+        let mut args = vec!["pane", verb, "--pane", "p3"];
+        args.extend_from_slice(options);
+        ok(&here.zeno(&args))
+    };
+    let pending = || {
+        let listed: Value = serde_json::from_str(&ok(&here.zeno(&["--json", "window"]))).unwrap();
+        let pane = listed["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == "p3");
+        pane.unwrap()["pending"].clone()
+    };
+
+    for (verb, other) in [("compact", "clear"), ("clear", "compact")] {
+        ask(verb, &["--operation", verb]);
+        ask(verb, &["--cancel"]);
+        assert_eq!(pending(), json!(["compaction"]));
+
+        ask(verb, &["--then", "carry on"]);
+        ask(other, &["--cancel"]);
+        assert_eq!(pending(), json!(["compaction"]));
+        ask(verb, &["--cancel"]);
+        assert_eq!(pending(), json!([]));
+        assert_eq!(ask(verb, &["--cancel"]), "(no matching unnamed work was queued)");
+    }
+}
+
 /// With no window, `plugin set` gives a pane a setting of its own at its daemon, which checks
 /// it against the plugin first.
 fn a_panes_plugin_setting_is_checked_and_kept_at_the_daemon(here: &Here) {
