@@ -17,7 +17,7 @@ use crate::pane::{Pane, PaneIo, TerminalPane, Turns, TypedBy};
 use crate::pty;
 use crate::state_since;
 
-use super::resume::{agent_changing, resumed_by_restart};
+use super::resume::{agent_changing, harness_gone, resumed_by_restart};
 use super::settings::{agent_clears, agent_compacts, agent_trusts_osc_7501, harness_has_resume};
 use super::{Reply, Session, live_record, replaced, sync_episodes, sync_last_input};
 
@@ -1399,12 +1399,7 @@ impl Session {
                 // about it and a look meanwhile is reported seen rather than lost.
                 let chore_at_work =
                     at_work(state) && record.harness == agent && terminal.io.turn_is_only_a_chore();
-                // Its program can still be at work: only what reads it has gone.
-                let unread = agent.is_none()
-                    && manifests
-                        .as_deref()
-                        .zip(record.harness.as_deref())
-                        .is_some_and(|(known, harness)| known.agent_named(harness).is_none());
+                let unread = harness_gone(record, manifests.as_deref());
                 if !waiting && !unread {
                     // The record's own finish as well as the copy, which a daemon that took the
                     // pane over mid-chore did not receive.

@@ -638,3 +638,21 @@ fn a_program_that_reported_no_session_or_quit_did_not_crash() {
     let_it_end(&daemon, &mut control);
     assert_eq!(record(&snapshot(&mut control), "p1").crash, None, "it exited 0");
 }
+
+/// Deleting a harness's directory takes its agent's name from the pane, with its program still
+/// running. However that program ends, no agent crashed.
+#[test]
+fn a_program_whose_harness_was_deleted_under_it_does_not_crash() {
+    let (daemon, mut control) =
+        running_its_agent_on(Daemon::start_detecting_as("sprocket", &[]), "");
+    let agent = std::fs::read_to_string(daemon.root().join("home/fake-agent-pid")).unwrap();
+    std::fs::remove_file(daemon.root().join("home/.zeno/agent-detection/sprocket.toml")).unwrap();
+    assert_eq!(until_agent_left(&mut control).crash, None);
+    // Not by typing, which takes a pane over from an agent that crashed.
+    let killed = Command::new("kill").args(["-KILL", agent.trim()]).status().unwrap();
+    assert!(killed.success());
+    until_text(&mut control, "p1", "$");
+    // A crash is written down once the shell has said how its command ended, just after its prompt.
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(record(&snapshot(&mut control), "p1").crash, None);
+}
