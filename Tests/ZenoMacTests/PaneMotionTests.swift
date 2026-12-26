@@ -113,6 +113,28 @@ struct ZoomMotionTests {
     #expect(b.frameSizes.isEmpty)
   }
 
+  @Test(
+    "covers the pane it was asked from, when that is not one of those zoomed",
+    arguments: [PaneAnimationSettings.Style.push, .bloom])
+  func zoomedFromOutside(style: PaneAnimationSettings.Style) throws {
+    let fixture = AnimationFixture(style: style)
+    fixture.show(
+      .split(axis: .columns, ratio: 0.5, first: columns("a", "b"), second: leaf("c")),
+      keyboard: "c")
+    let outside = try fixture.clip("c")
+
+    fixture.perform(.rearrange(moved: local("c"))) {
+      fixture.show(columns("a", "b"), zoomed: ["a", "b"], covered: ["c"], keyboard: "a")
+    }
+    fixture.advance(by: 0.03)
+    for pane in ["a", "b"] {
+      #expect(try fixture.draws(fixture.clip(pane), over: outside))
+    }
+
+    fixture.advance(by: 0.2)
+    #expect(outside.superview == nil && fixture.parked == [local("c")])
+  }
+
   @Test("shrinks back over its neighbors, and resizes its terminal once, at the end")
   func unzoomUncovers() throws {
     let fixture = AnimationFixture()

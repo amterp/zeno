@@ -669,7 +669,9 @@ extension TabView {
         }
         resizedAtEnd = Set(shrinking.keys)
         if zoomChanged || !sameSplits {
-          raised = panes.keys.filter { $0 != movedPane } + (movedPane.map { [$0] } ?? [])
+          // A zoom can be asked for from a pane it hides, which is lingering already.
+          let front = movedPane.flatMap { newFrames[$0] == nil ? nil : $0 }
+          raised = panes.keys.filter { $0 != front } + [front].compactMap(\.self)
         }
 
       case .bloom, .instant:
