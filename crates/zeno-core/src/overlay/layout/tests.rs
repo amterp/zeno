@@ -749,6 +749,26 @@ fn a_tab_in_the_windows_chrome_is_pointed_at_from_inside_the_content_area() {
 }
 
 #[test]
+fn a_card_below_a_sidebar_tab_moves_to_a_side_whose_arrow_reaches_it() {
+    for tab in [Rect::new(0.0, 100.0, 200.0, 24.0), Rect::new(8.0, 40.0, 180.0, 24.0)] {
+        let mut measured = geometry(vec![target("tab", tab)], &[("c", 240.0, 80.0)]);
+        measured.safe_rect = Rect::new(200.0, 0.0, 800.0, 800.0);
+        let layout = place(&measured, &[beside("c", "tab", Side::Below)]);
+        let card = placement(&layout, "c");
+        assert_eq!(card.presentation, Presentation::Shown, "{tab:?}");
+        assert_eq!((card.side, card.fallback), (Some(Side::Right), Fallback::Flipped), "{tab:?}");
+        let rect = card.rect.expect("placed");
+        assert!(measured.safe_rect.contains(&rect), "{rect:?}");
+        let tip = card.arrow_tip.expect("attached arrow");
+        assert_eq!(tip.x_pt, tab.right(), "{tab:?}");
+        assert!(
+            tip.y_pt >= tab.y_pt && tip.y_pt <= tab.bottom(),
+            "arrow points at the tab: {tip:?}"
+        );
+    }
+}
+
+#[test]
 fn an_attached_card_counts_against_the_window_budget_too() {
     let row = Rect::new(0.0, 100.0, 200.0, 24.0);
     let measured =
