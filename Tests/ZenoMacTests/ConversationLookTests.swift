@@ -224,6 +224,80 @@ struct ConversationLookTests {
       "at \(width), fitting height was \(fitting.height)")
   }
 
+  @Test("a narrow and short conversation still shows messages")
+  func narrowAndShortSplitShowsMessages() throws {
+    let size = NSRect(x: 0, y: 0, width: 200, height: 240)
+    let pane = ConversationPaneView(
+      group: ConversationGroup(daemon: "local", group: "kayak"),
+      requests: ConversationRecorder().requests)
+    pane.frame = size
+    let window = NSWindow(
+      contentRect: size, styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = pane
+
+    var changed = Zeno_ConversationChanged()
+    changed.daemonID = "local"
+    changed.group = "kayak"
+    changed.header.title = "kayak"
+    changed.header.againstLabel = "When idle"
+    var row = Zeno_ConversationRow()
+    row.message.seq = 1
+    row.message.author = "otter"
+    row.message.body = [.with { $0.paragraph.runs = [.with { $0.text = "Ready to ship." }] }]
+    changed.rows = [row]
+    pane.host.thread.apply(changed)
+    pane.layoutSubtreeIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+
+    let rect = try #require(pane.host.thread.messageRects[1], "message should be visible")
+    #expect(rect.height >= 16, "visible message height was \(rect.height)")
+  }
+
+  @Test(
+    "wrapped recipient hint in the message box stays multi-line when the thread has layout priority"
+  )
+  func messageBoxHintDoesNotCollapseToOneLine() throws {
+    func spaceAboveMessageField(width: CGFloat) throws -> CGFloat {
+      let size = NSRect(x: 0, y: 0, width: width, height: 500)
+      let pane = ConversationPaneView(
+        group: ConversationGroup(daemon: "local", group: "team"),
+        requests: ConversationRecorder().requests)
+      pane.frame = size
+      let window = NSWindow(
+        contentRect: size, styleMask: [.titled], backing: .buffered, defer: false)
+      window.contentView = pane
+
+      var changed = Zeno_ConversationChanged()
+      changed.daemonID = "local"
+      changed.group = "team"
+      changed.header.title = "team"
+      changed.header.againstLabel = "When idle"
+      var row = Zeno_ConversationRow()
+      row.message.seq = 1
+      row.message.author = "otter"
+      row.message.body = [.with { $0.paragraph.runs = [.with { $0.text = "Ready when you are." }] }]
+      changed.rows = [row]
+      pane.host.thread.apply(changed)
+      pane.layoutSubtreeIfNeeded()
+      RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+
+      let hosting = try #require(pane.host.hosting)
+      let field = try #require(ConversationHost.field(in: hosting))
+      let fieldScroll = try #require(field.enclosingScrollView)
+      let thread = try #require(scrollViews(in: hosting).first { !field.isDescendant(of: $0) })
+      let threadRect = thread.convert(thread.bounds, to: pane)
+      let fieldRect = fieldScroll.convert(fieldScroll.bounds, to: pane)
+      return threadRect.minY - fieldRect.maxY
+    }
+
+    let wide = try spaceAboveMessageField(width: 600)
+    let narrow = try spaceAboveMessageField(width: 240)
+    #expect(
+      narrow > wide + 8,
+      "expected wrapped recipient hint at 240 pt (\(narrow)) to exceed single-line at 600 pt (\(wide))"
+    )
+  }
+
   private func scrollViews(in view: NSView) -> [NSScrollView] {
     view.subviews.flatMap { ($0 as? NSScrollView).map { [$0] } ?? scrollViews(in: $0) }
   }
