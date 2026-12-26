@@ -233,6 +233,10 @@ impl Command {
         self.integrated
     }
 
+    pub(crate) fn is_running(&self) -> bool {
+        self.run_running || matches!(self.phase, Phase::Running(_))
+    }
+
     /// Takes the settings now given. A running command they now ignore stops showing, as one
     /// started under them would never have shown.
     pub(crate) fn settle(&mut self, settings: &CommandSettings) {

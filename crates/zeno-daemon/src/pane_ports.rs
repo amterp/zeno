@@ -46,7 +46,7 @@ pub(crate) fn read(shared: &Shared, pane: &str, io: &Arc<PaneIo>) -> Reply {
     }
 }
 
-fn descendants(shell: i32) -> io::Result<Vec<i32>> {
+pub(crate) fn descendants(shell: i32) -> io::Result<Vec<i32>> {
     let mut by_parent = HashMap::<i32, Vec<i32>>::new();
     for pid in processes()? {
         if let Some((_, parent)) = crate::process::uid_and_parent(pid) {

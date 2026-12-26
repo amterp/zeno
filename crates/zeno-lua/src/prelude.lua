@@ -566,6 +566,9 @@ zeno = setmetatable_({
     close = function(window, opts)
       return call("window.close", window, copied(opts, "zeno.window.close"))
     end,
+    forget = function(window, opts)
+      return call("window.forget", window, copied(opts, "zeno.window.forget"))
+    end,
     focus = function(window, opts)
       return call("window.focus", window, copied(opts, "zeno.window.focus"))
     end,

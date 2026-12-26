@@ -1,0 +1,14 @@
+id = "forget-closed-window"
+question = "When may window.forget remove a window and close its panes?"
+tags = ["workspace", "windows", "daemon"]
+paths = ["crates/zeno-daemon/src/verbs/workspace/window.rs", "crates/zeno-daemon/src/session/workspace.rs"]
+
+[[revisions]]
+id = "mjng1boh"
+date = 2026-12-26
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The window must be closed and each pane must be an idle shell. All tab owners check before any shell closes. Each owner rechecks its tab parts and shells as it closes them. The workstation removes the window after the owners finish."
+why = "A closed window can hold a live agent or command on any machine. The command is for clearing abandoned shells, and only the daemon running a shell can check it live. If a later owner stops answering, the caller learns which owners already closed shells."

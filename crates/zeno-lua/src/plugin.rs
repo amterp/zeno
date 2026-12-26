@@ -2012,6 +2012,7 @@ fn workspace_change(
             Change::WindowNew { tab: opts.string("tab")?, machine: opts.string("machine")? }
         }
         "window.close" => Change::WindowClose { window: target()? },
+        "window.forget" => Change::WindowForget { window: target()? },
         "window.focus" => Change::WindowFocus { window: target()? },
         "window.set_frame" => Change::WindowSetFrame {
             window: target()?,

@@ -1200,6 +1200,12 @@ enum AboutWindows {
         name: Option<String>,
     },
 
+    /// Remove a closed window and close its idle shells
+    Forget {
+        #[arg(value_name = "WINDOW", value_parser = reference)]
+        name: String,
+    },
+
     /// Save a picture of a whole window as a PNG file: its chrome, terminals and canvases, and
     /// the panels and sheets over it. --window says which window
     Screenshot {
@@ -2759,6 +2765,13 @@ pub fn parse(
         What::Window { doing: Some(AboutWindows::Close { name }), .. } => {
             Asking::CloseWindow(closing(name.as_deref(), cli.window.as_deref())?)
         }
+        What::Window { doing: Some(AboutWindows::Forget { name }), .. } => Asking::ChangeWindow {
+            name: "window.forget",
+            request: zeno_api::workspace_request::change::Request::WindowForget(
+                zeno_api::workspace_request::WindowTarget { window: name.clone() },
+            ),
+            window: name.clone(),
+        },
         What::Window { doing: Some(AboutWindows::Screenshot { out }), .. } => {
             Asking::ScreenshotWindow {
                 request: Box::new(Request::new(request::Payload::ScreenshotWindow(

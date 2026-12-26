@@ -179,6 +179,10 @@ impl Statuses {
         self.command.wants_foreground()
     }
 
+    pub(crate) fn has_running_command(&self) -> bool {
+        self.command.is_running() || self.has_active()
+    }
+
     pub(crate) fn watching_for_next_job(&self) -> bool {
         !self.has_agent && !self.shell_integrated() && self.records.iter().any(completed)
     }

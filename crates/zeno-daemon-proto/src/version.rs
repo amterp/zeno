@@ -146,6 +146,9 @@ pub const VERBS: u32 = 20;
 /// owner-side tab part requests.
 pub const WORKSPACE_VERBS: u32 = 23;
 
+/// The first minor whose tab owners check and close idle shells for `window.forget`.
+pub const WINDOW_FORGET: u32 = 30;
+
 /// The first minor whose daemon hides its part of a tab when its workstation asks
 /// (`TabPartRequest.tab_write` holding a `SetHidden`). An older one answers it as unsupported.
 pub const TAB_PART_HIDES: u32 = 28;

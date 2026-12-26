@@ -1692,6 +1692,7 @@ impl Bound {
                 | Verb::CanvasOpen
                 | Verb::WindowNew
                 | Verb::WindowClose
+                | Verb::WindowForget
                 | Verb::WindowFocus
                 | Verb::WindowSetFrame
                 | Verb::WindowSetSidebar
