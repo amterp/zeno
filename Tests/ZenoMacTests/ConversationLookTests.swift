@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import ZenoMac
@@ -251,6 +252,56 @@ struct ConversationLookTests {
 
     let rect = try #require(pane.host.thread.messageRects[1], "message should be visible")
     #expect(rect.height >= 16, "visible message height was \(rect.height)")
+  }
+
+  @Test("a code block draws without language hyphenation when wrapping long tokens")
+  func codeBlockDisablesHyphenation() throws {
+    let sample = "https://example.com/very_long_unbroken_identifier_for_testing_wrapping"
+    var code = Zeno_MarkdownBlock()
+    code.code.text = sample
+
+    func renderPNG<V: View>(_ content: V, width: CGFloat = 180, height: CGFloat = 120) throws
+      -> Data
+    {
+      let host = NSHostingView(
+        rootView:
+          content
+          .frame(width: width, height: height, alignment: .topLeading)
+          .inPaneLook(PaneLookBoard.shared))
+      host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+      let window = NSWindow(
+        contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+      window.contentView = host
+      host.layoutSubtreeIfNeeded()
+      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+      let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+      host.cacheDisplay(in: host.bounds, to: rep)
+      return try #require(rep.representation(using: .png, properties: [:]))
+    }
+
+    let look = PaneLookBoard.shared.look
+    let actual = try renderPNG(MarkdownBlocksView(blocks: [code]))
+    let expectedNoHyphens = try renderPNG(
+      Text(sample)
+        .font(.system(.body, design: .monospaced))
+        .typesettingLanguage(.explicit(Locale.Language(identifier: "zxx")))
+        .textSelection(.enabled)
+        .padding(MarkdownBlocksView.codePaddingPt)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(look.raised)
+        .clipShape(RoundedRectangle(cornerRadius: 4)))
+    let englishHyphenated = try renderPNG(
+      Text(sample)
+        .font(.system(.body, design: .monospaced))
+        .typesettingLanguage(.explicit(Locale.Language(identifier: "en")))
+        .textSelection(.enabled)
+        .padding(MarkdownBlocksView.codePaddingPt)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(look.raised)
+        .clipShape(RoundedRectangle(cornerRadius: 4)))
+
+    #expect(actual == expectedNoHyphens)
+    #expect(actual != englishHyphenated)
   }
 
   @Test(
