@@ -1172,6 +1172,73 @@ fn daemon_cli(
 }
 
 #[test]
+fn plugin_show_identifies_which_link_previews_load() {
+    use sha2::{Digest, Sha256};
+    use zeno_daemon_proto::{
+        self as proto,
+        session_request::{PluginFile, PushedPlugin, Request, SetPlugins},
+    };
+    use zeno_harness::requests::{expect, session};
+
+    let init = r#"
+zeno.link_rule{ id = "dynamic", pattern = "DYNAMIC", url = "https://example.com",
+  preview = function() return { title = "Loaded" } end }
+zeno.link_rule{ id = "card", pattern = "CARD", url = "https://example.com",
+  preview = { overlay = { at = { role = "terminal.match", side = "above" },
+    card = { title = "Static card" } } } }
+zeno.link_rule{ id = "line", pattern = "LINE", url = "https://example.com",
+  preview = "Static line" }
+zeno.link_rule{ id = "plain", pattern = "PLAIN", url = "https://example.com" }
+"#;
+    let daemon = zeno_harness::Daemon::start_built();
+    expect(
+        &mut daemon.connect(),
+        session(Request::SetPlugins(SetPlugins {
+            plugins: vec![PushedPlugin {
+                name: "user".into(),
+                source: proto::PluginSourceKind::User.into(),
+                files: vec![PluginFile {
+                    path: "init.lua".into(),
+                    content: init.as_bytes().to_vec(),
+                    sha256: Sha256::digest(init.as_bytes()).to_vec(),
+                }],
+                ..Default::default()
+            }],
+            link_rules_generation: "workstation".into(),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    let show = |json| {
+        let mut args = vec!["--no-window", "plugin", "show", "user"];
+        if json {
+            args.insert(0, "--json");
+        }
+        let output = daemon_cli(&daemon, None, &args);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let text = show(false);
+    for (pattern, suffix) in [
+        ("DYNAMIC", " · preview: function"),
+        ("CARD", " · preview: fixed"),
+        ("LINE", " · preview: fixed"),
+        ("PLAIN", ""),
+    ] {
+        let line = text.lines().find(|line| line.contains(&format!(" · {pattern} → ")));
+        assert!(line.is_some_and(|line| line.ends_with(&format!("example.com{suffix}"))), "{text}");
+    }
+    let description: serde_json::Value = serde_json::from_str(&show(true)).unwrap();
+    let rules = description["plugins"][0]["link_rules"].as_array().unwrap();
+    let read = |id| rules.iter().find(|rule| rule["id"] == id).unwrap();
+    assert_eq!(read("dynamic")["preview_kind"], "function");
+    assert_eq!(read("card")["preview_kind"], "fixed");
+    assert_eq!(read("line")["preview_kind"], "fixed");
+    assert_eq!(read("line")["preview"], "Static line");
+    assert_eq!(read("plain").get("preview_kind"), Some(&serde_json::Value::Null));
+}
+
+#[test]
 fn a_declared_verb_runs_and_its_help_survives_an_offline_daemon() {
     use zeno_daemon_proto::{self as proto, session_request};
     use zeno_harness::requests::{expect, session};
