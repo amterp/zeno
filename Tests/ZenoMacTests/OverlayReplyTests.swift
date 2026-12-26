@@ -29,6 +29,8 @@ final class OverlayTestWindow: OverlayTargets {
   var reserved: [Zeno_OverlayReserved] = []
   /// Optional override for laying out cards when a test moves corners or simulates folding.
   var customLayout: ((Zeno_LayoutOverlays) -> Zeno_OverlayLayout)?
+  /// Optional height cap for plugin cards, to simulate a stack's height budget.
+  var maxPluginHeightPt: Double?
 
   init() {
     window.isReleasedWhenClosed = false
@@ -88,8 +90,9 @@ final class OverlayTestWindow: OverlayTargets {
         y += measured.heightPt + 8
       } else {
         placement.presentation = .shown
+        let height = min(measured.heightPt, maxPluginHeightPt ?? measured.heightPt)
         placement.rect = OverlayGeometry.wire(
-          CGRect(x: 8, y: 8, width: measured.widthPt, height: measured.heightPt))
+          CGRect(x: 8, y: 8, width: measured.widthPt, height: height))
       }
       layout.placements.append(placement)
     }
@@ -724,6 +727,108 @@ struct MessageCardTests {
     #expect(fixture.host.messageRoomPt == 600)
   }
 
+  @Test("sending a 440 pt asking card keeps its width and a wrapped note grows its field")
+  func sendingAnAskingCardKeepsWidthAndShowsWrappedNote() throws {
+    let fixture = OverlayTestWindow()
+    fixture.root.setFrameSize(NSSize(width: 1100, height: 760))
+    fixture.host.view.setFrameSize(NSSize(width: 1100, height: 760))
+    var card = aQuestionCard()
+    card.inside.position = .center
+    var paragraph = Zeno_MarkdownBlock()
+    var run = Zeno_MarkdownRun()
+    run.text = "Roll back staging or keep the new container running while Redis recovers?"
+    paragraph.paragraph.runs = [run]
+    card.content.body = [paragraph]
+    fixture.maxPluginHeightPt = 760 * 0.35
+
+    var changed = Zeno_OverlaysChanged()
+    changed.revision = 1
+    var window = Zeno_OverlayTarget()
+    window.id = "window"
+    window.role = .window
+    changed.targets = [window]
+    changed.cards = [card]
+    fixture.host.apply(changed)
+    fixture.host.layoutNow()
+
+    let wide = Double(OverlayCardSize.guide.widthPt)
+    #expect(fixture.host.chrome(for: card.id)?.cardRect.width == CGFloat(wide))
+
+    let draft = try #require(fixture.host.draftFor(card.id))
+    draft.toggle("keep")
+    draft.text = "Please roll back staging first and check the Redis health probe."
+    fixture.host.submit(card.id)
+    fixture.host.layoutNow()
+    #expect(
+      fixture.host.chrome(for: card.id)?.cardRect.width == CGFloat(wide),
+      "pressing Send must not shrink a 440 pt asking card to 300 pt")
+
+    // At 300 pt, a note that wraps onto two lines must grow the reply field past one line.
+    let narrow = OverlayDraft()
+    narrow.text = "Please roll back staging first and check the Redis health probe."
+    let oneLine = OverlayDraft()
+    oneLine.text = "Short note"
+    let actions = OverlayReplyActions(
+      submit: {}, copy: {}, discard: {}, leave: {}, endComposition: { false }, sends: { _ in false }
+    )
+    func hostHeight(_ draft: OverlayDraft) -> CGFloat {
+      let view = OverlayReplyArea(
+        choices: [], composer: card.content.composer, draft: draft, answerable: true,
+        chord: "⌘↩", actions: actions
+      ).inPaneLook().frame(width: 280)
+      let hosting = NSHostingView(rootView: view)
+      hosting.layoutSubtreeIfNeeded()
+      return hosting.fittingSize.height
+    }
+    #expect(
+      hostHeight(narrow) > hostHeight(oneLine) + 10,
+      "a wrapped two-line note must grow the reply field instead of clipping at one line")
+  }
+
+  @Test("a cut asking card re-measures its wrapped note and Sending state before un-cutting")
+  func cutAskingCardUpdatesNaturalHeightOnWrappedNoteAndSend() throws {
+    let fixture = OverlayTestWindow()
+    fixture.root.setFrameSize(NSSize(width: 1100, height: 760))
+    fixture.host.view.setFrameSize(NSSize(width: 1100, height: 760))
+    var card = aQuestionCard("ask-cut")
+    card.inside.position = .center
+    card.content.body = (1...8).map { line in
+      var paragraph = Zeno_MarkdownBlock()
+      var run = Zeno_MarkdownRun()
+      run.text = "Check line \(line) of the rollout verification before approving."
+      paragraph.paragraph.runs = [run]
+      return paragraph
+    }
+
+    var changed = Zeno_OverlaysChanged()
+    changed.revision = 1
+    var window = Zeno_OverlayTarget()
+    window.id = "window"
+    window.role = .window
+    changed.targets = [window]
+    changed.cards = [card]
+    fixture.host.apply(changed)
+    fixture.host.layoutNow()
+
+    let oldNatural = try #require(fixture.asked.last?.measured.first?.heightPt)
+
+    fixture.maxPluginHeightPt = oldNatural - 80
+    fixture.host.layoutNow()
+
+    let draft = try #require(fixture.host.draftFor(card.id))
+    draft.text =
+      "Please wait for the canary metrics to settle for five minutes, verify error rates, and "
+      + "confirm the queue depth drops back to baseline before rolling out."
+    fixture.host.submit(card.id)
+
+    fixture.maxPluginHeightPt = oldNatural
+    fixture.host.layoutNow()
+
+    let newNatural = try #require(fixture.asked.last?.measured.first?.heightPt)
+    #expect(newNatural > oldNatural + 10)
+    let chrome = try #require(fixture.host.chrome(for: card.id))
+    #expect(Double(chrome.content.fittingSize.height) <= oldNatural + 1.0)
+  }
   @Test("a banner says that its message goes on whenever any of it is out of sight")
   func aCutMessageSaysSo() {
     func share(message: CGFloat, answers: CGFloat = 0, room: CGFloat, continues: Bool = false)
