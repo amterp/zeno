@@ -361,4 +361,121 @@ struct HeadlessInterceptTests {
       }
     }
   }
+
+  @Test("Tab, Space and Return press a plugin card's buttons in a headless window")
+  func cardButtonsHearSpaceAndReturn() async {
+    await #expect(processExitsWith: .success) {
+      await MainActor.run {
+        let scratch = FileManager.default.temporaryDirectory
+          .appendingPathComponent("zeno-headless-card-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        if let refusal = Headless.begin(home: scratch.path) {
+          Issue.record("Headless.begin failed: \(refusal)")
+          return
+        }
+        let app = Headless.application()
+        app.finishLaunching()
+
+        let window = NSWindow(
+          contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled],
+          backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let typing = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+        let host = OverlayHost()
+        final class Targets: OverlayTargets {
+          let root: NSView
+          init(_ root: NSView) { self.root = root }
+          func overlayPlace(of target: Zeno_OverlayTarget, in root: NSView)
+            -> (place: OverlayGeometry.Place, covers: [CGRect])
+          { (.rect(root.bounds), []) }
+          func overlaySafeRect(in root: NSView) -> CGRect { root.bounds }
+          func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved] { [] }
+        }
+        let targets = Targets(root)
+        window.contentView = root
+        root.addSubview(typing)
+        host.view.frame = root.bounds
+        root.addSubview(host.view)
+        host.targets = targets
+        host.announce = { _ in }
+        host.reduceMotion = { true }
+        host.increaseContrast = { false }
+        var pressed: [String] = []
+        host.requests = OverlayRequests(
+          layout: { request in
+            var layout = Zeno_OverlayLayout()
+            layout.revision = request.revision
+            layout.layoutEpoch = request.layoutEpoch
+            layout.placements = request.measured.map { measured in
+              var placement = Zeno_OverlayPlacement()
+              placement.id = measured.id
+              placement.presentation = .shown
+              placement.rect = OverlayGeometry.wire(
+                CGRect(x: 484, y: 16, width: measured.widthPt, height: measured.heightPt))
+              return placement
+            }
+            return layout
+          },
+          respond: { response, _ in
+            if case .button(let button) = response.response { pressed.append(button) }
+            return nil
+          })
+
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(typing)
+
+        var target = Zeno_OverlayTarget()
+        target.id = "window"
+        target.role = .window
+        var card = Zeno_OverlayCardView()
+        card.id = "c1"
+        card.target = "window"
+        card.generation = 1
+        card.answerable = true
+        card.content.title = "Keyboard check"
+        card.content.actions = [
+          .with {
+            $0.id = "first"
+            $0.label = "First"
+          },
+          .with {
+            $0.id = "second"
+            $0.label = "Second"
+          },
+        ]
+        var changed = Zeno_OverlaysChanged()
+        changed.revision = 1
+        changed.targets = [target]
+        changed.cards = [card]
+        host.apply(changed)
+        host.layoutNow()
+        window.displayIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+
+        #expect(host.enterNext())
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+
+        @MainActor func send(_ keyName: String) {
+          var key = Zeno_InputKey()
+          key.key = keyName
+          let sent = try? SyntheticInput.give(.key(key), to: window)
+          #expect(sent != nil, "SyntheticInput refused \(keyName)")
+          RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+
+        // First Tab lands on Dismiss, second on "first", third on "second".
+        send("Tab")
+        send("Tab")
+        send("Space")
+        #expect(pressed == ["first"], "Space must activate the focused card button")
+
+        send("Tab")
+        send("Enter")
+        #expect(pressed == ["first", "second"], "Return must activate the focused card button")
+
+        window.close()
+      }
+    }
+  }
 }

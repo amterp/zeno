@@ -11,6 +11,7 @@ Usage: tools/headless-check [--keep DIR]    # --keep saves each one's picture an
 import argparse
 import json
 import os
+import select
 import shutil
 import signal
 import struct
@@ -150,6 +151,9 @@ def check(home: Path, build: Path) -> list[str]:
         step("dragging a divider resizes panes",
              lambda: sorted(pane["rect"]["width"] for pane in zeno.panes()) != before)
 
+        check_overlay_buttons(zeno, home)
+        passed.append("Space and Return press a plugin card's buttons")
+
         picture = home / "window.png"
         zeno.zeno("window", "screenshot", "--out", str(picture))
         width, height_pixels = struct.unpack(">II", picture.read_bytes()[16:24])
@@ -164,6 +168,94 @@ def check(home: Path, build: Path) -> list[str]:
         raise Failed(f"{home.name}: {failure}, {after}") from failure
     finally:
         zeno.stop()
+
+
+def check_overlay_buttons(zeno: Zeno, home: Path):
+    """Focuses a plugin card, tabs to its buttons, and verifies Space and Return each fire one."""
+    daemons = json.loads(zeno.zeno("--json", "daemons")).get("daemons", [])
+    daemon_socket = next(
+        (d["socket"] for d in daemons if d.get("socket", "").startswith(str(home))), None
+    )
+    if not daemon_socket:
+        raise Failed("could not find headless daemon socket for overlay check")
+    window_name = zeno.window()["name"]
+    spec = {
+        "window": window_name,
+        "at": {"role": "window", "position": "top_right", "inset_pt": 16},
+        "card": {
+            "title": "Keyboard check",
+            "body": {"text": "Press First with Space and Second with Return."},
+            "actions": [
+                {"id": "first", "label": "First"},
+                {"id": "second", "label": "Second"},
+            ],
+        },
+    }
+    spec_path = home / "overlay-buttons.json"
+    spec_path.write_text(json.dumps(spec))
+    env = dict(zeno.environment, ZENO_DAEMON_SOCKET=daemon_socket)
+    proc = subprocess.Popen(
+        [zeno.cli, "ui", "overlay", "keys", "--file", str(spec_path), "--json"],
+        env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        bufsize=0,
+    )
+    buf = bytearray()
+
+    def wait_event(what: str, predicate) -> dict:
+        deadline = time.monotonic() + WAIT_SECONDS
+        seen = []
+        fd = proc.stdout.fileno()
+        while True:
+            while b"\n" in buf:
+                newline = buf.index(b"\n")
+                raw = bytes(buf[:newline])
+                del buf[:newline + 1]
+                if not raw:
+                    continue
+                event = json.loads(raw.decode("utf-8"))
+                seen.append(event)
+                if predicate(event):
+                    return event
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            ready, _, _ = select.select([fd], [], [], min(0.1, remaining))
+            if not ready:
+                continue
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                break
+            buf.extend(chunk)
+        raise Failed(f"waited {WAIT_SECONDS}s for {what} (saw {seen!r})")
+
+    try:
+        wait_event("overlay card to become visible", lambda ev: ev.get("signal") == "visible")
+        zeno.zeno("input", "menu", "View > Focus Overlay")
+        # First Tab focuses the card's Dismiss button; second lands on "first", third on "second".
+        zeno.zeno("input", "key", "tab")
+        zeno.zeno("input", "key", "tab")
+        zeno.zeno("input", "key", "space")
+        wait_event(
+            "Space to press the first card button",
+            lambda ev: ev.get("signal") == "button"
+            and ev.get("button") == "first"
+            and ev.get("origin") == "window",
+        )
+        zeno.zeno("input", "key", "tab")
+        zeno.zeno("input", "key", "return")
+        wait_event(
+            "Return to press the second card button",
+            lambda ev: ev.get("signal") == "button"
+            and ev.get("button") == "second"
+            and ev.get("origin") == "window",
+        )
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
 
 
 def main() -> int:

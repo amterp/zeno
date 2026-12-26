@@ -127,6 +127,7 @@ These need the window server or the person, so check them in a Zeno that is show
 - choosing from a web page's `<select>` or another pop-up button, whose list never opens; the run log
   says `popup_menu`
 - a click or a drag on something SwiftUI draws: a card, the find bar, a conversation or the setup
-  sheet. `zeno input` refuses it. Text typed into the find bar arrives, and its chords work. Tab and
-  Space do not reach a card's buttons; `zeno ui respond` answers a card in their place
+  sheet. `zeno input` refuses it. Text typed into the find bar arrives, and its chords work. To
+  press a card's buttons from the keyboard, open `View > Focus Overlay`, move with `tab`, and press
+  `space` or `return` (or answer the card directly with `zeno ui respond`)
 - menus as macOS draws them; a screenshot shows an open one as a plain list
