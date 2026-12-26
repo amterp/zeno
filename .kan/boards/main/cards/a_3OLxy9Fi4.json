@@ -5,6 +5,7 @@
   "area": [
     "backend"
   ],
+  "blocks_stable": "no",
   "column": "backlog-hi",
   "comments": [
     {
@@ -20,9 +21,12 @@
   "id": "a_3OLxy9Fi4",
   "position": "b4O",
   "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
   "title": "A new daemon's plugin thread runs at a full core for minutes after it takes over an SSH machine's panes",
   "type": "bug",
-  "updated_at_millis": 1798308291411,
+  "updated_at_millis": 1798311300662,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798308259930}
   ]

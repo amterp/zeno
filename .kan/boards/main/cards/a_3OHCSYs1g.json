@@ -5,6 +5,7 @@
   "area": [
     "backend"
   ],
+  "blocks_stable": "yes",
   "column": "done",
   "comments": [
     {
@@ -23,12 +24,13 @@
   "created_at_millis": 1798296900488,
   "creator": "Alexander Terp",
   "description": "2026-12-26, an SSH machine (Linux x86_64, 16 threads, load 20 to 30), daemon 0.38.1-dev with 8 helper panes whose parent is on the Mac. The plugins thread ran at a full core. 'zeno plugin status' there got no answer in 30 s, and plugin.observations.dropped reported a queue of 4096 at 14:49:56Z. Seven handovers in a row were refused with 'this daemon's plugins did not stop within 5 s to hand their state over', one of them naming a handler of the plugin stalls.\n\nThe last plugin work in that log is at 14:41:10Z. The first handover was asked for at 14:48:51Z, just after the app was replaced, so whether the thread fell behind before that or because of it is not known.\n\nNot proven, but likely: the stalls handler for msg.holding is what is slow. It was logged at 64 ms and once hit its CPU limit there, and on the Mac's 0.39.3-dev the plugin averages 14 ms a step (243 steps, 3.36 s), far more than any other built-in. It had 152 message groups and 478 msg.ring.waits events in 15 minutes.\n\nImpact: while it is behind, a parent is not told about a helper that is blocked or stopped without reporting, and the daemon cannot be upgraded.\n\nLook at: what stalls does per msg.holding event and whether it grows with the number of groups; and whether quiescing for a handover should wait behind the queue.",
+  "fixed_in": "0.40.0",
   "id": "a_3OHCSYs1g",
   "position": "Ycl",
   "provenance": "agent-approved",
   "title": "An SSH machine's plugin thread fell behind with eight busy helpers, so its daemon could not be handed over",
   "type": "bug",
-  "updated_at_millis": 1798298184842,
+  "updated_at_millis": 1798311302682,
   "history": [
     {"field":"column","value":"next","at":1798296900488},
     {"field":"column","value":"in-progress","at":1798298123937},

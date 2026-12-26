@@ -5,6 +5,7 @@
   "area": [
     "testing"
   ],
+  "blocks_stable": "no",
   "column": "done",
   "comments": [
     {
@@ -23,12 +24,13 @@
   "created_at_millis": 1798154486185,
   "creator": "Alexander Terp",
   "description": "`zeno.machines()` in the plugin test host lists only this machine, even after `t.pane{ machine = \"devenv\" }`, so a plugin that picks the other machine can only be tried live. Have `t.pane` and `t.link` add the machine, with its `state`.\n\nRaised from tooling feedback a_3MazyZEWP (2026-12-24).",
+  "fixed_in": "0.40.0",
   "id": "a_3NJRbhvNs",
   "position": "Yd0",
   "provenance": "agent-approved",
   "title": "zeno plugin test cannot fake a second machine",
   "type": "bug",
-  "updated_at_millis": 1798294883613,
+  "updated_at_millis": 1798311303439,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798154486185},
     {"field":"column","value":"done","at":1798294883613}

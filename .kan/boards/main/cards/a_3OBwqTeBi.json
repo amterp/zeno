@@ -5,6 +5,7 @@
   "area": [
     "testing"
   ],
+  "blocks_stable": "no",
   "column": "backlog-hi",
   "comments": [
     {
@@ -22,7 +23,7 @@
   "provenance": "agent-approved",
   "title": "Two suite tests fail on a very busy machine",
   "type": "bug",
-  "updated_at_millis": 1798285939499,
+  "updated_at_millis": 1798311302439,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798284383862}
   ]

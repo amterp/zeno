@@ -5,6 +5,7 @@
   "area": [
     "shell"
   ],
+  "blocks_stable": "no",
   "column": "next",
   "comments": [
     {
@@ -20,9 +21,12 @@
   "id": "a_3OMpjolQh",
   "position": "Zz",
   "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
   "title": "A conversation that comes back where it was left can still count as being at its end",
   "type": "bug",
-  "updated_at_millis": 1798310327501,
+  "updated_at_millis": 1798311300385,
   "history": [
     {"field":"column","value":"next","at":1798310326760}
   ]

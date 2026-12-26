@@ -5,6 +5,7 @@
   "area": [
     "shell"
   ],
+  "blocks_stable": "no",
   "column": "backlog-lo",
   "comments": [
     {
@@ -22,7 +23,7 @@
   "provenance": "agent-approved",
   "title": "A window screenshot may show a new pane blank while the Mac is locked",
   "type": "bug",
-  "updated_at_millis": 1798185313896,
+  "updated_at_millis": 1798311301879,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798184320152}
   ]

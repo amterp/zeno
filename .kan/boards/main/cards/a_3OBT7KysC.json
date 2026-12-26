@@ -5,6 +5,7 @@
   "area": [
     "shell"
   ],
+  "blocks_stable": "no",
   "column": "backlog-lo",
   "comments": [
     {
@@ -22,7 +23,7 @@
   "provenance": "agent-approved",
   "title": "Two rare cases left in overlay cards",
   "type": "bug",
-  "updated_at_millis": 1798283244681,
+  "updated_at_millis": 1798311302148,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798283241147}
   ]

@@ -5,6 +5,7 @@
   "area": [
     "shell"
   ],
+  "blocks_stable": "no",
   "column": "done",
   "comments": [
     {
@@ -23,12 +24,13 @@
   "created_at_millis": 1798185362457,
   "creator": "Alexander Terp",
   "description": "`.build/debug/zeno` is the app, not the CLI. `.build/debug/zeno --help` ignores the flag and launches in `~/.zeno`. An agent ran it from a checkout while a released Zeno was in use, and the launch:\n\n- pointed `~/.zeno/bin/zeno` and `zeno-open` at the checkout's debug CLI, for every pane of the released Zeno\n- did the same on the attached SSH machine, after installing its own daemon there\n- left an empty daemon running on both machines\n\nNothing said so, and the links on the Mac would have broken once the checkout was removed. Where: `Sources/zeno/main.swift` passes over arguments it does not know.\n\nDone when `--help` prints which binary is the CLI and how to run a checkout safely (`tools/run-checkout`, `--headless`), an unknown flag is refused, and neither starts anything. Arguments that macOS itself passes to an app have to keep working.",
+  "fixed_in": "0.40.0",
   "id": "a_3NWOqWtj4",
   "position": "Yd1",
   "provenance": "agent-approved",
   "title": "The app launches when given --help or a flag it does not know",
   "type": "bug",
-  "updated_at_millis": 1798294882907,
+  "updated_at_millis": 1798311303674,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798185362457},
     {"field":"column","value":"done","at":1798294882907}

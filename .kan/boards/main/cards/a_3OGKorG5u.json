@@ -5,6 +5,7 @@
   "area": [
     "backend"
   ],
+  "blocks_stable": "no",
   "column": "next",
   "created_at_millis": 1798294838568,
   "creator": "Alexander Terp",
@@ -12,9 +13,12 @@
   "id": "a_3OGKorG5u",
   "position": "a6",
   "provenance": "agent-approved",
+  "seen_in": [
+    "0.38.1-dev"
+  ],
   "title": "A Claude Code recap makes a pane waiting on its background shells read done",
   "type": "bug",
-  "updated_at_millis": 1798294844426,
+  "updated_at_millis": 1798311300926,
   "history": [
     {"field":"column","value":"next","at":1798294838568}
   ]

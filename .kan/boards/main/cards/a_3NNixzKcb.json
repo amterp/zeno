@@ -5,6 +5,7 @@
   "area": [
     "backend"
   ],
+  "blocks_stable": "no",
   "column": "backlog-lo",
   "comments": [
     {
@@ -22,7 +23,7 @@
   "provenance": "agent-approved",
   "title": "A message may be lost when Antigravity compacts by itself mid-turn",
   "type": "bug",
-  "updated_at_millis": 1798181470123,
+  "updated_at_millis": 1798311301643,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798164686386}
   ]
