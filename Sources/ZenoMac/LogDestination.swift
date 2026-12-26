@@ -4,6 +4,27 @@ import Foundation
 // writes the records; this file decides they belong in ~/Library/Logs, or in an isolated
 // run's own home, and hands the path over at startup. Ports pick their own answer here and nothing below changes.
 
+/// The run log that `latest.jsonl` points at before this launch replaces it, or nil when logging
+/// is disabled, redirected to an explicit file, or has no prior run in this directory.
+public func previousRunLog(
+  environment: [String: String] = ProcessInfo.processInfo.environment
+) -> URL? {
+  if let explicit = environment["ZENO_LOG_FILE"], !explicit.isEmpty { return nil }
+  guard environment["ZENO_LOG"] != "0" else { return nil }
+  let directory = logDirectory(environment: environment)
+  let latest = directory.appendingPathComponent("latest.jsonl")
+  if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: latest.path) {
+    let resolved = URL(fileURLWithPath: target, relativeTo: directory).standardizedFileURL
+    if FileManager.default.fileExists(atPath: resolved.path) { return resolved }
+  }
+  guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else {
+    return nil
+  }
+  guard let newest = names.filter({ $0.hasPrefix("zeno-") && $0.hasSuffix(".jsonl") }).sorted().last
+  else { return nil }
+  return directory.appendingPathComponent(newest)
+}
+
 /// Opens this run's log file and points every process Zeno spawns at it.
 ///
 /// Returns the path, so startup can say where to look. Nil means logging is off, which only

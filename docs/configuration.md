@@ -24,6 +24,10 @@ Zeno's.
 
 The run log is the one exception: it goes to `~/Library/Logs/zeno/`, where macOS keeps app
 logs, until `ZENO_HOME` is set, which moves it to `logs/` in that home with everything else.
+If Zeno itself traps, libghostty captures the crash in sentry's cache instead of writing a macOS
+crash report and flushes a `.ghosttycrash` dump to `~/.local/state/ghostty/crash` (or
+`$XDG_STATE_HOME/ghostty/crash`) on the next launch, which names that dump on stderr and in the
+run log (`app.previous_crash`).
 
 **You can split `config.toml` across files.** Put `include` above the first table header. This
 example starts with shared dotfiles, then reads machine-local settings and snippets if they exist.
