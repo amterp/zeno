@@ -6,6 +6,9 @@ pub(super) fn read(root: &toml::Table) -> Result<BTreeMap<String, Chord>, String
     const SECTION: &str = "global_keymap";
     let Some(value) = root.get(SECTION) else { return Ok(BTreeMap::new()) };
     let block = value.as_table().ok_or("[global_keymap] must be a table of actions")?;
+    if block.get("bindings").is_some_and(|value| !value.is_table()) {
+        return Err("Use [[keymap.bindings]] for action arguments. [global_keymap] takes only chord strings.".to_string());
+    }
     let mut named = BTreeSet::new();
     let mut claimed = BTreeMap::new();
     let mut bindings = BTreeMap::new();

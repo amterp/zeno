@@ -355,6 +355,8 @@ final class ContextMenu: NSMenu {
     switch choice {
     case .action(let name): item.representedObject = name
     case .pluginAction(let action): item.representedObject = action.id
+    case .splitOnto(_, let side): item.representedObject = "split_\(side)"
+    case .newTabOn: item.representedObject = "new_tab"
     case .setColor:
       item.representedObject = subject["tab"] == nil ? "set_pane_color" : "set_tab_color"
     case .pickCustomColor: item.representedObject = "pick_custom_color"

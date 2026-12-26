@@ -27,6 +27,7 @@ final class BannerBoard: ObservableObject {
 
   /// The chord that sends, as the core binds `send_message`.
   private(set) var sendChord: Core.Binding?
+  private(set) var alternateSendChords: [Core.Binding] = []
 
   /// The banner whose reply field holds the keyboard, by `key(daemon:group:)`.
   @Published var focused: String?
@@ -34,6 +35,7 @@ final class BannerBoard: ObservableObject {
   /// Takes the core's bindings, which say which chord sends.
   func take(bindings: [Core.Binding]) {
     sendChord = bindings.first { $0.action == "send_message" }
+    alternateSendChords = bindings.filter { $0.action == "core.send_message" }
   }
 
   /// The requests a banner sends, through the core unless a test says otherwise.
@@ -175,7 +177,8 @@ final class BannerBoard: ObservableObject {
 
   /// Whether a key press is the chord that sends.
   func sends(key: String, modifiers: NSEvent.ModifierFlags) -> Bool {
-    sendChord?.matches(key: key, modifiers: modifiers) ?? false
+    sendChord?.matches(key: key, modifiers: modifiers) == true
+      || alternateSendChords.contains { $0.matches(key: key, modifiers: modifiers) }
   }
 
   func sends(_ press: KeyPress) -> Bool {

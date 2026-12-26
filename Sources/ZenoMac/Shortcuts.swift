@@ -54,15 +54,16 @@ public enum Shortcuts {
             note: ""))
         continue
       }
-      guard let described = MenuActions.byName[binding.action] else {
+      guard let described = MenuActions.byName[binding.shortAction] else {
         // An action the core names and this shell does not. Listed under its own name rather
         // than dropped: somebody pressing the chord and finding it works deserves to be able
         // to look it up, and a missing line is the one symptom nobody can search for.
         unknown.append(Row(title: binding.action, chord: spell(binding), note: ""))
         continue
       }
+      let title = binding.splitMachine.map { "\(described.title) on \($0)" } ?? described.title
       byGroup[described.group, default: []].append(
-        Row(title: described.title, chord: spell(binding), note: ""))
+        Row(title: title, chord: spell(binding), note: ""))
     }
 
     var sections = MenuActions.Group.allCases.compactMap { group -> Section? in

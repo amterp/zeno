@@ -16,8 +16,8 @@ use crate::input::Chord;
 use crate::packages::{self, PackageSpec};
 
 use super::{
-    Config, ThemeFile, built_in_theme, check_plugin_settings, config_from_table, directory_path,
-    flatten_keymap_entries, parse_table, schedules, theme,
+    Config, ConfigScope, ThemeFile, built_in_theme, check_plugin_settings, config_from_table,
+    directory_path, flatten_keymap_entries, parse_table, schedules, theme,
 };
 
 const MAX_INCLUDE_DEPTH: usize = 8;
@@ -184,6 +184,7 @@ impl<'a> Loader<'a> {
         let around = self.around;
         let mut config = config_from_table(
             table,
+            ConfigScope::Complete,
             |name| {
                 resolve_theme_with(name, theme_source, &around, |path| {
                     self.watch_file(path);
@@ -223,6 +224,7 @@ impl<'a> Loader<'a> {
     ) -> Result<(), String> {
         let checked = config_from_table(
             &table,
+            ConfigScope::Layer,
             |_| Ok(built_in_theme(theme::DEFAULT_THEME).expect("the default theme is built in")),
             packages::read_layer,
         )

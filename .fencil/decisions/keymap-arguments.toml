@@ -1,0 +1,19 @@
+id = "keymap-arguments"
+question = "How does a keyboard binding name an action and pass arguments to it?"
+tags = ["config", "keymap", "actions"]
+paths = ["crates/zeno-core/src/config.rs", "crates/zeno-core/src/input/bindings.rs", "Sources/ZenoMac/AppMenu.swift"]
+
+[[revisions]]
+id = "t7xk3m2v"
+date = 2026-12-26
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "Each [[keymap.bindings]] block names an action, a chord and an args table. The list can bind multiple calls of one action with different arguments. The usual [keymap] string can also bind that action. [[keymap.bindings]] uses the config include rule for lists: the later list replaces the earlier one. [global_keymap] binds only plain chords."
+why = "The settings editor writes a string at the selected action's key. A separate list leaves the arguments intact when that string is changed or removed. The parser can validate each block and publish it for settings to display."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-12-25
+  note = "The owner approved passing arguments on keyboard bindings on Kan card a_3NJRRZYsJ. This decision records the chosen TOML spelling."

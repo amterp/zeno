@@ -518,6 +518,38 @@ impl Action {
         name.strip_prefix("core.").and_then(Action::parse)
     }
 
+    pub fn split_machine(
+        self,
+        args: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<Option<&str>, String> {
+        let splits =
+            matches!(self, Self::SplitRight | Self::SplitDown | Self::SplitLeft | Self::SplitUp);
+        if let Some(name) = args.keys().find(|&name| !splits || name != "machine") {
+            let allowed = if splits { "`machine`" } else { "no arguments" };
+            return Err(format!(
+                "`{}` does not take an argument called `{name}`. It accepts {allowed}.",
+                self.catalog_id()
+            ));
+        }
+        args.get("machine")
+            .map(|value| {
+                value
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| "`machine` must be a nonempty daemon ID.".to_string())
+            })
+            .transpose()
+    }
+
+    pub fn split_machine_from_json(self, args_json: &str) -> Result<Option<String>, String> {
+        if args_json.is_empty() {
+            return Ok(None);
+        }
+        let args = serde_json::from_str(args_json)
+            .map_err(|why| format!("`{}` needs an argument object: {why}", self.catalog_id()))?;
+        self.split_machine(&args).map(|machine| machine.map(str::to_string))
+    }
+
     /// Human-readable title for the action catalog and omni bar.
     pub fn title(self) -> &'static str {
         match self {
@@ -1189,6 +1221,24 @@ impl CatalogAction {
 pub struct Bindings {
     chords: BTreeMap<Action, Chord>,
     plugin_chords: BTreeMap<String, Chord>,
+    with_arguments: Vec<ArgumentBinding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArgumentBinding {
+    pub action: String,
+    pub chord: Chord,
+    pub args: serde_json::Map<String, serde_json::Value>,
+}
+
+impl ArgumentBinding {
+    pub fn args_json(&self) -> String {
+        if self.args.is_empty() {
+            String::new()
+        } else {
+            serde_json::Value::Object(self.args.clone()).to_string()
+        }
+    }
 }
 
 impl Default for Bindings {
@@ -1199,6 +1249,7 @@ impl Default for Bindings {
                 .filter_map(|action| Some((action, action.default_chord()?)))
                 .collect(),
             plugin_chords: BTreeMap::new(),
+            with_arguments: Vec::new(),
         }
     }
 }
@@ -1218,6 +1269,14 @@ impl Bindings {
 
     pub fn plugins(&self) -> impl Iterator<Item = (&str, Chord)> + '_ {
         self.plugin_chords.iter().map(|(name, chord)| (name.as_str(), *chord))
+    }
+
+    pub fn argument_bindings(&self) -> &[ArgumentBinding] {
+        &self.with_arguments
+    }
+
+    pub(crate) fn bind_with_arguments(&mut self, binding: ArgumentBinding) {
+        self.with_arguments.push(binding);
     }
 
     pub(crate) fn bind_plugin(&mut self, name: String, chord: Chord) {

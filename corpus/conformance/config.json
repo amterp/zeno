@@ -390,7 +390,7 @@
         "refused_sections": [
           {
             "section": "keymap",
-            "detail": "`increase_font_size:1` in the config file's [keymap] gives `core.increase_font_size` an argument, and Zeno's actions take none. None of [keymap] was applied. Write it as `core.increase_font_size`."
+            "detail": "`increase_font_size:1` in the config file's [keymap] gives `core.increase_font_size` an argument, and the string form takes none. None of [keymap] was applied. Write it as `core.increase_font_size`."
           }
         ]
       }

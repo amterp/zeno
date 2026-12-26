@@ -35,6 +35,7 @@ use crate::compaction::is_directory_path;
 use crate::composition::{Daemon, DaemonId, Endpoint};
 use crate::link_latency::SshLatency;
 use crate::link_rules::ConfigLinkRule;
+use crate::plugin_setting::toml_to_json;
 use crate::telemetry::TelemetrySettings;
 
 mod callsigns;
@@ -884,7 +885,12 @@ pub fn parse_with_theme(
     text: &str,
     load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
 ) -> Result<Config, String> {
-    let config = config_from_table(&parse_table(text)?, load_theme, crate::packages::read)?;
+    let config = config_from_table(
+        &parse_table(text)?,
+        ConfigScope::Complete,
+        load_theme,
+        crate::packages::read,
+    )?;
     config.check_quick_terminal_hotkey()?;
     schedules::check_targets(&config)?;
     Ok(config)
@@ -900,8 +906,15 @@ fn parse_table(text: &str) -> Result<toml::Table, String> {
     })
 }
 
+#[derive(Clone, Copy)]
+enum ConfigScope {
+    Complete,
+    Layer,
+}
+
 fn config_from_table(
     root: &toml::Table,
+    scope: ConfigScope,
     load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
     read_packages: impl FnOnce(&toml::Table) -> Result<Vec<crate::packages::PackageSpec>, String>,
 ) -> Result<Config, String> {
@@ -946,13 +959,15 @@ fn config_from_table(
         refused_sections.push(RefusedSection { section: "text", detail });
         BTreeMap::new()
     });
-    let (bindings, given_up) = read_keymap(root, &text).unwrap_or_else(|detail| {
-        refused_sections.push(RefusedSection { section: "keymap", detail });
-        let mut bindings = Bindings::default();
-        let given_up =
-            give_up_taken_defaults(&mut bindings, &BTreeSet::new(), &BTreeMap::new(), &text);
-        (bindings, given_up)
-    });
+    let complete_daemons = matches!(scope, ConfigScope::Complete).then_some(daemons.as_slice());
+    let (bindings, given_up) =
+        read_keymap(root, &text, complete_daemons).unwrap_or_else(|detail| {
+            refused_sections.push(RefusedSection { section: "keymap", detail });
+            let mut bindings = Bindings::default();
+            let given_up =
+                give_up_taken_defaults(&mut bindings, &BTreeSet::new(), &BTreeMap::new(), &text);
+            (bindings, given_up)
+        });
     let quick_terminal = quick_terminal::read(root)?;
     let theme =
         string(root, "theme", "the config file")?.filter(|name| name != theme::DEFAULT_THEME);
@@ -2274,6 +2289,8 @@ fn quoted(names: &[&str]) -> String {
     names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
 }
 
+type KeymapChords = BTreeMap<Binding, (TakenBy, String, String)>;
+
 /// The `[keymap]` block, over the defaults.
 ///
 /// Partial by design: a file that names one action rebinds one action. Requiring all fifteen
@@ -2286,11 +2303,12 @@ fn quoted(names: &[&str]) -> String {
 fn read_keymap(
     root: &toml::Table,
     text: &BTreeMap<Binding, Vec<u8>>,
+    complete_daemons: Option<&[Daemon]>,
 ) -> Result<(Bindings, Vec<GivenUp>), String> {
     let mut bindings = Bindings::default();
     // What each chord this block binds was written as, so a refusal can quote the spelling
     // somebody typed rather than a canonical one they would have to recognise.
-    let mut claimed: BTreeMap<Binding, (TakenBy, String, String)> = BTreeMap::new();
+    let mut claimed = KeymapChords::new();
     let mut named = BTreeSet::new();
     let Some(value) = root.get("keymap") else {
         let given_up = give_up_taken_defaults(&mut bindings, &named, &claimed, text);
@@ -2307,6 +2325,9 @@ fn read_keymap(
 
     let mut spelled = BTreeSet::new();
     for (name, chord) in flatten_keymap_entries(block) {
+        if name == "bindings" && chord.is_array() {
+            continue;
+        }
         // `"core.split_left"` and `core.split_left` are two keys to TOML and one action here, so
         // a file can name an action twice without the parser noticing, and the later would win.
         if !spelled.insert(name.clone()) {
@@ -2341,59 +2362,114 @@ fn read_keymap(
             continue;
         }
 
-        // Three ways one chord can end up meaning two things, refused here rather than left
-        // to whichever table happens to be consulted first. On macOS a `[keymap]` action is a
-        // menu item, and the menu is offered a key equivalent before the keystroke reaches
-        // the window at all - so every one of these resolves silently and in Zeno's favour,
-        // which is the worst way for a file to be wrong.
-        let binding = Chord::parse(chord)
-            .map(|Chord { key, modifiers }| Binding::new(key, modifiers))
-            .map_err(|refusal| format!("{refusal} None of [keymap] was applied."))?;
-
-        if let Some((_, held, spelling)) = claimed.get(&binding) {
-            return Err(format!(
-                "the config file's [keymap] binds both `{held}` and `{name}` to `{chord}`, and \
-                 only one menu item can hold a shortcut - which of them the key reaches is not \
-                 something Zeno decides. None of [keymap] was applied. Give one of them a \
-                 different chord.{}",
-                if spelling == chord {
-                    String::new()
-                } else {
-                    format!(" (`{spelling}` and `{chord}` are the same chord.)")
-                }
-            ));
-        }
-        if text.contains_key(&binding) {
-            return Err(format!(
-                "the config file binds `{name}` to `{chord}` in [keymap] and gives the same \
-                 chord bytes to send in [text], and the menu takes it first - so the [text] \
-                 line would never fire. None of [keymap] was applied. Give one of them a \
-                 different chord."
-            ));
-        }
-        if let Some((.., cost)) = TEXT_EDITING
-            .iter()
-            .find(|(key, modifiers, ..)| Binding::new(*key, *modifiers) == binding)
-        {
-            return Err(format!(
-                "the config file binds `{name}` to `{chord}`, which is how every pane does \
-                 {cost}. A menu shortcut is offered the key first, so taking this one stops \
-                 that working in every shell in the window and nothing on screen would connect \
-                 the two. None of [keymap] was applied. Give `{name}` a different chord, or \
-                 put `{chord}` in [text] to say what it should send instead."
-            ));
-        }
+        let parsed = check_keymap_chord(&name, chord, &claimed, text)?;
         if action.is_none() {
-            bindings.bind_plugin(
-                name.clone(),
-                Chord { key: binding.key, modifiers: binding.modifiers },
-            );
+            bindings.bind_plugin(name.clone(), parsed);
         }
         let taken_by = action.map_or(TakenBy::PluginAction, TakenBy::Action);
-        claimed.insert(binding, (taken_by, name.clone(), chord.to_string()));
+        claimed.insert(
+            Binding::new(parsed.key, parsed.modifiers),
+            (taken_by, name, chord.to_string()),
+        );
+    }
+    if let Some(blocks) = block.get("bindings").and_then(Value::as_array) {
+        read_argument_bindings(blocks, complete_daemons, text, &mut claimed, &mut bindings)?;
     }
     let given_up = give_up_taken_defaults(&mut bindings, &named, &claimed, text);
     Ok((bindings, given_up))
+}
+
+fn read_argument_bindings(
+    blocks: &[Value],
+    complete_daemons: Option<&[Daemon]>,
+    text: &BTreeMap<Binding, Vec<u8>>,
+    claimed: &mut KeymapChords,
+    bindings: &mut Bindings,
+) -> Result<(), String> {
+    for (index, item) in blocks.iter().enumerate() {
+        let location = format!("[[keymap.bindings]] block {}", index + 1);
+        let item = item.as_table().ok_or_else(|| format!("{location} must be a table."))?;
+        known_keys(item.keys(), &["action", "chord", "args"], &location)?;
+        let name = string(item, "action", &location)?
+            .ok_or_else(|| format!("{location} needs an action ID."))?;
+        let chord = string(item, "chord", &location)?
+            .ok_or_else(|| format!("{location} needs a chord."))?;
+        let action = match Action::parse(&name) {
+            Some(action) => Some(action),
+            None => resolve_keymap_entry(&name, "keymap")?,
+        };
+        let args = match item.get("args") {
+            Some(Value::Table(args)) => {
+                args.iter().map(|(name, value)| (name.clone(), toml_to_json(value))).collect()
+            }
+            Some(_) => return Err(format!("{location} needs an args table.")),
+            None => serde_json::Map::new(),
+        };
+        let label = format!("{location} for {name}");
+        if let Some(action) = action
+            && let Some(machine) =
+                action.split_machine(&args).map_err(|why| format!("{label}: {why}"))?
+            && let Some(daemons) = complete_daemons
+            && !daemons.iter().any(|daemon| daemon.id.as_str() == machine)
+        {
+            return Err(format!(
+                "{label} names machine `{machine}`, which has no [[daemon]] block."
+            ));
+        }
+        let parsed = check_keymap_chord(&label, &chord, claimed, text)?;
+        let taken_by = action.map_or(TakenBy::PluginAction, TakenBy::Action);
+        claimed.insert(Binding::new(parsed.key, parsed.modifiers), (taken_by, label, chord));
+        bindings.bind_with_arguments(crate::input::ArgumentBinding {
+            action: action.map_or(name, Action::catalog_id),
+            chord: parsed,
+            args,
+        });
+    }
+    Ok(())
+}
+
+fn check_keymap_chord(
+    name: &str,
+    chord: &str,
+    claimed: &KeymapChords,
+    text: &BTreeMap<Binding, Vec<u8>>,
+) -> Result<Chord, String> {
+    let parsed = Chord::parse(chord)
+        .map_err(|refusal| format!("{refusal} None of [keymap] was applied."))?;
+    let binding = Binding::new(parsed.key, parsed.modifiers);
+    if let Some((_, held, spelling)) = claimed.get(&binding) {
+        return Err(format!(
+            "the config file's [keymap] binds both `{held}` and `{name}` to `{chord}`, and \
+             only one menu item can hold a shortcut - which of them the key reaches is not \
+             something Zeno decides. None of [keymap] was applied. Give one of them a \
+             different chord.{}",
+            if spelling == chord {
+                String::new()
+            } else {
+                format!(" (`{spelling}` and `{chord}` are the same chord.)")
+            }
+        ));
+    }
+    if text.contains_key(&binding) {
+        return Err(format!(
+            "the config file binds `{name}` to `{chord}` in [keymap] and gives the same \
+             chord bytes to send in [text], and the menu takes it first - so the [text] \
+             line would never fire. None of [keymap] was applied. Give one of them a \
+             different chord."
+        ));
+    }
+    if let Some((.., cost)) =
+        TEXT_EDITING.iter().find(|(key, modifiers, ..)| Binding::new(*key, *modifiers) == binding)
+    {
+        return Err(format!(
+            "the config file binds `{name}` to `{chord}`, which is how every pane does \
+             {cost}. A menu shortcut is offered the key first, so taking this one stops \
+             that working in every shell in the window and nothing on screen would connect \
+             the two. None of [keymap] was applied. Give `{name}` a different chord, or \
+             put `{chord}` in [text] to say what it should send instead."
+        ));
+    }
+    Ok(parsed)
 }
 
 fn flatten_keymap_entries(block: &toml::Table) -> Vec<(String, &Value)> {
@@ -2451,7 +2527,7 @@ fn read_keymap_action(name: &str, section: &str) -> Result<Action, String> {
         ),
         _ if bare != short && Action::parse(bare).is_some() => format!(
             "`{name}` in the config file's [{section}] gives `core.{bare}` an argument, and \
-                 Zeno's actions take none. None of [{section}] was applied. Write it as \
+                 the string form takes none. None of [{section}] was applied. Write it as \
                  `core.{bare}`."
         ),
         Some(ours) => format!(
@@ -2485,7 +2561,7 @@ fn plugin_word(word: &str, allow_hyphen: bool) -> bool {
 fn give_up_taken_defaults(
     bindings: &mut Bindings,
     named: &BTreeSet<Action>,
-    claimed: &BTreeMap<Binding, (TakenBy, String, String)>,
+    claimed: &KeymapChords,
     text: &BTreeMap<Binding, Vec<u8>>,
 ) -> Vec<GivenUp> {
     let taken: Vec<GivenUp> = bindings
