@@ -120,6 +120,7 @@ pub(crate) fn receive(socket: &UnixStream, count: usize) -> io::Result<Vec<Owned
 mod tests {
     use std::io::{Read as _, Write as _};
     use std::os::fd::AsFd;
+    use std::time::Duration;
 
     use super::*;
 
@@ -148,6 +149,47 @@ mod tests {
         let mut read = [0u8; 5];
         kept.read_exact(&mut read).unwrap();
         assert_eq!(&read, b"hello");
+    }
+
+    /// A new daemon still reading one pane's scrollback has left no room for the next pane's
+    /// terminal, which macOS answers with an error where plain bytes would wait.
+    #[test]
+    fn descriptors_wait_for_room_in_a_full_socket() {
+        let (sending, mut receiving) = UnixStream::pair().unwrap();
+        let buffered = fill(&sending);
+        let file = std::fs::File::open("/dev/null").unwrap();
+        let sender = std::thread::spawn(move || send(&sending, &[file.as_fd()]));
+        // Long enough for the send to meet the full socket; a slower thread only tests less.
+        std::thread::sleep(Duration::from_millis(100));
+        receiving.read_exact(&mut vec![0; buffered]).unwrap();
+        sender.join().unwrap().unwrap();
+        assert_eq!(receive(&receiving, 1).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_full_socket_nobody_reads_ends_the_send_at_its_write_timeout() {
+        let (sending, _receiving) = UnixStream::pair().unwrap();
+        fill(&sending);
+        sending.set_write_timeout(Some(Duration::from_millis(50))).unwrap();
+        let file = std::fs::File::open("/dev/null").unwrap();
+        let error = send(&sending, &[file.as_fd()]).unwrap_err();
+        assert!(
+            matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut),
+            "{error}"
+        );
+    }
+
+    /// Writes until `socket` has no room for another byte, and says how many went.
+    fn fill(mut socket: &UnixStream) -> usize {
+        socket.set_nonblocking(true).unwrap();
+        let mut buffered = 0;
+        for size in [512, 1] {
+            while let Ok(wrote) = socket.write(&vec![0; size]) {
+                buffered += wrote;
+            }
+        }
+        socket.set_nonblocking(false).unwrap();
+        buffered
     }
 
     #[test]
