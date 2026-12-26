@@ -430,6 +430,11 @@ answered, a draft holds its wake until cleared, a post after `/new` reaches the 
 on resume, a post reaches it at work, and its plugin's hooks hand a sandboxed Codex what it was sent. Each harness
 with an adapter gets a tier of its own (MIP-5), since each reaches a different vendor with a different login.
 
+`./dev --agy` is the same for the Antigravity installed here, and reaches Google: a pane with
+`extras/harnesses/agy`'s hooks and status line and one without read working and then idle, and both compact through
+the daemon. A message posted to an idle Antigravity is rung and answered, and its session comes back after a restart
+of its pane and one of the daemon. It runs on `gemini-4-hydrogen-low`, or on the model `ZENO_AGY_MODEL` names.
+
 `./dev --opencode` is the same for OpenCode, on a free model, `opencode/big-pickle`, with each pane's data and
 config in scratch and no credential in reach: a pane with `extras/harnesses/opencode`'s plugin and one without read
 working and then idle, and a message posted to an idle OpenCode is rung and answered. OpenCode's free models refuse
