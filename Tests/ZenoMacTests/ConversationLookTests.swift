@@ -187,6 +187,43 @@ struct ConversationLookTests {
       "what is typed runs past the pane's edge")
   }
 
+  @Test(
+    "a narrow conversation keeps Recommended on one line from 160 pt wide",
+    arguments: [120.0, 200.0])
+  func recommendedLabelStaysOnOneLine(width: Double) throws {
+    struct Probe: View {
+      @FocusState var focus: Int?
+      let width: Double
+      var body: some View {
+        AnswerButtons(
+          answers: ["Keep the current daemon and migrate later", "Start fresh"],
+          picked: nil, recommended: 0, enabled: true, focus: $focus, focusing: { $0 },
+          onPick: { _ in }, onTabOut: { _ in }
+        )
+        .frame(width: width)
+        .inPaneLook(PaneLookBoard.shared)
+      }
+    }
+    let host = NSHostingView(rootView: Probe(width: width))
+    host.frame = NSRect(x: 0, y: 0, width: width, height: 200)
+    let window = NSWindow(
+      contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+
+    let recommended = host.descendants(NSTextField.self).first { $0.stringValue == "Recommended" }
+    if let recommended {
+      #expect(recommended.frame.height < 24, "at \(width), got \(recommended.frame)")
+      #expect(recommended.frame.maxX <= width + 0.5, "at \(width), got \(recommended.frame)")
+    }
+    let fitting = host.fittingSize
+    #expect(fitting.width <= width + 1, "at \(width), fitting width was \(fitting.width)")
+    #expect(
+      fitting.height > 40 && fitting.height < 140,
+      "at \(width), fitting height was \(fitting.height)")
+  }
+
   private func scrollViews(in view: NSView) -> [NSScrollView] {
     view.subviews.flatMap { ($0 as? NSScrollView).map { [$0] } ?? scrollViews(in: $0) }
   }
