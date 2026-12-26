@@ -1038,7 +1038,7 @@ impl<'a> Pass<'a> {
                 && within_coverage
                 && interior.contains(&rect)
                 && self.is_clear(&rect, layer));
-        if fits && stack.expanded && !editor {
+        if fits && stack.expanded {
             let mut candidate = *state;
             note_shown(&mut candidate, &rect, stack.position);
             if self.fold_rect_for(stack, interior, candidate).is_none() {
@@ -1048,7 +1048,7 @@ impl<'a> Pass<'a> {
                     rect = shrunk;
                     size = Size { width_pt: rect.width_pt, height_pt: rect.height_pt };
                     clamped = true;
-                } else {
+                } else if !editor {
                     fits = false;
                 }
             }
@@ -1167,37 +1167,45 @@ impl<'a> Pass<'a> {
             if self.fold_rect_for(stack, interior, candidate).is_some() {
                 return folded;
             }
-            if shown.len() == 1 && layer_of(&cards[shown[0].0]) != Layer::Editor {
+            if shown.len() == 1 {
                 let (index, size, _) = shown[0];
+                let card = &cards[index];
                 let x = horizontal(stack.position, interior, size.width_pt);
                 let pill_w = size.width_pt.max(FOLD_MIN_WIDTH_PT).min(interior.width_pt);
                 let pill_h = FOLD_HEIGHT_PT.min(interior.height_pt);
                 let pill_x = horizontal(stack.position, interior, pill_w);
-                let pill = Rect::new(pill_x, candidate.end_pt + gap, pill_w, pill_h);
-                let blocker_top = self
-                    .taken
-                    .iter()
-                    .filter(|taken| taken.layer <= stack.layer && taken.rect.overlaps(&pill))
-                    .map(|taken| taken.rect.y_pt)
-                    .fold(f64::INFINITY, f64::min);
-                if blocker_top.is_finite() {
-                    let max_bottom = blocker_top - pill_h - gap;
-                    let max_height = 2.0 * (max_bottom - interior.center_y());
-                    if max_height >= LEAST_CUT_PT && max_height + EPSILON < size.height_pt {
-                        let shrunk = Rect::new(
-                            x,
-                            interior.center_y() - max_height / 2.0,
-                            size.width_pt,
-                            max_height,
-                        );
-                        if interior.contains(&shrunk)
-                            && self.is_clear(&shrunk, layer_of(&cards[index]))
-                        {
-                            shown[0].1.height_pt = max_height;
-                            shown[0].2 = true;
-                            state.used_pt = max_height;
-                            continue;
-                        }
+                let held_y = (layer_of(card) == Layer::Editor)
+                    .then(|| self.last_rect.get(&card.id).map(|last| last.y_pt))
+                    .flatten();
+                let min_top = held_y.unwrap_or(interior.y_pt);
+                let mut limit = interior.bottom();
+                for taken in &self.taken {
+                    if taken.layer <= stack.layer
+                        && taken.rect.x_pt < pill_x + pill_w
+                        && taken.rect.right() > pill_x
+                        && taken.rect.y_pt >= min_top + LEAST_CUT_PT + gap
+                        && taken.rect.y_pt < limit
+                    {
+                        limit = taken.rect.y_pt;
+                    }
+                }
+                let max_bottom = limit - pill_h - gap;
+                let (top, max_height) = if let Some(y) = held_y {
+                    (y, max_bottom - y)
+                } else {
+                    let h = 2.0 * (max_bottom - interior.center_y());
+                    (interior.center_y() - h / 2.0, h)
+                };
+                if max_height >= LEAST_CUT_PT && max_height + EPSILON < size.height_pt {
+                    let shrunk = Rect::new(x, top, size.width_pt, max_height);
+                    if interior.contains(&shrunk)
+                        && (layer_of(card) == Layer::Editor
+                            || self.is_clear(&shrunk, layer_of(card)))
+                    {
+                        shown[0].1.height_pt = max_height;
+                        shown[0].2 = true;
+                        state.used_pt = max_height;
+                        continue;
                     }
                 }
             }
@@ -1245,33 +1253,35 @@ impl<'a> Pass<'a> {
         let pill_h = FOLD_HEIGHT_PT.min(interior.height_pt);
         let pill_x = horizontal(stack.position, interior, pill_w);
         let up = grows_up(stack.position);
-        let pill_y = if up { rect.y_pt - gap - pill_h } else { rect.bottom() + gap };
-        let pill = Rect::new(pill_x, pill_y, pill_w, pill_h);
         let shrunk = if up {
-            let blocker_bottom = self
-                .taken
-                .iter()
-                .filter(|taken| taken.layer <= stack.layer && taken.rect.overlaps(&pill))
-                .map(|taken| taken.rect.bottom())
-                .fold(f64::NEG_INFINITY, f64::max);
-            if !blocker_bottom.is_finite() {
-                return None;
+            let mut limit = interior.y_pt;
+            for taken in &self.taken {
+                if taken.layer <= stack.layer
+                    && taken.rect.x_pt < pill_x + pill_w
+                    && taken.rect.right() > pill_x
+                    && taken.rect.bottom() <= rect.bottom() - LEAST_CUT_PT - gap
+                    && taken.rect.bottom() > limit
+                {
+                    limit = taken.rect.bottom();
+                }
             }
-            let min_top = blocker_bottom + pill_h + gap;
+            let min_top = limit + pill_h + gap;
             let height = rect.bottom() - min_top;
             (height >= LEAST_CUT_PT && height + EPSILON < rect.height_pt)
                 .then(|| Rect::new(rect.x_pt, min_top, rect.width_pt, height))?
         } else {
-            let blocker_top = self
-                .taken
-                .iter()
-                .filter(|taken| taken.layer <= stack.layer && taken.rect.overlaps(&pill))
-                .map(|taken| taken.rect.y_pt)
-                .fold(f64::INFINITY, f64::min);
-            if !blocker_top.is_finite() {
-                return None;
+            let mut limit = interior.bottom();
+            for taken in &self.taken {
+                if taken.layer <= stack.layer
+                    && taken.rect.x_pt < pill_x + pill_w
+                    && taken.rect.right() > pill_x
+                    && taken.rect.y_pt >= rect.y_pt + LEAST_CUT_PT + gap
+                    && taken.rect.y_pt < limit
+                {
+                    limit = taken.rect.y_pt;
+                }
             }
-            let max_bottom = blocker_top - pill_h - gap;
+            let max_bottom = limit - pill_h - gap;
             let height = max_bottom - rect.y_pt;
             (height >= LEAST_CUT_PT && height + EPSILON < rect.height_pt)
                 .then(|| Rect::new(rect.x_pt, rect.y_pt, rect.width_pt, height))?
