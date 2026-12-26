@@ -1018,15 +1018,17 @@ fn expanded_stacks_keep_a_clear_hide_pill_around_reservations() {
         let mut measured = geometry(vec![], &[("tall", 300.0, 600.0), ("second", 300.0, 120.0)]);
         measured.safe_rect = Rect::new(0.0, 0.0, 800.0, 600.0);
         measured.reserved = vec![Reserved { rect: obstacle, layer: Layer::Editor }];
+        // Make "tall" newest (sequence 2) so it is placed first and must shrink around the obstacle.
         let cards = [
-            inside("tall", WINDOW_TARGET, position, 1),
-            inside("second", WINDOW_TARGET, position, 2),
+            inside("tall", WINDOW_TARGET, position, 2),
+            inside("second", WINDOW_TARGET, position, 1),
         ];
-        let collapsed = place(&measured, &cards);
+        let mut placer = Placer::default();
+        let collapsed = placer.place(&measured, &cards, &Limits::default());
         let stack = collapsed.folds[0].stack.clone();
         measured.expanded_stacks = vec![stack];
 
-        let expanded = place(&measured, &cards);
+        let expanded = placer.place(&measured, &cards, &Limits::default());
         assert_eq!(
             expanded.folds.len(),
             1,
@@ -1043,12 +1045,33 @@ fn expanded_stacks_keep_a_clear_hide_pill_around_reservations() {
             "{position:?}: fold pill {:?} escapes safe rect",
             fold.rect
         );
-        let shown: Vec<_> =
-            expanded.placements.iter().filter(|p| p.presentation == Presentation::Shown).collect();
-        assert_eq!(shown.len(), 1, "{position:?}: first card should still show");
-        let card_rect = shown[0].rect.expect("shown card has a rect");
-        assert!(!card_rect.overlaps(&fold.rect), "{position:?}: fold pill overlaps shown card");
-        assert!(!card_rect.overlaps(&obstacle), "{position:?}: shown card overlaps obstacle");
+        let tall_rect = rect(&expanded, "tall");
+        assert_eq!(placement(&expanded, "second").presentation, Presentation::Folded);
+        assert!(!tall_rect.overlaps(&fold.rect), "{position:?}: fold pill overlaps shown card");
+        assert!(!tall_rect.overlaps(&obstacle), "{position:?}: shown card overlaps obstacle");
         assert_eq!(fold.hidden, 1, "{position:?}: folded second card must be counted");
+
+        // Focusing the tall card (promoting it to Editor) and relayouting must keep its anchored
+        // edge AND keep the Hide pill clear of the reservation.
+        measured.focused_card = Some("tall".into());
+        let focused = placer.place(&measured, &cards, &Limits::default());
+        assert_eq!(
+            focused.folds.len(),
+            1,
+            "{position:?}: focusing the tall card must not drop the expanded Hide pill"
+        );
+        let focused_fold = &focused.folds[0];
+        let focused_tall = rect(&focused, "tall");
+        assert!(!focused_fold.rect.overlaps(&obstacle), "{position:?}: focused fold hits obstacle");
+        assert!(
+            !focused_tall.overlaps(&focused_fold.rect),
+            "{position:?}: focused fold overlaps card"
+        );
+        assert!(measured.safe_rect.contains(&focused_fold.rect));
+        if matches!(position, Position::BottomRight) {
+            assert_eq!(focused_tall.bottom(), tall_rect.bottom());
+        } else {
+            assert_eq!(focused_tall.y_pt, tall_rect.y_pt);
+        }
     }
 }
