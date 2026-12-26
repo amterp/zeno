@@ -434,14 +434,14 @@ impl Session {
             Request::SetFloating(set) => self.set_floating(&set),
             Request::Adopt(adopt) => self.adopt_helper(adopt),
             Request::ParentClosed(closed) => self.parent_closed(&closed, None, clock::now_ms()),
-            Request::IdleTabs(ask) => self.idle_tabs(ask),
+            Request::IdleTabs(ask) => self.idle_tabs(&ask),
             _ => Reply::unsupported(),
         };
         self.state_changed();
         tab_part_reply(reply)
     }
 
-    fn idle_tabs(&mut self, ask: proto::tab_part_request::IdleTabs) -> Reply {
+    fn idle_tabs(&mut self, ask: &proto::tab_part_request::IdleTabs) -> Reply {
         for expected in &ask.expected {
             if let Some(refused) = self.changed_since(Some(expected)) {
                 return refused;
