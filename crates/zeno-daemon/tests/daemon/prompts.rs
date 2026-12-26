@@ -288,6 +288,7 @@ fn a_first_prompt_is_kept_when_restarting_the_agent_ends_its_run_command() {
     let restart = proto::pane_request::Restart {
         pane: "p1".to_string(),
         env: std::collections::HashMap::new(),
+        refuse_with_draft: false,
     };
     expect(
         &mut control,
@@ -330,6 +331,7 @@ fn prompt_held_after_a_failed_restart() -> (Daemon, Control) {
     let restart = proto::pane_request::Restart {
         pane: "p1".to_string(),
         env: std::collections::HashMap::new(),
+        refuse_with_draft: false,
     };
     expect(
         &mut control,

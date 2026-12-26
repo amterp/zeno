@@ -36,4 +36,39 @@ struct RestartQuestionTests {
     #expect(RestartQuestion.asks(PaneAgent(state: "idle"), optionHeld: true))
     #expect(RestartQuestion.asks(nil, optionHeld: false))
   }
+
+  @Test("a draft confirmation explains that the unsent typed text will be discarded")
+  func draftBodyExplainsTypedText() {
+    let body = RestartQuestion.body(hasDraft: true)
+    #expect(body.contains("not sent"))
+    #expect(body.contains("discards"))
+  }
+
+  @Test(
+    "restartAgent reports a prompt draft without treating it as a generic refusal", .ownsTheSeam)
+  @MainActor func restartAgentReportsPromptDraft() async {
+    let recorder = seam(
+      RecordingDispatcher { request in
+        guard case .restartAgent(let restart) = request.payload else { return nil }
+        var restarted = Zeno_Restarted()
+        restarted.paneID = restart.paneID
+        restarted.promptHasDraft = restart.refuseWithDraft
+        return .restarted(restarted)
+      })
+    var checked: Core.RestartOutcome?
+    Core.restartAgent(
+      daemonID: "local", paneID: "p1", window: "window-1", refuseWithDraft: true
+    ) { checked = $0 }
+    await settled()
+    #expect(checked == .promptHasDraft)
+    #expect(recorder.requests.last?.restartAgent.refuseWithDraft == true)
+
+    var forced: Core.RestartOutcome?
+    Core.restartAgent(
+      daemonID: "local", paneID: "p1", window: "window-1", refuseWithDraft: false
+    ) { forced = $0 }
+    await settled()
+    #expect(forced == .restarted)
+    #expect(recorder.requests.last?.restartAgent.refuseWithDraft == false)
+  }
 }
