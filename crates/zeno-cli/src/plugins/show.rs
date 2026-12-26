@@ -82,7 +82,7 @@ fn as_json(target: &Target, plugin: &proto::PluginDescription) -> Value {
             use proto::plugin_link_rule::Target;
             let mut entry = json!({
                 "id": rule.id, "pattern": rule.pattern, "priority": rule.priority,
-                "preview": rule.preview,
+                "preview": rule.preview, "preview_kind": preview_kind(rule),
             });
             match &rule.target {
                 Some(Target::Url(url)) => entry["url"] = json!(url),
@@ -109,6 +109,16 @@ fn as_json(target: &Target, plugin: &proto::PluginDescription) -> Value {
     })
 }
 
+fn preview_kind(rule: &proto::PluginLinkRule) -> Option<&'static str> {
+    if rule.overlay_preview.as_ref().is_some_and(|preview| preview.loads) {
+        Some("function")
+    } else if rule.preview.is_some() || rule.overlay_preview.is_some() {
+        Some("fixed")
+    } else {
+        None
+    }
+}
+
 fn render(plugin: &proto::PluginDescription) -> String {
     let mut lines = Vec::new();
     if let Some(report) = &plugin.report {
@@ -127,7 +137,9 @@ fn render(plugin: &proto::PluginDescription) -> String {
             Some(proto::plugin_link_rule::Target::Action(action)) => action,
             None => "",
         };
-        lines.push(format!("  link rule {} · {} → {}", rule.id, rule.pattern, target));
+        let preview =
+            preview_kind(rule).map_or_else(String::new, |kind| format!(" · preview: {kind}"));
+        lines.push(format!("  link rule {} · {} → {}{preview}", rule.id, rule.pattern, target));
     }
     if let Some(manifest) = &plugin.manifest_toml {
         lines.push(format!("\n--- plugin.toml ---\n{manifest}"));
