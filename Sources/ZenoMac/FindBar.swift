@@ -65,22 +65,22 @@ struct FindBarLayout: Equatable {
 
 /// Labels and tooltips for the find bar's icon buttons.
 enum FindBarControl: CaseIterable {
-  case previous
-  case next
+  case above
+  case below
   case close
 
   var label: String {
     switch self {
-    case .previous: "Previous match"
-    case .next: "Next match"
+    case .above: "Match above"
+    case .below: "Match below"
     case .close: "Close find"
     }
   }
 
   var symbol: String {
     switch self {
-    case .previous: "chevron.up"
-    case .next: "chevron.down"
+    case .above: "chevron.up"
+    case .below: "chevron.down"
     case .close: "xmark"
     }
   }
@@ -141,16 +141,16 @@ struct FindBarView: View {
         if layout.showButtons {
           // Never focusable, with Full Keyboard Access on too: a button holding the keyboard is
           // typing that goes nowhere, and the field is the only thing here anybody types into.
-          Button(action: { onArrow(true) }) { Image(systemName: FindBarControl.previous.symbol) }
+          Button(action: { onArrow(true) }) { Image(systemName: FindBarControl.above.symbol) }
             .buttonStyle(FindButtonStyle())
             .focusable(false)
-            .help(FindBarControl.previous.label)
-            .accessibilityLabel(FindBarControl.previous.label)
-          Button(action: { onArrow(false) }) { Image(systemName: FindBarControl.next.symbol) }
+            .help(FindBarControl.above.label)
+            .accessibilityLabel(FindBarControl.above.label)
+          Button(action: { onArrow(false) }) { Image(systemName: FindBarControl.below.symbol) }
             .buttonStyle(FindButtonStyle())
             .focusable(false)
-            .help(FindBarControl.next.label)
-            .accessibilityLabel(FindBarControl.next.label)
+            .help(FindBarControl.below.label)
+            .accessibilityLabel(FindBarControl.below.label)
           Button(action: onClose) { Image(systemName: FindBarControl.close.symbol) }
             .buttonStyle(FindButtonStyle())
             .focusable(false)
@@ -159,7 +159,6 @@ struct FindBarView: View {
         }
       }
       .padding(layout.innerPadding)
-      .frame(maxWidth: layout.maxBarWidth)
       .background(.background)
       .clipShape(RoundedRectangle(cornerRadius: 8))
       .shadow(radius: 4)

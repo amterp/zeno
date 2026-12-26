@@ -52,6 +52,13 @@ struct FindTests {
     }
     bar.toggle(over: pane)
     await until("the bar to say it is in its pane's corner") { isAtTheRightEdge() }
+    pane.setFrameSize(NSSize(width: 1000, height: 300))
+    await until("the bar to stay compact in a wide pane") {
+      root.layoutSubtreeIfNeeded()
+      let body = root.convert(pane.content.view.bounds, from: pane.content.view)
+      guard let drawn = bar.frame(in: root) else { return false }
+      return abs(drawn.maxX - (body.maxX - 8)) < 1 && drawn.width > 200 && drawn.width < 450
+    }
     pane.setFrameSize(NSSize(width: 380, height: 300))
     await until("the bar to follow its pane's edge") { isAtTheRightEdge() }
 
@@ -221,8 +228,8 @@ struct FindTests {
     bar.stepArrow(up: false)
     #expect(surface.navigations == [true, false])
 
-    #expect(FindBarControl.previous.label == "Previous match")
-    #expect(FindBarControl.next.label == "Next match")
+    #expect(FindBarControl.above.label == "Match above")
+    #expect(FindBarControl.below.label == "Match below")
     #expect(FindBarControl.close.label == "Close find")
     #expect(Set(FindBarControl.allCases.map(\.label)).count == 3)
   }
