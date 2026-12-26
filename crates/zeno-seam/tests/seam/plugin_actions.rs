@@ -18,6 +18,9 @@ const INIT: &str = r#"
 zeno.action("whoami", { title = "Who asked" }, function(ctx)
   return { text = ctx.caller_pane and ctx.caller_pane.pane or "nobody" }
 end)
+zeno.action("spin", { title = "Spin" }, function()
+  while true do end
+end)
 zeno.action("ask", { title = "Ask", interactive = true }, function()
   local color = ui.pick{ title = "Which color?", options = { "red", "green" } }
   local name = ui.input{ title = "Name it", placeholder = "a name" }
@@ -329,6 +332,17 @@ fn selected_text_reaches_only_the_action_that_asks_for_it() {
     let refused = run_over("fixture.quote", &too_much);
     assert!(reason(&refused).contains("over the 256 KiB"), "{}", reason(&refused));
     assert_eq!(note(run_over("fixture.nosy", &too_much)), "nil");
+}
+
+#[test]
+fn a_window_sees_where_an_action_ran_out_of_budget() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = window_with_the_plugin();
+
+    let answer = run("fixture.spin");
+    let problem = reason(&answer);
+    assert!(problem.contains("init.lua:6") && problem.contains("fixture.spin"), "{problem}");
+    assert!(!problem.contains("Run with arguments"), "{problem}");
 }
 
 #[test]

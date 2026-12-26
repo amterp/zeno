@@ -214,6 +214,7 @@ end)
     let (exit, error) = said(bench.runtime.answer_prompt(prompt.id, Some(text("go"))));
     assert_eq!(exit, 1);
     assert!(error.contains("ran past its budget"), "{error}");
+    assert!(error.contains("init.lua:4") && error.contains("subject.spin"), "{error}");
 }
 
 #[test]
