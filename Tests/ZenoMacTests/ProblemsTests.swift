@@ -176,4 +176,23 @@ struct ProblemsTests {
     #expect(remedied == [darkPane()])
     #expect(remedied.first?.remedy?.request.reattachPane.paneID == "p1w3r07bsd")
   }
+
+  @MainActor
+  @Test("backtick spans render as monospaced code without raw backticks")
+  func backtickSpansRenderAsCode() throws {
+    let formatted = ProblemsView.formatDetail(
+      "Run `zeno pane reattach --pane p1` and check `bridge.ended`.")
+    #expect(formatted.string == "Run zeno pane reattach --pane p1 and check bridge.ended.")
+    #expect(!formatted.string.contains("`"))
+
+    let cmdRange = (formatted.string as NSString).range(of: "zeno pane reattach --pane p1")
+    let font = try #require(
+      formatted.attribute(.font, at: cmdRange.location, effectiveRange: nil) as? NSFont)
+    #expect(font.fontDescriptor.symbolicTraits.contains(.monoSpace))
+    #expect(
+      formatted.attribute(.backgroundColor, at: cmdRange.location, effectiveRange: nil) != nil)
+
+    let unmatched = ProblemsView.formatDetail("A lone ` stays put.")
+    #expect(unmatched.string == "A lone ` stays put.")
+  }
 }
