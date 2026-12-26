@@ -59,6 +59,7 @@ TESTS = {
         "tools/install-release", "tools/install-bundle", "tools/install-bundle-test.py"),
     "tools/install-bundle-test.py": ("tools/install-bundle",),
     "tools/upgrade-test-test.py": ("tools/upgrade-test",),
+    "tools/live-checks-test.py": ("tools/live-checks",),
     "tools/install-main-test.py": (
         "tools/install-main", "tools/install-bundle", "tools/install-bundle-test.py"),
     "tools/qa/findings-test.py": (

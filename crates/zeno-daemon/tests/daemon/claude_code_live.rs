@@ -147,7 +147,7 @@ fn live_daemon() -> Option<(Daemon, Vec<String>)> {
     }
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    let daemon = daemon_with(&environment);
+    let daemon = daemon_for_harness(&environment);
     std::fs::create_dir_all(daemon.root().join("project")).unwrap();
     let arguments = arguments.iter().map(|argument| quoted(argument)).collect();
     Some((daemon, arguments))

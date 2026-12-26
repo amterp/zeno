@@ -440,6 +440,11 @@ config in scratch and no credential in reach: a pane with `extras/harnesses/open
 working and then idle, and a message posted to an idle OpenCode is rung and answered. OpenCode's free models refuse
 anything before 1.18, so the tier says so on an older one, and `ZENO_OPENCODE_BINARY` names a newer one than the `PATH` holds.
 
+**`tools/live-checks` runs those four tiers against the newest version of each harness**, each installed in a
+directory of its own under `~/.local/state/zeno-live-checks`, so the copy a person uses is never touched. It is made
+to run on a schedule: a tier that fails twice files a card, or comments on the one still open for that harness, and a
+pass records the version it passed on in `results.json` (`docs/testing.md`).
+
 `./dev --perf` and `./dev --latency` are out of the gate too: the first measures the per-unit budgets
 against a checked-in baseline and fails on regression, the second times input-to-glyph with `crates/zeno-latency`:
 a keystroke through zeno-daemon, read off the pane's stream directly and through the real bridge drawing from it,

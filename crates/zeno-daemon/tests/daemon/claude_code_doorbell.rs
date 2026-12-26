@@ -55,7 +55,7 @@ fn a_brief_posted_to_a_new_claude_pane_is_rung_read_whole_and_answered() {
     }
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    let daemon = daemon_with(&environment);
+    let daemon = daemon_for_harness(&environment);
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
 
@@ -241,7 +241,7 @@ fn a_new_claude_prompt_draws_what_nobody_typed_faint() {
     }
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    let daemon = daemon_with(&environment);
+    let daemon = daemon_for_harness(&environment);
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
     let project = daemon.root().join("fresh");
@@ -311,7 +311,7 @@ fn a_post_reaches_claude_code_mid_turn() {
     let environment = environment();
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    let daemon = daemon_with(&environment);
+    let daemon = daemon_for_harness(&environment);
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
     let project =
@@ -407,7 +407,7 @@ fn a_burst_of_wakes_from_several_groups_leaves_claude_codes_composer_empty() {
     let environment = environment();
     let environment: Vec<_> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    let daemon = daemon_with(&environment);
+    let daemon = daemon_for_harness(&environment);
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
     let hooks: serde_json::Value = serde_json::from_str(include_str!(

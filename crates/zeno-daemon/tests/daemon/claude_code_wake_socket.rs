@@ -313,7 +313,7 @@ fn claude_code_wake_socket_delivers_holds_or_refuses_as_recorded() {
     }
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    let daemon = daemon_with(&environment);
+    let daemon = daemon_for_harness(&environment);
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
 
@@ -508,7 +508,7 @@ fn two_claude_sessions_exchange_messages_through_the_daemon() {
     }
     let environment: Vec<(&str, &str)> =
         environment.iter().map(|(name, value)| (*name, value.as_str())).collect();
-    let daemon = daemon_with(&environment);
+    let daemon = daemon_for_harness(&environment);
     let mut control = daemon.connect();
     let mut input = Input::connect(daemon.socket_path());
 
