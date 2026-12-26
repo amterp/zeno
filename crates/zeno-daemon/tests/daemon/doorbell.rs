@@ -15,7 +15,6 @@ use crate::pushed_plugins::configure_policies;
 use crate::support::*;
 use proto::msg_answer::{self, Answer};
 use proto::msg_request::{self, Request as Asked};
-use proto::pane_request;
 use proto::request::Service;
 use serde_json::{Value, json};
 use zeno_harness::{Input, PATIENCE};
@@ -4979,7 +4978,7 @@ fn a_helper_at_work_outlives_its_parent_until_it_is_idle() {
         );
     }
 
-    let confirmed = pane(pane_request::Request::Close(pane_request::Close {
+    let confirmed = pane(proto::pane_request::Request::Close(proto::pane_request::Close {
         pane: "p1".into(),
         accepted_helpers: vec!["p2".into()],
         ..Default::default()
@@ -5053,7 +5052,7 @@ fn close_after_turn_waits_for_a_running_grandchild() {
     let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p3", proto::AgentState::Working);
-    let close = pane(pane_request::Request::Close(pane_request::Close {
+    let close = pane(proto::pane_request::Request::Close(proto::pane_request::Close {
         pane: "p1".into(),
         after_turn: true,
         ..Default::default()
