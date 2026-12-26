@@ -3,7 +3,7 @@ import Foundation
 // What a command line asked this launch to be. Out of the executable target because it is a
 // decision, and decisions in an entry point cannot be reached by a test (docs/testing.md).
 
-/// The three things a launch can be.
+/// What the app was asked to do.
 public enum LaunchRequest: Equatable {
   /// Show whatever the attached daemons hold. A bare `zeno`, and the ordinary case.
   case open
@@ -18,21 +18,46 @@ public enum LaunchRequest: Equatable {
   /// keystroke and that is not what somebody who double-clicked an app wants.
   case rendererCheck
 
-  /// A flag Zeno does not know.
-  ///
-  /// Its own case rather than being folded into `open`, because a mistyped flag that silently
-  /// opened an ordinary window is a flag nobody finds out did nothing.
+  case help
+
+  /// An unrecognized option or an extra positional argument.
   case unknown(String)
+
+  case missingValue(String)
 }
 
 /// Reads the arguments after the program name.
 public func launchRequest(arguments: [String]) -> LaunchRequest {
-  let arguments = withoutLaunchOptions(arguments)
-  guard let first = arguments.first else { return .open }
-  if first == "--renderer-check" { return .rendererCheck }
-  // Anything else beginning with a dash is a flag, and Zeno has two.
-  if first.hasPrefix("-") { return .unknown(first) }
-  return .pane(first)
+  var arguments = arguments.makeIterator()
+  var request: LaunchRequest?
+  while let argument = arguments.next() {
+    switch argument {
+    case "--help", "-h":
+      return .help
+    case "--home", windowFlag, showFlag:
+      guard let value = arguments.next(), !value.isEmpty, !value.hasPrefix("-") else {
+        return .missingValue(argument)
+      }
+    case freshFlag, "--no-onboarding", Headless.flag:
+      continue
+    case "--renderer-check":
+      guard request == nil else { return .unknown(argument) }
+      request = .rendererCheck
+    default:
+      if isProcessSerialNumber(argument) { continue }
+      guard !argument.hasPrefix("-"), request == nil else { return .unknown(argument) }
+      request = .pane(argument)
+    }
+  }
+  return request ?? .open
+}
+
+/// Launch Services can pass a process serial number along with the user's arguments.
+private func isProcessSerialNumber(_ argument: String) -> Bool {
+  guard argument.hasPrefix("-psn_") else { return false }
+  let parts = argument.dropFirst(5).split(separator: "_", omittingEmptySubsequences: false)
+  return parts.count == 2
+    && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }
 }
 
 /// Whether somebody asked for this window, rather than it being the one Zeno comes back to.
@@ -116,7 +141,7 @@ public func launchReopensEveryWindow(arguments: [String], environment: [String: 
 public func handOver(arguments: [String]) -> Core.WindowAsked? {
   let show = launchShow(arguments: arguments) ?? ""
   switch launchRequest(arguments: arguments) {
-  case .rendererCheck, .unknown:
+  case .rendererCheck, .help, .unknown, .missingValue:
     return nil
   case .pane(let pane):
     return Core.WindowAsked(name: "", show: pane, fresh: false, any: true)
@@ -131,25 +156,6 @@ public func handOver(arguments: [String]) -> Core.WindowAsked? {
   }
 }
 
-/// What `launchIsFresh` looks for, here so that the reader and the stripper cannot disagree.
 public let freshFlag = "--fresh"
 public let windowFlag = "--window"
 public let showFlag = "--show"
-
-/// The arguments with the options above taken out, so the rest reads as it did before they
-/// existed.
-///
-/// Both are about how this launch was arranged rather than about what it should do, which is
-/// why neither can reach `launchRequest`: a window opened by `zeno window new` still means
-/// "show whatever the daemons hold", and a bare `--fresh` left in would read as a flag Zeno
-/// does not know.
-private func withoutLaunchOptions(_ arguments: [String]) -> [String] {
-  var rest = arguments.filter { $0 != freshFlag && $0 != "--no-onboarding" && $0 != Headless.flag }
-  for flag in ["--home", windowFlag, showFlag] {
-    guard let at = rest.firstIndex(of: flag) else { continue }
-    // The flag and its value, or just the flag when nothing followed it - which then falls
-    // through to `.unknown` and is reported, rather than being silently dropped.
-    rest.removeSubrange(at..<min(at + 2, rest.count))
-  }
-  return rest
-}

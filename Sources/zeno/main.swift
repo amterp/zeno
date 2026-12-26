@@ -10,6 +10,13 @@ import ZenoRenderer
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+  private let request: LaunchRequest
+
+  init(request: LaunchRequest) {
+    self.request = request
+    super.init()
+  }
+
   /// Every window, from the first on.
   private var windows: WindowOpening?
   /// What asking window processes from before to quit came to, before the app ran.
@@ -196,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // daemons, starting its own if none answers, opens a socket per pane, and publishes the
       // whole view back - which is what builds the surfaces.
       let attached: Bool
-      switch launchRequest(arguments: Array(CommandLine.arguments.dropFirst())) {
+      switch request {
       case .open:
         let opened = Core.open()
         attached = zeno.opened(as: opened)
@@ -217,10 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         explainRendererCheck()
         zeno.showRendererCheck()
         attached = false
-      case .unknown(let flag):
-        explainUnknownFlag(flag)
-        NSApp.terminate(nil)
-        return
+      case .help, .unknown, .missingValue:
+        preconditionFailure("launch arguments must be checked before starting the app")
       }
       // After the window is up, so a save landing during launch cannot ask for a reload
       // before there is anything to repaint.
@@ -274,20 +279,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         """.utf8))
   }
 
-  /// A flag nobody reads is usually a misspelling of one somebody meant, so it is refused
-  /// rather than ignored - the same rule the config file already applies to its own keys.
-  private func explainUnknownFlag(_ flag: String) {
-    FileHandle.standardError.write(
-      Data(
-        """
-        zeno: \(flag) is not something Zeno reads, so nothing was opened.
-        Run `zeno` with no arguments for an ordinary window, `zeno w1:p1` to start \
-        the keyboard on a named pane, or `zeno --renderer-check` for a window with no \
-        daemon behind it.
-
-        """.utf8))
-  }
-
   /// A click on the Dock icon while the app runs: AppKit restores a minimised window itself, and
   /// with none open at all the app opens one (mip/0006-one-process.md, section 5).
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -308,6 +299,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
+let launched = Array(CommandLine.arguments.dropFirst())
+let request = launchRequest(arguments: launched)
+switch request {
+case .help:
+  print(
+    """
+    This executable opens the Zeno app.
+    For CLI help, run `~/.zeno/bin/zeno --help`, or `target/debug/zeno --help` in a checkout.
+    To try a checkout, use `tools/run-checkout` or run the app with `--headless` and its own `ZENO_HOME`.
+    """)
+  exit(0)
+case .unknown(let argument):
+  FileHandle.standardError.write(
+    Data(
+      "zeno: unexpected argument \(argument.debugDescription). Run with --help for usage.\n".utf8))
+  exit(2)
+case .missingValue(let option):
+  FileHandle.standardError.write(
+    Data("zeno: \(option) needs a value. Run with --help for usage.\n".utf8))
+  exit(2)
+case .open, .pane, .rendererCheck:
+  break
+}
+
 // Before anything asks where Zeno's files are, because everything reads it through the
 // environment and this is the one moment it can still be answered. A window opened by an older
 // `zeno window new` is started through LaunchServices, which hands over no environment, so the
@@ -316,7 +331,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 //
 // The environment wins where this process already has one, which is somebody who set it up
 // deliberately: a test, or a Zeno launched by hand.
-let launched = Array(CommandLine.arguments.dropFirst())
 if (ProcessInfo.processInfo.environment["ZENO_HOME"] ?? "").isEmpty,
   let home = launchHome(arguments: launched)
 {
@@ -358,7 +372,7 @@ if let asking = handOver(arguments: launched) {
 }
 
 let app = Headless.application()
-let delegate = AppDelegate()
+let delegate = AppDelegate(request: request)
 delegate.retiring = retiredAtLaunch
 app.delegate = delegate
 app.run()

@@ -28,6 +28,19 @@ func anUnknownFlagIsRefused() {
   #expect(launchRequest(arguments: ["--render-check"]) == .unknown("--render-check"))
 }
 
+@Test("help does not ask the running app for a window")
+func helpDoesNotLaunch() {
+  #expect(launchRequest(arguments: ["--help"]) == .help)
+  #expect(launchRequest(arguments: [Headless.flag, "--home", "/tmp/somewhere", "-h"]) == .help)
+  #expect(handOver(arguments: ["--help"]) == nil)
+}
+
+@Test("a launch option cannot consume the next flag as its value")
+func aLaunchOptionNeedsAValue() {
+  #expect(launchRequest(arguments: ["--window"]) == .missingValue("--window"))
+  #expect(launchRequest(arguments: ["--home", "--typo"]) == .missingValue("--home"))
+}
+
 @Test("an extra flag after a pane or renderer check is refused")
 func anUnknownFlagAfterTheRequestIsRefused() {
   #expect(launchRequest(arguments: ["p1", "--typo"]) == .unknown("--typo"))
