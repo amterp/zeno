@@ -278,7 +278,10 @@ Zeno's principles, adapted to that evidence:
   Esc mid-turn and the end of a typed `/compact` read idle from Codex's own reports, and a message posted to an idle
   Codex rings it and is answered.
   It runs with `codex`'s own login or `OPENAI_API_KEY`, trusts its scratch folders for the run only, and fails
-  saying which is missing when it has neither (`docs/observations/codex-0.154.0.md`). The gate still
+  saying which is missing when it has neither (`docs/observations/codex-0.154.0.md`). `--agy` does the same for
+  the Antigravity installed here, with `agy`'s own login, and also compacts it and resumes its session after both
+  restarts. Its panes start without `ZENO_DAEMON`, so an adapter installed for this user stays quiet and what a pane
+  reports is this checkout's. The gate still
   compiles the Linux daemons and lints their Linux code,
   so what `--linux` alone catches is behavior: dash as `/bin/sh`, `/proc`, `close_range`. That is the real line, and it is
   narrower than the one drawn when the backend was going to be faked.
