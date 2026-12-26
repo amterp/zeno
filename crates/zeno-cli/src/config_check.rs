@@ -46,7 +46,7 @@ pub(crate) fn run(
         Err(ReadError::Root(error)) if error.kind() == ErrorKind::NotFound && named_outright => {
             let trouble = Trouble::Refused(format!(
                 "there is no config file at {}. A window told to read that file raises a config \
-                 error. A new window starts with defaults. An open window keeps its settings.",
+                 error. Zeno starts with defaults. A running Zeno keeps its settings.",
                 path.display()
             ));
             return crate::report(&trouble, json, errors);
@@ -61,8 +61,8 @@ pub(crate) fn run(
                 .to_string()
             } else {
                 format!(
-                    "No config file at {}. A new window starts with defaults. An open window \
-                     keeps its settings.",
+                    "No config file at {}. Zeno starts with defaults. A running Zeno keeps its \
+                     settings.",
                     path.display()
                 )
             };
@@ -71,8 +71,8 @@ pub(crate) fn run(
         }
         Err(ReadError::Root(error)) => {
             let trouble = Trouble::Refused(format!(
-                "could not read the config file at {}: {error}. A new window starts with \
-                 defaults. An open window keeps its settings.",
+                "could not read the config file at {}: {error}. Zeno starts with defaults. \
+                 A running Zeno keeps its settings.",
                 path.display()
             ));
             return crate::report(&trouble, json, errors);
@@ -130,8 +130,8 @@ fn said(path: &Path, read: &Result<Config, String>, plugins_checked: bool, json:
     let mut said = match read {
         Err(refusal) => {
             format!(
-                "{} is refused. A new window starts with defaults. An open window keeps its \
-                 settings. {refusal}",
+                "{} is refused. Zeno starts with defaults. A running Zeno keeps its settings. \
+                 {refusal}",
                 path.display()
             )
         }
