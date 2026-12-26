@@ -290,14 +290,14 @@ Zeno's principles, adapted to that evidence:
   Code, Codex, Antigravity and OpenCode, each in a directory of its own, and runs that harness's tier against it. The
   copies a person uses are never touched. `ZENO_HARNESS_BIN` names the directory to the tests, whose panes then start
   shells that are not login ones, since a profile would put the person's copy first again. A tier that fails is run
-  once more. Failing twice files a card with the version and the tests that failed, or comments on the card still open
+  once more. A test that fails twice files a card with the version and the tests that failed, or comments on the card still open
   for that harness. What the tests printed stays in a log on the machine, because the board is public. A pass records
   its version in `results.json`. Installs, logs and results are in `~/.local/state/zeno-live-checks`, or where
   `ZENO_LIVE_CHECKS_HOME` says. Only one run goes at a time. To run it every Monday at 04:00, from the checkout to test:
 
-      zeno schedule add --cron '0 4 * * 1' --id live-checks --catch-up 3d -- /bin/zsh -lc tools/live-checks
+      zeno schedule add --cron '0 4 * * 1' --id live-checks --catch-up 3d -- /bin/zsh -lic tools/live-checks
 
-  The login shell is there for its `PATH`, which has to hold `cargo`, `rad`, `npm` and `kan`. A run tests whatever
+  The interactive login shell is there for its `PATH`, which has to hold `cargo`, `rad`, `npm` and `kan`. A run tests whatever
   that checkout has checked out, and leaves a card it filed uncommitted there.
 
   **A tier that measures time reads the machine before it judges one.** Everywhere else a loaded machine only

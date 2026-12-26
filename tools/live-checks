@@ -5,13 +5,13 @@ Each version is installed in a directory of its own, so the copy a person uses i
 the harness's live tier (`./dev --claude-code`, `--codex`, `--agy`, `--opencode`) runs against it from this
 checkout. Those tiers spend a few turns of a real model, on the login the machine already has.
 
-A tier that fails is run once more, since a model can fail one by itself. A second failure files a
+A tier that fails is run once more, since a model can fail one by itself. A second failure of a test files a
 card on the Kan board, or a comment on the card that is still open for that harness. The board is public,
 so the card names the tests that failed and leaves what they printed in a log on this machine. A
 pass is recorded with its version in results.json.
 
 It exits 0 when every harness passed, 1 when one failed, and 2 when something else kept a harness
-from being checked: an install, a build, or a card that could not be filed. What went wrong is on
+from being checked: an install, a build, a login, or a card that could not be filed. What went wrong is on
 stderr, which `zeno schedule` keeps and shows. A second run while one is going exits 0 at once.
 """
 
@@ -34,7 +34,10 @@ HOME = Path(os.environ.get("ZENO_LIVE_CHECKS_HOME") or Path.home() / ".local/sta
 AGY_CASK = "https://formulae.brew.sh/api/cask/antigravity-cli.json"
 NEEDED = ("cargo", "curl", "git", "kan", "npm", "rad")
 VERSION = re.compile(r"\d+\.\d+\.\d+")
-FAILED_TEST = re.compile(r"^test (\S+) \.\.\. FAILED$|^    ([a-z_0-9]+(?:::[a-z_0-9]+)+)$", re.MULTILINE)
+# cargo's own list of what failed, which ends its output: a tier prints its panes' screens above it.
+FAILED_TESTS = re.compile(r"^failures:\n((?:    \S+\n)+)\ntest result: FAILED", re.MULTILINE)
+# What every live tier says when it could not start, as with no login.
+NOT_CHECKED = "tier did not pass"
 
 
 class Unchecked(Exception):
@@ -56,7 +59,8 @@ HARNESSES = [
 
 def ran(*command, **options):
     """A command's output, once it succeeded."""
-    done = subprocess.run([str(part) for part in command], capture_output=True, text=True, **options)
+    # Python would otherwise close the jobserver that limits how many compilers cargo starts.
+    done = subprocess.run([str(part) for part in command], capture_output=True, text=True, close_fds=False, **options)
     if done.returncode:
         said = (done.stderr.strip() or done.stdout.strip()).splitlines()
         raise Unchecked(f"{command[0]} {command[1]} exited {done.returncode}: {said[-1] if said else 'it said nothing'}")
@@ -123,18 +127,28 @@ def environment(programs):
         # The version under test has to stay the one that was installed.
         "DISABLE_AUTOUPDATER": "1",
         "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+        "OPENCODE_DISABLE_AUTOUPDATE": "1",
+        # A person can have this name a copy of their own.
+        "ZENO_OPENCODE_BINARY": str(programs / "opencode"),
     }
 
 
 def tier_passes(harness, programs, log):
     with log.open("w") as output:
         return subprocess.run([str(CHECKOUT / "dev"), harness.flag], cwd=CHECKOUT, env=environment(programs),
-                              stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT).returncode == 0
+                              stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                              close_fds=False).returncode == 0
 
 
 def failed_tests(log):
-    found = FAILED_TEST.findall(log.read_text(errors="replace"))
-    return sorted({one or other for one, other in found})
+    """The tests that failed, once it is sure that they say something of the harness."""
+    said = log.read_text(errors="replace")
+    if NOT_CHECKED in said:
+        raise Unchecked(f"its tier could not start, as with no login; see {log}")
+    listed = FAILED_TESTS.findall(said)
+    if not listed:
+        raise Unchecked(f"its tier ended before a test failed; see {log}")
+    return listed[-1].split()
 
 
 def tools_are_here():
@@ -146,7 +160,8 @@ def tools_are_here():
 
 def builds():
     """Whether this checkout builds by itself, so that a tier that fails says something of its harness."""
-    if subprocess.run([str(CHECKOUT / "dev"), "--deps"], cwd=CHECKOUT, stdin=subprocess.DEVNULL).returncode:
+    if subprocess.run([str(CHECKOUT / "dev"), "--deps"], cwd=CHECKOUT, stdin=subprocess.DEVNULL,
+                      close_fds=False).returncode:
         raise Unchecked("./dev --deps failed in this checkout")
     ran("cargo", "test", "-p", "zeno-daemon", "-p", "zeno-cli", "--no-run", cwd=CHECKOUT)
 
@@ -162,7 +177,7 @@ def kan(*arguments):
 
 
 def file_card(harness, version, tests, commit, log):
-    named = "\n".join(f"- `{test}`" for test in tests) or "No test is named: the tier ended before one failed."
+    named = "\n".join(f"- `{test}`" for test in tests)
     what = (f"`./dev {harness.flag}` failed twice on {harness.name} {version}, at Zeno {commit}.\n\n{named}\n\n"
             f"What they printed is in `{log.name}`, among the logs `tools/live-checks` keeps on the machine that ran it.")
     open_card = next((card for card in json.loads(kan("list"))["cards"]
@@ -198,9 +213,10 @@ def check(harness, home, commit):
         record(home, harness, passed_version=version, passed_at=now, passed_commit=commit)
         print(f"{harness.name} {version}: passed")
         return True
+    tests = failed_tests(log)
     record(home, harness, failed_version=version, failed_at=now, failed_commit=commit)
     print(f"{harness.name} {version}: failed twice, see {log}", file=sys.stderr)
-    print(f"{harness.name} {version}: {file_card(harness, version, failed_tests(log), commit, log)}", file=sys.stderr)
+    print(f"{harness.name} {version}: {file_card(harness, version, tests, commit, log)}", file=sys.stderr)
     return False
 
 
