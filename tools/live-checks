@@ -209,11 +209,15 @@ def check(harness, home, commit):
     log.parent.mkdir(exist_ok=True)
     print(f"{harness.name} {version}: running ./dev {harness.flag}", flush=True)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    if tier_passes(harness, programs, log) or tier_passes(harness, programs, log):
+    first_log = log.with_suffix(".first.log")
+    if tier_passes(harness, programs, first_log) or tier_passes(harness, programs, log):
         record(home, harness, passed_version=version, passed_at=now, passed_commit=commit)
         print(f"{harness.name} {version}: passed")
         return True
-    tests = failed_tests(log)
+    failed_first = failed_tests(first_log)
+    tests = [test for test in failed_tests(log) if test in failed_first]
+    if not tests:
+        raise Unchecked(f"no test failed in both runs of its tier; see {first_log} and {log}")
     record(home, harness, failed_version=version, failed_at=now, failed_commit=commit)
     print(f"{harness.name} {version}: failed twice, see {log}", file=sys.stderr)
     print(f"{harness.name} {version}: {file_card(harness, version, tests, commit, log)}", file=sys.stderr)
