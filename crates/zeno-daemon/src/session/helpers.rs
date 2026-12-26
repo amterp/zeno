@@ -36,12 +36,15 @@ impl Session {
                 continue;
             };
             let busy = helper.body.terminal().is_some_and(|terminal| {
-                if record.harness.is_some() {
-                    record.rest.is_none() || !record.pending.is_empty()
-                } else {
-                    !terminal.has_shell_in_foreground()
-                        || terminal.io.screen().program_status.has_running_command()
-                }
+                terminal.io.discards().is_restarting()
+                    || self.awaits_a_restarted_agent(&record.pane)
+                    || !record.pending.is_empty()
+                    || if record.harness.is_some() {
+                        record.rest.is_none()
+                    } else {
+                        !terminal.has_shell_in_foreground()
+                            || terminal.io.screen().program_status.has_running_command()
+                    }
             });
             let label = record.name_or_callsign().unwrap_or(&record.pane);
             children.entry(parent).or_default().push((&record.pane, label, busy));

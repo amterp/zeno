@@ -790,7 +790,7 @@ impl Session {
     }
 
     /// Whether a restart has typed a resume in `pane` whose agent is still to be found there.
-    fn awaits_a_restarted_agent(&self, pane: &str) -> bool {
+    pub(super) fn awaits_a_restarted_agent(&self, pane: &str) -> bool {
         self.pane_index(pane).map(|index| &self.panes[index]).is_some_and(|pane| {
             pane.record.harness.is_none()
                 && pane.body.terminal().is_some_and(|terminal| {

@@ -91,8 +91,10 @@ fn forget(
                     "{window} is open. Close it first."
                 )));
             }
-            if !record.floating.is_empty() || record.tabs.iter().any(|tab| !tabs.contains(&tab.id))
-            {
+            if !record.floating.is_empty() {
+                return Err(Refused::InvalidPlacement(format!("{window} holds floating panes")));
+            }
+            if record.tabs.iter().any(|tab| !tabs.contains(&tab.id)) {
                 return Err(Refused::InvalidPlacement(format!(
                     "{window}'s panes changed during the request"
                 )));
