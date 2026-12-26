@@ -111,7 +111,7 @@ fn forget(
 
     let mut owners = BTreeMap::new();
     for tab in &tabs {
-        for copy in layout::every_part(shared, state, tab.as_str())? {
+        for copy in layout::remaining_parts(shared, state, tab.as_str())? {
             if copy
                 .owner
                 .link
