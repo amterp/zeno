@@ -6,6 +6,14 @@
     "backend"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3O1AY9LoB",
+      "body": "Seen again on 2026-12-25 with two Antigravity helpers. Each waited on a queued Swift build that ran past 10 minutes, so both read done while their footers still showed the task running, and their maker had to read both panes to rule out a stall.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798258694452
+    }
+  ],
   "created_at_millis": 1796800421349,
   "creator": "Alexander Terp",
   "description": "Antigravity background tasks are currently held via the `background_tasks_waiting` screen wait, which times out after 10 minutes by design (202165007). Holding helper idle notices past 10 minutes requires reporting Antigravity's active background task count as a structured fact (like Claude/Codex subagents). Raised from a_3CQ47UyuI; needs owner decision.",
@@ -14,7 +22,7 @@
   "provenance": "ai-proposed",
   "title": "Report Antigravity background task count as a fact so helper idle notices hold past 10 minutes",
   "type": "enhancement",
-  "updated_at_millis": 1796800421349,
+  "updated_at_millis": 1798258694452,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796800421349}
   ]
