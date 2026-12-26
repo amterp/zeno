@@ -244,12 +244,11 @@ zeno.watch({
 }, function()
   local now_ms, cfg = zeno.now_ms(), zeno.config
   local groups, active = {}, {}
-  for _, group in ipairs(zeno.groups()) do
-    if group.owned then groups[group.group] = group end
-  end
   for _, held in ipairs(zeno.holding()) do
-    local group = groups[held.group]
-    if group and held.revision then
+    -- One by one: a daemon can know hundreds of groups, and this runs at every pane's change.
+    local group = groups[held.group] or zeno.group(held.group)
+    groups[held.group] = group
+    if group and group.owned and held.revision then
       local key = watch_holding(group, held, cfg, now_ms)
       if key then active[key] = true end
     end

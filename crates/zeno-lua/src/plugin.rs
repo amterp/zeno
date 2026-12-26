@@ -3249,9 +3249,14 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "groups",
-        located(lua, move |lua, ()| {
-            let groups =
-                serde_json::to_value(&this.world().groups).map_err(mlua::Error::external)?;
+        located(lua, move |lua, named: Option<String>| {
+            let world = this.world();
+            let groups: Vec<_> = world
+                .groups
+                .iter()
+                .filter(|group| named.as_ref().is_none_or(|named| group.record.group == *named))
+                .collect();
+            let groups = serde_json::to_value(groups).map_err(mlua::Error::external)?;
             json_to_lua(lua, &groups)
         })?,
     )?;

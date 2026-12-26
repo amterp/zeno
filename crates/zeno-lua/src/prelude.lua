@@ -696,10 +696,8 @@ zeno = setmetatable_({
   forward = forward,
   groups = function() return readonly(raw.groups(), "a group") end,
   group = function(name)
-    for _, group in ipairs_(raw.groups()) do
-      if group.group == name then return readonly(group, "a group") end
-    end
-    return nil
+    local group = type_(name) == "string" and raw.groups(name)[1]
+    return group and readonly(group, "a group") or nil
   end,
   holding = function(filter)
     if filter ~= nil and type_(filter) ~= "table" then

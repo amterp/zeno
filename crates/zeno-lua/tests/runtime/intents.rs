@@ -779,6 +779,22 @@ fn what_a_plugin_reads_in_one_handler_is_one_snapshot() {
 }
 
 #[test]
+fn a_group_is_read_by_its_exact_name() {
+    let mut bench = Bench::running(
+        "zeno.on('pane.facts', function() \
+           print(zeno.group('plan').group, zeno.group('pla'), zeno.group(nil), zeno.group(1)) \
+         end)",
+    );
+    for name in ["1", "plans", "plan"] {
+        let group = Group { group: name.into(), ..Default::default() };
+        bench.host.recorded().world.groups.push(group);
+    }
+    let pane = bench.pane_like(Pane { callsign: "otter".into(), ..Default::default() });
+    bench.facts(&pane, json!({}));
+    assert_eq!(bench.printed(), ["plan\tnil\tnil\tnil"]);
+}
+
+#[test]
 fn pane_and_holding_filters_use_the_records_a_plugin_reads() {
     let mut bench = Bench::running(
         r"
