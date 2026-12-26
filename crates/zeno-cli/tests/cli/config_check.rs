@@ -100,6 +100,7 @@ fn a_refused_keymap_is_named_while_the_daemons_still_apply() {
     let (code, said) = scratch.check(&[]);
     assert_eq!(code, 1, "{said}");
     assert!(said.contains("applies except [keymap]") && said.contains("core.split_left"), "{said}");
+    assert!(said.contains("reload keeps both [keymap] and [text]"), "{said}");
 
     let (code, said) = scratch.check(&["--json"]);
     assert_eq!(code, 1, "{said}");
@@ -135,7 +136,47 @@ fn config_check_reads_and_validates_includes() {
     assert_eq!(code, 1, "{said}");
     let answer: Value = serde_json::from_str(&said).expect(&said);
     let refusal = answer["refused"].as_str().unwrap();
-    assert!(refusal.contains("shared.toml") && refusal.contains("size"), "{said}");
+    assert!(refusal.contains("shared.toml:2") && refusal.contains("size"), "{said}");
+}
+
+#[test]
+fn config_check_locates_bad_values_and_unknown_keys_in_valid_toml() {
+    let scratch = Scratch::new();
+    for (setting, key) in [("size = 'large'", "size"), ("famliy = 'Menlo'", "famliy")] {
+        scratch.write(&format!("{}[font]\n{setting}\n", "# a comment\n".repeat(4998)));
+        let (code, said) = scratch.check(&[]);
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("config.toml:5000"), "{said}");
+        assert!(said.contains("[font]") && said.contains(key), "{said}");
+    }
+}
+
+#[test]
+fn config_check_names_the_top_of_each_setting_range() {
+    let scratch = Scratch::new();
+    for (field, too_large, largest) in [
+        ("pane_padding", u64::from(u16::MAX) + 1, u64::from(u16::MAX)),
+        ("reopen_closed_minutes", i64::MAX.unsigned_abs(), u64::from(u32::MAX)),
+    ] {
+        scratch.write(&format!("{field} = {too_large}\n"));
+        let (code, said) = scratch.check(&[]);
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains(field) && said.contains(&largest.to_string()), "{said}");
+        scratch.write(&format!("{field} = {largest}\n"));
+        let (code, said) = scratch.check(&[]);
+        assert_eq!(code, 0, "{said}");
+    }
+}
+
+#[test]
+fn config_check_keeps_the_explanation_visible_for_a_long_color_value() {
+    let scratch = Scratch::new();
+    let invalid = "x".repeat(1000);
+    scratch.write(&format!("[colors]\nbackground = '{invalid}'\n"));
+    let (code, said) = scratch.check(&[]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("background") && said.contains("Write six hex digits"), "{said}");
+    assert!(!said.contains(&"x".repeat(100)), "{said}");
 }
 
 #[test]
@@ -155,11 +196,11 @@ fn a_file_named_outright_that_is_missing_is_refused() {
 }
 
 #[test]
-fn no_file_is_zeno_on_its_defaults() {
+fn no_file_distinguishes_launch_defaults_from_running_settings() {
     let scratch = Scratch::new();
     let (code, said) = scratch.check(&[]);
     assert_eq!(code, 0, "{said}");
-    assert!(said.contains("runs on its defaults"), "{said}");
+    assert!(said.contains("starts with defaults") && said.contains("keeps its settings"), "{said}");
 }
 
 #[test]
@@ -194,4 +235,5 @@ fn another_file_is_named_with_file() {
     let said = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(1), "{said}");
     assert!(said.contains("applies except [text]"), "{said}");
+    assert!(said.contains("reload keeps both [keymap] and [text]"), "{said}");
 }

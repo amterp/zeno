@@ -187,14 +187,23 @@ fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
     use zeno_core::input::OptionAsAlt;
 
     static WATCHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static CONFIG_PROBLEM: Mutex<Option<String>> = Mutex::new(None);
 
     extern "C" fn record_paths(bytes: *const u8, len: usize) {
         // SAFETY: The event buffer is valid for the duration of this callback.
         let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
-        if let Ok(Event { payload: Some(event::Payload::ConfigRead(read)), .. }) =
-            Event::decode(bytes)
-        {
-            *WATCHED.lock().unwrap() = read.watched_config_paths;
+        match Event::decode(bytes).unwrap().payload {
+            Some(event::Payload::ConfigRead(read)) => {
+                *WATCHED.lock().unwrap() = read.watched_config_paths;
+            }
+            Some(event::Payload::ProblemsChanged(changed)) => {
+                *CONFIG_PROBLEM.lock().unwrap() = changed
+                    .problems
+                    .into_iter()
+                    .find(|problem| problem.key == "config")
+                    .map(|problem| problem.detail);
+            }
+            _ => {}
         }
     }
 
@@ -234,6 +243,9 @@ fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
     assert_watching_include();
     assert_eq!(zeno::testing::pane_input().option_as_alt, OptionAsAlt::LeftOnly);
     assert_eq!(zoom_chord().as_deref(), Some("KeyZ"));
+    let problem = CONFIG_PROBLEM.lock().unwrap().clone().expect("the window reports the refusal");
+    assert!(problem.contains("rejected the config file"), "{problem}");
+    assert!(problem.contains("kept its running settings"), "{problem}");
 
     std::fs::write(&included, "[keymap]\ncore.zoom = \"cmd+shift+x\"\n").unwrap();
     assert!(is_ok(&reload()));
@@ -351,7 +363,9 @@ fn global_hotkeys_publish_on_launch_and_reload_keep_the_last_valid_settings() {
     assert!(is_ok(&reload()));
     assert!(take_settings().is_empty(), "a refused config changed the registered hotkeys");
     assert!(PROBLEMS.lock().unwrap().iter().any(|problem| {
-        problem.key == "config" && problem.detail.contains("[quick_terminal] global_hotkey")
+        problem.key == "config"
+            && problem.detail.contains("[quick_terminal] global_hotkey")
+            && problem.detail.contains("rejected the config file")
     }));
 
     write("[global_keymap]\nnotepad.toggle = ''\ncore.split_right = 'ctrl+opt+r'");
