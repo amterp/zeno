@@ -802,11 +802,7 @@ fn escape_unknown_html<'a>(
 ) -> impl Iterator<Item = Event<'a>> {
     let mut html_block_known: Option<bool> = None;
     events.map(move |event| match event {
-        Event::Start(Tag::HtmlBlock) => {
-            html_block_known = None;
-            event
-        }
-        Event::End(TagEnd::HtmlBlock) => {
+        Event::Start(Tag::HtmlBlock) | Event::End(TagEnd::HtmlBlock) => {
             html_block_known = None;
             event
         }
