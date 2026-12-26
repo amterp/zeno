@@ -645,13 +645,27 @@ fn a_post_reaches_codex_within_its_running_turn() {
         events().iter().any(|event| event["hook_event_name"] == "Stop")
     }));
     let events = events();
-    let answered = events.iter().any(|event| {
-        event["hook_event_name"] == "Stop"
-            && event["last_assistant_message"].as_str().is_some_and(|said| said.contains(&nonce))
-    });
-    assert!(answered, "the turn ended without the nonce: {events:?}");
+    let transcript = events.first().unwrap()["transcript_path"].as_str().expect("a transcript");
+    assert!(
+        handed_over_mid_turn(transcript, &nonce),
+        "the turn ended without the message: {events:?}"
+    );
     let first = events.first().unwrap()["turn_id"].as_str().expect("a reported turn id");
     assert!(events.iter().all(|event| event["turn_id"] == first), "{events:?}");
+}
+
+/// Whether Codex's transcript has a hook's message holding `nonce` before its first turn ends. The
+/// model's answer says less: it can read a message and not do what it asks.
+fn handed_over_mid_turn(transcript: &str, nonce: &str) -> bool {
+    std::fs::read_to_string(transcript)
+        .expect("Codex's transcript")
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .take_while(|entry| entry["payload"]["type"] != "task_complete")
+        .any(|entry| {
+            entry["payload"]["role"] == "developer"
+                && entry["payload"]["content"].to_string().contains(nonce)
+        })
 }
 
 /// The ring's turn starts with the message already in the model's context, handed over by the
@@ -772,8 +786,6 @@ fn a_codex_draft_holds_its_wake_until_the_composer_is_empty() {
     until_text(&mut control, "worker", "› half typed");
     std::thread::sleep(Duration::from_secs(4));
     let nonce = format!("draft{}", std::process::id());
-    // Answered in words: Codex asks the person before running a command another agent dictates
-    // in a message its hooks handed over, which is its call, not delivery's.
     let body = format!("Reply with the single word {nonce}, and do not run any command.");
     let posted = as_integrator(
         &zeno,
@@ -800,13 +812,10 @@ fn a_codex_draft_holds_its_wake_until_the_composer_is_empty() {
     assert!(read_text(&mut control, "worker", 0, 0).text.contains("› half typed"));
     key(&mut input, "ctrl+u");
     let delivered = until_turns(TURN, "delivery after clearing the draft", || {
-        read_text(&mut control, "worker", 0, 0)
-            .text
-            .lines()
-            .any(|line| line.starts_with('•') && line.contains(&nonce))
+        prompt_sessions(&daemon).len() == 2
+            && read_text(&mut control, "worker", 0, 0).text.contains(&nonce)
     });
     assert!(delivered, "worker: {}", read_text(&mut control, "worker", 0, 0).text);
-    assert_eq!(prompt_sessions(&daemon).len(), 2);
 }
 
 #[test]
