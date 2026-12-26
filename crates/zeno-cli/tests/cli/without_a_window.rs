@@ -921,6 +921,18 @@ fn panes_are_made_renamed_and_closed_by_the_daemon(here: &Here) {
     assert!(refused.contains("no pane called p9nobody"), "{refused}");
 }
 
+#[test]
+fn close_after_turn_leaves_a_working_agent_until_it_rests() {
+    let here = panes();
+    let mut control = here.daemon.connect();
+    here.daemon.set_agent_state("p3", proto::AgentState::Working);
+    ok(&here.zeno(&["pane", "close", "--pane", "p3", "--after-turn"]));
+    let mut open = || snapshot(&mut control).panes.iter().any(|pane| pane.pane == "p3");
+    assert!(open());
+    here.daemon.end_turn_unasked();
+    zeno_harness::until("the finished agent's pane to close", || !open(), ());
+}
+
 /// A closed pane is listed and brought back with no window, by its callsign or as the one closed
 /// most recently, under its id and callsign.
 fn a_closed_pane_is_reopened_by_the_daemon(here: &Here) {
