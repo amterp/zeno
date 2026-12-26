@@ -450,6 +450,8 @@ public enum SidebarModel {
     public let state: String
     /// What its own row would say of its state, with the time worked out (`stateLine(for:now:)`).
     public let stateLine: String
+    /// Whether the helper runs a detected (or unreadable) agent, so `unknown` is still worth saying.
+    public let hasAgent: Bool
     /// Whether `stateLine` says how long the state has held, so a minute passing can change it.
     public let timed: Bool
     public let directory: String
@@ -657,6 +659,10 @@ public enum SidebarModel {
     /// passing changes the row's value and is redrawn exactly when it shows something different.
     public var stateLine = ""
 
+    /// Whether this pane runs a detected (or unreadable) agent. A terminal pane without one leaves
+    /// an unknown state unsaid rather than showing `Unknown`.
+    public var hasAgent = false
+
     /// The start of `stateLine` that a narrow list still shows whole: all of it when the words are
     /// Zeno's, and the state's word when it goes on to text of any length.
     public var stateWord: String {
@@ -828,6 +834,7 @@ public enum SidebarModel {
           state: helper.pane.holdsAgent ? agent.displayState : "",
           stateLine: secondLine(
             of: helper.pane, title: pageTitles[helper.pane.key], agent: agent, now: now),
+          hasAgent: helper.pane.holdsAgent && (!helper.pane.agent.isEmpty || agent.unreadable),
           timed: helper.pane.holdsAgent && showsTime(of: agent),
           directory: helper.pane.directory, home: helper.pane.home,
           madeBy: madeBy)
@@ -980,7 +987,8 @@ public enum SidebarModel {
       directory: pane.directory, directoryName: directoryName(pane.directory, home: pane.home),
       home: pane.home,
       tier: Tier(state: pane.holdsAgent ? agent.displayState : ""),
-      stateLine: secondLine(of: pane, title: pageTitle, agent: agent, now: now))
+      stateLine: secondLine(of: pane, title: pageTitle, agent: agent, now: now),
+      hasAgent: pane.holdsAgent && (!pane.agent.isEmpty || agent.unreadable))
     row.title = titled
     row.paneColor = pane.color
     row.zoomSelected = pane.zoomSelected
@@ -996,7 +1004,9 @@ public enum SidebarModel {
   private static func secondLine(
     of pane: Roster.Pane, title page: String?, agent: PaneAgent, now: Date
   ) -> String {
-    if pane.holdsAgent { return stateLine(for: agent, now: now) }
+    if pane.holdsAgent {
+      return stateLine(for: agent, hasAgent: !pane.agent.isEmpty || agent.unreadable, now: now)
+    }
     guard let canvas = pane.canvas else { return "" }
     let title = canvas.title.isEmpty ? title(of: pane, page: page) : canvas.title
     return title.isEmpty ? "Canvas" : "Canvas · \(title)"
@@ -1022,7 +1032,7 @@ public enum SidebarModel {
   /// The state's word and how long it has held for the three states that want somebody, what a
   /// waiting agent waits on, the state in words for the two Zeno cannot read, and nothing for
   /// an agent that is working or idle: there the row says only where the pane is.
-  public static func stateLine(for agent: PaneAgent, now: Date) -> String {
+  public static func stateLine(for agent: PaneAgent, hasAgent: Bool = true, now: Date) -> String {
     let held = heldFor(sinceMS: agent.displaySinceMS, now: now)
     let timed = { (word: String) in held.isEmpty ? word : "\(word) \(held)" }
     if let program = agent.displayProgramStatus {
@@ -1041,7 +1051,7 @@ public enum SidebarModel {
       // What follows is what the agent said before its machine went, and has to read as that. No
       // time: `since_ms` is when the daemon stopped answering, not how long the agent has held.
       return agent.lastState.isEmpty ? "Unreachable" : "Unreachable · was \(agent.lastState)"
-    default: return "Unknown"
+    default: return hasAgent ? "Unknown" : ""
     }
   }
 
@@ -1112,7 +1122,11 @@ public enum SidebarModel {
   /// What hovering a helper's pill says: its name and state, where it is, and who made it.
   public static func details(of helper: HelperPill) -> String {
     // A working or idle helper's row would say nothing of its state, so the pill says the word.
-    var lines = ["\(helper.name): \(helper.stateLine.isEmpty ? helper.state : helper.stateLine)"]
+    let state =
+      !helper.stateLine.isEmpty
+      ? helper.stateLine
+      : (helper.state == "unknown" && !helper.hasAgent ? "" : helper.state)
+    var lines = [state.isEmpty ? helper.name : "\(helper.name): \(state)"]
     if !helper.directory.isEmpty { lines.append(abbreviated(helper.directory, home: helper.home)) }
     lines.append("made by \(helper.madeBy)")
     return lines.joined(separator: "\n")
@@ -1298,7 +1312,9 @@ public enum SidebarModel {
     } else if agent.reported {
       state += ", as the agent reports"
     }
-    lines.append(state)
+    if row.hasAgent || agent.state != "unknown" {
+      lines.append(state)
+    }
     if agent.state != "unreachable", !agent.programStatus.isEmpty {
       lines.append("Program status")
       lines.append(contentsOf: agent.programStatus.map(\.detail))
