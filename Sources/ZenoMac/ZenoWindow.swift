@@ -775,6 +775,7 @@ public final class ZenoWindow: NSObject {
   /// The sheet last raised about a pane or a tab, and whether any window still holds that.
   private var question: (sheet: NSWindow, isHere: () -> Bool)?
   private var questionGoing: Task<Void, Never>?
+  private var closingPanes = Set<PaneKey>()
 
   /// How long what a sheet asks about has to be missing before the sheet goes. A pane moving to
   /// another window is in neither's roster for a moment, and one whose daemon restarts is in none
@@ -1926,9 +1927,15 @@ extension ZenoWindow {
   /// Asks before ending the pane's own agent. The daemon reports any active helpers when the
   /// close reaches it, including helpers that have no open window.
   func close(pane: PaneKey) {
-    ask(CloseQuestion.pane(namedPane(pane)), while: Self.holds(pane: pane)) { [weak self] in
-      self?.requestClose(pane: pane, acceptedHelpers: [])
-    }
+    guard !isUnderSheet, closingPanes.insert(pane).inserted else { return }
+    askToClose(pane: pane, question: CloseQuestion.pane(namedPane(pane)), accepting: [])
+  }
+
+  private func askToClose(pane: PaneKey, question: CloseQuestion?, accepting helpers: [String]) {
+    ask(
+      question, while: Self.holds(pane: pane),
+      otherwise: { [weak self] in self?.closingPanes.remove(pane) },
+      then: { [weak self] in self?.requestClose(pane: pane, acceptedHelpers: helpers) })
   }
 
   private func requestClose(pane: PaneKey, acceptedHelpers: [String]) {
@@ -1939,11 +1946,10 @@ extension ZenoWindow {
           guard let self else { return }
           let question = CloseQuestion.activeHelpers(
             helpers.map(\.name), pane: namedPane(pane)?.label ?? pane.pane)
-          ask(question, while: Self.holds(pane: pane)) { [weak self] in
-            self?.requestClose(pane: pane, acceptedHelpers: helpers.map(\.paneID))
-          }
+          askToClose(pane: pane, question: question, accepting: helpers.map(\.paneID))
         }
       ) { [weak self] why in
+        self?.closingPanes.remove(pane)
         if let why { self?.tell(PaneRefusal.close, why) }
       }
     }
@@ -1951,13 +1957,15 @@ extension ZenoWindow {
 
   private func ask(
     _ question: CloseQuestion?, while isHere: @escaping () -> Bool,
+    otherwise cancelled: @escaping () -> Void = {},
     then act: @escaping () -> Void
   ) {
     guard let question else { return act() }
+    guard !isUnderSheet else { return cancelled() }
     raise(while: isHere) {
       ConfirmSheet.ask(
         on: window, question: question.heading, body: question.body, confirm: question.confirm,
-        confirmOnReturn: true, then: act)
+        confirmOnReturn: true, afterDismissal: true, then: act, otherwise: cancelled)
     }
   }
 

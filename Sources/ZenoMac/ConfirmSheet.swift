@@ -40,15 +40,18 @@ public enum ConfirmSheet {
   ///
   /// `confirmOnReturn` is whether Return presses the confirming button; see the type's comment
   /// for which questions say yes. Returns the sheet, for a caller that may have to take it down.
+  /// Use `afterDismissal` when an answer can open another sheet on this window.
   @discardableResult
   public static func ask(
     on host: NSWindow, question: String, body: String, confirm: String,
-    preview: String? = nil, confirmOnReturn: Bool = false, then act: @escaping () -> Void,
+    preview: String? = nil, confirmOnReturn: Bool = false, afterDismissal: Bool = false,
+    then act: @escaping () -> Void,
     otherwise cancelled: @escaping () -> Void = {}
   ) -> NSWindow {
     present(
       on: host, heading: question, body: body, confirm: confirm, cancel: "Cancel",
-      preview: preview, confirmOnReturn: confirmOnReturn, then: act, otherwise: cancelled)
+      preview: preview, confirmOnReturn: confirmOnReturn, afterDismissal: afterDismissal,
+      then: act, otherwise: cancelled)
   }
 
   /// Says why something did not happen, with one button to put the sheet away.
@@ -68,7 +71,8 @@ public enum ConfirmSheet {
   @discardableResult
   private static func present(
     on host: NSWindow, heading question: String, body: String, confirm: String, cancel: String?,
-    preview: String?, confirmOnReturn: Bool, then act: @escaping () -> Void,
+    preview: String?, confirmOnReturn: Bool, afterDismissal: Bool = false,
+    then act: @escaping () -> Void,
     otherwise cancelled: @escaping () -> Void
   ) -> NSWindow {
     let sheet = NSWindow(
@@ -125,7 +129,9 @@ public enum ConfirmSheet {
     buttons.leadingAnchor.constraint(greaterThanOrEqualTo: stack.leadingAnchor).isActive = true
     buttons.trailingAnchor.constraint(equalTo: stack.trailingAnchor).isActive = true
 
-    let finish = Finisher(host: host, sheet: sheet, act: act, cancelled: cancelled)
+    let finish = Finisher(
+      host: host, sheet: sheet, act: afterDismissal ? {} : act,
+      cancelled: afterDismissal ? {} : cancelled)
     cancelling?.target = finish
     cancelling?.action = #selector(Finisher.cancel)
     confirming.target = finish
@@ -134,7 +140,11 @@ public enum ConfirmSheet {
     // the same reason `RenameSheet` holds its own.
     held[ObjectIdentifier(sheet)] = finish
 
-    host.beginSheet(sheet) { _ in held[ObjectIdentifier(sheet)] = nil }
+    host.beginSheet(sheet) { response in
+      held[ObjectIdentifier(sheet)] = nil
+      guard afterDismissal else { return }
+      if response == .OK { act() } else { cancelled() }
+    }
     return sheet
   }
 
@@ -176,12 +186,12 @@ public enum ConfirmSheet {
     }
 
     @objc func cancel() {
-      host.endSheet(sheet)
+      host.endSheet(sheet, returnCode: .cancel)
       cancelled()
     }
 
     @objc func confirm() {
-      host.endSheet(sheet)
+      host.endSheet(sheet, returnCode: .OK)
       act()
     }
   }

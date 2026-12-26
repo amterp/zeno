@@ -99,12 +99,7 @@ fn close_confirmation_keeps_ordinary_closes_on_older_daemons() {
     let _turn = zeno::testing::fresh_session();
     let daemon = Daemon::start_built();
     let older = daemon.saying_protocol_minor(29);
-    let config = daemon.zeno_config();
-    let text = std::fs::read_to_string(&config)
-        .unwrap()
-        .replace(daemon.socket_path().to_str().unwrap(), older.socket_path().to_str().unwrap());
-    std::fs::write(config, text).unwrap();
-    open_beside_closed(&daemon, "window-1", "window-8");
+    open_beside_closed_with_config(&daemon, "window-1", "window-8", &older.zeno_config());
     let parent = panes_listed_in(&listed()[0])[0].clone();
     assert_ok(&answer(request::Payload::ClosePane(ClosePane {
         pane_id: parent,
@@ -444,6 +439,15 @@ fn a_window_opened_to_show_a_tab_shows_it() {
 /// Writes a closed window into the record, then opens `name` beside it, listening on a command
 /// socket of its own; answers that socket.
 fn open_beside_closed(daemon: &Daemon, name: &str, closed: &str) -> PathBuf {
+    open_beside_closed_with_config(daemon, name, closed, &daemon.zeno_config())
+}
+
+fn open_beside_closed_with_config(
+    daemon: &Daemon,
+    name: &str,
+    closed: &str,
+    config: &Path,
+) -> PathBuf {
     let arrangement = daemon.root().join(format!("{closed}.toml"));
     std::fs::write(&arrangement, "").expect("a closed window's arrangement can be written");
     let mut holders = Holders::new();
@@ -461,7 +465,7 @@ fn open_beside_closed(daemon: &Daemon, name: &str, closed: &str) -> PathBuf {
     zeno::ffi::zeno_set_event_callback(Some(note));
     let socket = daemon.root().join(format!("{name}.sock"));
     assert_ok(&answer(request::Payload::Startup(Startup {
-        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        config_path: config.to_string_lossy().into_owned(),
         state_path: daemon.root().join(format!("{name}.toml")).to_string_lossy().into_owned(),
         tab_holders_path: record(daemon).to_string_lossy().into_owned(),
         command_socket_path: socket.to_string_lossy().into_owned(),
