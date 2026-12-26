@@ -3031,6 +3031,66 @@ fn members_on(wire: &Wire, side: Side, group: &str) -> Vec<String> {
     summary.unwrap_or_else(|| panic!("{side:?} holds {group}")).members
 }
 
+#[test]
+fn an_implicit_post_to_the_human_stays_out_of_a_larger_linked_group() {
+    let mut wire = Wire::new();
+    let builder = session("builder");
+    let reviewer = session("reviewer");
+    wire.join(Side::Laptop, &human(), None, "review");
+    wire.join(Side::Laptop, &reviewer, Some("reviewer"), "review");
+    wire.join(Side::Devenv, &builder, Some("builder"), "review");
+
+    let direct = wire.post(Side::Devenv, &builder, None, &[HUMAN], "direct").unwrap();
+    assert_eq!(direct.group, "@human+builder");
+    assert_eq!(members_on(&wire, Side::Devenv, &direct.group), ["@human@lap", "builder"],);
+    assert!(
+        wire.laptop
+            .entries("review")
+            .unwrap()
+            .iter()
+            .all(|entry| !matches!(&entry.what, What::Message { body, .. } if body == "direct"))
+    );
+
+    let explicit = wire.post(Side::Devenv, &builder, Some("review"), &[HUMAN], "shared").unwrap();
+    assert_eq!(explicit.group, "review@lap");
+}
+
+#[test]
+fn an_implicit_post_to_several_names_uses_the_exact_group() {
+    let mut wire = Wire::new();
+    let builder = session("builder");
+    for name in ["builder", "one", "two", "other"] {
+        wire.join(Side::Laptop, &session(name), Some(name), "review");
+    }
+    let post = wire.post(Side::Laptop, &builder, None, &["two", "one", "two"], "handoff").unwrap();
+    assert_eq!(post.group, "builder+one+two");
+    assert_eq!(members_on(&wire, Side::Laptop, &post.group), ["builder", "one", "two"]);
+    let again = wire.post(Side::Laptop, &builder, None, &["one", "two"], "update").unwrap();
+    assert_eq!(again.group, post.group);
+}
+
+#[test]
+fn an_implicit_post_refuses_a_linked_group_that_grew_since_replication() {
+    let mut wire = Wire::new();
+    let builder = session("builder");
+    let reviewer = session("reviewer");
+    wire.join(Side::Laptop, &reviewer, Some("reviewer"), "pair");
+    wire.join(Side::Devenv, &builder, Some("builder"), "pair");
+    wire.losing = true;
+    wire.join(Side::Laptop, &session("other"), Some("other"), "pair");
+    assert_eq!(members_on(&wire, Side::Devenv, "pair@lap"), ["builder", "reviewer@lap"]);
+
+    let result = wire.post(Side::Devenv, &builder, None, &["reviewer"], "direct");
+    assert!(result.is_err(), "{result:?}");
+    assert!(
+        wire.laptop
+            .entries("pair")
+            .unwrap()
+            .iter()
+            .all(|entry| !matches!(&entry.what, What::Message { body, .. } if body == "direct"))
+    );
+}
+
 fn laptop_pane_in_a_devenv_group(policy: Option<Policy>) -> (Wire, Caller) {
     let mut wire = dialed();
     wire.pane(Side::Laptop, "p1");
