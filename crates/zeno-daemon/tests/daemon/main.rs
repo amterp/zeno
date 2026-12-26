@@ -56,6 +56,7 @@ mod opencode_live;
 mod overlays;
 #[cfg(target_os = "macos")]
 mod own_app;
+mod own_arguments;
 mod pane_names;
 mod panes;
 mod persistence;
