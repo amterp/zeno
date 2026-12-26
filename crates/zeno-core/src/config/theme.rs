@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::{COLOR_KEYS, Colors, Rgb, block, block_in, color, known_keys, read_colors, string};
+use super::{
+    COLOR_KEYS, Colors, Diagnostic, Rgb, block, block_in, color, known_keys, read_colors, string,
+};
 
 const SURFACES: [&str; 3] = ["sidebar", "header", "surface"];
 const SURFACE_KEYS: [&str; 5] = ["background", "raised", "text", "dim_text", "accent"];
@@ -237,7 +239,7 @@ pub(super) struct Combined {
 pub(super) fn appearance(
     root: &toml::Table,
     load: impl FnOnce(&str) -> Result<ThemeFile, String>,
-) -> Result<Combined, String> {
+) -> Result<Combined, Diagnostic> {
     let colors = block(root, "colors", &COLOR_KEYS)?.unwrap_or_default();
     let chrome = read_chrome(root, "the config file")?;
     let file = match string(root, "theme", "the config file")? {
@@ -245,9 +247,11 @@ pub(super) fn appearance(
         // its name ambiguous for somebody who chose no theme.
         None => built_in_theme(DEFAULT_THEME).expect("the default theme is built in"),
         Some(name) if name.trim().is_empty() => {
-            return Err(
-                "`theme` must name a theme or a TOML file. None of the config was applied.".into(),
-            );
+            return Err(Diagnostic::setting(
+                "`theme` must name a theme or a TOML file. None of the config was applied."
+                    .to_owned(),
+                "theme",
+            ));
         }
         Some(name) => {
             load(&name).map_err(|error| format!("{error} None of the config was applied."))?
@@ -259,7 +263,8 @@ pub(super) fn appearance(
     let repainted = colors.contains_key("background") || chrome.sidebar.background.is_some();
     base_colors.extend(colors);
     Ok(Combined {
-        colors: read_colors(&base_colors, "the config file's [colors]")?,
+        colors: read_colors(&base_colors, "the config file's [colors]")
+            .map_err(|error| error.in_table("colors"))?,
         chrome: chrome.over(base_chrome),
         dark: declared_dark.filter(|_| !repainted),
     })

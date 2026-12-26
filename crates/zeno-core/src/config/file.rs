@@ -10,14 +10,15 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
+use toml::de::{DeTable, DeValue};
 use toml::{Table, Value};
 
 use crate::input::Chord;
 use crate::packages::{self, PackageSpec};
 
 use super::{
-    Config, ConfigScope, ThemeFile, built_in_theme, check_plugin_settings, config_from_table,
-    directory_path, flatten_keymap_entries, parse_table, schedules, theme,
+    Config, ConfigScope, Diagnostic, ThemeFile, built_in_theme, check_plugin_settings,
+    config_from_table, directory_path, flatten_keymap_entries, parse_table, schedules, theme,
 };
 
 const MAX_INCLUDE_DEPTH: usize = 8;
@@ -80,7 +81,7 @@ pub fn read_packages(
     let path = std::path::absolute(path).map_err(|error| error.to_string())?;
     let mut loader = Loader::new(Surroundings { home, ..Surroundings::default() });
     let root = parse_table(text)?;
-    let (table, layers) = loader.compose(&path, root)?;
+    let (table, layers) = loader.compose(&path, text, root)?;
     let mut included_in = BTreeMap::new();
     for layer in layers.iter().filter(|layer| layer.path != path) {
         if let Some(packages) = layer.table.get("packages").and_then(Value::as_table) {
@@ -130,17 +131,17 @@ impl<'a> Loader<'a> {
 
     fn read_text(&mut self, path: &Path, text: &str) -> Result<Config, ReadError> {
         let table = parse_table(text).map_err(|detail| in_file(path, &detail))?;
-        let (merged, layers) = self.compose(path, table).map_err(ReadError::Refused)?;
+        let (merged, layers) = self.compose(path, text, table).map_err(ReadError::Refused)?;
         let theme_source = layers
             .iter()
             .rev()
             .find(|layer| layer.table.contains_key("theme"))
             .map_or(path, |layer| layer.path.as_path());
-        let mut config = self.finish(&merged, path, theme_source, &layers).map_err(|detail| {
+        let mut config = self.finish(&merged, path, theme_source, &layers).map_err(|error| {
             if layers.is_empty() {
-                in_file(path, &detail)
+                ReadError::Refused(file_diagnostic(path, text, &error))
             } else {
-                ReadError::Refused(in_layers(&detail, &layers, &[]))
+                ReadError::Refused(in_layers(&error.detail, &layers, &[]))
             }
         })?;
         if !layers.is_empty()
@@ -157,15 +158,20 @@ impl<'a> Loader<'a> {
         Ok(config)
     }
 
-    fn compose(&mut self, path: &Path, mut table: Table) -> Result<(Table, Vec<Layer>), String> {
+    fn compose(
+        &mut self,
+        path: &Path,
+        text: &str,
+        mut table: Table,
+    ) -> Result<(Table, Vec<Layer>), String> {
         let includes =
-            take_includes(&mut table).map_err(|detail| format!("{}: {detail}", path.display()))?;
+            take_includes(&mut table).map_err(|error| file_diagnostic(path, text, &error))?;
         if includes.is_empty() {
             return Ok((table, Vec::new()));
         }
 
         self.stack.push(fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
-        self.load_layer(path, table, includes)?;
+        self.load_layer(path, text, table, includes)?;
         let layers = std::mem::take(&mut self.layers);
         let mut merged = Table::new();
         for layer in &layers {
@@ -180,7 +186,7 @@ impl<'a> Loader<'a> {
         root_path: &Path,
         theme_source: &Path,
         layers: &[Layer],
-    ) -> Result<Config, String> {
+    ) -> Result<Config, Diagnostic> {
         let around = self.around;
         let mut config = config_from_table(
             table,
@@ -219,6 +225,7 @@ impl<'a> Loader<'a> {
     fn load_layer(
         &mut self,
         path: &Path,
+        text: &str,
         mut table: Table,
         includes: Vec<String>,
     ) -> Result<(), String> {
@@ -229,10 +236,10 @@ impl<'a> Loader<'a> {
             packages::read_layer,
         )
         .and_then(|config| match config.refused_sections.first() {
-            Some(section) => Err(format!("[{}]: {}", section.section, section.detail)),
+            Some(section) => Err(format!("[{}]: {}", section.section, section.detail).into()),
             None => Ok(config.panes.plugin_settings),
         });
-        let plugin_settings = checked.map_err(|detail| format!("{}: {detail}", path.display()))?;
+        let plugin_settings = checked.map_err(|error| file_diagnostic(path, text, &error))?;
         for section in ["keymap", "global_keymap"] {
             if let Some(Value::Table(keymap)) = table.get_mut(section) {
                 *keymap = flatten_keymap_entries(keymap)
@@ -302,9 +309,10 @@ impl<'a> Loader<'a> {
         self.included_files += 1;
         let locate = |detail| format!("{}: {detail}", path.display());
         let mut table = parse_table(&text).map_err(locate)?;
-        let includes = take_includes(&mut table).map_err(locate)?;
+        let includes =
+            take_includes(&mut table).map_err(|error| file_diagnostic(path, &text, &error))?;
         self.stack.push(canonical);
-        let loaded = self.load_layer(path, table, includes);
+        let loaded = self.load_layer(path, &text, table, includes);
         self.stack.pop();
         loaded
     }
@@ -416,6 +424,28 @@ fn in_file(path: &Path, detail: &str) -> ReadError {
     ReadError::Refused(format!("{}: {detail}", path.display()))
 }
 
+fn file_diagnostic(path: &Path, text: &str, error: &Diagnostic) -> String {
+    let detail = &error.detail;
+    match setting_line(text, &error.keys) {
+        Some(line) => format!("{}:{line}: {detail}", path.display()),
+        None => format!("{}: {detail}", path.display()),
+    }
+}
+
+fn setting_line(text: &str, keys: &[String]) -> Option<usize> {
+    let (last, parents) = keys.split_last()?;
+    // Retain spans only for a refusal tied to a key in a single source file.
+    let document = DeTable::parse(text).ok()?;
+    let mut table = document.get_ref();
+    for parent in parents {
+        let value = table.iter().find(|(key, _)| key.get_ref().as_ref() == parent.as_str())?.1;
+        let DeValue::Table(child) = value.get_ref() else { return None };
+        table = child;
+    }
+    let key = table.keys().find(|key| key.get_ref().as_ref() == last.as_str())?;
+    Some(text[..key.span().start].bytes().filter(|byte| *byte == b'\n').count() + 1)
+}
+
 fn in_layers(detail: &str, layers: &[Layer], keys: &[&str]) -> String {
     let paths: BTreeSet<_> = layers
         .iter()
@@ -425,9 +455,14 @@ fn in_layers(detail: &str, layers: &[Layer], keys: &[&str]) -> String {
     format!("{detail} Config files: {}.", paths.into_iter().collect::<Vec<_>>().join(", "))
 }
 
-fn take_includes(table: &mut Table) -> Result<Vec<String>, String> {
+fn take_includes(table: &mut Table) -> Result<Vec<String>, Diagnostic> {
     let Some(includes) = table.remove("include") else { return Ok(Vec::new()) };
-    let invalid = || "`include` must be an array of paths, such as [\"?local.toml\"].".to_string();
+    let invalid = || {
+        Diagnostic::setting(
+            "`include` must be an array of paths, such as [\"?local.toml\"].".to_string(),
+            "include",
+        )
+    };
     let Value::Array(includes) = includes else { return Err(invalid()) };
     includes
         .into_iter()

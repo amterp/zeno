@@ -735,8 +735,12 @@ impl Rgb {
     pub fn parse(text: &str) -> Result<Rgb, String> {
         let digits = text.strip_prefix('#').unwrap_or(text);
         if digits.len() != 6 || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+            let (preview, suffix) = text
+                .char_indices()
+                .nth(48)
+                .map_or((text, ""), |(offset, _)| (&text[..offset], "…"));
             return Err(format!(
-                "`{text}` is not a colour Zeno can read. Write six hex digits, with or \
+                "`{preview}{suffix}` is not a colour Zeno can read. Write six hex digits, with or \
                  without a leading hash - `#4a4a4a`."
             ));
         }
@@ -912,17 +916,47 @@ enum ConfigScope {
     Layer,
 }
 
+#[derive(Debug)]
+struct Diagnostic {
+    detail: String,
+    keys: Vec<String>,
+}
+
+impl Diagnostic {
+    fn setting(detail: String, key: &str) -> Self {
+        Self { detail, keys: vec![key.to_owned()] }
+    }
+
+    fn in_table(mut self, key: &str) -> Self {
+        self.keys.insert(0, key.to_owned());
+        self
+    }
+}
+
+impl From<String> for Diagnostic {
+    fn from(detail: String) -> Self {
+        Self { detail, keys: Vec::new() }
+    }
+}
+
+impl From<Diagnostic> for String {
+    fn from(diagnostic: Diagnostic) -> Self {
+        diagnostic.detail
+    }
+}
+
 fn config_from_table(
     root: &toml::Table,
     scope: ConfigScope,
     load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
     read_packages: impl FnOnce(&toml::Table) -> Result<Vec<crate::packages::PackageSpec>, String>,
-) -> Result<Config, String> {
+) -> Result<Config, Diagnostic> {
     if root.contains_key("resume") {
         return Err("OSC 7577 resume rules live in the owning daemon's `~/.zeno/resume.toml` \
              (`$ZENO_HOME/resume.toml` if set), not in `config.toml`. Move them to \
              `resume.toml` under `[[rules]]`."
-            .to_string());
+            .to_string()
+            .into());
     }
     moved_compaction_keys(root, "the config file", Placement::Root)?;
     known_keys(root.keys(), &ROOT_KEYS, "the config file")?;
@@ -939,7 +973,8 @@ fn config_from_table(
                 daemon.id,
                 describe(&clash.endpoint),
                 describe(&daemon.endpoint),
-            ));
+            )
+            .into());
         }
         if let Some(chosen) = chosen {
             machine_colors.insert(daemon.id.clone(), chosen);
@@ -1361,7 +1396,7 @@ fn read_telemetry(block: Option<&toml::Table>) -> Result<TelemetrySettings, Stri
 
 /// `scrollback_bytes`, `clipboard_write`, `name_sessions`, the compaction thresholds,
 /// `resume_agents`, `reopen_closed_minutes`, `persist_scrollback` and `[shell]`.
-fn read_panes(root: &toml::Table) -> Result<Panes, String> {
+fn read_panes(root: &toml::Table) -> Result<Panes, Diagnostic> {
     let mut panes = Panes {
         shell: read_shell(block(root, "shell", &SHELL_KEYS)?.as_ref())?,
         ..Panes::default()
@@ -1392,12 +1427,14 @@ fn read_panes(root: &toml::Table) -> Result<Panes, String> {
             .as_integer()
             .and_then(|minutes| u32::try_from(minutes).ok())
             .ok_or_else(|| {
-                format!(
+                let detail = format!(
                     "`reopen_closed_minutes` in the config file is {}, and it has to be a whole \
-                     number of minutes, zero or more: how long a closed pane can be reopened. \
-                     None of the file was applied. 0 remembers none.",
-                    written(value)
-                )
+                     number of minutes from 0 to {}. None of the file was applied. \
+                     Use 0 to disable reopening closed panes.",
+                    written(value),
+                    u32::MAX
+                );
+                Diagnostic::setting(detail, "reopen_closed_minutes")
             })?;
     }
 
@@ -1987,7 +2024,7 @@ fn read_retired_numbered_chords(root: &toml::Table) -> Result<(), String> {
 fn read_appearance(
     root: &toml::Table,
     load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
-) -> Result<Appearance, String> {
+) -> Result<Appearance, Diagnostic> {
     let themed = theme::appearance(root, load_theme)?;
     let mut appearance = Appearance {
         font: read_font(block(root, "font", &FONT_KEYS)?.as_ref())?,
@@ -2002,13 +2039,14 @@ fn read_appearance(
     if let Some(value) = root.get("pane_padding") {
         appearance.pane_padding = Some(
             value.as_integer().and_then(|points| u16::try_from(points).ok()).ok_or_else(|| {
-                format!(
+                let detail = format!(
                     "`pane_padding` in the config file is {}, and it has to be a whole \
-                         number of points, zero or more. None of the file was applied. Zero \
-                         is the one that fits the most rows in a window; leave it out for \
-                         the renderer's own answer.",
-                    written(value)
-                )
+                     number of points from 0 to {}. None of the file was applied. Zero \
+                     fits the most rows in a window. Leave it out for the renderer's default.",
+                    written(value),
+                    u16::MAX
+                );
+                Diagnostic::setting(detail, "pane_padding")
             })?,
         );
     }
@@ -2020,7 +2058,11 @@ fn read_appearance(
 ///
 /// Cloned rather than borrowed because the alternative is threading a lifetime through three
 /// readers to save copying at most eight small values, once, at startup.
-fn block(root: &toml::Table, name: &str, known: &[&str]) -> Result<Option<toml::Table>, String> {
+fn block(
+    root: &toml::Table,
+    name: &str,
+    known: &[&str],
+) -> Result<Option<toml::Table>, Diagnostic> {
     block_in(root, name, known, "the config file")
 }
 
@@ -2029,34 +2071,37 @@ fn block_in(
     name: &str,
     known: &[&str],
     source: &str,
-) -> Result<Option<toml::Table>, String> {
+) -> Result<Option<toml::Table>, Diagnostic> {
     let Some(value) = root.get(name) else { return Ok(None) };
     let table = value.as_table().ok_or_else(|| {
-        format!(
+        let detail = format!(
             "`{name}` in {source} is {}, and it has to be a block - `[{name}]` with \
              its settings under it. None of the file was applied. Known keys there: {}.",
             described(value),
             known.join(", ")
-        )
+        );
+        Diagnostic::setting(detail, name)
     })?;
-    known_keys(table.keys(), known, &format!("{source}'s [{name}]"))?;
+    known_keys(table.keys(), known, &format!("{source}'s [{name}]"))
+        .map_err(|error| error.in_table(name))?;
     Ok(Some(table.clone()))
 }
 
-fn read_font(block: Option<&toml::Table>) -> Result<Font, String> {
+fn read_font(block: Option<&toml::Table>) -> Result<Font, Diagnostic> {
     let Some(block) = block else { return Ok(Font::default()) };
 
     let mut size = None;
     if let Some(value) = block.get("size") {
-        let points = number(value, "size", "the config file's [font]")?;
+        let size_error = |detail| Diagnostic::setting(detail, "size").in_table("font");
+        let points = number(value, "size", "the config file's [font]").map_err(size_error)?;
         // libghostty's own range. Refused here rather than clamped there, because a font size
         // of zero silently becoming 1 is a window nobody can read and no line explaining it.
         if !(points.is_finite() && (1.0..=255.0).contains(&points)) {
-            return Err(format!(
+            return Err(size_error(format!(
                 "`size` in the config file's [font] is {}, and it has to be a number of points \
                  between 1 and 255. None of the file was applied.",
                 written(value)
-            ));
+            )));
         }
         // Narrowed only after the range check, so the cast is over a value between 1 and 255.
         // What it loses is precision past the seventh digit of a font size, which no renderer
@@ -2070,13 +2115,14 @@ fn read_font(block: Option<&toml::Table>) -> Result<Font, String> {
     Ok(Font {
         // An empty family is treated as absent rather than refused, because it is the one way
         // to write "whatever this machine has" in a file that otherwise names one.
-        family: string(block, "family", "the config file's [font]")?
+        family: string(block, "family", "the config file's [font]")
+            .map_err(|detail| Diagnostic::setting(detail, "family").in_table("font"))?
             .filter(|family| !family.trim().is_empty()),
         size,
     })
 }
 
-fn read_colors(block: &toml::Table, scope: &str) -> Result<Colors, String> {
+fn read_colors(block: &toml::Table, scope: &str) -> Result<Colors, Diagnostic> {
     let color = |key| color(block, key, scope);
     Ok(Colors {
         background: color("background")?,
@@ -2104,18 +2150,19 @@ fn read_colors(block: &toml::Table, scope: &str) -> Result<Colors, String> {
 }
 
 /// One `#rrggbb` under `[colors]`, refused where it was written.
-fn color(block: &toml::Table, key: &str, scope: &str) -> Result<Option<Rgb>, String> {
+fn color(block: &toml::Table, key: &str, scope: &str) -> Result<Option<Rgb>, Diagnostic> {
     let Some(value) = block.get(key) else { return Ok(None) };
+    let invalid = |detail| Diagnostic::setting(detail, key);
     let text = value.as_str().ok_or_else(|| {
-        format!(
+        invalid(format!(
             "`{key}` in {scope} is {}, and it has to be a string of six hex \
              digits - `{key} = \"#4a4a4a\"`. None of the file was applied.",
             described(value)
-        )
+        ))
     })?;
-    Rgb::parse(text)
-        .map(Some)
-        .map_err(|refusal| format!("`{key}` in {scope}: {refusal} None of the file was applied."))
+    Rgb::parse(text).map(Some).map_err(|refusal| {
+        invalid(format!("`{key}` in {scope}: {refusal} None of the file was applied."))
+    })
 }
 
 /// The sixteen ANSI colours, all of them or none.
@@ -2689,18 +2736,19 @@ fn known_keys<'a>(
     found: impl Iterator<Item = &'a String>,
     known: &[&str],
     where_: &str,
-) -> Result<(), String> {
+) -> Result<(), Diagnostic> {
     for key in found {
         if !known.contains(&key.as_str()) {
             // Before the list, which a narrow window cuts short.
             let meant = closest(key, known)
                 .map_or_else(String::new, |meant| format!(" Did you mean `{meant}`?"));
-            return Err(format!(
+            let detail = format!(
                 "{where_} has a key called {key:?}, which Zeno does not read.{meant} None of the \
                  file was applied, because a key nobody reads is usually a misspelling of one \
                  somebody meant. Known keys here: {}.",
                 known.join(", ")
-            ));
+            );
+            return Err(Diagnostic::setting(detail, key));
         }
     }
     Ok(())

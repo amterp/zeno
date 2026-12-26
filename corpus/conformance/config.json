@@ -1325,7 +1325,7 @@
         ]
       },
       "expect": {
-        "refused": "`pane_padding` in the config file is 1.5, and it has to be a whole number of points, zero or more. None of the file was applied. Zero is the one that fits the most rows in a window; leave it out for the renderer's own answer."
+        "refused": "`pane_padding` in the config file is 1.5, and it has to be a whole number of points from 0 to 65535. None of the file was applied. Zero fits the most rows in a window. Leave it out for the renderer's default."
       }
     },
     {
