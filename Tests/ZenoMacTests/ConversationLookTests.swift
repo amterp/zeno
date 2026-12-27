@@ -258,6 +258,22 @@ struct ConversationLookTests {
     NSHostingView(rootView: view.inPaneLook(PaneLookBoard.shared)).fittingSize
   }
 
+  @Test("a list's number is drawn as it was written, with no thousands separator")
+  func listNumbersKeepTheirDigits() {
+    func list(from start: UInt64) -> MarkdownBlocksView {
+      var item = Zeno_MarkdownItem()
+      item.blocks = [Self.prose("That was the year.")]
+      var block = Zeno_MarkdownBlock()
+      block.list.numbered = true
+      block.list.start = start
+      block.list.items = [item]
+      return MarkdownBlocksView(blocks: [block])
+    }
+    let added = size(of: list(from: 2000)).width - size(of: list(from: 200)).width
+    let digit = size(of: Text(verbatim: "2000.")).width - size(of: Text(verbatim: "200.")).width
+    #expect(abs(added - digit) <= 1)
+  }
+
   @Test("a quote is set in behind a bar, and a quote inside it further")
   func quotesAreSetIn() {
     let words = Self.prose("Ship it on Friday.")
