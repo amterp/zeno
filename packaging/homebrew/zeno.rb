@@ -12,8 +12,7 @@
 
 cask "zeno" do
   version "0.40.1"
-  # Still 0.40.0's checksum, until the notarized 0.40.1 build gives its own.
-  sha256 "c2565906215efe706487a0187783411caded5a4c941eb316aceba2faaa7e7372"
+  sha256 "af8be7592e89a3483e0ef27e387b8e07b7f8a3bd38eb6b998a60adfcc498c128"
 
   url "https://github.com/amterp/zeno/releases/download/v#{version}/Zeno-#{version}-arm64.zip"
   name "Zeno"
