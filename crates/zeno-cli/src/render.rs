@@ -1601,6 +1601,17 @@ impl<'a> Helpers<'a> {
             hidden: hidden.iter().map(|pane| pane.pane_id.as_str()).collect(),
             ..Helpers::default()
         };
+        // A parent nothing lists: one that has closed, by the callsign it can still be reopened
+        // by, or else by what its helpers recorded of it.
+        for orphan in window.panes.iter().filter_map(|pane| pane.episodes.as_ref()?.orphan.as_ref())
+        {
+            if let Some(label) = &orphan.parent_label {
+                helpers.names.insert(&orphan.parent, label);
+            }
+        }
+        for (parent, callsign) in &window.parent_callsigns {
+            helpers.names.insert(parent, callsign);
+        }
         for pane in every {
             helpers.names.insert(&pane.pane_id, callsign_or_id(pane));
             if !pane.parent.is_empty() {
@@ -1646,7 +1657,7 @@ impl<'a> Helpers<'a> {
         self.counts.get(parent.pane_id.as_str()).copied().unwrap_or_default()
     }
 
-    /// A parent by its callsign when the answer lists it, and by its id when it does not.
+    /// A parent by its callsign, or by its id when the answer does not say what it is called.
     fn name_of<'b>(&'b self, parent: &'b str) -> &'b str {
         self.names.get(parent).copied().unwrap_or(parent)
     }

@@ -124,6 +124,11 @@ fn a_helper_closed_with_a_parent_on_another_machine_names_it() {
         },
         || format!("{:?}", snapshot(&mut laptop.connect()).panes),
     );
+    let shown = match answer(request::Payload::ReadWindow(ReadWindow::default())).payload {
+        Some(response::Payload::Window(window)) => window.parent_callsigns,
+        other => panic!("the window answered {other:?}"),
+    };
+    assert_eq!(shown.get("p1devenv00"), Some(&parent), "{shown:?}");
     laptop.advance(std::time::Duration::from_secs(30));
     until(
         "the helper to come to rest",
