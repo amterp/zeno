@@ -1439,7 +1439,7 @@ fn run(shared: &Weak<Shared>, round: &Round) {
         read_accepted(&shared);
         super::peer::tell_attended(&shared);
         // Give a close queued for this rest the pane before another wake starts a turn.
-        let waiting_to_close = shared.lock().close_at_rest();
+        let next_close = shared.lock().close_at_rest();
         // Before the look, so a ring it would make about a pane its agent has just closed is
         // dropped rather than typed.
         super::holding::record_pane_closes(&shared);
@@ -1469,8 +1469,8 @@ fn run(shared: &Weak<Shared>, round: &Round) {
         sleep = sleep.min(waits::look(&shared, &mut waits));
         super::lost_prompts::look(&shared, &parents);
         sleep = sleep.min(crate::attention::look(&shared));
-        if waiting_to_close {
-            sleep = sleep.min(LOOK_AGAIN);
+        if let Some(wait) = next_close {
+            sleep = sleep.min(wait);
         }
         if !sleep.is_zero() {
             round.end(begun);

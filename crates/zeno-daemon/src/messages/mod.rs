@@ -31,7 +31,7 @@ mod waits;
 mod wire;
 
 pub(crate) use canvas_posts::{html_canvas, linked_html_canvas, post_from_canvas};
-pub(crate) use doorbell::{Doorbell, SavedDoorbell, read_accepted};
+pub(crate) use doorbell::{Doorbell, LOOK_AGAIN, SavedDoorbell, read_accepted};
 pub(crate) use helper_facts::RestWitness;
 
 /// The dialog a pane is at, which a handoff carries so the new daemon neither starts its clock
@@ -2049,7 +2049,7 @@ fn wake_untried(shared: &Shared) -> Duration {
     let holding = {
         let mut messages = shared.messages();
         if messages.handing_over {
-            return doorbell::LOOK_AGAIN;
+            return LOOK_AGAIN;
         }
         let untried = std::mem::take(&mut messages.untried);
         let wakes: Vec<Wake> = untried

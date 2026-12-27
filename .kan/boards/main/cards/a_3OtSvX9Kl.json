@@ -1,0 +1,23 @@
+{
+  "_v": 4,
+  "alias": "close-after-turn-is",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798388098148,
+  "creator": "Alexander Terp",
+  "description": "After `zeno pane clear --pane otter --then \"next job\"; zeno pane close --pane otter --after-turn`, the job runs but the pane should stay open. `Session::close_at_rest` (`crates/zeno-daemon/src/session/panes.rs`) drops a queued close when the pane's session changes, and a clear begins a new session. This comes from reading the code and was not tried on a running Zeno. No work is lost, but the pane has to be closed by hand.\n\nDone when a test asks for a clear with a prompt to follow and then for the close, and the pane closes once that prompt's turn has ended. A queued close must still not carry over to another agent started in the pane.",
+  "id": "a_3OtSvX9Kl",
+  "introduced_in": "0.40.0",
+  "position": "b9F",
+  "provenance": "agent-approved",
+  "title": "Close after turn is forgotten when a clear begins a new session",
+  "type": "bug",
+  "updated_at_millis": 1798388098148,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798388098148}
+  ]
+}

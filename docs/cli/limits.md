@@ -516,8 +516,11 @@ background tab or a tab belonging to a closed window. The window stays closed. Z
 targets that no attached daemon holds.
 
 `zeno pane close --after-turn` queues the close on the daemon holding the pane. The command returns
-once queued. The daemon waits for the agent to rest and for its helpers to finish. The queue belongs
-to the current agent and the current daemon process. A restart of either clears it.
+once queued. The daemon waits for the agent to rest and for its helpers to finish. A prompt already
+typed gets its turn first, as does one held by `zeno pane send --when-idle` or by the `--then` of
+`zeno pane compact`. An agent that rests for 10 seconds without starting on what was typed is
+closed. The queue belongs to the current agent and the current daemon process. A restart of either
+clears it.
 
 `zeno tab close --tab <tab>` follows the same rule and closes every pane in the tab. With no
 `--tab`, it closes the tab the keyboard is in.

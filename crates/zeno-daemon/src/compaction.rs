@@ -288,6 +288,11 @@ impl Compaction {
         }
     }
 
+    /// Whether a prompt asked to follow a compaction or a clear has yet to be typed.
+    pub(crate) fn owes_prompt(&self) -> bool {
+        self.follow_up.is_some() || self.wanted.as_ref().is_some_and(|wanted| wanted.then.is_some())
+    }
+
     /// Somebody asked for the agent to be compacted or cleared, and then to be given `then`. A
     /// person's or a program's request replaces a compaction and a prompt still owed, since the
     /// later ask is the one its asker means, unless it said not to (`unless_pending`). A

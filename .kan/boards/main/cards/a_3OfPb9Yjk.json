@@ -6,21 +6,37 @@
     "backend"
   ],
   "blocks_stable": "yes",
-  "column": "next",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3OtKB4pun",
+      "body": "Fixed for 0.40.1. The close now waits while something typed since the agent came to rest may still start a turn, for at most 10 seconds, and while a line from `pane send --when-idle` is held. The second case was found while fixing the first: that line was lost too. Three daemon tests cover both, and a prompt that starts no turn.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798387761665
+    },
+    {
+      "id": "c_3OtSwA7HW",
+      "body": "The close also waits for the prompt that follows a compaction (`zeno pane compact --then`), which was lost the same way. Finishes the fix of this defect.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798388098380
+    }
+  ],
   "created_at_millis": 1798354604272,
   "creator": "Alexander Terp",
   "description": "`zeno pane close --after-turn` closes the pane at once when it follows a `zeno pane send` directly. The agent still reads idle when the close arrives, so the daemon takes its turn as over and ends the one the prompt just started. Both commands exit 0 and print nothing.\n\n    zeno pane send --pane otter --enter \"long job\"; zeno pane close --pane otter --after-turn\n\nSeen on 0.40.0 with QA's stand-in agent, 5 of 5 times by one tester and once by a second who was given only the steps. No real harness was tried. The pane can be reopened with its session, but the work was cut off.\n\n`Session::close_at_rest` (`crates/zeno-daemon/src/session/panes.rs`) closes as soon as `record.rest` is set, and nothing says that a prompt was typed since then.\n\nThe option is new in 0.40.0. `blocks_stable` is yes because sending an agent its last job and asking for the close is what the option is for, and the job is lost without a word.\n\nDone when a test sends a prompt and asks for the close straight after it, and the pane closes only once that turn has ended.",
+  "fixed_in": "0.40.1",
   "id": "a_3OfPb9Yjk",
   "introduced_in": "0.40.0",
-  "position": "a7",
+  "position": "Ych",
   "provenance": "agent-approved",
   "seen_in": [
     "0.40.0"
   ],
   "title": "Close after turn, asked right after a prompt is sent, ends the turn that was starting",
   "type": "bug",
-  "updated_at_millis": 1798354642619,
+  "updated_at_millis": 1798388098380,
   "history": [
-    {"field":"column","value":"next","at":1798354604272}
+    {"field":"column","value":"next","at":1798354604272},
+    {"field":"column","value":"done","at":1798387761464}
   ]
 }

@@ -4,6 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLockWriteGuard};
+use std::time::Duration;
 
 use proto::answer::Detail;
 use proto::event::Event as Payload;
@@ -20,6 +21,7 @@ use zeno_verbs::Expect;
 use crate::canvas::{self, Canvas, Document, Failure as CanvasFailure};
 use crate::clock;
 use crate::control::Outbox;
+use crate::messages::LOOK_AGAIN;
 use crate::pane::{CloseAfterTurn, Pane, PaneBody, Process, Turns, Watching};
 use crate::persist;
 use crate::program_resume;
@@ -1038,10 +1040,18 @@ impl Session {
         }
     }
 
-    pub(crate) fn close_at_rest(&mut self) -> bool {
+    /// Closes each pane asked to close after its agent's turn whose agent is at rest with nothing
+    /// typed or held for it that it has yet to act on. Says when to look again, where no change in
+    /// a pane will.
+    pub(crate) fn close_at_rest(&mut self) -> Option<Duration> {
         if self.stopping || self.replacing.is_frozen() {
-            return false;
+            return None;
         }
+        let (now, now_ms) = (clock::now(), clock::now_ms());
+        let mut look_again: Option<Duration> = None;
+        let mut again_in = |wait: Duration| {
+            look_again = Some(look_again.map_or(wait, |sooner| sooner.min(wait)));
+        };
         let ready = self
             .panes
             .iter_mut()
@@ -1058,16 +1068,25 @@ impl Session {
                     terminal.close_after_turn = None;
                     return None;
                 }
-                record.rest.as_ref()?;
+                let rest = record.rest.as_ref()?;
+                if terminal.ready.holds() || terminal.compaction.owes_prompt() {
+                    again_in(LOOK_AGAIN);
+                    return None;
+                }
+                if let Some(wait) = terminal.io.typed_turn_due_in(rest.since_ms, now, now_ms) {
+                    again_in(wait);
+                    return None;
+                }
                 Some((record.pane.clone(), close.clone()))
             })
             .collect::<Vec<_>>();
-        let mut waiting = false;
         for (pane, close) in ready {
             let reply = self.close_pane(&pane, &close.by, close.linked_author);
-            waiting |= reply.outcome == proto::Outcome::Refused;
+            if reply.outcome == proto::Outcome::Refused {
+                again_in(LOOK_AGAIN);
+            }
         }
-        waiting
+        look_again
     }
 
     pub(super) fn close_pane(

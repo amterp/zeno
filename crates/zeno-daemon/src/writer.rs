@@ -243,7 +243,7 @@ impl Input {
     /// programmatic input (keyboard, bound text/IME, paste, `pane send`, doorbell wake),
     /// excluding terminal query replies, focus events, resets, pointer motion/clicks, and
     /// internal daemon chores.
-    fn counts_as_accepted_input(&self) -> bool {
+    pub(crate) fn counts_as_accepted_input(&self) -> bool {
         matches!(
             self,
             Input::Bound(_)

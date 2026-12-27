@@ -325,6 +325,9 @@ pub(crate) struct HandedResume {
 struct Typed {
     /// Any typed input, for detection to tell its echo from the program's own output.
     input: Option<Moment>,
+    /// When input that could be somebody's prompt was last queued, which is before it is written:
+    /// whoever sent it is answered in between.
+    queued: Option<Moment>,
     /// Typed input that could be a prompt: any but the pointer's.
     prompted: Option<Moment>,
     /// The `prompted` of the last chore the agent was seen to take.
@@ -340,6 +343,9 @@ struct Typed {
     turn: Option<TypedBy>,
     /// When that turn started.
     turn_at: Option<Moment>,
+    /// The same in milliseconds since the Unix epoch, as a pane's record has times. None for a
+    /// turn that started under the daemon that handed the pane over.
+    turn_at_ms: Option<u64>,
     /// How many turns have started, which tells one from the next.
     turns: u64,
     /// When the agent's harness said it began compacting its context by itself, for a turn that
@@ -708,6 +714,7 @@ impl PaneIo {
         };
         typed.turn = by;
         typed.turn_at = Some(now);
+        typed.turn_at_ms = Some(clock::now_ms());
         typed.turns += 1;
         by
     }
@@ -778,6 +785,33 @@ impl PaneIo {
         let mut typed = poison::lock(&self.typed, "daemon.pane.typed");
         (typed.turn, typed.turn_at) = (by, at);
         typed.turns = u64::from(by.is_some() || at.is_some());
+    }
+
+    fn queued_input(&self, at: Moment) {
+        poison::lock(&self.typed, "daemon.pane.typed").queued = Some(at);
+    }
+
+    /// How much longer the agent, at rest since `rest_since_ms`, may yet start a turn on what was
+    /// last typed. None once that turn has been and gone, or [`TYPED_TURN`] has passed without
+    /// one since both the typing and the rest: a harness keeps what is typed at work until then.
+    pub(crate) fn typed_turn_due_in(
+        &self,
+        rest_since_ms: u64,
+        now: Moment,
+        now_ms: u64,
+    ) -> Option<Duration> {
+        let typed = poison::lock(&self.typed, "daemon.pane.typed");
+        let queued_at = typed.queued?;
+        // The reader counts a turn before the pane's record says the agent works, so the rest on
+        // record can still be the one the turn ended.
+        let turn_over = typed.turn_at.is_some_and(|began| began > queued_at)
+            && typed.turn_at_ms.is_some_and(|began_ms| rest_since_ms > began_ms);
+        // A clock set back dates the rest in the future, and the typing's own time bounds the wait.
+        let since_rest =
+            now_ms.checked_sub(rest_since_ms).map_or(Duration::MAX, Duration::from_millis);
+        let since_typed = now.saturating_duration_since(queued_at);
+        let left = TYPED_TURN.saturating_sub(since_typed.min(since_rest));
+        (!turn_over && !left.is_zero()).then_some(left)
     }
 
     pub(crate) fn written_input(&self) -> MutexGuard<'_, unread::Writes> {
@@ -964,7 +998,12 @@ impl PaneIo {
             return true;
         }
         match self.discards.admit(&input) {
-            Admitted::Stamped(seq) => self.send(Stamped::new(seq, input, receipt)),
+            Admitted::Stamped(seq) => {
+                if input.counts_as_accepted_input() {
+                    self.queued_input(clock::now());
+                }
+                self.send(Stamped::new(seq, input, receipt))
+            }
             Admitted::Counted(seq) => {
                 self.send(Stamped::counted_only(seq, input));
                 true
@@ -2959,6 +2998,36 @@ mod tests {
         io.compacting_by_itself(lapsed);
         assert_eq!(io.turn_started(lapsed + TYPED_TURN), None, "the mark lapsed");
         assert_eq!(io.turn_serial(), 5);
+    }
+
+    /// The reader counts a turn before the pane's record shows it, so for a moment the record has
+    /// the rest from before the turn, whether that began before the typing or after.
+    #[test]
+    fn a_typed_turn_is_over_only_once_a_rest_has_begun_after_it() {
+        const REST_MS: u64 = 1_000_000;
+        let a_second = Duration::from_secs(1);
+        let io = PaneIo::idle(1);
+        let typed = clock::now();
+        assert_eq!(io.typed_turn_due_in(REST_MS, typed, REST_MS), None, "nothing typed");
+        io.queued_input(typed);
+        let due_in = |rested: Duration, since_typed: Duration| {
+            let rested_ms = u64::try_from(rested.as_millis()).unwrap();
+            io.typed_turn_due_in(REST_MS, typed + since_typed, REST_MS + rested_ms)
+        };
+        let left = Some(TYPED_TURN.saturating_sub(a_second));
+        assert_eq!(due_in(TYPED_TURN * 2, a_second), left, "typed at rest");
+        assert_eq!(due_in(a_second, TYPED_TURN * 2), left, "typed at work");
+        assert_eq!(due_in(TYPED_TURN, TYPED_TURN), None, "no turn came");
+        let set_back_ms = REST_MS - 1;
+        assert_eq!(io.typed_turn_due_in(REST_MS, typed + TYPED_TURN, set_back_ms), None);
+
+        let soon = typed + a_second;
+        io.turn_started(soon);
+        let began_ms = clock::now_ms();
+        let rest_before_ms = began_ms.saturating_sub(1_000);
+        assert!(io.typed_turn_due_in(rest_before_ms, soon, began_ms).is_some());
+        let rest_after_ms = began_ms + 1;
+        assert_eq!(io.typed_turn_due_in(rest_after_ms, soon, rest_after_ms), None);
     }
 
     #[test]
