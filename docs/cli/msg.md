@@ -706,6 +706,10 @@ shows the group's conversation, as `open` does.
 With no window open, the post says `@human (notified when a window opens)`, and the next window
 to open notifies.
 
+The banner and the conversation draw a message's Markdown, and keep each line break in it. Write a
+paragraph as one line: one wrapped by hand breaks in the middle of its lines wherever it is drawn
+narrower than you wrapped it.
+
 An agent can tell the human something two ways, and they reach the person differently. A post
 that wakes the human raises the banner or the notification above, and waits unread in the group's
 conversation until they have seen it there or answered it. Text an agent leaves in its own pane is seen only when somebody

@@ -4564,7 +4564,7 @@ message MarkdownParagraph {
   repeated MarkdownRun runs = 1;
 }
 
-// Text in one style. A hard line break is a newline inside it.
+// Text in one style. A line break is a newline inside it.
 message MarkdownRun {
   string text = 1;
   bool emphasis = 2;

@@ -12,6 +12,10 @@
 //! that are emphasized, strong, code or a link - so everything else CommonMark can say is folded
 //! into those: a heading is a strong paragraph, a quote is the blocks inside it, HTML is the
 //! text it was written as.
+//!
+//! A line break in the source is one in the message, where `CommonMark` would join the lines: an
+//! agent that lists four things on four lines means four lines. A Markdown canvas is a document
+//! rather than a message, and joins them.
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
@@ -48,7 +52,7 @@ pub struct Code {
     pub text: String,
 }
 
-/// Text in one style. A hard line break is a `\n` inside it.
+/// Text in one style. A line break is a `\n` inside it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Run {
     pub text: String,
@@ -76,7 +80,7 @@ pub fn parse(source: &str) -> Vec<Block> {
 
 /// The first `lines` lines of `blocks`, and whether anything was left out.
 ///
-/// A line is what the source would show on one: each line of a paragraph between hard breaks,
+/// A line is what the source would show on one: each line of a paragraph,
 /// each line of a code block, each row of a table, and at least one per list item. A long
 /// paragraph without breaks is one line here and several on screen, which the shell's own wrapping
 /// decides.
@@ -231,12 +235,11 @@ impl Builder {
                 self.text(&text, true);
             }
             Event::Html(text) | Event::InlineHtml(text) => {
-                self.text(text.trim_end_matches('\n'), false);
+                self.text(&text, false);
             }
             Event::FootnoteReference(name) => self.text(&format!("[^{name}]"), false),
             Event::TaskListMarker(done) => self.text(if done { "[x] " } else { "[ ] " }, false),
-            Event::SoftBreak => self.text(" ", false),
-            Event::HardBreak => self.text("\n", false),
+            Event::SoftBreak | Event::HardBreak => self.text("\n", false),
             Event::Rule => self.close_paragraph(),
         }
     }
@@ -286,7 +289,13 @@ impl Builder {
 
     fn end(&mut self, tag: TagEnd) {
         match tag {
-            TagEnd::Paragraph | TagEnd::HtmlBlock => self.close_paragraph(),
+            TagEnd::Paragraph => self.close_paragraph(),
+            TagEnd::HtmlBlock => {
+                if let Some(run) = self.runs.as_mut().and_then(|runs| runs.last_mut()) {
+                    run.text.truncate(run.text.trim_end_matches('\n').len());
+                }
+                self.close_paragraph();
+            }
             TagEnd::Heading(_) => {
                 self.close_paragraph();
                 self.headings = self.headings.saturating_sub(1);
