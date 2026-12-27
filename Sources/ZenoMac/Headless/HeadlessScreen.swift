@@ -187,6 +187,8 @@ final class HeadlessScreen {
       waitingSheets.append(Sheet(host: host, sheet: sheet, ended: ended))
       return
     }
+    // As AppKit does for a sheet it shows, where one left alone would take the app's.
+    sheet.appearanceSource = host
     sheet.layoutIfNeeded()
     let area = host.convertToScreen(host.contentLayoutRect)
     sheet.setFrameOrigin(
