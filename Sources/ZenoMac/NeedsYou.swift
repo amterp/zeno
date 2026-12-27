@@ -25,15 +25,20 @@ public enum NeedsYouModel {
     public let state: String
     /// Its callsign, or the group's name.
     public let title: String
-    /// What it wants, in words, with how long it has waited where that is known: `Blocked 1m`,
-    /// `2 to you`.
-    public let word: String
+    /// What it wants, in words: `Blocked`, `2 to you`.
+    public let untimedWord: String
+    /// How long it has waited, `1m`, or empty where that is not known or not said.
+    public let held: String
     /// What it said: a blocked agent's subtitle, or the start of the latest message to the person.
     public let detail: String
     /// The presses that reach a pane, in order; none on a group or on a pane no chord reaches.
     public let keys: [Int]
+
+    /// What it wants, with how long it has waited where that is known: `Blocked 1m`.
+    public var word: String { held.isEmpty ? untimedWord : "\(untimedWord) \(held)" }
+
     /// Whether the word carries a time, which is whether a minute passing changes it.
-    public let isTimed: Bool
+    public var isTimed: Bool { !held.isEmpty }
 
     /// Whether the card is tinted and carries a colored edge, as the rows of the same states are.
     public var isTinted: Bool { alert == "blocked" || alert == "stuck" }
@@ -54,8 +59,6 @@ public enum NeedsYouModel {
     groups: [SidebarModel.MessageGroup], now: Date
   ) -> [Card] {
     entries.map { entry in
-      let held = SidebarModel.heldFor(sinceMS: entry.sinceMs, now: now)
-      let timed = { (word: String) in held.isEmpty ? word : "\(word) \(held)" }
       guard entry.group.isEmpty else {
         let group = groups.first { $0.daemon == entry.daemon && $0.group == entry.group }
         return Card(
@@ -64,9 +67,8 @@ public enum NeedsYouModel {
           title: OneToOne.name(
             daemon: entry.daemon, group: entry.group, groups: groups, roster: roster)
             ?? entry.group,
-          word: groupWord(group),
-          detail: entry.preview.replacingOccurrences(of: "\n", with: " "), keys: [],
-          isTimed: false)
+          untimedWord: groupWord(group), held: "",
+          detail: entry.preview.replacingOccurrences(of: "\n", with: " "), keys: [])
       }
       let key = PaneKey(daemon: entry.daemon, pane: entry.pane)
       let pane = roster.pane(key)
@@ -75,21 +77,20 @@ public enum NeedsYouModel {
       let failed = entry.alert == "done" && agent.commandFailed
       let word =
         switch entry.alert {
-        case "blocked": timed("Blocked")
-        case "stuck": timed("Stuck")
-        case "done": timed(failed ? "Error" : "Done")
-        case "notified": timed("Notified")
-        default: timed(entry.alert.prefix(1).uppercased() + entry.alert.dropFirst())
+        case "blocked": "Blocked"
+        case "stuck": "Stuck"
+        case "done": failed ? "Error" : "Done"
+        case "notified": "Notified"
+        default: entry.alert.prefix(1).uppercased() + entry.alert.dropFirst()
         }
       return Card(
         subject: .pane(key), alert: entry.alert, state: failed ? "error" : agent.state,
         title: [entry.callsign, entry.label, entry.pane].first { !$0.isEmpty } ?? entry.pane,
-        word: word,
+        untimedWord: word, held: SidebarModel.heldFor(sinceMS: entry.sinceMs, now: now),
         // What a blocked agent asked is a card of its own; until it lands, its row's subtitle.
         detail: entry.alert == "blocked"
           ? SidebarModel.subtitle(entry.subtitle, agent: agent) : "",
-        keys: pane.map { [$0.tabPress, $0.press].filter(SidebarRowView.pressable) } ?? [],
-        isTimed: !held.isEmpty)
+        keys: pane.map { [$0.tabPress, $0.press].filter(SidebarRowView.pressable) } ?? [])
     }
   }
 
