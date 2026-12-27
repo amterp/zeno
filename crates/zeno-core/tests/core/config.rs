@@ -91,6 +91,37 @@ fn argument_binding_refusals_name_both_chords_or_the_rejected_argument() {
     );
 }
 
+/// The refusal says where the bad chord is and ends each of its sentences.
+#[test]
+fn a_chord_zeno_cannot_read_is_refused_by_the_line_that_holds_it() {
+    let binding = |chord| format!("[[keymap.bindings]]\naction = 'notes.new'\nchord = '{chord}'");
+    for (file, expected) in [
+        (
+            binding(""),
+            "[[keymap.bindings]] block 1 has an empty chord. None of [keymap] was applied.",
+        ),
+        (
+            binding("cmd+shift"),
+            "[[keymap.bindings]] block 1 for notes.new has a chord `cmd+shift` which Zeno cannot \
+             read: `cmd+shift` is modifiers with no key. None of [keymap] was applied.",
+        ),
+        (
+            "[keymap]\n'notes.new' = 'cmd+shift'".to_string(),
+            "the config file binds `notes.new` to `cmd+shift`, which Zeno cannot read: \
+             `cmd+shift` is modifiers with no key. None of [keymap] was applied.",
+        ),
+        (
+            "[text]\n'' = 'hi'".to_string(),
+            "the config file's [text] has a chord `` which Zeno cannot read: the chord is empty. \
+             None of [text] was applied.",
+        ),
+    ] {
+        let config = config::parse(&file).unwrap();
+        let [refused] = config.refused_sections.as_slice() else { panic!("{file} was accepted") };
+        assert_eq!(refused.detail, expected, "{file}");
+    }
+}
+
 #[test]
 fn global_keymap_uses_the_same_action_ids_as_keymap() {
     assert!(config::parse("").unwrap().global_keymap.is_empty());
