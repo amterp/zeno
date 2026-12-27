@@ -206,7 +206,8 @@ def alive(pid):
 
 def fill(trial):
     """Open one of everything an upgrade has to carry. Returns the panes by what they are for."""
-    first = trial.window()["panes"][0]["callsign"]
+    # A window answers before the first pane is in it.
+    first = trial.wait("a first pane", lambda: trial.window()["panes"])[0]["callsign"]
     harbor = trial.home / "harbor"
     (harbor / "report.md").write_text("# Tide report\n\nHigh tide at 06:12.\n")
     count = f"for n in {{1..{SCROLLBACK_LINES}}}; do echo tide $n; done"
