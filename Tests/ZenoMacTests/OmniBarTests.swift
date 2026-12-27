@@ -167,6 +167,31 @@ struct OmniBarTests {
   }
 
   @MainActor
+  @Test("a pane's state icon has the color the agent list draws that state in")
+  func stateIconColor() throws {
+    let picker = offscreenPanel()
+    let states = StateIcon.known.sorted()
+    picker.onQuery = { _ in states.map { PickerRow(title: $0, accessory: .state($0)) } }
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 960, height: 600), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    picker.show(over: window, placeholder: "")
+    for name in [NSAppearance.Name.aqua, .darkAqua] {
+      let appearance = try #require(NSAppearance(named: name))
+      for (row, state) in states.enumerated() {
+        let view = try #require(picker.tableView(NSTableView(), viewFor: nil, row: row))
+        view.appearance = appearance
+        let icon = try #require(view.layer?.sublayers?.compactMap { $0 as? StateIcon }.first)
+        var listed: CGColor?
+        appearance.performAsCurrentDrawingAppearance {
+          listed = PaneAppearance.borderColor(state: state).cgColor
+        }
+        #expect(icon.fillColor == listed, "\(state) in \(name.rawValue)")
+      }
+    }
+  }
+
+  @MainActor
   @Test("opening Find closes the bar and puts the keyboard in its field", .ownsTheSeam)
   func findTakesOver() async throws {
     _ = NSApplication.shared
