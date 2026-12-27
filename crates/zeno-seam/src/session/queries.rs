@@ -635,6 +635,7 @@ mod tests {
         assert!(said.contains("thresholds it already held"), "{said}");
         assert_eq!(joined("", Some("b".into())), "b");
         assert_eq!(joined("a.", Some("b".into())), "a. b");
+        assert_eq!(joined("restarted: 1 pane lost", Some("b".into())), "restarted: 1 pane lost. b");
         assert_eq!(joined("a.", None), "a.");
     }
 
