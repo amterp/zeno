@@ -327,6 +327,21 @@ pub(crate) fn floats_over_a_window(socket: &Path, pane: &str) -> Result<bool, Tr
     Ok(held.iter().any(|held| held.pane == pane && held.window_float.is_some()))
 }
 
+/// Where a pane floated over the tab holding `beside` goes: the next place free of the panes
+/// floating there, and of those over the window holding the tab where this daemon keeps it.
+fn float_place(held: Option<&daemon_proto::Snapshot>, beside: &str) -> zeno_core::floating::Bounds {
+    let tab = held.and_then(|held| tab_holding(held, beside));
+    let window = held.zip(tab).and_then(|(held, tab)| {
+        let windows = &held.workspace.as_ref()?.windows;
+        windows.iter().find(|window| window.tabs.iter().any(|held| held.id == tab.tab))
+    });
+    let over_tab =
+        tab.and_then(|tab| tab.floating.as_ref()).into_iter().flat_map(|held| &held.panes);
+    let over_window = window.into_iter().flat_map(|window| &window.floating);
+    let taken = over_tab.map(|float| float.bounds).chain(over_window.map(|float| float.bounds));
+    zeno_core::floating::Bounds::for_new(taken.flatten().map(daemon_proto::floating::read_bounds))
+}
+
 /// Raises or lowers a pane among the ones floating over its window.
 pub(crate) fn restack(
     socket: &Path,
@@ -369,7 +384,10 @@ fn set_floating(socket: &Path, set: &zeno_proto::SetFloatingPane) -> Result<Resp
 
     let pane = named(&set.pane_id, "arranged")?;
     let change = match &set.change {
-        Some(Asked::Float(_)) => Change::Float(Bounds::CENTERED),
+        Some(Asked::Float(_)) => {
+            let held = snapshot(socket)?;
+            Change::Float(float_place(Some(&held), pane))
+        }
         Some(Asked::Tile(_)) => Change::Tile,
         Some(Asked::Bounds(bounds)) => Change::Bounds(Bounds {
             x_fraction: bounds.x_fraction,
@@ -1525,8 +1543,13 @@ fn make_pane(
             r#where: Some(making::new_tab(tab.clone(), split.hidden)),
         });
     } else if split.floating.is_some() {
+        let over = beside.as_deref();
+        let bounds = match over {
+            Some(pane) => float_place(Some(&snapshot(socket)?), pane),
+            None => float_place(None, ""),
+        };
         create.placement = Some(daemon_proto::Placement {
-            r#where: Some(daemon_proto::floating::floating_placement(&tab, beside.as_deref())),
+            r#where: Some(daemon_proto::floating::floating_placement(&tab, over, bounds)),
         });
     }
     let create = pane_service(daemon_proto::pane_request::Request::Create(create));
@@ -1679,7 +1702,12 @@ fn open_canvas(
             Some(Placement::NewTab(tab)) if !tab.pane_id.is_empty() => Some(tab.pane_id.as_str()),
             _ => None,
         };
-        (daemon_proto::floating::floating_placement(&minted_tab, anchor), anchor.unwrap_or(""))
+        let bounds = match anchor {
+            Some(pane) => float_place(Some(&snapshot(socket)?), pane),
+            None => float_place(None, ""),
+        };
+        let placed = daemon_proto::floating::floating_placement(&minted_tab, anchor, bounds);
+        (placed, anchor.unwrap_or(""))
     } else {
         match open.placement.as_ref() {
             Some(Placement::Beside(split)) if !split.pane_id.is_empty() => {

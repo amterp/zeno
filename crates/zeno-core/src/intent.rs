@@ -13,6 +13,7 @@
 use std::collections::BTreeMap;
 
 use crate::canvas::{CanvasDocument, CanvasRead, ScriptErrors};
+use crate::floating::Bounds;
 use crate::mirror::backend::{PaneId, TabId};
 use crate::pane_text::{PaneText, Scope};
 use crate::plugin_prompt::{PluginAsks, PluginReply};
@@ -179,6 +180,7 @@ pub enum PanePlacement {
     Floating {
         tab: TabId,
         anchor: Option<PaneId>,
+        bounds: Bounds,
     },
     /// The window names the new pane in the tab's whole tree before asking.
     InTree {
@@ -534,7 +536,7 @@ impl BackendIntent {
                     | PanePlacement::JoinTab { tab, hidden } => {
                         format!("tab: {tab}, hidden: {hidden}")
                     }
-                    PanePlacement::Floating { tab, anchor } => {
+                    PanePlacement::Floating { tab, anchor, .. } => {
                         format!("floating over tab {tab}, anchor: {anchor:?}")
                     }
                     PanePlacement::InTree { pane, at } => format!(

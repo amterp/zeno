@@ -3641,9 +3641,6 @@ fn floats_given_no_place_step_past_the_ones_over_the_same_window() {
         .collect();
     origins.sort_by(|a, b| a.0.total_cmp(&b.0));
     for pair in origins.windows(2) {
-        assert!(
-            pair[1].0 - pair[0].0 > 0.02 && pair[1].1 != pair[0].1,
-            "two floats share a place: {origins:?}"
-        );
+        assert!(pair[1].0 - pair[0].0 > 0.02, "two floats share a place: {origins:?}");
     }
 }

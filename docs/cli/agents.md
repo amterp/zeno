@@ -721,6 +721,8 @@ split when the neighbors are still there, or adds a column at the right.
     zeno pane float otter --lower
 
 Bounds are fractions of the tab's content area, in x, y, width, height order, from the top left.
+A float given none takes 70 percent of the width and height. The first opens in the center, and each
+one after it a little lower and to the right, going on from the top left once it reaches the bottom.
 
 A pane can also float over its window, where it stays on screen whichever tab the window shows.
 Create one directly with `zeno pane new --floating --scope window` (optionally with

@@ -9,6 +9,7 @@ use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::names::{Mint, Minter};
 use zeno_core::spanning::{self, Spot};
 use zeno_daemon_client::convert;
+use zeno_daemon_proto::floating::read_bounds;
 use zeno_daemon_proto::{
     self as proto, FloatingBounds, TabPartRequest, floating_pane, making, pane_request, placement,
     window_float_request::{self, Ask as FloatAsk, Then},
@@ -246,13 +247,30 @@ fn bounds_from_state(bounds: StateBounds) -> Bounds {
     }
 }
 
-fn bounds_from_wire(bounds: FloatingBounds) -> Bounds {
-    Bounds {
-        x_fraction: bounds.x_fraction,
-        y_fraction: bounds.y_fraction,
-        width_fraction: bounds.width_fraction,
-        height_fraction: bounds.height_fraction,
-    }
+/// The place for a pane floated over `tab`, or over `window` whichever tab it shows, when the
+/// request names none: the next one free of the panes floating there. The ones over a tab are those
+/// `copies` and this daemon's own part of it know of, so this waits for no other machine.
+fn free_place(
+    shared: &Shared,
+    state: &WorkspaceState,
+    window: Option<&WindowName>,
+    tab: Option<&TabId>,
+    copies: &[Copy],
+) -> Bounds {
+    let window = window.or_else(|| state.holder(tab?)).and_then(|window| state.window(window));
+    let over_window = window
+        .into_iter()
+        .flat_map(|window| &window.floating)
+        .map(|float| bounds_from_state(float.bounds));
+    let tab = tab.or_else(|| window?.active_tab.as_ref());
+    let own_part = tab.and_then(|tab| shared.lock().tab_record(tab.as_str()));
+    let over_tab = own_part
+        .iter()
+        .chain(copies.iter().map(|copy| &copy.tab))
+        .filter_map(|part| part.floating.as_ref())
+        .flat_map(|floating| &floating.panes)
+        .filter_map(|float| float.bounds.map(read_bounds));
+    Bounds::for_new(over_window.chain(over_tab))
 }
 
 pub(super) fn tab_float_entry<'a>(
@@ -644,9 +662,9 @@ fn float_over_window(
             .map(|(_, b, _, _)| bounds_from_state(*b))
             .or_else(|| {
                 tab_float_entry(&source.part, pane_id.as_str())
-                    .and_then(|(_, entry, _)| entry.bounds.map(bounds_from_wire))
+                    .and_then(|(_, entry, _)| entry.bounds.map(read_bounds))
             })
-            .unwrap_or(Bounds::CENTERED)
+            .unwrap_or_else(|| free_place(shared, state, Some(&win), None, &[]))
     });
     let same_window = ws_float.as_ref().is_some_and(|(w, _, _, _)| *w == win);
     let minimized = minimized.unwrap_or_else(|| {
@@ -807,8 +825,11 @@ fn float_over_tab(
     let chosen_bounds = bounds.unwrap_or_else(|| {
         ws_float
             .map(|(_, b, _, _)| bounds_from_state(*b))
-            .or_else(|| existing_tab.and_then(|(_, e, _)| e.bounds.map(bounds_from_wire)))
-            .unwrap_or(Bounds::CENTERED)
+            .or_else(|| existing_tab.and_then(|(_, e, _)| e.bounds.map(read_bounds)))
+            .unwrap_or_else(|| {
+                let copies = tab_parts(shared, state, target.as_str()).unwrap_or_default();
+                free_place(shared, state, None, Some(&target), &copies)
+            })
     });
     let chosen_minimized = minimized.unwrap_or_else(|| {
         ws_float
@@ -1212,7 +1233,7 @@ fn new_window_float(
         .rect
         .map(|rect| validate_bounds("new", rect))
         .transpose()?
-        .unwrap_or(Bounds::CENTERED);
+        .unwrap_or_else(|| free_place(shared, state, Some(&win), None, &[]));
     let minimized = work.placement.minimized.unwrap_or(false);
     let identity = shared
         .lock()
@@ -1383,7 +1404,7 @@ fn new_tab_float(
         .rect
         .map(|rect| validate_bounds("new", rect))
         .transpose()?
-        .unwrap_or(Bounds::CENTERED);
+        .unwrap_or_else(|| free_place(shared, state, None, Some(&target), &copies));
     let minimized = work.placement.minimized.unwrap_or(false);
     let pane = Minter::new(Mint::Drawn).pane();
     create_in_spanning_tab(

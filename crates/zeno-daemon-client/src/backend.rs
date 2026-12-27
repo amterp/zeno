@@ -336,11 +336,12 @@ impl DaemonBackend {
             PanePlacement::JoinTab { tab, hidden } => {
                 (self.mint_pane(), new_tab(&tab, hidden), None)
             }
-            PanePlacement::Floating { tab, anchor } => {
+            PanePlacement::Floating { tab, anchor, bounds } => {
                 self.speaks_since(proto::version::FLOATING_PANES, "make a floating pane")?;
                 let placed = proto::floating::floating_placement(
                     tab.as_str(),
                     anchor.as_ref().map(PaneId::as_str),
+                    bounds,
                 );
                 (self.mint_pane(), placed, anchor.is_none().then_some(tab))
             }

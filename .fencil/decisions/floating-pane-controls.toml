@@ -24,3 +24,33 @@ Fractional bounds scale with the window and allow scripts and the pointer to edi
 geometry.
 '''
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "65xpuenz"
+base = "v1jgnrkz"
+date = 2026-12-27
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+New floats open at 70 percent of the width and height of the tab or window they float over. The
+first opens in the center. Each later one opens in the first free place on a cascade that steps 5
+percent down and to the right and goes on from the top left at the bottom. Panes floating over the
+tab and over its window count, minimized ones too. A pane that already floats keeps its place.
+Drag the header to move and an edge or corner to resize. The pane menu and omni bar carry the
+placement and stack commands. Cmd+Option+Return opens a float and Cmd+Option+Shift+Return toggles
+the tab's last float. Focus restores and raises a float. The CLI can set bounds directly as
+fractions measured from the top left.
+'''
+why = '''
+Floats that all opened in the center hid each other's headers, which are what a person drags. The
+place is worked out where the pane is made, from the floats there at the time, so moving one away
+frees its place and nothing new is stored.
+The controls apply to terminal, canvas and conversation panes. A float keeps its bounds and
+stack position while minimized, so a user can restore it without disturbing the splits.
+Fractional bounds scale with the window and allow scripts and the pointer to edit the same
+geometry.
+'''
+change = "New floats step past the ones already there instead of all opening in the center."
+review = "The size of the step and the order of places were chosen while building it."

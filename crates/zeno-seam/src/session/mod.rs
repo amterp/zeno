@@ -175,7 +175,7 @@ pub(crate) mod telemetry_gather;
 mod window;
 mod window_floats;
 mod workspace_sync;
-pub(crate) use window_floats::change as set_window_float;
+pub(crate) use window_floats::{change as set_window_float, float_place};
 pub(crate) use workspace_sync::{report_displays, set_frame_settle};
 
 use window::{Lifecycle, Sent, Windows};
