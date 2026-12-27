@@ -288,6 +288,11 @@ to move it. It stops if the cache is missing, as on an unmounted volume. It dele
 `./dev --doctor` lists what no worktree uses. A commit from before the cache tries to write through the
 `deps/ghostty` link and fails, so run `tm deps/ghostty deps/.built` before building one.
 
+**A command of your own can start the Swift builds.** SwiftPM ignores the jobserver that keeps cargo to its share of
+the cores, so a machine that shares its cores out some other way can name the command that does:
+`git config zeno.swift-runner 'nice -n 10'` puts those words before every `swift build` and `swift test` that `./dev`
+runs. Unset, they run as they are.
+
 `./dev --bundle` assembles `.build/zeno.app` around a release build - a thing you can double-click, keep in the
 Dock, or hand to somebody, with zeno-daemon and its data, libzeno, the icon and the licenses inside it.
 Release, where the gate builds debug: until 0.9.0 every bundle shipped the unoptimized shell, core and bridge, which

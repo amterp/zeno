@@ -893,7 +893,7 @@ fn run_rust_tests(narrowed):
 
 fn run_swift_suite():
     mark("test: Swift")
-    stdout, stderr, code = $`python3 tools/test_environment.py swift test list` catch:
+    stdout, stderr, code = $`python3 tools/test_environment.py {swift_runner()} swift test list` catch:
         if matches(stderr, "no tests found", partial=true):
             say_empty_suite("Swift", "Try: swift test list")
             return ["the Swift suite, which is empty"]
@@ -1728,11 +1728,23 @@ fn proto_is_current():
         return false
     return stamp.content.trim() == proto_hash()
 
+// The words put before each `swift build` and `swift test`, from `git config zeno.swift-runner`,
+// or none.
+fn swift_runner():
+    // 1 is for a setting that is not there. Any other failure is of one that is.
+    named, stderr, code = $`git config --get zeno.swift-runner` catch:
+        if code != 1:
+            print_err(red("git cannot read zeno.swift-runner: {stderr.trim()}"))
+            exit(1)
+        return []
+    return split(named.trim(), " ").filter(fn(word) word != "")
+
 fn generate_proto():
     print(dim("generating the seam's Swift types - builds protoc from source the first time"))
     bin = $`swift build --show-bin-path`.stdout.trim()
-    $`swift build --product protoc`
-    $`swift build --product protoc-gen-swift`
+    runner = swift_runner()
+    $`{runner} swift build --product protoc`
+    $`{runner} swift build --product protoc-gen-swift`
     $`mkdir -p {PROTO_OUT}`
     // The plugin is named by path rather than found on PATH, so this cannot pick up some
     // other protoc-gen-swift that happens to be installed.
@@ -2125,7 +2137,7 @@ if build:
     if not changed or contract or ssh or mock != "":
         if not host_only:
             build_linux_daemons()
-        $`swift build`
+        $`{swift_runner()} swift build`
         stage_helpers("debug", not host_only)
 
 if bundle:
@@ -2140,7 +2152,7 @@ if bundle:
     // and 6.0 MB rather than several times that with the release profile's debug info.
     for target in LINUX_DAEMONS:
         $`CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release -p zeno-daemon -p zeno-cli --target {target}`
-    $`swift build -c release`
+    $`{swift_runner()} swift build -c release`
     stage_helpers("release", true)
     build_bundle()
 
@@ -2199,7 +2211,7 @@ if contract:
     // view and so wants the same logged-in session the launch above does. They are ordinary
     // tests otherwise, and they skip themselves without this variable rather than failing -
     // the default gate lists them as skipped, which is how a reader knows they exist.
-    $`ZENO_GUI_TESTS=1 python3 tools/test_environment.py swift test --filter SurfaceGUITests`
+    $`ZENO_GUI_TESTS=1 python3 tools/test_environment.py {swift_runner()} swift test --filter SurfaceGUITests`
 
 if ssh:
     announce("ssh")
@@ -2214,7 +2226,7 @@ if ui_sheet:
     $`cargo build -p zeno-seam`
     sheet = get_path(out == "" ? "target/ui-sheet/contact-sheet.png" : out).full_path
     $`mkdir -p {replace(sheet, "/[^/]*$", "", regex=true)}`
-    $`ZENO_UI_SHEET={sheet} python3 tools/test_environment.py swift test --filter UIContactSheetTests` catch:
+    $`ZENO_UI_SHEET={sheet} python3 tools/test_environment.py {swift_runner()} swift test --filter UIContactSheetTests` catch:
         print_err(red("The contact sheet was not drawn."))
         exit(1)
     print(green("Contact sheet: {sheet}"))

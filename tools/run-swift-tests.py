@@ -49,6 +49,15 @@ class SwiftFailure(Failure):
         return self.panic or self.run.stacks[:LARGEST_OUTPUT_CHARS] or super().output()
 
 
+def swift_runner():
+    """The words put before `swift`, from `git config zeno.swift-runner`, or none."""
+    asked = subprocess.run(["git", "config", "--get", "zeno.swift-runner"], stdout=subprocess.PIPE, text=True)
+    # 1 is for a setting that is not there. Any other failure is of one that is, which git explains.
+    if asked.returncode > 1:
+        sys.exit("git cannot read zeno.swift-runner")
+    return asked.stdout.split()
+
+
 class Ran:
     """One run of `swift test`."""
 
@@ -60,11 +69,14 @@ class Ran:
             # Without the variable that turns on the UI contact sheet, which is `./dev --ui-sheet`'s
             # alone: one exported in a shell would otherwise have every gate run draw it.
             inherited = {name: value for name, value in os.environ.items() if name != "ZENO_UI_SHEET"}
+            runner = swift_runner()
             with printed.open("wb") as output, test_environment(inherited) as environment:
                 process = subprocess.Popen(
-                    ["swift", "test", *arguments, "--event-stream-output-path", stream, "--event-stream-version", "0"],
+                    [*runner, "swift", "test", *arguments, "--event-stream-output-path", stream,
+                     "--event-stream-version", "0"],
                     env=environment, stdout=output, stderr=subprocess.STDOUT)
-                self.timed_out = not ends_itself(process, stream, alone)
+                # A runner may hold even a built test back until the machine has room for it.
+                self.timed_out = not ends_itself(process, stream, starts_at_once=alone and not runner)
                 self.stacks = ""
                 if self.timed_out:
                     tests, pids = processes_under(process.pid, str(stream))
@@ -129,11 +141,11 @@ class Ran:
         ]
 
 
-def ends_itself(process, stream, alone):
+def ends_itself(process, stream, starts_at_once):
     """Waits for the run to end. False once its event stream has not grown for as long as one test may take."""
     size_bytes = 0
     # Until the first event, `swift test` may be building, or waiting for another build.
-    grew_at = time.monotonic() if alone else None
+    grew_at = time.monotonic() if starts_at_once else None
     while True:
         try:
             process.wait(timeout=1)

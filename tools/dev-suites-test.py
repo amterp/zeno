@@ -46,13 +46,21 @@ esac
 
 # One copy for every check: macOS scans a new executable before it first runs it, one at a time.
 COMMANDS = tempfile.TemporaryDirectory(prefix="zeno-dev-suites-commands-")
-for name in ("cargo", "swift"):
-    Path(COMMANDS.name, name).write_text(COMMAND_STUB)
+# The runner starts what it is given only in the home that tools/test_environment.py makes.
+RUNNER_STUB = """\
+#!/bin/sh
+echo "runner $*" >> ran.txt
+case "$ZENO_HOME" in /tmp/zeno-test-home-*) ;; *) exit 1 ;; esac
+shift
+exec "$@"
+"""
+for name, body in (("cargo", COMMAND_STUB), ("swift", COMMAND_STUB), ("runner", RUNNER_STUB)):
+    Path(COMMANDS.name, name).write_text(body)
     Path(COMMANDS.name, name).chmod(0o755)
 
 
 class Ran:
-    def __init__(self, *failing, slow_launch=False, skip_rust_suite=False, chosen=None):
+    def __init__(self, *failing, slow_launch=False, skip_rust_suite=False, chosen=None, runner=""):
         source = (REPO / "dev").read_text()
         # Every constant and function, and then only the test phase itself.
         above = source[source.index("MINIMUM_MACOS = ") : source.index("// The contract tier is opt-in")]
@@ -84,6 +92,9 @@ class Ran:
                     "PATH": f"{COMMANDS.name}:{os.environ['PATH']}",
                     "FAILING": ",".join(failing),
                     "SLOW_LAUNCH": "1" if slow_launch else "",
+                    "GIT_CONFIG_COUNT": "1",
+                    "GIT_CONFIG_KEY_0": "zeno.swift-runner",
+                    "GIT_CONFIG_VALUE_0": runner,
                 },
                 text=True,
                 capture_output=True,
@@ -191,6 +202,12 @@ def a_changed_run_runs_swift_and_the_gates_own_tests_when_chosen():
     expect(ran.code == 0 and sorted(ran.ran) == sorted([*ALWAYS, own]), ran)
 
 
+def a_swift_runner_starts_the_swift_tests():
+    ran = Ran(chosen=chosen(swift=True), runner="runner --")
+    listed = ["runner -- swift test list", "swift test list"]
+    expect(ran.code == 0 and ran.ran == [*ALWAYS, *listed, "run-swift-tests"], ran)
+
+
 def a_changed_run_that_chose_no_suite_runs_none():
     ran = Ran(chosen=chosen())
     expect(ran.code == 0 and ran.ran == ALWAYS, ran)
@@ -218,6 +235,7 @@ CHECKS = [
     skip_rust_suite_runs_doc_tests_and_swift_without_run_tests,
     a_changed_run_runs_the_packages_chosen,
     a_changed_run_runs_swift_and_the_gates_own_tests_when_chosen,
+    a_swift_runner_starts_the_swift_tests,
     a_changed_run_that_chose_no_suite_runs_none,
     a_changed_run_counts_the_skipped_tests_when_they_may_differ,
 ]
