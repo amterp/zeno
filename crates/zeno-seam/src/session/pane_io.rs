@@ -606,7 +606,10 @@ pub(crate) fn run_plugin_action(
             fallback
         };
         let Some(daemon) = daemon else {
-            return Err(Refusal::Declined("no daemon holds the pane for this action".to_string()));
+            return Err(Refusal::Declined(match &selected {
+                Some(pane) => session.why_no_pane(pane, "the action was not run"),
+                None => "this window is following no daemon, so the action was not run".to_string(),
+            }));
         };
         let Some(backend) = session.backends.get(&daemon) else {
             return Err(Refusal::Declined(format!("{daemon} is no longer attached")));
@@ -617,8 +620,13 @@ pub(crate) fn run_plugin_action(
         {
             return Err(Refusal::Declined(format!("no tab {} on {daemon}", tab.id)));
         }
+        if mirror.health() != Health::Connected {
+            return Err(Refusal::Declined(format!(
+                "{daemon} is not connected, so the action was not run. Zeno reconnects on its own."
+            )));
+        }
         let action = mirror.plugin_actions().iter().find(|action| action.id == asked.action);
-        let Some(action) = action.filter(|_| mirror.health() == Health::Connected) else {
+        let Some(action) = action else {
             return Err(Refusal::Declined(format!(
                 "action {} is unavailable on {daemon}; `zeno action list` lists available actions",
                 asked.action

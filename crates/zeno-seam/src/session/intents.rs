@@ -749,13 +749,8 @@ pub(crate) fn arrange_pane(
             ))
         })?;
         let from = poison::lock(&backend.mirror, "mirror").pane(pane).map(|held| held.tab.clone());
-        let gone = |pane: &PaneId| {
-            Refusal::Declined(format!(
-                "no machine this window follows holds a pane called {pane}, so nothing was \
-                 rearranged. Most likely it closed while this was in flight; `zeno window` \
-                 says which daemon holds each pane."
-            ))
-        };
+        let gone =
+            |pane: &PaneId| Refusal::Declined(session.why_no_pane(pane, "nothing was rearranged"));
         let from = from.ok_or_else(|| gone(pane))?;
         let (near, to) = session.locate(onto).ok_or_else(|| gone(onto))?;
         let cannot_place = session.tree_cannot_place(window, &to, daemon);

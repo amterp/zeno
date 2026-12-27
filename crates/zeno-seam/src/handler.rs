@@ -1088,11 +1088,7 @@ fn any_pane(
         PaneId::new(pane_id)
     };
     let Some(daemon) = pane_holder(&pane, daemon_id) else {
-        return Err(format!(
-            "no daemon this window is following holds a pane called {pane}, so there was \
-             nothing to {verb}. Either it closed while this was in flight, or the name came from \
-             an older window - `zeno window` lists the panes this one has."
-        ));
+        return Err(session::why_no_pane(&pane, &format!("there was nothing to {verb}")));
     };
     Ok((daemon, pane))
 }
@@ -1750,10 +1746,7 @@ fn pane_thresholds(window: WindowId, set: &proto::PaneCompaction) -> Response {
         .into_iter()
         .find(|agent| agent.pane.daemon == target.daemon && agent.pane.pane == pane);
     let Some(agent) = agent else {
-        return Response::failure(format!(
-            "no daemon this window is following holds a pane called {pane}, so there is \
-             nothing to read. `zeno window` lists the panes this one has."
-        ));
+        return Response::failure(session::why_no_pane(&pane, "there is nothing to read"));
     };
     let thresholds = agent.thresholds.as_deref().map(convert::thresholds).unwrap_or_default();
     Response { payload: Some(response::Payload::PaneThresholds(thresholds)) }
@@ -2247,9 +2240,8 @@ fn reattach_pane(window: WindowId, daemon_id: &str, pane_id: &str) -> Response {
     };
     let key = PaneKey::new(&target.daemon, &pane);
     if !session::reattach(&key) {
-        return Response::failure(format!(
-            "no machine this window is following holds the pane {key}, so there was nothing to              give a bridge to and nothing happened. `zeno window` lists the panes this              window has, with the name to use here; a pane closed from somewhere else is gone              rather than dark, and its agent went with it."
-        ));
+        let why = session::why_no_pane(&pane, "there was nothing to give a bridge to");
+        return Response::failure(why);
     }
     Response::ok()
 }
@@ -2397,6 +2389,10 @@ fn target(window: WindowId, daemon_id: &str, pane_id: &str) -> Result<Target, Bo
             // request goes anyway, because refusing here would refuse one that is about to be
             // right. What it must not do is take the resulting refusal at face value: it comes
             // from whichever machine has the keyboard, about a pane that machine never held.
+            None if daemon_id.is_empty() && session::focused_daemon(window).is_none() => {
+                let why = session::why_no_pane(&pane, "nothing happened");
+                return Err(Box::new(Response::failure(why)));
+            }
             None => (resolve_daemon(window, daemon_id)?, false),
         };
         return Ok(Target { daemon, pane: Some(pane), held });
@@ -2450,11 +2446,7 @@ fn placed(answer: Result<Response, Refusal>, target: &Target) -> Response {
                     "said" => detail,
                 },
             );
-            Response::failure(format!(
-                "no daemon this window is following holds a pane called {pane}, so nothing \
-                 happened. Either it closed while this was in flight, or the name came from an \
-                 older window - `zeno window` lists the panes this one has."
-            ))
+            Response::failure(session::why_no_pane(pane, "nothing happened"))
         }
         Err(refusal) => relayed(Err(refusal)),
     }
@@ -2588,9 +2580,9 @@ fn make_tab(
         Err(refusal) => return *refusal,
     };
     if !target.held && matches!(new.body, NewPaneBody::Canvas { .. }) {
-        return Response::failure(format!(
-            "no daemon this window follows holds the canvas tab's source pane {pane_id}. \
-             `zeno window` lists the panes it holds."
+        return Response::failure(session::why_no_pane(
+            &PaneId::new(pane_id),
+            "there was nothing for the canvas to be opened from",
         ));
     }
     open_a_tab(window, &target.daemon, target.pane.as_ref(), keyboard, new, hidden)
@@ -2640,12 +2632,11 @@ fn parent_of(split: &proto::SplitPane) -> Result<Option<Parent>, Box<Response>> 
     if split.parent.is_empty() {
         return Ok(None);
     }
-    session::parent(&PaneId::new(&split.parent)).map(Some).ok_or_else(|| {
-        Box::new(Response::failure(format!(
-            "no machine this window follows holds a pane called {}, so there was nothing for the \
-             new pane to be a helper of, and nothing was made. `zeno window` lists the panes \
-             there are.",
-            split.parent
+    let parent = PaneId::new(&split.parent);
+    session::parent(&parent).map(Some).ok_or_else(|| {
+        Box::new(Response::failure(session::why_no_pane(
+            &parent,
+            "there was nothing for the new pane to be a helper of, and nothing was made",
         )))
     })
 }
@@ -3002,11 +2993,7 @@ fn arrange_pane(window: WindowId, arrange: &proto::ArrangePane) -> Response {
 /// One wording for both destinations, since a name that resolves to nothing costs the same
 /// either way.
 fn no_pane_to_rearrange(pane: &PaneId) -> Response {
-    Response::failure(format!(
-        "no daemon this window is following holds a pane called {pane}, so nothing was \
-         rearranged. Either it closed while this was in flight, or the name came from an older \
-         window - `zeno window` lists the panes this one has."
-    ))
+    Response::failure(session::why_no_pane(pane, "nothing was rearranged"))
 }
 
 /// Brings a named tab on screen, which is what clicking its caption means.
@@ -3074,11 +3061,8 @@ pub(crate) fn watch_panes(request: &proto::WatchPanes) -> Result<watch::Watch, B
         for named in &pane_ids {
             let pane = PaneId::new(named);
             let Some(daemon) = session::daemon_holding(&pane) else {
-                return Err(Box::new(Response::failure(format!(
-                    "no daemon this window is following holds a pane called {pane}, so there is \
-                     nothing to watch. Either it closed, or the name came from an older window - \
-                     `zeno window` lists the panes this one has."
-                ))));
+                let why = session::why_no_pane(&pane, "there is nothing to watch");
+                return Err(Box::new(Response::failure(why)));
             };
             session::require_terminal(&daemon, &pane)
                 .map_err(|why| Box::new(Response::failure(why)))?;
@@ -3548,9 +3532,9 @@ fn tab_acted_on(typed: &str) -> Result<String, String> {
     let mut pane = typed.to_string();
     session::address(&mut [&mut pane])?;
     session::tab_of_pane(&PaneId::new(&pane)).map(|tab| tab.to_string()).ok_or_else(|| {
-        format!(
-            "no machine this window is attached to holds a pane called {typed}, so there is no \
-             tab to act on and nothing was changed. `zeno window` lists the panes there are."
+        session::why_no_pane(
+            &PaneId::new(typed),
+            "there is no tab to act on and nothing was changed",
         )
     })
 }
@@ -4509,11 +4493,8 @@ fn split_onto(
         return no_such_daemon(window, onto);
     }
     let Some(tab) = session::tab_of_pane(beside) else {
-        return Response::failure(format!(
-            "no daemon this window is following holds a pane called {beside}, so there was no \
-             tab to put a pane on {onto} in. Either it closed while this was in flight, or the \
-             name came from an older window - `zeno window` lists the panes this one has."
-        ));
+        let cost = format!("there was no tab to put a pane on {onto} in");
+        return Response::failure(session::why_no_pane(beside, &cost));
     };
     let from = session::daemon_holding(beside)
         .map(|daemon| session::Beside { pane: PaneKey::new(&daemon, beside), side });
