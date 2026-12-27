@@ -24,3 +24,29 @@ cohesive: only the appended tab changes.'''
   date = 2026-11-21
   quote = "I would actually say that we, in that case, continue showing ... the caption. So that's a bit of a change, but I think that's just more cohesive. And if you then add a second tab, there's less things moving around, only the second tab that gets appended to the sidebar is what changes. The first tab visuals don't change ... I think that's probably the way to go"
   note = "Told that a window with a single tab draws no caption today, so a tab's Band color would have nowhere to appear there, and that the builder would propose what such a window shows."
+
+[[revisions]]
+id = "3da31flm"
+base = "w5vtvbdi"
+date = 2026-12-27
+recorded_by = "other"
+discussion = "person-colors-2026-11"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Yes. A window's only tab draws its caption, with its band and outline, as any other tab does. A
+caption without a number leaves no blank where one would be, so the first tab's name moves right by
+a keycap when a second tab gives it its number. Nothing else about the first tab changes.'''
+why = '''
+Before the caption was always drawn, a window with one tab left a tab's color nowhere to appear and
+made the list rearrange when a second tab was added. Keeping a blank for a number that is not there
+looked like a mistake, on a lone tab and on every tab from the tenth on.'''
+change = "A caption with no number leaves no blank for one, so the first tab's name moves when a second tab numbers it."
+review = "The owner chose the fix from a picture of the gap. It was not pointed out that the first tab's name now moves right by a keycap when a second tab opens."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-27
+  quote = "Fix: ... 27"
+  note = "Shown a before and after picture titled \"A gap before 'Tab 1' when there is only one tab\", among numbered faults to fix or leave."
