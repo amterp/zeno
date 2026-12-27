@@ -29,6 +29,8 @@ fn a_markdown_canvas_hides_front_matter() {
         "---\ntitle: Release plan\nowner: sam\n---\n",
         "---\r\ntitle: Release plan\r\n---\r\n\r\n",
         "\u{feff}--- \ntitle: Release plan\n---\t\n",
+        "---\ntitle: Release plan\n  for the spring\n---\n",
+        "---\nsummary: >-\n  one\n\n  two\ntags: # by hand\n- lexer\n---\n",
         "---\n# set by the release script\ntags:\n  - parser\n- lexer\nnote: |\n  one\n\n  two\n---\n",
     ] {
         assert_eq!(markdown_page(&format!("{front_matter}# Plan\n")), shown, "{front_matter:?}");
@@ -49,6 +51,27 @@ fn a_markdown_canvas_draws_every_other_rule() {
         "Intro\n\n---\ntitle: further down\n---\n",
     ] {
         assert!(markdown_page(source).contains("<hr"), "{source:?}");
+    }
+}
+
+/// Two rules around text that only resembles fields are drawn with all of it: front matter shown
+/// is clutter, and a section taken for it is lost to the reader.
+#[test]
+fn a_markdown_canvas_draws_a_section_between_two_rules() {
+    for source in [
+        "---\nStatus: Ready\n\n- Smoke tests passed\n\n---\n# Next\n",
+        "---\nStatus: Ready\n- Smoke tests passed\n---\n# Next\n",
+        "---\nStatus: Ready\n  - Smoke tests passed\n---\n# Next\n",
+        "---\nStatus:\n\n- Smoke tests passed\n\n---\n# Next\n",
+        "---\nStatus: Ready\n\n  Smoke tests passed\n---\n# Next\n",
+        "---\nStatus: Ready\n\nSmoke: tests passed\n---\n# Next\n",
+        "---\nStatus: Ready\n\n# Smoke tests passed\n---\n# Next\n",
+        "---\nSmoke: tests passed\n\n---\n# Next\n",
+    ] {
+        let page = markdown_page(source);
+        for kept in ["<hr", "Smoke", "tests passed", "Next"] {
+            assert!(page.contains(kept), "{source:?} lost {kept:?}");
+        }
     }
 }
 
