@@ -759,7 +759,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 44] = [
+const ROOT_KEYS: [&str; 42] = [
     "theme",
     "chrome",
     "daemon",
@@ -773,14 +773,12 @@ const ROOT_KEYS: [&str; 44] = [
     "resize_step",
     "scroll_multiplier",
     "hide_pointer_while_typing",
-    "numbered_chords",
     "pane_padding",
     "scrollback_bytes",
     "clipboard_write",
     "open_urls",
     "release_track",
     "canvas_policy",
-    "canvas_scripts",
     "name_sessions",
     "harness",
     "directory",
@@ -805,6 +803,10 @@ const ROOT_KEYS: [&str; 44] = [
     "packages",
     "callsigns",
 ];
+
+/// The root keys a file may still carry though nothing reads them for a setting. Each has a
+/// refusal of its own naming what to write instead, so [`known_keys`] is not to offer them.
+const RETIRED_ROOT_KEYS: [&str; 2] = ["numbered_chords", "canvas_scripts"];
 
 /// The keys a `[harness.<name>]` block may carry.
 const HARNESS_KEYS: [&str; 1] = ["plugins"];
@@ -959,7 +961,11 @@ fn config_from_table(
             .into());
     }
     moved_compaction_keys(root, "the config file", Placement::Root)?;
-    known_keys(root.keys(), &ROOT_KEYS, "the config file")?;
+    known_keys(
+        root.keys().filter(|key| !RETIRED_ROOT_KEYS.contains(&key.as_str())),
+        &ROOT_KEYS,
+        "the config file",
+    )?;
 
     let mut daemons: Vec<Daemon> = Vec::new();
     let mut machine_colors = BTreeMap::new();
