@@ -109,9 +109,13 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private let icon = StateIcon()
   private let canvasIcon = NSImageView()
   private let name = NSTextField(labelWithString: "")
+  /// Everything the name can say, and the callsign and badges it starts with, when it does.
+  private var wholeName = NSAttributedString()
+  private var leadingIdentity: NSAttributedString?
   private(set) var callsignChip: CallsignChip?
   private let directory = NSTextField(labelWithString: "")
   private let stateWord = NSTextField(labelWithString: "")
+  private var stateAttributes: [NSAttributedString.Key: Any] = [:]
   private let pluginStatus = NSTextField(labelWithString: "")
   /// A hairline along the header's bottom edge, as wide as the header, so it takes no room
   /// from anything on the line at any width.
@@ -287,6 +291,8 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       layer.removeFromSuperlayer()
     }
     progress = nil
+    leadingIdentity = nil
+    wholeName = NSAttributedString()
     callsignChip?.removeFromSuperview()
     for key in keys { key.removeFromSuperview() }
     keys = []
@@ -347,9 +353,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
         // A pane with no color of its own gets no chip, and the callsign leads the name instead,
         // as it does on an agent pane: it is what `zeno canvas` and `zeno pane` are given.
         if !showChip(for: row, on: background, chrome: chrome) {
-          let text = NSMutableAttributedString(
-            attributedString: SidebarRowView.firstLine(
-              for: row, color: palette.text.color, includesBadges: false))
+          let callsign = SidebarRowView.firstLine(
+            for: row, color: palette.text.color, includesBadges: false)
+          leadingIdentity = callsign
+          let text = NSMutableAttributedString(attributedString: callsign)
           if !title.isEmpty {
             text.append(
               NSAttributedString(
@@ -361,6 +368,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
           name.attributedStringValue = text
         }
       }
+      wholeName = name.attributedStringValue
       describe(label)
       needsLayout = true
       return
@@ -420,7 +428,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     } else {
       name.attributedStringValue = SidebarRowView.firstLine(
         for: row, color: palette.text.color, withBeside: true, background: fill, chrome: chrome)
+      if !row.callsign.isEmpty {
+        leadingIdentity = SidebarRowView.firstLine(
+          for: row, color: palette.text.color, background: fill, chrome: chrome)
+      }
     }
+    wholeName = name.attributedStringValue
     // A failure fills the bar in red, as the agent list's row does.
     if let shownProgress = SidebarModel.progress(of: row) {
       let failed = shownProgress.state == "error"
@@ -450,13 +463,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       let foreground = (loud ? palette.stateText[row.state] : nil) ?? palette.dimText
       let wordColor = foreground.pushed(
         toward: palette.text, until: ChromePalette.minimumContrast, on: [fill])
-      stateWord.attributedStringValue = NSAttributedString(
-        string: row.stateLine,
-        attributes: [
-          .font: NSFont.systemFont(ofSize: 11, weight: loud ? .semibold : .regular),
-          .foregroundColor: wordColor.color,
-          .paragraphStyle: SidebarRowView.truncating(.byTruncatingTail),
-        ])
+      stateAttributes = [
+        .font: NSFont.systemFont(ofSize: 11, weight: loud ? .semibold : .regular),
+        .foregroundColor: wordColor.color,
+        .paragraphStyle: SidebarRowView.truncating(.byTruncatingTail),
+      ]
+      stateWord.attributedStringValue = stateText(row.stateLine)
       addSubview(stateWord)
     }
     if !row.directoryName.isEmpty {
@@ -476,6 +488,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     // nothing of the icon beside it.
     describe(SidebarModel.details(of: row))
     needsLayout = true
+  }
+
+  private func stateText(_ words: String) -> NSAttributedString {
+    NSAttributedString(string: words, attributes: stateAttributes)
   }
 
   private func describe(_ details: String) {
@@ -531,6 +547,8 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   static let windowGrabWidth: CGFloat = 80
   static let pillInset: CGFloat = 4
   static let progressHeight: CGFloat = 2
+  /// The least of what goes beside a callsign worth drawing.
+  static let besideFloor: CGFloat = 24
 
   /// Whether a press on the line away from the identity moves the window.
   private var movesWindow: Bool { isTopRow && onFloatingDrag == nil }
@@ -588,17 +606,24 @@ final class PaneHeaderView: NSView, NSDraggingSource {
         right -= ContextBar.width + 8
       }
     }
-    if stateWord.superview != nil {
-      let width = min(ceil(stateWord.fittingSize.width), max(0, (right - left) * 0.45))
+    // Who the pane is and what it is doing come first, and everything after them takes its share
+    // of what they leave.
+    let callsign = callsignWidth
+    if stateWord.superview != nil, let row = shown {
+      let width = layoutStateWord(
+        for: row, from: left + callsign, room: right - left, right: &right)
       stateWord.isHidden = width == 0
       if !stateWord.isHidden {
         place(stateWord, x: right - width, width: width)
         right -= width + 8
       }
     }
+    func share(of fraction: CGFloat) -> CGFloat {
+      max(0, min((right - left) * fraction, right - left - callsign - 8))
+    }
     directory.isHidden = parts?.directory != true
     if directory.superview != nil, parts?.directory == true {
-      let width = min(ceil(directory.fittingSize.width), max(0, (right - left) * 0.35))
+      let width = min(ceil(directory.fittingSize.width), share(of: 0.35))
       place(directory, x: right - width, width: width)
       right -= width + 8
     }
@@ -608,7 +633,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     let hasStatus = pluginStatus.superview != nil
     let statusCarriesProgress =
       hasStatus && shown?.agent?.pluginStatus?.hasProgressPercent == true
-    let statusBudget = max(0, (right - left) * 0.35)
+    let statusBudget = share(of: 0.35)
     let fitting = ceil(pluginStatus.fittingSize.width)
     let textOnlyWidth = min(fitting, statusBudget)
     if hasStatus {
@@ -634,7 +659,9 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       )
       left += width + 5
     }
-    let available = max(0, identityRight - left, min(leadingCallsignWidth, right - left))
+    let leading = callsignChip?.superview == nil ? callsign : 0
+    let available = max(0, identityRight - left, min(leading, right - left))
+    showName(in: available)
     let nameWidth = movesWindow ? min(ceil(name.fittingSize.width), available) : available
     place(name, x: left, width: nameWidth)
     identityMaxX =
@@ -643,19 +670,67 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       : right
   }
 
-  /// How wide the name has to be to show whole the callsign it starts with, on a pane with no
-  /// color and so no chip. Counts the ellipsis, which would otherwise take the last letters' place.
-  private var leadingCallsignWidth: CGFloat {
-    guard callsignChip?.superview == nil, let row = shown, !row.callsign.isEmpty,
-      name.stringValue.hasPrefix(row.callsign)
-    else { return 0 }
-    let text = NSMutableAttributedString(
-      attributedString: SidebarRowView.firstLine(
-        for: row, color: .labelColor, includesBadges: false))
-    text.append(
-      NSAttributedString(string: "  …", attributes: [.font: NSFont.systemFont(ofSize: 12)]))
+  /// How wide the pane's callsign is drawn whole, as a chip or at the start of the name, or 0
+  /// without one.
+  private var callsignWidth: CGFloat {
+    if let chip = callsignChip, chip.superview != nil { return chip.fittingSize.width }
+    guard let row = shown, !row.callsign.isEmpty else { return 0 }
+    return Self.labelWidth(
+      of: SidebarRowView.firstLine(for: row, color: .labelColor, includesBadges: false))
+  }
+
+  private static func labelWidth(of text: NSAttributedString) -> CGFloat {
     let labelInsets: CGFloat = 4
     return ceil(text.size().width) + labelInsets
+  }
+
+  /// Chooses the words of the state and answers how wide to draw them, `right` being moved over the
+  /// menu button's place when they need it.
+  ///
+  /// Whole beside a whole callsign while there is room for both, taking the place of the menu button
+  /// while that is not drawn, and then without the time the state has held. Text of any length, such
+  /// as what an agent waits on, is held to its share of the line but never to less than its first
+  /// word. Only a header too narrow for the callsign and one word cuts either.
+  private func layoutStateWord(
+    for row: SidebarModel.Row, from callsignEnd: CGFloat, room: CGFloat, right: inout CGFloat
+  ) -> CGFloat {
+    let gap: CGFloat = 8
+    let share = max(0, room * 0.45)
+    func needed(_ words: String) -> CGFloat { Self.labelWidth(of: stateText(words)) }
+    stateWord.attributedStringValue = stateText(row.stateLine)
+    let whole = needed(row.stateLine)
+    let goesOn = row.stateWord != row.stateLine
+    let least = goesOn ? needed(row.stateWord + "…") : whole
+    let untimed = needed(row.untimedStateLine)
+
+    if right - callsignEnd - gap < least, !gripShown, !showsZoom, !showsContext {
+      right += Self.gripWidth + 2
+    }
+    let spare = right - callsignEnd - gap
+    if spare >= least { return min(whole, max(share, least), spare) }
+    if spare >= untimed {
+      stateWord.attributedStringValue = stateText(row.untimedStateLine)
+      return untimed
+    }
+    return min(whole, share)
+  }
+
+  /// Draws as much of the name as `width` has room to say something with: the callsign alone, with
+  /// no ellipsis after it, where what goes beside it would be cut to nothing.
+  private func showName(in width: CGFloat) {
+    var text = wholeName
+    if let leadingIdentity, Self.labelWidth(of: wholeName) > width {
+      let leading = Self.labelWidth(of: leadingIdentity)
+      if width < leading, let row = shown {
+        text = SidebarRowView.firstLine(
+          for: row, color: name.textColor ?? .labelColor, includesBadges: false)
+      } else if width < leading + Self.besideFloor {
+        text = leadingIdentity
+      }
+    }
+    if !name.attributedStringValue.isEqual(to: text) { name.attributedStringValue = text }
+    name.isHidden =
+      callsignChip?.superview != nil && width < min(Self.labelWidth(of: text), Self.besideFloor)
   }
 
   /// Along the bottom edge, under everything else on the line.
@@ -895,6 +970,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   }
 
   private func showHover() {
+    if grip.isHidden == gripShown { needsLayout = true }
     grip.isHidden = !gripShown
     identityPill.isHidden = !(movesWindow && hovering && hoverTarget == .pane)
   }

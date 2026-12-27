@@ -673,6 +673,14 @@ public enum SidebarModel {
       return goesOn ? String(stateLine.prefix { $0 != " " }) : stateLine
     }
 
+    /// `stateLine` without how long the state has held.
+    public var untimedStateLine: String {
+      guard let agent, agent.displayProgramStatus == nil, SidebarModel.showsTime(of: agent),
+        let age = stateLine.lastIndex(of: " ")
+      else { return stateLine }
+      return String(stateLine[..<age])
+    }
+
     public var tabBlock: TabBlock?
     public var panel: TabBlock.Place? { tabBlock?.onScreen == true ? tabBlock?.place : nil }
     public var paneColor = ""
