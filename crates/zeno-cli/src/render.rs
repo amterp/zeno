@@ -2493,7 +2493,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
         {
             add_tree(
                 fields,
-                window.arranged_tree.as_ref().or(view.tree.as_ref()),
+                window.arranged_tree.as_deref().or(view.tree.as_ref()),
                 &view.zoomed_pane_id,
             );
             add_zoom(fields, &view.zoomed_pane_ids, view.tab_tile_count);

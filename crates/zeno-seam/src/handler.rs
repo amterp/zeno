@@ -3984,7 +3984,7 @@ fn read_window(window: WindowId, layout: bool) -> Response {
     Response {
         payload: Some(response::Payload::Window(proto::Window {
             view: Some(Box::new(convert::view(&now.view))),
-            arranged_tree: now.arranged_tree.as_ref().map(convert::tree),
+            arranged_tree: now.arranged_tree.as_ref().map(convert::tree).map(Box::new),
             roster: Some(convert::roster(&now.roster, &now.numbering, &colors)),
             panes: now.agents.iter().map(convert::pane_state).collect(),
             daemons: now
