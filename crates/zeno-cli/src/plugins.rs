@@ -1590,6 +1590,29 @@ mod tests {
         );
     }
 
+    /// An error reads as the plugin raised it, with nothing in it that could drive a terminal.
+    #[test]
+    fn status_prints_an_error_as_it_was_raised() {
+        let mut lines = Vec::new();
+        let error = daemon_proto::PluginRecentError {
+            at_ms: 1_798_351_964_262,
+            handler: "action \"boom\"".into(),
+            message: "init.lua:3: attempt to index a nil value (local 'x')\u{1b}[2J".into(),
+            traceback: "stack traceback:\n\t[C]: in function 'error'".into(),
+        };
+        let report =
+            daemon_proto::PluginReport { recent_errors: vec![error], ..Default::default() };
+        diagnostic_lines(&report, &mut lines);
+        let text = lines.join("\n");
+        for expected in [
+            " · action \"boom\" · init.lua:3: attempt to index a nil value (local 'x')\\u{1b}[2J",
+            "\n    stack traceback:\n    [C]: in function 'error'",
+        ] {
+            assert!(text.contains(expected), "{text}");
+        }
+        assert!(!text.contains("since epoch"), "{text}");
+    }
+
     #[test]
     fn status_sorts_each_daemon_for_both_renderers() {
         let report = |name: &str, cpu_us_total, errors_total, memory_peak_bytes| {
