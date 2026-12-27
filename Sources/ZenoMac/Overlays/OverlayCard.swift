@@ -670,9 +670,10 @@ struct OverlayFoldContent: View {
     }
     .padding(.horizontal, 10)
     .padding(.vertical, 4)
-    .background(Capsule().fill(look.raised))
+    .background(Capsule(style: .circular).fill(look.raised))
+    // The default, continuous capsule strokes a stray vertical line past each rounded end.
     .overlay(
-      Capsule().strokeBorder(
+      Capsule(style: .circular).strokeBorder(
         entered ? Color(nsColor: .keyboardFocusIndicatorColor) : look.rule,
         lineWidth: entered ? 2 : 1)
     )
