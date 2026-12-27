@@ -1132,25 +1132,33 @@ impl Session {
         found
     }
 
-    /// Why no machine holds a pane somebody named, so `cost`. A machine this window cannot hear
-    /// from, or one still restoring, may hold it all the same, and the window lets go of a
-    /// daemon's panes while it restarts.
+    /// Why no machine holds a pane somebody named, so `cost`: it closed, if any machine remembers
+    /// closing it. Otherwise a machine this window cannot hear from, or one still restoring, may
+    /// hold it all the same, and the window lets go of a daemon's panes while it restarts.
     fn why_no_pane(&self, pane: &PaneId, cost: &str) -> String {
-        let mut answering = 0;
-        let mut restoring = Vec::new();
         let mut unconnected: Vec<String> = poison::lock(&ATTACHES, "attaches")
             .under_way
             .iter()
             .filter(|daemon| !self.backends.contains_key(*daemon))
             .map(ToString::to_string)
             .collect();
-        for (daemon, mirror) in self.mirrors() {
+        let mirrors = self.mirrors();
+        let now_ms = now_ms();
+        let has_closed = mirrors
+            .values()
+            .flat_map(|mirror| mirror.closed(now_ms))
+            .any(|closed| closed.id == *pane || closed.callsign == pane.as_str());
+        if has_closed {
+            return format!(
+                "{pane} has closed, so {cost}. `zeno pane reopen {pane}` brings it back."
+            );
+        }
+        let mut restoring = Vec::new();
+        for (daemon, mirror) in mirrors {
             if mirror.health() != Health::Connected {
                 unconnected.push(daemon.to_string());
             } else if mirror.restoring() {
                 restoring.push(daemon.to_string());
-            } else {
-                answering += 1;
             }
         }
         if unconnected.is_empty() && restoring.is_empty() {
@@ -1160,18 +1168,7 @@ impl Session {
                  `zeno window` lists the panes this one has."
             );
         }
-        if answering == 0 {
-            let state = if unconnected.is_empty() {
-                "still bringing its panes back"
-            } else {
-                "not connected"
-            };
-            let wait = if unconnected.is_empty() { "" } else { "Zeno reconnects on its own. " };
-            return format!(
-                "{pane}'s daemon is {state}, so {cost}. {wait}Ask again once `zeno window` lists \
-                 the pane."
-            );
-        }
+        let reconnects = if unconnected.is_empty() { "" } else { " Zeno reconnects on its own." };
         let mut may_hold_it = Vec::new();
         for (daemons, state) in
             [(unconnected, "not connected"), (restoring, "still bringing panes back")]
@@ -1184,8 +1181,8 @@ impl Session {
         }
         let may_hold_it = may_hold_it.join(" ");
         format!(
-            "no daemon that answers holds a pane called {pane}, so {cost}. {may_hold_it} `zeno \
-             window` lists the panes there are."
+            "no daemon that answers holds a pane called {pane}, so {cost}. \
+             {may_hold_it}{reconnects} `zeno window` lists the panes there are."
         )
     }
 

@@ -1106,7 +1106,7 @@ fn the_window_follows_and_drives_the_tree() {
         ..Default::default()
     }));
     assert!(
-        reason.contains(&format!("holds a pane called {doomed}")),
+        reason.contains(&format!("{doomed} has closed")),
         "a request for a pane that is gone should say so, and said: {reason}"
     );
 }
