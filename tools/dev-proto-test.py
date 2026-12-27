@@ -185,7 +185,7 @@ def proto_with_build_regenerates_once_and_skips_test_and_lint() -> None:
 def a_swift_runner_starts_every_build_and_no_question() -> None:
     with tempfile.TemporaryDirectory(prefix="zeno-dev-proto-runner-") as directory:
         checkout, bin_dir, ran_file = make_fixture(Path(directory))
-        res, ran = run_dev(checkout, bin_dir, ran_file, "--proto", "-b", "--host-only", runner="runner --")
+        res, ran = run_dev(checkout, bin_dir, ran_file, "--proto", "-b", "--host-only", runner=" runner\t-- \n")
         expect(res.returncode == 0, res, ran, "a build under a runner should succeed")
         held = [line for line in ran if line.startswith("runner ")]
         expected = [
