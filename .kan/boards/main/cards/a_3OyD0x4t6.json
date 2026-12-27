@@ -6,21 +6,23 @@
     "shell"
   ],
   "blocks_stable": "no",
-  "column": "in-progress",
+  "column": "done",
   "created_at_millis": 1798399402869,
   "creator": "Alexander Terp",
   "description": "The owner chose each of these on 2026-12-27 from before and after pictures.\n\n- A Needs You row cuts \\\"Blocked\\\" to \\\"Block...\\\" when the callsign is long. Show the whole state word and drop the age when there is no room.\n- A pane header cuts the callsign and the state (\\\"lak...  Don...\\\") while half of the header is empty. Show both in full while there is room.\n- A scrolled agent list is drawn under the window's close, minimize and zoom buttons. It should scroll below that strip.\n- Once the Needs You section is full, its rows end in a square cut on the right. They should have the same round corners and margin as on the left.\n- The tint of a tab's box is drawn row by row, so its sides show small dark notches where rows meet. It should be one smooth rounded rectangle.\n- A crashed last row's red background covers the bottom border of its tab's box. It should sit inside, as the selected row's frame does.\n- With one tab, the caption keeps a blank where the tab's number would be. The same blank shows on tab 10 and later. Close the gap.",
+  "fixed_in": "0.40.2",
   "id": "a_3OyD0x4t6",
-  "position": "Zv",
+  "position": "YcY",
   "provenance": "approved",
   "seen_in": [
     "0.40.0"
   ],
   "title": "Fix seven things that look wrong in the agent list and pane headers",
   "type": "bug",
-  "updated_at_millis": 1798399416424,
+  "updated_at_millis": 1798406792296,
   "history": [
     {"field":"column","value":"next","at":1798399402869},
-    {"field":"column","value":"in-progress","at":1798399416424}
+    {"field":"column","value":"in-progress","at":1798399416424},
+    {"field":"column","value":"done","at":1798406792295}
   ]
 }

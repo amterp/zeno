@@ -13,6 +13,12 @@
       "body": "Two more, each once at a load of 17 to 25 and passing alone afterwards: `doorbell::a_restart_rings_a_fresh_prompt_for_a_spent_unsent_wake` (zeno-daemon, 60 s waiting for a ring) and `workspace::a_window_made_at_the_daemon_with_a_forgotten_windows_name_is_opened_here` (zeno-seam, 60 s).",
       "author": "Alexander Terp",
       "created_at_millis": 1798406260924
+    },
+    {
+      "id": "c_3P1JF523A",
+      "body": "Seen again on 2026-12-27, at a load of up to 77: the doorbell test once more, and the web canvas load in 3 of 4 full Swift runs, once before the tests' windows were kept off the screen. New: `SyntheticInputTests/chordsAndSheets()`, where Cmd+Shift+N did not reach the menu. It failed in the suite and in the rerun alone, then passed 25 times alone and in the next full run. Its key events go through the live window server, so the Mac's state may matter; the cause is not known.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798406791951
     }
   ],
   "created_at_millis": 1798403811469,
@@ -26,7 +32,7 @@
   ],
   "title": "Two tests fail on a busy Mac: an agent's since time, and a web canvas load",
   "type": "bug",
-  "updated_at_millis": 1798406260924,
+  "updated_at_millis": 1798406791951,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798403811469}
   ]
