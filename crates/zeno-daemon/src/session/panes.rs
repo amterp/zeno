@@ -48,6 +48,7 @@ const CLOSES_KEPT: usize = 256;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Close {
     pub(crate) pane: String,
+    pub(crate) callsign: Option<String>,
     /// The pane whose agent asked for it to close: the one that said so, else a helper's parent.
     pub(crate) by: Option<String>,
     pub(crate) linked_author: Option<String>,
@@ -1263,6 +1264,7 @@ impl Session {
             self.closed_by.clone_from(&by);
             self.closes.push_back(Close {
                 pane: pane.to_string(),
+                callsign: removed.record.callsign.clone(),
                 by,
                 linked_author,
                 asked: said,

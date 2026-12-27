@@ -97,7 +97,8 @@ pub struct Participant {
     pub pane: Option<String>,
     /// Its pane's callsign (`otter`), for a participant named after its pane: what it is shown
     /// as, while the pane is open and after it closes, when another pane may have the callsign.
-    /// Its name stays the pane's id, which is never reused.
+    /// Its name stays the pane's id, which is never reused. A participant with a name of its own
+    /// is shown by that, and has its pane's callsign here from when the pane closes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub called: Option<String>,
     /// A wake failed to reach it. It keeps its name and cursors until it joins again.
@@ -194,6 +195,10 @@ impl Participant {
     /// Its pane's closing, while that is still the pane it is in.
     pub fn pane_closed(&self) -> Option<&PaneClosed> {
         self.closed.as_ref().filter(|closed| self.pane.as_ref() == Some(&closed.pane))
+    }
+
+    fn is_named_after_its_pane(&self) -> bool {
+        self.pane.as_ref() == Some(&self.name)
     }
 }
 
@@ -1002,10 +1007,16 @@ impl<S: Store> Messaging<S> {
         self.participants.get(&self.by_wake_socket(wake_socket)?)
     }
 
-    /// Records that `pane` closed at `at_ms`, and who closed it, on every participant in it. When
-    /// an agent asked for the close, a wake waiting for it only for Zeno's word about `pane` is
-    /// forgotten.
-    pub fn pane_closed(&mut self, pane: &str, closer: Closer, at_ms: u64) -> Result<(), Refusal> {
+    /// Records that `pane`, called `callsign`, closed at `at_ms`, and who closed it, on every
+    /// participant in it. When an agent asked for the close, a wake waiting for it only for Zeno's
+    /// word about `pane` is forgotten.
+    pub fn pane_closed(
+        &mut self,
+        pane: &str,
+        callsign: Option<&str>,
+        closer: Closer,
+        at_ms: u64,
+    ) -> Result<(), Refusal> {
         let (by, asked) = match closer {
             Closer::Nobody => (Vec::new(), false),
             Closer::Asked(by) => (self.in_pane(by), true),
@@ -1019,6 +1030,9 @@ impl<S: Store> Messaging<S> {
                 continue;
             }
             participant.closed = Some(PaneClosed { pane: pane.to_string(), at_ms, by: by.clone() });
+            if !participant.is_named_after_its_pane() {
+                participant.called = callsign.map(str::to_string);
+            }
             if asked {
                 for closer in &by {
                     participant.closes_asked_at_ms.insert(closer.clone(), at_ms);
@@ -3461,7 +3475,9 @@ impl<S: Store> Messaging<S> {
             // Only a name to show by: one not written down is refreshed at the next request.
             let _ = self.save();
         }
-        let here = self.participants.values().filter_map(|participant| {
+        let named_after_panes =
+            self.participants.values().filter(|participant| participant.is_named_after_its_pane());
+        let here = named_after_panes.filter_map(|participant| {
             let called = participant.called.as_ref()?;
             (called != &participant.name).then(|| (participant.name.clone(), called.clone()))
         });
@@ -3480,7 +3496,9 @@ impl<S: Store> Messaging<S> {
 
     /// What each of `names` that is a pane participant here is called, for another machine to
     /// show it by: [`Peer::inward`] there turns `p29te12q4t` and `otter` into its own names.
-    /// Asked of the open panes first, since an agent may not have taken part yet.
+    /// Asked of the open panes first, since an agent may not have taken part yet. A participant
+    /// with a name of its own is shown by that, and its pane's callsign is told by the pane's id,
+    /// for when the pane has closed.
     pub fn callsigns_of<'a>(
         &self,
         names: impl IntoIterator<Item = &'a str>,
@@ -3489,6 +3507,10 @@ impl<S: Store> Messaging<S> {
         names
             .into_iter()
             .filter(|name| split_machine(name).is_none() && *name != HUMAN)
+            .map(|name| match self.participants.get(name).and_then(|known| known.pane.as_deref()) {
+                Some(pane) => pane,
+                None => name,
+            })
             .filter_map(|name| {
                 let called = presence
                     .name_of(name)

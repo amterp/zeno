@@ -633,7 +633,8 @@ fn record_closes(messages: &mut Messages, closes: Vec<crate::session::Close>) {
             (Some(by), _, false) => zeno_msg::Closer::TakenAs(by),
             (None, _, _) => zeno_msg::Closer::Nobody,
         };
-        let saved = messages.service.pane_closed(&close.pane, by, close.at_ms);
+        let callsign = close.callsign.as_deref();
+        let saved = messages.service.pane_closed(&close.pane, callsign, by, close.at_ms);
         if let Some(by) = close.by.as_deref().filter(|_| close.asked) {
             bring_wakes_up_to_date(messages, by);
         }
@@ -691,12 +692,12 @@ fn here(messages: &Messages, panes: &Panes, parents: &Parents) -> Vec<Holding> {
             let closed = messages
                 .service
                 .participant(&holding.name)
-                .and_then(|participant| participant.pane_closed())
+                .and_then(|participant| Some((participant.pane_closed()?, &participant.called)))
                 .filter(|_| !panes.exists(&holding.pane))
-                .map(|closed| Closed {
+                .map(|(closed, callsign)| Closed {
                     by: closed.by.clone(),
                     at_ms: closed.at_ms,
-                    callsign: messages.service.callsign_of(&holding.name).map(str::to_string),
+                    callsign: callsign.clone(),
                 });
             let parents = parents::tells(&messages.service, panes, parents, &holding.pane);
             let (zoomed_on, zoomed_more) = panes.zoomed_on(&holding.pane);
@@ -816,7 +817,8 @@ pub(super) fn received(shared: &Shared, link: &Link, frame: Frame) {
             let sent_at_ms = frame.closed.as_ref().map(|closed| closed.at_ms);
             messages.holdings.keep_known_close(machine, &key, sent_at_ms, &mut entry);
             if let Some(closed) = &mut entry.closed {
-                closed.callsign = messages.service.callsign_of(&entry.member).map(str::to_string);
+                let pane = link.peer.inward(&frame.pane);
+                closed.callsign = messages.service.callsign_of(&pane).map(str::to_string);
             }
             let entry = frame.holding.then_some(entry);
             messages
