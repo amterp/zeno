@@ -11,6 +11,47 @@ fn canvas_conformance() {
     assert_eq!(corpus.run(render_case), corpus.cases.len());
 }
 
+fn markdown_page(source: &str) -> String {
+    let document = CanvasDocument {
+        kind: CanvasDocumentKind::Markdown,
+        bytes: source.into(),
+        title: "Plan".into(),
+    };
+    canvas::render(&document, CanvasPolicyMode::default()).unwrap().html
+}
+
+/// Documents agents write often start with YAML front matter. `CommonMark` reads it as a rule and
+/// a heading holding every field.
+#[test]
+fn a_markdown_canvas_hides_front_matter() {
+    let shown = markdown_page("# Plan\n");
+    for front_matter in [
+        "---\ntitle: Release plan\nowner: sam\n---\n",
+        "---\r\ntitle: Release plan\r\n---\r\n\r\n",
+        "\u{feff}--- \ntitle: Release plan\n---\t\n",
+        "---\n# set by the release script\ntags:\n  - parser\n- lexer\nnote: |\n  one\n\n  two\n---\n",
+    ] {
+        assert_eq!(markdown_page(&format!("{front_matter}# Plan\n")), shown, "{front_matter:?}");
+    }
+    assert_eq!(markdown_page("---\ntitle: Release plan\n---"), markdown_page(""));
+}
+
+#[test]
+fn a_markdown_canvas_draws_every_other_rule() {
+    for source in [
+        "---\n\ntitle: a rule and a paragraph\n\n---\n",
+        "---\ntitle: never closed\n",
+        "---\njust a line\n---\n",
+        "---\nNote to all: this is prose\n---\n",
+        "---\ntitle: fields\nand then prose\n---\n",
+        "---\n---\n",
+        "\n---\ntitle: not on the first line\n---\n",
+        "Intro\n\n---\ntitle: further down\n---\n",
+    ] {
+        assert!(markdown_page(source).contains("<hr"), "{source:?}");
+    }
+}
+
 fn render_case(given: &Value) -> Outcome {
     let kind = match given["kind"].as_str() {
         Some("markdown") => CanvasDocumentKind::Markdown,
