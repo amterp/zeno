@@ -97,6 +97,15 @@ event("runEnded")
 sys.exit(failed)
 """
 
+# `runner SECONDS -- COMMAND...`, which starts the command once that time has passed.
+RUNNER = """\
+#!/bin/sh
+echo "$3 $4" >> held.txt
+sleep "$1"
+shift 2
+exec "$@"
+"""
+
 PLAIN = "Tests.plain()/A.swift:3:2"
 LONGER = "Tests.plainer()/A.swift:5:2"
 NESTED = "Tests.Suite/Nested/many(number:_:)/B+C.swift:14:6"
@@ -105,7 +114,7 @@ IMPATIENT = 'runner = __import__("run-swift-tests"); runner.TEST_HANGS_SECONDS =
 
 
 class Ran:
-    def __init__(self, plan, *, swift, before=None, impatient=False, stacks=""):
+    def __init__(self, plan, *, swift, before=None, impatient=False, stacks="", held_for_seconds=None):
         with tempfile.TemporaryDirectory(prefix="zeno-run-swift-tests-") as directory:
             root = Path(directory)
             live_home = root / "live-home"
@@ -123,6 +132,9 @@ class Ran:
                    "ZENO_DAEMON_SOCKET": str(live_home / "live.sock"),
                    "ZENO_UI_SHEET": str(root / "contact-sheet.png")}
             env.pop("GITHUB_ACTIONS", None)
+            runner_setting = "" if held_for_seconds is None else f"runner {held_for_seconds} --"
+            env |= {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "zeno.swift-runner",
+                    "GIT_CONFIG_VALUE_0": runner_setting}
             ran = subprocess.run([*runner, "--failed-tests", record], cwd=root, env=env, text=True,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=50)
             self.code, self.output = ran.returncode, ran.stdout
@@ -132,6 +144,8 @@ class Ran:
                 [sys.executable, TOOLS / "gate-report.py", "--failed-tests", record], env=env, text=True,
                 check=True, stdout=subprocess.PIPE).stdout
             self.runs = [line.split("\t") for line in (root / "ran.txt").read_text().splitlines()]
+            held = root / "held.txt"
+            self.held = held.read_text().splitlines() if held.exists() else []
             child, sampled = root / "child.txt", root / "sampled.txt"
             self.child = int(child.read_text()) if child.exists() else None
             self.sampled = [int(pid) for pid in sampled.read_text().split()] if sampled.exists() else []
@@ -157,6 +171,12 @@ def a_swift_run_cannot_reach_the_callers_zeno_home(swift):
 def an_exported_contact_sheet_path_does_not_reach_the_tests(swift):
     ran = Ran({PLAIN: ["probe sheet"]}, swift=swift)
     expect(ran.code == 0 and ran.runs == [["test"]], ran)
+
+
+def a_runner_starts_every_swift_test_and_may_hold_it_back(swift):
+    ran = Ran({PLAIN: ["fail", "pass"]}, swift=swift, impatient=True, held_for_seconds=5)
+    expect(ran.code == 0 and ran.verdicts() == {PLAIN: "flaky"}, ran)
+    expect(len(ran.runs) == 3 and ran.held == ["swift test"] * 3, ran)
 
 
 def a_core_panic_fails_an_otherwise_green_run(swift):
@@ -259,6 +279,7 @@ CHECKS = [
     a_green_run_records_nothing,
     a_swift_run_cannot_reach_the_callers_zeno_home,
     an_exported_contact_sheet_path_does_not_reach_the_tests,
+    a_runner_starts_every_swift_test_and_may_hold_it_back,
     a_core_panic_fails_an_otherwise_green_run,
     a_core_panic_on_retry_is_a_failure,
     a_test_that_passes_alone_twice_is_flaky,
@@ -275,8 +296,9 @@ CHECKS = [
 def main():
     # One stand-in for every check, because macOS checks an executable file the first time it runs.
     with tempfile.TemporaryDirectory(prefix="zeno-swift-") as swift, ThreadPoolExecutor() as pool:
-        Path(swift, "swift").write_text(SWIFT)
-        Path(swift, "swift").chmod(0o755)
+        for name, body in (("swift", SWIFT), ("runner", RUNNER)):
+            Path(swift, name).write_text(body)
+            Path(swift, name).chmod(0o755)
         Path(swift, "sample").symlink_to("swift")
         for check in [pool.submit(check, swift) for check in CHECKS]:
             check.result()

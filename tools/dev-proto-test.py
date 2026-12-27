@@ -18,6 +18,13 @@ case "$*" in
 esac
 """
 
+RUNNER_STUB = """\
+#!/bin/sh
+echo "runner $*" >> "$RAN_FILE"
+shift
+exec "$@"
+"""
+
 CARGO_STUB = """\
 #!/bin/sh
 echo "cargo $*" >> "$RAN_FILE"
@@ -49,7 +56,8 @@ def make_fixture(root: Path) -> tuple[Path, Path, Path]:
 
     bin_dir = root / "bin"
     bin_dir.mkdir()
-    for name, body in (("swift", SWIFT_STUB), ("cargo", CARGO_STUB), ("protoc", PROTOC_STUB)):
+    for name, body in (("swift", SWIFT_STUB), ("cargo", CARGO_STUB), ("protoc", PROTOC_STUB),
+                       ("runner", RUNNER_STUB)):
         exe = bin_dir / name
         exe.write_text(body)
         exe.chmod(0o755)
@@ -107,13 +115,16 @@ def make_fixture(root: Path) -> tuple[Path, Path, Path]:
     return checkout, bin_dir, ran_file
 
 
-def run_dev(checkout: Path, bin_dir: Path, ran_file: Path, *flags: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+def run_dev(checkout: Path, bin_dir: Path, ran_file: Path, *flags: str, runner: str = "") -> tuple[subprocess.CompletedProcess, list[str]]:
     ran_file.write_text("")
     env = {
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "RAN_FILE": str(ran_file),
         "SWIFT_BIN": str(bin_dir),
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "zeno.swift-runner",
+        "GIT_CONFIG_VALUE_0": runner,
     }
     res = subprocess.run(
         ["rad", str(REPO / "dev"), *flags],
@@ -171,9 +182,26 @@ def proto_with_build_regenerates_once_and_skips_test_and_lint() -> None:
         expect(not any("test" in line for line in ran), res, ran, "tests should not run")
 
 
+def a_swift_runner_starts_every_build_and_no_question() -> None:
+    with tempfile.TemporaryDirectory(prefix="zeno-dev-proto-runner-") as directory:
+        checkout, bin_dir, ran_file = make_fixture(Path(directory))
+        res, ran = run_dev(checkout, bin_dir, ran_file, "--proto", "-b", "--host-only", runner="runner --")
+        expect(res.returncode == 0, res, ran, "a build under a runner should succeed")
+        held = [line for line in ran if line.startswith("runner ")]
+        expected = [
+            "runner -- swift build --product protoc",
+            "runner -- swift build --product protoc-gen-swift",
+            "runner -- swift build",
+        ]
+        expect(held == expected, res, ran, f"expected the runner before each build, got {held}")
+        for line in held:
+            expect(ran[ran.index(line) + 1] == line.removeprefix("runner -- "), res, ran, f"{line} started nothing")
+
+
 def main() -> None:
     proto_alone_fetches_libghostty_and_regenerates_only()
     proto_with_build_regenerates_once_and_skips_test_and_lint()
+    a_swift_runner_starts_every_build_and_no_question()
     print("ok: dev-proto")
 
 
