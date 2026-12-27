@@ -326,7 +326,7 @@ fn a_pane_named_while_its_daemon_is_away_is_refused_for_the_daemon() {
     );
     for (verb, said) in refusals_naming("p1") {
         assert!(
-            said.contains("p1's daemon is still bringing its panes back"),
+            said.contains("local is still bringing panes back and may hold it"),
             "{verb} while the daemon restores: {said}"
         );
     }
@@ -339,7 +339,7 @@ fn a_pane_named_while_its_daemon_is_away_is_refused_for_the_daemon() {
     );
     for (verb, said) in refusals_naming("p1") {
         assert!(
-            said.contains("p1's daemon is not connected") && said.contains("on its own"),
+            said.contains("local is not connected and may hold it") && said.contains("on its own"),
             "{verb} while the daemon is down: {said}"
         );
         assert!(!said.contains("older window") && !said.contains("named none"), "{verb}: {said}");
@@ -360,6 +360,27 @@ fn a_pane_no_answering_machine_holds_may_be_on_the_one_that_is_away() {
 
     for (verb, said) in refusals_naming("p2") {
         assert!(said.contains("devenv is not connected and may hold it"), "{verb}: {said}");
+    }
+}
+
+/// A pane its daemon remembers closing is not waiting on a machine that is away.
+#[test]
+fn a_closed_pane_is_said_to_have_closed_while_another_machine_is_away() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_detecting();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    make(&mut daemon.connect(), create("p2", in_new_tab("t2")));
+    let config = daemon.zeno_config();
+    name_unreachable(&config, "devenv");
+    open_window(&config);
+    until("the window to show p2", || pane("p2").is_some(), || format!("{:?}", read_window()));
+    expect(&mut daemon.connect(), close_request("p2"), Outcome::Done);
+    until("the window to drop p2", || pane("p2").is_none(), || format!("{:?}", pane("p2")));
+
+    for (verb, said) in refusals_naming("p2") {
+        assert!(said.contains("p2 has closed"), "{verb}: {said}");
+        assert!(said.contains("`zeno pane reopen p2`"), "{verb}: {said}");
+        assert!(!said.contains("devenv"), "{verb}: {said}");
     }
 }
 
