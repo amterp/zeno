@@ -18,6 +18,7 @@ const V09: &str = "0.9";
 const V10: &str = "0.10";
 const V11: &str = "0.11";
 const V12: &str = "0.12";
+const V13: &str = "0.13";
 
 struct Item {
     name: &'static str,
@@ -552,6 +553,7 @@ const RECORDS: &[Record] = &[
         fields: items![
             V02 "by" "list of strings" "Who closed the pane, when known.";
             V02 "at_ms" "integer" "When the pane closed.";
+            V13 "callsign" "string" "The callsign the pane had, when known.";
         ],
     },
     Record {

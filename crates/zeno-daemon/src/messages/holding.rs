@@ -591,6 +591,7 @@ fn read(peer: &Peer, frame: &MemberHolding, now_ms: u64) -> Holding {
             // A daemon that sends no age is older. Its clock may be ahead of this one, and a
             // close placed after now would never be old enough to settle the holding.
             at_ms: closed.ms_ago.map_or(closed.at_ms.min(now_ms), |ago| now_ms.saturating_sub(ago)),
+            callsign: None,
         }),
         revision: frame.pane_facts.as_ref().map(|pane| HoldingRevision {
             member_instance: frame.member_instance,
@@ -695,7 +696,11 @@ fn here(messages: &Messages, panes: &Panes, parents: &Parents) -> Vec<Holding> {
                 .participant(&holding.name)
                 .and_then(|participant| participant.pane_closed())
                 .filter(|_| !panes.exists(&holding.pane))
-                .map(|closed| Closed { by: closed.by.clone(), at_ms: closed.at_ms });
+                .map(|closed| Closed {
+                    by: closed.by.clone(),
+                    at_ms: closed.at_ms,
+                    callsign: messages.service.callsign_of(&holding.name).map(str::to_string),
+                });
             let parents = parents::tells(&messages.service, panes, parents, &holding.pane);
             let (zoomed_on, zoomed_more) = panes.zoomed_on(&holding.pane);
             let delivery = HoldingDelivery {
@@ -813,6 +818,9 @@ pub(super) fn received(shared: &Shared, link: &Link, frame: Frame) {
             let key = key_of(&entry);
             let sent_at_ms = frame.closed.as_ref().map(|closed| closed.at_ms);
             messages.holdings.keep_known_close(machine, &key, sent_at_ms, &mut entry);
+            if let Some(closed) = &mut entry.closed {
+                closed.callsign = messages.service.callsign_of(&entry.member).map(str::to_string);
+            }
             let entry = frame.holding.then_some(entry);
             messages
                 .holdings
@@ -996,7 +1004,7 @@ mod tests {
         let mut holdings = Holdings::default();
         let key = || ("g".to_string(), "a".to_string());
         let closed = |by: &str, at_ms| Holding {
-            closed: Some(Closed { by: vec![by.to_string()], at_ms }),
+            closed: Some(Closed { by: vec![by.to_string()], at_ms, callsign: None }),
             ..held("a", 1)
         };
         let mut first = closed("a", 100);
