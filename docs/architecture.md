@@ -853,7 +853,7 @@ pane running `zeno msg log --follow` is an ordinary pane, and reads nothing for 
 
 **While Zeno is in front, a message is answered where it is read** (MIP-9, Fencil: `zeno-own-message-ui`). Zeno draws
 its own banner rather than posting the operating system's: the message's first lines, its Markdown parsed in the core
-(`markdown.rs`) into blocks every shell draws alike, each line break kept where a Markdown canvas joins the lines, and a
+(`markdown.rs`) into blocks every shell draws alike, its line breaks kept unless a paragraph was wrapped by hand, and a
 reply field addressed to its author. Each banner is a card in the main window's overlay stack, placed by the same core
 layout as plugin cards in the corner `[message_banners]` names, top right by default. The core keeps the banners
 (`banners.rs`), one per group, newest on top, three at most. It fetches the message the daemon's notice numbers from the
