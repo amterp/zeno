@@ -2006,6 +2006,16 @@ struct SidebarTests {
     #expect(!paneRow.rect.intersects(table.rect(ofRow: 0)))
     #expect(!paneRow.rect.intersects(table.rect(ofRow: 2)))
 
+    // A tab's last row keeps clear of the outline under it, on its lower side only.
+    sidebar.apply(
+      roster: roster([tab("local", "w1:t1", panes: panes)]), agents: [:], keyboard: panes[1].key)
+    _ = sidebar.drawnRows
+    let last = try #require(sidebar.rowView(at: 2))
+    let lastMark = try #require(last.keyboardMarkFrame)
+    #expect(
+      try #require(sidebar.overlayRow(pane: panes[1].key)).rect
+        == table.convert(lastMark, from: last))
+
     let caption = try #require(sidebar.overlayRow(tab: "w1:t1"))
     #expect(table.rect(ofRow: 0).contains(caption.rect))
     #expect(caption.rect.minX > table.rect(ofRow: 0).minX)
