@@ -47,7 +47,9 @@ final class SidebarRowView: NSView {
 
   /// Behind everything: the tab on screen's panel, then a blocked or stuck row's tint, then the
   /// keyboard marker, then the colored edge.
-  private let panelLayer = CALayer()
+  /// The tab block's outline, filled with the tab on screen's panel or a caption's band. One path
+  /// for both, whose rounded ends run past the rows they join, so a block's sides are straight
+  /// from its first row to its last.
   private let outlineLayer = CAShapeLayer()
   private let tintLayer = CALayer()
   private let highlight = CALayer()
@@ -223,9 +225,11 @@ final class SidebarRowView: NSView {
 
   /// Whether the row is tinted, and the place it takes in the raised panel, if it has one.
   var showsTint: Bool { tintLayer.superlayer != nil }
-  var shownPanel: SidebarModel.TabBlock.Place? { panelLayer.superlayer == nil ? nil : shown?.panel }
+  var shownPanel: SidebarModel.TabBlock.Place? {
+    outlineLayer.superlayer == nil ? nil : shown?.panel
+  }
   var shownTabOutline: CGColor? { outlineLayer.superlayer == nil ? nil : outlineLayer.strokeColor }
-  var shownBand: CGColor? { shown?.isTab == true && band ? panelLayer.backgroundColor : nil }
+  var shownBand: CGColor? { shown?.isTab == true && band ? outlineLayer.fillColor : nil }
   var shownChip: RGB? { callsignChip?.superview == nil ? nil : callsignChip?.fill }
   var shownStateColors: (tint: CGColor?, edge: CGColor?) {
     (
@@ -269,8 +273,6 @@ final class SidebarRowView: NSView {
     super.init(frame: .zero)
     identifier = SidebarRowView.identifier
     wantsLayer = true
-    panelLayer.cornerRadius = Self.blockRadius
-    outlineLayer.fillColor = nil
     outlineLayer.lineWidth = 1
     outlineLayer.masksToBounds = true
     tintLayer.cornerRadius = Self.cardRadius
@@ -317,7 +319,7 @@ final class SidebarRowView: NSView {
     isPaneRow = row.isPane
     layerColors = []
     for layer in [
-      panelLayer, outlineLayer, tintLayer, highlight, zoomOutline, edgeBar, dot, swatch, icon,
+      outlineLayer, tintLayer, highlight, zoomOutline, edgeBar, dot, swatch, icon,
     ] {
       layer.removeFromSuperlayer()
     }
@@ -349,11 +351,8 @@ final class SidebarRowView: NSView {
       row.isTab ? tabHue.map { chrome.tabBand(hue: $0, onScreen: row.onScreen) } : nil
     band = bandColors != nil
     if let block = row.tabBlock {
-      if let fill = bandColors?.background ?? (block.onScreen ? palette.raised : nil) {
-        panelLayer.maskedCorners = Self.corners(of: block.place)
-        paint(panelLayer, fill.color)
-        backgrounds.append(panelLayer)
-      }
+      let fill = bandColors?.background ?? (block.onScreen ? palette.raised : nil)
+      outlineLayer.fillColor = fill?.color.cgColor
       outlineLayer.strokeColor = chrome.tabOutline(hue: tabHue).color.cgColor
       backgrounds.append(outlineLayer)
     }
@@ -567,19 +566,6 @@ final class SidebarRowView: NSView {
     foldMore.font = .systemFont(ofSize: 10, weight: .semibold)
     foldMore.textColor = text
     foldMore.isHidden = true
-  }
-
-  /// Which corners of the raised panel a row at `place` rounds: the top ones of its first row and
-  /// the bottom ones of its last, so the rows read as one rectangle.
-  private static func corners(of place: SidebarModel.TabBlock.Place) -> CACornerMask {
-    let top: CACornerMask = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-    let bottom: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-    switch place {
-    case .top: return top
-    case .bottom: return bottom
-    case .middle: return []
-    case .only: return top.union(bottom)
-    }
   }
 
   /// The line saying what a pane's state wants you to know, then its directory.
@@ -962,10 +948,8 @@ final class SidebarRowView: NSView {
     let maxY = bounds.maxY - (top ? 1.5 : 0)
     guard maxX > minX, maxY > minY else {
       outlineLayer.path = nil
-      panelLayer.frame = .zero
       return
     }
-    panelLayer.frame = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     // Where the outline joins another row, put its rounded end past this layer's clip.
     let strokeMinY = minY - (bottom ? 0 : Self.blockRadius)
     let strokeMaxY = maxY + (top ? 0 : Self.blockRadius)
