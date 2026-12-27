@@ -3618,22 +3618,67 @@ fn a_pane_closed_on_a_machine_whose_clock_is_an_hour_off_reads_as_closed_just_no
     let called = callsign(&mut far_control, "p1");
     expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
 
-    // The near daemon's clock is held, and a plugin's store is saved once it has stood a moment
-    // by that clock, so it is moved on a second at a time: far less than the hour this is about.
-    let saved = (0..30)
+    let saved = closed_as_read_on(&near);
+    let ago_ms = saved["closed_ms_ago"].as_i64().unwrap();
+    assert!((0..60_000).contains(&ago_ms), "closed {ago_ms} ms ago by this daemon's clock");
+    assert_eq!(saved["closed_callsign"], format!("{called}@far"));
+}
+
+/// What the plugin in [`CLOSES_INIT`] saved on `daemon`, whose clock is held, once it has read of
+/// a pane that closed. A plugin's store is saved once it has stood a moment by that clock, so it
+/// is moved on a second at a time.
+fn closed_as_read_on(daemon: &Daemon) -> serde_json::Value {
+    (0..30)
         .find_map(|_| {
-            near.advance(Duration::from_secs(1));
+            daemon.advance(Duration::from_secs(1));
             std::thread::sleep(Duration::from_millis(500));
-            crate::plugins::state_files(&near, "closes").into_iter().find_map(|file| {
+            crate::plugins::state_files(daemon, "closes").into_iter().find_map(|file| {
                 let saved: serde_json::Value =
                     serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
                 saved["global"]["closed_ms_ago"].is_i64().then(|| saved["global"].clone())
             })
         })
-        .expect("the far member's close reaches the near plugin");
-    let ago_ms = saved["closed_ms_ago"].as_i64().unwrap();
-    assert!((0..60_000).contains(&ago_ms), "closed {ago_ms} ms ago by this daemon's clock");
-    assert_eq!(saved["closed_callsign"], format!("{called}@far"));
+        .expect("the member's close reaches the plugin")
+}
+
+/// An agent that joined under a name of its own is still in a pane with a callsign, which is
+/// what the pane is found by. A plugin reads it once the pane has closed, here and from the
+/// machine a group is kept on.
+#[test]
+fn a_closed_pane_keeps_its_callsign_when_its_agent_joined_under_another_name() {
+    let files: &[(&str, &str)] = &[
+        ("plugin.toml", "name = \"closes\"\nversion = \"1.0.0\"\napi = \"0.3\"\n"),
+        ("init.lua", CLOSES_INIT),
+    ];
+    let start =
+        || Daemon::start_held_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("closes", files)]);
+    let brief = || {
+        Asked::Post(msg_request::Post {
+            group: Some("crew".to_string()),
+            body: "a brief".to_string(),
+            delivery: proto::Delivery::WhenIdle.into(),
+            ..Default::default()
+        })
+    };
+    for linked in [false, true] {
+        let near = start();
+        let far = linked.then(Daemon::start_detecting);
+        let holder = far.as_ref().unwrap_or(&near);
+        let (mut near_control, mut control) = (near.connect(), holder.connect());
+        make(&mut control, create("p1", in_new_tab("t1")));
+        holder.run_agent("p1");
+        holder.set_agent_state("p1", proto::AgentState::Working);
+        let _holding = far.as_ref().map(|far| link(&near, far, &mut following(&near), 1));
+
+        join(&mut near_control, &named("integrator"), "integrator", "crew");
+        join(&mut control, &in_pane("p1"), "builder", "crew");
+        expect(&mut near_control, msg(&named("integrator"), brief()), proto::Outcome::Done);
+        let called = callsign(&mut control, "p1");
+        expect(&mut control, close_request("p1"), proto::Outcome::Done);
+
+        let expected = if linked { format!("{called}@far") } else { called };
+        assert_eq!(closed_as_read_on(&near)["closed_callsign"], expected, "linked: {linked}");
+    }
 }
 
 /// A program's post to a group kept on the far daemon, guarded on a pane here, with its group's
