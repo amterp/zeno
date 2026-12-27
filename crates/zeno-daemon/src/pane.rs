@@ -1829,9 +1829,10 @@ impl Pane {
             .transpose()
             .map_err(failed)?;
 
-        // A pane handed over comes with its record, and starts its compaction empty as every pane
-        // does, so the record says nothing is queued.
+        // A pane handed over comes with its record, and starts with no compaction or close queued as
+        // every pane does, so the record says so.
         record.pending.clear();
+        record.closes_after_turn = false;
         let helper_launch = if child && record.command.is_some() && record.parent.is_some() {
             HelperLaunch::Starting
         } else {
