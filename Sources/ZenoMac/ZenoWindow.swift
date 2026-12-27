@@ -2936,6 +2936,15 @@ extension ZenoWindow: OverlayWindow, OverlayTargets {
     return reserved
   }
 
+  func overlayPaneHeaders(in root: NSView) -> [CGRect] {
+    tabView.onScreen.compactMap { pane in
+      guard let header = tabView.chrome(for: pane)?.header, !header.isHiddenOrHasHiddenAncestor
+      else { return nil }
+      return OverlayGeometry.uncovered(
+        root.convert(header.bounds, from: header), by: covers(over: pane, in: root))
+    }
+  }
+
   private func omniBarRect(in root: NSView) -> CGRect? {
     omniBar.frameOnScreen.map { root.convert(window.convertFromScreen($0), from: nil) }
   }

@@ -19,6 +19,12 @@ protocol OverlayTargets: AnyObject {
   func overlaySafeRect(in root: NSView) -> CGRect
   /// Room no plugin card may cover, such as a sheet.
   func overlayReserved(in root: NSView) -> [Zeno_OverlayReserved]
+  /// The visible part of each pane's header in `root`.
+  func overlayPaneHeaders(in root: NSView) -> [CGRect]
+}
+
+extension OverlayTargets {
+  func overlayPaneHeaders(in root: NSView) -> [CGRect] { [] }
 }
 
 /// One message card for the person, which the host places in the message stack and draws in a
@@ -461,6 +467,7 @@ final class OverlayHost {
     // Read for each question, because the omni bar's room depends on the size a guide is drawn at.
     reserved = targets.overlayReserved(in: view)
     request.reserved = reserved
+    request.paneHeaders = targets.overlayPaneHeaders(in: view).map(OverlayGeometry.wire)
     request.targets = wanted.map { target in
       let (place, covers) = targets.overlayPlace(of: target, in: view)
       return OverlayGeometry.geometry(id: target.id, of: place, in: view, covers: covers)

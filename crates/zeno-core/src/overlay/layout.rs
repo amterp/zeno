@@ -1350,13 +1350,26 @@ impl<'a> Pass<'a> {
         interior: &Rect,
         layer: Layer,
     ) -> Option<f64> {
-        let grows_down =
-            matches!(position, Position::TopLeft | Position::TopCenter | Position::TopRight);
-        let blocking = self
+        let blocking: Vec<Rect> = self
             .taken
             .iter()
             .filter(|taken| taken.layer <= layer && taken.rect.overlaps(rect))
-            .map(|taken| taken.rect);
+            .map(|taken| taken.rect)
+            .collect();
+        self.past(&blocking, rect, position, interior)
+    }
+
+    /// The cursor just past every one of `blocking`, or None when they leave `rect` where it is.
+    fn past(
+        &self,
+        blocking: &[Rect],
+        rect: &Rect,
+        position: Position,
+        interior: &Rect,
+    ) -> Option<f64> {
+        let grows_down =
+            matches!(position, Position::TopLeft | Position::TopCenter | Position::TopRight);
+        let blocking = blocking.iter();
         if grows_down {
             let edge = blocking.map(|blocker| blocker.bottom()).fold(f64::NEG_INFINITY, f64::max);
             (edge > rect.y_pt).then(|| edge - interior.y_pt + self.limits.stack_gap_pt.max(0.0))
@@ -1397,7 +1410,26 @@ impl<'a> Pass<'a> {
         }
     }
 
+    /// Where a stack's fold goes: clear of the pane headers, or over one when no other room is
+    /// left, since the fold is the only sign of the cards it counts.
     fn fold_rect_for(&self, stack: &Stack, interior: &Rect, state: StackState) -> Option<Rect> {
+        let headers = &self.geometry.pane_headers;
+        self.fold_rect_clear_of(headers, stack, interior, state)
+            .or_else(|| self.fold_rect_clear_of(&[], stack, interior, state))
+    }
+
+    fn fold_rect_clear_of(
+        &self,
+        headers: &[Rect],
+        stack: &Stack,
+        interior: &Rect,
+        state: StackState,
+    ) -> Option<Rect> {
+        let blocking = |rect: &Rect| -> Vec<Rect> {
+            let taken = self.taken.iter().filter(|taken| taken.layer <= stack.layer);
+            let blockers = taken.map(|taken| taken.rect).chain(headers.iter().copied());
+            blockers.filter(|blocker| blocker.overlaps(rect)).collect()
+        };
         let gap = self.limits.stack_gap_pt.max(0.0);
         let width = state.widest_pt.max(FOLD_MIN_WIDTH_PT).min(interior.width_pt);
         let x = horizontal(stack.position, interior, width);
@@ -1424,8 +1456,8 @@ impl<'a> Pass<'a> {
         };
         let mut rect = Rect::new(x, y, width, height);
         if !is_centered(stack.position) {
-            while !self.is_clear(&rect, stack.layer) {
-                let Some(past) = self.past_obstacle(&rect, stack.position, interior, stack.layer)
+            loop {
+                let Some(past) = self.past(&blocking(&rect), &rect, stack.position, interior)
                 else {
                     break;
                 };
@@ -1437,7 +1469,7 @@ impl<'a> Pass<'a> {
                 );
             }
         }
-        (interior.contains(&rect) && self.is_clear(&rect, stack.layer)).then_some(rect)
+        (interior.contains(&rect) && blocking(&rect).is_empty()).then_some(rect)
     }
 
     /// The count and Show or Hide button of a stack that folded or was expanded. It reserves its
