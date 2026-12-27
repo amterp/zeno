@@ -21,7 +21,7 @@ func headingFollowsTheme() throws {
   let strip = NeedsYouStripView(frame: .zero)
   let card = NeedsYouModel.Card(
     subject: .group(daemon: "local", group: "inbox"), alert: "message", state: "",
-    title: "Inbox", word: "Unread", detail: "", keys: [], isTimed: false)
+    title: "Inbox", untimedWord: "Unread", held: "", detail: "", keys: [])
   strip.show(cards: [card], folded: true)
   let header = try #require(strip.subviews.compactMap { $0 as? NeedsYouHeader }.first)
   let title = try #require(header.subviews.compactMap { $0 as? NSTextField }.first)
@@ -313,7 +313,7 @@ struct NeedsYouTests {
     let blocked = try #require(list.needsYou.shownCards.first)
     #expect(blocked.shownIcon == "blocked")
     #expect(blocked.shownTitle == "ivory")
-    #expect(blocked.shownWord == "Blocked 1m")
+    #expect(blocked.shownWord == "Blocked", "its keys leave no room for the age")
     #expect(blocked.shownDetail == "Which dirs?")
     #expect(blocked.shownKeys == [1, 1])
     #expect(blocked.showsTint)

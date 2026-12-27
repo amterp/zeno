@@ -493,13 +493,21 @@ final class NeedsYouCardView: NSView {
       right -= KeycapView.width + SidebarRowView.keyGap
     }
     if !keys.isEmpty { right -= 6 }
+    // What it wants is what the strip is for, so it is whole: its age goes when the two do not
+    // fit beside the title, and only then is the title cut.
+    let gap: CGFloat = 8
+    let room = max(0, right - Self.textLeft)
     let titleSize = title.fittingSize
-    let titleWidth = min(ceil(titleSize.width), max(0, (right - Self.textLeft) * 0.6))
+    word.stringValue = card?.word ?? ""
+    if ceil(titleSize.width) + gap + ceil(word.fittingSize.width) > room {
+      word.stringValue = card?.untimedWord ?? ""
+    }
+    let wordSize = word.fittingSize
+    let titleWidth = min(ceil(titleSize.width), max(0, room - gap - ceil(wordSize.width)))
     title.frame = CGRect(
       x: Self.textLeft, y: first.midY - titleSize.height / 2, width: titleWidth,
       height: titleSize.height)
-    let wordSize = word.fittingSize
-    let wordX = title.frame.maxX + 8
+    let wordX = title.frame.maxX + gap
     word.frame = CGRect(
       x: wordX, y: first.midY - wordSize.height / 2, width: max(0, right - wordX),
       height: wordSize.height)
