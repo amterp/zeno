@@ -107,6 +107,8 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   }
 
   private(set) var rows: [PickerRow] = []
+  /// What was typed when `rows` were asked for.
+  private var listedQuery: String?
   private(set) var selection = PickerSelection()
 
   /// A line of the list: a row, or the heading over a run of them, which nothing highlights.
@@ -251,17 +253,23 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
 
   func refresh(keepingSelection find: () -> Int?) {
     guard isShown else { return }
-    refresh(query: field.currentEditor()?.string ?? field.stringValue, selected: find)
+    let hadRows = !rows.isEmpty
+    refresh(
+      query: field.currentEditor()?.string ?? field.stringValue,
+      selected: { hadRows ? find() : startsOn() })
   }
 
   private func refresh(query: String, selected: () -> Int?) {
+    let highlighted = selection.index
     rows = takesText ? [] : onQuery(query)
     emptyNote.isHidden = takesText || !rows.isEmpty
     selection.replace(count: rows.count, selected: selected())
     lines = Self.lines(for: rows)
     table.reloadData()
     drawFooter()
-    showSelection()
+    // A list refreshed behind somebody scrolling it stays where they scrolled it.
+    showSelection(scrolling: query != listedQuery || selection.index != highlighted)
+    listedQuery = query
     resize()
   }
 
@@ -316,13 +324,14 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     onPick(index)
   }
 
-  private func showSelection() {
+  private func showSelection(scrolling: Bool = true) {
     guard let index = selection.index else {
       table.deselectAll(nil)
       return
     }
     guard let line = lines.firstIndex(of: .row(index)) else { return }
     table.selectRowIndexes(IndexSet(integer: line), byExtendingSelection: false)
+    guard scrolling else { return }
     if line > 0, case .heading = lines[line - 1] { table.scrollRowToVisible(line - 1) }
     table.scrollRowToVisible(line)
   }
