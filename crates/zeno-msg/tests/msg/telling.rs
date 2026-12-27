@@ -130,7 +130,7 @@ fn a_notice_about_a_pane_its_recipient_closed_wakes_it_for_nothing() {
     let told = messaging.tell_as_zeno("p1", "p2", None, &notice, &Open, 10).unwrap();
     assert!(messaging.woken_for("p1", &told.group), "told before the close");
 
-    messaging.pane_closed("p2", Closer::Asked("p1"), 20).unwrap();
+    messaging.pane_closed("p2", None, Closer::Asked("p1"), 20).unwrap();
     assert!(!messaging.woken_for("p1", &told.group), "still woken for a pane it closed");
     assert!(messaging.watched().is_empty(), "watched for going idle: {:?}", messaging.watched());
     let read = messaging.read(&in_pane("p1"), None, &Open).unwrap();
@@ -146,7 +146,7 @@ fn a_notice_about_a_pane_its_recipient_closed_wakes_it_for_nothing() {
     assert_eq!(bodies, ["maple went idle without posting"], "left to be read");
 
     // Reopened, and closed again by nobody: the close it asked for still counts.
-    messaging.pane_closed("p2", Closer::Nobody, 25).unwrap();
+    messaging.pane_closed("p2", None, Closer::Nobody, 25).unwrap();
     assert_eq!(messaging.agent_found("p1", &Open), [], "rung again for what it closed");
 
     let again = messaging.tell_as_zeno("p1", "p2", None, &notice, &Open, 30).unwrap();
@@ -186,7 +186,7 @@ fn a_notice_about_a_pane_another_closed_still_wakes_its_recipient() {
     ] {
         let mut messaging = Messaging::new(Memory::default());
         let told = messaging.tell_as_zeno("p1", "p2", None, &notice, &Open, 10).unwrap();
-        messaging.pane_closed("p2", closer, 20).unwrap();
+        messaging.pane_closed("p2", None, closer, 20).unwrap();
         assert!(messaging.woken_for("p1", &told.group), "{why}");
     }
 
@@ -194,7 +194,7 @@ fn a_notice_about_a_pane_another_closed_still_wakes_its_recipient() {
     let told = messaging.tell_as_zeno("p1", "p2", None, &notice, &Open, 10).unwrap();
     let to_parent = vec!["p1".to_string()];
     messaging.post(&in_pane("p2"), Some(&told.group), &to_parent, "my report", &Open, 15).unwrap();
-    messaging.pane_closed("p2", Closer::Asked("p1"), 20).unwrap();
+    messaging.pane_closed("p2", None, Closer::Asked("p1"), 20).unwrap();
     assert!(messaging.woken_for("p1", &told.group), "the helper's own report is still unread");
 }
 
@@ -209,7 +209,7 @@ fn a_queued_wake_is_brought_up_to_date_with_what_still_wakes_its_agent() {
     let queued = told.wakes[0].clone();
     let to_parent = vec!["p1".to_string()];
     messaging.post(&in_pane("p2"), Some(&told.group), &to_parent, "my report", &Open, 15).unwrap();
-    messaging.pane_closed("p2", Closer::Asked("p1"), 20).unwrap();
+    messaging.pane_closed("p2", None, Closer::Asked("p1"), 20).unwrap();
 
     let now = messaging.brought_up_to_date(&queued).expect("the report still wakes it");
     assert_eq!((now.notice.first, now.notice.count), (queued.notice.last + 1, 1), "{now:?}");
