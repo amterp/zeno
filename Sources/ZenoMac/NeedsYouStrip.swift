@@ -296,7 +296,7 @@ final class StateIconView: NSView {
   init(state: String) {
     super.init(frame: .zero)
     wantsLayer = true
-    icon.show(state: state, color: PaneAppearance.borderColor(state: state))
+    icon.show(state: state)
     layer?.addSublayer(icon)
   }
 
@@ -315,7 +315,7 @@ final class StateIconView: NSView {
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     effectiveAppearance.performAsCurrentDrawingAppearance {
-      icon.show(state: icon.state, color: PaneAppearance.borderColor(state: icon.state))
+      icon.resolve()
     }
   }
 }
@@ -395,7 +395,7 @@ final class NeedsYouCardView: NSView {
       envelope = view
     } else {
       edgeColor = PaneAppearance.borderColor(state: card.state)
-      icon.show(state: card.state, color: edgeColor)
+      icon.show(state: card.state)
       layer?.addSublayer(icon)
     }
     let fill = card.isTinted ? palette.tint[card.state] ?? palette.raised : palette.raised

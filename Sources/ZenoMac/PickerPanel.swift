@@ -651,7 +651,7 @@ private final class PickerRowView: NSTableCellView {
     switch row.accessory {
     case .state(let state):
       icon.isHidden = false
-      icon.show(state: state, color: (surface.stateText[state] ?? surface.dimText).color)
+      icon.show(state: state)
       chord.stringValue = ""
     case .chord(let spelled):
       icon.isHidden = true
@@ -668,12 +668,12 @@ private final class PickerRowView: NSTableCellView {
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     resolveColors()
-    icon.resolve()
   }
 
   private func resolveColors() {
     effectiveAppearance.performAsCurrentDrawingAppearance {
       layer?.backgroundColor = highlight.cgColor
+      icon.resolve()
     }
   }
 

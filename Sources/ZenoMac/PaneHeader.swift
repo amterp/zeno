@@ -395,7 +395,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       self.layer?.insertSublayer(layer, at: UInt32(index))
     }
 
-    icon.show(state: row.state, color: PaneAppearance.borderColor(state: row.state))
+    icon.show(state: row.state)
     layer?.addSublayer(icon)
 
     if showChip(

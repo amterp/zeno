@@ -469,7 +469,7 @@ final class SidebarRowView: NSView {
         name.isHidden = true
       }
       if !row.state.isEmpty {
-        icon.show(state: row.state, color: PaneAppearance.borderColor(state: row.state))
+        icon.show(state: row.state)
         layer?.addSublayer(icon)
       }
       if let machine = row.machine {
@@ -560,7 +560,7 @@ final class SidebarRowView: NSView {
   private func drawFoldedPanes(_ panes: [SidebarModel.FoldedPane], text: NSColor) {
     foldIcons = panes.filter { !$0.state.isEmpty }.map { pane in
       let icon = StateIcon()
-      icon.show(state: pane.state, color: PaneAppearance.borderColor(state: pane.state))
+      icon.show(state: pane.state)
       layer?.addSublayer(icon)
       return icon
     }

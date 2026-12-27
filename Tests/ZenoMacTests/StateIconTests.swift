@@ -20,7 +20,8 @@ struct StateIconTests {
   /// A state's icon as alpha values, row by row from the top, drawn at four pixels to a point.
   private func alpha(_ state: String) -> [UInt8] {
     let icon = StateIcon()
-    icon.show(state: state, color: .white)
+    icon.show(state: state)
+    icon.fillColor = .white
     let space = CGColorSpaceCreateDeviceRGB()
     let context = CGContext(
       data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: pixels * 4,
@@ -99,10 +100,10 @@ struct StateIconTests {
     StateIcon.reducesMotion = { false }
     let icon = StateIcon()
     for state in states where state != "working" {
-      icon.show(state: state, color: .white)
+      icon.show(state: state)
       #expect(!icon.isTurning, "\(state) turns")
     }
-    icon.show(state: "working", color: .white)
+    icon.show(state: "working")
     #expect(icon.isTurning)
     let turn = icon.animation(forKey: "turn") as? CABasicAnimation
     #expect(turn?.duration == 4)
@@ -118,7 +119,7 @@ struct StateIconTests {
     _ = icon.action(forKey: kCAOnOrderIn)
     #expect(icon.isTurning)
 
-    icon.show(state: "idle", color: .white)
+    icon.show(state: "idle")
     #expect(!icon.isTurning, "an agent that stopped working kept its turn")
   }
 
@@ -128,7 +129,7 @@ struct StateIconTests {
     defer { StateIcon.reducesMotion = asked }
     StateIcon.reducesMotion = { true }
     let icon = StateIcon()
-    icon.show(state: "working", color: .white)
+    icon.show(state: "working")
     #expect(!icon.isTurning)
     #expect(coverage("working") > 0.1, "the ring is still drawn")
   }
