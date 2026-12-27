@@ -117,8 +117,8 @@
       }
     },
     {
-      "name": "every line break in a message is kept",
-      "why": "A message is written like a chat line: whoever breaks a line, without the two trailing spaces Markdown asks for, means it. A short list written without markers would otherwise read as one sentence. A message wrapped by hand keeps its wrapping too, which reads worse in a narrow pane but loses nothing.",
+      "name": "a line break between short lines is kept",
+      "why": "A message is written like a chat line: whoever breaks a line, without the two trailing spaces Markdown asks for, means it. A short list written without markers would otherwise read as one sentence.",
       "given": { "markdown": "one\ntwo  \nthree" },
       "expect": { "blocks": [{ "paragraph": [{ "text": "one\ntwo\nthree" }] }] }
     },
@@ -137,6 +137,72 @@
           }
         ]
       }
+    },
+    {
+      "name": "prose wrapped by hand at 72 columns is joined",
+      "why": "An agent that fills its lines to a width means no break by them, and a banner narrower than that width would break each line again after a few words.",
+      "given": { "markdown": "The lexer now reads a number with an underscore in it as one token, and\nthe parser no longer has to join the two halves, so the three cases that\nfailed in the old table pass again and the table itself is gone from the\ntree" },
+      "expect": { "blocks": [{"paragraph": [{"text": "The lexer now reads a number with an underscore in it as one token, and the parser no longer has to join the two halves, so the three cases that failed in the old table pass again and the table itself is gone from the tree"}]}] }
+    },
+    {
+      "name": "prose wrapped by hand at 80 columns is joined",
+      "why": "An agent that fills its lines to a width means no break by them, and a banner narrower than that width would break each line again after a few words.",
+      "given": { "markdown": "The lexer now reads a number with an underscore in it as one token, and the\nparser no longer has to join the two halves, so the three cases that failed in\nthe old table pass again and the table itself is gone from the tree" },
+      "expect": { "blocks": [{"paragraph": [{"text": "The lexer now reads a number with an underscore in it as one token, and the parser no longer has to join the two halves, so the three cases that failed in the old table pass again and the table itself is gone from the tree"}]}] }
+    },
+    {
+      "name": "prose wrapped by hand at 100 columns is joined",
+      "why": "An agent that fills its lines to a width means no break by them, and a banner narrower than that width would break each line again after a few words.",
+      "given": { "markdown": "The lexer now reads a number with an underscore in it as one token, and the parser no longer has to\njoin the two halves, so the three cases that failed in the old table pass again and the table itself\nis gone from the tree" },
+      "expect": { "blocks": [{"paragraph": [{"text": "The lexer now reads a number with an underscore in it as one token, and the parser no longer has to join the two halves, so the three cases that failed in the old table pass again and the table itself is gone from the tree"}]}] }
+    },
+    {
+      "name": "a wrapped paragraph may end on its longest line",
+      "why": "The last line is as full as the others when the paragraph happens to end at the width, so it says nothing about the lines before it.",
+      "given": { "markdown": "The lexer reads a number with an underscore as a single token,\nand the parser no longer has to join the two halves of it again" },
+      "expect": { "blocks": [{"paragraph": [{"text": "The lexer reads a number with an underscore as a single token, and the parser no longer has to join the two halves of it again"}]}] }
+    },
+    {
+      "name": "a wrapped line may be a short word early",
+      "why": "A model fills its lines by eye. One line that had room for another short word does not make the paragraph a list of lines.",
+      "given": { "markdown": "The lexer now reads a number with an underscore in it as a single\ntoken, and the parser no longer has to join the two halves of\nit, so the old number table is gone." },
+      "expect": { "blocks": [{ "paragraph": [{ "text": "The lexer now reads a number with an underscore in it as a single token, and the parser no longer has to join the two halves of it, so the old number table is gone." }] }] }
+    },
+    {
+      "name": "a wrapped list item is joined",
+      "why": "Its marker and indent take up columns of the width it was wrapped at.",
+      "given": { "markdown": "- The lexer now reads a number with an underscore in it as one token,\n  and the parser no longer has to join the two halves, so the three\n  cases that failed in the old table pass again and the table itself is\n  gone from the tree\n- short\n  lines" },
+      "expect": { "blocks": [{"list": {"items": [[{"paragraph": [{"text": "The lexer now reads a number with an underscore in it as one token, and the parser no longer has to join the two halves, so the three cases that failed in the old table pass again and the table itself is gone from the tree"}]}], [{"paragraph": [{"text": "short\nlines"}]}]]}}] }
+    },
+    {
+      "name": "a wrapped quote is joined",
+      "why": "An agent quotes what it was sent at the width it writes at.",
+      "given": { "markdown": "> The lexer now reads a number with an underscore in it as one token, and the\n> parser no longer has to join the two halves, so the three cases that failed in\n> the old table pass again and the table itself is gone from the tree" },
+      "expect": { "blocks": [{"quote": [{"paragraph": [{"text": "The lexer now reads a number with an underscore in it as one token, and the parser no longer has to join the two halves, so the three cases that failed in the old table pass again and the table itself is gone from the tree"}]}]}] }
+    },
+    {
+      "name": "sentences on lines of their own are kept apart",
+      "why": "A long sentence above a shorter one looks like a full line above the last of a paragraph. Where every line ends a sentence, whoever wrote them put them there.",
+      "given": { "markdown": "The first build passed on both machines, and nothing in it was skipped.\nThe second one failed." },
+      "expect": { "blocks": [{"paragraph": [{"text": "The first build passed on both machines, and nothing in it was skipped.\nThe second one failed."}]}] }
+    },
+    {
+      "name": "a long line that was not filled keeps its break",
+      "why": "The next line's first word would have fit, so no width made this break.",
+      "given": { "markdown": "The first build passed on both of the machines, and nothing was skipped,\nThe second build failed on the machine that has no network, in the two tests that fetch." },
+      "expect": { "blocks": [{"paragraph": [{"text": "The first build passed on both of the machines, and nothing was skipped,\nThe second build failed on the machine that has no network, in the two tests that fetch."}]}] }
+    },
+    {
+      "name": "a break Markdown itself makes stays in a wrapped paragraph",
+      "why": "Two trailing spaces ask for a break wherever they are, and the line that ends with them is as short as its writer wanted.",
+      "given": { "markdown": "The lexer now reads a number with an underscore in it as one token, and\nhas to join them.  \nAfter that The lexer now reads a number with an underscore in it as one\ntoken, and the parser no longer has to join the two halves, so the three\ncases that failed in the old table pass again and the table itself is\ngone from the tree" },
+      "expect": { "blocks": [{"paragraph": [{"text": "The lexer now reads a number with an underscore in it as one token, and has to join them.\nAfter that The lexer now reads a number with an underscore in it as one token, and the parser no longer has to join the two halves, so the three cases that failed in the old table pass again and the table itself is gone from the tree"}]}] }
+    },
+    {
+      "name": "styles and code do not hide that a paragraph was wrapped",
+      "why": "Lines are measured as they were written, since that is what the writer's tool filled.",
+      "given": { "markdown": "The table is in **`lexer/numbers.rs`**, next to the tests that read it,\nso that a *change* to one shows the other." },
+      "expect": { "blocks": [{"paragraph": [{"text": "The table is in "}, {"text": "lexer/numbers.rs", "strong": true, "code": true}, {"text": ", next to the tests that read it, so that a "}, {"text": "change", "emphasis": true}, {"text": " to one shows the other."}]}] }
     },
     {
       "name": "paragraphs are separate blocks",
