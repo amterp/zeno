@@ -102,8 +102,9 @@ fn a_chord_zeno_cannot_read_is_refused_by_the_line_that_holds_it() {
         ),
         (
             binding("cmd+shift"),
-            "[[keymap.bindings]] block 1 for notes.new has a chord `cmd+shift` which Zeno cannot \
-             read: `cmd+shift` is modifiers with no key. None of [keymap] was applied.",
+            "the config file binds `[[keymap.bindings]] block 1 for notes.new` to `cmd+shift`, \
+             which Zeno cannot read: `cmd+shift` is modifiers with no key. None of [keymap] was \
+             applied.",
         ),
         (
             "[keymap]\n'notes.new' = 'cmd+shift'".to_string(),

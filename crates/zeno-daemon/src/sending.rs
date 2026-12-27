@@ -57,7 +57,7 @@ pub(crate) fn begin(
         enter: asked.enter,
     };
     let input = crate::input::sent_input(&send)
-        .map_err(|refusal| Unsent::Invalid(format!("{refusal}; nothing was sent")))?;
+        .map_err(|refusal| Unsent::Invalid(format!("nothing was sent: {refusal}")))?;
     let io = shared.lock().pane_io(pane).map_err(|refused| no_terminal(&refused))?;
     let readback = Readback::for_send(asked.confirm, asked.keys.len(), asked.enter);
     let before = pane_text::before_sending(

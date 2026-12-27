@@ -291,7 +291,7 @@ pub(crate) fn send_answered(
 ) -> Reply {
     let input = match sent_input(send) {
         Ok(input) => input,
-        Err(refusal) => return Reply::refused(format!("{refusal}; nothing was sent")),
+        Err(refusal) => return Reply::refused(format!("nothing was sent: {refusal}")),
     };
     let io = match shared.lock().pane_io(pane) {
         Ok(io) => io,

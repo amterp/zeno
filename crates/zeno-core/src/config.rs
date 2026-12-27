@@ -2447,6 +2447,9 @@ fn read_argument_bindings(
             .ok_or_else(|| format!("{location} needs an action ID."))?;
         let chord = string(item, "chord", &location)?
             .ok_or_else(|| format!("{location} needs a chord."))?;
+        if chord.trim().is_empty() {
+            return Err(format!("{location} has an empty chord. None of [keymap] was applied."));
+        }
         let action = match Action::parse(&name) {
             Some(action) => Some(action),
             None => resolve_keymap_entry(&name, "keymap")?,
@@ -2487,8 +2490,12 @@ fn check_keymap_chord(
     claimed: &KeymapChords,
     text: &BTreeMap<Binding, Vec<u8>>,
 ) -> Result<Chord, String> {
-    let parsed = Chord::parse(chord)
-        .map_err(|refusal| format!("{refusal} None of [keymap] was applied."))?;
+    let parsed = Chord::parse(chord).map_err(|refusal| {
+        format!(
+            "the config file binds `{name}` to `{chord}`, which Zeno cannot read: {refusal} None of \
+             [keymap] was applied."
+        )
+    })?;
     let binding = Binding::new(parsed.key, parsed.modifiers);
     if let Some((_, held, spelling)) = claimed.get(&binding) {
         return Err(format!(
