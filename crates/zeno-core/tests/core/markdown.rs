@@ -53,7 +53,10 @@ fn containers_stop_nesting_at_a_depth_a_reader_takes_and_keep_their_text() {
         blocks.iter().map(inner).max().unwrap_or(0)
     }
     let steps = |mark: &str, count: usize| {
-        (0..count).map(|step| format!("{}- step {step}\n", mark.repeat(step))).collect::<String>()
+        (0..count)
+            .map(|step| format!("{}- step {step}\n", mark.repeat(step)))
+            .collect::<Vec<_>>()
+            .concat()
     };
     for (source, kept) in [
         (format!("{} deep\n", ">".repeat(60)), vec!["deep".to_string()]),

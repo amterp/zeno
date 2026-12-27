@@ -1172,17 +1172,19 @@ impl Session {
                  the pane."
             );
         }
-        let may_hold_it =
+        let mut may_hold_it = Vec::new();
+        for (daemons, state) in
             [(unconnected, "not connected"), (restoring, "still bringing panes back")]
-                .into_iter()
-                .filter(|(daemons, _)| !daemons.is_empty())
-                .map(|(daemons, state)| {
-                    let are = if daemons.len() == 1 { "is" } else { "are" };
-                    format!(" {} {are} {state} and may hold it.", daemons.join(" and "))
-                })
-                .collect::<String>();
+        {
+            if !daemons.is_empty() {
+                let are = if daemons.len() == 1 { "is" } else { "are" };
+                may_hold_it
+                    .push(format!("{} {are} {state} and may hold it.", daemons.join(" and ")));
+            }
+        }
+        let may_hold_it = may_hold_it.join(" ");
         format!(
-            "no daemon that answers holds a pane called {pane}, so {cost}.{may_hold_it} `zeno \
+            "no daemon that answers holds a pane called {pane}, so {cost}. {may_hold_it} `zeno \
              window` lists the panes there are."
         )
     }
