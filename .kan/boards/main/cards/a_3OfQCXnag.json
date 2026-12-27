@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-pane-that-was",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798354627521,
+  "creator": "Alexander Terp",
+  "description": "`zeno pane reopen` makes the tab in the window in front, though its help says the pane comes back where it was.\n\n1. `zeno tab new --window window-1` prints a pane, X.\n2. `zeno window new` opens window-2.\n3. `zeno pane close --pane X`, then `zeno pane reopen --pane X`. X comes back in window-2.\n\n`--window window-1` on the reopen puts it back. Seen on 0.40.0 in 3 of 3 tries by two testers. Reopening from the Recently Closed menu was not tried.\n\nDone when the pane returns to the window it was closed from while that window is open.",
+  "id": "a_3OfQCXnag",
+  "position": "b8i",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A pane that was alone in its tab reopens in the window in front, not in the one it was closed from",
+  "type": "bug",
+  "updated_at_millis": 1798354627521,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798354627521}
+  ]
+}

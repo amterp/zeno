@@ -6,6 +6,14 @@
     "backend"
   ],
   "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3OhqBGLoS",
+      "body": "Seen again by QA on 0.40.0, by two testers. One pane beside two stacked ones came back mirrored in 5 of 5 tries, with the single pane on the left instead of the right. A busier tab came back as four columns side by side (1 of 1). Two panes side by side came back right.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798360392505
+    }
+  ],
   "created_at_millis": 1798168278603,
   "creator": "Alexander Terp",
   "description": "Panes of a closed tab now come back into one tab, beside their old neighbors (a_3MvqCWlWC). The record of a closed pane holds only its neighbors, so a 2x2 grid reopened newest first comes back with its halves swapped, and a divider can come back in the middle.\n\nAn exact rebuild needs the closed tab's split tree saved with the panes, which changes a persisted format. Recommendation: wait until somebody misses it.",
@@ -14,7 +22,7 @@
   "provenance": "ai-proposed",
   "title": "Reopening a closed tab's panes does not rebuild a grid exactly",
   "type": "enhancement",
-  "updated_at_millis": 1798168278603,
+  "updated_at_millis": 1798360392505,
   "history": [
     {"field":"column","value":"ideas","at":1798168278603}
   ]

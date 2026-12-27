@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-pane-padding",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798360375670,
+  "creator": "Alexander Terp",
+  "description": "`pane_padding = 65535` passes `zeno config check`, and the next pane opened has a terminal of 1 row and 1 column with nothing drawn. It stays blank after the setting is taken out, since padding only reaches panes opened later.\n\nSeen on 0.40.0 every time by two testers.\n\nDone when a padding that leaves no room is refused with the largest allowed value, or limited to it.",
+  "id": "a_3Ohpjqa2D",
+  "position": "b98",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A pane_padding larger than a pane leaves the pane blank, and nothing says why",
+  "type": "bug",
+  "updated_at_millis": 1798360375670,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798360375670}
+  ]
+}

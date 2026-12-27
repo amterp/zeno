@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "text-sent-to-a-pane",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798354629177,
+  "creator": "Alexander Terp",
+  "description": "    zeno pane restart --pane otter; zeno pane send --pane otter \"next job\"\n\nThe send exits 0 and the text never reaches the agent. The daemon refuses input during a restart (\"the pane's agent is restarting\"), but only until it has typed the command that resumes the agent. What arrives between that and the agent reading its terminal is lost.\n\nSeen on 0.40.0 with QA's stand-in agent, 5 of 5 times by one tester and once by a second. With 0.05 seconds or more between the commands the text arrived. No real harness was tried. By the code, 0.39.2 does the same.\n\n`blocks_stable` is no because `zeno docs limits` says exit 0 is no proof that the program took the text, and `--confirm` and `zeno pane wait` avoid it.\n\nDone when such a send is either refused or reaches the resumed agent, with a test.",
+  "id": "a_3OfQFI2fc",
+  "position": "b8k",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Text sent to a pane right after its restart is lost, and the send exits 0",
+  "type": "bug",
+  "updated_at_millis": 1798354629177,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798354629177}
+  ]
+}

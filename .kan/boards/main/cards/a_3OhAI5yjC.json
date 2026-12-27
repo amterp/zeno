@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "moving-a-window-s",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798358782405,
+  "creator": "Alexander Terp",
+  "description": "Move Tab to Window on the only tab of a window moves the tab and leaves the window behind with \"No panes open.\" Since 0.40.0 a window closes when its last pane or tab is dragged out of it. The window the tab went to does not show it either.\n\n1. Drag a pane out of the window, so that a second window holds one tab.\n2. There, right-click the tab's caption and choose Move Tab to Window \u003e window-1.\n\nSeen on 0.40.0 in 3 of 3 tries by two testers.\n\nDone when the emptied window closes, as after a drag.",
+  "id": "a_3OhAI5yjC",
+  "position": "b92",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Moving a window's only tab to another window leaves an empty window open",
+  "type": "bug",
+  "updated_at_millis": 1798358782405,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798358782405}
+  ]
+}

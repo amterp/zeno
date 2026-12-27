@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "the-agent-list",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798361265552,
+  "creator": "Alexander Terp",
+  "description": "Moving to a pane scrolls the agent list to its row. When the row then grows, or the window gets shorter, the list does not follow, and Needs You covers part of the selected row or all of it.\n\n1. In a 960x600 window, open enough panes and have enough entries under Needs You that the list is taller than its space.\n2. Put the keyboard in the last pane of the lowest tab, press cmd+shift+n, and give it a name. Its row grows by a line, which stays hidden.\n\nSeen on 0.40.0 in 3 of 3 tries by two testers. One also saw the row go out of view after the window was resized.\n\nDone when the focused pane's row is whole after its row, Needs You or the window changes height.",
+  "id": "a_3OiCt7jj4",
+  "position": "b9E",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "The agent list leaves the focused pane's row half hidden when the row or the window changes size",
+  "type": "bug",
+  "updated_at_millis": 1798361265552,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798361265552}
+  ]
+}

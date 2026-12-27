@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "floating-a-pane-in",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798358781214,
+  "creator": "Alexander Terp",
+  "description": "Float Pane on a pane in copy mode keeps copy mode on, but the selection is gone and the cursor is back on the last line. Zooming or resizing the same pane keeps both.\n\n1. Run `seq 200`, press cmd+shift+c, `k` five times, `v`, `k` twice.\n2. Pane \u003e Float Pane. The badge goes from `VISUAL 195/202` to `COPY 202/202`.\n\nSeen on 0.40.0 in 5 of 5 tries by two testers.\n\nDone when the cursor and the selection survive floating and tiling a pane.",
+  "id": "a_3OhAGA1cz",
+  "position": "b90",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Floating a pane in copy mode drops the selection and moves the cursor to the bottom",
+  "type": "bug",
+  "updated_at_millis": 1798358781214,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798358781214}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "splitting-a-floating",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798358780621,
+  "creator": "Alexander Terp",
+  "description": "Pressing cmd+d or cmd+shift+d on a floating pane opens a sheet: \"The pane was not split\" / \"the daemon did not make that change: split beside a tiled pane\". It does not say that a floating pane cannot be split. Split Right stays enabled in the menu.\n\n1. Press cmd+t, cmd+opt+return for a floating pane, then cmd+d.\n\nSeen on 0.40.0 in 3 of 3 tries by two testers.\n\nDone when the split items are greyed out on a floating pane, or the sheet says in plain words why there was no split.",
+  "id": "a_3OhAFDH4X",
+  "position": "b8z",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Splitting a floating pane shows an internal message from the daemon",
+  "type": "bug",
+  "updated_at_millis": 1798358780621,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798358780621}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "what-is-typed-while",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798358778218,
+  "creator": "Alexander Terp",
+  "description": "After an answer is sent from a card with cmd+return, the card greys its controls and says \"Sending...\" until its publisher answers. The card still holds the keyboard, so what is typed goes nowhere, while the pane behind keeps the ring that says it has the keyboard. If the publisher never answers, as `zeno ui overlay` does not, this lasts until the person moves to another pane.\n\n1. Keep `zeno ui overlay k --file card.json --json` running with a card that has a `composer`.\n2. View \u003e Focus Overlay, type \"hi\", press cmd+return, wait 4 seconds, type \"LOST\".\n\nSeen on 0.40.0 in 3 of 3 tries by two testers.\n\nDone when the keyboard is back in the pane once the answer is sent, or the card shows that it has it.",
+  "id": "a_3OhABKyyS",
+  "position": "b8v",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "What is typed while a card says Sending... is lost, though the pane keeps its focus ring",
+  "type": "bug",
+  "updated_at_millis": 1798358778218,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798358778218}
+  ]
+}

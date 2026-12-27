@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "an-action-picked",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798357016676,
+  "creator": "Alexander Terp",
+  "description": "An action with `menus = { \"pane\" }` that is chosen from a pane's right-click menu runs with `ctx.pane` nil, so the obvious first handler fails with \"attempt to index a nil value (field 'pane')\". Adding `pane = \"required\"` to the action fixes it, but that field appears only in examples. The API reference's action options do not list it.\n\n    zeno.action(\"here\", { title = \"Here\", menus = { \"pane\" } }, function(ctx)\n      zeno.log.info(\"here\", { p = ctx.pane.callsign })\n    end)\n\nSeen on 0.40.0 in every try by two testers.\n\nDone when the reference lists `pane` and says what an action without it gets.",
+  "id": "a_3OgQM4AI5",
+  "position": "b8s",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "An action picked from a pane's menu gets no ctx.pane unless it asks for one with a field the reference leaves out",
+  "type": "bug",
+  "updated_at_millis": 1798357016676,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798357016676}
+  ]
+}

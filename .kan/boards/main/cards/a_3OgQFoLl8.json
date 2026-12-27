@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "cmd-a-in-a",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798357012787,
+  "creator": "Alexander Terp",
+  "description": "In the message box of a conversation, cmd+a selects nothing and moves the cursor to the start. Typing \"wrong words\", cmd+a, \"right\" leaves \"rightwrong words\", which is then sent if nobody looks.\n\nSeen on 0.40.0 in 3 of 3 tries by two testers, in a hidden Zeno (`zeno --headless`). Try it in a visible window first: `ZenoWindow.selectAllInPane` finds the text field through `NSApp.keyWindow`, which a hidden Zeno may not have.\n\nDone when cmd+a selects the whole draft, with a test. If only a hidden Zeno has the fault, fix it there, since agents test with it.",
+  "id": "a_3OgQFoLl8",
+  "position": "b8n",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "cmd+a in a conversation's message box does not select the draft",
+  "type": "bug",
+  "updated_at_millis": 1798357012787,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798357012787}
+  ]
+}

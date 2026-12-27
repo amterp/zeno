@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "four-mistakes-in-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798358777589,
+  "creator": "Alexander Terp",
+  "description": "A runtime error in a plugin names its file and line. These do not:\n\n- **Runaway recursion** stops the plugin with only \"not enough memory\", in the command, the banner, `zeno plugin status` and the log. `local function f() return 1 + f() end` in an action shows it.\n- **A wrong option in a `ui.pick` call**, such as one listed twice, is shown as \"ui.pick: the option `a` is listed twice\". The log's `at=init.lua:1` is where the action was registered, not the call.\n- **A `require` of a module that is not there** says \"module `helpers` not found: the plugin has no helpers.lua\", without the file and line that asked for it.\n- **A `plugin.toml` that is not TOML** says what the parser found but no line or column, in `zeno plugin check` too. A broken `config.toml` gets both.\n\nEach was seen on 0.40.0 by two testers. a_3Mvq870yM fixed the same for a plugin that runs past its budget.\n\nDone when each names the file and the line.",
+  "id": "a_3OhAAJ0R3",
+  "position": "b8u",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Four mistakes in a plugin are reported without the line they are on",
+  "type": "bug",
+  "updated_at_millis": 1798358777589,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798358777589}
+  ]
+}

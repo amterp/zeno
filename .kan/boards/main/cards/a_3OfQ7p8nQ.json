@@ -1,0 +1,36 @@
+{
+  "_v": 4,
+  "alias": "an-agent-that",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3OfQHywIl",
+      "body": "Stays ai-proposed: it fails the third test, since the fix adds to the daemon's saved state. I recommend approving it: one optional field, which an older daemon ignores. Whether an older daemon does ignore it was not checked.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798354630665
+    }
+  ],
+  "created_at_millis": 1798354624614,
+  "creator": "Alexander Terp",
+  "description": "An agent that finished while nobody was looking reads `done` and is listed under Needs You. After the daemon is killed and started again it reads `idle` and has left Needs You, so nothing says that its work is finished.\n\n1. Go to another tab, send an agent a short prompt, and wait until it reads `done`.\n2. Kill the daemon and wait for the app to start another.\n3. The agent reads `idle`, and Needs You no longer lists it.\n\nSeen on 0.40.0 in 3 of 3 restarts by two testers. An unanswered message to the person did survive the same restart. A handover to a newer daemon carries the mark (`handoff.rs`), so an upgrade should keep it; that was not tried.\n\nThe daemon's saved state (`crates/zeno-daemon/src/persist.rs`) holds nothing about the mark, so a restarted daemon cannot know.",
+  "id": "a_3OfQ7p8nQ",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b4Q",
+  "provenance": "ai-proposed",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "An agent that finished unseen reads idle after the daemon restarts",
+  "type": "bug",
+  "updated_at_millis": 1798354642296,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798354624614}
+  ]
+}

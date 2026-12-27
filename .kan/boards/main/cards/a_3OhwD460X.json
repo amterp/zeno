@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "after-a-reply-is",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-hi",
+  "created_at_millis": 1798360624432,
+  "creator": "Alexander Terp",
+  "description": "Sending a reply from a banner with cmd+return should give the keyboard back to the pane it came from. Often the pane keeps the accent border but has a hollow cursor, and what is typed is lost, 15 seconds later too, until a pane is clicked. Leaving the banner with Escape gives the keyboard back.\n\n1. Click a shell pane, and have another agent post to `@human`.\n2. View \u003e Focus Overlay, type an answer, press cmd+return, and type again.\n\nSeen on 0.40.0 in 12 of 16 tries by two testers, all in headless windows with the display asleep. Try it in a visible window first.\n\nBy reading the code, not confirmed: the reply field is disabled while the reply is being sent (`Banners.swift`, `board.pending`), which takes the keyboard from it. When the banner goes, `OverlayHost.returnKeyboard` finds that nothing in the banner has the keyboard, and gives nothing back. Which of the two comes first would explain why it only happens at times. 0.39.2 disables the field in the same way.\n\nDone when typing after a sent reply reaches the pane every time, and a test covers a reply that is still being sent when its banner goes.",
+  "id": "a_3OhwD460X",
+  "position": "b4V",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "After a reply is sent from a banner, typing can go nowhere until a pane is clicked",
+  "type": "bug",
+  "updated_at_millis": 1798360624432,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798360624432}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-card-left-behind",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798358778829,
+  "creator": "Alexander Terp",
+  "description": "When the program behind a card ends while an answer is being sent, the card stays with \"This card is gone, so what you wrote was not sent.\" and the buttons Copy and Discard. View \u003e Focus Overlay does not go to it, so Tab, Space and Return go to the shell underneath, and Return ran a command there. The card stays over every tab until it is clicked.\n\nThe message can also be wrong: the program had already printed the answer as `submitted` when it was ended.\n\n1. Send an answer from a card of `zeno ui overlay`, as in a card with a `composer`, and end the command while it says \"Sending...\".\n2. View \u003e Focus Overlay, then Tab, Space and Return.\n\nSeen on 0.40.0 with 3 of 3 such cards by two testers.\n\nDone when Focus Overlay reaches the card's buttons.",
+  "id": "a_3OhACKy7N",
+  "position": "b8w",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A card left behind with unsent words cannot be reached from the keyboard",
+  "type": "bug",
+  "updated_at_millis": 1798358778829,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798358778829}
+  ]
+}

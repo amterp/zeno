@@ -1,0 +1,36 @@
+{
+  "_v": 4,
+  "alias": "a-plugin-that-posts",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3OgQPBoHC",
+      "body": "Stays ai-proposed: the likely fixes change what a public event does. Either a plugin does not hear its own posts, or it is stopped after a run of them. I recommend not calling a handler for its own plugin's posts unless it asks, since a loop is almost never meant.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798357018411
+    }
+  ],
+  "created_at_millis": 1798357015063,
+  "creator": "Alexander Terp",
+  "description": "A handler for `msg.posted` that posts a message is called for that message too, and posts again. One message from somebody else set off 106 posts to the person in 3 seconds in one run, and over 300 in under a minute in another. It ends only if a call happens to be refused by the limit of 20 a second. `zeno plugin status` says `running`, with no errors, and nothing in the window says that a plugin is doing it.\n\n    local n = 0\n    zeno.on(\"msg.posted\", function(e)\n      n = n + 1\n      zeno.post{ operation = \"loop-\" .. n, to = { \"@human\" }, body = \"saw a post\" }\n    end)\n\nSeen on 0.40.0 in every try by two testers.",
+  "id": "a_3OgQJQn1Q",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b8q",
+  "provenance": "ai-proposed",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A plugin that posts on msg.posted hears its own posts and floods the person",
+  "type": "bug",
+  "updated_at_millis": 1798357018672,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798357015063}
+  ]
+}

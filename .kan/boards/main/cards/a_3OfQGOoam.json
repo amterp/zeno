@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "the-log-says-a",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798354629842,
+  "creator": "Alexander Terp",
+  "description": "Typing into a pane just after `zeno pane compact --then \"...\"` drops the prompt that was to follow. The compaction itself still runs, but `daemon.compact.given_up` says \"the agent's context is not compacted\". `zeno docs agents` lists what drops a `--then` prompt and leaves out typing into the pane.\n\n    zeno pane compact --pane otter --then \"carry on\"; zeno pane send --pane otter \"draft\"\n\nSeen on 0.40.0 with QA's stand-in agent, 4 of 4 times by two testers. The pane had no parent, so only the log told of the loss, as the docs say.\n\nDone when the log says what was dropped and what was not, and the docs name this case.",
+  "id": "a_3OfQGOoam",
+  "position": "b8l",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "The log says a context was not compacted when only the --then prompt was dropped",
+  "type": "bug",
+  "updated_at_millis": 1798354629842,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798354629842}
+  ]
+}

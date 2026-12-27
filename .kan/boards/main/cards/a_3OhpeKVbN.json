@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-pane-floating-over",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798360372298,
+  "creator": "Alexander Terp",
+  "description": "A pane made with `zeno pane new --floating --scope window` is under Hidden after its daemon has been ended and started again, and nothing says so. `zeno docs limits` says that the daemon keeps that a pane floats, and where. A pane floating over one tab comes back floating.\n\nThe run log has the app sending `session.workspace.drop_float` between `daemon.signal.stopping` and `daemon.stopped`, so the app seems to take the pane's end for a close.\n\n1. `zeno pane new --floating --scope window --name buoy`\n2. End the daemon with `kill`, and wait 6 seconds. The pane is listed under `hidden`.\n\nSeen on 0.40.0 in 3 of 3 tries by two testers.\n\nDone when the pane floats again where it was.",
+  "id": "a_3OhpeKVbN",
+  "position": "b94",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A pane floating over the window comes back hidden after the daemon is ended",
+  "type": "bug",
+  "updated_at_millis": 1798360372298,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798360372298}
+  ]
+}

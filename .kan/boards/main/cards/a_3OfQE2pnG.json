@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-message-counts-as",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798354628434,
+  "creator": "Alexander Terp",
+  "description": "In a conversation pane about 90 points wide, the message box takes the lower half and only the sender's name fits above it. A question opened there with cmd+shift+a counts as read at once, so its banner and its Needs You card go although neither its text nor its answers were ever on screen.\n\n1. Leave the keyboard in a narrow pane.\n2. `zeno msg post --as crew1 --to @human --option Yes --option No \"Which tide do we sail on?\"`\n3. Press cmd+shift+a.\n\n`zeno docs msg` says a message counts as read once its first line of text has been on screen. Seen on 0.40.0 in 3 of 3 tries by two testers.\n\nDone when a message stays unread until some of its text has been drawn in view.",
+  "id": "a_3OfQE2pnG",
+  "position": "b8j",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A message counts as read in a conversation pane too small to show its text",
+  "type": "bug",
+  "updated_at_millis": 1798354628434,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798354628434}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "after-find-closes-on",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798358780020,
+  "creator": "Alexander Terp",
+  "description": "Closing the find bar with Escape gives the ring back to the field that had the keyboard before, but there is no caret, and what is typed goes nowhere. Going to another pane and back does not help. Shift+Tab into the field does. The match stays highlighted.\n\n1. `echo '\u003ch1\u003eTides\u003c/h1\u003e\u003cinput placeholder=\"name\"\u003e\u003cbutton\u003eGo\u003c/button\u003e' | zeno canvas open --kind html --focus`\n2. Press Tab and type \"abc\" in the field.\n3. Press cmd+f, type \"Tides\", press Escape, type \"EEE\". The field still says \"abc\".\n\nSeen on 0.40.0 in 3 of 3 tries by two testers.\n\nDone when typing goes back to the field that had it.",
+  "id": "a_3OhAEFeYE",
+  "position": "b8y",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "After Find closes on an HTML canvas, typing is lost though the field still looks focused",
+  "type": "bug",
+  "updated_at_millis": 1798358780020,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798358780020}
+  ]
+}

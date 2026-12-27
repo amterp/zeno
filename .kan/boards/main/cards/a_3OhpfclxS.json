@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-zoomed-tab-comes",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798360373059,
+  "creator": "Alexander Terp",
+  "description": "With one of three panes zoomed, ending the daemon and letting the app start it again leaves the tab zoomed on its first pane instead, with the keyboard in it. Somebody zoomed on an agent is then typing into another pane.\n\n1. In a tab of three panes, `zeno zoom \u003cthe last one\u003e`.\n2. End the daemon with `kill`, and wait 8 seconds.\n3. `zeno window --layout` says `zoomed (1 of 3)` on the first pane.\n\nA focused conversation pane loses the keyboard to the first pane in the same way (seen once), so the zoom probably follows the keyboard.\n\nSeen on 0.40.0 in 4 of 4 tries by two testers.\n\nDone when the zoom and the keyboard come back on the pane that had them.",
+  "id": "a_3OhpfclxS",
+  "position": "b95",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A zoomed tab comes back zoomed on its first pane after the daemon is ended",
+  "type": "bug",
+  "updated_at_millis": 1798360373059,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798360373059}
+  ]
+}

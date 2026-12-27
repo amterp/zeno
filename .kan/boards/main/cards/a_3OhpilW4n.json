@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-scheduled-zeno",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798360374996,
+  "creator": "Alexander Terp",
+  "description": "With `ZENO_HOME` set for the app, a schedule such as `zeno schedule add --in 5s -- zeno msg post ...` ends with exit 127: \"there is no \u003chome\u003e/.zeno/bin/zeno for this to run\". The run's environment has no `ZENO_HOME`, so the `zeno` on its `PATH` looks under `$HOME/.zeno`. Nobody with the default home is affected.\n\n`zeno docs schedule` also says that a run's `PATH` starts with `~/.zeno/bin`. It starts with the daemon data directory's `bin`.\n\nSeen on 0.40.0 in 2 of 2 tries by two testers.\n\nDone when a scheduled command finds the CLI of the daemon that runs it, and the docs say what its `PATH` holds.",
+  "id": "a_3OhpilW4n",
+  "position": "b97",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A scheduled zeno command fails when Zeno runs under ZENO_HOME",
+  "type": "bug",
+  "updated_at_millis": 1798360374996,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798360374996}
+  ]
+}

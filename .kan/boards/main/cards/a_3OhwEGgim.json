@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "the-conversation-of",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798360625197,
+  "creator": "Alexander Terp",
+  "description": "After leaving a group whose conversation is open, the pane stays and says \"crew was deleted or you left it, so nothing more arrives here.\" `zeno msg close crew` then exits 1 with \"you are in no group called crew on local, so no conversation was closed\", though the pane is on screen. The pane's header still counts the person as a member, and it still has a message box and a Pause button.\n\n1. `zeno msg group new crew`, `zeno msg open --group crew`, `zeno msg leave --group crew`\n2. `zeno msg close crew`\n\nSeen on 0.40.0 in 2 of 2 tries by two testers.\n\nDone when `msg close` closes the pane, and the pane offers nothing that a person outside the group cannot do.",
+  "id": "a_3OhwEGgim",
+  "position": "b9C",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "The conversation of a group you have left cannot be closed with zeno msg close, and still lists you",
+  "type": "bug",
+  "updated_at_millis": 1798360625197,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798360625197}
+  ]
+}

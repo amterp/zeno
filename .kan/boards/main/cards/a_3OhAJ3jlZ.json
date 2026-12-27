@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-crash-notice-still",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798358783002,
+  "creator": "Alexander Terp",
+  "description": "When a crashed agent is restarted with `zeno pane restart`, its banner and its Needs You card stay, still saying that the agent is gone and offering \"Restart it\". Choosing that closes the banner, does nothing to the running agent, and says nothing. Closing the crashed pane leaves the notice up too (seen once).\n\n1. End an agent with a signal while another tab is on screen, and wait about 10 seconds for the banner.\n2. `zeno pane restart --pane \u003cit\u003e`.\n\nSeen on 0.40.0 by two testers, once each.\n\nDone when the notice goes once the agent is back or its pane is closed.",
+  "id": "a_3OhAJ3jlZ",
+  "position": "b93",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A crash notice still offers Restart it after the agent has been restarted",
+  "type": "bug",
+  "updated_at_millis": 1798358783002,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798358783002}
+  ]
+}

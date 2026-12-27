@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "zeno-pane-unread-and",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-hi",
+  "created_at_millis": 1798360373702,
+  "creator": "Alexander Terp",
+  "description": "`zeno pane unread otter` and `zeno pane seen otter` exit 1 with \"no daemon this window is following holds a pane called otter\", for a pane that `zeno window` lists. The pane's id works. `zeno docs agents` shows both verbs with a callsign, and `pane quiet otter` works.\n\nSeen on 0.40.0 with every callsign tried, 7 of 7, by two testers. A name given to a pane is refused too.\n\nDone when both take whatever `--pane` takes.",
+  "id": "a_3OhpgfoMG",
+  "position": "b4T",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "zeno pane unread and pane seen refuse a callsign",
+  "type": "bug",
+  "updated_at_millis": 1798360373702,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798360373702}
+  ]
+}

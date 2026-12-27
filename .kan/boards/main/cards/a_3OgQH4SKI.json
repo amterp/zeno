@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "zeno-reload-exits-0",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798357013609,
+  "creator": "Alexander Terp",
+  "description": "With a `config.toml` that is not valid TOML, `zeno reload` prints nothing and exits 0 while the window says that Zeno rejected the file and kept its running settings. An agent that edits the config and reloads takes the edit to have worked. `zeno plugin reload` does exit 1, but says only that it could not read the file, with no line and no reason.\n\n1. Make `config.toml` hold the one line `font_size = `.\n2. `zeno reload; echo $?` prints 0.\n\nSeen on 0.40.0 in 3 of 3 tries by two testers.\n\nDone when both commands fail with the message the window shows, line included.",
+  "id": "a_3OgQH4SKI",
+  "position": "b8o",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "zeno reload exits 0 and prints nothing when the config file was rejected",
+  "type": "bug",
+  "updated_at_millis": 1798357013609,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798357013609}
+  ]
+}

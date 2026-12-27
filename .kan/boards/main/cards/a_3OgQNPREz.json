@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-card-for-a-window",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798357017492,
+  "creator": "Alexander Terp",
+  "description": "`zeno ui overlay` with `\"window\": \"window-9\"`, where there is no such window, answers as if the card were up and keeps running. No card appears, and no `suspended` or error line follows. For a pane that is not open it does say so.\n\n    {\"window\":\"window-9\",\"at\":{\"role\":\"window\",\"position\":\"top_left\"},\"card\":{\"title\":\"CLI\"}}\n\nSeen on 0.40.0 by two testers, once each.\n\nDone when the command fails or prints why nothing shows.",
+  "id": "a_3OgQNPREz",
+  "position": "b8t",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A card for a window that does not exist is accepted and never shown, without a word",
+  "type": "bug",
+  "updated_at_millis": 1798357017492,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798357017492}
+  ]
+}

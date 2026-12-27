@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-hidden-tab-comes",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798358781813,
+  "creator": "Alexander Terp",
+  "description": "Hide Tab and then Window \u003e Hidden Panes brings the tab back at the end, so cmd+2 and the rest reach other tabs than before. `zeno pane --help` says `show` brings a pane \"back where it was hidden from\".\n\n1. With three tabs, right-click the second one's caption and choose Hide Tab.\n2. Choose its pane in Window \u003e Hidden Panes. It comes back third.\n\nSeen on 0.40.0 in 3 of 3 tries by two testers.\n\nDone when a tab returns to its place among the tabs that are still there, as a reopened one does.",
+  "id": "a_3OhAH8ngk",
+  "position": "b91",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A hidden tab comes back as the last tab, not where it was",
+  "type": "bug",
+  "updated_at_millis": 1798358781813,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798358781813}
+  ]
+}

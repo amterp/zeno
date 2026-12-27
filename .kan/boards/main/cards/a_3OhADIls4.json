@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "move-pane-to-new-tab",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798358779429,
+  "creator": "Alexander Terp",
+  "description": "Moving the only pane of a tab to a new tab puts it in a new last tab and removes the old one. The window then shows the tab that took the old one's place, and what is typed next goes to that tab's pane. When the tab was the last one, the keyboard stays with the moved pane.\n\n1. Press cmd+t twice, then go back one tab.\n2. Run Move Pane to New Tab, and type.\n\nSeen on 0.40.0 in 5 of 5 tries by two testers.\n\nDone when the keyboard stays with the moved pane, or a pane alone in its tab stays where it is.",
+  "id": "a_3OhADIls4",
+  "position": "b8x",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Move Pane to New Tab on a tab's only pane leaves the keyboard in another tab's pane",
+  "type": "bug",
+  "updated_at_millis": 1798358779429,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798358779429}
+  ]
+}

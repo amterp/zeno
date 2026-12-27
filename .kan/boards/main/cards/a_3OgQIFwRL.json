@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "message-text-is-cut",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798357014291,
+  "creator": "Alexander Terp",
+  "description": "In a conversation pane 75 to 90 points wide, messages are laid out wider than the pane, so the end of every line is out of sight. The sender's name and the date are cut too. At about 185 points the text wraps as it should.\n\n1. `zeno msg post --as coder --to @human \"a sentence long enough to wrap over several lines\"`\n2. Press cmd+t, then cmd+d seven times.\n3. `zeno msg open --group @human+coder --right`, then cmd+ctrl+= to even out the panes.\n\nSeen on 0.40.0 in 4 of 4 tries by two testers. Narrow conversations were worked on for 0.40.0 (a_3LcfTAW1H, down to 160 points).\n\nDone when message text wraps at any width that shows a few characters.",
+  "id": "a_3OgQIFwRL",
+  "position": "b8p",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Message text is cut off at the right edge of a conversation under about 100 points wide",
+  "type": "bug",
+  "updated_at_millis": 1798357014291,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798357014291}
+  ]
+}

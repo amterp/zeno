@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-split-stays-blank",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-hi",
+  "created_at_millis": 1798354625524,
+  "creator": "Alexander Terp",
+  "description": "While the display is asleep, a pane opened with cmd+d never appears: its half of the window stays empty, though it has the keyboard and runs what is typed. Switching tabs draws it. `zeno window screenshot` then shows an agent a window that is wrong, and a night of QA reports faults that are not there.\n\nCause: `TabView` moves panes on the ticks of a `CADisplayLink`, and none came. A new pane starts at no width, so it stays there. The display had been off for an hour and a half when this was seen.\n\nSeen on 0.40.0 with `zeno --headless`: 10 of 10 splits by a tester who had only the steps, and again in a third box. With `[animation] style = \"instant\"` in that same box, the split was drawn.\n\nNot checked: whether a window on the screen finishes the animation when the display wakes, and the other animated changes (close, zoom, move, float).\n\nDone when an animation that gets no ticks still ends at the final layout, with a test that gives it none.",
+  "id": "a_3OfQ9OsCI",
+  "position": "b4R",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A split stays blank in a hidden Zeno or a screenshot while the Mac's display is asleep",
+  "type": "bug",
+  "updated_at_millis": 1798354625524,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798354625524}
+  ]
+}

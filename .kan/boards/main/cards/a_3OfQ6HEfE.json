@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "reordered-tabs-go",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-hi",
+  "created_at_millis": 1798354623620,
+  "creator": "Alexander Terp",
+  "description": "A tab moved with `zeno tab reorder` is back in its old place once the daemon has been killed and started again. Tabs without a name of their own are named by position, so they change names too, and cmd+1 to cmd+9 reach other tabs than before.\n\n1. In a window with three tabs, run `zeno tab reorder \u003cthird\u003e --before \u003cfirst\u003e`.\n2. Wait 10 seconds, then kill the daemon and wait for the app to start another.\n3. `zeno window` lists the tabs in the order they had before step 1.\n\nSeen on 0.40.0 in 3 of 3 restarts by two testers. In one of them the order came from reopening a closed tab in its old place. Dragging a tab was not tried, nor was the handover to a newer daemon.\n\nDone when a test reorders tabs, restarts the daemon and finds the new order.",
+  "id": "a_3OfQ6HEfE",
+  "position": "b4P",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Reordered tabs go back to their old order when the daemon restarts",
+  "type": "bug",
+  "updated_at_millis": 1798354623620,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798354623620}
+  ]
+}

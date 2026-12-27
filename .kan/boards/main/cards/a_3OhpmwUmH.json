@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-theme-file-named",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798360377592,
+  "creator": "Alexander Terp",
+  "description": "Tokyo Night is the default theme, and a file in `themes/` with a built-in theme's name replaces it. With `themes/tokyo-night.toml` in place and no `theme` line, `zeno theme list` says that the file shadows the built-in one, but the window keeps the built-in colors. Adding `theme = \"tokyo-night\"` applies the file.\n\nSeen on 0.40.0 every time by two testers. A relaunch was not tried.\n\nDone when the default theme is looked up the same way as a named one.",
+  "id": "a_3OhpmwUmH",
+  "position": "b99",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A theme file named tokyo-night is not used until the config names the theme",
+  "type": "bug",
+  "updated_at_millis": 1798360377592,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798360377592}
+  ]
+}

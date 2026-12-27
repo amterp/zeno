@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-schedule-held-for",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798360378268,
+  "creator": "Alexander Terp",
+  "description": "A schedule tied to a pane waits while the pane is closed. When the pane is reopened after the run was due, the notice says that it \"did not run: it was reached 43984ms late, with no daemon running or the machine asleep until then\". The daemon ran the whole time, so this sends a person looking for a crash that did not happen.\n\n1. `zeno schedule add --in 8s --id held --pane \u003cpane\u003e -- true`, then close that pane.\n2. Reopen it 45 seconds later.\n\nSeen on 0.40.0 in 2 of 2 tries by two testers.\n\nDone when the notice says that the pane was closed, and gives the delay in seconds.",
+  "id": "a_3Ohpo2j6z",
+  "position": "b9A",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A schedule held for a closed pane says that no daemon was running",
+  "type": "bug",
+  "updated_at_millis": 1798360378268,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798360378268}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-tag-a-plugin-sets",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798357015915,
+  "creator": "Alexander Terp",
+  "description": "`pane:tag(\"x\")` followed by `zeno.panes{ tag = \"x\" }` in the same handler finds nothing. A later run of the same plugin finds the pane. `zeno docs plugins` tells people to mark panes with `pane:tag` and filter on the tag, and does not say this.\n\n    zeno lua -e 'zeno.panes()[1]:tag(\"x\") return tostring(#zeno.panes{ tag = \"x\" })'\n\nSeen on 0.40.0 in 4 of 4 tries by two testers.\n\nDone when the filter sees the tag at once, or the docs say when it counts.",
+  "id": "a_3OgQKnumu",
+  "position": "b8r",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A tag a plugin sets is not found by zeno.panes until the handler has returned",
+  "type": "bug",
+  "updated_at_millis": 1798357015915,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798357015915}
+  ]
+}

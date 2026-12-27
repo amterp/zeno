@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "qa-s-stand-in-agent",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798360378988,
+  "creator": "Alexander Terp",
+  "description": "The stand-in's only `blocked` rule looks for \"Enter to choose · Esc to cancel\" on one line. In a pane about 22 columns wide that line wraps, so an agent standing at a dialog is shown as done, and testers report it as a fault in Zeno. Claude Code's rules allow for the wrap.\n\n1. Start a box and send `ask` to the narrow stand-in in tab 1.\n\nSeen in 3 of 3 tries by one tester, and the cause is plain in `tools/qa/stand-in/manifest.toml`.\n\nDone when the rule matches across a wrapped line, and `tools/qa/stand-in-test.py` checks a narrow pane.",
+  "id": "a_3OhppAn23",
+  "position": "b9B",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "QA's stand-in agent reads as done at a dialog in a narrow pane",
+  "type": "bug",
+  "updated_at_millis": 1798360378988,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798360378988}
+  ]
+}

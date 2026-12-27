@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-watch-on-a-pane",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-hi",
+  "created_at_millis": 1798360371423,
+  "creator": "Alexander Terp",
+  "description": "When the daemon is ended with SIGTERM and started again, every watch on a pane stops with \"watched pane robin closed permanently\", in the banner or in the message that wakes the waiting agent. The pane has not closed: it comes back under its callsign. `zeno docs watch` says that pane conditions survive a daemon replacement. A file watch beside it stays armed.\n\nThe run log has the daemon preparing the watch's last notice after `daemon.signal.stopping`, so it seems to take the panes it ends while stopping for closed ones. A handover to a newer daemon, as in an upgrade, was not tried.\n\n1. `zeno watch add --pane \u003cpane\u003e --until working --detached --forever --notify`\n2. End the daemon with `kill`, and wait 6 seconds for the app to start it again.\n3. `zeno watch list` says `failed`.\n\nSeen on 0.40.0 with 4 of 4 watches by two testers.\n\nDone when a watch on a pane is armed after the daemon has come back, and a test covers it.",
+  "id": "a_3OhpczMrA",
+  "position": "b4S",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A watch on a pane fails as closed permanently when the daemon is ended and comes back",
+  "type": "bug",
+  "updated_at_millis": 1798360371423,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798360371423}
+  ]
+}

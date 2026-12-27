@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-message-that",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798360625836,
+  "creator": "Alexander Terp",
+  "description": "A line such as \"2026. That was the year.\" is read as an item of a numbered list, and the conversation draws its number with a thousands separator: \"2,026. That was the year.\" A Markdown canvas draws the same text right.\n\n1. Post `2026. That was the year.` to `@human` and open the conversation.\n\nSeen on 0.40.0 in 3 of 3 messages by two testers.\n\nDone when a list's numbers are drawn without separators, in conversations and banners.",
+  "id": "a_3OhwFMRod",
+  "position": "b9D",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A message that starts with a year shows it as 2,026.",
+  "type": "bug",
+  "updated_at_millis": 1798360625836,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798360625836}
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "close-after-turn",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "yes",
+  "column": "next",
+  "created_at_millis": 1798354604272,
+  "creator": "Alexander Terp",
+  "description": "`zeno pane close --after-turn` closes the pane at once when it follows a `zeno pane send` directly. The agent still reads idle when the close arrives, so the daemon takes its turn as over and ends the one the prompt just started. Both commands exit 0 and print nothing.\n\n    zeno pane send --pane otter --enter \"long job\"; zeno pane close --pane otter --after-turn\n\nSeen on 0.40.0 with QA's stand-in agent, 5 of 5 times by one tester and once by a second who was given only the steps. No real harness was tried. The pane can be reopened with its session, but the work was cut off.\n\n`Session::close_at_rest` (`crates/zeno-daemon/src/session/panes.rs`) closes as soon as `record.rest` is set, and nothing says that a prompt was typed since then.\n\nThe option is new in 0.40.0. `blocks_stable` is yes because sending an agent its last job and asking for the close is what the option is for, and the job is lost without a word.\n\nDone when a test sends a prompt and asks for the close straight after it, and the pane closes only once that turn has ended.",
+  "id": "a_3OfPb9Yjk",
+  "introduced_in": "0.40.0",
+  "position": "a7",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Close after turn, asked right after a prompt is sent, ends the turn that was starting",
+  "type": "bug",
+  "updated_at_millis": 1798354642619,
+  "history": [
+    {"field":"column","value":"next","at":1798354604272}
+  ]
+}
