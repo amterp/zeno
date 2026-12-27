@@ -128,6 +128,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   private var rowHeight = PickerPanel.rowHeight
   private var panel: KeyPanel?
   private weak var parent: NSWindow?
+  private var parentResizes: (any NSObjectProtocol)?
   let field = NSTextField()
   let headingTitle = NSTextField(wrappingLabelWithString: "")
   let headingSource = NSTextField(labelWithString: "")
@@ -151,6 +152,9 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   static var minimumResultsHeightPoints: CGFloat { fieldHeight + rowHeight + listInsetPoints }
   /// How far below the top of the window it opens.
   static let topInset: CGFloat = 72
+  /// The least it leaves of the window at its sides, together, and below it.
+  static let sideInsets: CGFloat = 40
+  static let bottomInset: CGFloat = 20
 
   /// Opens it over `window`, empty, with the keyboard in its field unless told to leave that where
   /// it is.
@@ -174,6 +178,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     headingSource.isHidden = heading?.source.isEmpty ?? true
     wearColors(of: window, on: panel)
     refresh(query: text, selected: startsOn)
+    follow(window)
     present(panel, window)
     if takingKeyboard {
       giveKeyboard(panel, field)
@@ -181,6 +186,21 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
       field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
     }
     onGeometryChanged()
+  }
+
+  /// Keeps it inside a window that changes size under it.
+  private func follow(_ window: NSWindow) {
+    stopFollowing()
+    parentResizes = NotificationCenter.default.addObserver(
+      forName: NSWindow.didResizeNotification, object: window, queue: nil
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.resize() }
+    }
+  }
+
+  private func stopFollowing() {
+    if let parentResizes { NotificationCenter.default.removeObserver(parentResizes) }
+    parentResizes = nil
   }
 
   /// Takes the colors now in force, if it is open. A closed one takes them as it opens.
@@ -215,6 +235,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   func close(returningKeyboard: Bool) -> Bool {
     guard isShown, let panel else { return false }
     isShown = false
+    stopFollowing()
     retire(panel, parent, returningKeyboard)
     onGeometryChanged()
     return true
@@ -306,10 +327,11 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     table.scrollRowToVisible(line)
   }
 
-  /// As tall as its rows, up to `visibleRows`, keeping its top edge where it opened.
+  /// As tall as its rows, up to `visibleRows` and what the window has room for, keeping its top
+  /// edge where it opened.
   private func resize() {
     guard let panel, let parent else { return }
-    let width = min(Self.width, parent.frame.width - 40)
+    let width = min(Self.width, parent.frame.width - Self.sideInsets)
     let inset: CGFloat = 14
     let sourceWidth =
       headingSource.isHidden ? 0 : min(Self.wholeWidth(headingSource), width / 3)
@@ -317,10 +339,9 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     let titleHeight = headingTitle.isHidden ? 0 : headingHeight(width: titleWidth)
     let headingHeight = headingTitle.isHidden ? 0 : titleHeight + 10
     let footerHeight = ticking == nil ? 0 : Self.footerHeight
-    let room =
-      maximumHeightPoints.map {
-        $0 - headingHeight - Self.fieldHeight - Self.listInsetPoints - footerHeight
-      } ?? .infinity
+    let tallest = min(
+      maximumHeightPoints ?? .infinity, parent.frame.height - Self.topInset - Self.bottomInset)
+    let room = tallest - headingHeight - Self.fieldHeight - Self.listInsetPoints - footerHeight
     let heights = emptyNote.isHidden ? lines.map(lineHeight) : [rowHeight]
     let linesHeight = Self.whole(
       heights, within: min(room, CGFloat(Self.visibleRows) * Self.rowHeight))
