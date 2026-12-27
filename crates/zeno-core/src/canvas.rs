@@ -486,8 +486,9 @@ pub fn render(document: &CanvasDocument, mode: CanvasPolicyMode) -> Result<Canva
 }
 
 /// `source` without the YAML front matter it opens with, if it does: fields between two `---`
-/// lines, the first of them the document's first line. A line that is not YAML makes the `---`
-/// above it a rule, so no prose is hidden.
+/// lines, the first of them the document's first line. A line that YAML would not take, or that a
+/// section between two rules is likelier to hold, makes the `---` above it a rule, so no prose is
+/// hidden.
 fn after_front_matter(source: &str) -> &str {
     let is_fence = |line: &str| line.trim_end() == "---";
     let mut lines = source.split_inclusive('\n');
@@ -496,28 +497,69 @@ fn after_front_matter(source: &str) -> &str {
         return source;
     }
     let mut read_bytes = first.len();
-    let mut has_field = false;
+    let mut open_field = None;
+    let mut after_blank = false;
     for line in lines {
         read_bytes += line.len();
         if is_fence(line) {
-            return if has_field { &source[read_bytes..] } else { source };
+            return if open_field.is_some() && !after_blank {
+                &source[read_bytes..]
+            } else {
+                source
+            };
         }
-        let field = is_yaml_field(line);
-        let within_a_field = line.trim().is_empty() || line.starts_with([' ', '\t', '-']);
-        if !(field || line.starts_with('#') || (has_field && within_a_field)) {
+        let is_blank = line.trim().is_empty();
+        let is_indented = line.starts_with([' ', '\t']);
+        let is_item = line.trim_start().starts_with("- ");
+        let belongs = if is_blank || after_blank {
+            open_field == Some(FieldValue::TextBelow) && (is_blank || is_indented)
+        } else if let Some(value) = field_value(line) {
+            open_field = Some(value);
+            true
+        } else if is_item {
+            open_field == Some(FieldValue::Below)
+                || (open_field == Some(FieldValue::TextBelow) && is_indented)
+        } else {
+            line.starts_with('#') || (is_indented && open_field.is_some())
+        };
+        if !belongs {
             return source;
         }
-        has_field |= field;
+        after_blank = is_blank;
     }
     source
 }
 
-/// Whether `line` is `key: value` or `key:`, the key a single word.
-fn is_yaml_field(line: &str) -> bool {
-    line.split_once(':').is_some_and(|(key, value)| {
-        !key.is_empty()
-            && key.chars().all(|letter| letter.is_alphanumeric() || "_-.".contains(letter))
-            && (value.is_empty() || value.starts_with(char::is_whitespace))
+/// Where a front matter field's value is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FieldValue {
+    /// After the colon, where indented lines may go on with it.
+    Beside,
+    /// On the lines below, as a list or as fields of its own.
+    Below,
+    /// On the indented lines below, as text that may hold blank lines: `key: |` or `key: >`.
+    TextBelow,
+}
+
+/// Where the value of the field `line` opens is, if it is `key: value` or `key:`, the key a single
+/// word.
+fn field_value(line: &str) -> Option<FieldValue> {
+    let (key, value) = line.split_once(':')?;
+    let is_key = !key.is_empty()
+        && key.chars().all(|letter| letter.is_alphanumeric() || "_-.".contains(letter));
+    if !is_key || !(value.is_empty() || value.starts_with(char::is_whitespace)) {
+        return None;
+    }
+    let first_word = value.split_whitespace().next().unwrap_or("#");
+    let is_text_mark = first_word
+        .strip_prefix(['|', '>'])
+        .is_some_and(|rest| rest.chars().all(|mark| mark.is_ascii_digit() || "+-".contains(mark)));
+    Some(if first_word.starts_with('#') {
+        FieldValue::Below
+    } else if is_text_mark {
+        FieldValue::TextBelow
+    } else {
+        FieldValue::Beside
     })
 }
 
