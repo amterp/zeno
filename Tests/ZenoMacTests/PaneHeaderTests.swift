@@ -844,6 +844,27 @@ func titlebarDoubleClickSetting() {
   #expect(header.pressTarget(at: NSPoint(x: header.identityMaxX + 10, y: 12)) == .window)
 }
 
+@Test("a top-row header moves the window from where its name would be when the name is left out")
+@MainActor func aHiddenNameDragsNothing() throws {
+  let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 300, height: 24))
+  header.isTopRow = true
+  header.show(
+    testHeaderRow("p1", callsign: "hippopotamus", givenName: "the release notes", color: "cyan"))
+  let name = try #require(
+    header.subviews.compactMap { $0 as? NSTextField }
+      .first { $0.stringValue == "the release notes" })
+  var leftOut = 0
+  for width in 160...300 {
+    header.frame.size.width = CGFloat(width)
+    header.layout()
+    guard name.isHidden else { continue }
+    leftOut += 1
+    let chip = try #require(header.callsignChip)
+    #expect(header.identityMaxX == chip.frame.maxX, "\(width) points wide")
+  }
+  #expect(leftOut > 0)
+}
+
 // Which of the three things that can say a pane's progress its bar draws: a plugin's status, then
 // the program's OSC 7501 report, then OSC 9;4.
 
