@@ -1970,8 +1970,38 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use zeno_lua::host::{Called, Host, Intent, Pane, PluginStore, World};
     use zeno_lua::store::{Stored, StoredTimer};
+
+    /// What went wrong and what it costs are two sentences, whether or not the first came with
+    /// its full stop.
+    #[test]
+    fn a_stopped_plugins_notice_ends_what_went_wrong_before_what_it_costs() {
+        for (detail, remedy, expected) in [
+            (
+                "module `init` requires itself",
+                None,
+                "module `init` requires itself. What the `user` plugin does is off until",
+            ),
+            ("It ran too long.", None, "It ran too long. What the `user` plugin does is off until"),
+            (
+                "It needs API 9",
+                Some("Update Zeno."),
+                "It needs API 9. What the `user` plugin does is off. Update Zeno.",
+            ),
+        ] {
+            let said = stopped_notice(&Stopped {
+                plugin: PluginId::new("user").unwrap(),
+                layer: Layer::User,
+                what: "it did not load".to_string(),
+                detail: detail.to_string(),
+                impact: "What the `user` plugin does is off".to_string(),
+                remedy: remedy.map(str::to_string),
+            });
+            assert!(said.contains(expected), "{said}");
+        }
+    }
 
     fn built_in(name: &str) -> PluginIdentity {
         PluginIdentity { name: PluginId::new(name).unwrap(), source: "builtin".to_string() }
