@@ -1979,9 +1979,7 @@ impl Dial for Dialed {
         let snapshot = snapshot_within(Path::new(socket), CENSUS_PATIENCE).map_err(|trouble| {
             format!("asking what it holds failed: {}", trouble.detail().trim_end_matches('.'))
         })?;
-        let mut directories: Vec<String> =
-            snapshot.panes.iter().map(|pane| pane.directory.clone()).collect();
-        directories.dedup();
+        let directories = snapshot.panes.iter().map(|pane| pane.directory.clone()).collect();
         Ok((u32::try_from(snapshot.panes.len()).unwrap_or(u32::MAX), directories))
     }
 }
