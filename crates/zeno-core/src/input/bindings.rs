@@ -1061,7 +1061,7 @@ impl Chord {
     pub fn parse(text: &str) -> Result<Chord, String> {
         let text = text.trim();
         if text.is_empty() {
-            return Err("a chord with nothing in it".to_string());
+            return Err("the chord is empty.".to_string());
         }
         // Split on `+`, except a trailing one, which is how somebody spells the plus key.
         // The empty pieces that leaves behind are dropped rather than read, so `cmd++` is the
@@ -1096,7 +1096,7 @@ impl Chord {
 
         match key {
             Some(key) => Ok(Chord::new(key, modifiers)),
-            None => Err(format!("`{text}` is modifiers with no key")),
+            None => Err(format!("`{text}` is modifiers with no key.")),
         }
     }
 }
