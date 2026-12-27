@@ -125,6 +125,7 @@ struct RecommendedLabel: View {
       .foregroundStyle(look.dimText)
       .padding(.horizontal, 5)
       .padding(.vertical, 1)
-      .overlay(Capsule().strokeBorder(look.rule))
+      // The default, continuous capsule strokes a stray vertical line past each rounded end.
+      .overlay(Capsule(style: .circular).strokeBorder(look.rule))
   }
 }
