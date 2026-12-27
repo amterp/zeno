@@ -511,6 +511,18 @@ t.case("a close by one waiting poster still tells the others", function()
   t.expect_no_intent()
 end)
 
+t.case("a stall in a paused group is put down to the pause", function()
+  local pane = t.pane{ callsign = "otter", harness = "claude" }
+  t.config{ after = "2s" }
+  local group = t.group{ members = { "otter", "director" }, paused = true }
+  held(pane, group, { woken = false })
+  t.advance("2s")
+  t.finish(t.expect_intent{ intent = "ring", group = group.group }, "refused", "nothing_held")
+  t.advance("2s")
+  local said = poster(group)
+  assert(said.body:find("the group is paused; resuming it wakes the agent", 1, true), said.body)
+end)
+
 t.case("a close first seen after the retention period is not a stall", function()
   local pane, group = setup()
   local at_ms = t.now_ms()
