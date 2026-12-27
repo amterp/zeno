@@ -614,6 +614,56 @@ fn words(daemon: &Daemon) -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
+/// Somebody who is not in a group is named by what the person typed, never by a pane's id, and
+/// nobody is told to run a join that would put in whoever runs it instead.
+#[test]
+fn somebody_not_in_a_group_is_named_as_typed() {
+    let daemon = agents_in_panes();
+    let callsign = &words(&daemon)["p1"];
+    ok(&zeno(&daemon, &["msg", "group", "new", "count"]));
+    ok(&zeno(&daemon, &["msg", "group", "add", "count", callsign]));
+    ok(&zeno(&daemon, &["msg", "group", "remove", "count", callsign]));
+    let refused = |arguments: &[&str]| {
+        let ran = zeno(&daemon, arguments);
+        assert_eq!(ran.status.code(), Some(1), "{}", said(&ran));
+        complained(&ran)
+    };
+
+    let absent = format!("zeno: {callsign} is not in count");
+    assert_eq!(refused(&["msg", "group", "remove", "count", callsign]), absent);
+    assert_eq!(refused(&["msg", "--as", "p1", "post", "--group", "count", "x"]), absent);
+    assert_eq!(refused(&["msg", "--as", "p1", "read", "--group", "count"]), absent);
+
+    let to = refused(&["msg", "post", "--group", "count", "--to", callsign, "x"]);
+    assert!(to.starts_with(&format!("{absent}; post without --group to reach {callsign}")), "{to}");
+    assert!(!to.contains("p1"), "{to}");
+
+    ok(&zeno(&daemon, &["msg", "--as", "scribe", "join", "--group", "count"]));
+    ok(&zeno(&daemon, &["msg", "--as", "scribe", "leave", "--group", "count"]));
+    for again in [&["post", "--group", "count", "x"][..], &["leave", "--group", "count"][..]] {
+        let said = refused(&[&["msg", "--as", "scribe"][..], again].concat());
+        assert_eq!(said, "zeno: scribe is not in count");
+    }
+}
+
+/// An agent posting as itself to a group it is not in can join it, and is told how.
+#[test]
+fn an_agent_not_in_a_group_is_told_how_to_join_it() {
+    let daemon = agents_in_panes();
+    let callsign = &words(&daemon)["p1"];
+    ok(&zeno(&daemon, &["msg", "group", "new", "count"]));
+    let ran = zeno_command(daemon.socket_path())
+        .env("ZENO_PANE", "p1")
+        .args(["msg", "post", "--group", "count", "x"])
+        .output()
+        .unwrap();
+    assert_eq!(ran.status.code(), Some(1), "{}", said(&ran));
+    assert_eq!(
+        complained(&ran),
+        format!("zeno: {callsign} is not in count; join it with `zeno msg join --group count`")
+    );
+}
+
 /// The human is heard: whoever reads the post there is the person at the keyboard.
 #[test]
 fn a_post_to_the_human_is_heard() {
