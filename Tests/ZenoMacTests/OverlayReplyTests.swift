@@ -26,6 +26,8 @@ final class OverlayTestWindow: OverlayTargets {
   var refusal: String?
   /// How many message cards fit before the rest fold.
   var messagesThatFit = Int.max
+  /// What the core keeps between a message card and the window's edges.
+  var messageInsetPt = 8.0
   var reserved: [Zeno_OverlayReserved] = []
   /// Optional override for laying out cards when a test moves corners or simulates folding.
   var customLayout: ((Zeno_LayoutOverlays) -> Zeno_OverlayLayout)?
@@ -72,6 +74,7 @@ final class OverlayTestWindow: OverlayTargets {
     var layout = Zeno_OverlayLayout()
     layout.revision = request.revision
     layout.layoutEpoch = request.layoutEpoch
+    let safe = OverlayGeometry.rect(request.safeRect)
     var y = 8.0
     var hidden: UInt32 = 0
     for measured in request.measured {
@@ -83,10 +86,10 @@ final class OverlayTestWindow: OverlayTargets {
         hidden += 1
       } else if index != nil {
         placement.presentation = .shown
+        let width = min(measured.widthPt, safe.width - 2 * messageInsetPt)
         placement.rect = OverlayGeometry.wire(
           CGRect(
-            x: 900 - 8 - measured.widthPt, y: y, width: measured.widthPt,
-            height: measured.heightPt))
+            x: safe.maxX - messageInsetPt - width, y: y, width: width, height: measured.heightPt))
         y += measured.heightPt + 8
       } else {
         placement.presentation = .shown
@@ -482,6 +485,38 @@ struct MessageCardTests {
     let first = try #require(fixture.host.chrome(for: "msg.local/a#1"))
     #expect(!first.isHidden)
     #expect(first.cardRect.maxX == 892 && first.cardRect.minY == 8)
+  }
+
+  @Test(
+    "a message is as wide as a narrow window leaves it, and wraps its text", arguments: [8, 64])
+  func messageFitsANarrowWindow(insetPt: Double) throws {
+    var banner = aBanner("a", seq: 1)
+    banner.body = [
+      .with {
+        $0.paragraph.runs = [
+          .with { $0.text = String(repeating: "Which tide should it wait for? ", count: 4) }
+        ]
+      }
+    ]
+    let (fixture, banners, _) = messageWindow(banner, aBanner("b", seq: 2))
+    defer { withExtendedLifetime(banners) {} }
+    let wide = try #require(fixture.host.chrome(for: "msg.local/a#1")).cardRect
+
+    fixture.messageInsetPt = insetPt
+    fixture.root.setFrameSize(NSSize(width: 290, height: 700))
+    fixture.host.view.setFrameSize(NSSize(width: 290, height: 700))
+    fixture.host.layoutNow()
+    let room = 290 - 2 * insetPt
+    let request = try #require(fixture.asked.last)
+    #expect(request.measured.map(\.widthPt) == [room, room], "the count under it too")
+    let narrow = try #require(fixture.host.chrome(for: "msg.local/a#1"))
+    #expect(narrow.cardRect.minX == insetPt && narrow.cardRect.maxX == 290 - insetPt)
+    #expect(narrow.cardRect.height > wide.height, "its text takes more lines")
+
+    fixture.root.setFrameSize(NSSize(width: 900, height: 700))
+    fixture.host.view.setFrameSize(NSSize(width: 900, height: 700))
+    fixture.host.layoutNow()
+    #expect(try #require(fixture.host.chrome(for: "msg.local/a#1")).cardRect.size == wide.size)
   }
 
   @Test("a message is told shown once it is drawn, never while folded into a count")
