@@ -5,17 +5,19 @@
   "area": [
     "devenv"
   ],
-  "column": "next",
+  "column": "done",
   "created_at_millis": 1798400432922,
   "creator": "Alexander Terp",
   "description": "On a Mac where a tool shares the cores out between jobs, cargo keeps to its share through the jobserver and SwiftPM does not. A `./dev -b` that had been given 2 cores used about 4 through its Swift stage.\n\nRead a local git setting, as `zeno.cache` is read, that holds a command to put before `swift build` and `swift test`, so that such a tool can pass its own `-j`. With nothing set, `./dev` runs plain `swift` as it does now.\n\nIt has to come directly before `swift`, so after `tools/test_environment.py` where that wrapper is used. It covers every `swift build` and `swift test` in `dev` and `tools/run-swift-tests.py`.\n\nAgent-approved under the first test: upkeep that changes nothing a user sees.",
+  "fixed_in": "0.40.2",
   "id": "a_3OydoDkH0",
-  "position": "aH",
+  "position": "YcU",
   "provenance": "agent-approved",
   "title": "Let a checkout name a command that runs ./dev's Swift builds",
   "type": "chore",
-  "updated_at_millis": 1798400432922,
+  "updated_at_millis": 1798412271483,
   "history": [
-    {"field":"column","value":"next","at":1798400432922}
+    {"field":"column","value":"next","at":1798400432922},
+    {"field":"column","value":"done","at":1798412271482}
   ]
 }

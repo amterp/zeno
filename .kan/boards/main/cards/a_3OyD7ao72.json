@@ -6,20 +6,22 @@
     "backend"
   ],
   "blocks_stable": "no",
-  "column": "next",
+  "column": "done",
   "created_at_millis": 1798399406962,
   "creator": "Alexander Terp",
   "description": "The owner chose each of these on 2026-12-27 from before and after pictures.\n\n- `zeno plugin status` prints an error's time as raw milliseconds and puts backslashes before its quotes.\n- `zeno daemons` repeats directories, and prints an empty one for a canvas. Name each once.\n- `zeno window` says \\\"helper of\\\" and a pane id once the parent has closed. Use the parent's callsign.\n- The list of closed panes says \\\"no agent\\\" for an agent's pane that was closed during a restart, although reopening it resumes the agent. Say \\\"stand-in, resumed\\\", with the agent's own name, as for other panes.",
+  "fixed_in": "0.40.2",
   "id": "a_3OyD7ao72",
-  "position": "aF",
+  "position": "YcW",
   "provenance": "approved",
   "seen_in": [
     "0.40.0"
   ],
   "title": "Clean up what zeno window, daemons, plugin status and the closed panes list print",
   "type": "bug",
-  "updated_at_millis": 1798399406962,
+  "updated_at_millis": 1798412270741,
   "history": [
-    {"field":"column","value":"next","at":1798399406962}
+    {"field":"column","value":"next","at":1798399406962},
+    {"field":"column","value":"done","at":1798412270741}
   ]
 }

@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "two-conversation",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798412284232,
+  "creator": "Alexander Terp",
+  "description": "`ConversationTests/scrollingBackDownReachesTheEnd` and `ConversationTests/aConversationComesBackWhereItWasLeft` turn a synthetic scroll wheel and wait for SwiftUI to move the view. On 2026-12-27 they passed until the display turned off, and then failed in every run, alone and at a low load, with the same code. Turning the display back on has not been tried as proof.\n\nThe gate should not depend on the display, or it should say at the start that the display is off. `caffeinate -d -u` keeps it on meanwhile.\n\nAgent-approved under the first test: upkeep that changes nothing a user sees.",
+  "id": "a_3P3c7L8Fc",
+  "position": "b9H",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.1"
+  ],
+  "title": "Two conversation scroll tests fail while the Mac's display is off",
+  "type": "bug",
+  "updated_at_millis": 1798412284232,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798412284232}
+  ]
+}

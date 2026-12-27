@@ -7,20 +7,22 @@
     "shell"
   ],
   "blocks_stable": "no",
-  "column": "next",
+  "column": "done",
   "created_at_millis": 1798399407484,
   "creator": "Alexander Terp",
   "description": "The owner chose each of these on 2026-12-27 from before and after pictures.\n\n- A bad argument in `[[keymap.bindings]]` advises running the action from the command line. Name the chord to fix in config.toml instead.\n- An empty chord there names no block, and its two sentences run together. Name the block, as a missing chord does.\n- The error for an unknown setting lists `canvas_scripts` among the known ones, though Zeno refuses it. List only settings that work.\n- The banner for a plugin that did not load runs the error into the next sentence without a full stop.\n- A split refused because its machine is not attached says that a machine added to the config needs a relaunch, which is not true. Say that the window is not attached to it yet.\n- Restarting an agent while its daemon is down says that the request \\\"named none\\\", though it named a pane. Say that the pane's daemon is not connected.",
+  "fixed_in": "0.40.2",
   "id": "a_3OyD8OESI",
-  "position": "aG",
+  "position": "YcV",
   "provenance": "approved",
   "seen_in": [
     "0.40.0"
   ],
   "title": "Fix six error messages that mislead or run two sentences together",
   "type": "bug",
-  "updated_at_millis": 1798399407484,
+  "updated_at_millis": 1798412271140,
   "history": [
-    {"field":"column","value":"next","at":1798399407484}
+    {"field":"column","value":"next","at":1798399407484},
+    {"field":"column","value":"done","at":1798412271139}
   ]
 }
