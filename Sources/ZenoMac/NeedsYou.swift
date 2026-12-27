@@ -64,7 +64,8 @@ public enum NeedsYouModel {
           title: OneToOne.name(
             daemon: entry.daemon, group: entry.group, groups: groups, roster: roster)
             ?? entry.group,
-          word: groupWord(group), detail: entry.preview, keys: [],
+          word: groupWord(group),
+          detail: entry.preview.replacingOccurrences(of: "\n", with: " "), keys: [],
           isTimed: false)
       }
       let key = PaneKey(daemon: entry.daemon, pane: entry.pane)
