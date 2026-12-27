@@ -29,9 +29,11 @@ fn a_markdown_canvas_hides_front_matter() {
         "---\ntitle: Release plan\nowner: sam\n---\n",
         "---\r\ntitle: Release plan\r\n---\r\n\r\n",
         "\u{feff}--- \ntitle: Release plan\n---\t\n",
-        "---\ntitle: Release plan\n  for the spring\n---\n",
         "---\nsummary: >-\n  one\n\n  two\ntags: # by hand\n- lexer\n---\n",
         "---\n# set by the release script\ntags:\n  - parser\n- lexer\nnote: |\n  one\n\n  two\n---\n",
+        "---\nrelease:\n  owner: sam\n  tags:\n    - parser\n    - name: lexer\n      kind: core\n---\n",
+        "---\nrelease:\n  notes: |\n    # One\n    1. two: three\n\n    > four\n  owner: sam\n---\n",
+        "---\nnotes: |\n  # One\n  - two\n  1. three: four\n  ```\n---\n",
     ] {
         assert_eq!(markdown_page(&format!("{front_matter}# Plan\n")), shown, "{front_matter:?}");
     }
@@ -71,6 +73,39 @@ fn a_markdown_canvas_draws_a_section_between_two_rules() {
         let page = markdown_page(source);
         for kept in ["<hr", "Smoke", "tests passed", "Next"] {
             assert!(page.contains(kept), "{source:?} lost {kept:?}");
+        }
+    }
+}
+
+/// An indented line is part of a field only where YAML needs it to be. After a field with a value,
+/// and in any form YAML does not have, it is likelier a reader's text.
+#[test]
+fn a_markdown_canvas_draws_indented_text_between_two_rules() {
+    for line in [
+        "- Smoke: passed",
+        "* Smoke: passed",
+        "+ Smoke: passed",
+        "1. Smoke: passed",
+        "1) Smoke: passed",
+        "Smoke: passed",
+        "Smoke passed",
+        "# Smoke passed",
+        "> Smoke passed",
+        "```\nSmoke passed\n```",
+    ] {
+        for indent in 1..=4 {
+            let indented = format!("{:indent$}{line}", "");
+            let mut openings = vec!["Status: Ready"];
+            if !line.starts_with("- ") && !line.starts_with("Smoke:") {
+                openings.push("Status:");
+            }
+            for opening in openings {
+                let source = format!("---\n{opening}\n{indented}\n---\n# Next\n");
+                let page = markdown_page(&source);
+                for kept in ["Status", "Smoke", "passed", "Next"] {
+                    assert!(page.contains(kept), "{source:?} lost {kept:?}");
+                }
+            }
         }
     }
 }
