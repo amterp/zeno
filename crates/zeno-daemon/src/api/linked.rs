@@ -886,6 +886,8 @@ impl Linked {
         use zeno_lua::host::{Group, MachineStatus};
 
         let view = self.view();
+        let mut named: BTreeSet<String> =
+            world.groups.iter().map(|group| group.record.group.clone()).collect();
         for held in view.machines.values() {
             world.panes.extend(
                 held.panes
@@ -910,8 +912,8 @@ impl Linked {
             }
             let daemon = held.source().daemon;
             for group in held.groups.values() {
-                let record = followed::group(&held.peer, &daemon, group);
-                if !world.groups.iter().any(|group| group.record.group == record.group) {
+                if named.insert(followed::name(&held.peer, &group.group)) {
+                    let record = followed::group(&held.peer, &daemon, group);
                     world.groups.push(Group { record, owned: false });
                 }
             }
