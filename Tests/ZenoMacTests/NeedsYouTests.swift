@@ -280,6 +280,20 @@ struct NeedsYouTests {
     return sidebar
   }
 
+  @Test("cards that overflow the strip keep their whole width, whatever scroll bars macOS shows")
+  func aFullStripKeepsItsCardsWhole() throws {
+    let list = sidebar(
+      height: 300, entries: (1...3).map { entry("blocked", pane: "w1:p\($0)", since: 60) },
+      roster: roster([p1, p2, p3]), agents: agents)
+    let strip = list.needsYou
+    let scroll = try #require(strip.subviews.compactMap { $0 as? NSScrollView }.first)
+    #expect(scroll.scrollerStyle == .overlay, "before anything sets it, too")
+    scroll.scrollerStyle = .legacy
+    scroll.tile()
+    #expect(strip.shownCards.map(\.frame.height).reduce(0, +) > scroll.frame.height)
+    #expect(scroll.contentSize.width == strip.bounds.width)
+  }
+
   @Test("the strip is absent while nothing asks, and is there with a card for each that does")
   func absentUntilSomethingAsks() {
     let list = sidebar(entries: [], roster: roster([p1]), agents: agents)
