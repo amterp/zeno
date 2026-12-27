@@ -769,6 +769,7 @@ public final class ZenoWindow: NSObject {
     headers.apply(roster: roster, agents: agents)
     banners.refreshAuthors()
     for conversation in visibleConversations { conversation.host.members.apply(roster: roster) }
+    omniBar.refresh()
     applyBadges()
   }
 
