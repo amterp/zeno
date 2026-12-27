@@ -266,25 +266,30 @@ impl Published {
 
 /// Where the participants a group names run, as this daemon knows it now: its own participants'
 /// panes, and what each linked machine last said of its panes and its groups' participants.
-struct Whereabouts<'a, S: Store> {
+///
+/// Making one copies what every linked machine last said of its panes and groups, so whoever
+/// places several names makes one for all of them.
+pub(crate) struct Whereabouts<'a, S: Store> {
     service: &'a Messaging<S>,
     here: String,
     far: BTreeMap<String, FarParticipants>,
 }
 
 impl<'a, S: Store> Whereabouts<'a, S> {
-    fn new(service: &'a Messaging<S>, api: &Api) -> Whereabouts<'a, S> {
+    pub(crate) fn new(service: &'a Messaging<S>, api: &Api) -> Whereabouts<'a, S> {
         Whereabouts { service, here: api.source().daemon, far: api.linked.whereabouts() }
     }
 
-    fn place(&self, entry: &mut api::Entry) {
+    /// Gives a post in `entry` where its author and addressees run.
+    pub(crate) fn place(&self, entry: &mut api::Entry) {
         if let Some(api::entry::What::Post(post)) = &mut entry.what {
             post.author_participant = Some(self.participant(&post.author));
             post.to_participants = self.each(&post.to);
         }
     }
 
-    fn each(&self, names: &[String]) -> Vec<api::Participant> {
+    /// Where each of `names` runs.
+    pub(crate) fn each(&self, names: &[String]) -> Vec<api::Participant> {
         names.iter().map(|name| self.participant(name)).collect()
     }
 
@@ -522,21 +527,6 @@ fn placed_entry<S: Store>(
     let mut placed = entry_of(entry, answered_by, str::to_string);
     whereabouts.place(&mut placed);
     placed
-}
-
-/// Gives a post in `entry` where its author and addressees run, for a reader outside the API's
-/// own publishing, such as the plugins.
-pub(crate) fn place_entry<S: Store>(entry: &mut api::Entry, service: &Messaging<S>, api: &Api) {
-    Whereabouts::new(service, api).place(entry);
-}
-
-/// Where each of `names` runs, as [`place_entry`] places a post's names.
-pub(crate) fn participants_of<S: Store>(
-    names: &[String],
-    service: &Messaging<S>,
-    api: &Api,
-) -> Vec<api::Participant> {
-    Whereabouts::new(service, api).each(names)
 }
 
 pub(crate) fn entry_of(

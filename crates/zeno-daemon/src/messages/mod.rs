@@ -509,7 +509,10 @@ impl Messages {
         self.published.publish(&self.service, &self.api, self.cause.as_ref());
         if let Some(plugins) = &mut self.plugins {
             let (service, api) = (&self.service, &self.api);
-            plugins.observe(service, |entry| crate::api::place_entry(entry, service, api));
+            let whereabouts = std::cell::OnceCell::new();
+            plugins.observe(service, |entry| {
+                whereabouts.get_or_init(|| crate::api::Whereabouts::new(service, api)).place(entry);
+            });
         }
         for answer in self.service.take_banner_answers() {
             self.banner_answered(answer);
@@ -569,11 +572,11 @@ impl Messages {
     }
 
     pub(crate) fn plugin_groups(&self, world: &mut zeno_lua::host::World) {
+        let whereabouts = crate::api::Whereabouts::new(&self.service, &self.api);
         for summary in self.service.groups() {
             let mut record =
                 self.published.group_of(&summary, self.service.human_place(&summary.name));
-            record.participants =
-                crate::api::participants_of(&record.members, &self.service, &self.api);
+            record.participants = whereabouts.each(&record.members);
             for member in &record.members {
                 if let Some(pane) =
                     self.service.participant(member).and_then(|held| held.pane.as_ref())
