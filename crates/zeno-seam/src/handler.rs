@@ -32,6 +32,7 @@ use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::pane_text::{self, Scope, rows_of};
 use zeno_core::problems::Severity;
 use zeno_core::roster::TabStep;
+use zeno_core::sentence::ended;
 use zeno_core::spanning;
 use zeno_core::telemetry::event as usage;
 use zeno_core::{PaneKey, Until};
@@ -1659,9 +1660,10 @@ fn adopt_helpers(window: WindowId, adopt: &proto::AdoptHelpers) -> Response {
             parent,
         }) => Response::unanswered(format!(
             "{} became helpers of {parent}, and then a machine never answered about the next, \
-             which may be its helper now too: {detail} The rest were not handed over; `zeno \
+             which may be its helper now too: {} The rest were not handed over; `zeno \
              window` says whose helper each is.",
-            adopted.join(", ")
+            adopted.join(", "),
+            ended(&detail)
         )),
         // Not relayed as a refusal, which would say nothing moved.
         Err(session::NotAdopted::Stopped { refusal, adopted, parent }) => {
@@ -1669,7 +1671,7 @@ fn adopt_helpers(window: WindowId, adopt: &proto::AdoptHelpers) -> Response {
                 "{} became helpers of {parent}, and then a machine did not hand over the next: \
                  {} The rest were not handed over; adopting them again hands over what is left.",
                 adopted.join(", "),
-                refusal.detail()
+                ended(refusal.detail())
             ))
         }
     }
@@ -3375,8 +3377,9 @@ fn open_window(window: WindowId, open: &proto::OpenWindow) -> Response {
     match session::lifecycle::open(opening) {
         Ok(()) => opened(opening),
         Err(detail) => Response::failure(format!(
-            "{detail} This window has no session behind it, so it renders nothing and \
-             ignores the keyboard."
+            "{} This window has no session behind it, so it renders nothing and \
+             ignores the keyboard.",
+            ended(&detail)
         )),
     }
 }
@@ -5444,7 +5447,8 @@ fn attach_pane(window: WindowId, pane_id: &str) -> Response {
             })),
         },
         Err(AttachError::Unreachable(detail)) => Response::failure(format!(
-            "{detail} Nothing is known about this pane, so the window will render nothing."
+            "{} Nothing is known about this pane, so the window will render nothing.",
+            ended(&detail)
         )),
         // Zeno's own answer to "then what is there", rather than the daemon's CLI. Somebody
         // who typed a Zeno command and got a refusal should not have to learn which daemon
@@ -5461,8 +5465,9 @@ fn attach_pane(window: WindowId, pane_id: &str) -> Response {
             ))
         }
         Err(AttachError::NoChannel(detail)) => Response::failure(format!(
-            "the core could not open a channel to this pane: {detail} Nothing typed into it \
-             would reach it, so it would render and ignore the keyboard."
+            "the core could not open a channel to this pane: {} Nothing typed into it \
+             would reach it, so it would render and ignore the keyboard.",
+            ended(&detail)
         )),
     }
 }

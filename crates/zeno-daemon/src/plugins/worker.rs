@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::plugin_prompt::PluginReply;
+use zeno_core::sentence::ended;
 use zeno_core::telemetry::event::{ErrorCode, Subsystem};
 use zeno_daemon_proto as proto;
 use zeno_lua::command::RunsOn;
@@ -1825,11 +1826,11 @@ fn link_rule(rule: zeno_core::link_rules::PluginLinkRule) -> proto::PluginLinkRu
 /// two commands that answer it.
 fn stopped_notice(stopped: &Stopped) -> String {
     let name = &stopped.plugin;
+    let detail = ended(&stopped.detail);
     if let Some(remedy) = &stopped.remedy {
         return format!(
             "**Plugin `{name}`: {what}.** {detail} {impact}. {remedy}",
             what = stopped.what,
-            detail = stopped.detail,
             impact = stopped.impact.trim_end_matches('.'),
         );
     }
@@ -1843,7 +1844,6 @@ fn stopped_notice(stopped: &Stopped) -> String {
          `zeno plugin enable {name}` loads it again once it is fixed, and \
          `zeno plugin disable {name}` turns it off.",
         what = stopped.what,
-        detail = stopped.detail,
         impact = stopped.impact.trim_end_matches('.'),
     )
 }
