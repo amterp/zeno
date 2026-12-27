@@ -97,11 +97,14 @@ event("runEnded")
 sys.exit(failed)
 """
 
-# `runner SECONDS -- COMMAND...`, which starts the command once that time has passed.
+# `runner SECONDS -- COMMAND...`, which starts the command once that time has passed, or for any but
+# the first, HELD_AGAIN_FOR_SECONDS where that is set.
 RUNNER = """\
 #!/bin/sh
+seconds="$1"
+[ -e held.txt ] && seconds="${HELD_AGAIN_FOR_SECONDS:-$seconds}"
 echo "$3 $4" >> held.txt
-sleep "$1"
+sleep "$seconds"
 shift 2
 exec "$@"
 """
@@ -110,11 +113,12 @@ PLAIN = "Tests.plain()/A.swift:3:2"
 LONGER = "Tests.plainer()/A.swift:5:2"
 NESTED = "Tests.Suite/Nested/many(number:_:)/B+C.swift:14:6"
 # A hang is noticed soon.
-IMPATIENT = 'runner = __import__("run-swift-tests"); runner.TEST_HANGS_SECONDS = 3; runner.main()'
+IMPATIENT = 'runner = __import__("run-swift-tests"); runner.TEST_HANGS_SECONDS = 3; runner.RUNNER_HOLDS_SECONDS = 9; runner.main()'
 
 
 class Ran:
-    def __init__(self, plan, *, swift, before=None, impatient=False, stacks="", held_for_seconds=None):
+    def __init__(self, plan, *, swift, before=None, impatient=False, stacks="", held_for_seconds=None,
+                 held_again_for_seconds=None):
         with tempfile.TemporaryDirectory(prefix="zeno-run-swift-tests-") as directory:
             root = Path(directory)
             live_home = root / "live-home"
@@ -135,6 +139,8 @@ class Ran:
             runner_setting = "" if held_for_seconds is None else f"runner {held_for_seconds} --"
             env |= {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "zeno.swift-runner",
                     "GIT_CONFIG_VALUE_0": runner_setting}
+            if held_again_for_seconds is not None:
+                env["HELD_AGAIN_FOR_SECONDS"] = str(held_again_for_seconds)
             ran = subprocess.run([*runner, "--failed-tests", record], cwd=root, env=env, text=True,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=50)
             self.code, self.output = ran.returncode, ran.stdout
@@ -177,6 +183,13 @@ def a_runner_starts_every_swift_test_and_may_hold_it_back(swift):
     ran = Ran({PLAIN: ["fail", "pass"]}, swift=swift, impatient=True, held_for_seconds=5)
     expect(ran.code == 0 and ran.verdicts() == {PLAIN: "flaky"}, ran)
     expect(len(ran.runs) == 3 and ran.held == ["swift test"] * 3, ran)
+
+
+def a_retry_its_runner_never_starts_is_ended(swift):
+    ran = Ran({PLAIN: ["fail", "pass"]}, swift=swift, impatient=True, held_for_seconds=2, held_again_for_seconds=60)
+    expect(ran.code == 1 and ran.verdicts() == {PLAIN: "failed"} and len(ran.runs) == 1, ran)
+    expect(f"{PLAIN} did not start within 9 seconds" in ran.output, ran)
+    expect("still be waiting" in ran.output and "stalled" in ran.output, ran)
 
 
 def a_core_panic_fails_an_otherwise_green_run(swift):
@@ -280,6 +293,7 @@ CHECKS = [
     a_swift_run_cannot_reach_the_callers_zeno_home,
     an_exported_contact_sheet_path_does_not_reach_the_tests,
     a_runner_starts_every_swift_test_and_may_hold_it_back,
+    a_retry_its_runner_never_starts_is_ended,
     a_core_panic_fails_an_otherwise_green_run,
     a_core_panic_on_retry_is_a_failure,
     a_test_that_passes_alone_twice_is_flaky,
