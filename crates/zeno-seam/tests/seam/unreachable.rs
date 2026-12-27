@@ -363,6 +363,42 @@ fn a_pane_no_answering_machine_holds_may_be_on_the_one_that_is_away() {
     }
 }
 
+/// A machine the config names is one the window is on its way to, however it came to be without
+/// it. A name in no `[[daemon]]` block is a different mistake, and relaunching mends neither.
+#[test]
+fn a_machine_not_attached_yet_is_told_apart_from_one_nobody_configured() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_detecting();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let config = daemon.zeno_config();
+    // Zeno would start this one itself, and this app was told of no daemon to start, so the attach
+    // ends without it.
+    let unstarted = read(&config) + "\n[[daemon]]\nid = \"build\"\n";
+    std::fs::write(&config, unstarted).expect("the config can be written");
+    open_window(&config);
+    until("the window to show p1", || pane("p1").is_some(), || format!("{:?}", read_window()));
+
+    let split_onto = |machine: &str| {
+        refusal(request::Payload::SplitPane(SplitPane {
+            pane_id: "p1".into(),
+            new_pane_daemon_id: machine.into(),
+            ..SplitPane::default()
+        }))
+    };
+    until(
+        "Zeno to stop trying to attach the machine",
+        || !split_onto("build").contains("still being attached"),
+        || split_onto("build"),
+    );
+    let configured = split_onto("build");
+    assert!(configured.contains("not attached to that machine yet"), "{configured}");
+    let unknown = split_onto("nowhere");
+    assert!(unknown.contains("no daemon called nowhere"), "{unknown}");
+    for said in [configured, unknown] {
+        assert!(!said.contains("relaunched"), "{said}");
+    }
+}
+
 /// What each kind of request that names a pane is refused with.
 fn refusals_naming(pane: &str) -> Vec<(&'static str, String)> {
     let pane_id = pane.to_string();
