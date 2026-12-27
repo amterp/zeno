@@ -704,9 +704,12 @@ impl Session {
             place =
                 saved.hidden_from.take().unwrap_or(persist::ClosedTab { hidden: false, ..place });
         }
+        // The record names no agent for one that a restart ended or that crashed.
+        let ended = saved.resume.as_ref().map(|resume| resume.agent.clone());
+        let ended = ended.or_else(|| held.record.crash.as_ref().map(|crash| crash.harness.clone()));
         let closed = persist::ClosedPane {
             pane: saved,
-            agent: held.record.harness.clone(),
+            agent: held.record.harness.clone().or(ended),
             closed_at_ms,
             until_ms: closed_at_ms.saturating_add(u64::from(minutes) * 60_000),
             tab: place,
