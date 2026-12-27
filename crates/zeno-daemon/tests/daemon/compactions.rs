@@ -1664,6 +1664,37 @@ fn a_clear_asked_of_an_agent_at_work_is_typed_once_it_is_idle_and_then_its_promp
     );
 }
 
+#[test]
+fn close_after_turn_waits_for_the_prompt_that_follows_a_compaction() {
+    let mut p1 = Pane::with_an_agent();
+    // The agent's own command, typed at the shell, holds a close back for ten seconds.
+    p1.daemon.advance(Duration::from_secs(10));
+    assert_eq!(p1.compact_then(None, Some("long job")).outcome(), proto::Outcome::Done);
+    let close = proto::pane_request::Close {
+        pane: "p1".to_string(),
+        after_turn: true,
+        ..Default::default()
+    };
+    expect(&mut p1.control, pane(proto::pane_request::Request::Close(close)), proto::Outcome::Done);
+    p1.daemon.advance(QUIET);
+    p1.until_heard_line("/compact");
+    p1.until_painted();
+    p1.daemon.advance(SETTLE);
+    p1.daemon.advance(QUIET);
+    p1.until_heard_line("long job");
+    p1.until_painted();
+    p1.daemon.advance(Duration::from_secs(1));
+    assert_eq!(snapshot(&mut p1.control).panes.len(), 1, "closed before the prompt's turn");
+
+    p1.daemon.start_turn_unasked();
+    p1.daemon.until_agent("p1", proto::AgentState::Working);
+    p1.daemon.advance(Duration::from_secs(1));
+    p1.daemon.end_turn_unasked();
+    until_some("the finished agent's pane to close", || {
+        snapshot(&mut p1.control).panes.is_empty().then_some(())
+    });
+}
+
 /// A clear asked after a compaction not yet typed takes its place: the later ask is meant.
 #[test]
 fn a_clear_replaces_a_compaction_not_yet_typed() {

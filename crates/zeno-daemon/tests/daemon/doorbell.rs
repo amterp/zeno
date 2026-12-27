@@ -62,6 +62,9 @@ const WAIT_TOLD_TO_PERSON: Duration = Duration::from_hours(2);
 const PARENT_TOLD: Duration = Duration::from_secs(10);
 const PERSON_TOLD: Duration = Duration::from_mins(30);
 
+/// How soon after something is typed at an agent a turn may still begin from it.
+const TYPED_TURN: Duration = Duration::from_secs(10);
+
 /// How soon, in real time, a ring is typed once what it waited for has happened: the quiet period
 /// and a look again, with room for a loaded machine, and well short of the minute the doorbell
 /// sleeps with nothing due.
@@ -5082,12 +5085,7 @@ fn close_after_turn_waits_for_a_running_grandchild() {
     let mut agent = a_parent_with_idle_helpers(&[("p2", "p1"), ("p3", "p2")]);
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
     agent.daemon.set_agent_state("p3", proto::AgentState::Working);
-    let close = pane(proto::pane_request::Request::Close(proto::pane_request::Close {
-        pane: "p1".into(),
-        after_turn: true,
-        ..Default::default()
-    }));
-    expect(&mut agent.control, close, proto::Outcome::Done);
+    expect(&mut agent.control, close_after_turn("p1"), proto::Outcome::Done);
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
     agent.pass(PARENT_TOLD, 1);
@@ -5096,6 +5094,103 @@ fn close_after_turn_waits_for_a_running_grandchild() {
     agent.daemon.set_agent_state("p3", proto::AgentState::Idle);
     agent.pass(PARENT_TOLD, 3);
     assert!(open_panes(&mut agent.control).is_empty());
+}
+
+fn close_after_turn(pane_id: &str) -> Service {
+    pane(proto::pane_request::Request::Close(proto::pane_request::Close {
+        pane: pane_id.into(),
+        after_turn: true,
+        ..Default::default()
+    }))
+}
+
+/// An agent takes a moment to show the turn a prompt starts, and reads idle until then.
+#[test]
+fn close_after_turn_waits_for_the_turn_of_a_prompt_just_typed() {
+    let mut agent = Agent::in_a_pane();
+    agent.pass(TYPED_TURN, 1);
+    agent.daemon.type_into("p1", "long job");
+    expect(&mut agent.control, close_after_turn("p1"), proto::Outcome::Done);
+    agent.pass(Duration::from_secs(1), 1);
+    assert_eq!(open_panes(&mut agent.control), ["p1"], "closed before its turn began");
+
+    agent.daemon.start_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+    agent.pass(TYPED_TURN, 1);
+    assert_eq!(open_panes(&mut agent.control), ["p1"], "closed during its turn");
+
+    agent.daemon.end_turn_unasked();
+    until_some("the finished agent's pane to close", || {
+        open_panes(&mut agent.control).is_empty().then_some(())
+    });
+}
+
+/// A harness keeps what it is sent at work, and can read idle for a moment before it goes on to it.
+#[test]
+fn close_after_turn_waits_for_the_turn_of_a_prompt_typed_at_an_agent_at_work() {
+    let mut agent = Agent::in_a_pane();
+    agent.daemon.start_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+    agent.pass(Duration::from_secs(1), 1);
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    expect(&mut agent.control, close_after_turn("p1"), proto::Outcome::Done);
+    agent.pass(TYPED_TURN, 2);
+
+    agent.daemon.end_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Idle);
+    agent.pass(Duration::from_secs(1), 1);
+    assert_eq!(open_panes(&mut agent.control), ["p1"], "closed before its next turn began");
+
+    agent.daemon.start_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+    agent.pass(TYPED_TURN, 1);
+    agent.daemon.end_turn_unasked();
+    until_some("the finished agent's pane to close", || {
+        open_panes(&mut agent.control).is_empty().then_some(())
+    });
+}
+
+/// Not everything typed starts a turn: a slash command may only print something.
+#[test]
+fn close_after_turn_gives_up_on_a_turn_that_never_begins() {
+    let mut agent = Agent::in_a_pane();
+    agent.pass(TYPED_TURN, 1);
+    agent.daemon.type_into("p1", "say nothing to do");
+    expect(&mut agent.control, close_after_turn("p1"), proto::Outcome::Done);
+    agent.pass(TYPED_TURN.saturating_sub(Duration::from_millis(1)), 1);
+    assert_eq!(open_panes(&mut agent.control), ["p1"]);
+    agent.pass(Duration::from_millis(1), 1);
+    assert!(open_panes(&mut agent.control).is_empty());
+}
+
+#[test]
+fn close_after_turn_waits_for_a_line_held_until_the_agent_is_idle() {
+    let mut agent = Agent::in_a_pane();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    let send = pane(proto::pane_request::Request::Send(proto::pane_request::Send {
+        pane: "p1".to_string(),
+        text: "long job".to_string(),
+        when_idle: true,
+        ..Default::default()
+    }));
+    expect(&mut agent.control, send, proto::Outcome::Done);
+    expect(&mut agent.control, close_after_turn("p1"), proto::Outcome::Done);
+    agent.pass(TYPED_TURN, 1);
+
+    agent.daemon.end_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Idle);
+    agent.pass(LOOK_AGAIN, 1);
+    agent.until_heard("long job");
+    agent.pass(Duration::from_secs(1), 1);
+    assert_eq!(open_panes(&mut agent.control), ["p1"], "closed before its turn began");
+
+    agent.daemon.start_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+    agent.pass(Duration::from_secs(1), 1);
+    agent.daemon.end_turn_unasked();
+    until_some("the finished agent's pane to close", || {
+        open_panes(&mut agent.control).is_empty().then_some(())
+    });
 }
 
 /// A helper marked before its daemon restarted closes once it is at rest after it, as one whose
