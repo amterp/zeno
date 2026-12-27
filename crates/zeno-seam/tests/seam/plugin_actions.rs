@@ -358,6 +358,44 @@ fn a_window_sees_where_an_action_ran_out_of_budget() {
     );
 }
 
+/// A key's arguments come from the config file, so that is where a wrong one is fixed. Running the
+/// action some other way is still the advice where no binding gave them.
+#[test]
+fn a_key_whose_binding_gives_a_wrong_argument_says_which_binding_to_fix() {
+    let _turn = zeno::testing::fresh_session();
+    let _daemon = window_with_the_plugin_and(
+        "[keymap]\n'fixture.echo' = 'cmd+opt+shift+['\n\
+         [[keymap.bindings]]\naction = 'fixture.echo'\nchord = 'shift+cmd+j'\nargs = { text = 7 }\n\
+         [[keymap.bindings]]\naction = 'fixture.whoami'\nchord = 'cmd+ctrl+f5'\nargs = { txt = 'hi' }",
+    );
+    let press = |action: &str, args_json: &str, daemon_id: &str| {
+        let asked = RunAction {
+            action: action.into(),
+            args_json: args_json.into(),
+            pane: "p1".into(),
+            daemon_id: daemon_id.into(),
+            ..RunAction::default()
+        };
+        reason(&dispatch(request::Payload::RunAction(asked))).to_string()
+    };
+
+    for (action, args_json, chord) in [
+        ("fixture.echo", r#"{"text":7}"#, "cmd+shift+j"),
+        ("fixture.echo", "", "cmd+opt+shift+["),
+        ("fixture.whoami", r#"{"txt":"hi"}"#, "cmd+ctrl+f5"),
+    ] {
+        let said = press(action, args_json, "");
+        let fix = format!("\n\nFix the `{chord}` binding in config.toml.");
+        assert!(said.ends_with(&fix), "{chord}: {said}");
+        assert!(!said.contains("zeno action run"), "{chord}: {said}");
+    }
+    for (args_json, daemon_id) in [(r#"{"text":8}"#, ""), ("", "local")] {
+        let said = press("fixture.echo", args_json, daemon_id);
+        assert!(said.contains("Run with arguments using `zeno action run fixture.echo`"), "{said}");
+        assert!(!said.contains("config.toml"), "{said}");
+    }
+}
+
 #[test]
 fn a_question_comes_back_to_the_window_and_each_answer_brings_what_follows_it() {
     let _turn = zeno::testing::fresh_session();
@@ -531,13 +569,18 @@ fn a_program_on_the_command_socket_runs_an_action_and_answers_no_question() {
 /// A window on a daemon that runs the plugin, its keyboard on `p1`, once the plugin's actions
 /// have reached it.
 fn window_with_the_plugin() -> Daemon {
+    window_with_the_plugin_and("")
+}
+
+/// The same, with `config` at the head of the window's config file.
+fn window_with_the_plugin_and(config: &str) -> Daemon {
     zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
     let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
     let daemon = Daemon::start_with_plugins(zeno_harness::built_daemon(), &[("fixture", files)]);
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
     let mut log = crate::workspace::following_log(&daemon);
     assert_ok(&dispatch(request::Payload::Startup(Startup {
-        config_path: daemon.zeno_config().to_string_lossy().into_owned(),
+        config_path: daemon.zeno_config_with(config).to_string_lossy().into_owned(),
         ..Startup::default()
     })));
     assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
