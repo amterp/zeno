@@ -2093,7 +2093,11 @@ public final class SidebarView: NSView {
     guard let index = rows.firstIndex(where: matches) else { return nil }
     // The cell a row view fills, which sits in from the table's row on both sides.
     let cell = table.frameOfCell(atColumn: 0, row: index)
-    return (table, SidebarRowView.card(in: cell, at: rows[index].tabBlock?.place))
+    // A row measures from its bottom and the table from its top.
+    var card = SidebarRowView.card(
+      in: CGRect(origin: .zero, size: cell.size), at: rows[index].tabBlock?.place)
+    card.origin = CGPoint(x: cell.minX + card.minX, y: cell.maxY - card.maxY)
+    return (table, card)
   }
 
   /// The view drawing a row, or nil when the table has none loaded for it.
