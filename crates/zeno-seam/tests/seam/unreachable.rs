@@ -11,7 +11,9 @@ use std::sync::Arc;
 use crate::respawn::Cuttable;
 use prost::Message;
 use zeno::proto::{
-    OpenWindow, ReadAsking, ReadWindow, ReloadConfig, Request, Response, Startup, request, response,
+    ArrangePane, OpenWindow, PaneCompaction, ReadAsking, ReadPane, ReadWindow, ReattachPane,
+    ReloadConfig, Request, Response, RestartAgent, RunAction, SplitPane, Startup, ZoomPane,
+    request, response,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto::request::Service;
@@ -301,6 +303,134 @@ fn a_helper_is_quiet_again_when_its_parents_agent_comes_back_during_the_reconnec
     gate.release_all();
     until_the_helper_is_quiet();
     assert_helper_kept(&laptop);
+}
+
+/// A pane named while its daemon is away is refused for that, and not as a pane that was never
+/// named or has closed: the window has let go of what the daemon held and has yet to hear it again.
+#[test]
+fn a_pane_named_while_its_daemon_is_away_is_refused_for_the_daemon() {
+    let _turn = zeno::testing::fresh_session();
+    let mut daemon = Daemon::start_detecting();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    open_window(&daemon.zeno_config());
+    until("the window to show p1", || pane("p1").is_some(), || format!("{:?}", read_window()));
+    crate::workspace::until_pane_is_saved(&daemon, "p1");
+
+    daemon.kill();
+    let _hold = restart_holding_the_restore(&mut daemon);
+    until_connected("local");
+    until(
+        "the window to let go of p1 until the daemon has restored it",
+        || pane("p1").is_none(),
+        || format!("{:?}", pane("p1")),
+    );
+    for (verb, said) in refusals_naming("p1") {
+        assert!(
+            said.contains("p1's daemon is still bringing its panes back"),
+            "{verb} while the daemon restores: {said}"
+        );
+    }
+
+    daemon.kill();
+    until(
+        "the window to lose the daemon",
+        || health_of("local") != "connected",
+        || health_of("local"),
+    );
+    for (verb, said) in refusals_naming("p1") {
+        assert!(
+            said.contains("p1's daemon is not connected") && said.contains("on its own"),
+            "{verb} while the daemon is down: {said}"
+        );
+        assert!(!said.contains("older window") && !said.contains("named none"), "{verb}: {said}");
+    }
+}
+
+/// With one machine answering and another not, no answer settles where an unknown pane is, so the
+/// refusal says both: nothing that answers holds it, and which machine might.
+#[test]
+fn a_pane_no_answering_machine_holds_may_be_on_the_one_that_is_away() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_detecting();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let config = daemon.zeno_config();
+    name_unreachable(&config, "devenv");
+    open_window(&config);
+    until("the window to show p1", || pane("p1").is_some(), || format!("{:?}", read_window()));
+
+    for (verb, said) in refusals_naming("p2") {
+        assert!(said.contains("devenv is not connected and may hold it"), "{verb}: {said}");
+    }
+}
+
+/// What each kind of request that names a pane is refused with.
+fn refusals_naming(pane: &str) -> Vec<(&'static str, String)> {
+    let pane_id = pane.to_string();
+    [
+        (
+            "restart",
+            request::Payload::RestartAgent(RestartAgent {
+                pane_id: pane_id.clone(),
+                ..RestartAgent::default()
+            }),
+        ),
+        (
+            "read",
+            request::Payload::ReadPane(ReadPane {
+                pane_id: pane_id.clone(),
+                ..ReadPane::default()
+            }),
+        ),
+        (
+            "zoom",
+            request::Payload::ZoomPane(ZoomPane {
+                pane_id: pane_id.clone(),
+                ..ZoomPane::default()
+            }),
+        ),
+        (
+            "move",
+            request::Payload::ArrangePane(ArrangePane {
+                pane_id: pane_id.clone(),
+                onto_pane_id: "p9".into(),
+                ..ArrangePane::default()
+            }),
+        ),
+        (
+            "compaction",
+            request::Payload::PaneCompaction(PaneCompaction {
+                pane_id: pane_id.clone(),
+                ..PaneCompaction::default()
+            }),
+        ),
+        (
+            "reattach",
+            request::Payload::ReattachPane(ReattachPane {
+                pane_id: pane_id.clone(),
+                ..ReattachPane::default()
+            }),
+        ),
+        (
+            "action",
+            request::Payload::RunAction(RunAction {
+                action: "fixture.echo".into(),
+                pane: pane_id.clone(),
+                ..RunAction::default()
+            }),
+        ),
+        ("split", request::Payload::SplitPane(SplitPane { pane_id, ..SplitPane::default() })),
+    ]
+    .into_iter()
+    .map(|(verb, asked)| (verb, refusal(asked)))
+    .collect()
+}
+
+#[track_caller]
+fn refusal(payload: request::Payload) -> String {
+    match answer(payload).payload {
+        Some(response::Payload::Failure(failure)) => failure.reason,
+        other => panic!("not refused: {other:?}"),
+    }
 }
 
 fn tells_a_parent_closed(request: &zeno_daemon_proto::Request) -> bool {
