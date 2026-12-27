@@ -208,7 +208,8 @@ pub trait Dial {
     fn listening(&self, socket: &str) -> bool;
     /// The daemon's build, when it answers zeno-daemon's handshake.
     fn welcome(&self, socket: &str) -> Option<String>;
-    /// How many panes an answering daemon holds and where, or why that could not be learned.
+    /// How many panes an answering daemon holds and the directory of each, or why that could not
+    /// be learned.
     fn holding(&self, socket: &str) -> Result<(u32, Vec<String>), String>;
 }
 
@@ -246,13 +247,24 @@ pub fn look(record: Started, dial: &impl Dial) -> Census {
     };
     let holding = if state == State::Answering {
         match dial.holding(&record.socket) {
-            Ok((panes, directories)) => Holding::Known { panes, directories },
+            Ok((panes, directories)) => {
+                Holding::Known { panes, directories: each_directory_once(directories) }
+            }
             Err(why) => Holding::Unknown(why),
         }
     } else {
         Holding::NotAsked
     };
     Census { socket: record.socket, started: record.started, state, holding, version }
+}
+
+/// The directories panes are in, first met first, without the empty one of a canvas.
+fn each_directory_once(directories: Vec<String>) -> Vec<String> {
+    let mut named = std::collections::HashSet::new();
+    directories
+        .into_iter()
+        .filter(|directory| !directory.is_empty() && named.insert(directory.clone()))
+        .collect()
 }
 
 /// Whether `socket` is where a Zeno from before zeno-daemon had herdr listen, which was
