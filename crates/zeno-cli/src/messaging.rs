@@ -23,6 +23,7 @@ use zeno_daemon_proto::reading::{self, Shown, change_text};
 use zeno_daemon_proto::{self as proto, ConnectionKind, request::Service};
 
 use zeno_core::posting::{self, is_human};
+use zeno_core::sentence::ended;
 
 use crate::args::{Failure, TextSource};
 use crate::daemon::MayStart;
@@ -886,7 +887,8 @@ fn ask_once(
     daemon::send(&mut stream, socket, &request)?;
     daemon::answer_within(&mut stream, socket, patience).map_err(|trouble| match trouble {
         Trouble::Unanswered(why) => Trouble::Unanswered(format!(
-            "{why} If this was a post, `zeno msg log` says whether it landed."
+            "{} If this was a post, `zeno msg log` says whether it landed.",
+            ended(&why)
         )),
         other => other,
     })

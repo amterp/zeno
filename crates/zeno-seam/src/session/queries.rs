@@ -11,6 +11,7 @@ use zeno_core::intent::{BackendChannel, Grid, Parent};
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::mirror::{Health, Mirror};
 use zeno_core::roster::{Numbering, Roster};
+use zeno_core::sentence::ended;
 use zeno_daemon_client::records;
 
 use crate::proto::MessageGroup as GroupMessage;
@@ -288,7 +289,7 @@ pub(crate) fn daemons_without_plugins() -> Vec<String> {
 fn joined(detail: &str, more: Option<String>) -> String {
     match more {
         Some(more) if detail.is_empty() => more,
-        Some(more) => format!("{detail} {more}"),
+        Some(more) => format!("{} {more}", ended(detail)),
         None => detail.to_string(),
     }
 }

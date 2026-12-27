@@ -60,6 +60,7 @@ pub mod resize;
 pub mod respawn;
 pub mod roster;
 pub mod schedule;
+pub mod sentence;
 pub mod spanning;
 pub mod telemetry;
 pub mod typeable;

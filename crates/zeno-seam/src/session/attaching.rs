@@ -9,6 +9,7 @@
 //! it. The window opens after at most [`GRACE`], without the daemons still on their way, and
 //! those are reconciled into it as they answer.
 
+use zeno_core::sentence::ended;
 use zeno_daemon_client::follow::SnapshotFailure;
 
 use super::{
@@ -455,17 +456,18 @@ pub(super) fn connecting_health(daemon: &DaemonId) -> crate::proto::BackendHealt
 
 /// What to tell somebody whose daemon, configured or Zeno's own, has not attached since launch.
 pub(super) fn never_attached(daemon: &Daemon, refusal: &str) -> String {
+    let refusal = ended(refusal);
     let backoff = reconnect::BACKOFF_NS[reconnect::BACKOFF_NS.len() - 1] / 1_000_000_000;
     // Zeno's own, with no daemon configured: the only one, and on this machine.
     if named_daemons().is_empty() {
         return format!(
-            "Zeno could not start its own daemon on this machine: {refusal}. This window has \
+            "Zeno could not start its own daemon on this machine: {refusal} This window has \
              no panes until it does. Zeno keeps trying about every {backoff} seconds and the \
              panes arrive on their own once it answers, so relaunching is not necessary."
         );
     }
     format!(
-        "Zeno could not reach the daemon {}: {refusal}. Its panes are absent from this \
+        "Zeno could not reach the daemon {}: {refusal} Its panes are absent from this \
          window, and every other daemon's are unaffected. Zeno keeps trying about every {} \
          seconds and its panes arrive on their own once it answers, so relaunching is not \
          necessary. Check that the daemon is running and that the machine it is on is \
@@ -477,13 +479,14 @@ pub(super) fn never_attached(daemon: &Daemon, refusal: &str) -> String {
 
 /// What a daemon that will never attach is said to be, once Zeno has stopped trying.
 pub(super) fn stopped_attaching(daemon: &Daemon, refusal: &str) -> String {
+    let refusal = ended(refusal);
     let whose = if named_daemons().is_empty() {
         "Zeno could not start its own daemon on this machine".to_string()
     } else {
         format!("Zeno could not reach the daemon {}", described(daemon))
     };
     format!(
-        "{whose}: {refusal}. Waiting will not change that, so Zeno has stopped trying, and \
+        "{whose}: {refusal} Waiting will not change that, so Zeno has stopped trying, and \
          this daemon's panes are absent from the window until it is fixed and Zeno is \
          relaunched. Every other daemon's panes are unaffected."
     )

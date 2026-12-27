@@ -23,6 +23,7 @@ use zeno_core::mirror::backend::{Adapter, PaneId, SplitAxis};
 use zeno_core::names::{Mint, Minter};
 use zeno_core::pane_address::{self, Address, Candidate};
 use zeno_core::pane_text::{self, PaneText, Scope};
+use zeno_core::sentence::ended;
 use zeno_core::{AgentState, Until};
 use zeno_daemon_launch::records::read_directory;
 use zeno_daemon_proto::{self as daemon_proto, ConnectionKind, connection, making};
@@ -738,8 +739,9 @@ fn send_to_pane(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Res
         type_send(socket, pane, send).map_err(|trouble| match trouble {
             // Sent, and then the answer was lost, so it may well have been typed.
             Trouble::Unanswered(why) => pane_text::Unconfirmed::Unknown(format!(
-                "{why} The send may have been typed into pane {pane}; read the pane before \
-                 sending it again."
+                "{} The send may have been typed into pane {pane}; read the pane before \
+                 sending it again.",
+                ended(&why)
             )),
             refused => pane_text::Unconfirmed::Refused(refused.detail().to_string()),
         })
