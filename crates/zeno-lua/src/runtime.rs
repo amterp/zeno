@@ -14,7 +14,7 @@ use crate::plugin::Suspending;
 use crate::prompt::{MOST_WAITING, Prompt};
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::intent::PluginLinkClick;
-use zeno_core::plugin_action::{ActionRunOn, ActionTab, ActionWindow};
+use zeno_core::plugin_action::{ActionRunOn, ActionTab, ActionWindow, run_with_arguments};
 use zeno_core::plugin_prompt::PluginReply;
 use zeno_msg::GroupDefaults;
 
@@ -4242,12 +4242,11 @@ impl Runtime {
         ) {
             Ok(args) => args,
             Err(error)
-                if call.caller.is_gesture() && !spec.interactive && !spec.args.is_empty() =>
+                if call.caller.is_gesture()
+                    && !spec.interactive
+                    && !(spec.args.is_empty() && call.args.is_empty()) =>
             {
-                return Ran::failed(
-                    2,
-                    format!("{error}\n\nRun with arguments using `zeno action run {action}`."),
-                );
+                return Ran::failed(2, error + &run_with_arguments(action));
             }
             Err(error) => return Ran::failed(2, error),
         };

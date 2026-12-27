@@ -3,6 +3,11 @@ use crate::composition::{DaemonId, WindowName};
 use crate::mirror::backend::{Pane, PaneId, PaneKind, PluginAction, PluginPaneUse, Tab, TabId};
 use crate::pane_filter::{FilterSubject, PaneFilter};
 
+/// What follows the refusal of arguments that a key, a menu or the omni bar ran `action` with.
+pub fn run_with_arguments(action: &str) -> String {
+    format!("\n\nRun with arguments using `zeno action run {action}`.")
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionTab {
     pub id: TabId,
