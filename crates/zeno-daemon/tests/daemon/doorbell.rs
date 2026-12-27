@@ -2161,6 +2161,48 @@ fn an_urgent_post_rings_an_agent_at_work_and_an_ordinary_one_waits_for_idle() {
     assert_eq!(agent.heard_to_here(), ["working", RING]);
 }
 
+/// Between an urgent post and its ring, whoever asks why an agent at work has not read it is told
+/// that it is on its way, and not to post again with `--now`.
+#[test]
+fn an_urgent_post_not_yet_rung_is_said_to_be_on_its_way() {
+    let mut agent = Agent::in_a_pane();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.post_urgently("p1", "stop: the schema changed");
+
+    let unread = agent.unread();
+    assert_eq!(unread, ["p1: it is at work, and the post is on its way to it"]);
+}
+
+/// A paused group wakes nobody, whatever is posted to it, so what its members have not read is
+/// put down to the pause, whether they are idle or at work. Resuming it wakes them.
+#[test]
+fn what_a_paused_group_holds_is_put_down_to_the_pause() {
+    for state in [proto::AgentState::Idle, proto::AgentState::Working] {
+        let mut agent = Agent::in_a_pane();
+        agent.post("p1", "a brief");
+        agent.until_rung(1);
+        agent.read_in_its_pane();
+        agent.daemon.set_agent_state("p1", state);
+        let group = agent.pair("p1");
+        agent.pausing(&group, true);
+        agent.post_urgently("p1", "held");
+        let paused = agent.pass(QUIET, 2);
+        assert_eq!(agent.rings(paused), 1, "{state:?}: rung while paused");
+        assert_eq!(
+            agent.unread(),
+            ["p1: the group is paused; resuming it wakes the agent"],
+            "{state:?}"
+        );
+
+        agent.pausing(&group, false);
+        if state == proto::AgentState::Working {
+            agent.until_ring_shows();
+        }
+        agent.daemon.advance(QUIET);
+        agent.until_rung(2);
+    }
+}
+
 /// Rings an urgent post into the agent's prompt while it works, and has the agent go idle and
 /// straight back to work before it can be rung again: the doorbell sees it idle with the post
 /// unread, and the quiet after the ring's Return holds the "still unread" ring meanwhile.
@@ -2227,6 +2269,11 @@ fn an_urgent_post_waits_out_a_draft_typed_while_the_agent_works() {
     assert_eq!(posted.reached[0].until(), msg_answer::Until::Prompt);
     let draft = agent.pass(LOOK_AGAIN, 2);
     assert_eq!(agent.rings(draft), 0, "rung into a draft");
+    assert_eq!(
+        agent.unread(),
+        ["p1: it is at work, and a wake for it is held because its prompt holds something typed \
+             and not sent"]
+    );
 
     agent.type_in("", true);
     agent.until_heard("half typed");
