@@ -537,6 +537,18 @@ t.case("a stall in a paused group is put down to the pause", function()
   assert(said.body:find("the group is paused; resuming it wakes the agent", 1, true), said.body)
 end)
 
+t.case("a working agent's stall in a paused group is put down to the pause", function()
+  local pane = t.pane{ callsign = "otter", harness = "claude" }
+  t.config{ after = "2s", worked_after = "3s" }
+  local group = t.group{ members = { "otter", "director" }, paused = true }
+  held(pane, group, { woken = false }, { activity = "working" })
+  t.advance("3s")
+  local said = poster(group).body
+  assert(said:find("it has read as working for 3s without a break", 1, true), said)
+  assert(said:find("the group is paused; resuming it wakes the agent", 1, true), said)
+  assert(not said:find("--now", 1, true), said)
+end)
+
 t.case("a close first seen after the retention period is not a stall", function()
   local pane, group = setup()
   local at_ms = t.now_ms()
