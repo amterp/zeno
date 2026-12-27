@@ -258,12 +258,6 @@ public struct Roster: Equatable {
 
     /// Whether a chord is half-typed, waiting for the press that names a pane.
     public var isHalfTyped: Bool { self == .panesInTab }
-
-    /// Whether reaching a pane in this window takes two presses.
-    ///
-    /// What decides how much room the list reserves for a chord. In a window of one tab one
-    /// press names a pane, so the pane row needs space for a single keycap.
-    public var takesTwoPresses: Bool { self != .panes }
   }
 
   /// The window's tabs, in the order it walks them.
@@ -551,17 +545,6 @@ public enum SidebarModel {
     public var coveredByZoom = false
     public var quickTerminal = false
 
-    /// How many presses this row leaves room for, whether or not it carries them.
-    ///
-    /// Two on a pane row and one on a caption, which is what each kind of row can carry. Reserved rather than measured per row because the
-    /// rows that carry nothing are scattered through the list - a pane past the ninth in its
-    /// tab, a tab past the ninth - and labels that lined up only where a chord happened to
-    /// exist would read as a list with a column missing.
-    ///
-    /// Zero in a window of one tab, where one press names a pane and reserving space for a tab
-    /// press would be an indent that buys nothing.
-    public let reservedPresses: Int
-
     /// The machine this row marks itself with, or nil for none.
     ///
     /// On every pane row and machine heading while more than one machine is attached, and on
@@ -776,10 +759,6 @@ public enum SidebarModel {
     activeZoom: (tab: String, paneIDs: Set<String>)? = nil,
     pageTitles: [PaneKey: String] = [:]
   ) -> [Row] {
-    // Reserved from what a kind of row can carry in this window rather than from what each row
-    // happens to carry, so the column is a property of the list - which is the whole point of
-    // reserving it.
-    let twoPress = roster.numbering.takesTwoPresses
     let colors = Dictionary(
       roster.machines.map { ($0.id, $0.color) }, uniquingKeysWith: { first, _ in first })
     let mark = { (daemon: String) -> MachineMark? in
@@ -825,7 +804,7 @@ public enum SidebarModel {
       rows.append(
         paneRow(
           pane, in: tab, agent: agents[pane.key] ?? "unknown", now: now, presses: (0, 0),
-          onScreen: false, reservedPresses: twoPress ? 2 : 0, machine: mark(pane.key.daemon),
+          onScreen: false, machine: mark(pane.key.daemon),
           hidden: true, member: members.contains(pane.key), pageTitle: pageTitles[pane.key]))
       appendHelpers(of: pane)
     }
@@ -877,8 +856,7 @@ public enum SidebarModel {
         kind: .tab(press: tab.press), daemon: "", tab: tab.id, pane: nil,
         label: tab.label, subtitle: "", givenName: tab.givenName, state: "", agent: nil,
         onScreen: tab.onScreen, hasKeyboard: foldedHelpers.contains { $0.key == keyboard },
-        reservedPresses: 1, machine: nil,
-        isSecondPress: false)
+        machine: nil, isSecondPress: false)
       caption.folded = tab.folded
       if tab.folded {
         caption.foldedPanes = (panes + foldedHelpers).map(foldedPane)
@@ -891,7 +869,7 @@ public enum SidebarModel {
           paneRow(
             pane, in: tab.id, agent: agents[pane.key] ?? "unknown", now: now,
             presses: (pane.tabPress, pane.press), onScreen: pane.onScreen,
-            hasKeyboard: pane.key == keyboard, reservedPresses: twoPress ? 2 : 0,
+            hasKeyboard: pane.key == keyboard,
             machine: mark(pane.key.daemon), isSecondPress: tab.armed,
             member: members.contains(pane.key), pageTitle: pageTitles[pane.key]))
         rows[rows.count - 1].coveredByZoom = coveredByZoom(pane, in: tab.id)
@@ -921,7 +899,7 @@ public enum SidebarModel {
           kind: .machine, daemon: machine.id, tab: "", pane: nil, label: machine.id,
           subtitle: machine.restarted, givenName: "", state: machine.state, agent: nil,
           onScreen: false,
-          hasKeyboard: false, reservedPresses: 0, machine: mark(machine.id), isSecondPress: false))
+          hasKeyboard: false, machine: mark(machine.id), isSecondPress: false))
     }
     let hiddenRows = roster.hiddenPanes.filter { $0.showInSidebar && $0.under.isEmpty }
     if !hiddenRows.isEmpty {
@@ -937,7 +915,7 @@ public enum SidebarModel {
             collapsed: hiddenCollapsed),
           daemon: "", tab: "", pane: nil, label: "Hidden", subtitle: "",
           givenName: "", state: urgent ?? "", agent: nil, onScreen: false,
-          hasKeyboard: false, reservedPresses: 0, machine: nil, isSecondPress: false))
+          hasKeyboard: false, machine: nil, isSecondPress: false))
     }
     for tab in roster.hidden where !hiddenCollapsed {
       for pane in tab.panes where pane.showInSidebar && pane.under.isEmpty {
@@ -975,7 +953,7 @@ public enum SidebarModel {
   public static func paneRow(
     _ pane: Roster.Pane, in tab: String, agent: PaneAgent, now: Date,
     presses: (tab: Int, pane: Int), onScreen: Bool, hasKeyboard: Bool = false,
-    reservedPresses: Int = 0, machine: MachineMark? = nil, isSecondPress: Bool = false,
+    machine: MachineMark? = nil, isSecondPress: Bool = false,
     hidden: Bool = false, depth: Int = 0, member: Bool = false, pageTitle: String? = nil
   ) -> Row {
     let group = pane.conversationBody
@@ -986,7 +964,7 @@ public enum SidebarModel {
       subtitle: caption ?? subtitle(pane.subtitle, agent: agent),
       givenName: pane.givenName, state: pane.holdsAgent ? agent.displayState : "",
       agent: pane.holdsAgent ? agent : nil, onScreen: onScreen,
-      hasKeyboard: hasKeyboard, reservedPresses: reservedPresses, machine: machine,
+      hasKeyboard: hasKeyboard, machine: machine,
       isSecondPress: isSecondPress, quiet: pane.quiet, hidden: hidden, callsign: pane.callsign,
       besideCallsign: pane.besideCallsign, depth: depth, member: member,
       directory: pane.directory, directoryName: directoryName(pane.directory, home: pane.home),
