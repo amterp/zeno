@@ -20,11 +20,6 @@ final class StateIcon: CAShapeLayer {
   /// the rule `PaneAppearance` follows for its colors.
   private(set) var state = "unknown"
 
-  /// What it is painted in. Held as an `NSColor` because a layer keeps a resolved `CGColor`, so one
-  /// set once would keep light mode's in dark; `resolve()` paints it again under the drawing
-  /// appearance in force when it is called.
-  private(set) var color = NSColor.secondaryLabelColor
-
   override init() {
     super.init()
     actions = ["path": NSNull(), "fillColor": NSNull(), "bounds": NSNull(), "position": NSNull()]
@@ -39,9 +34,9 @@ final class StateIcon: CAShapeLayer {
     fatalError("zeno builds its views in code")
   }
 
-  func show(state: String, color: NSColor) {
+  @MainActor
+  func show(state: String) {
     self.state = Self.known.contains(state) ? state : "unknown"
-    self.color = color
     let drawn = Self.drawing(for: self.state, size: Self.size)
     path = drawn.path
     fillRule = drawn.rule
@@ -95,8 +90,11 @@ final class StateIcon: CAShapeLayer {
     return super.action(forKey: event)
   }
 
+  /// Paints it in its state's color again. A layer keeps a resolved `CGColor`, so one painted once
+  /// would keep light mode's in dark: call this under the appearance it is drawn in.
+  @MainActor
   func resolve() {
-    fillColor = color.cgColor
+    fillColor = PaneAppearance.borderColor(state: state).cgColor
   }
 
   static let known: Set<String> = [
