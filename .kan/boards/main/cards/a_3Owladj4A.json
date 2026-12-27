@@ -6,28 +6,59 @@
     "backend"
   ],
   "blocks_stable": "yes",
-  "column": "backlog-hi",
+  "column": "done",
   "comments": [
     {
       "id": "c_3OwllVfLj",
       "body": "blocks_stable=yes because the definition counts a failed upgrade. The same refusal was seen on 0.38.1-dev (a_3OHCSYs1g), so 0.39.2, the stable release, probably has it too; that was not checked. Agent-approved under the first test: it fixes a defect.",
       "author": "Alexander Terp",
       "created_at_millis": 1798395971972
+    },
+    {
+      "id": "c_3Ox1poHXV",
+      "body": "The fifth request succeeded, in 2.3 s with 11 panes, at a moment when the plugins thread was at 4% of a core. Ten minutes earlier it was at 97%. So the thread swings between busy and idle under the same agents, and a request succeeds or fails by when it arrives.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798396589689
+    },
+    {
+      "id": "c_3OxK1xKwR",
+      "body": "Cause: the snapshot a plugin reads copied every linked machine's participants once for each group (9eca1a556, first released in 0.36.0, so 0.39.2 has it too). At the size of these two machines, 188 groups here and 829 there, one snapshot took 52.5 ms and takes 0.56 ms with the fix, 35769528e. The upgrade under load has not been tried with it: that needs a release with the fix running there, then another upgrade.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798397289132
+    },
+    {
+      "id": "c_3Oxcrtnj9",
+      "body": "The fix is reviewed and the daemon's suite passes: c534882bc (test), 655ba900c (fix), 50a97014f (a second, smaller loop on the same path). Not on origin yet.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798398013255
+    },
+    {
+      "id": "c_3Oy2hQJlj",
+      "body": "On main as 655ba900c, which is the commit the 12:48 comment calls 35769528e. Closed on the cause and on the new test. The original symptom has not been retried: the daemon being replaced is the one that refuses, so the first upgrade that can show it is one from 0.40.2 to a later version, on a busy machine. Reopen this if that one is refused.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798399006203
     }
   ],
   "created_at_millis": 1798395965384,
   "creator": "Alexander Terp",
   "description": "On 2026-12-27 an SSH machine (Linux x86_64, 16 threads, load about 32) running 0.40.0 refused the handover to 0.40.1 four times in 18 minutes, each time with \"this daemon's plugins did not stop within 5 s to hand their state over\". It has 11 helper panes whose parents are on the Mac, all at work. Nothing was lost: the old daemon went on serving every pane.\n\n0.40.0 already holds the fix for a_3OHCSYs1g (ef3c52bb2), so that was not the whole cause.\n\nMeasured there after the fourth refusal: the plugins thread at about 70% of a core, and 108 minutes of CPU in the day the daemon has been up. Before each of the last three tries `zeno plugin status` answered within 20 s, so the thread was working and not stuck. No refusal named a handler.\n\nNot measured: how long the queue was when the handover was asked for. a_3OLxy9Fi4 suspects the cost of the snapshot of every pane, group and message built for each handler. If that is right, the same work explains both.\n\nImpact: a machine that is always busy never gets the new version unless its agents rest or its daemon is restarted, which ends them.\n\nDone when a daemon under this load hands over at the first request, for example by handing the waiting observations to the new daemon instead of working through them first.",
+  "fixed_in": "0.40.2",
   "id": "a_3Owladj4A",
-  "position": "b4X",
+  "introduced_in": "0.36.0",
+  "position": "Ycg",
   "provenance": "agent-approved",
   "seen_in": [
-    "0.40.0"
+    "0.38.1-dev",
+    "0.39.3-dev",
+    "0.40.0",
+    "0.40.1"
   ],
   "title": "A busy SSH machine's daemon still cannot be handed over, because its plugins do not stop within 5 s",
   "type": "bug",
-  "updated_at_millis": 1798395971972,
+  "updated_at_millis": 1798399006538,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1798395965384}
+    {"field":"column","value":"backlog-hi","at":1798395965384},
+    {"field":"column","value":"in-progress","at":1798396590060},
+    {"field":"column","value":"done","at":1798399006536}
   ]
 }
