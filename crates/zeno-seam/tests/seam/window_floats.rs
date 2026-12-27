@@ -1242,8 +1242,12 @@ fn a_new_float(window: &str, machine: &str) -> String {
 }
 
 fn float_over_window(pane: &str) {
+    float_over("window-1", pane);
+}
+
+fn float_over(window: &str, pane: &str) {
     assert_ok(&answer(&in_window(
-        "window-1",
+        window,
         request::Payload::RunAction(RunAction {
             action: "core.float_pane_in_window".to_string(),
             pane: pane.to_string(),
@@ -1252,8 +1256,8 @@ fn float_over_window(pane: &str) {
     )));
     until(
         "the pane to be drawn floating over the window",
-        || floats("window-1").iter().any(|held| held == pane),
-        || format!("{:?}", floats("window-1")),
+        || floats(window).iter().any(|held| held == pane),
+        || format!("{:?}", floats(window)),
     );
 }
 
@@ -1325,4 +1329,47 @@ fn a_new_float_on_another_machine_steps_past_the_ones_already_there() {
     let origins = || format!("{:?}", float_origins("window-1"));
     assert!(steps_down_from(at(&here), at(&there)), "{}", origins());
     assert!(steps_down_from(at(&there), at(pane)), "{}", origins());
+}
+
+#[test]
+fn a_float_over_a_background_tab_keeps_its_place_when_floated_over_the_window() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let first = one_window(&daemon, &daemon.zeno_config());
+    let pane = a_new_float("window-1", "");
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::SetFloatingPane(SetFloatingPane {
+            pane_id: pane.clone(),
+            change: Some(set_floating_pane::Change::Bounds(bounds(0.5))),
+            ..SetFloatingPane::default()
+        }),
+    )));
+    let dragged = Some((0.5, 0.1));
+    until("the drag to be drawn", || origin("window-1", &pane) == dragged, String::new);
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    until(
+        "the window to show its new tab",
+        || showing_in("window-1").is_some_and(|tab| tab != first),
+        String::new,
+    );
+
+    float_over_window(&pane);
+    assert_eq!(origin("window-1", &pane), dragged);
+}
+
+#[test]
+fn a_float_over_one_window_keeps_its_place_when_floated_over_another() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    two_windows(&daemon, &daemon.zeno_config());
+    let pane = a_floating_pane("window-1");
+    assert_ok(&set("window-1", "", &pane, Change::Bounds(bounds(0.5))));
+
+    float_over("window-2", &pane);
+    assert_eq!(origin("window-2", &pane), Some((0.5, 0.1)));
+    assert!(floats("window-1").is_empty(), "it floats over one window at a time");
 }
