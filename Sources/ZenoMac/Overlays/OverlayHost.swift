@@ -127,7 +127,10 @@ final class OverlayHost {
     [String: (chrome: OverlayCardChrome, hosting: OverlayHostingView<AnyView>)] = [:]
   private var messageShown: [String: Bool] = [:]
   /// The room the message cards were last drawn for.
-  private var drawnMessageRoomPt: CGFloat = 0
+  private var drawnMessageRoom = CGSize.zero
+  /// The width the core cut the message cards to, in a safe area as wide as it was then. Only the
+  /// core knows the margin it keeps beside them.
+  private var cutMessageWidth: (widthPt: CGFloat, safeWidthPt: CGFloat)?
   /// The horizontal span of the banner column from the last placement that gave a banner a rect,
   /// together with the safe rect it came from. Kept while banners fold so an omni bar covering
   /// the column cannot oscillate the layout, and cleared when the safe area changes or no banners
@@ -136,6 +139,15 @@ final class OverlayHost {
 
   /// The room no message card may cover, as the last pass found it.
   private var reserved: [Zeno_OverlayReserved] = []
+
+  /// How wide a message card may be, and how tall a stack of them.
+  var messageRoom: CGSize { CGSize(width: messageRoomWidthPt, height: messageRoomPt) }
+
+  private var messageRoomWidthPt: CGFloat {
+    guard let safeWidthPt = targets?.overlaySafeRect(in: view).width else { return 0 }
+    guard let cut = cutMessageWidth, cut.safeWidthPt == safeWidthPt else { return safeWidthPt }
+    return cut.widthPt
+  }
 
   /// How tall a stack of message cards may be, its margins included: the core moves a card past a
   /// find bar in the banners' column, and folds one too tall for either side of it.
@@ -323,7 +335,7 @@ final class OverlayHost {
       if messageShown.removeValue(forKey: id) == true { messages?.messageCard(id, shown: false) }
     }
     if wanted.isEmpty { messageColumn = nil }
-    drawnMessageRoomPt = messageRoomPt
+    drawnMessageRoom = messageRoom
     let look = look()
     let contrast = increaseContrast()
     for card in wanted {
@@ -379,6 +391,7 @@ final class OverlayHost {
   func refresh() {
     guard !isEmpty else { return }
     messageColumn = nil
+    cutMessageWidth = nil
     refreshCards()
     messagesChanged()
     setNeedsLayout()
@@ -401,12 +414,7 @@ final class OverlayHost {
     reserved = targets.overlayReserved(in: view)
     let safe = targets.overlaySafeRect(in: view)
     if messageColumn?.safe != safe { messageColumn = nil }
-    if messageRoomPt != drawnMessageRoomPt {
-      drawnMessageRoomPt = messageRoomPt
-      for card in messages?.messageCards ?? [] {
-        drawnMessages[card.id]?.hosting.rootView = card.view
-      }
-    }
+    redrawMessagesForRoom()
     let started = ContinuousClock.now
     let room = safe.width
     if room != roomPt {
@@ -420,15 +428,9 @@ final class OverlayHost {
       request = layoutRequest(targets)
     }
     guard var layout = ask(request) else { return }
-    let previousColumn = messageColumn?.span
     rememberMessageColumn(from: layout, safe: safe)
-    if messageColumn?.span != previousColumn && messageColumn != nil
-      && messageRoomPt != drawnMessageRoomPt
-    {
-      drawnMessageRoomPt = messageRoomPt
-      for card in messages?.messageCards ?? [] {
-        drawnMessages[card.id]?.hosting.rootView = card.view
-      }
+    rememberMessageWidth(from: layout, asked: request)
+    if redrawMessagesForRoom() {
       request = layoutRequest(targets)
       guard let fitted = ask(request) else { return }
       layout = fitted
@@ -455,6 +457,18 @@ final class OverlayHost {
         "cards": String(cards.count), "messages": String(messageOrder.count),
         "us": String(started.duration(to: .now).microseconds),
       ])
+  }
+
+  /// Draws the message cards again if the room for them changed since they were last drawn.
+  @discardableResult
+  private func redrawMessagesForRoom() -> Bool {
+    let room = messageRoom
+    guard room != drawnMessageRoom else { return false }
+    drawnMessageRoom = room
+    for card in messages?.messageCards ?? [] {
+      drawnMessages[card.id]?.hosting.rootView = card.view
+    }
+    return true
   }
 
   /// A new pass's question for the core, with every card measured as it is now drawn.
@@ -524,6 +538,17 @@ final class OverlayHost {
     guard let minX = rects.map(\.minX).min(), let maxX = rects.map(\.maxX).max(), maxX > minX
     else { return }
     messageColumn = (minX...maxX, safe)
+  }
+
+  private func rememberMessageWidth(from layout: Zeno_OverlayLayout, asked: Zeno_LayoutOverlays) {
+    let measured = Dictionary(
+      asked.measured.map { ($0.id, $0.widthPt) }, uniquingKeysWith: { first, _ in first })
+    let cut = layout.placements.first { placement in
+      drawnMessages[placement.id] != nil && placement.hasRect
+        && placement.rect.widthPt < measured[placement.id] ?? 0
+    }
+    guard let cut else { return }
+    cutMessageWidth = (CGFloat(cut.rect.widthPt), CGFloat(asked.safeRect.widthPt))
   }
 
   /// The cards to draw at the standard size because `layout` was short of room: every larger one

@@ -591,6 +591,7 @@ final class BannerAuthors: ObservableObject {
 /// opens the oldest conversation, as the count of unshown ones always did.
 struct FoldedBannersLine: View {
   let summary: String
+  var widthPt = BannerHost.width
   let show: () -> Void
 
   @Environment(\.paneLook) private var look
@@ -604,7 +605,7 @@ struct FoldedBannersLine: View {
     .font(.callout)
     .padding(.horizontal, 10)
     .padding(.vertical, 6)
-    .frame(width: BannerHost.width)
+    .frame(width: widthPt)
     .background(look.background)
     .overlay(alignment: .leading) { Rectangle().fill(look.accent).frame(width: 3) }
     .clipShape(RoundedRectangle(cornerRadius: OverlayCardChrome.cornerRadius))
@@ -722,6 +723,7 @@ struct BannerCard: View {
   /// How tall the card may be before its message scrolls, so that every banner in the stack fits
   /// the window.
   var limitPt: CGFloat = .infinity
+  var widthPt = BannerHost.width
   @FocusState private var focus: BannerFocus?
   @Environment(\.paneLook) private var look
 
@@ -738,7 +740,7 @@ struct BannerCard: View {
       content
     }
     .padding(Self.paddingPt)
-    .frame(width: BannerHost.width, alignment: .leading)
+    .frame(width: widthPt, alignment: .leading)
     .background(look.background)
     .overlay(alignment: .leading) {
       // A banner is a message to the person, which the conversation marks with the same bar.
@@ -807,16 +809,19 @@ struct BannerCard: View {
     }
   }
 
+  /// A narrower banner leaves out the time and the conversation, so that its author's name fits.
+  private var hasFullWidth: Bool { widthPt >= BannerHost.width }
+
   private var header: some View {
     HStack(spacing: 6) {
       // Who wrote it, then which conversation: "linen in human+linen".
       Text(shownAuthor).bold().lineLimit(1).help(shownAuthor)
-      if let suffix = caption.suffix {
+      if let suffix = caption.suffix, hasFullWidth {
         Text(suffix).foregroundStyle(look.dimText).lineLimit(1).layoutPriority(-1)
       }
       TagView(text: "To you", foreground: look.accent, fill: look.raised)
       Spacer()
-      if banner.atMs > 0 {
+      if banner.atMs > 0, hasFullWidth {
         Text(BannerTime.shown(atMs: banner.atMs))
           .font(.caption)
           .monospacedDigit()
@@ -991,6 +996,7 @@ extension Zeno_Banner {
 /// Drawn by the window's overlay host while its window is the main one.
 @MainActor
 public final class BannerHost: MessageCards {
+  /// How wide a banner is in a window with the room for it.
   static let width: CGFloat = 380
   static let moreID = "msg.more"
 
@@ -1082,8 +1088,10 @@ public final class BannerHost: MessageCards {
   var messageCards: [MessageCard] {
     let layout = BannerStackModel.layout(
       banners: board.banners, others: board.folded, keeps: board.keeps, expanded: expanded)
+    let room = overlays?.messageRoom
+    let widthPt = min(Self.width, room?.width ?? Self.width)
     let limitPt = Self.cardLimit(
-      roomPt: overlays?.messageRoomPt ?? 0, full: layout.full.count,
+      roomPt: room?.height ?? 0, full: layout.full.count,
       summary: layout.summary != nil)
     var cards = layout.full.map { banner in
       MessageCard(
@@ -1095,7 +1103,7 @@ public final class BannerHost: MessageCards {
             conversation: conversationName(banner.daemonID, banner.group),
             onLeave: { [weak self] in self?.onLeave?() },
             endComposition: { [weak self] in self?.endComposition() ?? false },
-            limitPt: limitPt
+            limitPt: limitPt, widthPt: widthPt
           )
           .environment(
             \.openURL,
@@ -1113,7 +1121,7 @@ public final class BannerHost: MessageCards {
           id: Self.moreID, title: summary,
           view: AnyView(
             FoldedBannersLine(
-              summary: summary,
+              summary: summary, widthPt: widthPt,
               show: { [weak self] in
                 guard let self else { return }
                 if folded {
