@@ -22,7 +22,7 @@ final class NeedsYouStripView: NSView {
   var onCardsMoved: (() -> Void)?
 
   private let header = NeedsYouHeader()
-  private let scroll = NSScrollView()
+  private let scroll = SidebarScrollView()
   private let cardsView = FlippedView()
   private var cardViews: [NeedsYouCardView] = []
 

@@ -1816,7 +1816,6 @@ public final class SidebarView: NSView {
     scroll.documentView = table
     scroll.hasVerticalScroller = true
     scroll.autohidesScrollers = true
-    scroll.scrollerStyle = .overlay
     scroll.drawsBackground = false
     scroll.frame = bounds
     addSubview(scroll)
@@ -2168,7 +2167,19 @@ public final class SidebarView: NSView {
   }
 }
 
-private final class SidebarScrollView: NSScrollView {
+/// A scroll view whose scroller floats over what it scrolls, so that a scroller appearing never
+/// narrows the rows, whichever kind macOS is set to show.
+final class SidebarScrollView: NSScrollView {
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    scrollerStyle = .overlay
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("zeno builds its views in code")
+  }
+
   // AppKit sets this again when the preferred style changes, even after an explicit assignment.
   override var scrollerStyle: NSScroller.Style {
     get { super.scrollerStyle }
