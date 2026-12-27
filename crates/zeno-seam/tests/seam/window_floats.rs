@@ -6,11 +6,11 @@
 
 use zeno::proto::set_window_float::{Change, Tile};
 use zeno::proto::{
-    BridgeExited, ClosePane, CloseWindow, CopyGridInfo, CopyModeStep, CreateTab, FloatPlacement,
-    FloatingBounds, FocusPane, OpenWindow, ReadPane, Request, ResizePane, Response, RosterChanged,
-    RunAction, SearchOmniBar, SendText, SetFloatingPane, SetTabColor, SetWindowFloat, ShowHelpers,
-    SplitPane, TerminalLinkClick, copy_mode_result, copy_mode_step, request, response,
-    set_floating_pane, terminal_link_click, view_tree,
+    BridgeExited, CenteredFloat, ClosePane, CloseWindow, CopyGridInfo, CopyModeStep, CreateTab,
+    FloatPlacement, FloatingBounds, FocusPane, OpenWindow, ReadPane, Request, ResizePane, Response,
+    RosterChanged, RunAction, SearchOmniBar, SendText, SetFloatingPane, SetTabColor,
+    SetWindowFloat, ShowHelpers, SplitPane, TerminalLinkClick, copy_mode_result, copy_mode_step,
+    request, response, set_floating_pane, terminal_link_click, view_tree,
 };
 use zeno::testing::assert_ok;
 use zeno_daemon_proto as daemon_proto;
@@ -71,16 +71,21 @@ fn tiled(window: &str) -> Vec<String> {
 /// Splits the pane a window's keyboard is on, and answers the new pane.
 fn a_second_pane(window: &str) -> String {
     let pane = keyboard_in(window).expect("the window's keyboard is on a pane");
+    split(window, &pane)
+}
+
+/// Splits the only tiled pane of the tab a window shows, and answers the new one.
+fn split(window: &str, pane: &str) -> String {
     assert_ok(&answer(&in_window(
         window,
         request::Payload::SplitPane(SplitPane {
-            pane_id: pane.clone(),
+            pane_id: pane.to_string(),
             side: "right".to_string(),
             ..SplitPane::default()
         }),
     )));
     until("the split to be drawn", || tiled(window).len() == 2, || format!("{:?}", tiled(window)));
-    tiled(window).into_iter().find(|held| held != &pane).expect("the new pane")
+    tiled(window).into_iter().find(|held| held != pane).expect("the new pane")
 }
 
 /// Floats a second pane of `window` over it, and answers the pane once it is drawn floating.
@@ -440,7 +445,7 @@ fn the_tab_floats_requests_reach_a_pane_floating_over_its_window() {
     };
     assert_ok(&asked(set_floating_pane::Change::Minimized(true)));
     assert!(floating("window-1")[0].1.minimized);
-    assert!(refused_it(&asked(set_floating_pane::Change::Float(zeno::proto::CenteredFloat {}))));
+    assert!(refused_it(&asked(set_floating_pane::Change::Float(CenteredFloat {}))));
 }
 
 #[test]
@@ -1189,4 +1194,135 @@ fn scratchpad_docs_example_toggles_from_local_and_remote_panes_across_tabs_and_c
         },
         || format!("floating {:?}, keyboard {:?}", floating("window-1"), keyboard_in("window-1")),
     );
+}
+
+/// Where each of a window's floating panes starts, over its tab and over the window itself.
+fn float_origins(window: &str) -> Vec<(String, (f32, f32))> {
+    let view = last_view(window).unwrap_or_default();
+    let over_tab = view.floating.iter().filter_map(|float| {
+        let leaf = float.leaf.as_ref()?;
+        let (_, pane) = crate::view::leaves(leaf).into_iter().next()?;
+        Some((pane, float.placement.unwrap_or_default()))
+    });
+    over_tab
+        .chain(floating(window))
+        .filter_map(|(pane, placement)| {
+            let bounds = placement.bounds?;
+            Some((pane, (bounds.x_fraction, bounds.y_fraction)))
+        })
+        .collect()
+}
+
+fn origin(window: &str, pane: &str) -> Option<(f32, f32)> {
+    float_origins(window).into_iter().find(|(held, _)| held == pane).map(|(_, origin)| origin)
+}
+
+/// Makes a pane floating over the tab a window shows, on the machine named or the tab's own.
+fn a_new_float(window: &str, machine: &str) -> String {
+    let before = float_origins(window);
+    let over = tiled(window).into_iter().next().expect("the tab has a tiled pane");
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::SplitPane(SplitPane {
+            pane_id: over,
+            floating: Some(CenteredFloat {}),
+            new_pane_daemon_id: machine.to_string(),
+            take_focus: true,
+            ..SplitPane::default()
+        }),
+    )));
+    let new = || {
+        float_origins(window)
+            .into_iter()
+            .map(|(pane, _)| pane)
+            .find(|pane| before.iter().all(|(held, _)| held != pane))
+    };
+    until("the new pane to be drawn floating", || new().is_some(), String::new);
+    new().expect("just waited for it")
+}
+
+fn float_over_window(pane: &str) {
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::RunAction(RunAction {
+            action: "core.float_pane_in_window".to_string(),
+            pane: pane.to_string(),
+            ..RunAction::default()
+        }),
+    )));
+    until(
+        "the pane to be drawn floating over the window",
+        || floats("window-1").iter().any(|held| held == pane),
+        || format!("{:?}", floats("window-1")),
+    );
+}
+
+/// Whether `next` starts a little below and to the right of `last`, so both headers can be grabbed.
+fn steps_down_from(last: Option<(f32, f32)>, next: Option<(f32, f32)>) -> bool {
+    let (Some(last), Some(next)) = (last, next) else { return false };
+    let step = |from: f32, to: f32| (0.02..0.1).contains(&(to - from));
+    step(last.0, next.0) && step(last.1, next.1)
+}
+
+#[test]
+fn each_new_float_opens_a_little_lower_and_to_the_right_of_the_last() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.zeno_config());
+    let tile = a_second_pane("window-1");
+
+    let first = a_new_float("window-1", "");
+    let second = a_new_float("window-1", "");
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::SetFloatingPane(SetFloatingPane {
+            pane_id: tile.clone(),
+            change: Some(set_floating_pane::Change::Float(CenteredFloat {})),
+            ..SetFloatingPane::default()
+        }),
+    )));
+    until("the tile to float", || origin("window-1", &tile).is_some(), String::new);
+    let tiled = tiled("window-1");
+    let over_window = split("window-1", &tiled[0]);
+    float_over_window(&over_window);
+
+    let at = |pane: &str| origin("window-1", pane);
+    let origins = || format!("{:?}", float_origins("window-1"));
+    assert!(steps_down_from(at(&first), at(&second)), "{}", origins());
+    assert!(steps_down_from(at(&second), at(&tile)), "{}", origins());
+    assert!(steps_down_from(at(&tile), at(&over_window)), "{}", origins());
+}
+
+#[test]
+fn a_dragged_float_keeps_its_place_and_frees_the_one_it_left() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.zeno_config());
+    let first = a_new_float("window-1", "");
+    let opened_at = origin("window-1", &first);
+    float_over_window(&first);
+    assert_ok(&set("window-1", "", &first, Change::Bounds(bounds(0.5))));
+    let dragged = Some((0.5, 0.1));
+    until("the drag to be drawn", || origin("window-1", &first) == dragged, String::new);
+
+    let second = a_new_float("window-1", "");
+    assert_eq!(origin("window-1", &second), opened_at);
+
+    float_over_window(&first);
+    assert_eq!(origin("window-1", &first), dragged, "floating it again moved it");
+}
+
+#[test]
+fn a_new_float_on_another_machine_steps_past_the_ones_already_there() {
+    let _turn = quiet_session();
+    let TwoDaemons { workstation: _workstation, other: _other, other_name, pane } = two_daemons();
+    until("a tab to be shown", || showing_in("window-1").is_some(), String::new);
+    let here = a_new_float("window-1", "");
+    let there = a_new_float("window-1", other_name);
+    float_over_window(pane);
+
+    let at = |pane: &str| origin("window-1", pane);
+    let origins = || format!("{:?}", float_origins("window-1"));
+    assert!(steps_down_from(at(&here), at(&there)), "{}", origins());
+    assert!(steps_down_from(at(&there), at(pane)), "{}", origins());
 }
