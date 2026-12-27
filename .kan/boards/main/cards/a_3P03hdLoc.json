@@ -25,6 +25,12 @@
       "body": "Two more on 2026-12-27, passing alone afterward: `compactions::a_finish_survives_a_handoff_during_a_compaction` (the stand-in agent's setpgid got \"Operation not permitted\") and `overlays::pinned_previews_are_filtered_in_live_updates_and_snapshots` (`None` where a preview was expected).",
       "author": "Alexander Terp",
       "created_at_millis": 1798412284451
+    },
+    {
+      "id": "c_3P4nPYDx9",
+      "body": "Another on 2026-12-27: `reopen::reopening_a_closed_tabs_only_pane_puts_the_tab_back_in_place` (zeno-seam) timed out after 60 s with the reopened tab last instead of in the middle, then passed 5 of 5 alone. Rule out a real race before calling it slow: the tab was in the wrong place, not missing.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798415101481
     }
   ],
   "created_at_millis": 1798403811469,
@@ -38,7 +44,7 @@
   ],
   "title": "Two tests fail on a busy Mac: an agent's since time, and a web canvas load",
   "type": "bug",
-  "updated_at_millis": 1798412284451,
+  "updated_at_millis": 1798415101481,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798403811469}
   ]
