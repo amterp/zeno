@@ -1933,12 +1933,16 @@ fn closing_a_pane_that_already_closed_does_not_blame_the_focused_machine() {
     expect(&mut machines.laptop.connect(), close_request(&on_laptop), daemon_proto::Outcome::Done);
     until("the closed pane to leave the roster", || pane_on("laptop").is_none(), ());
 
-    for pane_id in [on_laptop.as_str(), "unicorn"] {
+    let refusals = [
+        (on_laptop.as_str(), format!("{on_laptop} has closed")),
+        ("unicorn", "holds a pane called unicorn".to_string()),
+    ];
+    for (pane_id, why) in refusals {
         let reason = refusal(request::Payload::ClosePane(ClosePane {
             pane_id: pane_id.to_string(),
             ..Default::default()
         }));
-        assert!(reason.contains(&format!("holds a pane called {pane_id}")), "{reason}");
+        assert!(reason.contains(&why), "{reason}");
         assert!(!reason.contains("devenv"), "{reason}");
     }
 }
