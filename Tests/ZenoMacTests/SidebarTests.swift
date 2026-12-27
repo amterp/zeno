@@ -475,11 +475,13 @@ struct SidebarTests {
     view.layoutSubtreeIfNeeded()
     let frame = view.firstLineFrame
     let band = view.shownBand
+    let fold = try #require(view.foldControlFrame)
     #expect(view.shownKeys.isEmpty)
+    #expect(frame.minX - fold.maxX < KeycapView.width, "no blank where a key would be")
     view.show(after)
     view.layoutSubtreeIfNeeded()
     #expect(view.shownKeys == [1])
-    #expect(view.firstLineFrame == frame)
+    #expect(view.firstLineFrame.minX > frame.minX)
     #expect(view.shownBand == band)
   }
 
