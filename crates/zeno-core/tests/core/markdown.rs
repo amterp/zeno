@@ -71,6 +71,19 @@ fn containers_stop_nesting_at_a_depth_a_reader_takes_and_keep_their_text() {
     assert_eq!(depth(&markdown::parse(&steps("  ", 10))), 10, "a list somebody would write");
 }
 
+/// A long paragraph with a hard break on every other line, as pasted output can have. Looking for
+/// each line's break from the first one took time that grew with the square of the lines.
+#[test]
+fn a_paragraph_of_many_hard_and_soft_breaks_is_parsed_in_one_pass() {
+    let line = "a line of a paragraph that somebody wrapped by hand at some width";
+    let source = format!("{line}  \n{line}\n").repeat(60_000);
+    let started = std::time::Instant::now();
+    let blocks = markdown::parse(&source);
+    let took = started.elapsed();
+    assert_eq!(blocks.len(), 1);
+    assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+}
+
 fn blocks_json(blocks: &[Block]) -> Value {
     Value::Array(blocks.iter().map(block_json).collect())
 }
