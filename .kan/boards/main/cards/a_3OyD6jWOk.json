@@ -6,21 +6,23 @@
     "backend"
   ],
   "blocks_stable": "no",
-  "column": "in-progress",
+  "column": "done",
   "created_at_millis": 1798399406457,
   "creator": "Alexander Terp",
   "description": "The owner chose each of these on 2026-12-27 from before and after pictures.\n\n- Just after a post with delivery \\\"now\\\" to a busy agent, `zeno msg who` and the note in the conversation say \\\"the post waits for it to be idle\\\". It does not: say that the post is on its way to it.\n- In a paused group they say \\\"no wake for it is on its way; the next post rings it\\\". It does not ring it: say that the group is paused and that resuming it wakes the agent.\n- The notice about an unread message calls a closed pane \\\"pane\\\" instead of its callsign.\n- Removing somebody who is not in the group names a pane id and advises `zeno msg join`, which would join the person typing. Name the callsign that was typed and drop that advice. Posting as a member who left has the same fault.",
+  "fixed_in": "0.40.2",
   "id": "a_3OyD6jWOk",
-  "position": "Zo",
+  "position": "YcZ",
   "provenance": "approved",
   "seen_in": [
     "0.40.0"
   ],
   "title": "Correct what Zeno says about an unread message and about a member who left",
   "type": "bug",
-  "updated_at_millis": 1798399418805,
+  "updated_at_millis": 1798406263847,
   "history": [
     {"field":"column","value":"next","at":1798399406457},
-    {"field":"column","value":"in-progress","at":1798399418805}
+    {"field":"column","value":"in-progress","at":1798399418805},
+    {"field":"column","value":"done","at":1798406263828}
   ]
 }

@@ -6,21 +6,23 @@
     "shell"
   ],
   "blocks_stable": "no",
-  "column": "in-progress",
+  "column": "done",
   "created_at_millis": 1798399404417,
   "creator": "Alexander Terp",
   "description": "The owner chose each of these on 2026-12-27 from before and after pictures.\n\n- In a short window the list runs off the bottom edge. It should shrink to fit, with its bottom corners and a margin showing.\n- State icons are duller than the same agents' icons in the agent list, seen in the light theme catppuccin-latte. They should have the same colors.\n- Left open while the daemon restarts, it says \\\"No matches\\\" until somebody types another letter. It should list the panes again once they are back.",
+  "fixed_in": "0.40.2",
   "id": "a_3OyD3SFXX",
-  "position": "Zs",
+  "position": "Ycd",
   "provenance": "approved",
   "seen_in": [
     "0.40.0"
   ],
   "title": "Fix three faults in the omni bar: height, icon colors and an empty list after a restart",
   "type": "bug",
-  "updated_at_millis": 1798399417498,
+  "updated_at_millis": 1798406261913,
   "history": [
     {"field":"column","value":"next","at":1798399404417},
-    {"field":"column","value":"in-progress","at":1798399417498}
+    {"field":"column","value":"in-progress","at":1798399417498},
+    {"field":"column","value":"done","at":1798406261901}
   ]
 }

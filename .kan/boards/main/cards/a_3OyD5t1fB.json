@@ -6,21 +6,23 @@
     "shell"
   ],
   "blocks_stable": "no",
-  "column": "in-progress",
+  "column": "done",
   "created_at_millis": 1798399405931,
   "creator": "Alexander Terp",
   "description": "The owner chose each of these on 2026-12-27 from before and after pictures.\n\n- A message of four plain lines is drawn as one line in the conversation, because Markdown joins them. Messages should keep their line breaks. A Markdown canvas keeps joining them, since documents are wrapped by hand.\n- A quote (\\\"\u003e Ship it on Friday.\\\") in a message looks like the sender's own words. It should have a bar and an indent, as in a Markdown canvas.\n- A Markdown canvas draws YAML front matter as a rule and one large heading. Hide it.",
+  "fixed_in": "0.40.2",
   "id": "a_3OyD5t1fB",
-  "position": "Zp",
+  "position": "Yca",
   "provenance": "approved",
   "seen_in": [
     "0.40.0"
   ],
   "title": "Keep line breaks and set quotes apart in messages, and hide a document's front matter",
   "type": "bug",
-  "updated_at_millis": 1798399418474,
+  "updated_at_millis": 1798406263359,
   "history": [
     {"field":"column","value":"next","at":1798399405931},
-    {"field":"column","value":"in-progress","at":1798399418474}
+    {"field":"column","value":"in-progress","at":1798399418474},
+    {"field":"column","value":"done","at":1798406263358}
   ]
 }

@@ -7,6 +7,14 @@
   ],
   "blocks_stable": "no",
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3P15QaR7t",
+      "body": "Two more, each once at a load of 17 to 25 and passing alone afterwards: `doorbell::a_restart_rings_a_fresh_prompt_for_a_spent_unsent_wake` (zeno-daemon, 60 s waiting for a ring) and `workspace::a_window_made_at_the_daemon_with_a_forgotten_windows_name_is_opened_here` (zeno-seam, 60 s).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798406260924
+    }
+  ],
   "created_at_millis": 1798403811469,
   "creator": "Alexander Terp",
   "description": "Each failed once in `./dev --changed` on 2026-12-27 and passed twice alone.\n\n- `zeno-seam` `agent_states::a_pane_says_since_when_its_agent_has_been_doing_it`: two times that should be equal differed by 8 ms, at a load of 12.8.\n- `CanvasURLWebKitTests/nothingOfZenos()`: a page load timed out after 15 s, at a load of 28.2.\n\nAgent-approved under the first test: upkeep that changes nothing a user sees.",
@@ -18,7 +26,7 @@
   ],
   "title": "Two tests fail on a busy Mac: an agent's since time, and a web canvas load",
   "type": "bug",
-  "updated_at_millis": 1798403811469,
+  "updated_at_millis": 1798406260924,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798403811469}
   ]

@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "new-floating-pane-is",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "next",
+  "created_at_millis": 1798406260603,
+  "creator": "Alexander Terp",
+  "description": "It answers \"the window holds no tab ...\". It should open a float in the tab the window shows. Seen through the core's request in a test, not in the app.\n\nAgent-approved under the first test: it fixes a defect.",
+  "id": "a_3P15Pk4C3",
+  "position": "aI",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.1"
+  ],
+  "title": "New Floating Pane is refused while the keyboard is on a pane floating over the window",
+  "type": "bug",
+  "updated_at_millis": 1798406260603,
+  "history": [
+    {"field":"column","value":"next","at":1798406260603}
+  ]
+}

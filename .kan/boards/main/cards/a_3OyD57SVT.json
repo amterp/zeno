@@ -7,7 +7,7 @@
     "shell"
   ],
   "blocks_stable": "no",
-  "column": "in-progress",
+  "column": "done",
   "comments": [
     {
       "id": "c_3OyDMY5cu",
@@ -19,17 +19,19 @@
   "created_at_millis": 1798399405434,
   "creator": "Alexander Terp",
   "description": "A headless Zeno with a light theme draws \\\"Name this tab\\\" and its alerts dark on a Mac in Dark Mode. QA reported that as a fault in the theme. It is not one: on macOS 27.2 a real sheet and a real alert take the appearance of the window they are attached to, measured with a light window in a dark app. A headless Zeno does not attach its sheets for real, so they take the app's appearance instead.\n\nGive them the window's, so that pictures from a headless Zeno match what a person sees.",
+  "fixed_in": "0.40.2",
   "id": "a_3OyD57SVT",
-  "position": "Zq",
+  "position": "Ycb",
   "provenance": "agent-approved",
   "seen_in": [
     "0.40.0"
   ],
   "title": "Draw a headless Zeno's dialogs in their window's appearance",
   "type": "bug",
-  "updated_at_millis": 1798399418150,
+  "updated_at_millis": 1798406262897,
   "history": [
     {"field":"column","value":"next","at":1798399405434},
-    {"field":"column","value":"in-progress","at":1798399418150}
+    {"field":"column","value":"in-progress","at":1798399418150},
+    {"field":"column","value":"done","at":1798406262896}
   ]
 }
