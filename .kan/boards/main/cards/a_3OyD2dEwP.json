@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "keep-banners-and-the",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "in-progress",
+  "created_at_millis": 1798399403908,
+  "creator": "Alexander Terp",
+  "description": "The owner chose each of these on 2026-12-27 from before and after pictures.\n\n- In a very small window a message banner runs off the right edge, with its Open and close buttons outside the window. It should fit the window, and wrap its text.\n- The \\\"2 more  Show\\\" button that stands for collapsed banners lies over the top right pane's header and hides its state (\\\"Crashed\\\"). It should sit below the header.\n- The same button has a short stray line sticking out at each rounded end. The bottom one, for folded overlay cards, has it too.",
+  "id": "a_3OyD2dEwP",
+  "position": "Zt",
+  "provenance": "approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Keep banners and the \"more\" button inside the window and off pane headers",
+  "type": "bug",
+  "updated_at_millis": 1798399417144,
+  "history": [
+    {"field":"column","value":"next","at":1798399403908},
+    {"field":"column","value":"in-progress","at":1798399417144}
+  ]
+}

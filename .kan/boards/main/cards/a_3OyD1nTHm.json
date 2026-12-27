@@ -1,0 +1,23 @@
+{
+  "_v": 4,
+  "alias": "say-that-a-pane",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "in-progress",
+  "created_at_millis": 1798399403390,
+  "creator": "Alexander Terp",
+  "description": "The owner chose each of these on 2026-12-27 from before and after pictures.\n\nAfter `zeno pane close --after-turn` nothing says that the pane is about to close, so somebody can type into it or start reading it. The pane's second line in the agent list should read \\\"Closes after this turn\\\", and `zeno window` should say it too, as it does for a queued compaction.\n\nA way to take the close back is not part of this card.",
+  "id": "a_3OyD1nTHm",
+  "position": "Zu",
+  "provenance": "approved",
+  "title": "Say that a pane closes after its turn, in the agent list and in zeno window",
+  "type": "enhancement",
+  "updated_at_millis": 1798399416795,
+  "history": [
+    {"field":"column","value":"next","at":1798399403390},
+    {"field":"column","value":"in-progress","at":1798399416795}
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "open-each-new",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "in-progress",
+  "created_at_millis": 1798399404925,
+  "creator": "Alexander Terp",
+  "description": "The owner chose each of these on 2026-12-27 from before and after pictures.\n\nEvery new floating pane opens at the same place and size, so twelve open panes look like one. Offset each from the one before so that every header can be seen and grabbed, and keep them inside the window.",
+  "id": "a_3OyD4HypA",
+  "position": "Zr",
+  "provenance": "approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "Open each new floating pane a little lower and to the right of the last",
+  "type": "bug",
+  "updated_at_millis": 1798399417827,
+  "history": [
+    {"field":"column","value":"next","at":1798399404925},
+    {"field":"column","value":"in-progress","at":1798399417827}
+  ]
+}
