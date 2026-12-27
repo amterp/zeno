@@ -627,7 +627,7 @@ mod tests {
     use zeno_verbs::{Expect, UseId};
 
     #[test]
-    fn a_taken_over_pane_does_not_keep_an_unverified_prompt_cover() {
+    fn a_taken_over_pane_keeps_neither_its_prompt_cover_nor_its_queued_close() {
         use std::os::fd::FromRawFd;
 
         let dir = scratch("cover");
@@ -652,6 +652,7 @@ mod tests {
             harness: Some("claude".into()),
             agent_state: proto::AgentState::Idle.into(),
             prompt_covered_by: Some("a menu that was dismissed during handoff".into()),
+            closes_after_turn: true,
             ..Default::default()
         };
         let mut session = shared.lock();
@@ -688,7 +689,9 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(session.snapshot().panes[0].prompt_covered_by, None);
+        let taken = &session.snapshot().panes[0];
+        assert_eq!(taken.prompt_covered_by, None);
+        assert!(!taken.closes_after_turn, "the close was queued with the daemon that left");
         session.close_everything();
     }
 
