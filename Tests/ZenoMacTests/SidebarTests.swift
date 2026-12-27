@@ -569,6 +569,22 @@ struct SidebarTests {
     }
   }
 
+  @Test(
+    "a crashed last row is tinted inside its tab's outline, and leaves the outline's line whole")
+  @MainActor func aTintStaysInsideTheOutline() throws {
+    let calm = try #require(try drawnBlock(onScreen: false).last)
+    let crashed = try #require(try drawnBlock(onScreen: false, last: "crashed").last)
+    #expect(crashed.row.isTinted)
+    let bottom = calm.pixels.pixelsHigh - 1
+    #expect(crashed.pixels.pixelsHigh == calm.pixels.pixelsHigh)
+    for y in (bottom - 2)...bottom {
+      #expect(
+        crashed.pixels.colorAt(x: 100, y: y) == calm.pixels.colorAt(x: 100, y: y),
+        "\(bottom - y) points above the bottom")
+    }
+    #expect(crashed.pixels.colorAt(x: 100, y: 3) != calm.pixels.colorAt(x: 100, y: 3))
+  }
+
   @Test("every tab has its own caption across all machines")
   func everyTabGetsACaption() {
     // Including the tabs on a daemon that only holds one. Captions in patches would read as a
