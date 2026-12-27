@@ -381,6 +381,7 @@ fn a_machine_not_attached_yet_is_told_apart_from_one_nobody_configured() {
     let split_onto = |machine: &str| {
         refusal(request::Payload::SplitPane(SplitPane {
             pane_id: "p1".into(),
+            side: "right".into(),
             new_pane_daemon_id: machine.into(),
             ..SplitPane::default()
         }))
@@ -454,7 +455,14 @@ fn refusals_naming(pane: &str) -> Vec<(&'static str, String)> {
                 ..RunAction::default()
             }),
         ),
-        ("split", request::Payload::SplitPane(SplitPane { pane_id, ..SplitPane::default() })),
+        (
+            "split",
+            request::Payload::SplitPane(SplitPane {
+                pane_id,
+                side: "right".into(),
+                ..SplitPane::default()
+            }),
+        ),
     ]
     .into_iter()
     .map(|(verb, asked)| (verb, refusal(asked)))
