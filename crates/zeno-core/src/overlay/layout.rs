@@ -1371,7 +1371,7 @@ impl<'a> Pass<'a> {
             matches!(position, Position::TopLeft | Position::TopCenter | Position::TopRight);
         let blocking = blocking.iter();
         if grows_down {
-            let edge = blocking.map(|blocker| blocker.bottom()).fold(f64::NEG_INFINITY, f64::max);
+            let edge = blocking.map(Rect::bottom).fold(f64::NEG_INFINITY, f64::max);
             (edge > rect.y_pt).then(|| edge - interior.y_pt + self.limits.stack_gap_pt.max(0.0))
         } else {
             let edge = blocking.map(|blocker| blocker.y_pt).fold(f64::INFINITY, f64::min);
@@ -1456,11 +1456,7 @@ impl<'a> Pass<'a> {
         };
         let mut rect = Rect::new(x, y, width, height);
         if !is_centered(stack.position) {
-            loop {
-                let Some(past) = self.past(&blocking(&rect), &rect, stack.position, interior)
-                else {
-                    break;
-                };
+            while let Some(past) = self.past(&blocking(&rect), &rect, stack.position, interior) {
                 rect = stacked_rect(
                     stack.position,
                     interior,
