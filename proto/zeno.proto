@@ -4557,6 +4557,7 @@ message MarkdownBlock {
     MarkdownList list = 2;
     MarkdownCode code = 3;
     MarkdownTable table = 4;
+    MarkdownQuote quote = 5;
   }
 }
 
@@ -4582,6 +4583,10 @@ message MarkdownList {
 }
 
 message MarkdownItem {
+  repeated MarkdownBlock blocks = 1;
+}
+
+message MarkdownQuote {
   repeated MarkdownBlock blocks = 1;
 }
 

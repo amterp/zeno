@@ -163,6 +163,10 @@ extension Zeno_MarkdownBlock {
     switch kind {
     case .code(let code): MarkdownBlocksView.codeWidthPt(code.text)
     case .list(let list): list.items.flatMap(\.blocks).map(\.codeWidthPt).max() ?? 0
+    case .quote(let quote):
+      quote.blocks.map(\.codeWidthPt).max().map {
+        $0 > 0 ? $0 + MarkdownBlocksView.quoteIndentPt : 0
+      } ?? 0
     default: 0
     }
   }
@@ -172,6 +176,7 @@ extension Zeno_MarkdownBlock {
     switch kind {
     case .paragraph(let paragraph): paragraph.runs.map(\.text).joined()
     case .list(let list): list.items.flatMap(\.blocks).map(\.plainText).joined(separator: " ")
+    case .quote(let quote): quote.blocks.map(\.plainText).joined(separator: " ")
     case .code(let code): code.text
     case .table(let table):
       table.rows.map { row in

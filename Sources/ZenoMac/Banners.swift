@@ -385,6 +385,9 @@ struct MarkdownBlocksView: View {
   let blocks: [Zeno_MarkdownBlock]
 
   static let codePaddingPt: CGFloat = 6
+  static let quoteBarWidthPt: CGFloat = 3
+  /// How far in from the bar's leading edge a quote's words start.
+  static let quoteIndentPt: CGFloat = 11
 
   /// How wide a code block holding `text` is drawn with no line wrapped.
   static func codeWidthPt(_ text: String) -> CGFloat {
@@ -424,6 +427,13 @@ struct MarkdownBlocksView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(look.raised)
             .clipShape(RoundedRectangle(cornerRadius: 4))
+        case .quote(let quote):
+          MarkdownBlocksView(blocks: quote.blocks)
+            .foregroundStyle(look.dimText)
+            .padding(.leading, Self.quoteIndentPt)
+            .overlay(alignment: .leading) {
+              Rectangle().fill(look.dimText.opacity(0.6)).frame(width: Self.quoteBarWidthPt)
+            }
         case .table(let table):
           Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 3) {
             ForEach(Array(table.rows.enumerated()), id: \.offset) { index, row in

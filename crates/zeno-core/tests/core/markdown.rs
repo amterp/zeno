@@ -49,6 +49,7 @@ fn block_json(block: &Block) -> Value {
         Block::Paragraph(runs) => {
             json!({ "paragraph": runs.iter().map(run_json).collect::<Vec<_>>() })
         }
+        Block::Quote(blocks) => json!({ "quote": blocks_json(blocks) }),
         Block::Code(code) => json!({ "code": { "language": code.language, "text": code.text } }),
         Block::Table(table) => {
             let cells = |row: &Vec<Vec<Run>>| -> Vec<Value> {

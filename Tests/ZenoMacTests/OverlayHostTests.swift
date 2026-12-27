@@ -293,9 +293,14 @@ struct OverlayHostTests {
     let short = try measured([codeBlock(columns: 4)])
     let snippet = try measured([codeBlock(columns: 44)])
     let long = try measured([codeBlock(columns: 200)])
+    var quote = Zeno_MarkdownBlock()
+    quote.quote.blocks = [codeBlock(columns: 44)]
+    let quoted = try measured([quote])
     #expect(short.width == OverlayCardSize.standard.widthPt)
     #expect(snippet.width > short.width)
     #expect(snippet.height == short.height, "the line did not wrap")
+    #expect(quoted.width == snippet.width + MarkdownBlocksView.quoteIndentPt)
+    #expect(quoted.height == snippet.height, "the quoted line did not wrap")
     #expect(long.width == OverlayCardSize.widestPt)
     #expect(long.height > short.height)
     #expect(
