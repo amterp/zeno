@@ -18,6 +18,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use zeno_core::diagnostics::clock;
 use zeno_daemon_proto::{self as daemon_proto, ConnectionKind};
 use zeno_lua::loader::PluginSource;
 
@@ -668,12 +669,13 @@ pub(crate) fn lifetime(report: &daemon_proto::PluginReport) -> Vec<String> {
         said.push(format!("until pane {} closes for good", report.owner_pane));
     }
     if let Some(expires_at_ms) = report.expires_at_ms {
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX));
-        said.push(format!("for another {}", time_left(expires_at_ms.saturating_sub(now_ms))));
+        said.push(format!("for another {}", time_left(expires_at_ms.saturating_sub(now_ms()))));
     }
     said
+}
+
+fn now_ms() -> u64 {
+    u64::try_from(clock::wall_clock_millis()).unwrap_or(0)
 }
 
 /// A time still to pass, to the nearest of its largest unit: a plugin given four hours a moment
@@ -742,7 +744,7 @@ fn detailed(report: &daemon_proto::PluginReport) -> Vec<String> {
             "  pending {} #{} ({})",
             intent.intent,
             intent.submission,
-            intent.operation.escape_debug()
+            printable(&intent.operation)
         );
         if let Some(pane) = &intent.pane {
             line.push_str(" about ");
@@ -768,13 +770,17 @@ fn detailed(report: &daemon_proto::PluginReport) -> Vec<String> {
     for handler in &report.disabled {
         lines.push(format!(
             "  stopped: {} at {}, after {} failures. Last error: {}",
-            handler.handler, handler.at, handler.failures, handler.last_error
+            printable(&handler.handler),
+            handler.at,
+            handler.failures,
+            printable(&handler.last_error)
         ));
     }
     lines
 }
 
 fn diagnostic_lines(report: &daemon_proto::PluginReport, lines: &mut Vec<String>) {
+    let now_ms = now_ms();
     lines.extend([
         format!(
             "  handler steps {} · errors {} · breaker trips {} · slow {}",
@@ -801,14 +807,39 @@ fn diagnostic_lines(report: &daemon_proto::PluginReport, lines: &mut Vec<String>
     ]);
     for error in &report.recent_errors {
         lines.push(format!(
-            "  error at {} ms since epoch · {} · {}",
-            error.at_ms,
-            error.handler.escape_debug(),
-            error.message.escape_debug(),
+            "  error at {} · {} · {}",
+            local_time(error.at_ms, now_ms, zeno_lua::host::system_utc_offset_s),
+            printable(&error.handler),
+            printable(&error.message),
         ));
         lines.extend(
-            error.traceback.lines().map(|line| format!("    {}", line.trim_start().escape_debug())),
+            error.traceback.lines().map(|line| format!("    {}", printable(line.trim_start()))),
         );
+    }
+}
+
+/// A plugin's words as they are, but with each control character escaped, since a terminal would
+/// act on one.
+fn printable(text: &str) -> String {
+    text.chars().fold(String::with_capacity(text.len()), |mut shown, character| {
+        if character.is_control() {
+            shown.extend(character.escape_debug());
+        } else {
+            shown.push(character);
+        }
+        shown
+    })
+}
+
+/// A moment by this machine's clock: the time, after the date when that is not today's.
+fn local_time(at_ms: u64, now_ms: u64, utc_offset_s: impl Fn(u64) -> i32) -> String {
+    let local = |ms: u64| {
+        i64::try_from(ms).unwrap_or(i64::MAX).saturating_add(i64::from(utc_offset_s(ms)) * 1000)
+    };
+    let (at, now) = (clock::format_date_time(local(at_ms)), clock::format_date_time(local(now_ms)));
+    match (at.split_once(' '), now.split_once(' ')) {
+        (Some((day, time)), Some((today, _))) if day == today => time.to_string(),
+        _ => at,
     }
 }
 
@@ -1562,7 +1593,7 @@ mod tests {
             "exec 1 active, 4 admitted, 2 failed, 1 timed out · slowest 200 ms",
             "intents 6 called, 3 refused",
             "pending post #17 (budget) about p1 · waiting for the conversation's home daemon",
-            "error at 42 ms since epoch · timer · failed to advance",
+            " · timer · failed to advance",
             "init.lua:1",
         ] {
             assert!(text.contains(expected), "{text}");
@@ -1611,6 +1642,16 @@ mod tests {
             assert!(text.contains(expected), "{text}");
         }
         assert!(!text.contains("since epoch"), "{text}");
+    }
+
+    #[test]
+    fn a_local_time_has_its_date_when_that_is_not_today() {
+        // 2026-12-27T00:12:44Z, and an hour later.
+        let (at, now) = (1_798_330_364_262, 1_798_333_964_262);
+        assert_eq!(local_time(at, now, |_| 0), "00:12:44");
+        assert_eq!(local_time(at, now + 86_400_000, |_| 0), "2026-12-27 00:12:44");
+        // Half an hour west of UTC, the two are on either side of midnight.
+        assert_eq!(local_time(at, now, |_| -1800), "2026-12-26 23:42:44");
     }
 
     #[test]
