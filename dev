@@ -1737,7 +1737,7 @@ fn swift_runner():
             print_err(red("git cannot read zeno.swift-runner: {stderr.trim()}"))
             exit(1)
         return []
-    return split(named.trim(), " ").filter(fn(word) word != "")
+    return split(named.trim(), "\\s+", regex=true).filter(fn(word) word != "")
 
 fn generate_proto():
     print(dim("generating the seam's Swift types - builds protoc from source the first time"))
