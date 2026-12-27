@@ -2,7 +2,7 @@
 
 use conformance::{CaseError, Conformance, fields};
 use serde_json::{Value, json};
-use zeno_core::input::{Chord, Modifiers};
+use zeno_core::input::{Chord, Key, Modifiers};
 
 #[test]
 fn chord_conformance() {
@@ -42,6 +42,28 @@ fn a_refusal_names_the_piece_it_could_not_read() {
         refusal.contains("left") && refusal.contains("f1"),
         "the refusal should say what is spellable, and said: {refusal}"
     );
+}
+
+/// A chord is said back as a config file would spell it, so that somebody told to fix one can
+/// search their file for it.
+#[test]
+fn a_chord_is_written_as_a_config_file_spells_it() {
+    for (written, said) in [
+        ("shift+cmd+j", "cmd+shift+j"),
+        ("Option+Control+Return", "ctrl+opt+enter"),
+        ("cmd++", "cmd+="),
+        ("ctrl+shift+space", "ctrl+shift+space"),
+        ("cmd+ArrowLeft", "cmd+left"),
+        ("cmd+ctrl+F5", "cmd+ctrl+f5"),
+        ("cmd+3", "cmd+3"),
+        ("cmd+NumpadAdd", "cmd+NumpadAdd"),
+    ] {
+        assert_eq!(Chord::parse(written).unwrap().to_string(), said);
+    }
+    for key in Key::ALL {
+        let chord = Chord::new(key, Modifiers::SUPER);
+        assert_eq!(Chord::parse(&chord.to_string()), Ok(chord), "{chord}");
+    }
 }
 
 /// The names Zeno uses for the bits that pick a binding, in bit order.

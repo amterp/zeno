@@ -15,6 +15,7 @@
 //! not have to know that Zeno calls it `super` and `KeyD` internally.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use super::{Key, Modifiers};
 
@@ -1132,52 +1133,79 @@ fn named_key(name: &str) -> Option<Key> {
             return Key::parse(&format!("Digit{single}"));
         }
     }
-    let spelled = match lowered.as_str() {
-        "left" => "ArrowLeft",
-        "right" => "ArrowRight",
-        "up" => "ArrowUp",
-        "down" => "ArrowDown",
-        "enter" | "return" => "Enter",
-        "tab" => "Tab",
-        "space" => "Space",
-        "escape" | "esc" => "Escape",
-        "backspace" => "Backspace",
-        "delete" | "del" => "Delete",
-        "home" => "Home",
-        "end" => "End",
-        "pageup" => "PageUp",
-        "pagedown" => "PageDown",
-        "[" => "BracketLeft",
-        "]" => "BracketRight",
-        "," => "Comma",
-        "." => "Period",
-        "/" => "Slash",
-        ";" => "Semicolon",
-        "'" => "Quote",
-        "-" => "Minus",
-        // Both spellings of one physical key: on a US layout the plus is printed above the
-        // equals. Somebody with a numpad in mind writes NumpadAdd, which falls through to the
-        // W3C name below.
-        "=" | "+" => "Equal",
-        "\\" => "Backslash",
-        "`" => "Backquote",
-        other => {
-            // Function keys, and then the W3C spelling for anything else - so a name from the
-            // corpus or from a log line is always readable here.
-            if let Some(number) = other.strip_prefix('f')
-                && number.parse::<u8>().is_ok_and(|n| (1..=25).contains(&n))
-            {
-                return Key::parse(&format!("F{number}"));
+    if let Some((_, key)) = KEY_NAMES.iter().find(|(name, _)| *name == lowered) {
+        return Some(*key);
+    }
+    // The W3C spelling for anything else, so that a name from the corpus or from a log line is
+    // always readable here, and then the same name however it was capitalised. A config file is
+    // hand-edited, so `f5`, `backslash` and `arrowleft` are what somebody writes when the friendly
+    // list does not cover the key they want.
+    Key::parse(name)
+        .or_else(|| Key::ALL.into_iter().find(|key| key.as_str().eq_ignore_ascii_case(name)))
+}
+
+/// The names people write keys with, besides letters, digits and function keys. A key with
+/// several is said back by the first.
+const KEY_NAMES: &[(&str, Key)] = &[
+    ("left", Key::ArrowLeft),
+    ("right", Key::ArrowRight),
+    ("up", Key::ArrowUp),
+    ("down", Key::ArrowDown),
+    ("enter", Key::Enter),
+    ("return", Key::Enter),
+    ("tab", Key::Tab),
+    ("space", Key::Space),
+    ("escape", Key::Escape),
+    ("esc", Key::Escape),
+    ("backspace", Key::Backspace),
+    ("delete", Key::Delete),
+    ("del", Key::Delete),
+    ("home", Key::Home),
+    ("end", Key::End),
+    ("pageup", Key::PageUp),
+    ("pagedown", Key::PageDown),
+    ("[", Key::BracketLeft),
+    ("]", Key::BracketRight),
+    (",", Key::Comma),
+    (".", Key::Period),
+    ("/", Key::Slash),
+    (";", Key::Semicolon),
+    ("'", Key::Quote),
+    ("-", Key::Minus),
+    // Both spellings of one physical key: on a US layout the plus is printed above the equals.
+    // Somebody with a numpad in mind writes NumpadAdd, which is its W3C name.
+    ("=", Key::Equal),
+    ("+", Key::Equal),
+    ("\\", Key::Backslash),
+    ("`", Key::Backquote),
+];
+
+/// The chord as a config file spells it: `cmd+shift+d`.
+impl fmt::Display for Chord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (modifier, name) in [
+            (Modifiers::SUPER, "cmd"),
+            (Modifiers::CONTROL, "ctrl"),
+            (Modifiers::ALT, "opt"),
+            (Modifiers::SHIFT, "shift"),
+        ] {
+            if self.modifiers.0 & modifier.0 != 0 {
+                write!(f, "{name}+")?;
             }
-            // The W3C name, and then the same name however it was capitalised. A config file
-            // is hand-edited, so `backslash` and `arrowleft` are what somebody writes when the
-            // friendly list above does not cover the key they want.
-            return Key::parse(name).or_else(|| {
-                Key::ALL.into_iter().find(|key| key.as_str().eq_ignore_ascii_case(name))
-            });
         }
-    };
-    Key::parse(spelled)
+        if let Some((name, _)) = KEY_NAMES.iter().find(|(_, key)| *key == self.key) {
+            return f.write_str(name);
+        }
+        let name = self.key.as_str();
+        let letter_or_digit = name.strip_prefix("Key").or_else(|| name.strip_prefix("Digit"));
+        let is_function_key =
+            name.strip_prefix(['F', 'f']).is_some_and(|number| number.parse::<u8>().is_ok());
+        match letter_or_digit {
+            Some(character) => f.write_str(&character.to_ascii_lowercase()),
+            None if is_function_key => f.write_str(&name.to_ascii_lowercase()),
+            None => f.write_str(name),
+        }
+    }
 }
 
 /// One entry in Zeno's shared action catalog, used by the omni bar, keymap, CLI, and API.

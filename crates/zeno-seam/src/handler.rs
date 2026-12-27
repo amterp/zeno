@@ -23,11 +23,11 @@ use zeno_core::input::{
     Action, CompositionOutcome, InputEvent, Modifiers, Mouse, MouseAction, MouseButton, Wheel,
     check_sent_keys, composition_outcome,
 };
-use zeno_core::intent::Refusal;
 use zeno_core::intent::{
     BackendIntent, Branch, Directory, NewPane, NewPaneBody, Outcome, PanePlacement, Parent, Side,
 };
 use zeno_core::intent::{CANCEL_TOO_LATE, CompactionGuards, ExpectedSession, nothing_to_cancel};
+use zeno_core::intent::{PluginActionStep, Refusal};
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::pane_text::{self, Scope, rows_of};
 use zeno_core::problems::Severity;
@@ -3814,10 +3814,37 @@ fn run_plugin_action(
     caller_pane: Option<&PaneId>,
 ) -> Response {
     match session::run_plugin_action(window, asked, program, caller_pane) {
-        Ok((daemon, step)) => {
+        Ok((daemon, mut step)) => {
+            if let PluginActionStep::Done(outcome) = &mut step
+                && !program
+                && asked.daemon_id.is_empty()
+            {
+                name_the_binding(asked, &mut outcome.stderr);
+            }
             plugin_action_stepped(&daemon, step).unwrap_or_else(Response::failure)
         }
         Err(refusal) => plugin_action_refused(refusal),
+    }
+}
+
+/// Points a refusal of the arguments a key gave at the binding that gave them, in place of the
+/// command that would run the action with others.
+fn name_the_binding(asked: &proto::RunAction, refusal: &mut String) {
+    let bindings = session::startup::bindings();
+    let with_arguments = bindings
+        .argument_bindings()
+        .iter()
+        .find(|binding| binding.action == asked.action && binding.args_json() == asked.args_json)
+        .map(|binding| binding.chord);
+    let chord = with_arguments.or_else(|| {
+        let mut bare = bindings.plugins().filter(|_| asked.args_json.is_empty());
+        bare.find(|(action, _)| *action == asked.action).map(|(_, chord)| chord)
+    });
+    let advice = zeno_core::plugin_action::run_with_arguments(&asked.action);
+    if let Some(chord) = chord
+        && let Some(why) = refusal.strip_suffix(&advice)
+    {
+        *refusal = format!("{why}\n\nFix the `{chord}` binding in config.toml.");
     }
 }
 
@@ -3898,12 +3925,8 @@ fn run_lua(window: WindowId, run: proto::RunLua) -> Response {
 
 /// A plugin's action that finished or asked the person, as the window is told it. Why, for one
 /// that failed.
-fn plugin_action_stepped(
-    daemon: &DaemonId,
-    step: zeno_core::intent::PluginActionStep,
-) -> Result<Response, String> {
+fn plugin_action_stepped(daemon: &DaemonId, step: PluginActionStep) -> Result<Response, String> {
     use proto::plugin_prompt::Asks;
-    use zeno_core::intent::PluginActionStep;
     use zeno_core::plugin_prompt::PluginAsks;
 
     match step {
