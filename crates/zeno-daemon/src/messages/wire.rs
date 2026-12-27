@@ -461,7 +461,7 @@ pub(super) fn refusal_to(refusal: &Refusal) -> peer_reply::Refused {
             refused.candidates = permitted;
         }
         Refusal::NotAParticipant { name } => refused.name = name.unwrap_or_default(),
-        Refusal::NotAMember { name, group, permitted } => {
+        Refusal::NotAMember { name, group, permitted, joins: _ } => {
             refused.name = name;
             refused.group = group;
             refused.candidates = permitted.unwrap_or_default();
@@ -572,7 +572,7 @@ fn refusal_from(refused: peer_reply::Refused) -> Refusal {
         // No candidates is a policy that lets the name join, or a daemon that predates saying.
         "not_a_member" => {
             let permitted = (!candidates.is_empty()).then_some(candidates);
-            Refusal::NotAMember { name, group, permitted }
+            Refusal::NotAMember { name, group, permitted, joins: false }
         }
         "addressee_not_in_group" => Refusal::AddresseeNotInGroup { name, group },
         "addressed_self" => Refusal::AddressedSelf,
@@ -694,11 +694,17 @@ mod tests {
             },
             Refusal::GroupExists { group: "g".into() },
             Refusal::NotAParticipant { name: Some("a".into()) },
-            Refusal::NotAMember { name: "a".into(), group: "g".into(), permitted: None },
+            Refusal::NotAMember {
+                name: "a".into(),
+                group: "g".into(),
+                permitted: None,
+                joins: false,
+            },
             Refusal::NotAMember {
                 name: "a".into(),
                 group: "g".into(),
                 permitted: Some(vec!["director".into(), "@human".into()]),
+                joins: false,
             },
             Refusal::AddresseeNotInGroup { name: "a".into(), group: "g".into() },
             Refusal::AddressedSelf,

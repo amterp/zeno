@@ -1267,7 +1267,7 @@ impl<S: Store> Messaging<S> {
         let left = if let Some(group) = group {
             let group = &self.locate(group)?;
             if !self.groups[group].members.contains(&name) {
-                return Err(self.not_a_member(&name, group));
+                return Err(self.absent(&name, group));
             }
             self.here(group)?;
             self.permitted(group, &name, Action::Leave)?;
@@ -1331,6 +1331,7 @@ impl<S: Store> Messaging<S> {
         now_ms: u64,
     ) -> Result<Posted, Refusal> {
         self.in_one_append(|service| service.post_drafted(caller, draft, presence, now_ms))
+            .map_err(|refusal| refusal.of(caller))
     }
 
     fn post_drafted(
@@ -1745,6 +1746,7 @@ impl<S: Store> Messaging<S> {
                         name: opener,
                         group: group.to_string(),
                         permitted: None,
+                        joins: false,
                     });
                 }
                 self.here(group)?;
@@ -1875,10 +1877,7 @@ impl<S: Store> Messaging<S> {
             .into_iter()
             .find(|held| kept.members.contains(*held))
             .map(str::to_string)
-            .ok_or_else(|| Refusal::AddresseeNotInGroup {
-                name: name.to_string(),
-                group: group.to_string(),
-            })
+            .ok_or_else(|| self.addressee_absent(name, group))
     }
 
     /// The group the two already share that [`Self::tell_as_zeno`] would tell `to` about
@@ -2234,7 +2233,7 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
     ) -> Result<Read, Refusal> {
         let name = self.identify(caller, presence)?;
-        let groups = self.chosen_groups(&name, group)?;
+        let groups = self.chosen_groups(&name, group).map_err(|refusal| refusal.of(caller))?;
         self.read_groups(name, groups)
     }
 
@@ -2306,7 +2305,7 @@ impl<S: Store> Messaging<S> {
         let group = self.locate(group)?;
         let Some(name) = self.hook_reader(caller, presence) else {
             let name = caller.pane.clone().unwrap_or_default();
-            return Err(Refusal::NotAMember { name, group, permitted: None });
+            return Err(self.absent(&name, &group));
         };
         let newest = self.groups[&group].head();
         if through > newest {
@@ -2425,7 +2424,7 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
     ) -> Result<Waited, Refusal> {
         let name = self.identify(caller, presence)?;
-        let groups = self.chosen_groups(&name, group)?;
+        let groups = self.chosen_groups(&name, group).map_err(|refusal| refusal.of(caller))?;
         let ready: Vec<Notice> =
             groups.iter().filter_map(|group| self.notice(&name, group)).collect();
         self.save()?;
@@ -2795,13 +2794,18 @@ impl<S: Store> Messaging<S> {
             adding.push(self.addressed_as(name, &by, found, Some(group), None, presence)?);
         }
         let mut removing = Vec::new();
-        for name in remove {
-            let name = match self.member_named(group, name)? {
+        for typed in remove {
+            let name = match self.member_named(group, typed)? {
                 Some(member) => member,
-                None => self.removed_as(group, name, found, presence)?,
+                None => self.removed_as(group, typed, found, presence)?,
             };
             if !self.groups[group].members.contains(&name) && !adding.contains(&name) {
-                return Err(self.not_a_member(&name, group));
+                return Err(Refusal::NotAMember {
+                    name: typed.clone(),
+                    group: group.to_string(),
+                    permitted: None,
+                    joins: false,
+                });
             }
             removing.push(name);
         }
@@ -3087,7 +3091,30 @@ impl<S: Store> Messaging<S> {
             .map(|kept| &kept.policy)
             .filter(|policy| !policy.permits(name))
             .map(|policy| policy.membership.clone());
-        Refusal::NotAMember { name: name.to_string(), group: group.to_string(), permitted }
+        Refusal::NotAMember {
+            name: self.shown(name),
+            group: group.to_string(),
+            permitted,
+            joins: false,
+        }
+    }
+
+    /// `name` is not in `group`, where being let into it is not what the caller wants.
+    pub(crate) fn absent(&self, name: &str, group: &str) -> Refusal {
+        Refusal::NotAMember {
+            name: self.shown(name),
+            group: group.to_string(),
+            permitted: None,
+            joins: false,
+        }
+    }
+
+    pub(crate) fn addressee_absent(&self, name: &str, group: &str) -> Refusal {
+        Refusal::AddresseeNotInGroup { name: self.shown(name), group: group.to_string() }
+    }
+
+    fn shown(&self, name: &str) -> String {
+        self.callsign_of(name).unwrap_or(name).to_string()
     }
 
     /// Who `name`, which is no member's name, means as somebody to take out of `group`: the agent
@@ -4262,10 +4289,7 @@ impl<S: Store> Messaging<S> {
             return Err(self.not_a_member(author, group));
         }
         if let Some(outside) = addressees.iter().find(|name| !members.contains(*name)) {
-            return Err(Refusal::AddresseeNotInGroup {
-                name: outside.clone(),
-                group: group.to_string(),
-            });
+            return Err(self.addressee_absent(outside, group));
         }
         Ok(())
     }
@@ -4883,7 +4907,7 @@ impl<S: Store> Messaging<S> {
         let group = self.locate(group)?;
         let kept = &self.groups[&group];
         if !kept.members.contains(HUMAN) {
-            return Err(Refusal::NotAMember { name: HUMAN.to_string(), group, permitted: None });
+            return Err(self.absent(HUMAN, &group));
         }
         let newest = kept.head();
         if through > newest {

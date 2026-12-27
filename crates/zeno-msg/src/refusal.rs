@@ -1,3 +1,5 @@
+use crate::service::Caller;
+
 /// Why a request was not done. Structured rather than worded, because the words name the
 /// command to run next and the command's spelling belongs to the host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +102,8 @@ pub enum Refusal {
         /// Who may add `name`, when the group's policy does not let it join on its own: a join
         /// would be refused too.
         permitted: Option<Vec<String>>,
+        /// Whether `name` is the caller itself, asking for what joining would give it.
+        joins: bool,
     },
     AddresseeNotInGroup {
         name: String,
@@ -221,6 +225,15 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// This refusal of what `caller` asked for: one acting as itself could join the group it is
+    /// not in, while a join run by one acting as somebody else would put in the wrong name.
+    pub(crate) fn of(mut self, caller: &Caller) -> Refusal {
+        if let Refusal::NotAMember { joins, .. } = &mut self {
+            *joins = caller.as_name.is_none();
+        }
+        self
+    }
+
     /// A stable name for the refusal, for anything reading answers as data.
     pub fn code(&self) -> &'static str {
         match self {
