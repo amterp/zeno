@@ -3641,6 +3641,28 @@ fn a_disabled_stall_plugin_leaves_normal_doorbell_delivery_running() {
     assert!(agent.read_as("integrator").is_empty());
 }
 
+/// A stall notice names a member whose pane has closed by the callsign it had, as the log does.
+#[test]
+fn a_group_held_up_on_a_closed_pane_is_told_its_callsign() {
+    let mut agent = Agent::in_a_pane();
+    let callsign = crate::persistence::record(&snapshot(&mut agent.control), "p1")
+        .callsign
+        .clone()
+        .expect("p1 was drawn a callsign");
+    agent.type_in("half a line", false);
+    agent.until_shows("PROBE-PROMPT> half a line");
+    agent.post("p1", "a brief");
+    crate::reopen::set_reopen_closed(&mut agent.control, 0);
+    crate::reopen::close(&mut agent.control, "p1");
+    agent.pass(QUIET, 2);
+
+    agent.daemon.advance(STALLED);
+    let read = agent.read_as("integrator");
+    assert_eq!(read.len(), 1, "{read:?}");
+    let said = format!("@zeno: {callsign} (p1) has not read #4, from integrator");
+    assert!(read[0].starts_with(&said), "{read:?}");
+}
+
 /// A wake held by what its pane shows is explained by that, and not by a guess: a menu over the
 /// agent's prompt, in a pane its tab's zoom hides behind another.
 #[test]
