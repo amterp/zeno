@@ -30,6 +30,8 @@ from test_environment import test_environment
 
 # Past this many tests in progress, their names do not tell which one hung.
 MOST_NAMED_HUNG = 10
+# How long a runner may hold a built test back: it can queue behind another checkout's whole gate.
+RUNNER_HOLDS_SECONDS = 60 * 60
 CORE_PANIC = "zeno: the core panicked answering a request, so this one went unanswered."
 PANIC_HEADER = re.compile(r"^thread .* panicked at ", re.MULTILINE)
 
@@ -75,8 +77,10 @@ class Ran:
                     [*runner, "swift", "test", *arguments, "--event-stream-output-path", stream,
                      "--event-stream-version", "0"],
                     env=environment, stdout=output, stderr=subprocess.STDOUT)
-                # A runner may hold even a built test back until the machine has room for it.
-                self.timed_out = not ends_itself(process, stream, starts_at_once=alone and not runner)
+                # A first run may be building, or waiting for another build, for as long as it takes.
+                self.starts_within_seconds = (
+                    None if not alone else RUNNER_HOLDS_SECONDS if runner else TEST_HANGS_SECONDS)
+                self.timed_out = not ends_itself(process, stream, self.starts_within_seconds)
                 self.stacks = ""
                 if self.timed_out:
                     tests, pids = processes_under(process.pid, str(stream))
@@ -141,11 +145,12 @@ class Ran:
         ]
 
 
-def ends_itself(process, stream, starts_at_once):
-    """Waits for the run to end. False once its event stream has not grown for as long as one test may take."""
+def ends_itself(process, stream, starts_within_seconds):
+    """Waits for the run to end. False once its event stream has not grown for as long as one test may take,
+    or has not begun within `starts_within_seconds`, if that is given."""
     size_bytes = 0
-    # Until the first event, `swift test` may be building, or waiting for another build.
-    grew_at = time.monotonic() if starts_at_once else None
+    grew_at = time.monotonic()
+    limit_seconds = starts_within_seconds
     while True:
         try:
             process.wait(timeout=1)
@@ -154,8 +159,8 @@ def ends_itself(process, stream, starts_at_once):
             pass
         now_bytes = stream.stat().st_size if stream.exists() else 0
         if now_bytes != size_bytes:
-            size_bytes, grew_at = now_bytes, time.monotonic()
-        elif grew_at is not None and time.monotonic() - grew_at > TEST_HANGS_SECONDS:
+            size_bytes, grew_at, limit_seconds = now_bytes, time.monotonic(), TEST_HANGS_SECONDS
+        elif limit_seconds is not None and time.monotonic() - grew_at > limit_seconds:
             return False
 
 
@@ -239,6 +244,10 @@ def core_panic(output):
 
 def passes_alone(failure):
     alone = Ran("--skip-build", "--filter", f"^{re.escape(failure.test)}$", alone=True)
+    if alone.timed_out and not alone.events and alone.starts_within_seconds == RUNNER_HOLDS_SECONDS:
+        print(f"  {failure.test} did not start within {alone.starts_within_seconds} seconds of being run again, so it "
+              "counts as failed. The command zeno.swift-runner names may still be waiting for room on this machine, "
+              "or `swift test` may have stalled before its first test.", flush=True)
     if alone.panic:
         failure.panic = alone.panic
         print(alone.panic, flush=True)
