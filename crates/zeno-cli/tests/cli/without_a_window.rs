@@ -958,6 +958,8 @@ fn close_after_turn_leaves_a_working_agent_until_it_rests() {
     ok(&here.zeno(&["pane", "close", "--pane", "p3", "--after-turn"]));
     let mut open = || snapshot(&mut control).panes.iter().any(|pane| pane.pane == "p3");
     assert!(open());
+    let window = ok(&here.zeno(&["window"]));
+    assert!(window.contains("(closes after this turn)"), "{window}");
     here.daemon.end_turn_unasked();
     zeno_harness::until("the finished agent's pane to close", || !open(), ());
 }

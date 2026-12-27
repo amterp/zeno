@@ -342,3 +342,21 @@ fn a_prompt_cover_is_announced_without_changing_the_agents_state() {
         vec![Change::AgentDescribed(PaneId::new("p1"))]
     );
 }
+
+#[test]
+fn a_queued_close_is_announced_without_changing_the_agents_state() {
+    let mut mirror = Mirror::new();
+    let pane = json!({ "id": "p1", "agentState": "working" });
+    mirror.bootstrap(read_snapshot(&json!({
+        "tabs": [{ "id": "t1", "root": "p1" }],
+        "panes": [pane.clone()]
+    })));
+    let mut closing = read_pane(&pane);
+    closing.episodes.closes_after_turn = true;
+    for told in [closing, read_pane(&pane)] {
+        assert_eq!(
+            mirror.apply(BackendEvent::PaneChanged(told)),
+            vec![Change::AgentDescribed(PaneId::new("p1"))]
+        );
+    }
+}

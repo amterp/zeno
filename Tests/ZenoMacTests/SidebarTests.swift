@@ -55,6 +55,51 @@ struct SidebarTests {
     #expect(SidebarModel.details(of: row).contains("what a program in the pane wrote"))
   }
 
+  @Test("a pane closing after its agent's turn says so in place of a calm state and its directory")
+  @MainActor func aQueuedCloseIsSaid() throws {
+    let terminal = Roster.Pane(
+      key: PaneKey(daemon: "local", pane: "w1:p1"), label: "otter", onScreen: true, agent: "claude",
+      callsign: "otter", directory: "/Users/me/src/zeno")
+    func row(_ state: String, waiting: String = "", program: Bool = false) throws
+      -> SidebarModel.Row
+    {
+      var changed = Zeno_PaneStateChanged()
+      changed.state = state
+      changed.facts.waiting = waiting
+      changed.episodes.closesAfterTurn = true
+      if program {
+        changed.programStatus.displayID = "deploy"
+        changed.programStatus.records = [
+          .with {
+            $0.id = "deploy"
+            $0.state = .working
+          }
+        ]
+      }
+      let rows = SidebarModel.rows(
+        roster: roster([tab("local", panes: [terminal])]),
+        agents: [terminal.key: PaneAgent(changed)])
+      return try #require(rows.first { $0.isPane })
+    }
+
+    for closing in [
+      try row("working"), try row("idle"), try row("waiting", waiting: "the build"),
+      try row("working", program: true),
+    ] {
+      #expect(closing.stateLine == "Closes after this turn")
+      #expect(closing.stateWord == closing.stateLine, "a narrow list keeps all of it")
+      let view = SidebarRowView()
+      view.frame = CGRect(x: 0, y: 0, width: 400, height: SidebarModel.height(of: closing))
+      view.show(closing)
+      view.layoutSubtreeIfNeeded()
+      let words = view.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
+      #expect(words.contains("Closes after this turn") && !words.contains("zeno"))
+    }
+    let blocked = try row("blocked")
+    #expect(blocked.stateLine == "Blocked", "an agent asking for somebody still says so")
+    #expect(SidebarModel.details(of: blocked).contains("closes after this turn"))
+  }
+
   @Test("a row a program put in the asks tier says the program wrote its state")
   func programBlockedRowIsMarked() throws {
     let terminal = pane("local", "w1:p1", callsign: "otter")

@@ -203,6 +203,8 @@ pub struct PaneEpisodes {
     pub in_reach: Option<bool>,
     pub compacting_itself: bool,
     pub pending: Vec<i32>,
+    /// Whether the pane closes once its agent rests.
+    pub closes_after_turn: bool,
     pub can: Option<PaneCan>,
     /// The close of this pane it was last reopened after, as its daemon numbers closes. A
     /// reopened pane keeps its id, and this tells it from the pane that closed. None for one

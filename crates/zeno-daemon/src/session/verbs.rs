@@ -415,8 +415,9 @@ impl Session {
         }
     }
 
-    /// Puts what pane `index` has queued to type at its agent's prompt on its record, and tells
-    /// the subscribers when that changed. What is queued is first held to the pane as it is now.
+    /// Puts what pane `index` has queued on its record - what is to be typed at its agent's prompt,
+    /// and whether it closes after the agent's turn - and tells the subscribers when that changed.
+    /// What is queued to type is first held to the pane as it is now.
     pub(super) fn pending_changed(&mut self, index: usize) {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
@@ -426,7 +427,9 @@ impl Session {
             terminal.ready.recheck(&facts);
         }
         terminal.io.set_first_prompt_held(terminal.ready.holds_first_prompt());
-        if pane.record.pending == pending_work(terminal) {
+        if pane.record.pending == pending_work(terminal)
+            && pane.record.closes_after_turn == terminal.close_after_turn.is_some()
+        {
             let name = pane.record.pane.clone();
             self.hand_on_ended(&name);
         } else {

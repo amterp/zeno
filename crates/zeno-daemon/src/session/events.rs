@@ -150,6 +150,7 @@ pub(super) fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_
         r#type: manifests.is_some_and(|manifests| manifests.reads_prompt(agent)),
     });
     record.pending = pending_work(terminal);
+    record.closes_after_turn = terminal.close_after_turn.is_some();
 }
 
 /// Looks once for the crash report of a pane whose record says one is still to come, and writes
@@ -509,6 +510,7 @@ impl Session {
         record.in_reach = live.in_reach;
         record.compacting_itself = live.compacting_itself;
         record.pending.clone_from(&live.pending);
+        record.closes_after_turn = live.closes_after_turn;
         record.can = live.can;
     }
 

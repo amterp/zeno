@@ -1016,6 +1016,7 @@ impl Session {
             by: by.into(),
             linked_author,
         });
+        self.pending_changed(index);
         Reply::done()
     }
 
@@ -1052,10 +1053,12 @@ impl Session {
         let mut again_in = |wait: Duration| {
             look_again = Some(look_again.map_or(wait, |sooner| sooner.min(wait)));
         };
+        let mut dropped = Vec::new();
         let ready = self
             .panes
             .iter_mut()
-            .filter_map(|pane| {
+            .enumerate()
+            .filter_map(|(index, pane)| {
                 let terminal = pane.body.terminal_mut()?;
                 let close = terminal.close_after_turn.as_ref()?;
                 let record = &pane.record;
@@ -1066,6 +1069,7 @@ impl Session {
                     .is_some_and(|(asked, now)| asked != now);
                 if changed || record.harness.is_none() || terminal.io.discards().is_restarting() {
                     terminal.close_after_turn = None;
+                    dropped.push(index);
                     return None;
                 }
                 let rest = record.rest.as_ref()?;
@@ -1080,6 +1084,9 @@ impl Session {
                 Some((record.pane.clone(), close.clone()))
             })
             .collect::<Vec<_>>();
+        for index in dropped {
+            self.pending_changed(index);
+        }
         for (pane, close) in ready {
             let reply = self.close_pane(&pane, &close.by, close.linked_author);
             if reply.outcome == proto::Outcome::Refused {
