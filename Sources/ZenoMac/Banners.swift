@@ -384,13 +384,13 @@ extension View {
 struct MarkdownBlocksView: View {
   let blocks: [Zeno_MarkdownBlock]
 
-  static let codePaddingPt: CGFloat = 6
+  nonisolated static let codePaddingPt: CGFloat = 6
   static let quoteBarWidthPt: CGFloat = 3
   /// How far in from the bar's leading edge a quote's words start.
-  static let quoteIndentPt: CGFloat = 11
+  nonisolated static let quoteIndentPt: CGFloat = 11
 
   /// How wide a code block holding `text` is drawn with no line wrapped.
-  static func codeWidthPt(_ text: String) -> CGFloat {
+  nonisolated static func codeWidthPt(_ text: String) -> CGFloat {
     let font = NSFont.monospacedSystemFont(
       ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
     let lines = text.split(separator: "\n").map {
