@@ -230,15 +230,37 @@
       }
     },
     {
-      "name": "a quote is the blocks inside it",
-      "why": "Agents quote what they are answering; the words matter and the indent does not, so a quote folds into its own blocks rather than adding a block kind.",
+      "name": "a quote holds the blocks inside it",
+      "why": "Agents quote what they are answering. A quote drawn like the words around it reads as the writer's own, so it is a block of its own for the shell to set apart.",
       "given": { "markdown": "> you said this\n\nand I say that" },
       "expect": {
         "blocks": [
-          { "paragraph": [{ "text": "you said this" }] },
+          { "quote": [{ "paragraph": [{ "text": "you said this" }] }] },
           { "paragraph": [{ "text": "and I say that" }] }
         ]
       }
+    },
+    {
+      "name": "a quote inside a quote sits inside it",
+      "why": "An answer to an answer quotes both, and only the nesting says who said which. Anything else a quote holds stays a block in it.",
+      "given": { "markdown": "> > ship it\n>\n> not yet:\n>\n> - tests" },
+      "expect": {
+        "blocks": [
+          {
+            "quote": [
+              { "quote": [{ "paragraph": [{ "text": "ship it" }] }] },
+              { "paragraph": [{ "text": "not yet:" }] },
+              { "list": { "items": [[{ "paragraph": [{ "text": "tests" }] }]] } }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a quote with nothing in it draws nothing",
+      "why": "A bar beside no words would look like a drawing fault.",
+      "given": { "markdown": ">\n\nnext" },
+      "expect": { "blocks": [{ "paragraph": [{ "text": "next" }] }] }
     },
     {
       "name": "HTML is shown as the text it was written as",
@@ -297,6 +319,15 @@
       "given": { "markdown": "one\n**two**  \nthree", "lines": 2 },
       "expect": {
         "blocks": [{ "paragraph": [{ "text": "one\n" }, { "text": "two", "strong": true }] }],
+        "cut": true
+      }
+    },
+    {
+      "name": "the leading lines count the lines of a quote",
+      "why": "A long quote before a short answer would otherwise fill the banner.",
+      "given": { "markdown": "> one\n> two\n> three\n\nno", "lines": 2 },
+      "expect": {
+        "blocks": [{ "quote": [{ "paragraph": [{ "text": "one\ntwo" }] }] }],
         "cut": true
       }
     },
