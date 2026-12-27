@@ -192,6 +192,39 @@ struct OmniBarTests {
   }
 
   @MainActor
+  @Test("a bar left open lists the panes again once their daemon is back", .ownsTheSeam)
+  func listsPanesThatComeBack() throws {
+    _ = NSApplication.shared
+    let previousWindow = Core.windowInFront
+    let zeno = ZenoWindow(
+      renderer: try sharedRenderer(installAsCurrent: false), executable: "/unused")
+    zeno.opened(as: "window-restart-test")
+    defer {
+      Windows.remove(zeno)
+      zeno.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+      zeno.window.delegate = nil
+      zeno.window.close()
+      Core.windowInFront = previousWindow
+    }
+    let picker = offscreenPanel()
+    zeno.omniBar = OmniBar(owner: zeno, picker: picker)
+    var found = [PickerRow(title: "helmet")]
+    picker.onQuery = { _ in found }
+    zeno.showOmniBar(nil)
+    try #require(picker.rows.count == 1)
+
+    found = []
+    zeno.apply(Roster(tabs: []))
+    #expect(picker.rows.isEmpty && !picker.emptyNote.isHidden)
+
+    found = [PickerRow(title: "helmet"), PickerRow(title: "hound")]
+    zeno.apply(Roster(tabs: []))
+    #expect(picker.rows.map(\.title) == ["helmet", "hound"])
+    #expect(picker.emptyNote.isHidden)
+    #expect(picker.selection.index == 0, "Return goes to the first, as when the bar opened")
+  }
+
+  @MainActor
   @Test("opening Find closes the bar and puts the keyboard in its field", .ownsTheSeam)
   func findTakesOver() async throws {
     _ = NSApplication.shared
