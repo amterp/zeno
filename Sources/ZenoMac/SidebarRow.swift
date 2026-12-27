@@ -88,11 +88,6 @@ final class SidebarRowView: NSView {
   private let foldMore = NSTextField(labelWithString: "")
   private var firstKey: KeycapView?
   private var secondKey: KeycapView?
-  /// Whether each column of a caption's chord is reserved, so captions' labels line up down the
-  /// list whether or not one has a press in it. A pane's keycaps sit at the far edge of its first
-  /// line and reserve nothing.
-  private var reservesFirst = false
-  private var reservesSecond = false
   /// The marks at the trailing edge, left to right (`SidebarModel.accessories(of:)`).
   private var marks: [NSView] = []
   /// What `marks` draws, so a row whose marks did not change keeps the views it has.
@@ -838,24 +833,17 @@ final class SidebarRowView: NSView {
   /// group used to recede, and was too faint to find at a glance, which is what a chord is drawn
   /// for. The second press of a chord already begun is the one the next keystroke can make, and is
   /// drawn live.
-  ///
-  /// A caption reserving a column draws no key in it and still advances past it, which is what
-  /// keeps every caption's label on one edge.
   private func draw(
     tabPress first: Int, press second: Int, in row: SidebarModel.Row,
     palette: ChromePalette.Surface
   ) {
-    let hasFirst = SidebarRowView.pressable(first)
-    let hasSecond = SidebarRowView.pressable(second)
-    reservesFirst = hasFirst || row.reservedPresses >= 1
-    reservesSecond = hasSecond || row.reservedPresses >= 2
-    if hasFirst {
+    if SidebarRowView.pressable(first) {
       let key = KeycapView(digit: first)
       key.show(digit: first, live: false, surface: palette)
       addSubview(key)
       firstKey = key
     }
-    if hasSecond {
+    if SidebarRowView.pressable(second) {
       let key = KeycapView(digit: second)
       key.show(digit: second, live: row.isSecondPress, surface: palette)
       addSubview(key)
@@ -965,18 +953,15 @@ final class SidebarRowView: NSView {
       transform: nil)
   }
 
-  /// Where a key column starts, advancing `left` past each column the row reserves.
+  /// Places the keys a caption draws from `left`, advancing it past them to where the label starts.
   private func placeKeys(from left: inout CGFloat) {
+    let keys = [firstKey, secondKey].compactMap { $0 }
     let top = (bounds.height - KeycapView.height) / 2
-    func place(_ key: KeycapView?) {
-      key?.frame = CGRect(x: left, y: top, width: KeycapView.width, height: KeycapView.height)
-      left += KeycapView.width
+    for key in keys {
+      key.frame = CGRect(x: left, y: top, width: KeycapView.width, height: KeycapView.height)
+      left += KeycapView.width + SidebarRowView.keyGap
     }
-    if reservesFirst {
-      place(firstKey)
-      if reservesSecond { left += SidebarRowView.keyGap }
-    }
-    if reservesSecond { place(secondKey) }
+    left += keys.isEmpty ? 2 : 7 - SidebarRowView.keyGap
   }
 
   private func layoutPaneRow(marked: CGRect) {
@@ -1175,8 +1160,7 @@ final class SidebarRowView: NSView {
     // `left`, because a row can carry both: the chord says how to reach the row and the dot says
     // why you would want to.
     var textLeft = left
-    placeKeys(from: &textLeft)
-    if reservesFirst || reservesSecond { textLeft += 7 }
+    if foldControl != nil { placeKeys(from: &textLeft) }
     if dot.superlayer != nil {
       dot.frame = CGRect(
         x: textLeft, y: (bounds.height - SidebarRowView.dotSize) / 2,

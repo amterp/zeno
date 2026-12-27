@@ -244,7 +244,6 @@ struct QuickTerminalTests {
     #expect(roster.panes.isEmpty && roster.hiddenPanes.isEmpty)
     #expect(rows.count == 1)
     #expect(row.kind == .pane(tabPress: 0, press: 0))
-    #expect(row.reservedPresses == 0)
     #expect(row.callsign == "otter")
     #expect(row.taskLine == "Quick Terminal")
     #expect(row.state == "working")

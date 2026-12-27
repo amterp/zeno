@@ -650,12 +650,6 @@ struct SidebarTests {
     let rows = SidebarModel.rows(roster: aWindowOfTwoTabs(armed: false), agents: [:])
 
     #expect(rows.map(\.kind) == twoTabChords)
-    // Two columns on a pane row and one on a caption, whether or not the row fills them. The
-    // rows that carry nothing are scattered through a real list - a pane past the ninth in its
-    // tab, a tab past the ninth - and labels lining up only where a chord happened to exist
-    // would read as a column with holes in it.
-    #expect(rows.filter { $0.isPane }.allSatisfy { $0.reservedPresses == 2 })
-    #expect(rows.filter { $0.isTab }.allSatisfy { $0.reservedPresses == 1 })
     // Nothing is half-typed, so every press is a reference rather than a live keystroke.
     #expect(rows.contains { $0.isSecondPress } == false)
   }
@@ -669,7 +663,6 @@ struct SidebarTests {
     let rows = SidebarModel.rows(roster: aWindowOfTwoTabs(armed: true), agents: [:])
 
     #expect(rows.map(\.kind) == twoTabChords)
-    #expect(rows.filter { $0.isPane }.allSatisfy { $0.reservedPresses == 2 })
 
     // The mark is the whole of the replacement: exactly the named tab's panes say that their
     // second press is the keystroke about to be made, and nothing else in the list does. A
