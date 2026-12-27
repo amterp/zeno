@@ -329,6 +329,19 @@ fn the_chord_goes_on_from_a_conversation_with_messages_below() {
     until_shown("window-1", "h");
 }
 
+/// The shell refuses an event nested past what protobuf reads, so one message quoted sixty deep would
+/// keep every other message of its thread from being drawn too.
+#[test]
+fn a_deeply_quoted_message_leaves_the_rest_of_its_thread_drawn() {
+    let mut open = Open::built();
+    show("window-1");
+    let deep = post(&mut open.control, "a", "@human", &format!("{} so deep", ">".repeat(60)));
+    let after = post(&mut open.control, "b", "@human", "ok to merge?");
+    let rows = until_rows(|rows| rows.iter().any(|row| is_message(row, after)));
+    let row = rows.iter().find(|row| is_message(row, deep)).expect("the deep message is listed");
+    assert!(format!("{row:?}").contains("so deep"), "{row:?}");
+}
+
 /// The thread's end was on screen when the conversation was left, and messages have arrived
 /// below it since.
 #[test]

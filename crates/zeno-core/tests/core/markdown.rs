@@ -40,6 +40,37 @@ fn plain_text_keeps_the_words_and_drops_the_marks() {
     assert_eq!(plain(""), "");
 }
 
+/// Each level of a quote or a list is several of the messages it crosses the seam in, and a reader
+/// refuses one nested too deep, along with everything sent beside it.
+#[test]
+fn containers_stop_nesting_at_a_depth_a_reader_takes_and_keep_their_text() {
+    fn depth(blocks: &[Block]) -> usize {
+        let inner = |block: &Block| match block {
+            Block::Quote(blocks) => 1 + depth(blocks),
+            Block::List(list) => 1 + list.items.iter().map(|item| depth(item)).max().unwrap_or(0),
+            _ => 0,
+        };
+        blocks.iter().map(inner).max().unwrap_or(0)
+    }
+    let steps = |mark: &str, count: usize| {
+        (0..count).map(|step| format!("{}- step {step}\n", mark.repeat(step))).collect::<String>()
+    };
+    for (source, kept) in [
+        (format!("{} deep\n", ">".repeat(60)), vec!["deep".to_string()]),
+        (format!("{} deep\n", "> - ".repeat(60)), vec!["deep".to_string()]),
+        (steps("  ", 60), (0..60).map(|step| format!("step {step}")).collect()),
+        (format!("{} deep\n\nafter\n", ">".repeat(20_000)), vec!["deep".into(), "after".into()]),
+    ] {
+        let blocks = markdown::parse(&source);
+        assert!(depth(&blocks) <= 16, "{} levels", depth(&blocks));
+        let text = markdown::plain(&blocks);
+        for words in kept {
+            assert!(text.contains(&words), "lost {words:?}");
+        }
+    }
+    assert_eq!(depth(&markdown::parse(&steps("  ", 10))), 10, "a list somebody would write");
+}
+
 fn blocks_json(blocks: &[Block]) -> Value {
     Value::Array(blocks.iter().map(block_json).collect())
 }
