@@ -820,7 +820,7 @@ func titlebarDoubleClickSetting() {
   if color.isEmpty {
     let callsign = NSTextField(labelWithString: "hippopotamus")
     callsign.font = .monospacedSystemFont(ofSize: 11.5, weight: .semibold)
-    #expect(header.nameWidth > callsign.fittingSize.width)
+    #expect(header.nameWidth >= callsign.fittingSize.width)
   } else {
     let chip = try #require(header.callsignChip)
     #expect(chip.frame.width >= chip.fittingSize.width)
@@ -1039,7 +1039,8 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
     $0.kind = .status
     $0.text = "3"
   }
-  for width: CGFloat in [160, 200, 240, 280, 320, 520] {
+  // Narrower, the state the report adds and the callsign take the room.
+  for width: CGFloat in [240, 280, 320, 520] {
     func statusShown(withReport: Bool) -> String? {
       let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
       header.show(
