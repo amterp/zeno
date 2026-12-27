@@ -1102,6 +1102,7 @@ fn geometry_of(asked: &proto::LayoutOverlays) -> Geometry {
                 layer: layer_of_message(reserved.layer()),
             })
             .collect(),
+        pane_headers: asked.pane_headers.iter().map(|rect| rect_of(Some(rect))).collect(),
         measured: asked
             .measured
             .iter()

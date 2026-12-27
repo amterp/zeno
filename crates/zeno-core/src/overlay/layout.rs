@@ -234,6 +234,9 @@ pub struct Geometry {
     pub safe_rect: Rect,
     pub targets: Vec<TargetGeometry>,
     pub reserved: Vec<Reserved>,
+    /// Where each pane's header is drawn. A card may cover one; a stack's fold stays clear of them
+    /// while there is room.
+    pub pane_headers: Vec<Rect>,
     pub measured: Vec<(String, Size)>,
     /// Device pixels per point.
     pub backing_scale: f64,

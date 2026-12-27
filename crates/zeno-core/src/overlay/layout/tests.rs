@@ -47,6 +47,7 @@ fn geometry(targets: Vec<TargetGeometry>, measured: &[(&str, f64, f64)]) -> Geom
         safe_rect: SAFE,
         targets,
         reserved: Vec::new(),
+        pane_headers: Vec::new(),
         measured: measured
             .iter()
             .map(|&(id, width_pt, height_pt)| (id.to_string(), Size { width_pt, height_pt }))
@@ -907,6 +908,48 @@ fn the_message_stack_is_not_held_to_the_plugin_budgets() {
         assert_eq!(shown.rect.unwrap().height_pt, 200.0, "{id} is drawn whole");
     }
     assert!(layout.folds.is_empty());
+}
+
+#[test]
+fn a_fold_stands_clear_of_pane_headers() {
+    let cases = [
+        // Every card folded: the pill would stand in the window's corner, over a header.
+        (Position::TopRight, 900.0, Rect::new(500.0, 0.0, 500.0, 24.0)),
+        // One card shown, and the pill under it would land on the header of a lower pane.
+        (Position::TopRight, 200.0, Rect::new(500.0, 230.0, 500.0, 24.0)),
+        // A bottom pane too short to keep its header out of the corner.
+        (Position::BottomRight, 900.0, Rect::new(500.0, 750.0, 500.0, 24.0)),
+    ];
+    for (position, height_pt, header) in cases {
+        let mut measured =
+            geometry(vec![], &[("a", 380.0, height_pt), ("b", 380.0, 700.0), ("c", 380.0, 700.0)]);
+        if height_pt > SAFE.height_pt {
+            // An omni bar over the corner's column folds every message.
+            measured
+                .reserved
+                .push(Reserved { rect: Rect::new(300.0, 72.0, 400.0, 660.0), layer: Layer::Sheet });
+        }
+        measured.pane_headers = vec![header];
+        let cards = [("a", 3), ("b", 2), ("c", 1)]
+            .map(|(id, sequence)| at(message(id, sequence), position));
+        let layout = place(&measured, &cards);
+        assert_eq!(layout.folds.len(), 1, "{position:?}");
+        let fold = &layout.folds[0];
+        assert!(!fold.rect.overlaps(&header), "{position:?}: {:?} covers {header:?}", fold.rect);
+        assert!(measured.safe_rect.contains(&fold.rect), "{position:?}: {:?}", fold.rect);
+    }
+}
+
+#[test]
+fn a_fold_covers_a_header_rather_than_vanish() {
+    let mut measured = geometry(vec![], &[("a", 380.0, 500.0)]);
+    measured.safe_rect = Rect::new(0.0, 0.0, 1000.0, 60.0);
+    measured
+        .reserved
+        .push(Reserved { rect: Rect::new(0.0, 40.0, 1000.0, 20.0), layer: Layer::Sheet });
+    measured.pane_headers = vec![Rect::new(0.0, 0.0, 1000.0, 24.0)];
+    let layout = place(&measured, &[message("a", 1)]);
+    assert_eq!(layout.folds.len(), 1, "the count is the only sign of the message");
 }
 
 #[test]

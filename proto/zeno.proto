@@ -6182,6 +6182,9 @@ message LayoutOverlays {
   // order they stand from the stack's corner. The core places them in the `[message_banners]`
   // stack at the messages layer, beside whatever plugin cards share that corner.
   repeated string message_cards = 10;
+  // Where each pane's header is drawn. The pill of a folded stack stays clear of them while there
+  // is room, so that the header's state can be read.
+  repeated OverlayRect pane_headers = 11;
 }
 
 message OverlayRect {
