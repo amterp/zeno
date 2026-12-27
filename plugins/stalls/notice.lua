@@ -96,6 +96,9 @@ local function why(held, work_ms, short)
     end
     return says
   end
+  if not held.woken and zeno.group(held.group).paused then
+    return "the group is paused; resuming it wakes the agent"
+  end
   if held.woken then return "it was rung, and has neither read it nor gone to work" end
   return "it was rung again, and still has not read it"
 end

@@ -1864,6 +1864,20 @@ impl Messages {
             || self.rung.iter().any(|rung| rung.is_for(name, group))
     }
 
+    /// Whether a wake for `name` about `group` is on its way to an agent at work, rather than
+    /// waiting for it to be idle. A look takes in hand only a wake it may ring now.
+    fn rings_at_work(&self, name: &str, group: &str) -> bool {
+        self.in_hand.contains(&(name.to_string(), group.to_string()))
+            || self
+                .pending
+                .iter()
+                .chain(self.initial_rings.iter().flat_map(|request| &request.wakes))
+                .chain(self.rung.iter().map(doorbell::Rung::wake))
+                .any(|wake| {
+                    wake.name == name && wake.notice.group == group && doorbell::is_urgent(wake)
+                })
+    }
+
     /// A wake that `wake` is left to while a doorbell look has it in hand, told by what held it at
     /// the look before, which is still recorded: nothing has been rung yet, and the look most
     /// likely finds the same again. Nothing when no look holds it, when it was rung already, or
