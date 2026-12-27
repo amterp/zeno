@@ -701,6 +701,7 @@ impl Default for Holding {
 pub struct Closed {
     pub by: Vec<String>,
     pub at_ms: u64,
+    pub callsign: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

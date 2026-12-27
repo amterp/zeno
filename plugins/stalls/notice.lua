@@ -106,8 +106,8 @@ end
 local function subject(held, short)
   local member = held.member
   local pane = held.pane and zeno.pane(held.pane)
-  local callsign = pane and pane.callsign
-  if callsign and not pane.owned and pane.source then
+  local callsign = pane and pane.callsign or held.closed and held.closed.callsign
+  if pane and callsign and not pane.owned and pane.source then
     for _, machine in ipairs(zeno.machines()) do
       if machine.daemon == pane.source.daemon then
         callsign = callsign .. "@" .. machine.name
