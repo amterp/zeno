@@ -271,6 +271,55 @@ struct PaneHeaderTests {
     #expect(header.bounds.contains(state.frame))
   }
 
+  @Test(
+    "a narrow header shows its callsign and state whole while both fit",
+    arguments: [190.0, 200.0, 240.0], ["", "cyan"])
+  func aNarrowHeaderShowsWhoAndWhat(width: CGFloat, color: String) throws {
+    let status = Zeno_PaneDecoration.with {
+      $0.kind = .status
+      $0.text = "no tests yet"
+    }
+    let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+    header.show(
+      testHeaderRow(
+        "w1:p1", state: "done", since: 5, tabPress: 1, press: 2, callsign: "lake",
+        givenName: "Long pane title", color: color, decorations: [status]))
+    header.layout()
+
+    let labels = header.subviews.compactMap { $0 as? NSTextField }
+    let state = try #require(labels.first { $0.stringValue == "Done <1m" })
+    #expect(state.frame.width >= state.fittingSize.width)
+    let callsign: NSView
+    if color.isEmpty {
+      callsign = try #require(labels.first { $0.stringValue.hasPrefix("lake") })
+      let whole = NSTextField(labelWithString: "lake")
+      whole.font = .monospacedSystemFont(ofSize: 11.5, weight: .semibold)
+      #expect(callsign.frame.width >= whole.fittingSize.width)
+      if width == 190 { #expect(header.shownName == "lake", "no ellipsis beside a whole callsign") }
+    } else {
+      let chip = try #require(header.callsignChip)
+      #expect(chip.frame.width >= chip.fittingSize.width)
+      callsign = chip
+    }
+    #expect(callsign.frame.maxX <= state.frame.minX)
+    #expect(header.bounds.contains(state.frame))
+  }
+
+  @Test("a header too narrow for the time a state has held shows the state's word without it")
+  func aNarrowerHeaderDropsTheAge() throws {
+    let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 150, height: 24))
+    header.show(
+      testHeaderRow(
+        "w1:p1", state: "done", since: 5, tabPress: 1, press: 2, callsign: "lake"))
+    header.layout()
+    #expect(header.shownName == "lake")
+    #expect(header.shownStateWord == "Done")
+
+    header.frame.size.width = 300
+    header.layout()
+    #expect(header.shownStateWord == "Done <1m")
+  }
+
   @Test("a calm pane's header has no word and no tint, only where it is")
   func aCalmHeader() {
     let header = header(row: testHeaderRow("w1:p1", state: "working", since: 300, press: 4)).header
