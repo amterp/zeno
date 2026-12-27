@@ -324,6 +324,30 @@ struct NeedsYouTests {
     #expect(!done.showsTint)
   }
 
+  @Test("a card with a long callsign keeps its whole state word and gives up the age first")
+  func aLongCallsignLeavesTheStateWhole() throws {
+    func shown(width: CGFloat) throws -> (word: String, isWhole: Bool, titleIsWhole: Bool) {
+      let card = NeedsYouCardView(frame: NSRect(x: 0, y: 0, width: width, height: 60))
+      card.show(
+        cards(
+          [entry("blocked", pane: "w1:p1", since: 720, callsign: "hippopotamus")],
+          roster: roster([p1]), agents: agents)[0])
+      card.layout()
+      let labels = card.subviews.compactMap { $0 as? NSTextField }
+      let word = try #require(labels.first { $0.stringValue == card.shownWord })
+      let title = try #require(labels.first { $0.stringValue == "hippopotamus" })
+      #expect(word.frame.minX >= title.frame.maxX)
+      return (
+        card.shownWord, word.frame.width >= word.fittingSize.width,
+        title.frame.width >= title.fittingSize.width
+      )
+    }
+
+    #expect(try shown(width: 300) == ("Blocked 12m", true, true))
+    #expect(try shown(width: 250) == ("Blocked", true, true))
+    #expect(try shown(width: 200) == ("Blocked", true, false), "the callsign is cut last")
+  }
+
   @Test("a group card draws no state icon and its message's start")
   func aGroupCard() throws {
     let list = sidebar(
