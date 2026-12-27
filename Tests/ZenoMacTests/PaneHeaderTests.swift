@@ -19,7 +19,8 @@ func testHeaderRow(
   directory: String = "/Users/me/src/zeno", context: Float? = nil, subtitle: String = "",
   now: Date = epoch, color: String = "", decorations: [Zeno_PaneDecoration] = [],
   programStatus: [PaneAgent.ProgramStatus] = [], displayedProgram: String? = nil,
-  terminalProgress: PaneAgent.Progress? = nil, agent harness: String = "claude"
+  terminalProgress: PaneAgent.Progress? = nil, agent harness: String = "claude",
+  closing: Bool = false
 ) -> SidebarModel.Row {
   let pane = Roster.Pane(
     key: PaneKey(daemon: "local", pane: id), place: press, tabPress: tabPress, press: press,
@@ -35,6 +36,7 @@ func testHeaderRow(
   agent.programStatus = programStatus
   agent.displayProgramStatusID = displayedProgram
   agent.progress = terminalProgress
+  agent.closesAfterTurn = closing
   return SidebarModel.paneRow(
     pane, in: "w1:t1", agent: agent, now: now, presses: (tabPress, press), onScreen: true)
 }
@@ -397,6 +399,20 @@ struct PaneHeaderTests {
     // An unnamed pane's name is its directory and harness already.
     let unnamed = header(row: testHeaderRow("w1:p1", directory: "/src/stage-manager")).header
     #expect(!unnamed.showsDirectory)
+  }
+
+  @Test("a named pane's header leaves its directory out while the pane is about to close")
+  func noDirectoryWhileClosing() {
+    func row(closing: Bool) -> SidebarModel.Row {
+      testHeaderRow(
+        "w1:p1", givenName: "My storage", directory: "/src/stage-manager", closing: closing)
+    }
+    let drawn = header(row: row(closing: true)).header
+    #expect(!drawn.showsDirectory)
+
+    drawn.show(row(closing: false))
+    drawn.layout()
+    #expect(drawn.showsDirectory)
   }
 
   @Test("a header gives up its directory and then its context bar as it narrows")
