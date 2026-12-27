@@ -8,10 +8,9 @@
 //! would have to guess them again. The tree names no platform type, and crosses the seam as
 //! protobuf.
 //!
-//! It holds only what a message needs - paragraphs, lists, code blocks, tables, and runs of text
-//! that are emphasized, strong, code or a link - so everything else CommonMark can say is folded
-//! into those: a heading is a strong paragraph, a quote is the blocks inside it, HTML is the
-//! text it was written as.
+//! It holds only what a message needs - paragraphs, lists, quotes, code blocks, tables, and runs of
+//! text that are emphasized, strong, code or a link - so everything else CommonMark can say is folded
+//! into those: a heading is a strong paragraph, HTML is the text it was written as.
 //!
 //! A line break in the source is one in the message, where `CommonMark` would join the lines: an
 //! agent that lists four things on four lines means four lines. A Markdown canvas is a document
@@ -26,6 +25,7 @@ pub enum Block {
     List(List),
     Code(Code),
     Table(Table),
+    Quote(Vec<Block>),
 }
 
 /// The most columns a table is drawn with. A pane or a banner leaves each column of a wider one
@@ -101,6 +101,7 @@ fn plain_block(block: &Block) -> String {
     match block {
         Block::Paragraph(runs) => plain_runs(runs),
         Block::Code(code) => code.text.clone(),
+        Block::Quote(blocks) => plain(blocks),
         Block::Table(table) => {
             let row = |row: &Vec<Vec<Run>>| {
                 row.iter().map(|cell| plain_runs(cell)).collect::<Vec<_>>().join(" | ")
@@ -143,6 +144,7 @@ fn take_blocks(blocks: &[Block], budget: &mut usize) -> Vec<Block> {
                 *budget -= taken;
                 kept.push(Block::Table(Table { rows: table.rows[..taken].to_vec() }));
             }
+            Block::Quote(blocks) => kept.push(Block::Quote(take_blocks(blocks, budget))),
             Block::List(list) => {
                 let mut items = Vec::new();
                 for item in &list.items {
@@ -190,7 +192,8 @@ fn take_runs(runs: &[Run], budget: &mut usize) -> Vec<Run> {
     kept
 }
 
-/// Where blocks are being collected: the message itself, or a list item inside it.
+/// Where blocks are being collected: the message itself, or a list item or a quote inside
+/// it.
 #[derive(Debug)]
 enum Frame {
     Blocks(Vec<Block>),
@@ -265,7 +268,7 @@ impl Builder {
                 self.close_paragraph();
                 self.frames.push(Frame::List { start, items: Vec::new() });
             }
-            Tag::Item => {
+            Tag::Item | Tag::BlockQuote(_) => {
                 self.close_paragraph();
                 self.frames.push(Frame::Blocks(Vec::new()));
             }
@@ -295,6 +298,14 @@ impl Builder {
                     run.text.truncate(run.text.trim_end_matches('\n').len());
                 }
                 self.close_paragraph();
+            }
+            TagEnd::BlockQuote(_) => {
+                self.close_paragraph();
+                if let Some(Frame::Blocks(blocks)) = self.frames.pop()
+                    && !blocks.is_empty()
+                {
+                    self.push_block(Block::Quote(blocks));
+                }
             }
             TagEnd::Heading(_) => {
                 self.close_paragraph();

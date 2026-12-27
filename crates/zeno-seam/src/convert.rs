@@ -630,6 +630,9 @@ pub(crate) fn markdown(blocks: &[Block]) -> Vec<proto::MarkdownBlock> {
                         .map(|item| proto::MarkdownItem { blocks: markdown(item) })
                         .collect(),
                 }),
+                Block::Quote(blocks) => {
+                    Kind::Quote(proto::MarkdownQuote { blocks: markdown(blocks) })
+                }
                 Block::Code(code) => Kind::Code(proto::MarkdownCode {
                     language: code.language.clone(),
                     text: code.text.clone(),

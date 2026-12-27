@@ -254,6 +254,35 @@ struct ConversationLookTests {
     #expect(rect.height >= 16, "visible message height was \(rect.height)")
   }
 
+  private func size(of view: some View) -> CGSize {
+    NSHostingView(rootView: view.inPaneLook(PaneLookBoard.shared)).fittingSize
+  }
+
+  @Test("a quote is set in behind a bar, and a quote inside it further")
+  func quotesAreSetIn() {
+    let words = Self.prose("Ship it on Friday.")
+    func quoted(_ blocks: [Zeno_MarkdownBlock]) -> Zeno_MarkdownBlock {
+      var block = Zeno_MarkdownBlock()
+      block.quote.blocks = blocks
+      return block
+    }
+    let plain = size(of: MarkdownBlocksView(blocks: [words]))
+    let once = size(of: MarkdownBlocksView(blocks: [quoted([words])]))
+    let twice = size(of: MarkdownBlocksView(blocks: [quoted([quoted([words])])]))
+    #expect(once.width - plain.width == MarkdownBlocksView.quoteIndentPt)
+    #expect(twice.width - once.width == MarkdownBlocksView.quoteIndentPt)
+    #expect(twice.height == plain.height)
+    #expect(MarkdownBlocksView.quoteBarWidthPt < MarkdownBlocksView.quoteIndentPt)
+  }
+
+  private static func prose(_ text: String) -> Zeno_MarkdownBlock {
+    var run = Zeno_MarkdownRun()
+    run.text = text
+    var block = Zeno_MarkdownBlock()
+    block.paragraph.runs = [run]
+    return block
+  }
+
   @Test("a code block draws without language hyphenation when wrapping long tokens")
   func codeBlockDisablesHyphenation() throws {
     let sample = "https://example.com/very_long_unbroken_identifier_for_testing_wrapping"
