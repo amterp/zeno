@@ -1381,6 +1381,19 @@ fn canvas_scripts_is_refused_with_the_key_that_replaced_it() {
     assert!(both.unwrap_err().contains("replaced by `canvas_policy`"));
 }
 
+/// A key that was replaced has a refusal of its own, so neither the list of keys nor the guess at
+/// a misspelling may send anybody to it.
+#[test]
+fn the_keys_listed_for_an_unknown_one_are_all_ones_zeno_reads() {
+    for typed in ["canvas_script", "numbered_chord", "fonts"] {
+        let refused = config::parse(&format!("{typed} = true\n")).unwrap_err();
+        assert!(refused.contains("Known keys here: "), "{refused}");
+        for retired in ["canvas_scripts", "numbered_chords"] {
+            assert!(!refused.contains(retired), "{typed} offers `{retired}`: {refused}");
+        }
+    }
+}
+
 #[test]
 fn open_urls_defaults_to_allow_and_refuses_unknown_values() {
     assert_eq!(config::parse("").unwrap().open_urls, config::OpenUrls::Allow);
