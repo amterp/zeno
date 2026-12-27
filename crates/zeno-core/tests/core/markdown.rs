@@ -35,6 +35,7 @@ fn plain_text_keeps_the_words_and_drops_the_marks() {
     assert_eq!(plain("- one\n- *two*\n\n3. three\n4. four"), "• one\n• two\n3. three\n4. four");
     assert_eq!(plain("```sh\nls\npwd\n```"), "ls\npwd");
     assert_eq!(plain("| a | b |\n|---|---|\n| 1 | **2** |"), "a | b\n1 | 2");
+    assert_eq!(plain("one\ntwo\n\n> said\n> > before"), "one\ntwo\nsaid\nbefore");
     assert_eq!(plain("2 * 3 * 4"), "2 * 3 * 4");
     assert_eq!(plain(""), "");
 }

@@ -162,7 +162,7 @@ struct NeedsYouTests {
     let made = cards(
       [
         entry("blocked", pane: "w1:p1", since: 1), entry("stuck", pane: "w1:p2", since: 1),
-        entry("message", group: "g", preview: "start of the latest message"),
+        entry("message", group: "g", preview: "start of\nthe latest message"),
       ], roster: roster([p1, p2]), agents: agents)
     #expect(made.map(\.detail) == ["Which dirs?", "", "start of the latest message"])
   }

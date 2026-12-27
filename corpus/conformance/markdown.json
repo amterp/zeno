@@ -117,10 +117,26 @@
       }
     },
     {
-      "name": "a soft break is a space and a hard break is a newline",
-      "why": "Agents wrap their source at a width the reader's view does not share, so a single newline must not break the line. Two trailing spaces or a backslash is the writer asking for a break, and gets one.",
+      "name": "every line break in a message is kept",
+      "why": "A message is written like a chat line: whoever breaks a line, without the two trailing spaces Markdown asks for, means it. A short list written without markers would otherwise read as one sentence. A message wrapped by hand keeps its wrapping too, which reads worse in a narrow pane but loses nothing.",
       "given": { "markdown": "one\ntwo  \nthree" },
-      "expect": { "blocks": [{ "paragraph": [{ "text": "one two\nthree" }] }] }
+      "expect": { "blocks": [{ "paragraph": [{ "text": "one\ntwo\nthree" }] }] }
+    },
+    {
+      "name": "a line break inside a list item is kept without the source's indent",
+      "why": "The second line of an item is indented in the source only to say that it belongs to the item, which the shell shows by where it draws the text.",
+      "given": { "markdown": "- one\n  *two*" },
+      "expect": {
+        "blocks": [
+          {
+            "list": {
+              "items": [
+                [{ "paragraph": [{ "text": "one\n" }, { "text": "two", "emphasis": true }] }]
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "name": "paragraphs are separate blocks",
@@ -231,6 +247,17 @@
       "expect": { "blocks": [{ "paragraph": [{ "text": "a <b>tag</b> here" }] }] }
     },
     {
+      "name": "lines of HTML stay lines",
+      "why": "A message that starts with a tag is a block of HTML to Markdown, whose lines are kept like any others.",
+      "given": { "markdown": "<ul>\n<li>one</li>\n</ul>\n\nnext" },
+      "expect": {
+        "blocks": [
+          { "paragraph": [{ "text": "<ul>\n<li>one</li>\n</ul>" }] },
+          { "paragraph": [{ "text": "next" }] }
+        ]
+      }
+    },
+    {
       "name": "an image is its alt text, linked to the image",
       "why": "A banner draws no images; the description and where to find it are what is left.",
       "given": { "markdown": "![the graph](https://example.com/g.png)" },
@@ -265,9 +292,9 @@
       }
     },
     {
-      "name": "the leading lines stop inside a paragraph at a hard break",
-      "why": "A line is what the source shows on one line, so a paragraph of hard-broken lines is cut between them.",
-      "given": { "markdown": "one  \n**two**  \nthree", "lines": 2 },
+      "name": "the leading lines stop inside a paragraph at a line break",
+      "why": "A line is what the source shows on one line, so a paragraph of several lines is cut between them.",
+      "given": { "markdown": "one\n**two**  \nthree", "lines": 2 },
       "expect": {
         "blocks": [{ "paragraph": [{ "text": "one\n" }, { "text": "two", "strong": true }] }],
         "cut": true
