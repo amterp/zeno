@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "a-busy-ssh-machine-s",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "yes",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3OwllVfLj",
+      "body": "blocks_stable=yes because the definition counts a failed upgrade. The same refusal was seen on 0.38.1-dev (a_3OHCSYs1g), so 0.39.2, the stable release, probably has it too; that was not checked. Agent-approved under the first test: it fixes a defect.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798395971972
+    }
+  ],
+  "created_at_millis": 1798395965384,
+  "creator": "Alexander Terp",
+  "description": "On 2026-12-27 an SSH machine (Linux x86_64, 16 threads, load about 32) running 0.40.0 refused the handover to 0.40.1 four times in 18 minutes, each time with \"this daemon's plugins did not stop within 5 s to hand their state over\". It has 11 helper panes whose parents are on the Mac, all at work. Nothing was lost: the old daemon went on serving every pane.\n\n0.40.0 already holds the fix for a_3OHCSYs1g (ef3c52bb2), so that was not the whole cause.\n\nMeasured there after the fourth refusal: the plugins thread at about 70% of a core, and 108 minutes of CPU in the day the daemon has been up. Before each of the last three tries `zeno plugin status` answered within 20 s, so the thread was working and not stuck. No refusal named a handler.\n\nNot measured: how long the queue was when the handover was asked for. a_3OLxy9Fi4 suspects the cost of the snapshot of every pane, group and message built for each handler. If that is right, the same work explains both.\n\nImpact: a machine that is always busy never gets the new version unless its agents rest or its daemon is restarted, which ends them.\n\nDone when a daemon under this load hands over at the first request, for example by handing the waiting observations to the new daemon instead of working through them first.",
+  "id": "a_3Owladj4A",
+  "position": "b4X",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.0"
+  ],
+  "title": "A busy SSH machine's daemon still cannot be handed over, because its plugins do not stop within 5 s",
+  "type": "bug",
+  "updated_at_millis": 1798395971972,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798395965384}
+  ]
+}
