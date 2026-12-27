@@ -2526,11 +2526,15 @@ fn no_such_daemon(window: WindowId, daemon: &DaemonId) -> Response {
             attached.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
         )
     };
+    let unattached = if session::is_configured(daemon) {
+        " This window is not attached to that machine yet."
+    } else {
+        ""
+    };
     Response::failure(format!(
         "this window is following no daemon called {daemon}, so nothing was done - {held}. A \
          machine's name is the `id` of its `[[daemon]]` block and is what `zeno window` \
-         prints beside it. A block added since this window launched is not attached until it \
-         is relaunched."
+         prints beside it.{unattached}"
     ))
 }
 

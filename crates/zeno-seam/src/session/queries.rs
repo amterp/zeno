@@ -170,6 +170,12 @@ pub(crate) fn is_attaching(daemon: &DaemonId) -> bool {
     !is_following(daemon) && poison::lock(&ATTACHES, "attaches").under_way.contains(daemon)
 }
 
+/// Whether the config file names this daemon.
+pub(crate) fn is_configured(daemon: &DaemonId) -> bool {
+    let configured = poison::lock(&startup::CONFIGURED_DAEMONS, "settings");
+    configured.iter().flatten().any(|named| named.id == *daemon)
+}
+
 /// Whether a daemon is being attached and has not yet failed to be: one worth waiting for.
 fn on_its_first_attempt(daemon: &DaemonId) -> bool {
     is_attaching(daemon) && !poison::lock(&ATTACHES, "attaches").failed_once.contains(daemon)
