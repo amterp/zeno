@@ -35,6 +35,11 @@ pub enum Block {
 /// too little room to read, or none, so its rows are lines of text instead.
 const MAX_TABLE_COLUMNS: usize = 8;
 
+/// The most lists and quotes one block may be inside. Each is up to three of the messages it crosses
+/// the seam in, and a protobuf reader refuses anything nested past 100, with all that came beside
+/// it.
+const MAX_CONTAINER_DEPTH: usize = 16;
+
 /// A table's rows from the top, the first its header, each with as many cells as the header.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Table {
@@ -248,6 +253,9 @@ struct Builder<'a> {
     /// The soft breaks in `runs`, each by its run and where in the run's text it is.
     soft_breaks: Vec<(usize, usize)>,
     frames: Vec<Frame>,
+    /// How many lists and quotes are open. One past [`MAX_CONTAINER_DEPTH`] has no frame, so its
+    /// blocks go into the container around it.
+    depth: usize,
     /// The paragraph being written, opened by the first inline text when the source has no
     /// paragraph around it, as a tight list item's text does.
     runs: Option<Vec<Run>>,
@@ -322,11 +330,17 @@ impl Builder<'_> {
             }
             Tag::List(start) => {
                 self.close_paragraph();
-                self.frames.push(Frame::List { start, items: Vec::new() });
+                self.depth += 1;
+                self.push_frame(Frame::List { start, items: Vec::new() });
             }
-            Tag::Item | Tag::BlockQuote(_) => {
+            Tag::BlockQuote(_) => {
                 self.close_paragraph();
-                self.frames.push(Frame::Blocks(Vec::new()));
+                self.depth += 1;
+                self.push_frame(Frame::Blocks(Vec::new()));
+            }
+            Tag::Item => {
+                self.close_paragraph();
+                self.push_frame(Frame::Blocks(Vec::new()));
             }
             Tag::Table(_) => {
                 self.close_paragraph();
@@ -357,11 +371,12 @@ impl Builder<'_> {
             }
             TagEnd::BlockQuote(_) => {
                 self.close_paragraph();
-                if let Some(Frame::Blocks(blocks)) = self.frames.pop()
+                if let Some(Frame::Blocks(blocks)) = self.pop_frame()
                     && !blocks.is_empty()
                 {
                     self.push_block(Block::Quote(blocks));
                 }
+                self.depth -= 1;
             }
             TagEnd::Heading(_) => {
                 self.close_paragraph();
@@ -369,7 +384,7 @@ impl Builder<'_> {
             }
             TagEnd::Item => {
                 self.close_paragraph();
-                if let Some(Frame::Blocks(blocks)) = self.frames.pop()
+                if let Some(Frame::Blocks(blocks)) = self.pop_frame()
                     && let Some(Frame::List { items, .. }) = self.frames.last_mut()
                 {
                     items.push(blocks);
@@ -377,9 +392,10 @@ impl Builder<'_> {
             }
             TagEnd::List(_) => {
                 self.close_paragraph();
-                if let Some(Frame::List { start, items }) = self.frames.pop() {
+                if let Some(Frame::List { start, items }) = self.pop_frame() {
                     self.push_block(Block::List(List { start, items }));
                 }
+                self.depth -= 1;
             }
             TagEnd::TableHead => self.headings = self.headings.saturating_sub(1),
             TagEnd::TableCell => {
@@ -491,6 +507,17 @@ impl Builder<'_> {
         if let Some(runs) = self.runs.take().filter(|runs| !runs.is_empty()) {
             self.push_block(Block::Paragraph(runs));
         }
+    }
+
+    fn push_frame(&mut self, frame: Frame) {
+        if self.depth <= MAX_CONTAINER_DEPTH {
+            self.frames.push(frame);
+        }
+    }
+
+    /// The innermost open container's frame, if it was given one.
+    fn pop_frame(&mut self) -> Option<Frame> {
+        (self.depth <= MAX_CONTAINER_DEPTH).then(|| self.frames.pop()).flatten()
     }
 
     fn push_block(&mut self, block: Block) {
