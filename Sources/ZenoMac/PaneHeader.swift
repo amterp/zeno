@@ -666,7 +666,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     place(name, x: left, width: nameWidth)
     identityMaxX =
       movesWindow
-      ? (nameWidth > 0 ? left + nameWidth : left - 5)
+      ? (nameWidth > 0 && !name.isHidden ? left + nameWidth : left - 5)
       : right
   }
 
