@@ -250,6 +250,9 @@ Zeno's principles, adapted to that evidence:
   than half its allowance adds a line of JSON to `target/gate/slow-waits-<uuid>.jsonl`, and every run, green or
   red, ends with the worst ten. `zeno_harness::until` and the harness's other waits do it, and so does the Swift
   tests' `until`. It fails nothing.
+- **No test shows a window or takes the keyboard.** `Tests/KeepsWindowsHidden` replaces the AppKit methods that would,
+  as the test bundle loads: a window ordered in says it is visible, a sheet is attached to its host, and neither reaches
+  the screen. `ZENO_GUI_TESTS=1`, which `./dev --contract` sets, leaves AppKit as it is.
 - **Tiered by what a tier can reach, not by what it fakes.** Most of the core is pure - a keymap, a fold over
   events, a byte-stream parser - and needs no daemon in any tier, so those stay microseconds. Tests that need a
   daemon spawn one and stay in the default gate, because 25 ms is not a tier boundary. What remains genuinely out

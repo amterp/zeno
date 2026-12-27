@@ -87,10 +87,14 @@ let package = Package(
     // by handing its output to the real libghostty and reading back what it made of it, which
     // needs the C API in the test's own scope. No surface, no GPU - just a config handle.
     .testTarget(
-      name: "ZenoMacTests", dependencies: ["ClaimsMainEventLoop", "ZenoMac", "GhosttyKit"],
+      name: "ZenoMacTests",
+      dependencies: ["ClaimsMainEventLoop", "KeepsWindowsHidden", "ZenoMac", "GhosttyKit"],
       exclude: drawsTheUIMap ? [] : ["UIMap"]),
     .target(
       name: "ClaimsMainEventLoop", path: "Tests/ClaimsMainEventLoop",
       linkerSettings: [.linkedFramework("Carbon")]),
+    .target(
+      name: "KeepsWindowsHidden", path: "Tests/KeepsWindowsHidden",
+      linkerSettings: [.linkedFramework("AppKit")]),
   ]
 )
