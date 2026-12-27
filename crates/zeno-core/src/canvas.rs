@@ -445,7 +445,7 @@ pub fn render(document: &CanvasDocument, mode: CanvasPolicyMode) -> Result<Canva
     let mut url = None;
     let html = match document.kind {
         CanvasDocumentKind::Markdown => {
-            let source = from_utf8(&document.bytes)?;
+            let source = after_front_matter(from_utf8(&document.bytes)?);
             let options = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
             let mut page = page_start(&document.title, MARKDOWN_STYLE);
             html::push_html(
@@ -483,6 +483,42 @@ pub fn render(document: &CanvasDocument, mode: CanvasPolicyMode) -> Result<Canva
         CanvasDocumentKind::Url => url_refusal_page(&document.title, mode),
     };
     Ok(CanvasPage { html, url, policy })
+}
+
+/// `source` without the YAML front matter it opens with, if it does: fields between two `---`
+/// lines, the first of them the document's first line. A line that is not YAML makes the `---`
+/// above it a rule, so no prose is hidden.
+fn after_front_matter(source: &str) -> &str {
+    let is_fence = |line: &str| line.trim_end() == "---";
+    let mut lines = source.split_inclusive('\n');
+    let Some(first) = lines.next() else { return source };
+    if !is_fence(first.trim_start_matches('\u{feff}')) {
+        return source;
+    }
+    let mut read_bytes = first.len();
+    let mut has_field = false;
+    for line in lines {
+        read_bytes += line.len();
+        if is_fence(line) {
+            return if has_field { &source[read_bytes..] } else { source };
+        }
+        let field = is_yaml_field(line);
+        let within_a_field = line.trim().is_empty() || line.starts_with([' ', '\t', '-']);
+        if !(field || line.starts_with('#') || (has_field && within_a_field)) {
+            return source;
+        }
+        has_field |= field;
+    }
+    source
+}
+
+/// Whether `line` is `key: value` or `key:`, the key a single word.
+fn is_yaml_field(line: &str) -> bool {
+    line.split_once(':').is_some_and(|(key, value)| {
+        !key.is_empty()
+            && key.chars().all(|letter| letter.is_alphanumeric() || "_-.".contains(letter))
+            && (value.is_empty() || value.starts_with(char::is_whitespace))
+    })
 }
 
 /// Why `mode` keeps a URL canvas from loading, for whoever asked to open or write one.
