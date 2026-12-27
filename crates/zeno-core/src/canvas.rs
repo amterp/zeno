@@ -497,35 +497,37 @@ fn after_front_matter(source: &str) -> &str {
         return source;
     }
     let mut read_bytes = first.len();
-    let mut open_field = None;
+    let mut has_field = false;
+    let mut may_nest = false;
+    // How far the field whose text is being read is indented.
+    let mut text_of: Option<usize> = None;
     let mut after_blank = false;
     for line in lines {
         read_bytes += line.len();
         if is_fence(line) {
-            return if open_field.is_some() && !after_blank {
-                &source[read_bytes..]
-            } else {
-                source
-            };
+            return if has_field && !after_blank { &source[read_bytes..] } else { source };
         }
-        let is_blank = line.trim().is_empty();
-        let is_indented = line.starts_with([' ', '\t']);
-        let is_item = line.trim_start().starts_with("- ");
-        let belongs = if is_blank || after_blank {
-            open_field == Some(FieldValue::TextBelow) && (is_blank || is_indented)
-        } else if let Some(value) = field_value(line) {
-            open_field = Some(value);
-            true
-        } else if is_item {
-            open_field == Some(FieldValue::Below)
-                || (open_field == Some(FieldValue::TextBelow) && is_indented)
-        } else {
-            line.starts_with('#') || (is_indented && open_field.is_some())
-        };
-        if !belongs {
+        let text = line.trim_start();
+        let indent = line.len() - text.len();
+        if text_of.is_some_and(|field| text.is_empty() || indent > field) {
+            after_blank = text.is_empty();
+            continue;
+        }
+        if text.is_empty() || after_blank {
             return source;
         }
-        after_blank = is_blank;
+        text_of = None;
+        match field_value(text) {
+            Some(value) if indent == 0 || may_nest => {
+                has_field = true;
+                if indent == 0 {
+                    may_nest = value == FieldValue::Below;
+                }
+                text_of = (value == FieldValue::TextBelow).then_some(indent);
+            }
+            None if line.starts_with('#') || (may_nest && text.starts_with("- ")) => {}
+            _ => return source,
+        }
     }
     source
 }
@@ -533,11 +535,12 @@ fn after_front_matter(source: &str) -> &str {
 /// Where a front matter field's value is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FieldValue {
-    /// After the colon, where indented lines may go on with it.
+    /// After the colon.
     Beside,
     /// On the lines below, as a list or as fields of its own.
     Below,
-    /// On the indented lines below, as text that may hold blank lines: `key: |` or `key: >`.
+    /// On the lines below that are indented further, as text that may say anything and hold blank
+    /// lines: `key: |` or `key: >`.
     TextBelow,
 }
 
