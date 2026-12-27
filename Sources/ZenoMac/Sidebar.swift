@@ -597,7 +597,13 @@ public enum SidebarModel {
     /// The home directory on the pane's machine (`Roster.Pane.home`).
     public var home = ""
 
-    /// The directory's last part as a pane's header draws it beside the label: only for a pane
+    /// The directory's last part as the pane's row draws it: nothing once the pane is about to
+    /// close, when where it is stops mattering.
+    public var shownDirectory: String {
+      agent.map(SidebarModel.saysItCloses) == true ? "" : directoryName
+    }
+
+    /// `shownDirectory` as a pane's header draws it beside the label: only for a pane
     /// somebody named. An unnamed pane's label is already its directory and harness, which the core
     /// builds it from, so repeating it would say the same thing twice.
     ///
@@ -606,7 +612,7 @@ public enum SidebarModel {
     /// directory, which is whether the pane has a given name. The root is the exception: the core
     /// leaves it out of the label as it does a missing directory, so the header keeps it.
     public var namedDirectory: String {
-      givenName.isEmpty && directoryName != "/" ? "" : directoryName
+      givenName.isEmpty && directoryName != "/" ? "" : shownDirectory
     }
 
     /// What the pane's harness titles its session, as the core passed it on: empty for most panes

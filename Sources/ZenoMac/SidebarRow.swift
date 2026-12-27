@@ -571,9 +571,7 @@ final class SidebarRowView: NSView {
   private func drawStateLine(
     of row: SidebarModel.Row, palette: ChromePalette.Surface, background: RGB, dim: NSColor
   ) {
-    // Where the pane is stops mattering once it is about to go.
-    let hasWhere =
-      !row.directoryName.isEmpty && !(row.agent.map(SidebarModel.saysItCloses) ?? false)
+    let hasWhere = !row.shownDirectory.isEmpty
     if !row.stateLine.isEmpty {
       let loud = row.tier == .asks || row.tier == .look
       let color = loud ? palette.stateText[row.state] : nil
@@ -600,7 +598,7 @@ final class SidebarRowView: NSView {
       addSubview(stateField)
     }
     if hasWhere {
-      directoryField.stringValue = row.directoryName
+      directoryField.stringValue = row.shownDirectory
       directoryField.textColor = dim
       directoryField.toolTip = SidebarModel.abbreviated(row.directory, home: row.home)
       addSubview(directoryField)
