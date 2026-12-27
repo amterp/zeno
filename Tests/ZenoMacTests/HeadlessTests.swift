@@ -165,6 +165,20 @@ struct HeadlessScreenTests {
     #expect(other.told.contains("key") && other.told.last == "main")
   }
 
+  @Test("a sheet takes its window's appearance, and follows a theme changed under it")
+  func aSheetsAppearance() {
+    let (host, sheet) = (window(), window())
+    screen.front(host)
+    for name in [NSAppearance.Name.aqua, .darkAqua] {
+      host.appearance = NSAppearance(named: name)
+      screen.begin(sheet, on: host, ended: nil)
+      #expect(sheet.effectiveAppearance.name == name)
+      host.appearance = NSAppearance(named: name == .aqua ? .darkAqua : .aqua)
+      #expect(sheet.effectiveAppearance.name == host.effectiveAppearance.name)
+      screen.end(sheet, returning: .OK)
+    }
+  }
+
   @Test("a second sheet waits for the first to be answered")
   func aSecondSheet() {
     let (host, first, second) = (window(), window(), window())
