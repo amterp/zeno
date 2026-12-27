@@ -72,6 +72,14 @@ pub fn format_date(millis: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// The date and time of a moment, yyyy-mm-dd hh:mm:ss, in the zone `millis` was shifted into.
+pub fn format_date_time(millis: i64) -> String {
+    let second_of_day = millis.rem_euclid(86_400_000) / 1000;
+    let (hour, minute, second) =
+        (second_of_day / 3600, (second_of_day % 3600) / 60, second_of_day % 60);
+    format!("{} {hour:02}:{minute:02}:{second:02}", format_date(millis))
+}
+
 /// Hinnant's days-to-civil, which is exact for any day this program can be handed and
 /// needs no table. The epoch is shifted to March so that a leap day lands at the end of a
 /// year and the month arithmetic stays branch-free.
