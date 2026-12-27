@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "the-swift-tests-put",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "blocks_stable": "no",
+  "column": "in-progress",
+  "created_at_millis": 1798401199150,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-12-27: while two checkouts ran `swift test`, windows kept appearing on the Mac somebody was using, and Zeno's window lost the keyboard. The suite is meant to show nothing: the tests that need a real window (`SurfaceGUITests`) run only with `ZENO_GUI_TESTS=1`, and others order windows only in a headless process of their own. Which tests break that is not known yet.\n\nDone when the test bundle itself keeps every window off the screen, and keeps the keyboard where it is, unless `ZENO_GUI_TESTS=1` is set, so that a test added later cannot bring this back.\n\nAgent-approved under the first test: it fixes a defect in the tests.",
+  "id": "a_3Oyxk9Mi9",
+  "position": "a1",
+  "provenance": "agent-approved",
+  "title": "The Swift tests put windows on the screen of whoever runs them",
+  "type": "bug",
+  "updated_at_millis": 1798401199150,
+  "history": [
+    {"field":"column","value":"in-progress","at":1798401199150}
+  ]
+}
