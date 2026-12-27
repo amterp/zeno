@@ -3658,10 +3658,13 @@ pub(super) fn words(refusal: &Refusal) -> String {
             "{} not taking part, so there is nothing to leave",
             name.as_ref().map_or("this session is".to_string(), |name| format!("{name} is"))
         ),
-        Refusal::NotAMember { name, group, permitted: None } => {
+        Refusal::NotAMember { name, group, permitted: None, joins: false } => {
+            format!("{name} is not in {group}")
+        }
+        Refusal::NotAMember { name, group, permitted: None, joins: true } => {
             format!("{name} is not in {group}; join it with `{}`", join(group))
         }
-        Refusal::NotAMember { name, group, permitted: Some(permitted) } => format!(
+        Refusal::NotAMember { name, group, permitted: Some(permitted), .. } => format!(
             "{name} is not in {group}, and its policy lets only {} add members; ask one of them \
              to run `{}`. `{}` shows what is posted there",
             names(permitted),

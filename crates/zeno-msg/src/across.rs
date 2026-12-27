@@ -188,10 +188,11 @@ impl Peer {
             |name: String| if name == "*" || name == HUMAN { name } else { self.inward(&name) };
         match refusal {
             Refusal::NoSuchGroup { group: g } => Refusal::NoSuchGroup { group: group(g) },
-            Refusal::NotAMember { name: n, group: g, permitted } => Refusal::NotAMember {
+            Refusal::NotAMember { name: n, group: g, permitted, joins } => Refusal::NotAMember {
                 name: name(n),
                 group: group(g),
                 permitted: permitted.map(|permitted| permitted.into_iter().map(role).collect()),
+                joins,
             },
             Refusal::AddresseeNotInGroup { name: n, group: g } => {
                 Refusal::AddresseeNotInGroup { name: name(n), group: group(g) }
@@ -1014,7 +1015,7 @@ impl<S: Store> Messaging<S> {
             return Err(home.refusal());
         }
         self.reachable(&key, &machine)?;
-        self.check_members(&key, &author, &addressees)?;
+        self.check_members(&key, &author, &addressees).map_err(|refusal| refusal.of(caller))?;
         let unread = if is_human(&author) { 0 } else { self.unread_from_others(&author, &key) };
         if unread > 0 {
             return Err(Refusal::Unread { group: key, count: unread });
@@ -1074,8 +1075,7 @@ impl<S: Store> Messaging<S> {
         let group = self.group(key)?;
         let Some(machine) = group.home.clone() else { return Ok(None) };
         if let Some(outside) = to.iter().find(|name| !group.members.contains(*name)) {
-            let (name, group) = (outside.clone(), key.to_string());
-            return Err(Refusal::AddresseeNotInGroup { name, group });
+            return Err(self.addressee_absent(outside, key));
         }
         self.reachable(key, &machine)?;
         let call = Call::Zeno {
@@ -1123,7 +1123,7 @@ impl<S: Store> Messaging<S> {
             let Some(machine) = self.groups[&key].home.clone() else { continue };
             self.reachable(&key, &machine)?;
             if !self.groups[&key].members.contains(&name) {
-                return Err(self.not_a_member(&name, &key));
+                return Err(self.absent(&name, &key));
             }
             let call =
                 Call::Leave { name: name.clone(), group: base(&key), head: self.head_of(&key) };
@@ -1964,7 +1964,7 @@ impl<S: Store> Messaging<S> {
         }
         let who = peer.inward(name);
         if !self.groups[group].members.contains(&who) {
-            return Err(self.not_a_member(&who, group));
+            return Err(self.absent(&who, group));
         }
         self.permitted(group, &who, Action::Leave)?;
         let after = self.groups[group].head();
@@ -2093,7 +2093,7 @@ impl<S: Store> Messaging<S> {
         }
         let to: Vec<String> = to.iter().map(|name| peer.inward(name)).collect();
         if let Some(outside) = to.iter().find(|name| !self.groups[&group].members.contains(*name)) {
-            return refused(Refusal::AddresseeNotInGroup { name: outside.clone(), group });
+            return refused(self.addressee_absent(outside, &group));
         }
         match self.post_as_zeno(&group, to, &post, presence, now_ms) {
             Ok(posted) => {

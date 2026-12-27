@@ -225,6 +225,7 @@ fn a_canvas_reaches_no_group_but_its_openers() {
             name: "p1".to_string(),
             group: group.to_string(),
             permitted: None,
+            joins: false,
         };
         assert_eq!(refused, expected);
     }

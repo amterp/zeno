@@ -196,10 +196,10 @@ fn refused(refusal: &Refusal) -> String {
         | Refusal::GroupMembersChanged { group }
         | Refusal::GroupExists { group } => group.clone(),
         Refusal::GroupNameClash { group, existing } => format!("{group} {existing}"),
-        Refusal::NotAMember { name, group, permitted: Some(permitted) } => {
+        Refusal::NotAMember { name, group, permitted: Some(permitted), .. } => {
             format!("{name} {group}, added by {}", permitted.join(","))
         }
-        Refusal::NotAMember { name, group, permitted: None }
+        Refusal::NotAMember { name, group, permitted: None, .. }
         | Refusal::AddresseeNotInGroup { name, group } => format!("{name} {group}"),
         Refusal::WhichGroup { candidates } => candidates.join(","),
         Refusal::Unread { group, count } => format!("{group} {count}"),
