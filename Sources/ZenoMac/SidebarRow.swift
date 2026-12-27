@@ -915,9 +915,15 @@ final class SidebarRowView: NSView {
   static let directoryFloor: CGFloat = 24
 
   /// The part of a row of `bounds` its highlight and tint fill: the card a person sees as the
-  /// row, in from the list's edges, further inside a tab's raised panel.
-  static func card(in bounds: CGRect, inTabBlock: Bool) -> CGRect {
-    bounds.insetBy(dx: inTabBlock ? 10 : 4, dy: 1)
+  /// row, in from the list's edges, further inside a tab's raised panel. The last row of a tab
+  /// stops short of the outline under it.
+  static func card(in bounds: CGRect, at place: SidebarModel.TabBlock.Place?) -> CGRect {
+    var card = bounds.insetBy(dx: place == nil ? 4 : 10, dy: 1)
+    if place == .bottom {
+      card.origin.y += 3
+      card.size.height -= 3
+    }
+    return card
   }
 
   override func layout() {
@@ -928,7 +934,7 @@ final class SidebarRowView: NSView {
     if let place = shown?.tabBlock?.place {
       layoutTabBlock(place)
     }
-    let marked = Self.card(in: bounds, inTabBlock: shown?.tabBlock != nil)
+    let marked = Self.card(in: bounds, at: shown?.tabBlock?.place)
     highlight.frame = marked
     zoomOutline.frame = marked.insetBy(dx: 2, dy: 2)
     if isPaneRow {
