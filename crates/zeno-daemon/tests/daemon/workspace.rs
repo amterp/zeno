@@ -3579,3 +3579,71 @@ fn a_window_screenshot_is_asked_of_the_workstations_app_and_only_it_answers() {
     };
     assert_eq!((shot.png.as_slice(), shot.width_px, shot.height_points), (PNG, 1600, 600.0));
 }
+
+/// With no window asking, the workstation's daemon chooses where a pane given no `rect` floats.
+#[test]
+fn floats_given_no_place_step_past_the_ones_over_the_same_window() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    make(&mut control, create("local-a", in_new_tab("t1")));
+    make(&mut control, create("local-b", beside("local-a", proto::Side::Right)));
+    make(&mut control, create("local-c", beside("local-a", proto::Side::Right)));
+    let mut held = window("window-1", &["t1"]);
+    held.tabs[0].regions[0].pane = Some("local-a".into());
+    held.active_tab = Some("t1".into());
+    expect(
+        &mut control,
+        asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(held) })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        asking(Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-1".into() })),
+        proto::Outcome::Done,
+    );
+
+    let mut client = daemon.api();
+    for (at, scope) in ["window", "tab", "window", "tab"].into_iter().enumerate() {
+        let made = client.ask(new_pane(api::NewPane {
+            operation: format!("new-{at}"),
+            floating: Some(true),
+            scope: Some(scope.into()),
+            ..Default::default()
+        }));
+        assert_eq!(made.outcome(), api::Outcome::Done, "{:?}", made.answer);
+    }
+    for (pane, scope) in [("local-b", "tab"), ("local-c", "window")] {
+        let floated = workspace_verb(
+            &mut client,
+            &format!("float-{pane}"),
+            Verb::PaneMove(request::PaneMove {
+                pane: pane.into(),
+                floating: Some(true),
+                scope: Some(scope.into()),
+                ..Default::default()
+            }),
+        );
+        assert_eq!(floated.outcome(), api::Outcome::Done, "{:?}", floated.answer);
+    }
+
+    let over_window: Vec<_> =
+        get(&mut control).windows[0].floating.iter().filter_map(|float| float.bounds).collect();
+    let tab = snapshot(&mut control).tabs.into_iter().find(|tab| tab.tab == "t1").unwrap();
+    let over_tab: Vec<_> =
+        tab.floating.unwrap().panes.iter().filter_map(|float| float.bounds).collect();
+    assert_eq!((over_window.len(), over_tab.len()), (3, 3));
+    let mut origins: Vec<_> = over_window
+        .iter()
+        .map(|bounds| (bounds.x_fraction, bounds.y_fraction))
+        .chain(over_tab.iter().map(|bounds| (bounds.x_fraction, bounds.y_fraction)))
+        .collect();
+    origins.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for pair in origins.windows(2) {
+        assert!(
+            pair[1].0 - pair[0].0 > 0.02 && pair[1].1 != pair[0].1,
+            "two floats share a place: {origins:?}"
+        );
+    }
+}

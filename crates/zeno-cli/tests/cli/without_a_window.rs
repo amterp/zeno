@@ -470,6 +470,35 @@ fn a_windowless_float_keeps_its_tab_and_leaves_the_split_tree_alone() {
 }
 
 #[test]
+fn windowless_floats_do_not_open_on_top_of_each_other() {
+    let here = Here::new(Daemon::start_built());
+    let mut control = here.daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", beside("p1", proto::Side::Right)));
+    std::fs::write(here.daemon.root().join("notes.md"), "# Notes").unwrap();
+    let notes = here.daemon.root().join("notes.md").to_string_lossy().into_owned();
+
+    ok(&here.zeno(&["pane", "new", "--floating", "--pane", "p1"]));
+    ok(&here.zeno(&["pane", "new", "--floating", "--pane", "p1"]));
+    ok(&here.zeno(&["pane", "float", "p2"]));
+    ok(&here.zeno(&["canvas", "open", &notes, "--floating", "--pane", "p1"]));
+
+    let tab = snapshot(&mut control).tabs.into_iter().find(|tab| tab.tab == "t1").unwrap();
+    let origins: Vec<_> = tab
+        .floating
+        .unwrap()
+        .panes
+        .iter()
+        .filter_map(|float| float.bounds)
+        .map(|bounds| (bounds.x_fraction, bounds.y_fraction))
+        .collect();
+    assert_eq!(origins.len(), 4);
+    for pair in origins.windows(2) {
+        assert!(pair[1].0 > pair[0].0 && pair[1].1 > pair[0].1, "{origins:?}");
+    }
+}
+
+#[test]
 fn window_reports_a_conversation_in_the_daemons_split_tree() {
     use proto::pane_request::{CreateConversation, Request};
 
@@ -2751,4 +2780,25 @@ fn a_float_over_another_machines_window_stays_there_when_the_two_are_linked() {
 
     ok(&away.zeno(&["pane", "float", "p1", "--scope", "tab"]));
     assert!(floating().is_empty(), "{:?}", floating());
+}
+
+#[test]
+fn a_float_over_a_tab_does_not_open_on_top_of_one_over_its_window() {
+    let (here, mut control) = workstation();
+    let over_window = ok(&here.zeno(&["pane", "new", "--floating", "--scope", "window"]));
+    let tiled = ok(&here.zeno(&["tab", "new"]));
+    let over_tab = ok(&here.zeno(&["pane", "new", "--floating", "--pane", &tiled]));
+
+    let over_window = pane_called(&mut control, &over_window).pane;
+    let over_tab = pane_called(&mut control, &over_tab).pane;
+    let window = workspace(&mut control).windows.remove(0);
+    let first = window.floating.iter().find(|float| float.pane_id == over_window).unwrap().bounds;
+    let tab = floats_in(&mut control, &over_tab).expect("the new pane floats over its tab");
+    let tabs = snapshot(&mut control).tabs;
+    let floats = tabs.into_iter().find(|held| held.tab == tab).unwrap().floating.unwrap();
+    let (first, second) = (first.unwrap(), floats.panes[0].bounds.unwrap());
+    assert!(
+        second.x_fraction > first.x_fraction && second.y_fraction > first.y_fraction,
+        "{first:?}, then {second:?}"
+    );
 }
