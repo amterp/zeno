@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "the-gate-fails-while",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-hi",
+  "created_at_millis": 1798389762991,
+  "creator": "Alexander Terp",
+  "description": "Two Swift tests fail whenever the display is off, and nothing says why:\n\n- \"a conversation scrolled up and down again is at its end\"\n- \"a conversation scrolled away from its end comes back where it was left\"\n\nBoth send wheel events to a conversation and time out after 20 seconds waiting for it to notice. On 2026-12-27 they failed in the 0.40.1 release gate, again when the gate ran them one at a time, and again alone on a quiet machine. With the display turned on by `caffeinate -u -d`, the same build passed both in under two seconds. A gate run overnight on a Mac somebody has left therefore goes red.\n\nDone when the gate passes with the display asleep, or keeps the display awake while its Swift suite runs.",
+  "id": "a_3OuAElspA",
+  "position": "b4W",
+  "provenance": "agent-approved",
+  "title": "The gate fails while the Mac's display is asleep",
+  "type": "bug",
+  "updated_at_millis": 1798389762991,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1798389762991}
+  ]
+}
