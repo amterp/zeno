@@ -129,7 +129,8 @@ pub(crate) use queries::{
     WindowNow, attached_daemons, cwd_of, daemon_census, daemon_holding, daemon_holding_tab,
     daemons_without_plugins, first_attached_daemon, first_local_daemon, focused_daemon,
     focused_pane, focused_pane_on, holding_nothing, is_attaching, is_configured, is_following,
-    keyboard_in_tab, locate, pane_in_part, parent, tab_of, tab_of_pane, window, window_name,
+    keyboard_in_tab, locate, pane_in_part, parent, tab_of, tab_of_pane, why_no_pane, window,
+    window_name,
 };
 use queries::{following_anything, has_spoken, local_daemon_to_fill_from, panes_followed};
 
@@ -1129,6 +1130,61 @@ impl Session {
             found = Some((id.clone(), held.tab.clone()));
         }
         found
+    }
+
+    /// Why no machine holds a pane somebody named, so `cost`. A machine this window cannot hear
+    /// from, or one still restoring, may hold it all the same, and the window lets go of a
+    /// daemon's panes while it restarts.
+    fn why_no_pane(&self, pane: &PaneId, cost: &str) -> String {
+        let mut answering = 0;
+        let mut restoring = Vec::new();
+        let mut unconnected: Vec<String> = poison::lock(&ATTACHES, "attaches")
+            .under_way
+            .iter()
+            .filter(|daemon| !self.backends.contains_key(*daemon))
+            .map(ToString::to_string)
+            .collect();
+        for (daemon, mirror) in self.mirrors() {
+            if mirror.health() != Health::Connected {
+                unconnected.push(daemon.to_string());
+            } else if mirror.restoring() {
+                restoring.push(daemon.to_string());
+            } else {
+                answering += 1;
+            }
+        }
+        if unconnected.is_empty() && restoring.is_empty() {
+            return format!(
+                "no daemon this window is following holds a pane called {pane}, so {cost}. Either \
+                 it closed while this was in flight, or the name came from an older window - \
+                 `zeno window` lists the panes this one has."
+            );
+        }
+        if answering == 0 {
+            let state = if unconnected.is_empty() {
+                "still bringing its panes back"
+            } else {
+                "not connected"
+            };
+            let wait = if unconnected.is_empty() { "" } else { "Zeno reconnects on its own. " };
+            return format!(
+                "{pane}'s daemon is {state}, so {cost}. {wait}Ask again once `zeno window` lists \
+                 the pane."
+            );
+        }
+        let may_hold_it =
+            [(unconnected, "not connected"), (restoring, "still bringing panes back")]
+                .into_iter()
+                .filter(|(daemons, _)| !daemons.is_empty())
+                .map(|(daemons, state)| {
+                    let are = if daemons.len() == 1 { "is" } else { "are" };
+                    format!(" {} {are} {state} and may hold it.", daemons.join(" and "))
+                })
+                .collect::<String>();
+        format!(
+            "no daemon that answers holds a pane called {pane}, so {cost}.{may_hold_it} `zeno \
+             window` lists the panes there are."
+        )
     }
 
     /// The tab whose copy on some machine keeps a place for `pane` as another machine's: a pane

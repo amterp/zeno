@@ -252,17 +252,6 @@ pub(super) fn write_lock(tab: &TabId) -> Arc<Mutex<()>> {
     lock
 }
 
-fn missing_pane(key: &PaneKey) -> Refusal {
-    Refusal::NotThere(format!(
-        concat!(
-            "no daemon this window is following holds a pane called {}, so nothing was zoomed. ",
-            "Either it closed while this was in flight, or the name came from an older window. ",
-            "`zeno window` lists the panes this one has."
-        ),
-        key.pane
-    ))
-}
-
 fn toggle_hidden(asked: WindowId, key: &PaneKey) -> Result<bool, Refusal> {
     if !super::is_hidden(&key.daemon, &key.pane) {
         return Ok(false);
@@ -326,7 +315,9 @@ pub(crate) fn change(
     }
     let (write, previous) = {
         let mut session = poison::lock(&SESSION, "session");
-        let (_, tab) = session.locate(&key.pane).ok_or_else(|| missing_pane(key))?;
+        let (_, tab) = session.locate(&key.pane).ok_or_else(|| {
+            Refusal::NotThere(session.why_no_pane(&key.pane, "nothing was zoomed"))
+        })?;
         let window = session.window_holding(&tab).unwrap_or(asked);
         let held =
             tiles(&session, window, &tab).ok_or_else(|| Refusal::NotThere(tab.to_string()))?;

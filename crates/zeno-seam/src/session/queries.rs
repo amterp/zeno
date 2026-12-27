@@ -65,6 +65,11 @@ pub(crate) fn daemon_holding(pane: &PaneId) -> Option<DaemonId> {
     locate(pane).map(|(daemon, ..)| daemon)
 }
 
+/// Why no machine holds a pane somebody named, so `cost`.
+pub(crate) fn why_no_pane(pane: &PaneId, cost: &str) -> String {
+    poison::lock(&SESSION, "session").why_no_pane(pane, cost)
+}
+
 /// A pane as the parent of a new one, named as the agent list names it, or none when no machine
 /// holds it. A pane from a daemon before words, which nobody named, goes by its id.
 pub(crate) fn parent(pane: &PaneId) -> Option<Parent> {

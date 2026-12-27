@@ -25,7 +25,7 @@ pub(crate) fn require_canvas(daemon: &DaemonId, pane: &PaneId) -> Result<(), Str
         })
     });
     match held {
-        None => Err(format!("no pane called {pane} is open")),
+        None => Err(session.why_no_pane(pane, "there is no page to picture")),
         Some((name, false)) => Err(format!(
             "pane {} is not a canvas; only a canvas's page can be pictured",
             name.unwrap_or_else(|| pane.to_string())
@@ -44,7 +44,7 @@ pub(crate) fn require_url_canvas(daemon: &DaemonId, pane: &PaneId) -> Result<(),
         })
     });
     let Some((name, kind)) = held else {
-        return Err(format!("no pane called {pane} is open"));
+        return Err(session.why_no_pane(pane, "there is no page to move"));
     };
     if kind != Some(CanvasKind::Url) {
         let name = name.unwrap_or_else(|| pane.to_string());
