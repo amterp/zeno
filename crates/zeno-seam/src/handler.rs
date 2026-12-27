@@ -3,7 +3,7 @@
 //! Bytes in, bytes out, no FFI: this is where the seam's behavior can be tested without a
 //! shell, a window or a linker. [`crate::ffi`] is the shim that lets a C caller reach it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use zeno_core::diagnostics::log::{self, LogLevel};
@@ -3965,6 +3965,7 @@ fn read_bindings() -> Response {
 fn read_window(window: WindowId, layout: bool) -> Response {
     let now = session::window(window, layout);
     let (layouts, grids) = laid_out(&now);
+    let parent_callsigns = parent_callsigns(&now);
     let colors = session::startup::machine_colors();
     Response {
         payload: Some(response::Payload::Window(proto::Window {
@@ -4014,8 +4015,22 @@ fn read_window(window: WindowId, layout: bool) -> Response {
             asking: now.asking,
             groups: now.groups,
             quick_terminal: now.quick_terminal.map(Box::new),
+            parent_callsigns,
         })),
     }
+}
+
+/// What the parent of each helper the answer lists answers to, by the parent's id.
+fn parent_callsigns(now: &session::WindowNow) -> HashMap<String, String> {
+    let rosters = std::iter::once(&now.roster).chain(now.others.iter().map(|other| &other.roster));
+    rosters
+        .flat_map(|roster| roster.tabs.iter().chain(&roster.hidden))
+        .flat_map(|tab| &tab.panes)
+        .filter_map(|pane| {
+            let parent = pane.parent.as_ref()?;
+            Some((parent.to_string(), session::callsign(&pane.key.daemon, parent)?))
+        })
+        .collect()
 }
 
 /// Every tab's arrangement and every pane's size, for a read that asked for the layout.

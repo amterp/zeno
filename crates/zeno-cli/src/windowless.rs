@@ -1069,29 +1069,28 @@ fn reopen_pane(socket: &Path, pane: &str) -> Result<Response, Trouble> {
     })
 }
 
+/// What `pane` answers to, or answered to while the daemon can still reopen it.
+fn callsign_in<'a>(snapshot: &'a daemon_proto::Snapshot, pane: &str) -> Option<&'a str> {
+    let open = snapshot.panes.iter().find(|open| open.pane == pane);
+    let closed = || snapshot.closed.iter().find(|closed| closed.pane == pane);
+    open.and_then(|open| open.callsign.as_deref())
+        .or_else(|| closed().map(|closed| closed.callsign.as_str()))
+        .filter(|callsign| !callsign.is_empty())
+}
+
 /// The closed panes this machine's daemon can still reopen, newest first.
 fn closed_panes(snapshot: &daemon_proto::Snapshot) -> Response {
-    let callsign_of = |pane: &str| {
-        let open = snapshot
-            .panes
-            .iter()
-            .find(|open| open.pane == pane)
-            .and_then(|open| open.callsign.clone());
-        let closed = || {
-            snapshot
-                .closed
-                .iter()
-                .find(|closed| closed.pane == pane)
-                .map(|closed| closed.callsign.clone())
-        };
-        open.or_else(closed).filter(|callsign| !callsign.is_empty())
-    };
     let panes = snapshot
         .closed
         .iter()
         .map(|closed| zeno_proto::ClosedPane {
             closed_with_parent: closed.closed_with_parent,
-            parent_callsign: closed.parent.as_deref().and_then(callsign_of).unwrap_or_default(),
+            parent_callsign: closed
+                .parent
+                .as_deref()
+                .and_then(|parent| callsign_in(snapshot, parent))
+                .unwrap_or_default()
+                .to_string(),
             pane_id: closed.pane.clone(),
             daemon_id: String::new(),
             callsign: closed.callsign.clone(),
@@ -2178,6 +2177,14 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> zeno_proto::Wi
             state: "connected".to_string(),
             ..zeno_proto::Machine::default()
         }],
+        parent_callsigns: snapshot
+            .panes
+            .iter()
+            .filter_map(|pane| {
+                let parent = pane.parent.as_deref()?;
+                Some((parent.to_string(), callsign_in(snapshot, parent)?.to_string()))
+            })
+            .collect(),
         ..zeno_proto::Window::default()
     }
 }

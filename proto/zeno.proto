@@ -3684,6 +3684,8 @@ message Window {
   // The active tab's whole tree when zoom covers part of it and layouts was not requested.
   ViewTree arranged_tree = 13;
   QuickTerminalStatus quick_terminal = 14;
+  // What each helper's parent answers to, by the parent's id, for a parent that has closed too.
+  map<string, string> parent_callsigns = 15;
 }
 
 message QuickTerminalStatus {
