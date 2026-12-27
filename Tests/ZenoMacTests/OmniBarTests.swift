@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import os
 
 @testable import ZenoMac
 
@@ -222,6 +223,98 @@ struct OmniBarTests {
     #expect(picker.rows.map(\.title) == ["helmet", "hound"])
     #expect(picker.emptyNote.isHidden)
     #expect(picker.selection.index == 0, "Return goes to the first, as when the bar opened")
+  }
+
+  @MainActor
+  @Test("the highlight goes with its pane: gone while it is away, back once it is", .ownsTheSeam)
+  func highlightFollowsItsPane() throws {
+    _ = NSApplication.shared
+    func pane(_ callsign: String) -> Zeno_OmniBarItem {
+      .with {
+        $0.pane = .with {
+          $0.daemonID = "local"
+          $0.paneID = "p-\(callsign)"
+          $0.callsign = callsign
+        }
+      }
+    }
+    let action = Zeno_OmniBarItem.with {
+      $0.pluginAction = .with {
+        $0.id = "wake.snooze"
+        $0.title = "Snooze"
+        $0.daemonID = "local"
+      }
+    }
+    let found = OSAllocatedUnfairLock(initialState: [pane("helmet"), pane("hound"), action])
+    let recording = seam(
+      RecordingDispatcher { request in
+        guard case .searchOmniBar = request.payload else { return nil }
+        return .omniBarResults(.with { $0.items = found.withLock { $0 } })
+      })
+    defer { withExtendedLifetime(recording) {} }
+    let previousWindow = Core.windowInFront
+    let zeno = ZenoWindow(
+      renderer: try sharedRenderer(installAsCurrent: false), executable: "/unused")
+    zeno.opened(as: "window-highlight-test")
+    defer {
+      Windows.remove(zeno)
+      zeno.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+      zeno.window.delegate = nil
+      zeno.window.close()
+      Core.windowInFront = previousWindow
+    }
+    let picker = offscreenPanel()
+    zeno.omniBar = OmniBar(owner: zeno, picker: picker)
+    func press(_ command: Selector) {
+      _ = picker.control(picker.field, textView: NSTextView(), doCommandBy: command)
+    }
+    func list(_ items: [Zeno_OmniBarItem]) {
+      found.withLock { $0 = items }
+      zeno.apply(Roster(tabs: []))
+    }
+    zeno.showOmniBar(nil)
+    press(#selector(NSResponder.moveDown(_:)))
+    try #require(picker.selection.index == 1)
+
+    list([action])
+    #expect(picker.selection.index == nil, "Return must not run what took the pane's place")
+    press(#selector(NSResponder.insertNewline(_:)))
+    #expect(picker.isShown)
+
+    list([pane("helmet"), action])
+    #expect(picker.selection.index == nil)
+    list([pane("helmet"), pane("hound"), action])
+    #expect(picker.selection.index == 1)
+
+    list([])
+    list([pane("helmet"), pane("hound"), action])
+    #expect(picker.selection.index == 1, "nor lost with a list that emptied")
+
+    list([action])
+    zeno.omniBar.close()
+    zeno.showOmniBar(nil)
+    #expect(picker.selection.index == 0, "a bar opened again starts on its first row")
+  }
+
+  @MainActor
+  @Test("a picker opened again starts at the top of its list")
+  func opensAtTheTop() throws {
+    let picker = offscreenPanel()
+    var panel: NSPanel?
+    picker.present = { shown, _ in panel = shown }
+    picker.onQuery = { _ in (0..<30).map { PickerRow(title: "Result \($0)") } }
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 960, height: 600), styleMask: [.borderless],
+      backing: .buffered, defer: true)
+    picker.show(over: window, placeholder: "")
+    let views = try #require(panel?.contentView?.subviews)
+    let scroll = try #require(views.compactMap { $0 as? NSScrollView }.first)
+    scroll.documentView?.scroll(NSPoint(x: 0, y: 400))
+    try #require(scroll.documentVisibleRect.minY == 400)
+
+    picker.dismiss()
+    picker.show(over: window, placeholder: "")
+    #expect(scroll.documentVisibleRect.minY == 0)
   }
 
   @MainActor
