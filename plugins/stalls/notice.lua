@@ -55,6 +55,9 @@ function notice.member_state(held)
 end
 
 local function why(held, work_ms, short)
+  local group = zeno.group(held.group)
+  local paused = not held.woken and group and group.paused
+    and "the group is paused; resuming it wakes the agent"
   local state, pane = notice.member_state(held)
   local at = address(held.pane)
   local unread = pane and pane.unread_input
@@ -63,6 +66,7 @@ local function why(held, work_ms, short)
     local after = held.wake == "unsent" and unsent(at)
       or held.held_kind == "compaction" and not short and held.held_reason
         and ("a wake for it is held because " .. held.held_reason)
+      or paused
       or "what waits for it to be idle is rung only once it stops; a post with --now reaches it at work"
     return "it has read as working for " .. notice.span(work_ms) .. " without a break, and " .. after
   end
@@ -96,9 +100,7 @@ local function why(held, work_ms, short)
     end
     return says
   end
-  if not held.woken and zeno.group(held.group).paused then
-    return "the group is paused; resuming it wakes the agent"
-  end
+  if paused then return paused end
   if held.woken then return "it was rung, and has neither read it nor gone to work" end
   return "it was rung again, and still has not read it"
 end
