@@ -3170,11 +3170,15 @@ final class WindowLayout: NSView {
       ? 0
       : max(
         PaneHeaderModel.height + PaneAppearance.inset, controls.isNull ? 0 : controls.maxY)
+    // The list clears the whole title bar, not just the buttons in it: AppKit insets a scroll view
+    // that reaches into it, and rows scrolled up are then drawn behind the buttons.
+    let aboveListPoints =
+      controls.isNull ? headerHeightPoints : max(headerHeightPoints, titlebarHeightPoints)
     dragStrip.frame = CGRect(
       x: 0, y: 0, width: visible && !controls.isNull ? listWidth : reservedWidthPoints,
-      height: headerHeightPoints)
+      height: visible ? aboveListPoints : headerHeightPoints)
     dragStrip.placeStatus(after: statusXPoints)
-    (sidebar as? SidebarView)?.windowHeaderHeightPoints = visible ? headerHeightPoints : 0
+    (sidebar as? SidebarView)?.windowHeaderHeightPoints = visible ? aboveListPoints : 0
     (strip as? TabView)?.windowControlArea = visible ? .zero : dragStrip.frame
 
     chromeBandHeightPoints = max(
@@ -3182,6 +3186,11 @@ final class WindowLayout: NSView {
     overlays?.frame = bounds
     super.layout()
     onLaidOut?()
+  }
+
+  private var titlebarHeightPoints: CGFloat {
+    guard let window else { return 0 }
+    return max(0, bounds.height - window.contentLayoutRect.maxY)
   }
 
   private func trafficLights() -> CGRect {
