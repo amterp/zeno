@@ -37,6 +37,10 @@ The document limit is 12 MiB. A title can be up to 256 UTF-8 bytes and contains 
 An argument that starts `http://` or `https://` is a URL rather than a file, and makes a
 [URL canvas](#url-canvases); `--url URL` says the same explicitly.
 
+A Markdown canvas is a document, so the lines of a paragraph are joined, unlike in a message. YAML
+front matter is not drawn: `key: value` lines between a `---` that is the document's first line
+and the next `---`. `read` still prints it.
+
 Markdown colors fenced code blocks by the language named after the opening fence: `diff` (or
 `patch`), `rust`, `swift`, `python`, `js`, `ts`, `go`, `json`, `toml`, `sql`, and `bash` (also
 `sh`, `shell` and `zsh`). In a diff, added lines are green, removed lines red, and `@@` hunk
