@@ -6,8 +6,17 @@ pub fn bounds_record(bounds: zeno_core::floating::Bounds) -> FloatingBounds {
     FloatingBounds { x_fraction, y_fraction, width_fraction, height_fraction }
 }
 
-pub fn floating_placement(tab: &str, anchor: Option<&str>) -> placement::Where {
-    let floating = Some(bounds_record(zeno_core::floating::Bounds::CENTERED));
+pub fn read_bounds(bounds: FloatingBounds) -> zeno_core::floating::Bounds {
+    let FloatingBounds { x_fraction, y_fraction, width_fraction, height_fraction } = bounds;
+    zeno_core::floating::Bounds { x_fraction, y_fraction, width_fraction, height_fraction }
+}
+
+pub fn floating_placement(
+    tab: &str,
+    anchor: Option<&str>,
+    bounds: zeno_core::floating::Bounds,
+) -> placement::Where {
+    let floating = Some(bounds_record(bounds));
     if let Some(pane) = anchor {
         placement::Where::Beside(placement::Beside {
             pane: pane.to_string(),

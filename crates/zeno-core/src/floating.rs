@@ -73,9 +73,40 @@ pub struct Bounds {
     pub height_fraction: f32,
 }
 
+/// How far apart new floats open, as a share of the area they float over.
+const STEP: f32 = 0.05;
+/// How many places of [`Bounds::CENTERED`]'s size fit across the area, a step apart.
+const STEPS_ACROSS: u8 = 7;
+/// Which of those places is the centered one.
+const CENTER_STEP: u8 = 3;
+
 impl Bounds {
     pub const CENTERED: Self =
         Self { x_fraction: 0.15, y_fraction: 0.15, width_fraction: 0.7, height_fraction: 0.7 };
+
+    /// Where a pane floated with no place asked for goes, over an area where panes already float
+    /// at `taken`: in the center, or a step lower and to the right of there for each place taken,
+    /// so that every header can be grabbed. Back in the center once every place is taken.
+    pub fn for_new(taken: impl IntoIterator<Item = Self>) -> Self {
+        let taken: Vec<Self> = taken.into_iter().collect();
+        (0..STEPS_ACROSS * STEPS_ACROSS)
+            .map(Self::cascaded)
+            .find(|place| !taken.iter().any(|float| float.starts_near(*place)))
+            .unwrap_or(Self::CENTERED)
+    }
+
+    /// The `nth` place on the way down and to the right from the center, going on from the top
+    /// left at the bottom. Each time round starts a step further right than the last.
+    fn cascaded(nth: u8) -> Self {
+        let (lap, down) = (nth / STEPS_ACROSS, nth % STEPS_ACROSS);
+        let fraction = |steps: u8| f32::from((CENTER_STEP + steps) % STEPS_ACROSS) * STEP;
+        Self { x_fraction: fraction(down + lap), y_fraction: fraction(down), ..Self::CENTERED }
+    }
+
+    fn starts_near(self, other: Self) -> bool {
+        (self.x_fraction - other.x_fraction).abs() < STEP / 2.0
+            && (self.y_fraction - other.y_fraction).abs() < STEP / 2.0
+    }
 
     pub fn is_inside_tab(self) -> bool {
         let Self { x_fraction, y_fraction, width_fraction, height_fraction } = self;
@@ -108,6 +139,29 @@ mod tests {
 
     const BOUNDS: Bounds =
         Bounds { x_fraction: 0.25, y_fraction: 0.125, width_fraction: 0.5, height_fraction: 0.625 };
+
+    #[test]
+    fn new_floats_take_every_place_inside_the_area_once() {
+        let mut taken: Vec<Bounds> = Vec::new();
+        for _ in 0..49 {
+            let next = Bounds::for_new(taken.iter().copied());
+            assert!(next.is_inside_tab(), "{next:?}");
+            assert!(!taken.iter().any(|float| float.starts_near(next)), "{next:?} is taken");
+            taken.push(next);
+        }
+        assert!(taken[0].starts_near(Bounds::CENTERED));
+        assert!(taken[1].x_fraction > taken[0].x_fraction);
+        assert!(taken[1].y_fraction > taken[0].y_fraction);
+        assert_eq!(Bounds::for_new(taken), Bounds::CENTERED);
+    }
+
+    #[test]
+    fn a_float_moved_away_leaves_its_place_free() {
+        let first = Bounds::for_new([]);
+        let second = Bounds::for_new([first]);
+        let moved = Bounds { x_fraction: 0.0, y_fraction: 0.3, ..first };
+        assert_eq!(Bounds::for_new([moved, second]), first);
+    }
 
     #[test]
     fn a_resize_moves_one_edge_by_a_share_of_the_window() {

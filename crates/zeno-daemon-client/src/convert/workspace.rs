@@ -11,6 +11,7 @@ use zeno_core::composition::{
 use zeno_core::floating::{Bounds, StackPosition};
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_daemon_proto as proto;
+use zeno_daemon_proto::floating::read_bounds;
 
 /// A daemon's workspace. A window with no presentation, or a daemon or screen missing a part,
 /// is read with that part at its default: the daemon refuses to keep one, so none arrives.
@@ -113,15 +114,6 @@ fn read_window(window: wire::Window) -> WorkspaceWindow {
         open: window.open,
         floating,
         focused_float,
-    }
-}
-
-fn read_bounds(bounds: proto::FloatingBounds) -> Bounds {
-    Bounds {
-        x_fraction: bounds.x_fraction,
-        y_fraction: bounds.y_fraction,
-        width_fraction: bounds.width_fraction,
-        height_fraction: bounds.height_fraction,
     }
 }
 

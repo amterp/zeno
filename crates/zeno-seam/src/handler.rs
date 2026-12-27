@@ -3636,11 +3636,14 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
         Action::TilePane => {
             floating(proto::set_floating_pane::Change::Tile(proto::set_floating_pane::Tile {}))
         }
-        Action::FloatPaneInWindow => request::Payload::SetWindowFloat(proto::SetWindowFloat {
-            daemon_id,
-            pane_id,
-            change: Some(proto::set_window_float::Change::Float(centered_float())),
-        }),
+        Action::FloatPaneInWindow => {
+            let place = place_over_window(window, &daemon_id, &pane_id);
+            request::Payload::SetWindowFloat(proto::SetWindowFloat {
+                daemon_id,
+                pane_id,
+                change: Some(proto::set_window_float::Change::Float(place)),
+            })
+        }
         Action::MinimizeFloatingPane => floating(proto::set_floating_pane::Change::Minimized(true)),
         Action::RestoreFloatingPane => floating(proto::set_floating_pane::Change::Minimized(false)),
         Action::RaiseFloatingPane => floating(proto::set_floating_pane::Change::StackPosition(
@@ -4283,8 +4286,12 @@ fn set_floating_pane(window: WindowId, set: &proto::SetFloatingPane) -> Response
         Err(refusal) => return *refusal,
     };
     let Some(pane) = target.pane else { return Response::failure("there is no pane to arrange") };
+    let key = PaneKey::new(&target.daemon, &pane);
     let change = match &set.change {
-        Some(Asked::Float(_)) => Change::Float(Bounds::CENTERED),
+        Some(Asked::Float(_)) => {
+            let over = session::tab_of(&target.daemon, &pane);
+            Change::Float(session::float_place(window, over.as_ref(), Some(&key)))
+        }
         Some(Asked::Tile(_)) => Change::Tile,
         Some(Asked::Bounds(bounds)) => Change::Bounds(Bounds {
             x_fraction: bounds.x_fraction,
@@ -4301,21 +4308,17 @@ fn set_floating_pane(window: WindowId, set: &proto::SetFloatingPane) -> Response
         None => return Response::failure("the request carries no floating change"),
     };
     let tab = (!set.tab_id.is_empty()).then(|| TabId::new(&set.tab_id));
-    relayed(
-        session::set_floating(window, &PaneKey::new(&target.daemon, &pane), tab.as_ref(), change)
-            .map(|()| Response::ok()),
-    )
+    relayed(session::set_floating(window, &key, tab.as_ref(), change).map(|()| Response::ok()))
 }
 
-/// Where a pane floated with no place asked for goes: the middle of its window.
-fn centered_float() -> proto::FloatingBounds {
-    let centered = zeno_core::floating::Bounds::CENTERED;
-    proto::FloatingBounds {
-        x_fraction: centered.x_fraction,
-        y_fraction: centered.y_fraction,
-        width_fraction: centered.width_fraction,
-        height_fraction: centered.height_fraction,
-    }
+/// Where a pane floated over its window with no place asked for goes.
+fn place_over_window(window: WindowId, daemon: &str, pane: &str) -> proto::FloatingBounds {
+    let pane = target(window, daemon, pane)
+        .ok()
+        .and_then(|target| Some(PaneKey::new(&target.daemon, &target.pane?)));
+    let zeno_core::floating::Bounds { x_fraction, y_fraction, width_fraction, height_fraction } =
+        session::float_place(window, None, pane.as_ref());
+    proto::FloatingBounds { x_fraction, y_fraction, width_fraction, height_fraction }
 }
 
 fn set_window_float(window: WindowId, set: &proto::SetWindowFloat) -> Response {
@@ -4369,7 +4372,8 @@ fn make_float(
             };
             match session::floating_tab(window, &tab, &daemon) {
                 Ok(true) => {
-                    let spot = spanning::Spot::Floating(zeno_core::floating::Bounds::CENTERED);
+                    let place = session::float_place(window, Some(&tab), None);
+                    let spot = spanning::Spot::Floating(place);
                     let from = session::Beside {
                         pane: PaneKey::new(&target.daemon, anchor),
                         side: Side::Right,
@@ -4385,8 +4389,9 @@ fn make_float(
         }
         None => session::mint_tab(),
     };
+    let bounds = session::float_place(window, Some(&tab), None);
     let intent = BackendIntent::CreatePane {
-        placement: PanePlacement::Floating { tab, anchor: target.pane.clone() },
+        placement: PanePlacement::Floating { tab, anchor: target.pane.clone(), bounds },
         new,
     };
     placed(submit(window, &daemon, &intent, keyboard), target)
