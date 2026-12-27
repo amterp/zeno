@@ -526,6 +526,49 @@ struct SidebarTests {
     #expect(view.shownChip == nil)
   }
 
+  /// The rows of one tab holding two panes, the last in `state`, each drawn 200 points wide.
+  @MainActor
+  private func drawnBlock(onScreen: Bool, last state: String = "idle") throws
+    -> [(row: SidebarModel.Row, pixels: NSBitmapImageRep)]
+  {
+    let panes = [
+      pane("local", "w1:p1", callsign: "otter"), pane("local", "w1:p2", callsign: "lynx"),
+    ]
+    let rows = SidebarModel.rows(
+      roster: roster([tab("local", onScreen: onScreen, panes: panes)]),
+      agents: [panes[0].key: "idle", panes[1].key: PaneAgent(state: state)])
+    return try rows.map { row in
+      let view = SidebarRowView()
+      view.frame = CGRect(x: 0, y: 0, width: 200, height: SidebarModel.height(of: row))
+      view.show(row)
+      view.layoutSubtreeIfNeeded()
+      let pixels = try #require(
+        NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: 200, pixelsHigh: Int(view.frame.height),
+          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+      let context = try #require(NSGraphicsContext(bitmapImageRep: pixels)?.cgContext)
+      try #require(view.layer).render(in: context)
+      return (row, pixels)
+    }
+  }
+
+  @Test("the panel behind the tab on screen has straight sides from its first row to its last")
+  @MainActor func thePanelIsOneRectangle() throws {
+    let block = try drawnBlock(onScreen: true)
+    #expect(block.map(\.row.panel) == [.top, .middle, .bottom])
+    for (index, drawn) in block.enumerated() {
+      let bottom = drawn.pixels.pixelsHigh - 1
+      let joins = (index == 0 ? [] : [0, 1]) + (index == 2 ? [] : [bottom - 1, bottom])
+      let side = drawn.pixels.colorAt(x: 4, y: bottom / 2)
+      #expect((side?.alphaComponent ?? 0) > 0.9)
+      for y in joins {
+        #expect(drawn.pixels.colorAt(x: 4, y: y) == side, "row \(index), \(y) from its top")
+        #expect(drawn.pixels.colorAt(x: 195, y: y) == side, "row \(index), \(y) from its top")
+      }
+    }
+  }
+
   @Test("every tab has its own caption across all machines")
   func everyTabGetsACaption() {
     // Including the tabs on a daemon that only holds one. Captions in patches would read as a
