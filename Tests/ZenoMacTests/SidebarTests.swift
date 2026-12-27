@@ -2847,7 +2847,7 @@ struct SidebarTests {
     let view = try #require(sidebar.rowView(at: 1))
     view.layoutSubtreeIfNeeded()
     let frames = try #require(view.progressFrames)
-    let card = SidebarRowView.card(in: view.bounds, inTabBlock: with.tabBlock != nil)
+    let card = SidebarRowView.card(in: view.bounds, at: with.tabBlock?.place)
     #expect(frames.card == card, "the wash is clipped to the card the row draws")
     #expect(frames.wash.minX == frames.card.minX)
     #expect(frames.wash.minY == frames.card.minY && frames.wash.height == frames.card.height)
