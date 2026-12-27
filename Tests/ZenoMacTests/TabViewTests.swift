@@ -158,6 +158,29 @@ struct TabViewTests {
     #expect(layout.convert(floating.header.bounds, from: floating.header).minX >= drag.frame.maxX)
   }
 
+  @Test("the agent list starts below the title bar the window's buttons are in")
+  @MainActor
+  func theListStartsBelowTheTitleBar() throws {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 400),
+      styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+      backing: .buffered, defer: true)
+    WindowLook(dark: true, background: .black).apply(to: window)
+    let layout = WindowLayout(frame: .zero)
+    window.contentView = layout
+    let sidebar = SidebarView(frame: .zero)
+    layout.attach(sidebar: sidebar, strip: tabViewAndStore().0)
+    layout.layoutSubtreeIfNeeded()
+
+    // A scroll view that reached into the title bar would be inset by it at rest and still draw
+    // the rows scrolled up into it.
+    #expect(sidebar.listFrame.maxY <= window.contentLayoutRect.maxY)
+    let drag = try #require(layout.subviews.first { $0 is WindowDragStrip })
+    #expect(
+      sidebar.listFrame.maxY == sidebar.bounds.height - drag.frame.height,
+      "what is above the list still moves the window")
+  }
+
   @Test("macOS moves the window by no point of a pane, and by the blank top of an empty window")
   @MainActor
   func thePaneAreaBlocksTheTitleBarsOwnDrag() throws {
