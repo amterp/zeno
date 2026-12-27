@@ -143,6 +143,30 @@ struct OmniBarTests {
   }
 
   @MainActor
+  @Test("a short window's picker ends above its bottom edge, and follows the window's height")
+  func fitsAShortWindow() throws {
+    let picker = offscreenPanel()
+    var panel: NSPanel?
+    picker.present = { shown, _ in panel = shown }
+    picker.onQuery = { _ in (0..<10).map { PickerRow(title: "Result \($0)") } }
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 420), styleMask: [.borderless],
+      backing: .buffered, defer: true)
+
+    picker.show(over: window, placeholder: "")
+    let shown = try #require(panel)
+    #expect(shown.frame.maxY == 420 - PickerPanel.topInset)
+    #expect(shown.frame.minY >= 20, "as clear of the bottom as of the sides")
+    #expect(shown.frame.minY < 20 + PickerPanel.rowHeight, "and as tall as that allows")
+
+    window.setFrame(NSRect(x: 0, y: 0, width: 640, height: 300), display: false)
+    #expect(shown.frame.maxY == 300 - PickerPanel.topInset)
+    #expect(shown.frame.minY >= 20)
+    window.setFrame(NSRect(x: 0, y: 0, width: 960, height: 600), display: false)
+    #expect(shown.frame.height == 452, "all ten rows")
+  }
+
+  @MainActor
   @Test("opening Find closes the bar and puts the keyboard in its field", .ownsTheSeam)
   func findTakesOver() async throws {
     _ = NSApplication.shared
