@@ -3571,12 +3571,14 @@ fn a_plugin_reads_what_a_member_on_the_linked_machine_holds_in_a_group_kept_here
     near_holding(&near, "the read to end the far member's holding", <[String]>::is_empty);
 }
 
-/// Writes down how long ago, by this daemon's clock, each closed holding's pane closed.
+/// Writes down how long ago, by this daemon's clock, each closed holding's pane closed, and the
+/// callsign it had.
 const CLOSES_INIT: &str = r#"
 zeno.on("msg.holding", function()
   for _, each in ipairs(zeno.holding()) do
     if each.closed then
       zeno.store:set("closed_ms_ago", zeno.now_ms() - each.closed.at_ms)
+      zeno.store:set("closed_callsign", each.closed.callsign)
     end
   end
 end)
@@ -3584,7 +3586,8 @@ end)
 
 /// The far machine stamps the close of its member's pane on its own clock, an hour behind the
 /// near one's here. The near daemon places it on its own, so a plugin judging how long ago the
-/// pane closed reads moments, not an hour.
+/// pane closed reads moments, not an hour. It also reads the callsign the pane had, as this
+/// machine writes it.
 #[test]
 fn a_pane_closed_on_a_machine_whose_clock_is_an_hour_off_reads_as_closed_just_now() {
     let files: &[(&str, &str)] = &[
@@ -3612,22 +3615,25 @@ fn a_pane_closed_on_a_machine_whose_clock_is_an_hour_off_reads_as_closed_just_no
         ..Default::default()
     });
     expect(&mut near_control, msg(&named("integrator"), brief), proto::Outcome::Done);
+    let called = callsign(&mut far_control, "p1");
     expect(&mut far_control, close_request("p1"), proto::Outcome::Done);
 
     // The near daemon's clock is held, and a plugin's store is saved once it has stood a moment
     // by that clock, so it is moved on a second at a time: far less than the hour this is about.
-    let ago_ms = (0..30)
+    let saved = (0..30)
         .find_map(|_| {
             near.advance(Duration::from_secs(1));
             std::thread::sleep(Duration::from_millis(500));
             crate::plugins::state_files(&near, "closes").into_iter().find_map(|file| {
                 let saved: serde_json::Value =
                     serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-                saved["global"]["closed_ms_ago"].as_i64()
+                saved["global"]["closed_ms_ago"].is_i64().then(|| saved["global"].clone())
             })
         })
         .expect("the far member's close reaches the near plugin");
+    let ago_ms = saved["closed_ms_ago"].as_i64().unwrap();
     assert!((0..60_000).contains(&ago_ms), "closed {ago_ms} ms ago by this daemon's clock");
+    assert_eq!(saved["closed_callsign"], format!("{called}@far"));
 }
 
 /// A program's post to a group kept on the far daemon, guarded on a pane here, with its group's

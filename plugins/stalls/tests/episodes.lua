@@ -511,6 +511,20 @@ t.case("a close by one waiting poster still tells the others", function()
   t.expect_no_intent()
 end)
 
+t.case("a member in a closed pane is named by the callsign it had", function()
+  local pane, group = setup()
+  local id = pane.id
+  t.forget(pane)
+  t.holding(id, group, {
+    pane = id, first = 4, authors = { "director" }, revision = "1:0:1",
+    closed = { by = { "@human" }, at_ms = t.now_ms(), callsign = "otter" },
+  })
+  t.advance("2s")
+  local said = poster(group)
+  assert(said.body:find("otter (" .. id .. ") has not read #4", 1, true), said.body)
+  finish(said)
+end)
+
 t.case("a stall in a paused group is put down to the pause", function()
   local pane = t.pane{ callsign = "otter", harness = "claude" }
   t.config{ after = "2s" }
