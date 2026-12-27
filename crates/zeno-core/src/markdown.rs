@@ -13,8 +13,11 @@
 //! into those: a heading is a strong paragraph, HTML is the text it was written as.
 //!
 //! A line break in the source is one in the message, where `CommonMark` would join the lines: an
-//! agent that lists four things on four lines means four lines. A Markdown canvas is a document
-//! rather than a message, and joins them.
+//! agent that lists four things on four lines means four lines. The exception is a paragraph
+//! wrapped by hand ([`is_wrapped`]), whose lines are joined. A Markdown canvas is a document
+//! rather than a message, and joins them all.
+
+use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
@@ -71,11 +74,45 @@ impl Run {
 
 /// Parses `source` as CommonMark with tables.
 pub fn parse(source: &str) -> Vec<Block> {
-    let mut builder = Builder { frames: vec![Frame::Blocks(Vec::new())], ..Builder::default() };
-    for event in Parser::new_ext(source, Options::ENABLE_TABLES) {
+    let mut builder =
+        Builder { source, frames: vec![Frame::Blocks(Vec::new())], ..Builder::default() };
+    for (event, at) in Parser::new_ext(source, Options::ENABLE_TABLES).into_offset_iter() {
+        builder.at = at;
         builder.take(event);
     }
     builder.finish()
+}
+
+/// The longest line a paragraph needs before it is taken for one wrapped by hand, in characters.
+const LEAST_WRAP_WIDTH: usize = 60;
+
+/// How many characters short of full a wrapped line may be. A model wraps by eye, and now and then
+/// breaks a short word early.
+const WRAP_SLACK: usize = 6;
+
+/// Whether `lines`, a paragraph's as they stand in the source, were filled to a width: every line
+/// but the last had no room for the first word of the next. A line in `broken` ends where the
+/// writer asked for a break, so it may be short.
+///
+/// A long sentence above a shorter one passes that too, so lines that each end a sentence are
+/// taken as written. Few wrapped paragraphs of three lines or more break only at sentence ends.
+fn is_wrapped(lines: &[&str], broken: &[bool]) -> bool {
+    let width = |line: &str| line.trim_end().chars().count();
+    let longest = lines.iter().map(|line| width(line)).max().unwrap_or(0);
+    let filled = |(line, next): (&&str, &&str)| {
+        let next = next.trim_start_matches(|mark: char| mark == '>' || mark.is_whitespace());
+        let word = next.split_whitespace().next().unwrap_or_default();
+        width(line) + 1 + word.chars().count() + WRAP_SLACK > longest
+    };
+    let ends_a_sentence = |line: &str| {
+        line.trim_end()
+            .trim_end_matches(['"', '\'', ')', '*', '`', '_'])
+            .ends_with(['.', '!', '?', ':'])
+    };
+    let mut soft = lines.iter().zip(&lines[1..]).zip(broken).filter(|(_, broken)| !**broken);
+    longest >= LEAST_WRAP_WIDTH
+        && soft.clone().all(|(pair, _)| filled(pair))
+        && soft.any(|((line, _), _)| !ends_a_sentence(line))
 }
 
 /// The first `lines` lines of `blocks`, and whether anything was left out.
@@ -201,7 +238,15 @@ enum Frame {
 }
 
 #[derive(Debug, Default)]
-struct Builder {
+struct Builder<'a> {
+    source: &'a str,
+    /// Where in `source` the event being taken stands.
+    at: Range<usize>,
+    /// What `runs` was written from, and where in `source` its hard breaks are.
+    written: Option<Range<usize>>,
+    hard_breaks: Vec<usize>,
+    /// The soft breaks in `runs`, each by its run and where in the run's text it is.
+    soft_breaks: Vec<(usize, usize)>,
     frames: Vec<Frame>,
     /// The paragraph being written, opened by the first inline text when the source has no
     /// paragraph around it, as a tight list item's text does.
@@ -214,7 +259,7 @@ struct Builder {
     links: Vec<String>,
 }
 
-impl Builder {
+impl Builder<'_> {
     fn take(&mut self, event: Event<'_>) {
         if let Some(code) = &mut self.code {
             match event {
@@ -242,7 +287,18 @@ impl Builder {
             }
             Event::FootnoteReference(name) => self.text(&format!("[^{name}]"), false),
             Event::TaskListMarker(done) => self.text(if done { "[x] " } else { "[ ] " }, false),
-            Event::SoftBreak | Event::HardBreak => self.text("\n", false),
+            Event::SoftBreak => {
+                self.text("\n", false);
+                if let Some(runs) = &self.runs
+                    && let Some(run) = runs.last()
+                {
+                    self.soft_breaks.push((runs.len() - 1, run.text.len() - 1));
+                }
+            }
+            Event::HardBreak => {
+                self.hard_breaks.push(self.at.start);
+                self.text("\n", false);
+            }
             Event::Rule => self.close_paragraph(),
         }
     }
@@ -328,6 +384,7 @@ impl Builder {
             TagEnd::TableHead => self.headings = self.headings.saturating_sub(1),
             TagEnd::TableCell => {
                 let cell = self.runs.take().unwrap_or_default();
+                self.written = None;
                 if let Some(row) = self.table.as_mut().and_then(|table| table.rows.last_mut()) {
                     row.push(cell);
                 }
@@ -358,6 +415,35 @@ impl Builder {
             link: self.links.last().cloned(),
         };
         self.push_run(run);
+        let written = self.written.get_or_insert_with(|| self.at.clone());
+        written.end = written.end.max(self.at.end);
+    }
+
+    /// Joins the lines of the paragraph being written if they were wrapped by hand.
+    fn join_wrapped_lines(&mut self) {
+        let soft_breaks = std::mem::take(&mut self.soft_breaks);
+        let hard_breaks = std::mem::take(&mut self.hard_breaks);
+        let (Some(written), Some(runs)) = (self.written.take(), &mut self.runs) else { return };
+        if soft_breaks.is_empty() {
+            return;
+        }
+        let start = self.source[..written.start].rfind('\n').map_or(0, |at| at + 1);
+        let rest = &self.source[written.end..];
+        let end = written.end + rest.find('\n').unwrap_or(rest.len());
+        let mut line_end = start;
+        let (lines, broken): (Vec<&str>, Vec<bool>) = self.source[start..end]
+            .split_inclusive('\n')
+            .map(|line| {
+                let at = line_end..line_end + line.len();
+                line_end = at.end;
+                (line, hard_breaks.iter().any(|hard| at.contains(hard)))
+            })
+            .unzip();
+        if is_wrapped(&lines, &broken) {
+            for (run, at) in soft_breaks {
+                runs[run].text.replace_range(at..=at, " ");
+            }
+        }
     }
 
     fn push_run(&mut self, run: Run) {
@@ -396,6 +482,7 @@ impl Builder {
     }
 
     fn close_paragraph(&mut self) {
+        self.join_wrapped_lines();
         if let Some(runs) = self.runs.take().filter(|runs| !runs.is_empty()) {
             self.push_block(Block::Paragraph(runs));
         }
