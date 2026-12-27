@@ -74,6 +74,8 @@ pub(crate) struct FarParticipants {
 pub(crate) struct Linked {
     view: Mutex<View>,
     next_feed: AtomicU64,
+    #[cfg(test)]
+    pub(crate) whereabouts_copied: AtomicU64,
 }
 
 #[derive(Debug, Default)]
@@ -980,6 +982,8 @@ impl Linked {
     /// What this daemon knows of where each linked machine's participants run, by the name the
     /// link gives the machine.
     pub(crate) fn whereabouts(&self) -> BTreeMap<String, FarParticipants> {
+        #[cfg(test)]
+        self.whereabouts_copied.fetch_add(1, Ordering::Relaxed);
         let view = self.view();
         let far = |(daemon, held): (&String, &Known)| {
             let panes = held.panes.keys().cloned().collect();

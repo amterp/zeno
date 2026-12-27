@@ -4102,6 +4102,27 @@ mod tests {
         }
     }
 
+    /// Where the linked machines' participants run is copied whole, and a machine can hold
+    /// hundreds of groups, so copying it for each group kept the plugins' thread at a full core.
+    #[test]
+    fn what_plugins_read_copies_the_linked_machines_participants_once_for_every_group() {
+        let mut messages = scratch("plugin-groups");
+        let a = session("a");
+        for group in ["g", "h", "i"] {
+            messages.service.join(&a, Some("a"), Some(group), &Panes::default(), 1).unwrap();
+        }
+        messages.published();
+        let copied = &messages.api.linked.whereabouts_copied;
+        copied.store(0, std::sync::atomic::Ordering::Relaxed);
+
+        let mut world = zeno_lua::host::World::default();
+        messages.plugin_groups(&mut world);
+
+        assert_eq!(world.groups.len(), 3);
+        assert_eq!(world.groups[0].record.participants[0].name, "a");
+        assert_eq!(copied.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
     /// Refused for the machine, not for the policy, so a script can tell "update that daemon"
     /// from "you may not".
     #[test]
