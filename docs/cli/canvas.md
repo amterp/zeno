@@ -39,7 +39,8 @@ An argument that starts `http://` or `https://` is a URL rather than a file, and
 
 A Markdown canvas is a document, so the lines of a paragraph are joined, unlike in a message. YAML
 front matter is not drawn: `key: value` lines between a `---` that is the document's first line
-and the next `---`. `read` still prints it.
+and the next `---`. A block with a blank line outside `|` or `>` text, or with a list under a field
+that already has a value, is drawn as a section between two rules. `read` still prints front matter.
 
 Markdown colors fenced code blocks by the language named after the opening fence: `diff` (or
 `patch`), `rust`, `swift`, `python`, `js`, `ts`, `go`, `json`, `toml`, `sql`, and `bash` (also
