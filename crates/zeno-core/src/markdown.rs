@@ -431,12 +431,17 @@ impl Builder<'_> {
         let rest = &self.source[written.end..];
         let end = written.end + rest.find('\n').unwrap_or(rest.len());
         let mut line_end = start;
+        // Both are in the order of the source, so one pass over them pairs each with its line.
+        let mut hard_breaks = hard_breaks.into_iter().peekable();
         let (lines, broken): (Vec<&str>, Vec<bool>) = self.source[start..end]
             .split_inclusive('\n')
             .map(|line| {
-                let at = line_end..line_end + line.len();
-                line_end = at.end;
-                (line, hard_breaks.iter().any(|hard| at.contains(hard)))
+                line_end += line.len();
+                let mut broken = false;
+                while hard_breaks.next_if(|hard| *hard < line_end).is_some() {
+                    broken = true;
+                }
+                (line, broken)
             })
             .unzip();
         if is_wrapped(&lines, &broken) {
