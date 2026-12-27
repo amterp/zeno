@@ -108,7 +108,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
 
   private(set) var rows: [PickerRow] = []
   /// What was typed when `rows` were asked for.
-  private var listedQuery: String?
+  private(set) var listedQuery: String?
   private(set) var selection = PickerSelection()
 
   /// A line of the list: a row, or the heading over a run of them, which nothing highlights.
@@ -179,6 +179,8 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     headingSource.stringValue = heading?.source ?? ""
     headingSource.isHidden = heading?.source.isEmpty ?? true
     wearColors(of: window, on: panel)
+    listedQuery = nil
+    table.scroll(.zero)
     refresh(query: text, selected: startsOn)
     follow(window)
     present(panel, window)
@@ -253,10 +255,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
 
   func refresh(keepingSelection find: () -> Int?) {
     guard isShown else { return }
-    let hadRows = !rows.isEmpty
-    refresh(
-      query: field.currentEditor()?.string ?? field.stringValue,
-      selected: { hadRows ? find() : startsOn() })
+    refresh(query: field.currentEditor()?.string ?? field.stringValue, selected: find)
   }
 
   private func refresh(query: String, selected: () -> Int?) {

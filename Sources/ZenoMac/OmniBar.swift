@@ -12,6 +12,8 @@ final class OmniBar {
   private let picker: PickerPanel
   private weak var owner: ZenoWindow?
   private var items: [Core.OmniBarItem] = []
+  /// The item last highlighted and what was typed then, kept while the item is not listed.
+  private var highlighted: (item: Core.OmniBarItem, query: String?)?
   /// The actions and chords offered to the open bar.
   private var offered: [String: Offered] = [:]
   private var offeredInOrder: [(name: String, title: String)] = []
@@ -60,10 +62,17 @@ final class OmniBar {
     return heightPoints
   }
 
+  /// Lists again what is typed, with the highlight on the item it was on. While that item is gone
+  /// nothing is highlighted, so that a Return meant for it runs nothing else.
   func refresh() {
-    let selected = picker.selection.index.flatMap { items.indices.contains($0) ? items[$0] : nil }
+    if let index = picker.selection.index, items.indices.contains(index) {
+      highlighted = (items[index], picker.listedQuery)
+    } else if highlighted?.query != picker.listedQuery {
+      highlighted = nil
+    }
     picker.refresh {
-      selected.flatMap { item in items.firstIndex { item.identifies($0) } }
+      guard let highlighted else { return picker.startsOn() }
+      return items.firstIndex { highlighted.item.identifies($0) }
     }
   }
 
@@ -76,6 +85,7 @@ final class OmniBar {
     }
     guard let owner else { return }
     limitHeight(to: nil)
+    highlighted = nil
     loadOffers(bindings: Core.bindings(), hasPane: hasPane, owner: owner)
     picker.show(over: owner.window, placeholder: "Go to a pane, or > for an action", text: query)
   }
