@@ -368,6 +368,8 @@ fn a_crashed_pane_closed_and_reopened_still_restarts() {
     // Past the time a reopen brings back the session of an agent that just left.
     daemon.advance(crate::resume::RESUME_KEPT);
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
+    let closed = snapshot(&mut control).closed;
+    assert_eq!(closed[0].harness.as_deref(), Some("claude"), "{closed:?}");
 
     let reopen = pane(pane_request::Request::Reopen(pane_request::Reopen {
         pane: "p1".to_string(),

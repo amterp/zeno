@@ -447,6 +447,9 @@ fn a_pane_closed_during_a_restart_reopens_in_the_session_it_showed() {
     let (_daemon, mut control) = restarted_into_nothing("s-closed");
 
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
+    let closed = snapshot(&mut control).closed;
+    assert_eq!(closed[0].harness.as_deref(), Some("claude"), "{closed:?}");
+    assert!(closed[0].resumes, "{closed:?}");
     crate::reopen::reopened(&mut control, "p1", "t2");
 
     let command = record(&snapshot(&mut control), "p1").command.clone().unwrap_or_default();
