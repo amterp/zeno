@@ -1039,6 +1039,31 @@ fn default_reopen_prefers_a_parent_and_falls_back_to_an_only_helper() {
     assert!(refusal.contains("no pane closed"), "{refusal}");
 }
 
+/// A helper whose parent has closed names it by its callsign, as it did while the parent was open:
+/// from the closed panes while the parent can be reopened, and then from what the helper itself
+/// recorded.
+#[test]
+fn a_helper_names_its_closed_parent_by_its_callsign() {
+    for remembered in [true, false] {
+        let here = Here::new(Daemon::start_held());
+        let mut control = here.daemon.connect();
+        make(&mut control, create("keeper", in_new_tab("t0")));
+        make(&mut control, create("parent", in_new_tab("t1")));
+        make(&mut control, helper("helper", "parent", among_helpers("t2", "helpers")));
+        let parent = callsign_of(&here, "parent");
+        if !remembered {
+            let forget = proto::SetReopenClosed { minutes: 0 };
+            let forget = session(session_request::Request::SetReopenClosed(forget));
+            expect(&mut control, forget, proto::Outcome::Done);
+        }
+
+        ok(&here.zeno(&["pane", "close", "--pane", "parent"]));
+
+        let window = ok(&here.zeno(&["window"]));
+        assert!(window.contains(&format!("(helper of {parent})")), "{remembered}:\n{window}");
+    }
+}
+
 /// A pane's helpers are made with no window as with one: hidden, in one tab named for their parent,
 /// listed as its own, and shown and hidden together.
 fn helpers_are_made_by_the_daemon(here: &Here) {
