@@ -141,6 +141,23 @@ mod census {
         );
     }
 
+    /// A canvas has no directory, and panes often share one.
+    #[test]
+    fn a_daemon_names_each_directory_once_and_none_for_a_canvas() {
+        let mut fake = Fake { present: vec!["/d/a.sock"], ..Fake::default() };
+        fake.building.insert("/d/a.sock", "0.24.0");
+        let panes = ["/src/a", "/src/b", "", "/src/b", "/src/a"].map(str::to_string);
+        fake.holds.insert("/d/a.sock", Ok((5, panes.to_vec())));
+
+        assert_eq!(
+            only(&fake, "/d/a.sock").holding,
+            Holding::Known {
+                panes: 5,
+                directories: vec!["/src/a".to_string(), "/src/b".to_string()]
+            }
+        );
+    }
+
     /// The bug this exists for: an answering daemon whose second look failed read as holding
     /// nothing, which is the one answer that says it is safe to end.
     #[test]
