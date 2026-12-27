@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "a-closed-pane-s-callsign",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798412594901,
+  "creator": "Alexander Terp",
+  "description": "Both concern the callsign Zeno shows for a pane that has closed. Neither changes who receives a message.\n\n- **A linked machine.** The daemon holding a group learns that another machine's pane closed, but the close carries no callsign, so the notice uses the one it last heard for that pane. After an upgrade with unread messages it may have none, and a pane reopened under a new callsign can be named by its old one. The close would have to carry the callsign, as an optional field of the daemon protocol, with the remembered one kept for older daemons. `crates/zeno-daemon/src/messages/holding.rs`, `wire`.\n- **A parent with a name of its own.** `zeno window` names a helper's closed parent by callsign only while the parent can be reopened. Afterwards it falls back to `parent_label`, which holds the name. The daemon would keep the callsign beside it. `crates/zeno-daemon/src/session/panes.rs`.\n\nFound by reading the code, not seen happening.\n\nAgent-approved under the first test: it follows from the fixes in 0.40.2 that name closed panes by callsign. The protocol field is optional and between daemons, not part of the public API; if keeping the callsign on disk turns out to need a new persisted field, that half waits for the owner.",
+  "id": "a_3P3kC8wsx",
+  "position": "b9I",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.1"
+  ],
+  "title": "A closed pane's callsign is missing or old in two less common cases",
+  "type": "bug",
+  "updated_at_millis": 1798412594901,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798412594901}
+  ]
+}
