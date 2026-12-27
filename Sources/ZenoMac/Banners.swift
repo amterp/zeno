@@ -412,7 +412,7 @@ struct MarkdownBlocksView: View {
           VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(list.items.enumerated()), id: \.offset) { index, item in
               HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(list.numbered ? "\(list.start + UInt64(index))." : "•")
+                Text(verbatim: list.numbered ? "\(list.start + UInt64(index))." : "•")
                   .foregroundStyle(look.dimText)
                 MarkdownBlocksView(blocks: item.blocks)
               }
