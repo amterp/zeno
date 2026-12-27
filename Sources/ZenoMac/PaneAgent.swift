@@ -151,6 +151,8 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
   /// How the pane's agent ended, while `state` is `crashed`: the signal's name (`SIGSEGV`), or
   /// `exit 3` for a status of its own. Empty otherwise.
   public var crash = ""
+  /// Whether the pane closes once its agent rests (`zeno pane close --after-turn`).
+  public var closesAfterTurn = false
   /// The crash report the system wrote for it, when its daemon found one.
   public var crashReport = ""
   public var progress: Progress?
@@ -199,6 +201,7 @@ public struct PaneAgent: Equatable, Sendable, ExpressibleByStringLiteral {
       costUSD = facts.hasCostUsd ? facts.costUsd : nil
       waiting = facts.waiting
     }
+    closesAfterTurn = changed.episodes.closesAfterTurn
     if changed.episodes.hasCrash {
       let crashed = changed.episodes.crash
       crash = crashed.signal.isEmpty ? "exit \(crashed.exitStatus)" : crashed.signal

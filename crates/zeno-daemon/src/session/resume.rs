@@ -406,6 +406,7 @@ fn agent_left(
     forget_compaction(&mut terminal.compaction, name, left, restarting);
     terminal.ready.agent_left(restarting.then_some(left));
     record.pending = super::pending_work(terminal);
+    record.closes_after_turn = false;
     resumed
 }
 

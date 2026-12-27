@@ -5173,6 +5173,25 @@ fn close_after_turn(pane_id: &str) -> Service {
     }))
 }
 
+/// The pane's record says the close is coming, and stops saying so when its agent leaves and takes
+/// the close with it.
+#[test]
+fn close_after_turn_is_on_the_panes_record_while_it_is_queued() {
+    let mut agent = Agent::in_a_pane();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    let closes = |control: &mut _| {
+        snapshot(control).panes.iter().any(|pane| pane.pane == "p1" && pane.closes_after_turn)
+    };
+    assert!(!closes(&mut agent.control));
+    expect(&mut agent.control, close_after_turn("p1"), proto::Outcome::Done);
+    assert!(closes(&mut agent.control));
+
+    agent.type_in("quit", true);
+    agent.until_agent_gone();
+    assert!(!closes(&mut agent.control));
+    assert_eq!(open_panes(&mut agent.control), ["p1"]);
+}
+
 /// An agent takes a moment to show the turn a prompt starts, and reads idle until then.
 #[test]
 fn close_after_turn_waits_for_the_turn_of_a_prompt_just_typed() {

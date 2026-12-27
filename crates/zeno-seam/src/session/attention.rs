@@ -338,6 +338,7 @@ impl Session {
         if state == AgentState::Unreachable {
             episodes.in_reach = Some(false);
             episodes.pending.clear();
+            episodes.closes_after_turn = false;
             episodes.rest = None;
             episodes.block = None;
             episodes.wait = None;

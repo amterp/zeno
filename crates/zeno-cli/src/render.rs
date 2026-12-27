@@ -1832,6 +1832,9 @@ fn agent_notes(agent: &zeno_proto::PaneStateChanged) -> Vec<String> {
         let waits = AgentState::from_backend(&agent.state).line_waits_for(subagents);
         notes.push(format!("({queued} queued, waiting for {waits})"));
     }
+    if agent.episodes.as_ref().is_some_and(|episodes| episodes.closes_after_turn) {
+        notes.push("(closes after this turn)".to_string());
+    }
     // Only where there is an adapter to install: a harness without one is silent by nature.
     if agent.adapter == "silent" {
         notes.push("(adapter not reporting)".to_string());
@@ -2333,6 +2336,7 @@ fn pane_episode_fields(
                 zeno_proto::PanePending::Unspecified => None,
             }
         }).collect::<Vec<_>>(),
+        "closes_after_turn": episodes.is_some_and(|episodes| episodes.closes_after_turn),
         "can": episodes.and_then(|episodes| episodes.can).map(|can| json!({
             "compact": can.compact, "compact_focus": can.compact_focus,
             "clear": can.clear, "type": can.r#type,
@@ -3864,6 +3868,50 @@ mod tests {
         );
         assert!(row("p2").contains("(follow-up queued, waiting for an empty prompt)"), "{text}");
         assert!(!row("p3").contains("queued"), "{text}");
+    }
+
+    /// A pane asked to close after its agent's turn says so on its row and in `--json`.
+    #[test]
+    fn a_queued_close_is_said_beside_the_agent() {
+        use serde_json::json;
+        use zeno_proto::{
+            PaneEpisodes, PaneStateChanged, RosterChanged, RosterPane, RosterTab, Window,
+        };
+        let window = Window {
+            roster: Some(RosterChanged {
+                tabs: vec![RosterTab {
+                    tab_id: "t1".to_string(),
+                    panes: ["p1", "p2"]
+                        .map(|pane| RosterPane {
+                            pane_id: pane.to_string(),
+                            kind: TERMINAL_KIND,
+                            ..RosterPane::default()
+                        })
+                        .to_vec(),
+                    ..RosterTab::default()
+                }],
+                ..RosterChanged::default()
+            }),
+            panes: [("p1", true), ("p2", false)]
+                .map(|(pane, closes_after_turn)| PaneStateChanged {
+                    pane_id: pane.to_string(),
+                    state: "working".to_string(),
+                    episodes: Some(Box::new(PaneEpisodes {
+                        closes_after_turn,
+                        ..PaneEpisodes::default()
+                    })),
+                    ..PaneStateChanged::default()
+                })
+                .to_vec(),
+            ..Window::default()
+        };
+        let json = window_json(&window, Others::All, &Local::default());
+        assert_eq!(json["panes"][0]["closes_after_turn"], json!(true), "{json}");
+        assert_eq!(json["panes"][1]["closes_after_turn"], json!(false), "{json}");
+        let text = window_text(&window, 0, Others::All, false, &Local::default());
+        let row = |pane: &str| text.lines().find(|line| line.contains(pane)).unwrap_or_default();
+        assert!(row("p1").contains("(closes after this turn)"), "{text}");
+        assert!(!row("p2").contains("closes"), "{text}");
     }
 
     /// A crashed pane's row says how its agent ended, with the signal's name when one killed it.

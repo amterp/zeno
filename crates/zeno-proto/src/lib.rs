@@ -456,6 +456,7 @@ impl From<&zeno_core::mirror::backend::PaneEpisodes> for PaneEpisodes {
             }),
             in_reach: episodes.in_reach,
             compacting_itself: episodes.compacting_itself,
+            closes_after_turn: episodes.closes_after_turn,
             pending: episodes.pending.clone(),
         }
     }

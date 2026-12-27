@@ -5732,6 +5732,8 @@ message PaneEpisodes {
   // The pane's agent ended abnormally and nothing has taken its place: the pane's state is
   // `crashed`.
   PaneCrash crash = 11;
+  // Whether the pane closes once its agent rests. False from a daemon that does not say.
+  bool closes_after_turn = 12;
 }
 
 // An agent that ended abnormally, as its shell reported it.

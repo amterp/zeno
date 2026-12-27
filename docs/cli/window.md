@@ -29,8 +29,9 @@ agent, `(adapter not reporting)` when the agent's harness has an adapter declari
 that is not installed or not running (`zeno docs harnesses`), `(bell)` for a bell nobody has looked at since, a program's
 own progress, `(40% done)` or `(progress failed)`, a compaction queued and what it waits for,
 `(compaction queued, waiting for its 1 sub-agent and its turn to end)`, or the prompt it was asked
-to carry on with, `(follow-up queued, waiting for an empty prompt)`, and `(quiet)` for a pane that
-raises nothing for you. A waiting agent's second line is what it waits on. A named notice or menu
+to carry on with, `(follow-up queued, waiting for an empty prompt)`, `(closes after this turn)` for a
+pane told to close when its agent rests (`zeno pane close --after-turn`), and `(quiet)` for a pane
+that raises nothing for you. A waiting agent's second line is what it waits on. A named notice or menu
 covering the prompt appears as `(prompt covered by ...)`, even while the pane reads idle or
 done. `prompt_covered_by` carries that description in JSON, and is null when none is known. A
 message's wake that Zeno could not ring at the prompt appears as `(a wake waits: ...)`, saying
@@ -361,6 +362,8 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   that reads `idle`.
 - `pending` - what the daemon has queued to type: `compaction`, `follow_up`, or `line`.
   An empty list means no queued input.
+- `closes_after_turn` - whether the pane closes once its agent rests, as
+  `zeno pane close --after-turn` asked. False on a daemon from before Zeno 0.41.
 - `compact_at`, `nudge_at` - the percent of its context at which the pane's agent is
   compacted unasked, and at which it is told to compact itself: the `compaction` plugin's
   `compact_at` and `nudge_at` as they apply to the pane (`zeno docs agents`):

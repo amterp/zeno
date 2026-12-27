@@ -143,6 +143,7 @@ impl Pane {
             }),
             in_reach: self.in_reach,
             compacting_itself: self.compacting_itself,
+            closes_after_turn: self.closes_after_turn,
             pending: self.pending.clone(),
             reopened_after: self.reopened_after,
         }

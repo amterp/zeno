@@ -651,7 +651,9 @@ public enum SidebarModel {
     public var stateWord: String {
       let goesOn =
         agent.map {
-          $0.displayProgramStatus != nil || ["waiting", "unreachable"].contains($0.displayState)
+          !SidebarModel.saysItCloses($0)
+            && ($0.displayProgramStatus != nil
+              || ["waiting", "unreachable"].contains($0.displayState))
         } ?? true
       return goesOn ? String(stateLine.prefix { $0 != " " }) : stateLine
     }
@@ -1023,6 +1025,7 @@ public enum SidebarModel {
   public static func stateLine(for agent: PaneAgent, hasAgent: Bool = true, now: Date) -> String {
     let held = heldFor(sinceMS: agent.displaySinceMS, now: now)
     let timed = { (word: String) in held.isEmpty ? word : "\(word) \(held)" }
+    if saysItCloses(agent) { return "Closes after this turn" }
     if let program = agent.displayProgramStatus {
       let detail = program.message.isEmpty ? program.title : program.message
       let state = program.state.capitalized
@@ -1041,6 +1044,13 @@ public enum SidebarModel {
       return agent.lastState.isEmpty ? "Unreachable" : "Unreachable · was \(agent.lastState)"
     default: return hasAgent ? "Unknown" : ""
     }
+  }
+
+  /// Whether a pane's second line says that the pane is about to close: while its agent is asking for
+  /// nobody, whose state says less than that. One that is asking keeps saying what it wants, since the
+  /// close waits for it.
+  static func saysItCloses(_ agent: PaneAgent) -> Bool {
+    agent.closesAfterTurn && ["working", "idle", "waiting"].contains(agent.displayState)
   }
 
   /// How long ago a state began, as a row says it: `<1m`, `7m`, `2h`, `3d`, or empty when the
@@ -1326,6 +1336,7 @@ public enum SidebarModel {
       lines.append("its adapter is not reporting (zeno docs harnesses)")
     }
     if !agent.waiting.isEmpty { lines.append("waiting on \(agent.waiting)") }
+    if agent.closesAfterTurn { lines.append("closes after this turn") }
     if agent.state == "crashed" {
       lines.append(agent.crash.isEmpty ? "its agent crashed" : "its agent crashed: \(agent.crash)")
       if !agent.crashReport.isEmpty {

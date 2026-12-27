@@ -682,6 +682,7 @@ fn described(before: &Pane, now: &Pane) -> bool {
         || before.resume != now.resume
         || before.compaction != now.compaction
         || before.thresholds != now.thresholds
+        || before.episodes.closes_after_turn != now.episodes.closes_after_turn
 }
 
 /// Whether a tab's tree, its zoom or whether it is hidden has moved.

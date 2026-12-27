@@ -4178,6 +4178,8 @@ message Pane {
   optional bool show_in_sidebar = 62;
   // Since 1.30. What plugins marked it with, for a filter to match. Never drawn.
   repeated PaneTag tags = 63;
+  // Since 1.31. Whether the pane closes once its agent rests, as `Close.after_turn` asked.
+  bool closes_after_turn = 64;
 }
 
 message PaneTag {

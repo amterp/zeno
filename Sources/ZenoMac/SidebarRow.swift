@@ -571,7 +571,9 @@ final class SidebarRowView: NSView {
   private func drawStateLine(
     of row: SidebarModel.Row, palette: ChromePalette.Surface, background: RGB, dim: NSColor
   ) {
-    let hasWhere = !row.directoryName.isEmpty
+    // Where the pane is stops mattering once it is about to go.
+    let hasWhere =
+      !row.directoryName.isEmpty && !(row.agent.map(SidebarModel.saysItCloses) ?? false)
     if !row.stateLine.isEmpty {
       let loud = row.tier == .asks || row.tier == .look
       let color = loud ? palette.stateText[row.state] : nil
