@@ -50,7 +50,7 @@ pub(crate) fn members(messages: &Messages, panes: &Panes) -> Vec<Member> {
                 wake: waking.state(),
                 held_reason: waking.held_reason(seen),
                 compaction: waking.compaction.is_some(),
-                at_work: waking.at_work,
+                at_work: messages.rings_at_work(&holding.name, &holding.group),
                 paused: messages.service.is_paused(&holding.group),
                 zoomed_on: zoomed_on.map(str::to_string),
                 zoomed_more,
