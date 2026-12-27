@@ -21,7 +21,7 @@ use zeno_core::diagnostics::poison;
 use zeno_core::floating::{Bounds, Change};
 use zeno_core::intent::{BackendChannel, BackendIntent, Outcome, Refusal, Side};
 use zeno_core::mirror::Mirror;
-use zeno_core::mirror::backend::{Health, Pane, PaneId, TabId};
+use zeno_core::mirror::backend::{Health, Pane, TabId};
 use zeno_core::window_float::{Claim, Entry, Owner, OwnerAsk, Verdict, reconcile};
 
 use super::intents::submit_on;
@@ -90,6 +90,16 @@ impl Session {
         });
         unplaced.chain(self.window_floats_drawn(window, mirrors)).collect()
     }
+
+    /// Where a pane floats now, over a window or in the tab its own daemon holds it in.
+    fn own_float_place(&self, pane: &PaneKey) -> Option<Bounds> {
+        if let Some(window) = self.window_floating(pane) {
+            return self.windows[window].window_float(pane).map(|float| float.bounds);
+        }
+        let mirror = poison::lock(&self.backends.get(&pane.daemon)?.mirror, "mirror");
+        let tab = mirror.tab(&mirror.pane(&pane.pane)?.tab)?;
+        tab.float(&pane.pane).map(|float| float.bounds)
+    }
 }
 
 fn says_it_floats_over(pane: &Pane, workstation: &str, window: &WindowName) -> bool {
@@ -105,27 +115,24 @@ fn still_in_a_shown_tab(mirror: &Mirror, pane: &Pane) -> bool {
 }
 
 /// Where a pane floated with no place asked for goes: over `tab`, or with none over the window
-/// `asked` itself. One that floats already keeps its place, and another gets the next one free of
-/// the panes floating there, minimized or not, on whichever machine.
+/// `asked` itself. One that floats already, over any tab or window, keeps its place. Another gets
+/// the next one free of the panes floating there, minimized or not, on whichever machine.
 pub(crate) fn float_place(asked: WindowId, tab: Option<&TabId>, pane: Option<&PaneKey>) -> Bounds {
     let session = poison::lock(&SESSION, "session");
+    if let Some(own) = pane.and_then(|pane| session.own_float_place(pane)) {
+        return own;
+    }
     let window = tab.and_then(|tab| session.window_holding(tab)).unwrap_or(asked);
     let held = &session.windows[window];
-    let over_window = held.floating.iter().map(|float| (float.pane.pane.clone(), float.bounds));
+    let over_window = held.floating.iter().map(|float| float.bounds);
     let over_tab = tab.or(held.composition.showing()).into_iter().flat_map(|tab| {
         session.backends.values().flat_map(|backend| {
             let mirror = poison::lock(&backend.mirror, "mirror");
             let floats = mirror.tab(tab).map(|tab| &tab.copy.floating);
-            let placed =
-                floats.into_iter().flatten().map(|float| (float.pane.clone(), float.bounds));
-            placed.collect::<Vec<_>>()
+            floats.into_iter().flatten().map(|float| float.bounds).collect::<Vec<_>>()
         })
     });
-    let taken: Vec<(PaneId, Bounds)> = over_window.chain(over_tab).collect();
-    taken
-        .iter()
-        .find(|(held, _)| pane.is_some_and(|pane| &pane.pane == held))
-        .map_or_else(|| Bounds::for_new(taken.iter().map(|(_, bounds)| *bounds)), |(_, own)| *own)
+    Bounds::for_new(over_window.chain(over_tab))
 }
 
 /// Whether a pane floats over a window open here.
