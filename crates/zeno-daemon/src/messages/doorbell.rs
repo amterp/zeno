@@ -173,6 +173,10 @@ pub(crate) struct Rung {
 }
 
 impl Rung {
+    pub(super) fn wake(&self) -> &Wake {
+        &self.wake
+    }
+
     /// Whether this is a ring for `name` about `group`.
     pub(crate) fn is_for(&self, name: &str, group: &str) -> bool {
         self.wake.name == name && self.wake.notice.group == group

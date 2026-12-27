@@ -576,7 +576,8 @@ that stops, whose panes all come back with it.
 
 **`who` says the same at any moment**, without waiting the 2 minutes. Under each member, one line
 per group where messages wait on it unread: the oldest, who posted them, and why it has not read
-them, in the words a stall notice would use, or that it is at work and is rung once idle:
+them, in the words a stall notice would use. For a member at work it says whether the post is on
+its way or waits for it to be idle:
 
     lexer  alive (idle)  review
       has not read #16 in review, from director-review: a wake for it is held because its prompt holds something typed and not sent

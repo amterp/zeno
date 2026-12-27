@@ -20,6 +20,8 @@ pub(super) struct Member {
     wake: WakeState,
     held_reason: Option<String>,
     compaction: bool,
+    at_work: bool,
+    paused: bool,
     zoomed_on: Option<String>,
     zoomed_more: u32,
     stopped: Option<(String, u32)>,
@@ -48,6 +50,8 @@ pub(crate) fn members(messages: &Messages, panes: &Panes) -> Vec<Member> {
                 wake: waking.state(),
                 held_reason: waking.held_reason(seen),
                 compaction: waking.compaction.is_some(),
+                at_work: waking.at_work,
+                paused: messages.service.is_paused(&holding.group),
                 zoomed_on: zoomed_on.map(str::to_string),
                 zoomed_more,
                 holding,
@@ -160,12 +164,25 @@ pub(crate) fn unread_why(member: &Member, called: &BTreeMap<String, String>) -> 
         Some(Activity::Working) if rings && member.wake == WakeState::Unsent => {
             format!("it is at work, and {}", unsent(member, called))
         }
-        Some(Activity::Working) if rings && member.compaction && member.held_reason.is_some() => {
+        Some(Activity::Working)
+            if rings && (member.compaction || member.at_work) && member.held_reason.is_some() =>
+        {
             format!("it is at work, and {}", held(member, called))
+        }
+        Some(Activity::Working) if rings && member.at_work => {
+            "it is at work, and the post is on its way to it".to_string()
         }
         Some(Activity::Working) if rings && member.wake != WakeState::None => {
             "it is at work, and the post waits for it to be idle; one with --now reaches it at work"
                 .to_string()
+        }
+        Some(Activity::Working | Activity::Idle | Activity::Waiting)
+            if rings
+                && member.paused
+                && member.wake == WakeState::None
+                && !member.holding.woken =>
+        {
+            "the group is paused; resuming it wakes the agent".to_string()
         }
         Some(Activity::Working) if rings => "it was rung, and is at work".to_string(),
         Some(Activity::Idle | Activity::Waiting)

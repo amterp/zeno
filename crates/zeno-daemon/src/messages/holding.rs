@@ -59,6 +59,8 @@ pub(super) struct Waking {
     /// What held the doorbell's last look to ring its pane, if anything did.
     held: Option<Held>,
     pub(super) compaction: Option<&'static str>,
+    /// Whether it may ring its agent at work, rather than once it is idle.
+    pub(super) at_work: bool,
 }
 
 impl Waking {
@@ -77,6 +79,7 @@ impl Waking {
                 .is_some_and(|left| left.is_unsent_ring_for(name, group)),
             held: messages.held.get(&holding.pane).cloned(),
             compaction: seen.and_then(doorbell::compaction_before_wake),
+            at_work: messages.rings_at_work(name, group),
         }
     }
 
@@ -879,8 +882,14 @@ mod tests {
 
     #[test]
     fn a_wake_reads_as_the_furthest_it_got() {
-        let waking =
-            |pending, rung, unsent, held| Waking { pending, rung, unsent, held, compaction: None };
+        let waking = |pending, rung, unsent, held| Waking {
+            pending,
+            rung,
+            unsent,
+            held,
+            compaction: None,
+            at_work: false,
+        };
         assert_eq!(waking(false, false, false, None).state(), WakeState::None);
         assert_eq!(waking(true, false, false, None).state(), WakeState::Pending);
         assert_eq!(waking(true, false, false, Some(Held::Draft)).state(), WakeState::Held);
