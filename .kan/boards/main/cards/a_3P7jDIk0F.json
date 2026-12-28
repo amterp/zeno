@@ -14,11 +14,12 @@
   "position": "b9M",
   "provenance": "agent-approved",
   "seen_in": [
+    "0.40.0",
     "0.40.2"
   ],
   "title": "Reopening a closed window hides the panes that floated over it",
   "type": "bug",
-  "updated_at_millis": 1798422090240,
+  "updated_at_millis": 1798422670938,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798422090240}
   ]

@@ -14,11 +14,12 @@
   "position": "b9K",
   "provenance": "agent-approved",
   "seen_in": [
+    "0.40.0",
     "0.40.2"
   ],
   "title": "Return to Splits gives the keyboard to another pane",
   "type": "bug",
-  "updated_at_millis": 1798422089189,
+  "updated_at_millis": 1798422670771,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798422089189}
   ]
