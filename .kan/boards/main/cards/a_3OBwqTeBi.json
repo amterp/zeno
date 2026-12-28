@@ -13,6 +13,12 @@
       "body": "2026-12-26: a third, on Linux under load, also passed twice alone: `program_status::close_confirmation_includes_an_ignored_foreground_program` (zeno-daemon) waited 60 seconds for `sleep` in the foreground. It types into the pane right after making it, without waiting for the shell's prompt, so the shell may have dropped the input as it started. That cause is not confirmed.",
       "author": "Alexander Terp",
       "created_at_millis": 1798285939498
+    },
+    {
+      "id": "c_3P8UW9fXu",
+      "body": "Again on 2026-12-27 with 0.40.2, on Linux in `./dev --ssh`: `close_confirmation_includes_an_ignored_foreground_program` waited 60 s for `sleep` in the foreground, then passed twice alone. It had passed in two Linux runs the same day.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798423908338
     }
   ],
   "created_at_millis": 1798284383862,
@@ -23,7 +29,7 @@
   "provenance": "agent-approved",
   "title": "Two suite tests fail on a very busy machine",
   "type": "bug",
-  "updated_at_millis": 1798311302439,
+  "updated_at_millis": 1798423908338,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798284383862}
   ]

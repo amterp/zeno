@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "promoting-a-release",
+  "alias_explicit": false,
+  "area": [
+    "devenv"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798424022865,
+  "creator": "Alexander Terp",
+  "description": "`./release promote` makes the release the latest, then reads https://github.com/amterp/zeno/releases/latest once and stops when it still names the old one. On 2026-12-27 the page took several minutes, while the API answered with the new release at once. A second run started from the beginning, with the upgrade test, edited the release again and stopped at the same place. The third run, started once the page had changed, finished.\n\nDone when the script waits for the page for a few minutes, saying so, before it gives up. The page is the right thing to check, since an upgrade reads it.\n\nAgent-approved under the first test: upkeep that changes nothing a user sees.",
+  "id": "a_3P8XUfRPe",
+  "position": "b9O",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.2"
+  ],
+  "title": "Promoting a release stops because GitHub's latest page is a few minutes behind",
+  "type": "bug",
+  "updated_at_millis": 1798424022865,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798424022865}
+  ]
+}
