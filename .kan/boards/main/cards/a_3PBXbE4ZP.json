@@ -1,0 +1,34 @@
+{
+  "_v": 4,
+  "alias": "after-an-upgrade-from",
+  "alias_explicit": false,
+  "area": [
+    "devenv"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3PBXiFmTu",
+      "body": "Agent-approved under the first test: it fixes a defect. It changes no setting and no file format.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798431180995
+    }
+  ],
+  "created_at_millis": 1798431176902,
+  "creator": "Alexander Terp",
+  "description": "The installer reopens Zeno with ZENO_HOME set to the home it ran in, even when that is the default ~/.zeno (`open_app` in `tools/install-bundle`). Setting ZENO_HOME moves the run log to `logs/` in that home, so from then on the app logs to `~/.zeno/logs`. An app opened from the Dock logs to `~/Library/Logs/zeno`, as docs/configuration.md says.\n\nSeen on 2026-12-27 on upgrades from 0.40.0 to 0.40.1 and from 0.40.1 to 0.40.2: `~/Library/Logs/zeno/latest.jsonl` still points at the run that ended before the first of them.\n\nImpact: a person or an agent who opens `latest.jsonl` where the docs say reads an old run and sees none of today's errors. Each run's log is complete, only in the other directory.\n\nDone when an upgraded app in the default home logs where one opened from the Dock does, and one in a custom home still logs there.",
+  "id": "a_3PBXbE4ZP",
+  "position": "b9P",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.1",
+    "0.40.2"
+  ],
+  "title": "After an upgrade from a pane, the app logs to ~/.zeno/logs instead of ~/Library/Logs/zeno",
+  "type": "bug",
+  "updated_at_millis": 1798431180995,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798431176902}
+  ]
+}

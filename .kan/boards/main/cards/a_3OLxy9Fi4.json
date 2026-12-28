@@ -19,6 +19,12 @@
       "body": "Very likely fixed by 655ba900c, which ships in 0.40.2: a snapshot copied every linked machine's participants once for each group, and with 188 local and 829 linked groups its groups took 52.5 ms to build and now take 0.56 ms. A test holds the number of copies at one. Still open because a takeover has not been measured with it, and why the watch plugin ran 2,000 steps is not answered. Check the plugin thread after an SSH machine takes 0.40.2, and close this if it settles within a few seconds.",
       "author": "Alexander Terp",
       "created_at_millis": 1798399006741
+    },
+    {
+      "id": "c_3PBXaiNP1",
+      "body": "Measured on 2026-12-27, when an SSH machine with 10 agents (Linux x86_64, load 8 to 13) went from 0.40.1 to 0.40.2. The handover took 2.8 s and went through at the first request. 95 s after the new daemon began serving, its plugin thread had used 11.6 s of CPU in all and was at 0.2% of a core; 0.40.0 used 131 s with 2 panes. So the snapshot fix removes most of this.\n\nStill open: when in those 95 s the 11.6 s were spent was not measured, so 'settles within a few seconds' is not shown, and why the watch plugin ran 2,000 steps is not answered.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798431176326
     }
   ],
   "created_at_millis": 1798308259930,
@@ -32,7 +38,7 @@
   ],
   "title": "A new daemon's plugin thread runs at a full core for minutes after it takes over an SSH machine's panes",
   "type": "bug",
-  "updated_at_millis": 1798399006742,
+  "updated_at_millis": 1798431176326,
   "history": [
     {"field":"column","value":"backlog-hi","at":1798308259930}
   ]
