@@ -1,6 +1,6 @@
 ## Lua API reference
 
-Lua API 0.12. Oldest supported version 0.3.
+Lua API 0.13. Oldest supported version 0.3.
 
 The 0.1 API was used during development. The first release ships 0.2.
 
@@ -862,6 +862,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 |---|---|---|---|
 | `by` | list of strings | 0.2 | Who closed the pane, when known. |
 | `at_ms` | integer | 0.2 | When the pane closed. |
+| `callsign` | string | 0.13 | The callsign the pane had, when known. |
 
 ### HeldGrid (Lua)
 
