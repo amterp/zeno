@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "qa-testers-report",
+  "alias_explicit": false,
+  "area": [
+    "testing"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798422090694,
+  "creator": "Alexander Terp",
+  "description": "A drag inside a headless Zeno carries its contents on macOS's drag pasteboard, and a QA box refuses the clipboard service, so no pane or row in a box ever accepts a drop. Dropping outside the window works. Outside the sandbox a headless Zeno moves the pane as it should.\n\nEither `HeadlessDrag` keeps the contents itself, so that testers can try drags, or `tools/qa/charters/rules.md` lists drops under \"Not findings\". The first is better: dragging panes is something a QA run should cover.\n\nAgent-approved under the first test: upkeep that changes nothing a user sees.",
+  "id": "a_3P7jEFSuM",
+  "position": "b9N",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.2"
+  ],
+  "title": "QA testers report that a dragged pane cannot be dropped, which only the sandbox causes",
+  "type": "bug",
+  "updated_at_millis": 1798422090694,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798422090694}
+  ]
+}

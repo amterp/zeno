@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "return-to-splits",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798422089189,
+  "creator": "Alexander Terp",
+  "description": "The pane goes back to its split and the pane beside it gets the keyboard, so what a person types next goes there.\n\n1. Split a window's pane to the right.\n2. Right-click the left pane's header and choose `Float Pane in Window`.\n3. Right-click the floating pane's header and choose `Return to Splits`.\n\nExpected: the pane that returned keeps the keyboard. Seen by two testers. When the split is in a tab that is not in front, the window stays where it is; that case was judged as intended in an earlier QA run.\n\nAgent-approved under the first test: it fixes a defect.",
+  "id": "a_3P7jBpYIt",
+  "position": "b9K",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.2"
+  ],
+  "title": "Return to Splits gives the keyboard to another pane",
+  "type": "bug",
+  "updated_at_millis": 1798422089189,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798422089189}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "reopening-a-closed-window",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798422090240,
+  "creator": "Alexander Terp",
+  "description": "The window's tabs come back. A pane that floated over the window is listed under Hidden, with its program still running and its place and size lost. A pane floating over a tab comes back in place.\n\n1. `zeno window new`, then `zeno pane new --floating --scope window --name survives` in it.\n2. `zeno window close` and `zeno window reopen` with that window's name.\n\nSeen by testers in two QA runs. a_3OhpeKVbN is the same loss after the daemon is ended, and may have the same cause.\n\nAgent-approved under the first test: it fixes a defect.",
+  "id": "a_3P7jDIk0F",
+  "position": "b9M",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.2"
+  ],
+  "title": "Reopening a closed window hides the panes that floated over it",
+  "type": "bug",
+  "updated_at_millis": 1798422090240,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798422090240}
+  ]
+}

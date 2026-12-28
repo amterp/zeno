@@ -7,6 +7,14 @@
   ],
   "blocks_stable": "no",
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3P7HfjCFj",
+      "body": "Seen again in the QA of 0.40.2 (2026-12-27 f001). Here it also closed a pane: with `zeno pane close --after-turn` queued on a blocked stand-in, narrowing the pane made it read as finished, so the close went ahead.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1798421031272
+    }
+  ],
   "created_at_millis": 1798360378988,
   "creator": "Alexander Terp",
   "description": "The stand-in's only `blocked` rule looks for \"Enter to choose · Esc to cancel\" on one line. In a pane about 22 columns wide that line wraps, so an agent standing at a dialog is shown as done, and testers report it as a fault in Zeno. Claude Code's rules allow for the wrap.\n\n1. Start a box and send `ask` to the narrow stand-in in tab 1.\n\nSeen in 3 of 3 tries by one tester, and the cause is plain in `tools/qa/stand-in/manifest.toml`.\n\nDone when the rule matches across a wrapped line, and `tools/qa/stand-in-test.py` checks a narrow pane.",
@@ -18,7 +26,7 @@
   ],
   "title": "QA's stand-in agent reads as done at a dialog in a narrow pane",
   "type": "bug",
-  "updated_at_millis": 1798360378988,
+  "updated_at_millis": 1798421031272,
   "history": [
     {"field":"column","value":"backlog-lo","at":1798360378988}
   ]

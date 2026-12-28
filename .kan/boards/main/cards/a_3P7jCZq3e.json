@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "copy-mode-opened",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798422089652,
+  "creator": "Alexander Terp",
+  "description": "With the find bar open in a pane, `cmd+shift+c` shows the copy mode badge, and `j` and `k` are typed into the find field. The first Esc closes the find bar, and only the second leaves copy mode.\n\n1. `cmd+f`, then type `a`.\n2. `cmd+shift+c`, then type `jk`. The field reads \"ajk\".\n\nExpected: copy mode has the keyboard. Seen by two testers.\n\nAgent-approved under the first test: it fixes a defect.",
+  "id": "a_3P7jCZq3e",
+  "position": "b9L",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.2"
+  ],
+  "title": "Copy mode opened over the find bar leaves the keyboard in the find bar",
+  "type": "bug",
+  "updated_at_millis": 1798422089652,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798422089652}
+  ]
+}

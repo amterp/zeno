@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "selecting-a-tab-s",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "blocks_stable": "no",
+  "column": "backlog-lo",
+  "created_at_millis": 1798422088731,
+  "creator": "Alexander Terp",
+  "description": "A pane floating over the window is always drawn in front of one floating over a tab. Selecting the tab's float gives it the keyboard and the blue border and leaves it covered, so a person types into a pane they cannot read.\n\n1. Float a window's only pane with `Pane \u003e Float Pane in Window`.\n2. `zeno pane new --floating --name underneath`\n3. Click the row \"underneath\" in the agent list.\n\nSeen by two testers. Decide first whether the selected float comes to the front, whichever kind it is, until another is selected.\n\nAgent-approved under the first test: it fixes a defect.",
+  "id": "a_3P7jB51OI",
+  "position": "b9J",
+  "provenance": "agent-approved",
+  "seen_in": [
+    "0.40.2"
+  ],
+  "title": "Selecting a tab's floating pane leaves it covered by one floating over the window",
+  "type": "bug",
+  "updated_at_millis": 1798422088731,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1798422088731}
+  ]
+}
