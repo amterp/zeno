@@ -54,14 +54,18 @@ impl Machines {
     }
 }
 
-fn copied(mut answer: proto::Answer) -> (proto::Answer, proto::Copied) {
+pub(crate) fn copied(mut answer: proto::Answer) -> (proto::Answer, proto::Copied) {
     let Some(proto::answer::Detail::Copied(copied)) = answer.detail.take() else {
         panic!("not an answer to a copy: {answer:?}")
     };
     (answer, copied)
 }
 
-fn run(id: &str, sources: &[proto::CopyPlace], target: Target) -> proto::request::Service {
+pub(crate) fn run(
+    id: &str,
+    sources: &[proto::CopyPlace],
+    target: Target,
+) -> proto::request::Service {
     session(proto::session_request::Request::RunCopy(proto::RunCopy {
         id: id.to_string(),
         sources: sources.to_vec(),
@@ -69,12 +73,16 @@ fn run(id: &str, sources: &[proto::CopyPlace], target: Target) -> proto::request
     }))
 }
 
-fn at(machine: &str, path: &Path) -> proto::CopyPlace {
+pub(crate) fn at(machine: &str, path: &Path) -> proto::CopyPlace {
     proto::CopyPlace {
         machine: machine.to_string(),
         path: path.to_str().unwrap().to_string(),
         expected_daemon_socket: None,
     }
+}
+
+pub(crate) fn cancel(id: &str) -> proto::request::Service {
+    session(proto::session_request::Request::CancelCopy(proto::CancelCopy { id: id.into() }))
 }
 
 fn drops(machine: &str) -> Target {
@@ -212,7 +220,7 @@ fn what_no_link_reaches_is_refused_by_name() {
 }
 
 /// The copies in the newest event about them, if there has been one.
-fn newest(events: &[proto::Event]) -> Option<&[proto::RunningCopy]> {
+pub(crate) fn newest(events: &[proto::Event]) -> Option<&[proto::RunningCopy]> {
     events.iter().rev().find_map(|event| match &event.event {
         Some(proto::event::Event::CopiesChanged(changed)) => Some(changed.copies.as_slice()),
         _ => None,
@@ -230,7 +238,7 @@ fn hung(machines: &Machines, id: &str) -> (Control, PathBuf) {
     (asking, to)
 }
 
-fn answered(control: &mut Control) -> proto::Answer {
+pub(crate) fn answered(control: &mut Control) -> proto::Answer {
     loop {
         match control.next_message(Duration::from_secs(20)) {
             Some(proto::control_message::Message::Answer(answer)) => return answer,
@@ -256,9 +264,6 @@ fn a_hung_copy_is_told_of_as_stalled_and_can_be_canceled() {
     assert_eq!(copy.total_bytes, 4 << 20);
     assert!(copy.moved_bytes < copy.total_bytes, "{copy:?}");
 
-    let cancel = |id: &str| {
-        session(proto::session_request::Request::CancelCopy(proto::CancelCopy { id: id.into() }))
-    };
     assert_eq!(window.ask(cancel("another")).outcome(), proto::Outcome::NotThere);
     assert_eq!(window.ask(cancel("hung-1")).outcome(), proto::Outcome::Done);
     let (answer, ended) = copied(answered(&mut asking));

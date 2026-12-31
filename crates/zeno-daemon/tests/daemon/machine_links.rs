@@ -389,28 +389,44 @@ fn a_reverse_unix_forward_rebinds_when_its_linked_daemon_is_replaced() {
     assert_eq!(heard_to_the_end(&mut server), "it still works");
 }
 
-fn link_devenv(control: &mut Control, remote_home: &str) -> proto::MachineLinkInfo {
+/// The devenv as a machine named `name`, reached through `port` when one is given.
+pub(crate) fn devenv_machine(
+    name: &str,
+    remote_home: &str,
+    port: Option<u16>,
+) -> proto::SshMachine {
     let mut options: Vec<_> = std::env::var("ZENO_DEVENV_SSH_OPTIONS")
         .expect("run the real SSH test through ./dev --ssh")
         .split_whitespace()
         .map(str::to_string)
         .collect();
+    if let Some(port) = port {
+        let flag = options.iter().position(|option| option == "-p").expect("a port to replace");
+        options[flag + 1] = port.to_string();
+    }
     options.extend(["-o".into(), format!("SetEnv=ZENO_HOME={remote_home}")]);
-    let machine = proto::SshMachine {
-        name: "devenv".into(),
+    proto::SshMachine {
+        name: name.into(),
         host: std::env::var("ZENO_DEVENV_HOST").expect("the SSH tier names the test host"),
         options,
         socket: None,
-    };
+    }
+}
+
+pub(crate) fn devenv_assets() -> proto::SshAssets {
+    proto::SshAssets {
+        linux: Some(zeno_harness::built_linux_daemons().display().to_string()),
+        data: Some(zeno_harness::daemon_data().into()),
+        ..proto::SshAssets::default()
+    }
+}
+
+fn link_devenv(control: &mut Control, remote_home: &str) -> proto::MachineLinkInfo {
     expect(
         control,
         session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks {
-            machines: vec![machine],
-            assets: Some(proto::SshAssets {
-                linux: Some(zeno_harness::built_linux_daemons().display().to_string()),
-                data: Some(zeno_harness::daemon_data().into()),
-                ..proto::SshAssets::default()
-            }),
+            machines: vec![devenv_machine("devenv", remote_home, None)],
+            assets: Some(devenv_assets()),
             retry_refused: false,
         })),
         proto::Outcome::Done,
