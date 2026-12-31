@@ -211,6 +211,28 @@ fn a_list_is_read_again_when_it_is_told_to() {
     assert_eq!(each(&shown, "text"), ["one", "two"]);
 }
 
+/// The keys of a log's lines go on meaning the same when it was only out of the way for a while.
+#[test]
+fn a_log_that_comes_back_after_several_looks_has_the_lines_it_had() {
+    let mut machines = Machines::start();
+    let (log, aside) = (machines.file("log"), machines.file("aside"));
+    fs::write(&log, "one\n").unwrap();
+    let far = machines.far_machine.clone();
+    let near = &mut machines.near;
+    let list = near.list(&far, &log, &lines());
+    let first = near.items(list, json!({ "count": 9 }));
+    fs::rename(&log, &aside).unwrap();
+    for count in [8, 7] {
+        near.tell("list_reload", list, json!({}));
+        near.tell("list_ask", list, json!({ "count": count }));
+        near.shows(list, |shown| shown["state"] == "failed" && shown["count"] == count);
+    }
+    fs::rename(&aside, &log).unwrap();
+    near.tell("list_reload", list, json!({}));
+    let back = near.shows(list, |shown| shown["state"] == "ready");
+    assert_eq!((&back["items"], &back["generation"]), (&first["items"], &first["generation"]));
+}
+
 #[test]
 fn a_page_beside_the_screen_leaves_the_screen_alone() {
     let mut machines = Machines::start();
