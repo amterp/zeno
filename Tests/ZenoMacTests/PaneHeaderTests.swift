@@ -190,6 +190,21 @@ func focusedHeaderTintFollowsTheRaisedColor() throws {
   }
 }
 
+@Test("a pane of rows has its title in its header once, and no agent state")
+@MainActor func rowsHeaderIdentity() {
+  let pane = Roster.Pane(
+    key: PaneKey(daemon: "local", pane: "p1"), label: "otter · Files", onScreen: true,
+    callsign: "otter", besideCallsign: "Files", isRows: true)
+  let drawn = header(
+    row: SidebarModel.paneRow(
+      pane, in: "w1:t1", agent: PaneAgent(state: "unknown"), now: epoch, presses: (0, 1),
+      onScreen: true)
+  ).header
+  #expect(drawn.shownName == "otter  Files")
+  #expect(drawn.shownIcon == nil)
+  #expect(drawn.shownStateWord == nil)
+}
+
 @Test("a web page's own title gives way to the name somebody gave its pane")
 @MainActor func aPagesOwnTitleYieldsToAGivenName() {
   for (givenName, text) in [("", "otter  Docs"), ("Release", "otter  Release")] {
