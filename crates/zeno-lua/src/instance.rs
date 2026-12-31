@@ -28,7 +28,9 @@ use crate::host::{
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
 use crate::pane_type::TypeRead;
-use crate::plugin::{self, Env, HandlerWorld, Newest, Phase, Role, Settled, Shared, Suspending};
+use crate::plugin::{
+    self, Env, HandlerWorld, Newest, Phase, PluginParts, Role, Settled, Shared, Suspending,
+};
 use crate::plugin_io;
 use crate::plugin_process::{self, ProcessCallback, ProcessCallbackKind};
 use crate::prompt::{MOST_WAITING, Prompt};
@@ -652,11 +654,7 @@ impl Instance {
             id,
             Role::Plugin,
             Arc::clone(&env),
-            Arc::new(source),
-            store,
-            kept_as,
-            settings,
-            workstation,
+            PluginParts { source: Arc::new(source), store, kept_as, settings, workstation },
         ));
         let lua = plugin::new_state(&shared).map_err(|error| failed(describe(&error)))?;
         for record in persisted {

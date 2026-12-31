@@ -447,7 +447,7 @@ impl Session {
         create: &pane_request::Create,
     ) -> Result<(Option<persist::PaneType>, Content), Reply> {
         let nothing_made = |why: String| Reply::refused(format!("{why}; nothing was made"));
-        let name = create.r#type.as_deref().unwrap_or(crate::pane_types::Types::unnamed());
+        let name = create.r#type.as_deref().unwrap_or(Types::unnamed());
         if let Some(why) = self.types.refusal(name) {
             let why = why.trim_end_matches('.');
             return Err(nothing_made(format!("the pane type {name} cannot be used: {why}")));
@@ -739,7 +739,8 @@ impl Session {
     fn set_type_keys(&mut self, index: usize) {
         let pane = &mut self.panes[index];
         let Some((view, content)) = pane.view.as_ref().zip(pane.record.content()) else { return };
-        let keys = self.types.keys_for(view.identity(), content);
+        // Until then the pane keeps those that the daemon before this one handed over with it.
+        let Some(keys) = self.types.keys_for(view.identity(), content) else { return };
         if replaced(&mut pane.record.type_keys, keys) {
             let record = live_record(pane);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
@@ -761,10 +762,10 @@ impl Session {
                 continue;
             };
             let code_of = |types: &Types| types.code_for(view.identity(), content);
-            if !is_same_code(&code_of(&before), &code_of(&self.types)) {
-                self.start_view(index);
-            } else {
+            if is_same_code(&code_of(&before), &code_of(&self.types)) {
                 self.set_type_keys(index);
+            } else {
+                self.start_view(index);
             }
         }
     }

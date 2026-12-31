@@ -263,8 +263,9 @@ impl Shared {
         let due_ns = self.due_ns(dues);
         let (removed, is_sooner) = {
             let mut held = self.held();
-            let removed =
-                held.schedule.rest(id, Resting { seat: Seat::Made(instance), dues, due_queued });
+            let removed = held
+                .schedule
+                .rest(id, Resting { seat: Seat::Made(Box::new(instance)), dues, due_queued });
             let is_sooner = removed.is_none()
                 && due_ns
                     .is_some_and(|due| held.told_due_ns.is_none_or(|told| due + SOONER_NS < told))
@@ -356,14 +357,13 @@ impl Crew for Pool {
         let mut held = self.wait_for(held, deadline, |held| held.schedule.is_at_rest(id));
         let (removed, events) = held.schedule.remove(id);
         let instance = match removed {
-            Removed::AtRest(Resting { seat: Seat::Made(instance), .. }) => Some(instance),
-            Removed::AtRest(_) => None,
+            Removed::AtRest(Resting { seat: Seat::Made(instance), .. }) => Some(*instance),
+            Removed::AtRest(_) | Removed::Unknown => None,
             Removed::Running => {
                 // Its place is free.
                 self.0.staff(&mut held);
                 None
             }
-            Removed::Unknown => None,
         };
         Taken { instance, events: events.into_iter().map(|piece| piece.work).collect() }
     }

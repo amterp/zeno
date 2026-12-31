@@ -438,7 +438,7 @@ pub(crate) fn refuse_while_read(lua: &Lua, raw: &Table, shared: &Arc<Shared>) ->
         match value {
             Value::Function(function) if !allowed => held.push((raw.clone(), key, function)),
             // `zeno.json` only turns text into tables and back.
-            Value::Table(table) if !key.as_string().is_some_and(|key| *key == *"json") => {
+            Value::Table(table) if key.as_string().is_none_or(|key| *key != *"json") => {
                 for pair in table.pairs::<Value, Value>() {
                     if let (key, Value::Function(function)) = pair? {
                         held.push((table.clone(), key, function));

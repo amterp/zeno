@@ -31,7 +31,7 @@ pub type ProcessId = ProgramId;
 static LAST_PROGRAM: AtomicU64 = AtomicU64::new(0);
 
 impl ProgramId {
-    /// A program the daemon runs for itself.
+    /// The id of a program that no state started.
     pub const OF_NO_STATE: ProgramId = ProgramId { state: StateId(0), number: 0 };
 
     /// A new program of `state`. No two in one process have the same number.

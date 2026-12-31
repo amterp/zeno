@@ -258,7 +258,6 @@ impl Drop for Pool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kill::testing;
     use std::time::Duration;
     use zeno_lua::crew::StateId;
     use zeno_lua::host::{PANE_EXEC_CONCURRENCY, PluginId, ProgramId};

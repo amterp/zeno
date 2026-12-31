@@ -35,7 +35,7 @@ pub enum Lane {
 /// A state, or what makes it once there is work for it. Making one takes a few milliseconds of a
 /// thread, and code that does so with a lock held gives the making to the crew instead.
 pub enum Seat {
-    Made(Instance),
+    Made(Box<Instance>),
     /// Gives none when the state is not wanted any more or could not be made, which it has told
     /// whoever asked for it.
     ToMake(Box<dyn FnOnce() -> Option<Instance> + Send>),
@@ -45,7 +45,7 @@ impl Seat {
     /// The state, made now if it was not.
     pub fn made(self) -> Option<Instance> {
         match self {
-            Seat::Made(instance) => Some(instance),
+            Seat::Made(instance) => Some(*instance),
             Seat::ToMake(make) => make(),
         }
     }
@@ -125,18 +125,18 @@ pub struct Inline(Mutex<Seats>);
 #[derive(Debug, Default)]
 struct Seats {
     /// Each state, or none while it runs.
-    seats: Vec<(StateId, Option<Seat>)>,
+    states: Vec<(StateId, Option<Seat>)>,
     queued: Vec<(StateId, Lane, Work)>,
     running: bool,
 }
 
 impl Seats {
     fn seat(&mut self, id: StateId) -> Option<&mut Option<Seat>> {
-        self.seats.iter_mut().find(|(each, _)| *each == id).map(|(_, seat)| seat)
+        self.states.iter_mut().find(|(each, _)| *each == id).map(|(_, seat)| seat)
     }
 
     fn soonest(&self) -> Option<(StateId, i128)> {
-        let due = self.seats.iter();
+        let due = self.states.iter();
         due.filter_map(|(id, seat)| Some((*id, seat.as_ref()?.instance()?.next_due_ns()?)))
             .min_by_key(|(_, wait_ns)| *wait_ns)
     }
@@ -160,12 +160,12 @@ impl Inline {
         let Some(seat) = self.seats().seat(id).and_then(Option::take) else { return };
         let kept = seat.made().and_then(|mut instance| {
             work(&mut instance);
-            (!instance.is_over()).then_some(Seat::Made(instance))
+            (!instance.is_over()).then(|| Seat::Made(Box::new(instance)))
         });
         let mut seats = self.seats();
         match (kept, seats.seat(id)) {
             (Some(kept), Some(seat)) => *seat = Some(kept),
-            _ => seats.seats.retain(|(each, _)| *each != id),
+            _ => seats.states.retain(|(each, _)| *each != id),
         }
     }
 
@@ -191,7 +191,7 @@ impl Drop for Stopped<'_> {
 
 impl Crew for Inline {
     fn add(&self, id: StateId, seat: Seat) {
-        self.seats().seats.push((id, Some(seat)));
+        self.seats().states.push((id, Some(seat)));
     }
 
     fn post(&self, id: StateId, lane: Lane, work: Work) {
@@ -201,10 +201,10 @@ impl Crew for Inline {
 
     fn take(&self, id: StateId, _within: Duration) -> Taken {
         let mut seats = self.seats();
-        let at = seats.seats.iter().position(|(each, _)| *each == id);
-        let seat = at.and_then(|at| seats.seats.remove(at).1);
+        let at = seats.states.iter().position(|(each, _)| *each == id);
+        let seat = at.and_then(|at| seats.states.remove(at).1);
         let instance = match seat {
-            Some(Seat::Made(instance)) => Some(instance),
+            Some(Seat::Made(instance)) => Some(*instance),
             Some(Seat::ToMake(_)) | None => None,
         };
         Taken { instance, events: Vec::new() }
@@ -227,7 +227,7 @@ impl Crew for Inline {
     }
 
     fn each_at_rest(&self, visit: &mut dyn FnMut(StateId, &mut Instance)) {
-        for (id, seat) in &mut self.seats().seats {
+        for (id, seat) in &mut self.seats().states {
             if let Some(instance) = seat.as_mut().and_then(Seat::instance_mut) {
                 visit(*id, instance);
             }

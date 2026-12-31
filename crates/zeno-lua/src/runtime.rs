@@ -1808,28 +1808,7 @@ impl Runtime {
                     actions: state.actions.len(),
                     commands: state.commands.len(),
                 };
-                self.env.log(
-                    LogLevel::Info,
-                    "plugin.loaded",
-                    fields([
-                        ("plugin", id.to_string()),
-                        ("source", layer.as_str().to_string()),
-                        ("version", source.manifest.version.clone()),
-                        ("listeners", state.listeners.len().to_string()),
-                        ("timers", state.tickers.len().to_string()),
-                        ("actions", state.actions.len().to_string()),
-                        ("commands", state.commands.len().to_string()),
-                        (
-                            "took_ms",
-                            self.env
-                                .clock
-                                .monotonic()
-                                .saturating_sub(started)
-                                .as_millis()
-                                .to_string(),
-                        ),
-                    ]),
-                );
+                self.log_loaded(&source, &counts, started);
                 drop(state);
                 self.env.host().begin_overlays(&loaded.shared.overlay_owner);
                 self.told_stopped.remove(&id);
@@ -1873,6 +1852,25 @@ impl Runtime {
             shadows,
         };
         Slot { source, report, loaded, types: None, link_rule_problem }
+    }
+
+    fn log_loaded(&self, source: &PluginSource, counts: &LoadOutcome, started: Duration) {
+        let LoadOutcome::Loaded { listeners, timers, actions, commands } = counts else { return };
+        let took = self.env.clock.monotonic().saturating_sub(started);
+        self.env.log(
+            LogLevel::Info,
+            "plugin.loaded",
+            fields([
+                ("plugin", source.id().to_string()),
+                ("source", source.layer.as_str().to_string()),
+                ("version", source.manifest.version.clone()),
+                ("listeners", listeners.to_string()),
+                ("timers", timers.to_string()),
+                ("actions", actions.to_string()),
+                ("commands", commands.to_string()),
+                ("took_ms", took.as_millis().to_string()),
+            ]),
+        );
     }
 
     /// The state `plugin` loads on, and where it is kept.
@@ -1957,7 +1955,7 @@ impl Runtime {
         })?;
         self.unsaved.remove(&kept_as);
         let shared = Arc::clone(instance.shared());
-        self.crew.add(id, Seat::Made(instance));
+        self.crew.add(id, Seat::Made(Box::new(instance)));
         Ok(Loaded { id, shared })
     }
 

@@ -648,6 +648,15 @@ pub(crate) enum Role {
     Types,
 }
 
+/// What every state of one plugin is made with.
+pub(crate) struct PluginParts {
+    pub(crate) source: Arc<PluginSource>,
+    pub(crate) store: Arc<SharedStore>,
+    pub(crate) kept_as: PluginIdentity,
+    pub(crate) settings: Settled,
+    pub(crate) workstation: bool,
+}
+
 pub(crate) struct Shared {
     id: StateId,
     pub(crate) role: Role,
@@ -765,16 +774,8 @@ static OVERLAY_EPOCH: AtomicU64 = AtomicU64::new(1);
 pub(crate) const PRINTED_BYTES: usize = 1024 * 1024;
 
 impl Shared {
-    pub(crate) fn new(
-        id: StateId,
-        role: Role,
-        env: Arc<Env>,
-        source: Arc<PluginSource>,
-        store: Arc<SharedStore>,
-        kept_as: PluginIdentity,
-        settings: Settled,
-        workstation: bool,
-    ) -> Shared {
+    pub(crate) fn new(id: StateId, role: Role, env: Arc<Env>, plugin: PluginParts) -> Shared {
+        let PluginParts { source, store, kept_as, settings, workstation } = plugin;
         let state = State {
             phase: Phase::Idle,
             stopped: None,
@@ -863,11 +864,13 @@ impl Shared {
             id,
             role,
             Arc::clone(&self.env),
-            Arc::clone(&self.source),
-            Arc::clone(&self.store),
-            self.kept_as.clone(),
-            self.state().settings.clone(),
-            self.workstation,
+            PluginParts {
+                source: Arc::clone(&self.source),
+                store: Arc::clone(&self.store),
+                kept_as: self.kept_as.clone(),
+                settings: self.state().settings.clone(),
+                workstation: self.workstation,
+            },
         )
     }
 

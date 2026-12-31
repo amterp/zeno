@@ -169,10 +169,17 @@ impl Types {
     }
 
     /// The chords a pane takes for its type: none when its code cannot run for want of its type.
-    /// Code that fails keeps them, so that a broken type's key is not typed into the shell.
-    pub(crate) fn keys_for(&self, identity: &TypeIdentity, content: Content) -> Vec<String> {
-        let known = self.provides(identity, content).ok().flatten();
-        known.map(|known| known.declaration.keys.clone()).unwrap_or_default()
+    /// Code that fails keeps them, so that a broken type's key is not typed into the shell. Nothing
+    /// while the plugins have not said yet which types they have.
+    pub(crate) fn keys_for(
+        &self,
+        identity: &TypeIdentity,
+        content: Content,
+    ) -> Option<Vec<String>> {
+        match self.provides(identity, content) {
+            Ok(known) => known.map(|known| known.declaration.keys.clone()),
+            Err(_) => Some(Vec::new()),
+        }
     }
 
     /// None while the plugins have not said yet which types they have.
@@ -257,11 +264,13 @@ mod tests {
         );
         assert!(why(&identity("files.browser", "local"), Content::Shell).contains("holds rows"));
 
-        let keys = |identity: &TypeIdentity, content| types.keys_for(identity, content);
+        let keys = |identity: &TypeIdentity, content| types.keys_for(identity, content).unwrap();
         assert_eq!(keys(&identity("files.browser", "local"), Content::Rows), ["cmd+j"]);
         assert!(keys(&identity("files.gone", "local"), Content::Rows).is_empty());
         assert!(keys(&identity("files.browser", "package:a/b"), Content::Rows).is_empty());
         assert!(keys(&identity("files.browser", "local"), Content::Shell).is_empty());
+        let unlisted = Types::builtin();
+        assert_eq!(unlisted.keys_for(&identity("files.browser", "local"), Content::Rows), None);
     }
 
     fn found(name: &str, read: Result<Declaration, &str>, plugin_runs: bool) -> PluginType {
