@@ -18,12 +18,16 @@
 //! business - this crate stays a child process, a path, and the promise that the path keeps
 //! working.
 //!
+//! [`TrafficConnection`] is a second connection to the same machine, for files and command output,
+//! so that no key waits behind them.
+//!
 //! [`Reverse`] is the connection's other direction: a socket on this machine made to answer at a
 //! path over there, which is how a program on the far machine reaches the window that drew it.
 
 mod latency;
 mod remote;
 mod route;
+mod traffic;
 pub mod transfer;
 mod tunnel;
 mod wake;
@@ -40,6 +44,7 @@ fn sealed_command(program: &str) -> std::process::Command {
 pub use latency::{LinkTimes, RoundTrips};
 pub use remote::{Platform, Remote, quoted};
 pub use route::{Connection, Interfaces, Routes, SystemRoutes};
+pub use traffic::{Lease, TrafficConnection};
 pub use tunnel::end_master_at;
 pub use tunnel::{
     Failure, FailureKind, Forward, MasterIdentity, MasterProbe, Probe, Report, Reverse, State,
