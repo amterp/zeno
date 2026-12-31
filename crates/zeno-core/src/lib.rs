@@ -23,6 +23,7 @@ pub mod daemons;
 pub mod diagnostics;
 pub mod duration;
 pub mod equalize;
+pub mod file_ref;
 pub mod floating;
 pub mod focus_history;
 pub mod font;
