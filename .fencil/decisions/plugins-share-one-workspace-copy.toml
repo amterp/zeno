@@ -1,0 +1,17 @@
+id = "plugins-share-one-workspace-copy"
+question = "How do Lua plugins read panes, groups and linked machines without copying the whole workspace for each event?"
+tags = ["lua", "plugins", "daemon", "performance"]
+paths = ["crates/zeno-daemon/src/plugins/shared_copy.rs", "crates/zeno-daemon/src/counted.rs", "crates/zeno-daemon/src/session/plugins.rs", "crates/zeno-lua/src/workspace.rs"]
+
+[[revisions]]
+id = "afb94v2l"
+date = 2026-12-31
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = "The daemon keeps one copy that every plugin reads, in three parts: its own panes and windows, its messages, and the linked machines. Each part is made again only when the lock its source sits behind has been used in a way that could change something since the part was made. The lock counts those uses itself, so code that changes the workspace has nothing to remember. A debug build makes each part again anyway and stops if it differs from the one kept. How long ago a pane last drew changes without that lock, so it is left out of the copy and read when a plugin asks for it."
+why = '''
+A plugin used to get a copy of the whole workspace for each delivery that read any of it, so the cost of an event grew with every pane and group on every attached machine. A daemon that had just taken over from another then ran its plugin thread at a full core for minutes.
+
+The alternative was to apply each change to the copy as it happens, which costs less for one change. But a change that some code forgot to announce would leave plugins reading something false with no error. Counting uses of the lock can make a part again when nothing changed. It misses a change only where code asks for the lock uncounted, which has to be written out at that place.'''

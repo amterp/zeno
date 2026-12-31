@@ -20,6 +20,7 @@ mod pid;
 pub(crate) use zeno_lua::pane_events as pane_deltas;
 mod pushed;
 mod settings;
+mod shared_copy;
 mod spawn;
 mod store;
 pub(crate) mod usage;

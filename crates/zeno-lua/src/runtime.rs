@@ -739,7 +739,7 @@ struct LinkedBatch {
 }
 
 impl LinkedBatch {
-    fn world(&self, mut world: World) -> World {
+    fn world(&self, world: &mut World) {
         let observed = &self.pane;
         let position = world.panes.iter().position(|pane| {
             !pane.owned
@@ -753,7 +753,7 @@ impl LinkedBatch {
             if let Some(position) = position {
                 world.panes.remove(position);
             }
-            return world;
+            return;
         }
         let mut pane = (**observed).clone();
         if let Some(position) = position {
@@ -764,11 +764,10 @@ impl LinkedBatch {
                 pane.record.title.clone_from(&live.title);
                 pane.record.last_input_at_ms = live.last_input_at_ms;
             }
-            world.panes[position] = pane;
+            world.panes[position] = Arc::new(pane);
         } else {
-            world.panes.push(pane);
+            world.panes.push(Arc::new(pane));
         }
-        world
     }
 
     fn settings_for(&self, index: usize) -> Option<&Arc<JsonMap>> {
@@ -2436,13 +2435,12 @@ impl Runtime {
         self.world.get_or_init(|| {
             let mut current = self.env.host().world();
             for report in &self.local_fact_reports {
-                current.apply_local_facts(report);
+                Arc::make_mut(&mut current).apply_local_facts(report);
             }
-            Arc::new(if let Some(batch) = &self.linked_batch {
-                batch.world(current)
-            } else {
-                current
-            })
+            if let Some(batch) = &self.linked_batch {
+                batch.world(Arc::make_mut(&mut current));
+            }
+            current
         })
     }
 
@@ -2612,7 +2610,7 @@ impl Runtime {
         };
         self.before_delivering(observation.kind, subject_pane);
 
-        let mut world: Option<World> = None;
+        let mut world: Option<Arc<World>> = None;
         let mut total = Delivered::default();
         let mut defer_ending = false;
         for index in 0..self.slots.len() {
@@ -2780,7 +2778,7 @@ impl Runtime {
         listener: &plugin::Listener,
         observation: &Observation,
         subject_pane: Option<&str>,
-        world: &mut Option<World>,
+        world: &mut Option<Arc<World>>,
     ) -> bool {
         if !listener.pattern.matches(observation.kind_name()) {
             return false;

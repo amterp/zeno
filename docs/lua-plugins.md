@@ -1386,8 +1386,11 @@ The pane and group records come from the API projection. A linked pane uses the 
 by its own daemon, including its facts, pending commands, episodes and capabilities. Agent keys
 outside the named facts live in `facts.other`. The pane adds `owned` and its methods.
 
-`zeno.panes` takes the pane filter of `contracts.md`, section 5.3. `zeno.pane` also takes a participant name. Every read in one handler uses the
-same snapshot, including `zeno.holding{ group, member, pane }` and `zeno.machines()`.
+`zeno.panes` takes the pane filter of `contracts.md`, section 5.3. `zeno.pane` also takes a
+participant name. Every read in one handler uses the same snapshot, including
+`zeno.holding{ group, member, pane }` and `zeno.machines()`. The daemon keeps that snapshot in three
+parts, for its own panes and windows, its messages and the linked machines, and makes each again only
+after something in it may have changed. Every plugin reads the same one.
 
 `zeno.holding{ pane, own = true }` also counts unread posts that Zeno made for the calling
 plugin and addressed to the pane. Its daemon supplies the view, including when the pane is linked.

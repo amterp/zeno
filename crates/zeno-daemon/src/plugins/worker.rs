@@ -364,6 +364,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         machine,
         verbs,
         clock: clock.clone(),
+        copy: super::shared_copy::SharedCopy::default(),
         cause: Arc::clone(&cause),
     };
     let mut runtime =
@@ -2010,9 +2011,9 @@ mod tests {
     struct RestoredHost;
 
     impl Host for RestoredHost {
-        fn world(&self) -> World {
-            World {
-                panes: vec![Pane {
+        fn world(&self) -> Arc<World> {
+            Arc::new(World {
+                panes: vec![Arc::new(Pane {
                     record: zeno_api::Pane {
                         pane: "late".to_string(),
                         ..zeno_api::Pane::default()
@@ -2020,9 +2021,9 @@ mod tests {
                     owned: true,
                     machine: String::new(),
                     floating: None,
-                }],
+                })],
                 ..World::default()
-            }
+            })
         }
         fn call(&self, _: &PluginIdentity, _: &str, _: Intent) -> Called {
             unreachable!("test plugin submits no intents")
@@ -2056,10 +2057,7 @@ mod tests {
         .unwrap();
         let placed = std::cell::RefCell::new(Vec::new());
         place_pushed_settings(&shared, &pushed, |path| {
-            assert!(
-                shared.session.try_lock().is_ok(),
-                "{path:?} was placed under the session lock"
-            );
+            assert!(!shared.session.is_locked(), "{path:?} was placed under the session lock");
             placed.borrow_mut().push(path);
             PathBuf::from("/src/real")
         });

@@ -21,16 +21,16 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
 
 use zeno_api as api;
-use zeno_core::diagnostics::poison;
 use zeno_lua::host::{Kind, Observation, PanePlacement, PluginId, PluginIdentity, Subject};
 use zeno_msg::Peer;
 
 use super::followed;
 use super::hub::{Api, Cause, Feed, Joining, Reach};
+use crate::counted::{Counted, Counting};
 
 /// Carries a request to a linked machine's daemon, and brings back its answer.
 pub(crate) trait Carrier: Send + Sync + fmt::Debug {
@@ -72,7 +72,7 @@ pub(crate) struct FarParticipants {
 
 #[derive(Debug, Default)]
 pub(crate) struct Linked {
-    view: Mutex<View>,
+    view: Counted<View>,
     next_feed: AtomicU64,
     #[cfg(test)]
     pub(crate) whereabouts_copied: AtomicU64,
@@ -396,8 +396,13 @@ impl Known {
 }
 
 impl Linked {
-    fn view(&self) -> MutexGuard<'_, View> {
-        poison::lock(&self.view, "daemon.api.linked")
+    fn view(&self) -> Counting<'_, View> {
+        self.view.lock("daemon.api.linked")
+    }
+
+    /// How often what the linked machines said may have changed ([`Counted::changes`]).
+    pub(crate) fn changes(&self) -> u64 {
+        self.view.changes()
     }
 
     pub(crate) fn set_link(&self, hub: &Api, mut link: api::MachineLink) {
@@ -882,17 +887,19 @@ impl Linked {
             .any(|closed| closed.pane == pane || closed.callsign.as_deref() == Some(pane))
     }
 
-    pub(crate) fn extend_plugin_world(&self, world: &mut zeno_lua::host::World) {
-        use zeno_lua::host::{Group, MachineStatus};
+    /// What the linked machines last said of their panes and groups, as a plugin reads them, and
+    /// how often that had changed by then. A group this daemon holds a copy of is in it too.
+    pub(crate) fn plugin_world(&self) -> (u64, zeno_lua::host::World) {
+        use zeno_lua::host::{Group, MachineStatus, World};
 
         let view = self.view();
-        let mut named: BTreeSet<String> =
-            world.groups.iter().map(|group| group.record.group.clone()).collect();
+        let mut world = World::default();
+        let mut named = BTreeSet::new();
         for held in view.machines.values() {
             world.panes.extend(
                 held.panes
                     .values()
-                    .map(|pane| crate::plugins::mirrored_pane(pane, &held.peer.name)),
+                    .map(|pane| Arc::new(crate::plugins::mirrored_pane(pane, &held.peer.name))),
             );
             world.closed.extend(
                 held.closed.iter().map(|closed| zeno_lua::host::ClosedPane {
@@ -914,7 +921,7 @@ impl Linked {
             for group in held.groups.values() {
                 if named.insert(followed::name(&held.peer, &group.group)) {
                     let record = followed::group(&held.peer, &daemon, group);
-                    world.groups.push(Group { record, owned: false });
+                    world.groups.push(Arc::new(Group { record, owned: false }));
                 }
             }
             world.machines.push(MachineStatus {
@@ -928,6 +935,7 @@ impl Linked {
                     .to_ascii_lowercase(),
             });
         }
+        (view.changes(), world)
     }
 
     pub(crate) fn plugin_placements(&self) -> Vec<PanePlacement> {
@@ -1693,8 +1701,7 @@ mod tests {
             Event::PaneAppeared(event) if event.pane.as_ref().is_some_and(|pane| pane.pane == "reopens")));
         assert!(matches!(next_event(&mut client),
             Event::PaneForgotten(event) if event.pane == "expires"));
-        let mut world = zeno_lua::host::World::default();
-        linked.extend_plugin_world(&mut world);
+        let (_, world) = linked.plugin_world();
         assert!(world.pane("reopens").is_some());
         assert!(world.closed.is_empty());
     }
@@ -1809,8 +1816,7 @@ mod tests {
                 _ => {}
             }
         }
-        let mut world = zeno_lua::host::World::default();
-        linked.extend_plugin_world(&mut world);
+        let (_, world) = linked.plugin_world();
         assert!(
             world.closed.iter().any(|closed| closed.record.pane == "p1"),
             "p1 is still reopenable after reconnect under new name"

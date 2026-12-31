@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use zeno_api as api;
 use zeno_core::mirror::ProgramStatuses;
@@ -375,12 +377,12 @@ impl FixtureWorld {
             panes: self
                 .panes
                 .iter()
-                .map(|pane| pane.project().expect("valid fixture pane"))
+                .map(|pane| Arc::new(pane.project().expect("valid fixture pane")))
                 .collect(),
             groups: self
                 .groups
                 .iter()
-                .map(|group| group.project().expect("valid fixture group"))
+                .map(|group| Arc::new(group.project().expect("valid fixture group")))
                 .collect(),
             participants: self
                 .groups

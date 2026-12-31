@@ -33,9 +33,13 @@ fn overlays_unavailable() -> Rejection {
 ///
 /// Methods return at once except for bounded file operations. None calls back into the runtime.
 pub trait Host: Send {
-    /// The panes, groups and machines as they stand. Called at most once per handler, when the
-    /// handler first reads.
-    fn world(&self) -> World;
+    /// The panes, groups and machines as they stand, asked for at most once per handler, when it
+    /// first reads. Handlers that read before anything changes may be given the same copy.
+    fn world(&self) -> Arc<World>;
+
+    /// Fills in what changes with every moment, and so is in no copy of the workspace: how long
+    /// ago each pane in `holdings` last drew.
+    fn time_holdings(&self, _holdings: &mut [Holding]) {}
     /// Settings above the root for the placement carried by a linked pane observation.
     fn linked_pane_settings(
         &self,
@@ -380,11 +384,11 @@ pub use crate::records::{ClosedPane, Group, Pane, reopenable};
 /// The panes, groups and machines as one handler sees them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct World {
-    pub panes: Vec<Pane>,
+    pub panes: Vec<Arc<Pane>>,
     pub workspace: crate::workspace::Workspace,
     /// Panes that are closed and can still be reopened.
     pub closed: Vec<ClosedPane>,
-    pub groups: Vec<Group>,
+    pub groups: Vec<Arc<Group>>,
     pub participants: BTreeMap<String, String>,
     pub machine: Machine,
     pub machines: Vec<MachineStatus>,
@@ -397,8 +401,12 @@ pub struct World {
 }
 
 impl World {
-    pub(crate) fn holdings_with_own(&self, plugin: &str) -> Vec<Holding> {
-        let mut holdings = self.holdings.clone();
+    /// `holdings`, this world's own, with the posts `plugin` made on its own account.
+    pub(crate) fn with_own_holdings(
+        &self,
+        mut holdings: Vec<Holding>,
+        plugin: &str,
+    ) -> Vec<Holding> {
         for own in self.plugin_holdings.get(plugin).into_iter().flatten() {
             let normal = holdings
                 .iter_mut()
@@ -423,12 +431,14 @@ impl World {
             return self
                 .panes
                 .iter()
-                .find(|pane| !pane.owned && pane.machine == machine && pane.named(name));
+                .find(|pane| !pane.owned && pane.machine == machine && pane.named(name))
+                .map(Arc::as_ref);
         }
-        self.panes.iter().find(|pane| pane.named(reference)).or_else(|| {
+        let named = self.panes.iter().find(|pane| pane.named(reference)).or_else(|| {
             let id = self.participants.get(reference)?;
             self.panes.iter().find(|pane| pane.record.pane == *id)
-        })
+        });
+        named.map(Arc::as_ref)
     }
 
     pub(crate) fn apply_local_facts(&mut self, report: &zeno_api::Pane) {
@@ -442,6 +452,7 @@ impl World {
                 && live.session == report.session
                 && live.context_generation == report.context_generation
         }) {
+            let pane = Arc::make_mut(pane);
             pane.record.facts.clone_from(&report.facts);
             pane.record.compacting_itself = report.compacting_itself;
         }

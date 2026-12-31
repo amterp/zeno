@@ -117,7 +117,7 @@ pub(crate) fn helper_launch_failed(
 
 /// The machine the human is homed on, as the link to it calls it, when it is another.
 pub(crate) fn human_home_elsewhere(shared: &Shared) -> Option<String> {
-    shared.messages().service.human_home().map(|home| home.machine.clone())
+    shared.messages().human_home_elsewhere()
 }
 
 pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&zeno_msg::Peer>) {
@@ -153,23 +153,22 @@ pub(crate) fn holds_unread(shared: &Shared, pane: &str) -> bool {
     shared.messages().service.holding().iter().any(|held| held.pane == pane)
 }
 
-pub(crate) fn plugin_holdings(shared: &Shared) -> Vec<zeno_lua::host::Holding> {
-    let mut holdings = shared.messages().plugin_holdings();
-    if holdings
-        .iter()
-        .any(|held| held.revision.is_some_and(|revision| revision.link_generation == 0))
-    {
-        let panes = Panes::of(shared);
-        for held in &mut holdings {
-            if held.revision.is_some_and(|revision| revision.link_generation == 0) {
-                held.delivery.drawn_ms_ago = held.pane.as_deref().and_then(|id| {
-                    let drawn = panes.get(id)?.drawn_at()?;
-                    Some(u64::try_from(clock::since(drawn).as_millis()).unwrap_or(u64::MAX))
-                });
-            }
-        }
+/// Fills in how long ago each pane of this daemon in `holdings` last drew.
+pub(crate) fn time_holdings(shared: &Shared, holdings: &mut [zeno_lua::host::Holding]) {
+    let mut own = holdings
+        .iter_mut()
+        .filter(|held| held.revision.is_some_and(|revision| revision.link_generation == 0))
+        .peekable();
+    if own.peek().is_none() {
+        return;
     }
-    holdings
+    let panes = Panes::of(shared);
+    for held in own {
+        held.delivery.drawn_ms_ago = held.pane.as_deref().and_then(|id| {
+            let drawn = panes.get(id)?.drawn_at()?;
+            Some(u64::try_from(clock::since(drawn).as_millis()).unwrap_or(u64::MAX))
+        });
+    }
 }
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -566,6 +565,11 @@ impl Messages {
         self.service.repeat(operation, now_ms()).ok().flatten()
     }
 
+    /// The machine the human is homed on, as the link to it calls it, when it is another.
+    pub(crate) fn human_home_elsewhere(&self) -> Option<String> {
+        self.service.human_home().map(|home| home.machine.clone())
+    }
+
     /// What each member holds unread, as a plugin reads it.
     pub(crate) fn plugin_holdings(&self) -> Vec<zeno_lua::host::Holding> {
         self.holdings.entries()
@@ -584,7 +588,8 @@ impl Messages {
                     world.participants.insert(member.clone(), pane.clone());
                 }
             }
-            world.groups.push(zeno_lua::host::Group { record, owned: summary.home.is_none() });
+            let owned = summary.home.is_none();
+            world.groups.push(Arc::new(zeno_lua::host::Group { record, owned }));
         }
         for group in self.published.plugin_holdings() {
             for row in group.holdings {

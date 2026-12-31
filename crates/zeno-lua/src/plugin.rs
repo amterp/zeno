@@ -754,9 +754,8 @@ impl Shared {
         }
         let mut world = self.env.host().world();
         if let HandlerWorld::Report(report) = &state.world {
-            world.apply_local_facts(report);
+            Arc::make_mut(&mut world).apply_local_facts(report);
         }
-        let world = Arc::new(world);
         state.world = HandlerWorld::Read(Arc::clone(&world));
         world
     }
@@ -3214,9 +3213,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             let world = this.world();
             let panes = lua.create_table()?;
-            let seen = |pane: &&Pane| filter.matches(&Seen { pane, world: &world });
+            let seen = |pane: &&Arc<Pane>| filter.matches(&Seen { pane, world: &world });
             for pane in world.panes.iter().filter(seen) {
-                let pane = serde_json::to_value(pane).map_err(mlua::Error::external)?;
+                let pane = serde_json::to_value(&**pane).map_err(mlua::Error::external)?;
                 panes.raw_push(json_to_lua(lua, &pane)?)?;
             }
             Ok(panes)
@@ -3273,6 +3272,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let groups: Vec<_> = world
                 .groups
                 .iter()
+                .map(Arc::as_ref)
                 .filter(|group| named.as_ref().is_none_or(|named| group.record.group == *named))
                 .collect();
             let groups = serde_json::to_value(groups).map_err(mlua::Error::external)?;
@@ -3308,12 +3308,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 this.reads_own_holdings.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let world = this.world();
-            let holding = if own {
-                serde_json::to_value(world.holdings_with_own(this.id().as_str()))
-            } else {
-                serde_json::to_value(&world.holdings)
+            let mut holdings = world.holdings.clone();
+            this.env.host().time_holdings(&mut holdings);
+            if own {
+                holdings = world.with_own_holdings(holdings, this.id().as_str());
             }
-            .map_err(mlua::Error::external)?;
+            let holding = serde_json::to_value(holdings).map_err(mlua::Error::external)?;
             json_to_lua(lua, &holding)
         })?,
     )?;

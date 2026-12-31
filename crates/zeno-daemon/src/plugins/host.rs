@@ -8,9 +8,9 @@ use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 
 use zeno_lua::host::{
-    Bound, Called, Clock, Exec, ExecId, FileStat, Host, Intent, IoFailure, JsonMap, Machine,
-    MachineStatus, PanePlacement, PidInfo, PidWatch, PluginId, PluginIdentity, ProcessId,
-    Publication, RecordPane, Refused, Spawn, SystemClock, World, WriteFile,
+    Bound, Called, Clock, Exec, ExecId, FileStat, Holding, Host, Intent, IoFailure, JsonMap,
+    Machine, PanePlacement, PidInfo, PidWatch, PluginId, PluginIdentity, ProcessId, Publication,
+    RecordPane, Refused, Spawn, SystemClock, World, WriteFile,
 };
 
 use crate::clock::{self, Moment};
@@ -56,6 +56,7 @@ pub(super) struct DaemonHost {
     pub(super) spawns: Arc<super::spawn::Spawns>,
     pub(super) pid_watches: Option<super::pid::PidWatches>,
     pub(super) clock: Arc<dyn Clock>,
+    pub(super) copy: super::shared_copy::SharedCopy,
     pub(super) cause: Arc<Mutex<Option<crate::api::Cause>>>,
 }
 
@@ -207,31 +208,15 @@ impl Host for DaemonHost {
         super::files::stat(path, &self.machine.home)
     }
 
-    fn world(&self) -> World {
-        let Some(shared) = self.shared.upgrade() else { return World::default() };
-        // One lock at a time, each let go before the next is taken.
-        let peers = shared.peers.speaking(zeno_daemon_proto::version::OLDEST_LINKED);
-        let (mut world, tab_floats) =
-            shared.lock().plugin_world(&shared.api.source(), &self.machine.name, &peers);
-        {
-            let messages = shared.messages();
-            messages.plugin_groups(&mut world);
-            world.person.in_reach = messages.helper_facts.person_in_reach;
+    fn world(&self) -> Arc<World> {
+        let Some(shared) = self.shared.upgrade() else { return Arc::default() };
+        self.copy.world(&shared, &self.machine)
+    }
+
+    fn time_holdings(&self, holdings: &mut [Holding]) {
+        if let Some(shared) = self.shared.upgrade() {
+            crate::messages::time_holdings(&shared, holdings);
         }
-        if shared.lock().workspace().is_none() {
-            world.workstation = crate::messages::human_home_elsewhere(&shared);
-        }
-        world.machine = self.machine.clone();
-        world.machines.push(MachineStatus {
-            daemon: self.machine.daemon.clone(),
-            name: self.machine.name.clone(),
-            version: self.machine.version.clone(),
-            state: "current".into(),
-        });
-        shared.api.linked.extend_plugin_world(&mut world);
-        crate::plugins::workspace::attach_pane_floats(&mut world, &tab_floats);
-        world.holdings = crate::messages::plugin_holdings(&shared);
-        world
     }
 
     fn linked_pane_settings(&self, placement: &PanePlacement) -> Option<BTreeMap<String, JsonMap>> {

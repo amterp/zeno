@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
 use serde_json::json;
 use zeno_daemon_proto::{
@@ -351,11 +352,11 @@ pub(crate) fn attach_pane_floats(world: &mut World, tab_floats: &BTreeMap<String
     }
     for pane in &mut world.panes {
         if let Some(float) = window_floats.get(pane.record.pane.as_str()) {
-            pane.floating = Some(float.clone());
+            Arc::make_mut(pane).floating = Some(float.clone());
         } else if pane.floating.is_none()
             && let Some(float) = tab_floats.get(&pane.record.pane)
         {
-            pane.floating = Some(float.clone());
+            Arc::make_mut(pane).floating = Some(float.clone());
         }
     }
 }

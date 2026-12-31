@@ -47,6 +47,7 @@ use layout::{Target, place_in, put_back};
 pub(crate) use layout::{grid, node_from_record, node_record, side, valid_name, valid_ratio};
 use panes::given_name;
 pub(crate) use panes::{Close, Programless, Starting};
+pub(crate) use plugins::OwnWorkspace;
 use plugins::applying;
 use reopen::{REOPEN_CLOSED_MINUTES, Reopening, StartedPane};
 pub(crate) use reopen::{ReopeningProgramless, asking_back, carry_out, reopen_here};
@@ -67,7 +68,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use proto::answer::Detail;
 use zeno_core::diagnostics::log::LogLevel;
@@ -87,6 +88,7 @@ use crate::canvas::Store;
 use crate::clock;
 use crate::compaction;
 use crate::control::Outbox;
+use crate::counted::{Counted, Counting};
 use crate::daemon_log::DaemonLog;
 use crate::data::Data;
 use crate::detect::{self, Detecting};
@@ -153,7 +155,7 @@ pub(crate) enum Stop {
 /// What every thread of the daemon shares.
 #[derive(Debug)]
 pub(crate) struct Shared {
-    pub(crate) session: Mutex<Session>,
+    pub(crate) session: Counted<Session>,
     pub(crate) images: crate::images::Images,
     pub(crate) canvases: Store,
     pub(crate) overlays: Arc<Mutex<crate::overlays::Overlays>>,
@@ -162,7 +164,7 @@ pub(crate) struct Shared {
     /// Writes panes' scrollback to disk, and reads it back for a pane restored or reopened.
     pub(crate) scrollback: Arc<Saver>,
     /// Messages between agents, under a lock of their own (see [`crate::messages`]).
-    pub(crate) messages: Mutex<Messages>,
+    pub(crate) messages: Counted<Messages>,
     /// Held while prompt reports are taken from the session and applied to the messages, so two
     /// threads apply them in the order they were made, and a thread finding none left knows the
     /// one before it has applied its own. Taken before either lock above.
@@ -264,14 +266,14 @@ impl Shared {
                 canvases: Store::beside(&socket.path),
                 restarts: Arc::clone(&restarts),
                 scrollback: Arc::clone(&scrollback),
-                messages: Mutex::new(messages),
+                messages: Counted::new(messages),
                 applying_prompt_reports: Mutex::new(()),
                 doorbell: Doorbell::default(),
                 peers: Arc::clone(&peers),
                 machine_links: crate::machine_links::MachineLinks::beside(&socket.path),
                 copies: crate::copies::Copies::default(),
                 detecting: Arc::clone(&detecting),
-                session: Mutex::new(Session {
+                session: Counted::new(Session {
                     instance,
                     seq: 0,
                     tabs: Vec::new(),
@@ -401,14 +403,11 @@ impl Shared {
     }
 
     pub(crate) fn lock(&self) -> Locked<'_> {
-        Locked {
-            session: Some(poison::lock(&self.session, "daemon.session")),
-            doorbell: &self.doorbell,
-        }
+        Locked { session: Some(self.session.lock("daemon.session")), doorbell: &self.doorbell }
     }
 
-    pub(crate) fn messages(&self) -> MutexGuard<'_, Messages> {
-        poison::lock(&self.messages, "daemon.messages")
+    pub(crate) fn messages(&self) -> Counting<'_, Messages> {
+        self.messages.lock("daemon.messages")
     }
 
     /// Points the link beside the socket at this daemon, and tells panes started from now the
@@ -453,9 +452,16 @@ impl Places {
 /// The session, locked. Letting go of it does whatever work on panes' terminals the holder
 /// left deferred, once the lock is released.
 pub(crate) struct Locked<'a> {
-    session: Option<MutexGuard<'a, Session>>,
+    session: Option<Counting<'a, Session>>,
     /// Woken after changes to panes that the doorbell needs to record or act on.
     doorbell: &'a Doorbell,
+}
+
+impl Locked<'_> {
+    /// How often the session may have changed ([`Counted::changes`]).
+    pub(crate) fn changes(&self) -> u64 {
+        self.session.as_ref().expect("held until dropped").changes()
+    }
 }
 
 impl Deref for Locked<'_> {
@@ -474,14 +480,15 @@ impl DerefMut for Locked<'_> {
 
 impl Drop for Locked<'_> {
     fn drop(&mut self) {
-        let Some(mut session) = self.session.take() else { return };
+        let Some(mut locked) = self.session.take() else { return };
+        let session = locked.uncounted();
         let deferred = std::mem::take(&mut session.deferred);
         let presence_changed = std::mem::take(&mut session.presence_changed);
         let wake_doorbell = std::mem::take(&mut session.orphaned_helpers)
             || presence_changed
             || !session.reopens.is_empty()
             || !session.closes.is_empty();
-        drop(session);
+        drop(locked);
         for work in deferred {
             work.run();
         }
@@ -1660,14 +1667,14 @@ pub(crate) mod tests {
         }
     }
 
-    pub(super) fn scratch(name: &str) -> PathBuf {
+    pub(crate) fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("zeno-session-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
-    pub(super) fn mixed_tab(dir: &Path) -> (Arc<Shared>, UnixStream, i32) {
+    pub(crate) fn mixed_tab(dir: &Path) -> (Arc<Shared>, UnixStream, i32) {
         let (shared, events) = session(&dir.join("daemon.state.json"));
         let argv = [
             "/bin/sh".into(),

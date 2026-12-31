@@ -605,7 +605,7 @@ impl Host for RecordingHost {
         poison::lock(&self.files, "plugin.test.fs").stat(path, &self.recorded().world.machine.home)
     }
 
-    fn world(&self) -> World {
+    fn world(&self) -> Arc<World> {
         let recorded = self.recorded();
         let mut world = recorded.world.project();
         world.machines = recorded.machines();
@@ -616,7 +616,7 @@ impl Host for RecordingHost {
                 world.plugin_holdings.entry(plugin.clone()).or_default().push(post.clone());
             }
         }
-        world
+        Arc::new(world)
     }
 
     fn linked_pane_settings(&self, placement: &PanePlacement) -> Option<LinkedSettings> {

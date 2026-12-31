@@ -1318,9 +1318,12 @@ of them.
 A field, a `state` or a `content` that does not exist is an error, and names the ones that do. `kind`,
 which `type` and `content` replaced, is one too.
 
-A record is read-only, and every read in one handler run sees the same moment. `zeno.busy` is
-gone: whether a post would reach a participant is its pane's `in_reach`. `zeno.holding` takes a
-filter table where today it takes a group's name.
+A record is read-only, and every read in one handler run sees the same moment. The daemon keeps one
+copy of the workspace for every plugin to read, and makes a part of it again only after something in
+that part may have changed. So a handler that reads the workspace costs little when nothing has
+changed, however many panes and groups there are. `zeno.busy` is gone: whether a post would reach a
+participant is its pane's `in_reach`. `zeno.holding` takes a filter table where today it takes a
+group's name.
 
 `zeno.windows()` lists saved windows, including closed ones. `zeno.window.focused()` reads the
 focused open window. `zeno.tabs(window_id)` lists a window's tabs in order and

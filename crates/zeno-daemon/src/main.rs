@@ -18,6 +18,7 @@ mod compaction;
 mod control;
 mod copies;
 mod core_actions;
+mod counted;
 mod crash;
 mod daemon_log;
 mod data;
