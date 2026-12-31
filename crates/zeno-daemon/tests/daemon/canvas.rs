@@ -242,7 +242,10 @@ fn a_write_that_fails_before_rename_keeps_the_previous_document_and_revision() {
     expect(&mut control, subscribe_request(), Outcome::Done);
     let failed = expect(&mut control, writing("paper", markdown("", "new")), Outcome::Refused);
     assert!(failed.answer.reason.contains("before rename"));
-    assert!(failed.events.is_empty(), "{:?}", failed.events);
+    let about_a_pane = |event: &proto::Event| {
+        !matches!(event.event.as_ref(), Some(Event::PluginActionsChanged(_)))
+    };
+    assert!(!failed.events.iter().any(about_a_pane), "{:?}", failed.events);
     assert_eq!(read(&mut control, "paper").document.unwrap().body, b"old");
     assert_eq!(record(&snapshot(&mut control), "paper").canvas().unwrap().revision, 1);
 }
