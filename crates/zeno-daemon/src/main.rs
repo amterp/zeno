@@ -464,6 +464,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     // them after this daemon exits. The new daemon serves meanwhile, so waiting costs nothing.
     let handed_off = || {
         pane::wait_for_kills(pane::KILL_GRACE + Duration::from_secs(1));
+        shared.work.programs_ended();
         write_last_telemetry(shared);
     };
     loop {
@@ -497,7 +498,9 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     shared.copies.stop("the daemon is stopping, so the copy was ended");
     shared.work.stop();
     shared.machine_links.pause();
+    shared.work.end_programs();
     shared.plugins.stop(true);
+    shared.work.programs_ended();
     shared.schedules.stop();
     // For a change whose own write failed.
     shared.workspace.save();

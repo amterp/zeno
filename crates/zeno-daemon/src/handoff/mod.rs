@@ -264,6 +264,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
             }
             let pid = successor.as_ref().map_or(0, Child::id);
             // The new daemon has the plugins' files now; this one writes none of them again.
+            shared.work.end_programs();
             shared.plugins.stop(false);
             shared.scrollback.store().retire();
             let subscribers = shared.lock().replaced(pid, accepted.daemon_version.clone());
@@ -930,6 +931,7 @@ pub(crate) fn take_over(
     // Here too: until Serving the daemon handing over may resume, and the plugins' files are
     // still its own, as is running the code of the panes' types.
     shared.plugins.start(Arc::downgrade(&shared), crate::plugins::Started::Handoff, plugin_states);
+    shared.work.took_over();
     shared.lock().start_views();
     shared.schedules.start(Arc::downgrade(&shared));
     crate::session::workspace::start(&shared);

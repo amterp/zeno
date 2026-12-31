@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ use zeno_ssh::Lease;
 
 use super::failure;
 use super::serve::Desk;
-use super::streams::{Cancel, Connection, PAGE_BYTES, Terms};
+use super::streams::{Cancel, Connection, Lifetime, PAGE_BYTES, Terms};
 use crate::clock;
 use crate::messages::peer;
 use crate::session::Shared;
@@ -44,6 +45,7 @@ pub(super) struct Connections {
 
 #[derive(Debug, Default)]
 struct State {
+    /// By what each machine's link is called. This machine's own has no name.
     by_machine: HashMap<String, Slot>,
     paused: bool,
     /// When this daemon last went on after a pause.
@@ -123,6 +125,9 @@ impl Connections {
     }
 
     fn open(&self, shared: &Arc<Shared>, machine: &str) -> Result<Connection, IoFailure> {
+        if machine.is_empty() {
+            return self.here(shared).map_err(|why| failure::said("io_error", why));
+        }
         match shared.peers.minor_of(machine) {
             None => return Err(failure::unreachable(format!("{machine} is not connected."))),
             Some(minor) if minor < version::FAR_WORK => {
@@ -153,15 +158,31 @@ impl Connections {
         })
     }
 
+    /// Connects this daemon with itself, so that what outlives a call works alike on every machine.
+    fn here(&self, shared: &Arc<Shared>) -> Result<Connection, String> {
+        let (asking, doing) = UnixStream::pair().map_err(|error| error.to_string())?;
+        let us = our_hello(shared, "", WINDOW_BYTES);
+        let terms = |dialed| Terms {
+            dialed,
+            window_bytes: WINDOW_BYTES,
+            idle_after: dialed.then_some(IDLE_AFTER),
+            theirs: lifetime(&us),
+        };
+        self.take(shared, None, &us, doing, terms(false), None)?;
+        self.take(shared, Some(""), &us, asking, terms(true), None)
+    }
+
     fn dial(&self, shared: &Arc<Shared>, machine: &str) -> Result<Connection, String> {
         let (lease, (stream, theirs, window_bytes)) =
             shared.machine_links.dial_beside_panes(machine, |socket, shares_with_panes| {
                 let window_bytes = if shares_with_panes { PAGE_BYTES } else { WINDOW_BYTES };
-                greet(shared, socket, window_bytes)
+                greet(shared, machine, socket, window_bytes)
                     .map(|(stream, theirs)| (stream, theirs, window_bytes))
             })?;
-        let terms = Terms { dialed: true, window_bytes, idle_after: Some(IDLE_AFTER) };
-        self.take(shared, machine, &theirs, stream, terms, Some(lease))
+        let theirs_now = lifetime(&theirs);
+        let terms =
+            Terms { dialed: true, window_bytes, idle_after: Some(IDLE_AFTER), theirs: theirs_now };
+        self.take(shared, Some(machine), &theirs, stream, terms, Some(lease))
     }
 
     /// Asks the workstation to dial, and takes the connection it made.
@@ -195,19 +216,20 @@ impl Connections {
             }
         };
         let window_bytes = usize::try_from(theirs.window_bytes).unwrap_or(PAGE_BYTES);
-        if say_hello(shared, &mut stream, window_bytes).is_err() {
+        if say_hello(shared, &theirs.name, &mut stream, window_bytes).is_err() {
             return;
         }
-        let terms = Terms { dialed: false, window_bytes, idle_after: None };
-        let machine = theirs.name.clone();
-        let _ = self.take(shared, &machine, &theirs, stream, terms, None);
+        let terms =
+            Terms { dialed: false, window_bytes, idle_after: None, theirs: lifetime(&theirs) };
+        let _ = self.take(shared, Some(&theirs.name), &theirs, stream, terms, None);
     }
 
-    /// Puts a connection to use, read on a thread of its own.
+    /// Puts a connection to use, read on a thread of its own. Streams are opened on the one that
+    /// `machine` has.
     fn take(
         &self,
         shared: &Arc<Shared>,
-        machine: &str,
+        machine: Option<&str>,
         theirs: &WorkHello,
         stream: UnixStream,
         terms: Terms,
@@ -219,10 +241,13 @@ impl Connections {
             if state.paused {
                 return Err("this daemon is leaving".to_string());
             }
-            let slot = Slot::Up(connection.clone());
-            state.by_machine.insert(machine.to_string(), slot);
+            if let Some(machine) = machine {
+                let slot = Slot::Up(connection.clone());
+                state.by_machine.insert(machine.to_string(), slot);
+            }
         }
         self.changed.notify_all();
+        let machine = machine.unwrap_or_default().to_string();
         log::info(
             "work.connected",
             fields! {
@@ -231,9 +256,8 @@ impl Connections {
                 "window_bytes" => terms.window_bytes,
             },
         );
-        let desk = Desk::new(shared, machine, theirs);
+        let desk = Desk::new(shared, &machine, theirs);
         let (reading, shared) = (connection.clone(), Arc::clone(shared));
-        let machine = machine.to_string();
         let reader = std::thread::Builder::new().name("work-read".into()).spawn(move || {
             let why = reading.read(stream, &|stream, request| desk.serve(stream, request));
             shared.work.connections.ended(&machine, &reading);
@@ -315,26 +339,45 @@ impl Connections {
 /// Dials the daemon at `socket`, and gives the connection once both have said hello on it.
 fn greet(
     shared: &Shared,
+    machine: &str,
     socket: &Path,
     window_bytes: usize,
 ) -> Result<(UnixStream, WorkHello), String> {
     let client = format!("zeno-daemon {} work", env!("CARGO_PKG_VERSION"));
     let (mut stream, _) = zeno_daemon_client::dial(socket, ConnectionKind::Work, &client)
         .map_err(|error| error.to_string())?;
-    say_hello(shared, &mut stream, window_bytes)
+    say_hello(shared, machine, &mut stream, window_bytes)
         .map_err(|error| format!("it could not be written to: {error}"))?;
     let theirs = heard_hello(&mut stream)?;
     Ok((stream, theirs))
 }
 
-fn say_hello(shared: &Shared, stream: &mut UnixStream, window_bytes: usize) -> std::io::Result<()> {
+/// What this daemon says of itself on a connection to `machine`.
+fn our_hello(shared: &Shared, machine: &str, window_bytes: usize) -> WorkHello {
     let us = shared.api.source();
-    let hello = WorkHello {
+    let (programs, programs_through) = shared.work.followed.on(machine);
+    WorkHello {
         name: shared.peers.us().to_string(),
         daemon: us.daemon,
         instance: us.instance,
         window_bytes: u32::try_from(window_bytes).unwrap_or(u32::MAX),
-    };
+        took_over: shared.work.took_over.load(Ordering::Relaxed),
+        programs,
+        programs_through,
+    }
+}
+
+fn lifetime(hello: &WorkHello) -> Lifetime {
+    Lifetime { instance: hello.instance, took_over: hello.took_over }
+}
+
+fn say_hello(
+    shared: &Shared,
+    machine: &str,
+    stream: &mut UnixStream,
+    window_bytes: usize,
+) -> std::io::Result<()> {
+    let hello = our_hello(shared, machine, window_bytes);
     connection::send(stream, &WorkFrame { stream: 0, frame: Some(Frame::Hello(hello)) })
 }
 

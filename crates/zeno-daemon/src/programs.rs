@@ -55,16 +55,28 @@ struct Settled {
     probed: bool,
 }
 
+/// Without the environment, which can hold secrets.
+impl std::fmt::Debug for Login {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Login").finish_non_exhaustive()
+    }
+}
+
 impl Login {
     pub(crate) fn new(inherited: Environment) -> Self {
         Self {
             settled: Mutex::new(Settled {
                 environment: Arc::new(with_usual_bins(inherited)),
-                probing: true,
+                probing: false,
                 probed: false,
             }),
             answered: Condvar::new(),
         }
+    }
+
+    /// Has programs wait for a probe that is about to start.
+    pub(crate) fn await_probe(&self) {
+        poison::lock(&self.settled, "plugin.exec.environment").probing = true;
     }
 
     pub(crate) fn environment(&self) -> Arc<Environment> {

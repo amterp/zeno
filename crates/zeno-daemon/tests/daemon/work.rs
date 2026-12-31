@@ -25,6 +25,10 @@ use crate::machine_links::{Ssh, set};
 
 const DOOR: (&str, &str) = ("ZENO_DAEMON_TEST_WORK", "1");
 
+fn patience(milliseconds: &str) -> (&str, &str) {
+    ("ZENO_DAEMON_TEST_WORK_PATIENCE_MS", milliseconds)
+}
+
 /// What becomes of a frame on its way to the far daemon, or back.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Fate {
@@ -187,11 +191,11 @@ struct Machines {
 
 impl Machines {
     fn start() -> Machines {
-        Machines::start_with(&[])
+        Machines::start_with(&[], &[])
     }
 
-    fn start_with(near_environment: &[(&str, &str)]) -> Machines {
-        let machines = Machines::connect(near_environment);
+    fn start_with(near_environment: &[(&str, &str)], far_environment: &[(&str, &str)]) -> Machines {
+        let machines = Machines::connect(near_environment, far_environment);
         let ssh = &machines.ssh;
         for (daemon, other) in
             [(&ssh.near, &machines.far_machine), (&ssh.far, &machines.near_machine)]
@@ -211,10 +215,12 @@ impl Machines {
     }
 
     /// [`Machines::start_with`], without waiting until each daemon has read the other's panes.
-    fn connect(near_environment: &[(&str, &str)]) -> Machines {
+    fn connect(near_environment: &[(&str, &str)], far_environment: &[(&str, &str)]) -> Machines {
         let mut near_environment = near_environment.to_vec();
         near_environment.push(DOOR);
-        let ssh = Ssh::start_between(&near_environment, &[DOOR]);
+        let mut far_environment = far_environment.to_vec();
+        far_environment.push(DOOR);
+        let ssh = Ssh::start_between(&near_environment, &far_environment);
         let middle = Arc::new(Middle::default());
         let relay = Relay::start(
             ssh.far.root(),
@@ -237,6 +243,15 @@ impl Machines {
     fn ask(&mut self, call: &str, path: &Path, more: &Json) -> Json {
         let _logs = LogsOnFailure(&[&self.ssh.near, &self.ssh.far]);
         self.near.ask(call, &self.far_machine, path, more)
+    }
+
+    /// Cuts the connection, and every one made after it until the middle is told otherwise.
+    fn cut_off(&mut self) {
+        self.middle.judge(|_, _| Fate::Cut);
+        // Something has to cross for a connection to be cut at.
+        let nowhere = self.file("nowhere");
+        let crossing = self.near.send("write", &self.far_machine, &nowhere, &json!({}));
+        while self.near.answer()["id"] != crossing {}
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -422,7 +437,7 @@ fn a_read_whose_answer_is_lost_is_asked_for_again() {
 /// A link that hangs says nothing, so only the clock ends a call on it.
 #[test]
 fn a_call_that_nobody_answers_times_out() {
-    let mut machines = Machines::start_with(&[("ZENO_DAEMON_TEST_WORK_PATIENCE_MS", "1000")]);
+    let mut machines = Machines::start_with(&[patience("1000")], &[]);
     let path = machines.file("file");
     fs::write(&path, "content").unwrap();
     assert_eq!(machines.ask("read", &path, &json!({}))["done"], "content");
@@ -442,7 +457,7 @@ fn a_call_that_nobody_answers_times_out() {
 
 #[test]
 fn an_older_daemon_is_said_to_be_too_old() {
-    let mut machines = Machines::connect(&[("ZENO_DAEMON_PEERS_SPEAK", "1.31")]);
+    let mut machines = Machines::connect(&[("ZENO_DAEMON_PEERS_SPEAK", "1.31")], &[]);
     let path = machines.file("file");
     let more = json!({ "content": "new", "machine": "devenv" });
     let answer = until_some("the daemons to be linked", || {
@@ -486,4 +501,288 @@ fn what_is_dropped_is_not_answered_and_an_ended_run_is_refused() {
     let refused = machines.ask("read", &path, &json!({ "run": 2 }));
     assert_eq!(reason(&refused), "cancelled");
     assert_eq!(machines.ask("read", &path, &json!({}))["done"], "content");
+}
+
+fn sh(script: &str) -> Json {
+    json!({ "argv": ["/bin/sh", "-c", script] })
+}
+
+fn and(mut more: Json, name: &str, value: impl Into<Json>) -> Json {
+    more[name] = value.into();
+    more
+}
+
+/// Whether the process whose id a program wrote to `path` is there.
+fn runs(path: &Path) -> bool {
+    let pid = until_some("a program to write its process id", || {
+        fs::read_to_string(path).ok()?.trim().parse::<i32>().ok()
+    });
+    // SAFETY: signal 0 only asks whether the process is there.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+fn gone(path: &Path) {
+    until("the program to end", || !runs(path), || format!("{} still runs", path.display()));
+}
+
+/// Everything a spawned program tells until it exits.
+fn story(door: &mut Door, id: u64) -> (Vec<String>, Json) {
+    let mut lines = Vec::new();
+    loop {
+        let told = door.answer();
+        assert_eq!(told["id"], id);
+        assert!(told.get("reason").is_none(), "it was refused: {told}");
+        assert_eq!(told["dropped"], 0, "{told}");
+        let new = told["lines"].as_array().into_iter().flatten();
+        lines.extend(new.map(|line| line.as_str().unwrap().to_string()));
+        if let Some(exit) = told.get("exit") {
+            return (lines, exit.clone());
+        }
+    }
+}
+
+#[test]
+fn a_program_there_runs_as_one_here_does() {
+    let mut machines = Machines::start();
+    let directory = machines.file("directory");
+    fs::create_dir_all(&directory).unwrap();
+    let directory = directory.canonicalize().unwrap();
+    let mut outcomes = Vec::new();
+    for machine in [machines.near_machine.clone(), machines.far_machine.clone()] {
+        let mut outcome = Vec::new();
+        for more in [
+            sh("pwd; echo $GIVEN; echo oops >&2; exit 3"),
+            and(json!({ "argv": ["/bin/cat"] }), "stdin", &long()[..1 << 20]),
+            and(sh("echo one; echo two; printf three"), "pattern", "^three$"),
+            and(sh("echo one"), "pattern", "^three$"),
+            and(sh("echo one"), "pattern", "("),
+            and(sh("echo 12345; echo 1234 >&2"), "max_output_bytes", 5),
+            and(sh("echo begun; exec sleep 60"), "timeout_ms", 300),
+            sh("kill -TERM $$"),
+            json!({ "argv": ["/nonexistent/program"] }),
+        ] {
+            let answer = machines.near.ask("exec", &machine, &directory, &more);
+            outcome.push((
+                answer["done"].clone(),
+                answer["reason"].clone(),
+                answer["error"].clone(),
+            ));
+        }
+        let missing = directory.join("missing");
+        let answer = machines.near.ask("exec", &machine, &missing, &sh("true"));
+        outcome.push((Json::Null, answer["reason"].clone(), answer["error"].clone()));
+        outcomes.push(outcome);
+    }
+    assert_eq!(outcomes[1], outcomes[0], "there, and then here");
+    let here = &outcomes[0];
+    let first = &here[0].0;
+    assert_eq!(first["stdout"], format!("{}\nby the test\n", directory.display()));
+    assert_eq!((&first["stderr"], &first["code"]), (&json!("oops\n"), &json!(3)));
+    assert!(here[1].0["stdout"] == long()[..1 << 20], "stdin did not come back");
+    assert_eq!([&here[2].0["matched"], &here[3].0["matched"]], [true, false]);
+    assert_eq!(here[4].1, "invalid_match");
+    assert_eq!(here[5].0["truncated"], json!([true, false]));
+    assert_eq!((&here[6].0["timed_out"], &here[6].0["stdout"]), (&json!(true), &json!("begun\n")));
+    assert_eq!(here[7].0["signal"], libc::SIGTERM);
+    assert_eq!([&here[8].1, &here[9].1], ["not_found", "not_found"]);
+}
+
+#[test]
+fn a_program_cut_off_never_ran_or_may_have_and_is_not_run_again() {
+    let mut machines = Machines::start();
+    let directory = machines.ssh.far.root().to_path_buf();
+    let log = machines.file("log");
+    let once = sh(&format!("echo ran >> {}", log.display()));
+    machines.middle.cut_once(|to_far, frame| to_far && matches!(frame, Frame::Data(_)));
+    let with_stdin = and(once.clone(), "stdin", &long()[..1 << 20]);
+    assert_eq!(reason(&machines.ask("exec", &directory, &with_stdin)), "unreachable");
+    assert!(!log.exists());
+
+    let is_result = |frame: &Frame| {
+        matches!(frame, Frame::Answer(answer)
+            if matches!(answer.answer, Some(proto::work_answer::Answer::ProgramResult(_))))
+    };
+    machines.middle.cut_once(move |to_far, frame| !to_far && is_result(frame));
+    assert_eq!(reason(&machines.ask("exec", &directory, &once)), "unknown");
+    assert_eq!(fs::read_to_string(&log).unwrap(), "ran\n");
+}
+
+/// A daemon runs eight programs at a time for another. The time limit of one that waits its turn
+/// has not begun.
+#[test]
+fn a_program_that_waits_its_turn_there_keeps_all_its_time() {
+    let mut machines = Machines::start();
+    let directory = machines.ssh.far.root().to_path_buf();
+    let far = machines.far_machine.clone();
+    let release = machines.file("release");
+    let waits = format!("until [ -e {} ]; do sleep 0.05; done", release.display());
+    for _ in 0..8 {
+        machines.near.send("exec", &far, &directory, &sh(&waits));
+    }
+    let ninth = and(sh("sleep 0.2; echo ran"), "timeout_ms", 1000);
+    let ninth = machines.near.send("exec", &far, &directory, &ninth);
+    std::thread::sleep(Duration::from_millis(1500));
+    fs::write(&release, "").unwrap();
+    let answers: Vec<_> = (0..9).map(|_| machines.near.answer()).collect();
+    let answer = answers.iter().find(|answer| answer["id"] == ninth).unwrap();
+    assert_eq!(answer["done"]["stdout"], "ran\n", "{answer}");
+}
+
+#[test]
+fn a_program_that_nobody_waits_for_any_more_is_ended_there() {
+    let mut machines = Machines::start();
+    let directory = machines.ssh.far.root().to_path_buf();
+    let far = machines.far_machine.clone();
+    for call in ["exec", "spawn"] {
+        for end in ["drop", "end_run"] {
+            let pid = machines.file(&format!("{call}-{end}"));
+            let run = if end == "drop" { 1 } else { directory.as_os_str().len() + call.len() };
+            let more = and(sh(&format!("echo $$ > {}; exec sleep 60", pid.display())), "run", run);
+            let id = machines.near.send(call, &far, &directory, &more);
+            assert!(runs(&pid));
+            machines.near.say(&json!({ "call": end, "id": id, "run": run }));
+            gone(&pid);
+        }
+    }
+}
+
+#[test]
+fn a_program_that_goes_on_tells_what_it_does_and_ends_when_told() {
+    let mut machines = Machines::start();
+    let directory = machines.ssh.far.root().to_path_buf();
+    for machine in [machines.near_machine.clone(), machines.far_machine.clone()] {
+        let near = &mut machines.near;
+        let id = near.send(
+            "spawn",
+            &machine,
+            &directory,
+            &sh("echo $GIVEN; sleep 0.3; echo oops >&2; exit 3"),
+        );
+        let (lines, exit) = story(near, id);
+        assert_eq!(lines, ["Stdout: by the test", "Stderr: oops"]);
+        assert_eq!((&exit["code"], &exit["reason"]), (&json!(3), &Json::Null));
+
+        let id = near.send("spawn", &machine, &directory, &sh("echo up; exec sleep 60"));
+        assert_eq!(near.answer()["started"], Json::Null);
+        near.say(&json!({ "call": "stop", "id": id }));
+        let (_, exit) = story(near, id);
+        assert_eq!((&exit["signal"], &exit["reason"]), (&json!(libc::SIGTERM), &json!("killed")));
+
+        let id = near.send("spawn", &machine, &directory, &json!({ "argv": ["/no/program"] }));
+        let told = near.answer();
+        assert_eq!(told["started"]["reason"], "not_found", "{told}");
+        let exit =
+            if told.get("exit").is_some() { told["exit"].clone() } else { story(near, id).1 };
+        assert_eq!(exit["reason"], "error");
+        assert!(exit["error"].as_str().unwrap().contains("could not start `/no/program`"));
+    }
+}
+
+/// Its code hears nothing of a lost connection, and gets every line once and in order.
+#[test]
+fn a_program_goes_on_through_lost_connections() {
+    let mut machines = Machines::start();
+    let directory = machines.ssh.far.root().to_path_buf();
+    let far = machines.far_machine.clone();
+    let (mut frames, mut cuts) = (0, 0);
+    machines.middle.judge(move |to_far, frame| {
+        if !to_far && !matches!(frame, Frame::Hello(_)) {
+            frames += 1;
+            if frames % 5 == 0 && cuts < 4 {
+                cuts += 1;
+                return Fate::Cut;
+            }
+        }
+        Fate::Passes
+    });
+    let script = "i=0; while [ $i -lt 600 ]; do echo $i; i=$((i+1)); \
+                  [ $((i % 20)) -eq 0 ] && sleep 0.1; done; exit 7";
+    let _logs = LogsOnFailure(&[&machines.ssh.near, &machines.ssh.far]);
+    let id = machines.near.send("spawn", &far, &directory, &sh(script));
+    let (lines, exit) = story(&mut machines.near, id);
+    let all: Vec<_> = (0..600).map(|number| format!("Stdout: {number}")).collect();
+    assert_eq!(lines, all);
+    assert_eq!((&exit["code"], &exit["reason"]), (&json!(7), &Json::Null), "{exit}");
+    assert!(machines.middle.connections() >= 3, "it was cut off too few times");
+}
+
+/// What was let go of while the machine was away is not named on the next connection.
+#[test]
+fn a_program_let_go_of_while_the_machine_was_away_ends_when_it_is_back() {
+    let mut machines = Machines::start();
+    let directory = machines.ssh.far.root().to_path_buf();
+    let far = machines.far_machine.clone();
+    let (kept, dropped) = (machines.file("kept"), machines.file("dropped"));
+    let script = |pid: &Path| sh(&format!("echo $$ > {}; exec sleep 60", pid.display()));
+    machines.near.send("spawn", &far, &directory, &script(&kept));
+    let unwanted = machines.near.send("spawn", &far, &directory, &script(&dropped));
+    assert!(runs(&kept) && runs(&dropped));
+    machines.cut_off();
+    machines.near.say(&json!({ "call": "drop", "id": unwanted }));
+    assert!(runs(&dropped), "nobody told the machine yet");
+
+    machines.middle.judge(|_, _| Fate::Passes);
+    gone(&dropped);
+    assert!(runs(&kept));
+}
+
+#[test]
+fn a_program_whose_machine_is_away_too_long_ends_at_both_ends() {
+    let patience = [patience("3000")];
+    let mut machines = Machines::start_with(&patience, &patience);
+    let directory = machines.ssh.far.root().to_path_buf();
+    let far = machines.far_machine.clone();
+    let pid = machines.file("pid");
+    let more = sh(&format!("echo $$ > {}; exec sleep 60", pid.display()));
+    let id = machines.near.send("spawn", &far, &directory, &more);
+    assert!(runs(&pid));
+    machines.cut_off();
+    let (_, exit) = story(&mut machines.near, id);
+    assert_eq!(exit["reason"], "unreachable", "{exit}");
+    gone(&pid);
+}
+
+/// A program whose output nobody takes stops writing, and goes on where it was.
+#[test]
+fn a_program_waits_while_its_output_is_not_taken() {
+    let mut machines = Machines::start();
+    let directory = machines.ssh.far.root().to_path_buf();
+    let far = machines.far_machine.clone();
+    let wrote = machines.file("wrote");
+    let line = "x".repeat(1023);
+    let script = format!(
+        "i=0; while [ $i -lt 1000 ]; do echo {line}; i=$((i+1)); echo $i > {}; done",
+        wrote.display()
+    );
+    machines.middle.judge(|to_far, frame| match frame {
+        Frame::Data(_) if !to_far => Fate::Vanishes,
+        _ => Fate::Passes,
+    });
+    let id = machines.near.send("spawn", &far, &directory, &sh(&script));
+    let written = || fs::read_to_string(&wrote).ok()?.trim().parse::<usize>().ok();
+    let mut before = None;
+    until(
+        "the program to wait",
+        || {
+            std::thread::sleep(Duration::from_millis(500));
+            let now = written();
+            std::mem::replace(&mut before, now) == now && now.is_some()
+        },
+        String::new,
+    );
+    let kept = before.unwrap();
+    assert!((250..450).contains(&kept), "it wrote {kept} KiB with nobody reading");
+
+    machines.cut_off();
+    machines.middle.judge(|_, _| Fate::Passes);
+    let (mut lines, mut exit) = (0, Json::Null);
+    while exit.is_null() {
+        let told = machines.near.answer();
+        if told["id"] == id {
+            lines += told["lines"].as_array().map_or(0, Vec::len);
+            lines += usize::try_from(told["dropped"].as_u64().unwrap()).unwrap();
+            exit = told.get("exit").cloned().unwrap_or_default();
+        }
+    }
+    assert_eq!((lines, &exit["code"]), (1000, &json!(0)));
 }

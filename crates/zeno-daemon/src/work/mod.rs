@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -27,9 +27,15 @@ use crate::plugins::files;
 use crate::session::Shared;
 
 mod connections;
+mod exec;
 mod failure;
+mod output;
+mod programs;
 mod serve;
+mod spawn;
 mod streams;
+
+pub(crate) use spawn::Program;
 
 use connections::Connections;
 use streams::{Cancel, Closed, Heard, Next, Stream};
@@ -39,6 +45,10 @@ const FILE_CALL_WITHIN: Duration = Duration::from_secs(30);
 /// How long after a connection was lost a read is still asked for again.
 const REPEATS_WITHIN: Duration = Duration::from_secs(10);
 const REPEATS_EVERY: Duration = Duration::from_millis(100);
+/// How long after a program's own time limit its result is waited for.
+const RESULT_WITHIN: Duration = Duration::from_secs(10);
+/// How long the programs that run here for other machines may take to end with this daemon.
+const PROGRAMS_END_WITHIN: Duration = Duration::from_secs(4);
 /// How many ended runs are remembered, so that code still on its way into a call is refused.
 const ENDED_RUNS: usize = 4096;
 
@@ -59,6 +69,11 @@ pub(crate) struct Work {
     shared: Weak<Shared>,
     connections: Connections,
     limits: Arc<serve::Limits>,
+    /// What runs here for other machines, and what this daemon has running on each.
+    programs: programs::Programs,
+    followed: spawn::Followed,
+    /// Whether this daemon took over from an older one.
+    took_over: AtomicBool,
     runs: Arc<Mutex<Runs>>,
     answers: Arc<Answers>,
 }
@@ -91,6 +106,9 @@ impl Work {
             shared,
             connections: Connections::default(),
             limits: Arc::default(),
+            programs: programs::Programs::default(),
+            followed: spawn::Followed::default(),
+            took_over: AtomicBool::new(false),
             runs: Arc::default(),
             answers: Answers::start(),
         }
@@ -112,12 +130,13 @@ impl Work {
             }),
             content: Vec::new(),
             repeats: true,
+            runs_for: None,
         };
         self.begin(
             run,
             file,
             asked,
-            move |_, home| files::read(&path, home, max_bytes),
+            move |_| files::read(&path, &serve::home(), max_bytes),
             |content, answer| matches!(answer, work_answer::Answer::Done(_)).then_some(content),
             done,
         )
@@ -143,12 +162,13 @@ impl Work {
             }),
             content,
             repeats: false,
+            runs_for: None,
         };
         self.begin(
             run,
             file,
             asked,
-            move |content, home| files::write(&path, home, content, options),
+            move |here| files::write(&path, &serve::home(), here.content, options),
             |_, answer| matches!(answer, work_answer::Answer::Done(_)).then_some(()),
             done,
         )
@@ -161,12 +181,13 @@ impl Work {
             request: Request::StatFile(StatFile { path: path.clone() }),
             content: Vec::new(),
             repeats: true,
+            runs_for: None,
         };
         self.begin(
             run,
             file,
             asked,
-            move |_, home| files::stat(&path, home),
+            move |_| files::stat(&path, &serve::home()),
             |_, answer| match answer {
                 work_answer::Answer::FileStatus(status) => {
                     Some(status.found.as_ref().map(from_wire))
@@ -210,6 +231,22 @@ impl Work {
         self.answers.hold(false);
     }
 
+    /// Says that this daemon took over from an older one, before anything connects to it.
+    pub(crate) fn took_over(&self) {
+        self.took_over.store(true, Ordering::Relaxed);
+    }
+
+    /// Ends the programs that run here for other machines. [`programs_ended`] waits for that.
+    ///
+    /// [`programs_ended`]: Self::programs_ended
+    pub(crate) fn end_programs(&self) {
+        self.programs.end();
+    }
+
+    pub(crate) fn programs_ended(&self) {
+        self.programs.ended(PROGRAMS_END_WITHIN);
+    }
+
     pub(crate) fn unlinked(&self, machine: &str) {
         self.connections.unlinked(machine);
     }
@@ -228,6 +265,24 @@ impl Work {
         poison::lock(&self.runs, "work.runs")
     }
 
+    /// Has `run` hold what each of `cancels` ends, until the result is dropped. None when it has
+    /// ended.
+    fn hold<const COUNT: usize>(&self, run: &Run, cancels: [Arc<Cancel>; COUNT]) -> Option<Held> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let mut runs = self.runs();
+        if runs.ended.contains(run) {
+            return None;
+        }
+        let under_way = runs.under_way.entry(run.clone()).or_default();
+        let mut numbers = Vec::with_capacity(COUNT);
+        for cancel in cancels {
+            let number = NEXT.fetch_add(1, Ordering::Relaxed);
+            under_way.insert(number, cancel);
+            numbers.push(number);
+        }
+        Some(Held { runs: Arc::clone(&self.runs), run: run.clone(), numbers })
+    }
+
     /// Starts a call on a thread of its own. `here` does it on this machine, and `read` makes the
     /// result of what another machine sent: its content and its answer.
     fn begin<T: Send + 'static>(
@@ -235,25 +290,17 @@ impl Work {
         run: &Run,
         file: &FileRef,
         asked: Asked,
-        here: impl FnOnce(&[u8], &str) -> Result<T, IoFailure> + Send + 'static,
+        here: impl FnOnce(&Here) -> Result<T, IoFailure> + Send + 'static,
         read: impl FnOnce(Vec<u8>, work_answer::Answer) -> Option<T> + Send + 'static,
         done: Done<T>,
     ) -> Ticket {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let cancel = Arc::new(Cancel::default());
         let ticket = Ticket { cancel: Arc::clone(&cancel) };
         let answers = Arc::clone(&self.answers);
-        {
-            let mut runs = self.runs();
-            if runs.ended.contains(run) {
-                drop(runs);
-                answers.give(cancel, move || done(Err(failure::cancelled())));
-                return ticket;
-            }
-            let under_way = runs.under_way.entry(run.clone()).or_default();
-            under_way.insert(number, Arc::clone(&cancel));
-        }
+        let Some(held) = self.hold(run, [Arc::clone(&cancel)]) else {
+            answers.give(cancel, move || done(Err(failure::cancelled())));
+            return ticket;
+        };
         let call = {
             let shared = self.shared.clone();
             let file = file.clone();
@@ -262,7 +309,10 @@ impl Work {
                 let result =
                     shared.upgrade().ok_or_else(failure::cancelled).and_then(
                         |shared| match resolve(&shared, &file)? {
-                            Machine::This => here(&asked.content, &serve::home()),
+                            Machine::This => {
+                                let content = &asked.content;
+                                here(&Here { shared: &shared, content, cancel: &cancel })
+                            }
                             Machine::Linked(name) => {
                                 let (content, answer) = asked.of(&shared, &name, &cancel)?;
                                 read(content, answer).ok_or_else(|| {
@@ -275,8 +325,7 @@ impl Work {
                 answering.with(result);
             }
         };
-        let runs = Arc::clone(&self.runs);
-        let answering = Answering { run: run.clone(), number, cancel, runs, answers, done };
+        let answering = Answering { held, cancel, answers, done };
         let thread = std::thread::Builder::new().name("work".into());
         if let Err((answering, error)) = start(thread, answering, call) {
             let error = format!("This machine could not start a thread for it: {error}.");
@@ -286,26 +335,45 @@ impl Work {
     }
 }
 
+/// What a call that is for this machine has to go on.
+struct Here<'a> {
+    shared: &'a Shared,
+    content: &'a [u8],
+    cancel: &'a Cancel,
+}
+
+/// A run's hold on something started for it.
+struct Held {
+    runs: Arc<Mutex<Runs>>,
+    run: Run,
+    numbers: Vec<u64>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut runs = poison::lock(&self.runs, "work.runs");
+        if let Some(under_way) = runs.under_way.get_mut(&self.run) {
+            for number in &self.numbers {
+                under_way.remove(number);
+            }
+            if under_way.is_empty() {
+                runs.under_way.remove(&self.run);
+            }
+        }
+    }
+}
+
 /// What a call under way needs to end it and give its answer.
 struct Answering<T> {
-    run: Run,
-    number: u64,
+    held: Held,
     cancel: Arc<Cancel>,
-    runs: Arc<Mutex<Runs>>,
     answers: Arc<Answers>,
     done: Done<T>,
 }
 
 impl<T: Send + 'static> Answering<T> {
     fn with(self, result: Result<T, IoFailure>) {
-        let mut runs = poison::lock(&self.runs, "work.runs");
-        if let Some(under_way) = runs.under_way.get_mut(&self.run) {
-            under_way.remove(&self.number);
-            if under_way.is_empty() {
-                runs.under_way.remove(&self.run);
-            }
-        }
-        drop(runs);
+        drop(self.held);
         let done = self.done;
         self.answers.give(self.cancel, move || done(result.map_err(failure::worded)));
     }
@@ -369,6 +437,9 @@ struct Asked {
     content: Vec<u8>,
     /// Whether it changes nothing there, and so may be asked for again after it was cut off.
     repeats: bool,
+    /// How long a program may run, which is counted from when its turn there comes. A file call
+    /// has [`FILE_CALL_WITHIN`] for all of it.
+    runs_for: Option<Duration>,
 }
 
 type Answered = (Vec<u8>, work_answer::Answer);
@@ -451,7 +522,7 @@ impl Asked {
             Some(stream) => match self.over(&stream, until, cancel) {
                 Ok(Ok(answered)) => return Ok(answered),
                 Ok(Err(why)) => return miss(After::Nothing, why),
-                Err(next) => (next, stream.is_committed()),
+                Err(next) => (next, stream.may_have_run()),
             },
             None => (Next::Closed(Closed::NotTaken), false),
         };
@@ -460,8 +531,11 @@ impl Asked {
                 After::Cut { repeats: true, began: false },
                 failure::unreachable(format!("The daemon on {machine} is being replaced.")),
             ),
-            Next::Closed(Closed::Lost { never_ran, why }) => {
-                let began = began && !never_ran;
+            Next::Closed(closed) => {
+                let why = match closed {
+                    Closed::Lost { why, .. } => why,
+                    _ => "the other daemon stopped it".to_string(),
+                };
                 let why = if began {
                     unknown(machine, &why)
                 } else {
@@ -469,7 +543,7 @@ impl Asked {
                 };
                 miss(After::Cut { repeats: self.repeats, began }, why)
             }
-            Next::TimedOut => miss(After::Nothing, timed_out(machine, began)),
+            Next::TimedOut => miss(After::Nothing, self.timed_out(machine, began)),
             Next::Cancelled | Next::Heard(_) => miss(After::Nothing, failure::cancelled()),
         }
     }
@@ -482,15 +556,24 @@ impl Asked {
         until: Instant,
         cancel: &Cancel,
     ) -> Result<Result<Answered, IoFailure>, Next> {
-        let until = Some(until);
+        let mut until = Some(until);
         // When the other end closed the stream, it may have said why first.
         if stream.send(&self.content, until, cancel).is_ok() {
             stream.end();
+            // It may wait there for others to finish, for as long as they take.
+            until = until.filter(|_| self.runs_for.is_none());
         }
         let mut content = Vec::new();
         loop {
             match stream.next(until, cancel) {
                 Next::Heard(Heard::Data(data)) => content.extend(data),
+                Next::Heard(Heard::Answer(WorkAnswer {
+                    answer: Some(work_answer::Answer::ProgramStarted(_)),
+                })) => {
+                    until = self
+                        .runs_for
+                        .map(|runs_for| clock::machine_now() + runs_for + result_within());
+                }
                 Next::Heard(Heard::Answer(WorkAnswer { answer: Some(answer) })) => {
                     return Ok(match answer {
                         work_answer::Answer::Failure(why) => Err(failure::from_wire(why)),
@@ -502,19 +585,27 @@ impl Asked {
             }
         }
     }
+
+    fn timed_out(&self, machine: &str, committed: bool) -> IoFailure {
+        let within = call_within().as_secs();
+        if !committed {
+            return failure::unreachable(format!("{machine} took nothing for {within} seconds."));
+        }
+        let error = if self.runs_for.is_some() {
+            format!("{machine} did not say how the program ended once its time was up.")
+        } else {
+            format!("{machine} did not answer within {within} seconds.")
+        };
+        failure::said("timeout", error)
+    }
 }
 
 fn call_within() -> Duration {
     crate::test_work::patience().unwrap_or(FILE_CALL_WITHIN)
 }
 
-fn timed_out(machine: &str, committed: bool) -> IoFailure {
-    let within = call_within().as_secs();
-    if committed {
-        failure::said("timeout", format!("{machine} did not answer within {within} seconds."))
-    } else {
-        failure::unreachable(format!("{machine} took nothing for {within} seconds."))
-    }
+fn result_within() -> Duration {
+    crate::test_work::patience().unwrap_or(RESULT_WITHIN)
 }
 
 fn unknown(machine: &str, why: &str) -> IoFailure {

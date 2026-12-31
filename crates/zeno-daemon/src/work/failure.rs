@@ -22,14 +22,16 @@ pub(super) fn worded(failure: IoFailure) -> IoFailure {
     let error = error.filter(|error| !error.is_empty()).unwrap_or_else(|| {
         let words = match reason {
             "cancelled" => "It was cancelled.",
-            "far_limit" => "Too many files are being read and written there at once.",
+            "far_limit" => "That machine is doing too much for this one already.",
             "home_unavailable" => "The home directory is not known.",
+            "invalid_match" => "The pattern is not a regular expression.",
             "invalid_path" => "The path is not one a file can have.",
+            "match_too_large" => "The pattern is too long.",
             "not_found" => "No such file or directory.",
             "not_regular" => "It is not a regular file.",
             "permission_denied" => "Permission denied.",
             "too_large" => "The file is too large.",
-            _ => "It could not be read or written.",
+            _ => "It failed.",
         };
         words.to_string()
     });
@@ -42,12 +44,14 @@ pub(super) fn to_wire(failure: IoFailure) -> WorkFailure {
 
 /// A reason this daemon does not know, from a newer one, is an `io_error` that names it.
 pub(super) fn from_wire(failure: WorkFailure) -> IoFailure {
-    const KNOWN: [&str; 9] = [
+    const KNOWN: [&str; 11] = [
         "cancelled",
         "far_limit",
         "home_unavailable",
+        "invalid_match",
         "invalid_path",
         "io_error",
+        "match_too_large",
         "not_found",
         "not_regular",
         "permission_denied",

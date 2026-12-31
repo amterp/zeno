@@ -46,6 +46,32 @@ pub(crate) struct Terms {
     pub(crate) window_bytes: usize,
     /// How long without a stream before this end closes it. None leaves that to the other.
     pub(crate) idle_after: Option<Duration>,
+    pub(crate) theirs: Lifetime,
+}
+
+/// One lifetime of the daemon at the other end.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Lifetime {
+    pub(crate) instance: u64,
+    /// Whether it took over from an older daemon.
+    pub(crate) took_over: bool,
+}
+
+/// Called when there may be something new, on a thread that must not be kept and with no lock
+/// held.
+#[derive(Clone)]
+pub(crate) struct Listener(Arc<dyn Fn() + Send + Sync>);
+
+impl Listener {
+    pub(crate) fn new(listener: impl Fn() + Send + Sync + 'static) -> Listener {
+        Listener(Arc::new(listener))
+    }
+}
+
+impl std::fmt::Debug for Listener {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Listener")
+    }
 }
 
 #[derive(Debug)]
@@ -89,6 +115,11 @@ struct Held {
     window_bytes: usize,
     /// The end of our request was given to the socket, so the other end may have acted on it.
     committed: bool,
+    /// How much of what was sent the other end has taken.
+    taken_bytes: u64,
+    /// The work goes on when the connection does not, so neither end waits for it to finish.
+    outlives_connection: bool,
+    listener: Option<Listener>,
     /// Nobody here holds the stream, and it goes once `out` is written.
     leaving: bool,
 }
@@ -105,8 +136,9 @@ pub(crate) enum Heard {
 pub(crate) enum Closed {
     /// The other end was leaving and never took it. It can be sent again on another connection.
     NotTaken,
-    /// The other end closed it, or the connection ended. `never_ran` when the request cannot have
-    /// been begun.
+    /// The other end closed it. `never_ran` when the request was not begun.
+    Stopped { never_ran: bool },
+    /// The connection ended. `never_ran` when the request cannot have been begun.
     Lost { never_ran: bool, why: String },
 }
 
@@ -124,9 +156,15 @@ pub(crate) enum Next {
 pub(crate) struct Cancel {
     cancelled: AtomicBool,
     waiting_on: Mutex<Weak<Inner>>,
+    listener: Option<Listener>,
 }
 
 impl Cancel {
+    /// One that also tells `listener`.
+    pub(crate) fn telling(listener: Listener) -> Cancel {
+        Cancel { listener: Some(listener), ..Cancel::default() }
+    }
+
     pub(crate) fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Acquire)
     }
@@ -139,6 +177,9 @@ impl Cancel {
             // being missed.
             drop(inner.lock());
             inner.changed.notify_all();
+        }
+        if let Some(Listener(tell)) = &self.listener {
+            tell();
         }
     }
 }
@@ -224,6 +265,10 @@ impl Connection {
         !state.leaving && state.ended.is_none()
     }
 
+    pub(crate) fn theirs(&self) -> Lifetime {
+        self.inner.terms.theirs
+    }
+
     pub(crate) fn is(&self, other: &Connection) -> bool {
         Arc::ptr_eq(&self.inner, &other.inner)
     }
@@ -241,7 +286,9 @@ impl Connection {
         state.say_goodbye();
         self.inner.to_write.notify_one();
         let begun = |(id, held): (&u64, &Held)| {
-            held.closed.is_none() && (held.committed || !self.inner.is_ours(*id))
+            held.closed.is_none()
+                && !held.outlives_connection
+                && (held.committed || !self.inner.is_ours(*id))
         };
         let (state, _) = self
             .inner
@@ -277,10 +324,14 @@ impl Inner {
             held.closed.get_or_insert_with(|| Closed::Lost { never_ran, why: why.to_string() });
         }
         state.streams.retain(|_, held| !held.leaving);
+        let listeners = state.listeners();
         drop(state);
         let _ = self.shutter.shutdown(Shutdown::Both);
         self.changed.notify_all();
         self.to_write.notify_all();
+        for Listener(tell) in listeners {
+            tell();
+        }
     }
 
     fn write(&self, mut socket: UnixStream) {
@@ -344,6 +395,7 @@ impl Inner {
         serve: &dyn Fn(Stream, WorkRequest),
     ) -> Result<(), String> {
         let mut state = self.lock();
+        let mut listeners = Vec::new();
         match frame {
             Frame::Open(request) => {
                 if self.is_ours(id) || id <= state.taken_through {
@@ -360,6 +412,7 @@ impl Inner {
                     state.streams.insert(id, Held::new());
                     drop(state);
                     serve(Stream { id, inner: Arc::clone(self) }, request);
+                    state = self.lock();
                 }
             }
             Frame::Data(data) => {
@@ -376,7 +429,10 @@ impl Inner {
                 let window_bytes = if id == 0 {
                     Some(&mut state.window_bytes)
                 } else {
-                    state.streams.get_mut(&id).map(|held| &mut held.window_bytes)
+                    state.streams.get_mut(&id).map(|held| {
+                        held.taken_bytes += u64::from(bytes);
+                        &mut held.window_bytes
+                    })
                 };
                 if let Some(window_bytes) = window_bytes {
                     *window_bytes = window_bytes.saturating_add(bytes as usize);
@@ -387,8 +443,7 @@ impl Inner {
             Frame::Close(WorkClose { never_ran }) => {
                 if let Some(held) = state.streams.get_mut(&id) {
                     held.out.clear();
-                    let why = "the other daemon stopped it".to_string();
-                    held.closed.get_or_insert(Closed::Lost { never_ran, why });
+                    held.closed.get_or_insert(Closed::Stopped { never_ran });
                     if held.leaving {
                         state.streams.remove(&id);
                     }
@@ -404,16 +459,28 @@ impl Inner {
                     held.out.clear();
                     held.closed.get_or_insert(Closed::NotTaken);
                 }
+                listeners = state.listeners();
             }
             Frame::Hello(_) => {}
         }
+        if let Some(listener) = state.streams.get(&id).and_then(|held| held.listener.clone()) {
+            listeners.push(listener);
+        }
+        drop(state);
         self.changed.notify_all();
         self.to_write.notify_one();
+        for Listener(tell) in listeners {
+            tell();
+        }
         Ok(())
     }
 }
 
 impl State {
+    fn listeners(&self) -> Vec<Listener> {
+        self.streams.values().filter_map(|held| held.listener.clone()).collect()
+    }
+
     /// The next frame that may be written, from each stream in turn.
     fn take(&mut self) -> Option<WorkFrame> {
         if let Some(frame) = self.first.pop_front() {
@@ -489,6 +556,9 @@ impl Held {
             out_bytes: 0,
             window_bytes: STREAM_WINDOW_BYTES,
             committed: false,
+            taken_bytes: 0,
+            outlives_connection: false,
+            listener: None,
             leaving: false,
         }
     }
@@ -519,6 +589,32 @@ impl Stream {
         Ok(())
     }
 
+    /// Sends data without waiting. The caller sees to it that not too much is unsent.
+    pub(crate) fn queue(&self, data: &[u8]) {
+        for page in data.chunks(PAGE_BYTES) {
+            self.push(Frame::Data(page.to_vec()));
+        }
+    }
+
+    /// How much of the data sent here the other end has taken.
+    pub(crate) fn taken_bytes(&self) -> u64 {
+        self.held(|held| held.taken_bytes).unwrap_or_default()
+    }
+
+    /// Has `listener` told whenever the other end did something, or the connection ended.
+    pub(crate) fn tell(&self, listener: Listener) {
+        self.held(|held| held.listener = Some(listener));
+    }
+
+    /// Says that the work goes on when the connection does not.
+    pub(crate) fn outlives_connection(&self) {
+        self.held(|held| held.outlives_connection = true);
+    }
+
+    fn held<T>(&self, of: impl FnOnce(&mut Held) -> T) -> Option<T> {
+        self.inner.lock().streams.get_mut(&self.id).map(of)
+    }
+
     /// Says that the request is whole. The other end may act on it from here on.
     pub(crate) fn end(&self) {
         self.push(Frame::End(WorkEnd {}));
@@ -531,6 +627,9 @@ impl Stream {
     fn push(&self, frame: Frame) {
         let mut state = self.inner.lock();
         if let Some(held) = state.streams.get_mut(&self.id).filter(|held| held.closed.is_none()) {
+            if let Frame::Data(data) = &frame {
+                held.out_bytes += data.len();
+            }
             held.out.push_back(frame);
         }
         drop(state);
@@ -591,12 +690,17 @@ impl Stream {
     }
 
     /// Whether the other end may have begun what was asked of it.
-    pub(crate) fn is_committed(&self) -> bool {
-        self.inner.lock().streams.get(&self.id).is_some_and(|held| held.committed)
+    pub(crate) fn may_have_run(&self) -> bool {
+        let ruled_out = |closed: &Closed| match closed {
+            Closed::NotTaken => true,
+            Closed::Stopped { never_ran } | Closed::Lost { never_ran, .. } => *never_ran,
+        };
+        let may = |held: &mut Held| held.committed && !held.closed.as_ref().is_some_and(ruled_out);
+        self.held(may).unwrap_or_default()
     }
 
     pub(crate) fn is_closed(&self) -> bool {
-        self.inner.lock().streams.get(&self.id).is_none_or(|held| held.closed.is_some())
+        self.held(|held| held.closed.is_some()).unwrap_or(true)
     }
 
     /// Closes the stream once everything given to it has been written.
@@ -672,7 +776,7 @@ mod tests {
     }
 
     fn terms(dialed: bool, window_bytes: usize) -> Terms {
-        Terms { dialed, window_bytes, idle_after: None }
+        Terms { dialed, window_bytes, idle_after: None, theirs: Lifetime::default() }
     }
 
     fn ends(window_bytes: usize) -> (End, End) {
@@ -730,7 +834,7 @@ mod tests {
             asked.send(&long(), Some(soon()), &Cancel::default()).unwrap();
             asked.end();
             assert!(heard(&asked).unwrap() == long(), "what came back is not what was sent");
-            assert!(asked.is_committed());
+            assert!(asked.may_have_run());
             doing.join().unwrap();
         }
     }
@@ -764,19 +868,17 @@ mod tests {
     #[test]
     fn a_stream_closed_at_one_end_is_closed_at_the_other() {
         let (near, far) = ends(LONG_BYTES);
-        let why = || "the other daemon stopped it".to_string();
-
         let (asked, taken) = open(&near, &far);
         drop(taken);
-        assert_eq!(closed(&asked), Closed::Lost { never_ran: false, why: why() });
+        assert_eq!(closed(&asked), Closed::Stopped { never_ran: false });
 
         let (asked, taken) = open(&near, &far);
         taken.refuse();
-        assert_eq!(closed(&asked), Closed::Lost { never_ran: true, why: why() });
+        assert_eq!(closed(&asked), Closed::Stopped { never_ran: true });
 
         let (asked, taken) = open(&near, &far);
         drop(asked);
-        assert_eq!(closed(&taken), Closed::Lost { never_ran: false, why: why() });
+        assert_eq!(closed(&taken), Closed::Stopped { never_ran: false });
     }
 
     #[test]
@@ -790,9 +892,9 @@ mod tests {
 
         far.connection.leave("the test ended it", Duration::ZERO);
         assert!(matches!(closed(&partial), Closed::Lost { never_ran: true, .. }));
-        assert!(!partial.is_committed());
+        assert!(!partial.may_have_run());
         assert!(matches!(closed(&whole), Closed::Lost { never_ran: false, .. }));
-        assert!(whole.is_committed());
+        assert!(whole.may_have_run());
         assert!(near.connection.open(WorkRequest::default()).is_none());
     }
 

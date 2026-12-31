@@ -132,6 +132,12 @@ message WorkHello {
   uint64 instance = 3;
   // How much data may be under way each way, on all streams together. The dialer's holds for both.
   uint32 window_bytes = 4;
+  // The sender took over from an older daemon, whose programs ended with it.
+  bool took_over = 5;
+  // The programs the sender asked the receiver for and still wants (SpawnProgram.number). The
+  // receiver ends its others up to `programs_through`, and all from another `instance`.
+  repeated uint64 programs = 6;
+  uint64 programs_through = 7;
 }
 
 message WorkEnd {}
@@ -152,6 +158,8 @@ message WorkRequest {
     ReadFile read_file = 1;
     WriteFile write_file = 2;
     StatFile stat_file = 3;
+    RunProgram run_program = 4;
+    SpawnProgram spawn_program = 5;
   }
 
   // Answered with the content as data, then `done`.
@@ -173,6 +181,43 @@ message WorkRequest {
   message StatFile {
     string path = 1;
   }
+
+  // Runs a program to its end, with the stream's data as its stdin. Answered with
+  // `program_started` when its turn has come, then its stdout and its stderr as data, then
+  // `program_result`. Closing the stream ends the program.
+  message RunProgram {
+    repeated string argv = 1;
+    string cwd = 2;
+    // Added to the login environment.
+    map<string, string> env = 3;
+    // A regular expression to look for in the lines of stdout.
+    optional string pattern = 4;
+    // Counted from its start.
+    uint64 timeout_ms = 5;
+    // How much of each output to keep.
+    uint64 max_output_bytes = 6;
+  }
+
+  // Starts a program that outlives the connection, or goes on with one already asked for. Answered
+  // with `program_started`, its output as data, and `program_exited`. Data after the end of the
+  // request ends the program, and closing the stream does too.
+  //
+  // The output is in pieces: a byte that names the stream, 1 for stdout and 2 for stderr, the
+  // piece's length in four bytes, the largest first, and the piece. While the asker is behind, the
+  // program waits.
+  message SpawnProgram {
+    // The asker's own number for it, used once in the asker's lifetime.
+    uint64 number = 1;
+    repeated string argv = 2;
+    string cwd = 3;
+    // Added to the login environment.
+    map<string, string> env = 4;
+    // Which outputs are wanted.
+    bool stdout = 5;
+    bool stderr = 6;
+    // How much of the output, as sent, reached the asker on earlier connections.
+    uint64 taken_bytes = 7;
+  }
 }
 
 message WorkAnswer {
@@ -180,6 +225,9 @@ message WorkAnswer {
     WorkDone done = 1;
     WorkFailure failure = 2;
     FileStatus file_status = 3;
+    ProgramStarted program_started = 4;
+    ProgramResult program_result = 5;
+    ProgramExited program_exited = 6;
   }
 
   message FileStatus {
@@ -191,6 +239,34 @@ message WorkAnswer {
     string kind = 1;
     uint64 size_bytes = 2;
     optional int64 modified_at_ms = 3;
+  }
+
+  message ProgramStarted {
+    // Why it did not start, for a SpawnProgram that did not.
+    optional WorkFailure failure = 1;
+  }
+
+  message ProgramResult {
+    optional int32 exit_code = 1;
+    optional int32 signal = 2;
+    // How much of the data is stdout. The rest is stderr.
+    uint64 stdout_bytes = 3;
+    bool stdout_truncated = 4;
+    bool stderr_truncated = 5;
+    bool timed_out = 6;
+    // Whether a line of stdout matched, when a pattern was given.
+    optional bool matched = 7;
+    uint64 duration_ms = 8;
+    optional WorkFailure failure = 9;
+  }
+
+  message ProgramExited {
+    optional int32 exit_code = 1;
+    optional int32 signal = 2;
+    // `killed` when it was ended for its asker and `error` when it could not be run. Otherwise
+    // empty.
+    string reason = 3;
+    string error = 4;
   }
 }
 

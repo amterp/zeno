@@ -52,6 +52,7 @@ pub(crate) use settings::{
 pub(crate) use world::{mirrored as mirrored_pane, pane as plugin_pane};
 
 use crate::clock;
+use crate::programs::Login;
 use crate::session::{Reply, Shared};
 use crate::settle::{self, Round};
 use crate::verbs::Verbs;
@@ -412,6 +413,7 @@ pub(crate) struct Plugins {
     interrupts: Arc<zeno_lua::Interrupts>,
     /// The control connections that ran an action whose handler may ask the person.
     asked_over: Mutex<std::collections::BTreeSet<u64>>,
+    login: Arc<Login>,
 }
 
 /// Set by `zeno-daemon --no-scripts`: only the built-in plugins run, as they do with
@@ -441,7 +443,13 @@ impl Plugins {
             builtin,
             interrupts: Arc::default(),
             asked_over: Mutex::default(),
+            login: Arc::new(Login::new(std::env::vars_os().collect())),
         }
+    }
+
+    /// The environment that programs run with here.
+    pub(crate) fn login(&self) -> Arc<Login> {
+        Arc::clone(&self.login)
     }
 
     pub(crate) fn feed(&self) -> Arc<Feed> {
@@ -536,7 +544,9 @@ impl Plugins {
             interrupts: Arc::clone(&self.interrupts),
             round: self.round.clone(),
             sender: self.sender.clone(),
+            login: self.login(),
         };
+        self.login.await_probe();
         let entry = self.round.start();
         let spawned = std::thread::Builder::new().name("plugins".to_string()).spawn(move || {
             entry.here();
@@ -544,15 +554,18 @@ impl Plugins {
         });
         match spawned {
             Ok(handle) => *poison::lock(&self.worker, "daemon.plugins.worker") = Some(handle),
-            Err(error) => log::error(
-                "plugin.worker.no_thread",
-                fields! {
-                    "error" => error,
-                    "impact" => "no plugin runs on this daemon; panes and messaging work as \
-                                 they do without plugins",
-                    "check" => "whether the daemon is out of threads",
-                },
-            ),
+            Err(error) => {
+                self.login.answer(None, false);
+                log::error(
+                    "plugin.worker.no_thread",
+                    fields! {
+                        "error" => error,
+                        "impact" => "no plugin runs on this daemon; panes and messaging work as \
+                                     they do without plugins",
+                        "check" => "whether the daemon is out of threads",
+                    },
+                );
+            }
         }
     }
 

@@ -30,6 +30,7 @@ use super::store::FilePluginStore;
 use super::usage::Used;
 use super::{Asked, AskedBy, Feed, Started, WorkerSender};
 use crate::clock::{self, Moment};
+use crate::programs::Login;
 use crate::session::{Reply, Shared};
 use crate::settle::Round;
 use crate::test_hold;
@@ -141,6 +142,7 @@ pub(super) struct Starting {
     pub(super) verbs: Arc<Verbs>,
     pub(super) interrupts: Arc<zeno_lua::Interrupts>,
     pub(super) round: Round,
+    pub(super) login: Arc<Login>,
 }
 
 /// A built-in plugin that is installed and could not be loaded.
@@ -391,10 +393,11 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         verbs,
         interrupts,
         round,
+        login,
     } = starting;
     let store = recover_store(&state, carried);
     let clock = Arc::new(PluginClock::new());
-    let exec = Arc::new(super::exec::Pool::start(&sender));
+    let exec = Arc::new(super::exec::Pool::start(&sender, login));
     let spawns = Arc::new(super::spawn::Spawns::new(&sender));
     let pid_watches = super::pid::PidWatches::new(&sender)
         .map_err(|error| {

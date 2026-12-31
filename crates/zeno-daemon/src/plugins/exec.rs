@@ -52,9 +52,8 @@ struct Job {
 }
 
 impl Pool {
-    pub(super) fn start(sender: &WorkerSender) -> Self {
+    pub(super) fn start(sender: &WorkerSender, login: Arc<Login>) -> Self {
         let inherited: Environment = std::env::vars_os().collect();
-        let login = Arc::new(Login::new(inherited.clone()));
         let probe = programs::probe_login_in_background(inherited, &login);
         let shared = Arc::new(Shared::default());
         let mut workers = Vec::with_capacity(EXEC_WORKERS);
