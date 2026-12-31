@@ -51,7 +51,9 @@ const CLI_TO_LUA: &[(&str, &[&str])] = &[
     ("pane close", &["pane:close"]),
     ("pane color", &["zeno.pane.color"]),
     ("pane compact", &["pane:compact"]),
+    ("pane describe", &["zeno.pane.describe"]),
     ("pane float", &["zeno.pane.move"]),
+    ("pane get", &["zeno.pane.get"]),
     ("pane hide", &["zeno.pane.hide"]),
     ("pane move", &["zeno.pane.move"]),
     ("pane new", &["zeno.pane.new"]),
@@ -191,6 +193,10 @@ const CLI_ONLY: &[(&str, &str)] = &[
         "App-shell recovery that reattaches a dropped terminal bridge for a dark pane.",
     ),
     (
+        "pane next-event",
+        "Blocks a shell command until a pane's type tells of something; Lua plugins hear it with zeno.on(\"pane.type_event\", fn).",
+    ),
+    (
         "pane remove",
         "Host tab-layout repair that removes an unreachable machine's placeholder pane from a spanning tab.",
     ),
@@ -260,6 +266,8 @@ const API_TO_LUA: &[(&str, &[&str])] = &[
     ("pane.close", &["pane:close"]),
     ("pane.color", &["zeno.pane.color"]),
     ("pane.compact", &["pane:compact"]),
+    ("pane.describe", &["zeno.pane.describe"]),
+    ("pane.get", &["zeno.pane.get"]),
     ("pane.navigate_canvas", &["zeno.canvas.reload", "zeno.canvas.back", "zeno.canvas.forward"]),
     ("pane.new", &["zeno.pane.new"]),
     ("pane.new_canvas", &["zeno.canvas.open"]),
@@ -314,6 +322,10 @@ const API_ONLY: &[(&str, &str)] = &[
     (
         "msg.ack",
         "Lets external API clients (such as the phone client) acknowledge @human posts; Lua plugins observe msg.answered and msg.read instead.",
+    ),
+    (
+        "pane.next_event",
+        "Waits for what a pane's type tells of; Lua plugins hear it with zeno.on(\"pane.type_event\", fn).",
     ),
     (
         "plugin.list_actions",

@@ -78,9 +78,12 @@ const REQUESTS: &[&str] = &[
     "pane.close",
     "pane.color",
     "pane.compact",
+    "pane.describe",
+    "pane.get",
     "pane.navigate_canvas",
     "pane.new",
     "pane.new_canvas",
+    "pane.next_event",
     "pane.read_canvas",
     "pane.rename",
     "pane.reopen",
@@ -377,6 +380,7 @@ fn waits_on_another_party(request: &api::Request) -> bool {
                     api::pane_request::Request::ScreenshotCanvas(_)
                         | api::pane_request::Request::ScrollCanvas(_)
                         | api::pane_request::Request::NavigateCanvas(_)
+                        | api::pane_request::Request::NextEvent(_)
                 ),
             }))
         )
@@ -613,6 +617,14 @@ fn pane_request(
         Pane::NavigateCanvas(asked) => {
             pane::canvas::navigate(shared, caller, correlation, asked);
         }
+        asked @ (Pane::Describe(_) | Pane::Get(_)) => {
+            let read = crate::verbs::pane_type::read(shared, &asked);
+            shared.api.answer(caller.connection, type_read(correlation, read));
+        }
+        Pane::NextEvent(asked) => {
+            let read = crate::verbs::pane_type::next_event(shared, asked);
+            shared.api.answer(caller.connection, type_read(correlation, read));
+        }
     }
 }
 
@@ -715,6 +727,14 @@ fn done_by_a_window(
                 ..api::Answer::default()
             };
         }
+        reason => refusal_of(reason),
+    };
+    refused(correlation, refusal, why)
+}
+
+fn refusal_of(reason: zeno_verbs::Reason) -> api::Refusal {
+    use zeno_verbs::Reason;
+    match reason {
         Reason::NoPane => api::Refusal::NotFound,
         Reason::Invalid => api::Refusal::Invalid,
         Reason::Policy => api::Refusal::Policy,
@@ -722,8 +742,24 @@ fn done_by_a_window(
         Reason::RateLimited => api::Refusal::Limit,
         Reason::Unreachable => api::Refusal::Unavailable,
         _ => api::Refusal::Unspecified,
-    };
-    refused(correlation, refusal, why)
+    }
+}
+
+/// The answer to a request that reads the type of a pane.
+fn type_read(correlation: String, read: crate::verbs::pane_type::Read) -> api::Answer {
+    use zeno_verbs::Reason;
+    match read {
+        Ok(detail) => api::Answer {
+            correlation,
+            outcome: api::Outcome::Done.into(),
+            detail: Some(detail),
+            ..api::Answer::default()
+        },
+        Err((Reason::Unsupported | Reason::PeerTooOld, why)) => {
+            refused(correlation, api::Refusal::Unsupported, why)
+        }
+        Err((reason, why)) => refused(correlation, refusal_of(reason), why),
+    }
 }
 
 /// Reads the page outside the session's lock, as the control connection's `pane.read` does: a

@@ -26,6 +26,7 @@ mod group;
 pub(crate) mod group_log;
 pub(crate) mod open_url;
 pub(crate) mod pane_text;
+pub(crate) mod pane_type;
 mod program;
 mod reading;
 mod reopen;

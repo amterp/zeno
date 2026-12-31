@@ -4032,17 +4032,27 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set(
+        "describe_pane",
+        located(lua, move |lua, pane: String| {
+            read_json(lua, &this, this.env.host().describe_pane(&pane))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "pane_fields",
+        located(lua, move |lua, (pane, field): (String, Option<String>)| {
+            read_json(lua, &this, this.env.host().pane_fields(&pane, field.as_deref()))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
         "history",
         located(lua, move |lua, (group, opts): (String, Value)| {
-            let page = this.env.host().history(&history_asked(group, &opts)?).and_then(|page| {
-                let page = zeno_api::json::message_json("zeno.api.Page", &page);
-                let fits = fits_in_memory(lua, this.env.limits().memory_bytes, lua_bytes(&page));
-                if fits { Ok(page) } else { Err(zeno_verbs::Reason::Cannot) }
-            });
-            match page {
-                Ok(page) => Ok((json_to_lua(lua, &page)?, Value::Nil)),
-                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
-            }
+            let page = this.env.host().history(&history_asked(group, &opts)?);
+            let page = page.map(|page| zeno_api::json::message_json("zeno.api.Page", &page));
+            read_json(lua, &this, page)
         })?,
     )?;
 
@@ -4479,6 +4489,24 @@ fn humanize(length: Duration) -> String {
 
 /// Whether `bytes` more fit under the plugin's memory limit, with room left for the call that
 /// receives them.
+/// What a read returns to Lua: the value, or nil and the reason. One that would not fit in the
+/// plugin's memory is `cannot`.
+fn read_json(
+    lua: &Lua,
+    shared: &Shared,
+    read: Result<Json, zeno_verbs::Reason>,
+) -> mlua::Result<(Value, Value)> {
+    let limit_bytes = shared.env.limits().memory_bytes;
+    let read = read.and_then(|value| {
+        let fits = fits_in_memory(lua, limit_bytes, lua_bytes(&value));
+        if fits { Ok(value) } else { Err(zeno_verbs::Reason::Cannot) }
+    });
+    match read {
+        Ok(value) => Ok((json_to_lua(lua, &value)?, Value::Nil)),
+        Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+    }
+}
+
 fn fits_in_memory(lua: &Lua, limit_bytes: usize, bytes: usize) -> bool {
     const LEFT_FOR_THE_CALLER_BYTES: usize = 256 * 1024;
     lua.used_memory().saturating_add(bytes).saturating_add(LEFT_FOR_THE_CALLER_BYTES) <= limit_bytes

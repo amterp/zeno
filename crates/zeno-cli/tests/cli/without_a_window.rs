@@ -393,6 +393,44 @@ fn a_pane_is_made_from_a_type_and_its_arguments() {
     assert!(why.contains("no program runs in it"), "{why}");
 }
 
+/// The fields a type makes public are read, and waited on, with no window. `test.row` keeps in
+/// `opens` how many times its code was started.
+#[test]
+fn a_pane_is_used_by_what_its_type_declares() {
+    let types = [("ZENO_DAEMON_TEST_TYPES", "1")];
+    let here = Here::new(Daemon::start_with(zeno_harness::built_daemon(), &types));
+    let row = made_id(&here, &["--type", "test.row", "text=a"]);
+    let shell = made_id(&here, &[]);
+
+    let described = ok(&here.zeno(&["pane", "describe", &row]));
+    assert!(
+        described.contains("test.row (local)") && described.contains("text  string"),
+        "{described}"
+    );
+    let described = ok(&here.zeno(&["pane", "describe", &shell]));
+    assert!(described.contains("no fields, methods or events"), "{described}");
+
+    until_some("the type to start", || {
+        (ok(&here.zeno(&["pane", "get", &row])) == "opens  1").then_some(())
+    });
+    assert_eq!(ok(&here.zeno(&["pane", "get", &row, "opens"])), "1");
+    let held: Value =
+        serde_json::from_str(&ok(&here.zeno(&["pane", "get", &row, "--json"]))).unwrap();
+    assert_eq!(held["fields"], json!({ "opens": 1 }));
+    let now = held["revision"].as_str().unwrap();
+    let why = refused_with(&here.zeno(&["pane", "get", &row, "closes"]), 1);
+    assert!(why.contains("it has opens"), "{why}");
+
+    let first = format!("{}.0", now.split_once('.').unwrap().0);
+    let next = ["pane", "next-event", &row, "--after"];
+    let told = ok(&here.zeno(&[&next[..], &[&first]].concat()));
+    assert_eq!(told, format!("{now}  field  opens"));
+    let told = ok(&here.zeno(&[&next[..], &["an-older-daemons.7"]].concat()));
+    assert!(told.starts_with(&format!("{now}  missed")), "{told}");
+    let why = refused_with(&here.zeno(&[&next[..], &[now, "--timeout", "10ms"]].concat()), 5);
+    assert!(why.contains(&format!("--after {now}")), "{why}");
+}
+
 /// With no window, how long an agent has been in its state is the daemon's to say, as the moment
 /// it saw the agent enter it: the same number a window gives, rather than none.
 fn the_daemon_says_since_when(here: &Here, p2: &Value, text: &str) {

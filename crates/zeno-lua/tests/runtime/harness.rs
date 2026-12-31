@@ -999,6 +999,43 @@ fn a_test_sets_the_text_that_each_read_of_a_pane_finds() {
     assert!(report.passed(), "{}", report.render());
 }
 
+#[test]
+fn a_test_sets_what_a_panes_type_declares_and_the_fields_it_has() {
+    let plugin = r#"
+      zeno.action("read", { title = "Read", args = { field = { type = "string" } } }, function(ctx)
+        local described, why = zeno.pane.describe("otter")
+        if not described then return { json = { refused = why } } end
+        local held, unread = zeno.pane.get("otter", ctx.args.field)
+        return { json = {
+          methods = #described.methods, fields = held and held.fields, unread = unread,
+          revision = held and held.revision,
+        } }
+      end)
+    "#;
+    let cases = r#"
+        local function read(field) return t.run_action("read", { field = field }).json end
+        t.case("what was set", function()
+          local otter = t.pane{ callsign = "otter" }
+          t.pane_type(otter, {
+            description = { methods = { { name = "open", args = {} } } },
+            fields = { path = "/tmp", rows = 3 }, revision = "a.4",
+          })
+          t.eq(read(), { methods = 1, fields = { path = "/tmp", rows = 3 }, revision = "a.4" })
+          t.eq(read("path"), { methods = 1, fields = { path = "/tmp" }, revision = "a.4" })
+          t.eq(read("size"), { methods = 1, unread = "invalid" })
+        end)
+        t.case("a pane with none set, and none at all", function()
+          t.eq(read().refused, "no_pane")
+          t.pane{ callsign = "otter", machine = "devenv", owned = false }
+          t.eq(read().methods, 0)
+          t.link("devenv", false)
+          t.eq(read().refused, "unreachable")
+        end)
+    "#;
+    let report = run("0.14", plugin, cases);
+    assert!(report.passed(), "{}", report.render());
+}
+
 const CLERK: &str = r#"
   zeno.action("history", { title = "History", args = { opts = { type = "string" } } }, function(ctx)
     local ok, page, why = pcall(zeno.msg.history, "plan", zeno.json.decode(ctx.args.opts))

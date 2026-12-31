@@ -123,6 +123,8 @@ pub struct Recorded {
     pub canvases: BTreeMap<String, crate::host::CanvasRead>,
     /// The rows `zeno.pane.read` finds, by pane ID. A pane with none is blank.
     pub pane_rows: BTreeMap<String, super::pane_text::PaneRows>,
+    /// What `zeno.pane.describe` and `zeno.pane.get` find, by pane ID.
+    pub pane_types: BTreeMap<String, super::pane_type::PaneType>,
     /// The logs `zeno.msg.history` finds, by group. A group with none has an empty one.
     pub group_logs: BTreeMap<String, super::group_log::GroupLog>,
     /// The SSH forwards `zeno.forward.list` finds. None for a daemon that holds no SSH links.
@@ -203,6 +205,7 @@ impl Default for Recorded {
         Recorded {
             canvases: BTreeMap::new(),
             pane_rows: BTreeMap::new(),
+            pane_types: BTreeMap::new(),
             group_logs: BTreeMap::new(),
             forwards: Some(Vec::new()),
             canvas_screenshots: BTreeMap::new(),
@@ -485,6 +488,17 @@ impl RecordingHost {
         poison::lock(&self.processes, "plugin.test.processes").take(self.clock.monotonic())
     }
 
+    /// What a test gave a pane that is open and within reach.
+    fn typed(&self, pane: &str) -> Result<super::pane_type::PaneType, Reason> {
+        let recorded = self.recorded();
+        let fixture = recorded.world.panes.iter().find(|fixture| fixture.id == pane);
+        let fixture = fixture.ok_or(Reason::NoPane)?;
+        if recorded.down.contains(&fixture.machine) {
+            return Err(Reason::Unreachable);
+        }
+        Ok(recorded.pane_types.get(pane).cloned().unwrap_or_default())
+    }
+
     pub fn recorded(&self) -> MutexGuard<'_, Recorded> {
         poison::lock(&self.recorded, "plugin.test.host")
     }
@@ -639,6 +653,14 @@ impl Host for RecordingHost {
         }
         let rows = recorded.pane_rows.get(&asked.pane).cloned().unwrap_or_default();
         rows.read(asked.rows.as_ref())
+    }
+
+    fn describe_pane(&self, pane: &str) -> Result<Json, Reason> {
+        Ok(self.typed(pane)?.described(pane))
+    }
+
+    fn pane_fields(&self, pane: &str, field: Option<&str>) -> Result<Json, Reason> {
+        self.typed(pane)?.read(field)
     }
 
     fn history(&self, asked: &crate::host::HistoryAsked) -> Result<zeno_api::Page, Reason> {

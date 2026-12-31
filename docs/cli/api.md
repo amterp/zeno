@@ -609,6 +609,37 @@ window does not say within 10 seconds what it did, the answer is UNKNOWN, since 
 moved. A request naming a pane on another machine is carried to the daemon running it. Welcome
 advertises `pane.navigate_canvas`.
 
+### pane.describe
+
+Since 0.18, says what the type of a pane declares, for a pane on this machine or a linked one: the
+arguments one is made with, and the fields, methods, events and keys it has. A pane whose type has no
+code, such as a terminal, declares none, and the answer's lists are empty. `problem` says why a
+type's code does not run in the pane, when it should. A linked daemon too old to say is refused
+`UNSUPPORTED`.
+
+### pane.get
+
+Since 0.18, reads the fields a pane's type makes public, all of them or the one that `field` names. A
+field with no value is left out, and a name the type does not have is refused `INVALID` with those it
+has. `revision` is the pane's at that moment, and is absent for a pane whose type has no code.
+
+### pane.next_event
+
+Since 0.18, answers with the first event that a pane's type tells of, or field that it changes, after
+the revision `after`, or from now on when that is absent. `name` picks one event or field. The answer
+comes at once when something has already happened, and otherwise after `wait_ms`, 60 seconds at most,
+with nothing in `happened`. Ask again with the answer's `revision` as `after`, and nothing is missed
+between the two. The connection's later requests wait meanwhile.
+
+`missed` says that something may have happened that the pane's daemon no longer knows of, because it
+started again after that revision or has let go of an event since. It keeps each field's last change,
+and the last 256 events of a pane or 1 MiB of them, whichever is less. Read the fields again, and go
+on from the answer's `revision`. A wait on a linked machine's pane goes on while the link is down, and
+one on a pane that closes is refused `NOT_FOUND`.
+
+A client that follows panes for long subscribes to `TOPIC_PANES` instead, and hears of the same things
+in `PaneTypeEvent`.
+
 ### api.open_url
 
 Since 0.15. Opens an `http://` or `https://` page in the person's browser, through the Zeno window

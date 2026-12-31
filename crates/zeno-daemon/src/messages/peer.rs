@@ -1392,7 +1392,7 @@ fn canvas_posted(shared: &Arc<Shared>, link: &Arc<Link>, asked: &proto::PeerCanv
 
 /// The reply to a call, with what this machine's pane participants it names are called.
 fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Replied, Callsigns) {
-    use crate::verbs::{canvas, forward, group_log, pane_text, workspace};
+    use crate::verbs::{canvas, forward, group_log, pane_text, pane_type, workspace};
     let refused =
         |refusal: &Refusal| (Replied::Refused(wire::refusal_to(refusal)), Callsigns::new());
     let bare = |replied: Replied| (replied, Callsigns::new());
@@ -1404,9 +1404,7 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
         Called::Replicate(caught) => return replicated(shared, link, caught, said),
         Called::Forget(forget) => return bare(forgotten(shared, link, &forget.group)),
         Called::Carried(request) => return (carried(shared, link, id, request), Callsigns::new()),
-        Called::CanvasPost(asked) => {
-            return (canvas_posted(shared, link, &asked), Callsigns::new());
-        }
+        Called::CanvasPost(asked) => return bare(canvas_posted(shared, link, &asked)),
         Called::VerbRecord(asked) => {
             return (crate::verbs::record_for(shared, link, asked), Callsigns::new());
         }
@@ -1423,6 +1421,7 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
         Called::ReadPane(asked) => return (pane_text::read_for(shared, asked), Callsigns::new()),
         Called::History(asked) => return (group_log::read_for(shared, asked), Callsigns::new()),
         Called::PanePorts(asked) => return (forward::ports_for(shared, &asked), Callsigns::new()),
+        Called::ReadType(asked) => return bare(pane_type::read_for(shared, &asked)),
         Called::OpenWork(_) => return bare(work_opened(shared, link)),
         Called::BannerAnswers(ask) => {
             return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());
@@ -1605,6 +1604,36 @@ pub(crate) fn read_pane(
         }),
         Ok((replied, _)) => Ok(replied),
         Err(_) => Err(Reason::Unreachable),
+    }
+}
+
+/// What `machine` says of the type of a pane it runs.
+pub(crate) fn read_pane_type(
+    shared: &Shared,
+    machine: &str,
+    asked: zeno_api::pane_request::Request,
+) -> crate::verbs::pane_type::Read {
+    use prost::Message as _;
+    use zeno_verbs::Reason;
+
+    let gone = || (Reason::Unreachable, format!("the link to {machine} is down"));
+    let link = shared.peers.to(machine).ok_or_else(gone)?;
+    if link.speaks.minor < proto::version::PEER_PANE_TYPES {
+        let why = format!("the daemon on {machine} is too old to say anything of a pane's type");
+        return Err((Reason::PeerTooOld, why));
+    }
+    let request = zeno_api::PaneRequest { request: Some(asked) }.encode_to_vec();
+    let unreadable = || (Reason::Cannot, format!("the daemon on {machine} gave no such answer"));
+    match link.call_within(Called::ReadType(proto::peer_call::ReadType { request }), PLUGIN_CALL) {
+        Ok((Replied::TypeRead(answer), _)) => {
+            let answer = zeno_api::Answer::decode(answer.as_slice()).map_err(|_| unreadable())?;
+            answer.detail.ok_or_else(unreadable)
+        }
+        Ok((Replied::Refused(refused), _)) => {
+            Err((Reason::parse(&refused.code).unwrap_or(Reason::Cannot), refused.words))
+        }
+        Ok(_) => Err(unreadable()),
+        Err(_) => Err(gone()),
     }
 }
 

@@ -160,6 +160,11 @@ debug = false
 [profile.dev.package.sha2]
 opt-level = 3
 
+# clap declares all of `zeno pane` in one function, whose frame unoptimized is about 2 MB, which is
+# all the stack a test's thread has.
+[profile.dev.package.zeno-cli]
+opt-level = 1
+
 # The perf harness measures this core, and a debug build describes a binary nobody runs.
 # Line tables kept so a profile names functions instead of addresses.
 [profile.release]

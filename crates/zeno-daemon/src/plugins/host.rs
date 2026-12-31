@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use zeno_api::answer::Detail;
+use zeno_api::pane_request::Request as Asked;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 
@@ -247,6 +249,31 @@ impl Host for DaemonHost {
         aside(|| crate::verbs::pane_text::read(&shared, asked))
     }
 
+    fn describe_pane(&self, pane: &str) -> Result<serde_json::Value, zeno_verbs::Reason> {
+        let asked = zeno_api::DescribePane { pane: pane.to_string() };
+        match self.read_pane_type(&Asked::Describe(asked))? {
+            Detail::PaneDescription(described) => {
+                Ok(zeno_api::json::message_json("zeno.api.PaneDescription", &described))
+            }
+            _ => Err(zeno_verbs::Reason::Cannot),
+        }
+    }
+
+    fn pane_fields(
+        &self,
+        pane: &str,
+        field: Option<&str>,
+    ) -> Result<serde_json::Value, zeno_verbs::Reason> {
+        let field = field.map(str::to_string);
+        let asked = zeno_api::GetPaneFields { pane: pane.to_string(), field };
+        match self.read_pane_type(&Asked::Get(asked))? {
+            Detail::PaneFields(held) => {
+                Ok(zeno_api::json::message_json("zeno.api.PaneFields", &held))
+            }
+            _ => Err(zeno_verbs::Reason::Cannot),
+        }
+    }
+
     fn history(
         &self,
         asked: &zeno_lua::host::HistoryAsked,
@@ -466,6 +493,17 @@ pub(crate) fn banner_answer(
 }
 
 impl DaemonHost {
+    fn read_pane_type(&self, asked: &Asked) -> Result<Detail, zeno_verbs::Reason> {
+        let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
+        aside(|| crate::verbs::pane_type::read(&shared, asked)).map_err(|(reason, why)| {
+            log::info(
+                "plugin.pane_type_not_read",
+                fields! { "reason" => reason.as_str(), "why" => why },
+            );
+            reason
+        })
+    }
+
     fn publish_record_or_event(
         &self,
         plugin: &PluginId,

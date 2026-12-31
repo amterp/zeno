@@ -555,6 +555,23 @@ A failed read returns nil and a reason: `no_pane`, `invalid` for a pane with no 
 does not fit the plugin's memory; ask for fewer rows. In a test, `t.pane_text` sets what a read
 finds.
 
+`zeno.pane.get(pane)` returns the fields that a pane's type makes public, with the pane's `revision`,
+and `zeno.pane.get(pane, "path")` only that one. `zeno.pane.describe(pane)` says which fields, methods
+and events the type has. Both work on a pane of any type, on this machine or a linked one, and a
+terminal has none of them:
+
+    local held, why = zeno.pane.get(pane, "path")
+    if not held then return "not read: " .. why end
+    zeno.log.info("shows", { path = held.fields.path })
+
+    zeno.on("pane.type_event", { scope = "all" }, function(ev)
+      if ev.field == "path" then zeno.log.info("moved", { pane = ev.pane }) end
+    end)
+
+A failed read returns nil and `no_pane`, `invalid` for a field the type does not have, `unreachable`,
+`peer_too_old`, or `cannot` when the result does not fit the plugin's memory. In a test, `t.pane_type`
+sets what both find.
+
 The `zeno.msg` group verbs do what `zeno msg group`, `zeno msg pause` and `zeno msg resume` do, for a
 group on this machine or a linked one. `group` is a group or its name, and a member is a name, a pane
 or `"@human"`:

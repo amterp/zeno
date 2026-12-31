@@ -35,6 +35,7 @@ use zeno_proto::{
     ToggleSidebar, UpgradeZeno, WatchPanes, WriteCanvas, ZoomPane, request,
 };
 
+use crate::pane_type::Task;
 use crate::telemetry::TelemetryTask;
 use crate::{docs, environment};
 
@@ -57,6 +58,7 @@ pub struct Invocation {
 #[derive(Debug)]
 pub enum Asking {
     Ui(crate::ui::Command),
+    PaneType(Task),
     /// Boxed because a `Request` is two orders of magnitude the size of the other variants, and
     /// every invocation would otherwise carry room for the largest message Zeno has.
     Send(Box<Request>),
@@ -722,7 +724,7 @@ pub enum ScheduleTask {
 }
 
 /// A length of time with its unit, in milliseconds.
-fn milliseconds(typed: &str) -> Result<u64, String> {
+pub(crate) fn milliseconds(typed: &str) -> Result<u64, String> {
     let length = zeno_core::duration::parse(typed)?;
     u64::try_from(length.as_millis()).map_err(|_| format!("`{typed}` is too long a time"))
 }
@@ -2188,6 +2190,9 @@ enum Doing {
         find: Option<String>,
     },
 
+    #[command(flatten)]
+    ByType(Task),
+
     /// Say what agent detection makes of a pane's screen, rule by rule
     //
     // Why a pane reads the state it does, and the loop for writing a manifest: try one against a
@@ -3247,6 +3252,7 @@ impl Asking {
             Asking::PluginCommand(_) => "a plugin's command",
             Asking::Message(_) => "`zeno msg`",
             Asking::Events => "`zeno events`",
+            Asking::PaneType(task) => task.command(),
             Asking::Forward(_) => "`zeno forward`",
             Asking::Links(_) => "`zeno daemons reconnect`",
             Asking::Copy { .. } => "`zeno cp`",
@@ -3798,6 +3804,7 @@ fn pane(
             turn: *turn,
             ..ReadPane::default()
         })),
+        Doing::ByType(task) => Asking::PaneType(task.clone()),
         Doing::Detect { pane, manifest, screen, .. } => {
             let manifest =
                 manifest.as_ref().map(|path| local_path(path, here, "--manifest")).transpose()?;

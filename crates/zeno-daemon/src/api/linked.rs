@@ -103,6 +103,9 @@ struct Known {
     panes: BTreeMap<String, api::Pane>,
     /// Reopenable panes, newest last.
     closed: VecDeque<api::ReopenablePane>,
+    /// Panes that its snapshot lacked while its daemon was bringing back those it had. One is closed
+    /// if it is still missing once that is over.
+    not_restored: BTreeSet<String>,
     /// Whether the far daemon reports pane lifecycle (`reopenable_panes` / `pane_forgotten`, API
     /// 0.11+). When false, plugins cannot learn when a closed pane is forgotten later.
     reports_lifecycle: bool,
@@ -194,6 +197,11 @@ impl Known {
         let changed = self.state != state;
         self.state = state;
         self.unreachable_since_ms = since;
+        if state == api::SourceState::Current {
+            for pane in std::mem::take(&mut self.not_restored) {
+                hub.type_waits.closed(&pane);
+            }
+        }
         if changed {
             say_machine_changed(
                 hub,
@@ -213,6 +221,9 @@ impl Known {
         }
         let source = now.source.clone().unwrap_or_else(|| self.source());
         let before = self.panes.insert(now.pane.clone(), now.clone());
+        if self.not_restored.remove(&now.pane) {
+            hub.type_waits.link_back(&now.pane);
+        }
         if before
             .as_ref()
             .is_none_or(|before| before.harness != now.harness || before.directory != now.directory)
@@ -480,6 +491,7 @@ impl Linked {
             unreachable_since_ms: None,
             panes: BTreeMap::new(),
             closed: VecDeque::new(),
+            not_restored: BTreeSet::new(),
             reports_lifecycle: false,
             feed: None,
         });
@@ -581,6 +593,11 @@ impl Linked {
             });
             close.reopenable = can_reopen;
             held.drop_pane(hub, close, None);
+            if state == api::SourceState::Restoring {
+                held.not_restored.insert(pane.clone());
+            } else {
+                hub.type_waits.closed(pane);
+            }
         }
         for pane in panes.into_values() {
             held.take(hub, pane, None);
@@ -613,6 +630,9 @@ impl Linked {
         }
         if let Some(taken) = held.feed.as_mut() {
             taken.caught_up = true;
+            for pane in held.panes.keys() {
+                hub.type_waits.link_back(pane);
+            }
         }
     }
 
@@ -643,6 +663,7 @@ impl Linked {
                 }
             }
             Some(api::event::Event::PaneClosed(closed)) => {
+                hub.type_waits.closed(&closed.pane);
                 held.drop_pane(hub, closed, cause);
             }
             Some(api::event::Event::PaneForgotten(forgotten)) => {
@@ -677,7 +698,7 @@ impl Linked {
             Some(api::event::Event::PaneTypeEvent(event))
                 if held.panes.contains_key(&event.pane) =>
             {
-                super::type_events::tell_plugins(hub, &event, false);
+                super::type_events::tell(hub, &event, false);
                 hub.publish_from(&held.source(), Feed::Linked, cause, || {
                     api::event::Event::PaneTypeEvent(event)
                 });
@@ -1102,6 +1123,7 @@ mod tests {
     use prost::Message;
 
     use super::*;
+    use crate::clock;
     use crate::control::Outbox;
 
     #[derive(Debug)]
@@ -1247,6 +1269,47 @@ mod tests {
             api::event::Event::GroupDeleted(deleted) => ("deleted", deleted.group.clone(), 0),
             other => panic!("expected an event about a group, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_pane_its_daemon_is_still_restoring_is_closed_only_if_it_does_not_come_back() {
+        use api::SourceState::{Current, Restoring};
+        use api::event::Event;
+
+        use crate::api::type_events::Woken;
+
+        let (hub, linked) = (hub(), Linked::default());
+        let claim = |instance| {
+            linked.claim(&hub, far(instance), Arc::new(Nowhere), peer(), 1_000, None).unwrap()
+        };
+        let feeding = claim(1);
+        let idle = |id: &str| pane(id, api::PaneState::Idle);
+        caught_up(&linked, &hub, &feeding, vec![idle("back"), idle("lost")], None, Current, 1_000);
+        let [back, lost] = ["back", "lost"].map(|pane| hub.type_waits.on(pane));
+        let heard = |wait: &crate::api::type_events::Wait<'_>| wait.woken(clock::machine_now());
+        linked.lost(&hub, &feeding, 2_000);
+
+        let feeding = claim(2);
+        caught_up(&linked, &hub, &feeding, Vec::new(), None, Restoring, 3_000);
+        assert_eq!((heard(&back), heard(&lost)), (None, None));
+
+        let source = Some(far_source(2));
+        let says = |event| {
+            let event =
+                api::Event { source: source.clone(), event: Some(event), ..Default::default() };
+            linked.heard(&hub, &feeding, event, None, 4_000);
+        };
+        let pane = Some(Box::new(api::Pane { source: source.clone(), ..idle("back") }));
+        says(Event::PaneAppeared(api::PaneAppeared { pane }));
+        assert_eq!((heard(&back), heard(&lost)), (Some(Woken::LinkBack), None));
+
+        let status = api::SourceStatus {
+            source: source.clone(),
+            state: Current.into(),
+            unreachable_since_ms: None,
+        };
+        says(Event::SourceChanged(api::SourceChanged { status: Some(status) }));
+        assert_eq!((heard(&back), heard(&lost)), (None, Some(Woken::Closed)));
     }
 
     #[test]

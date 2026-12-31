@@ -68,6 +68,17 @@ pub trait Host: Send + Sync {
     fn read_pane(&self, _asked: &zeno_api::ReadPane) -> Result<PaneRead, Reason> {
         Err(Reason::NoPane)
     }
+    /// What the type of a pane declares, as the API's `PaneDescription`. The reason is `no_pane`
+    /// for a pane nobody knows, and `unreachable` or `peer_too_old` for one on another machine.
+    fn describe_pane(&self, _pane: &str) -> Result<Json, Reason> {
+        Err(Reason::NoPane)
+    }
+    /// The fields of a pane and its revision, as the API's `PaneFields`, or only `field`. The
+    /// reason is `invalid` for a field its type does not have, and otherwise those of
+    /// [`Host::describe_pane`].
+    fn pane_fields(&self, _pane: &str, _field: Option<&str>) -> Result<Json, Reason> {
+        Err(Reason::NoPane)
+    }
     /// A page of a group's log, in this daemon's names. The reason is `no_group` for a group
     /// nobody knows, and `unreachable` or `peer_too_old` for one kept on another machine.
     fn history(&self, _asked: &HistoryAsked) -> Result<zeno_api::Page, Reason> {

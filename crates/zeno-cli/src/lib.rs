@@ -38,6 +38,7 @@ mod lua;
 pub mod messaging;
 pub mod opening;
 mod package;
+pub mod pane_type;
 #[cfg(test)]
 mod parity;
 mod plugins;
@@ -409,6 +410,9 @@ fn run_command<W: Write>(
                 Ok(()) => 0,
                 Err(trouble) => report(&trouble, json, errors),
             };
+        }
+        args::Asking::PaneType(task) => {
+            return finish(pane_type::run(task, environment, json), json, out, errors);
         }
         args::Asking::Send(request) => request,
         args::Asking::ReorderTab(reorder) => {

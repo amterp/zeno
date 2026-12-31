@@ -18,6 +18,7 @@ use conformance::{CaseError, Conformance, fields};
 use serde_json::{Value, json};
 use zeno_cli::args::{self, Asking, TextSource};
 use zeno_cli::harness::Refreshing;
+use zeno_cli::pane_type::Task;
 use zeno_proto::{Request, request};
 
 #[test]
@@ -653,6 +654,11 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::Detect { request: None, .. } => {
             Some(json!("reading a saved screen, with no window or daemon"))
         }
+        Asking::PaneType(Task::Describe { pane }) => Some(json!({ "describe": pane })),
+        Asking::PaneType(Task::Get { pane, field }) => Some(json!({ "get": pane, "field": field })),
+        Asking::PaneType(Task::NextEvent { pane, name, after, timeout_ms }) => Some(json!({
+            "next_event": pane, "name": name, "after": after, "timeout_ms": timeout_ms,
+        })),
         Asking::PluginCommand(_) => Some(json!("a plugin command")),
         Asking::Print(_) => Some(json!("printing something this binary holds")),
         Asking::Plugin(_) => Some(json!("reading a plugin's files on this machine")),

@@ -144,7 +144,6 @@ impl History {
 
     /// The first thing after the revision `after` that is called `name`, or that is called
     /// anything. `is_field` says that the name is a field's.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no command waits for one yet"))]
     pub(crate) fn since(&self, after: &str, name: Option<&str>, is_field: bool) -> Look {
         let after = after
             .split_once('.')

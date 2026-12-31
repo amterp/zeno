@@ -283,7 +283,7 @@ impl Session {
         let Some(view) = &pane.view else { return };
         for happened in view.news() {
             let event = happened.told_of(&pane.record.pane);
-            crate::api::type_events::tell_plugins(&self.api, &event, true);
+            crate::api::type_events::tell(&self.api, &event, true);
             self.publish(zeno_api::Topic::Panes, || zeno_api::event::Event::PaneTypeEvent(event));
         }
     }
@@ -304,6 +304,7 @@ impl Session {
         if let Payload::PaneClosed(closed) = &payload {
             zeno_core::diagnostics::poison::lock(&self.overlays, "daemon.overlays")
                 .close_pane(&self.identity, &closed.pane);
+            self.api.type_waits.closed(&closed.pane);
             if let Some(feed) = self.api.plugin_feed() {
                 feed.overlays_changed();
             }

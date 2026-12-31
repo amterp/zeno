@@ -986,9 +986,46 @@ message PaneRequest {
     ScrollCanvas scroll_canvas = 26;
     // "pane.restart_type", since 0.18: answered as "pane.rename" is.
     RestartType restart_type = 40;
+    // "pane.describe", since 0.18: answered with PaneDescription.
+    DescribePane describe = 27;
+    // "pane.get", since 0.18: answered with PaneFields.
+    GetPaneFields get = 28;
+    // "pane.next_event", since 0.18: answered with PaneNews.
+    NextPaneEvent next_event = 29;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
+}
+
+// What the type of a pane declares, since 0.18. This and the two requests after it are answered for
+// a pane of any type, on this machine or a linked one. A pane whose type has no code, as a terminal's
+// has none, declares nothing.
+message DescribePane {
+  // The pane's id.
+  string pane = 1;
+}
+
+// The fields that a pane's type makes public, since 0.18.
+message GetPaneFields {
+  // The pane's id.
+  string pane = 1;
+  // Only this one. A name the type does not declare is refused INVALID.
+  optional string field = 2;
+}
+
+// The first event that a pane's type told of, or field that it changed, since 0.18. A program that
+// follows panes subscribes to TOPIC_PANES and hears of each as it happens.
+message NextPaneEvent {
+  // The pane's id.
+  string pane = 1;
+  // The name of an event or a field. Absent takes any.
+  optional string name = 2;
+  // A revision of the pane, from an answer or an event. What happened after it counts, however long
+  // ago. Absent counts from now.
+  optional string after = 3;
+  // How long to wait when nothing has happened, 60 seconds at most. The connection's later requests
+  // wait as long.
+  uint32 wait_ms = 4;
 }
 
 // Naming a pane, as a plugin's `zeno.pane.rename` does, since 0.11. This and the four requests
@@ -1692,9 +1729,77 @@ message Answer {
     Forwarded forwarded = 85;
     // Since 0.15. "forward.list".
     Forwards forwards = 86;
+    // Since 0.18. "pane.describe".
+    PaneDescription pane_description = 88;
+    // Since 0.18. "pane.get".
+    PaneFields pane_fields = 89;
+    // Since 0.18. "pane.next_event".
+    PaneNews pane_news = 90;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;
+}
+
+// Since 0.18. What a pane's type declares.
+message PaneDescription {
+  string pane = 1;
+  // As `Pane.type` and `Pane.type_source` say.
+  string type = 2;
+  string type_source = 3;
+  PaneContent content = 4;
+  // What a pane of the type is made with.
+  repeated TypeParam args = 5;
+  repeated TypeParam fields = 6;
+  repeated TypeMethod methods = 7;
+  repeated TypeEventKind events = 8;
+  // The chords the type takes, as a keymap writes them.
+  repeated string keys = 9;
+  // Why the type's code does not run in the pane, when it should.
+  optional string problem = 10;
+}
+
+// An argument, a field, or one part of an event's value.
+message TypeParam {
+  string name = 1;
+  // string, int, number, bool, duration, time, pane, enum or file.
+  string type = 2;
+  // The words an enum may be.
+  repeated string values = 3;
+  bool required = 4;
+  Value default = 5;
+  // It holds a list of values of `type`.
+  bool list = 6;
+  string help = 7;
+}
+
+message TypeMethod {
+  string name = 1;
+  repeated TypeParam args = 2;
+}
+
+message TypeEventKind {
+  string name = 1;
+  repeated TypeParam fields = 2;
+}
+
+// Since 0.18. A pane's fields at one moment.
+message PaneFields {
+  // An object keyed by field name. One with no value is left out.
+  Value fields = 1;
+  // The pane's revision at that moment, for "pane.next_event" to go on from. Absent when the pane's
+  // type has no code.
+  optional string revision = 2;
+}
+
+// Since 0.18. What a "pane.next_event" found.
+message PaneNews {
+  // The first thing that happened. Absent when nothing did in the time given.
+  PaneTypeEvent happened = 1;
+  // `after` is from before the pane's daemon started or older than the 256 events it keeps, so
+  // something may have happened that it no longer knows. Read the fields again.
+  bool missed = 2;
+  // The revision to ask after next.
+  string revision = 3;
 }
 
 // Since 0.15. The helpers a "pane.adopt" gave a new parent, by id.

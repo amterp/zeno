@@ -5414,6 +5414,36 @@
       }
     },
     {
+      "name": "a pane is described, and its fields read, by a name given in place",
+      "why": "The type runs in the daemon, so no window has to be open to ask about it.",
+      "given": {
+        "argv": ["pane", "get", "otter", "path"]
+      },
+      "expect": {
+        "answers_here": { "get": "otter", "field": "path" }
+      }
+    },
+    {
+      "name": "waiting for a pane's next event takes a revision and a length of time with its unit",
+      "why": "What happened after a revision that was read counts, so a script misses nothing between two commands.",
+      "given": {
+        "argv": ["pane", "next-event", "otter", "opened", "--after", "a.4", "--timeout", "90s"]
+      },
+      "expect": {
+        "answers_here": { "next_event": "otter", "name": "opened", "after": "a.4", "timeout_ms": 90000 }
+      }
+    },
+    {
+      "name": "describing a pane needs the pane",
+      "why": "The pane this runs in is an agent's or a shell's, which declares nothing, so leaving the name out is a mistake.",
+      "given": {
+        "argv": ["pane", "describe"]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
+      }
+    },
+    {
       "name": "schedule add needs a command",
       "why": "Everything after `--` is the command, so a line that ends at the time schedules nothing.",
       "given": {

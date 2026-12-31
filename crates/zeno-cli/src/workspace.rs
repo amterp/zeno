@@ -375,7 +375,7 @@ fn resolve_new_pane_context(
 }
 
 /// The panes this machine's daemon knows of, with the machines that hold them.
-fn panes(stream: &mut UnixStream) -> Result<api::Snapshot, Trouble> {
+pub(crate) fn panes(stream: &mut UnixStream) -> Result<api::Snapshot, Trouble> {
     let asked = api::request::Request::Api(api::ApiRequest {
         request: Some(api::api_request::Request::Subscribe(api::Subscribe {
             topics: vec![api::Topic::Panes.into(), api::Topic::Machines.into()],
@@ -389,7 +389,7 @@ fn panes(stream: &mut UnixStream) -> Result<api::Snapshot, Trouble> {
 }
 
 /// The id of the pane `reference` names, or `reference` itself when it names none of them.
-fn pane_id(snapshot: &api::Snapshot, reference: &str) -> Result<String, Trouble> {
+pub(crate) fn pane_id(snapshot: &api::Snapshot, reference: &str) -> Result<String, Trouble> {
     let candidates: Vec<_> = snapshot
         .panes
         .iter()
@@ -479,7 +479,7 @@ fn active_tab(stream: &mut UnixStream, window: &str) -> Result<String, Trouble> 
         .ok_or_else(|| Trouble::Refused("no tab is selected. Name one explicitly".into()))
 }
 
-fn exchange(
+pub(crate) fn exchange(
     stream: &mut UnixStream,
     correlation: &str,
     request: api::request::Request,
@@ -504,13 +504,9 @@ fn exchange(
             other => {
                 let why = other.err().unwrap_or_else(|| io::ErrorKind::UnexpectedEof.to_string());
                 return Err(if writes {
-                    Trouble::Unanswered(format!(
-                        "the daemon did not answer the workspace verb: {why}"
-                    ))
+                    Trouble::Unanswered(format!("the daemon did not answer: {why}"))
                 } else {
-                    Trouble::Unreachable(format!(
-                        "the daemon did not answer the workspace read: {why}"
-                    ))
+                    Trouble::Unreachable(format!("the daemon did not answer: {why}"))
                 });
             }
         }

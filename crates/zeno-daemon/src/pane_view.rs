@@ -25,7 +25,7 @@ use zeno_lua::declaration::check_message;
 use zeno_rows::{Frame, Size};
 
 use crate::effects::{Reported, Reports};
-use crate::pane_history::{Happened, History};
+use crate::pane_history::{Happened, History, Look};
 use crate::pane_screen::PaneScreen;
 use crate::pane_types::TypeIdentity;
 use crate::persist::{self, Persister};
@@ -515,6 +515,22 @@ impl View {
                     "check" => "the code of the plugin that provides the type",
                 },
             ),
+        }
+    }
+
+    /// The fields, and the revision they are at.
+    pub(crate) fn fields(&self) -> (JsonMap, String) {
+        let held = self.held();
+        (held.fields.clone(), held.history.revision())
+    }
+
+    /// The first thing that happened after a revision, as [`History::since`] finds it. With no
+    /// revision nothing has happened yet.
+    pub(crate) fn look(&self, after: Option<&str>, name: Option<&str>, is_field: bool) -> Look {
+        let held = self.held();
+        match after {
+            Some(after) => held.history.since(after, name, is_field),
+            None => Look::Nothing { revision: held.history.revision() },
         }
     }
 

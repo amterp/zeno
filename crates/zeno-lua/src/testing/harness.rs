@@ -678,6 +678,18 @@ impl Harness {
         Ok(())
     }
 
+    /// Sets what `zeno.pane.describe` and `zeno.pane.get` find in a pane.
+    pub fn pane_type(&mut self, reference: &str, given: &JsonMap) -> Result<(), String> {
+        let found = overlay("t.pane_type", given)?;
+        let mut recorded = self.host.recorded();
+        let named = |pane: &&Pane| pane.id == reference || pane.callsign == reference;
+        let Some(pane) = recorded.world.panes.iter().find(named).map(|pane| pane.id.clone()) else {
+            return Err(format!("t.pane_type: there is no open pane `{reference}`"));
+        };
+        recorded.pane_types.insert(pane, found);
+        Ok(())
+    }
+
     pub fn close(&mut self, reference: &str) -> Result<(), String> {
         let at_ms = self.now_ms();
         let pane = {

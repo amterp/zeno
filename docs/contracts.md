@@ -1458,6 +1458,13 @@ and one that gives two raises an error. Its reasons are `no_pane`, `invalid` for
 terminal, `cannot` when no turn has started, a search matches too much or the result does not fit
 the plugin's memory, `unreachable` and `peer_too_old`.
 
+`zeno.pane.describe(pane)` and `zeno.pane.get(pane, field)` are reads in the same way, under the same
+limit for a linked machine. The first returns what the pane's type declares, and the second
+`{ fields, revision }`: the fields the type makes public, or only `field`, and the pane's revision
+([`pane-types.md`](pane-types.md), section 8). A terminal has neither fields nor a revision, which is
+no failure. Their reasons are `no_pane`, `invalid` for a field the type does not have, `cannot` when
+the result does not fit the plugin's memory, `unreachable` and `peer_too_old`.
+
 `zeno.canvas.reload(pane)`, `zeno.canvas.back(pane)`, `zeno.canvas.forward(pane)` and
 `zeno.open_url(url)` are no verbs either. Each asks the attached window once, is never retried, and
 returns true, or nil and a reason. `no_answer` means the window may have done it
@@ -1944,6 +1951,7 @@ terminal text out of shell strings.
 | `pane.adopt` | new | the verb adopt. Takes `pane` or `helpers_of`, `parent`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered with the helpers that changed parent when it ends |
 | `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.restart_type` | new | the verb restart_type. Takes `pane`, `start_over`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
+| `pane.describe`, `pane.get`, `pane.next_event` | 0.18 | read what a pane's type declares, its fields with the pane's `revision`, and the first thing that happened after a revision, waiting `wait_ms` for one. They are no verbs and record nothing |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |
 | `pane.close` | today | takes `operation`, `expect`, `unless`, `with_parent`, `after_turn` |

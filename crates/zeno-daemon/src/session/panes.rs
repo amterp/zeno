@@ -26,6 +26,7 @@ use crate::control::Outbox;
 use crate::messages::LOOK_AGAIN;
 use crate::pane::{CloseAfterTurn, Pane, PaneBody, Process, Turns, Watching};
 use crate::pane_screen::PaneScreen;
+use crate::pane_types::TypeIdentity;
 use crate::pane_view::{View, ViewOf};
 use crate::persist;
 use crate::plugins::PluginClock;
@@ -34,6 +35,8 @@ use crate::pty::{self, Grid, Launch};
 use crate::ready_line;
 use crate::screen::Screen;
 use crate::spawn;
+
+use crate::verbs::pane_type::Typed;
 
 use super::{
     Deferred, HANDING_OVER, Handled, Launched, Locked, ProgramLaunch, Reopening, Replacing, Reply,
@@ -702,6 +705,21 @@ impl Session {
             persister: Arc::clone(&self.persister),
             reports: self.reports.clone(),
         }))
+    }
+
+    /// The type of an open pane, for whoever reads it.
+    pub(crate) fn typed(&self, pane: &str) -> Option<Typed> {
+        let pane = &self.panes[self.pane_index(pane)?];
+        let content = pane.record.content()?;
+        let proto::PaneType { name, source } = pane.record.r#type.clone().unwrap_or_default();
+        let view = pane.view.clone();
+        let identity = TypeIdentity { name: name.clone(), source: source.clone() };
+        let (declaration, problem) = match self.types.code_for(&identity, content) {
+            Ok(_) => (self.types.find(&name).map(|known| known.declaration.clone()), None),
+            // A conversation's type is known to no table of types, and has nothing to run.
+            Err(why) => (None, view.is_some().then_some(why)),
+        };
+        Some(Typed { name, source, content, declaration, problem, view })
     }
 
     /// Starts what the type of a pane runs, if anything.

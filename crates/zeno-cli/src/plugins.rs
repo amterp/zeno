@@ -820,7 +820,7 @@ fn diagnostic_lines(report: &daemon_proto::PluginReport, lines: &mut Vec<String>
 
 /// A plugin's words as they are, but with each control character escaped, since a terminal would
 /// act on one.
-fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     text.chars().fold(String::with_capacity(text.len()), |mut shown, character| {
         if character.is_control() {
             shown.extend(character.escape_debug());
