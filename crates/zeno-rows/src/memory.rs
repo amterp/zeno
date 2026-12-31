@@ -126,7 +126,13 @@ impl ListOf {
         match text {
             Some(Json::String(text)) => text.to_lowercase().contains(lowercase),
             Some(Json::Null) | None => false,
-            Some(other) => other.to_string().contains(lowercase),
+            Some(other) => {
+                let text = match Key::from_json(other) {
+                    Some(Key::File(file)) => file.path,
+                    _ => other.to_string(),
+                };
+                text.to_lowercase().contains(lowercase)
+            }
         }
     }
 }
