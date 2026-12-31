@@ -82,10 +82,17 @@ pub(crate) struct AwaitedVerb {
 pub(crate) struct Waits {
     verbs: Vec<AwaitedVerb>,
     /// File calls are made one at a time.
-    files: VecDeque<(u64, FileCall)>,
+    files: VecDeque<FileInLine>,
     file: Option<FileUnderWay>,
     /// Calls that were canceled and whose turn has not come yet.
     pub(crate) canceled: BTreeSet<u64>,
+}
+
+struct FileInLine {
+    wait: u64,
+    /// The call whose method asked for it.
+    asked_by: Option<u64>,
+    call: FileCall,
 }
 
 struct FileUnderWay {
@@ -100,8 +107,8 @@ impl Waits {
         self.verbs.push(verb);
     }
 
-    pub(crate) fn add_file_call(&mut self, wait: u64, call: FileCall) {
-        self.files.push_back((wait, call));
+    pub(crate) fn add_file_call(&mut self, wait: u64, asked_by: Option<u64>, call: FileCall) {
+        self.files.push_back(FileInLine { wait, asked_by, call });
     }
 
     fn take_verb(&mut self, operation: &str, submission: u64) -> Option<u64> {
@@ -116,7 +123,9 @@ impl Waits {
         if self.file.is_some() {
             return None;
         }
-        let (wait, call) = self.files.pop_front()?;
+        let canceled = &self.canceled;
+        self.files.retain(|each| each.asked_by.is_none_or(|id| !canceled.contains(&id)));
+        let FileInLine { wait, call, .. } = self.files.pop_front()?;
         let writes = matches!(call, FileCall::Write { .. });
         self.file = Some(FileUnderWay { wait, writes, ticket: None });
         Some((wait, call))
@@ -124,7 +133,7 @@ impl Waits {
 
     fn forget(&mut self, wait: u64) {
         self.verbs.retain(|verb| verb.wait != wait);
-        self.files.retain(|(each, _)| *each != wait);
+        self.files.retain(|each| each.wait != wait);
         // A write goes on without whoever asked for it, and must land before the next one does.
         self.file.take_if(|under_way| under_way.wait == wait && !under_way.writes);
     }
@@ -328,7 +337,6 @@ fn unknown_failure(failure: &IoFailure) -> Option<String> {
 impl Instance {
     /// Begins and drops loads and tasks as a handler that was kept wants it.
     pub(crate) fn change_jobs(&mut self, changes: Vec<JobChange>, may_ask: bool) {
-        self.end_canceled_calls();
         for change in changes {
             match change {
                 JobChange::Cancel(name) => self.drop_named(&name),
@@ -469,24 +477,12 @@ impl Instance {
         self.answer_call(Answer { id, end: CallEnd::Unknown(CANCELED.to_string()) });
     }
 
-    /// Ends the methods that were canceled and still wait, before anything goes on that could
-    /// start what they wait for. Word of a cancel comes behind what already stands in line.
+    /// Ends the methods that were canceled and still wait, before one goes on. Word of a cancel
+    /// comes behind what already stands in line.
     fn end_canceled_calls(&mut self) {
         let Some(run) = &self.pane else { return };
-        let mut ended = Vec::new();
-        {
-            let mut waits = run.shared.waits();
-            for job in run.jobs.held.values() {
-                let JobKind::Call(id) = job.kind else { continue };
-                if waits.canceled.contains(&id) {
-                    ended.push(id);
-                    if let Some(Wait::Answer(wait)) = job.wait {
-                        waits.files.retain(|(each, _)| *each != wait);
-                    }
-                }
-            }
-        }
-        for id in ended {
+        let canceled = run.shared.waits().canceled.clone();
+        for id in canceled {
             self.cancel_call(id);
         }
     }
@@ -513,7 +509,11 @@ impl Instance {
         job.body = Body::Thread(thread.clone());
         let Some(run) = &mut self.pane else { return };
         run.jobs.stepping = Some((job.kind.clone(), false));
-        run.shared.begin_stretch(job.call.clone(), job.may_ask);
+        let call = match job.kind {
+            JobKind::Call(id) => job.call.clone().map(|call| (id, call)),
+            JobKind::Load(_) | JobKind::Task(_) => None,
+        };
+        run.shared.begin_stretch(call, job.may_ask);
         let call = match job.kind {
             JobKind::Call(id) => Some(id),
             JobKind::Load(_) | JobKind::Task(_) => None,
@@ -705,12 +705,23 @@ mod tests {
             options: WriteFile::default(),
         };
         let mut waits = Waits::default();
-        waits.add_file_call(1, write());
-        waits.add_file_call(2, write());
+        waits.add_file_call(1, None, write());
+        waits.add_file_call(2, None, write());
         assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(1));
         waits.forget(1);
         assert!(waits.next_file_call().is_none(), "the first write is still under way");
         waits.file_ended(1);
         assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(2));
+    }
+
+    #[test]
+    fn a_file_call_of_a_canceled_method_is_never_made() {
+        let stat = || FileCall::Stat { file: FileRef::default() };
+        let mut waits = Waits::default();
+        waits.add_file_call(1, Some(10), stat());
+        waits.add_file_call(2, Some(20), stat());
+        waits.add_file_call(3, None, stat());
+        waits.canceled.extend([10, 20]);
+        assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(3));
     }
 }

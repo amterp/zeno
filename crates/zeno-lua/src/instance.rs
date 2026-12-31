@@ -2871,6 +2871,7 @@ fn write_store(shared: &Shared, _saving: &MutexGuard<'_, ()>) -> bool {
         state.timers_before.take()
     };
     let stored = {
+        let _published = shared.store().publishing();
         let mut kept = shared.kept();
         // Marked before the write, so that a change made during it is saved by the next one.
         kept.saved();

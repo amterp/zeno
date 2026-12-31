@@ -176,8 +176,10 @@ struct Held {
     started_program: bool,
     /// Whether a person's key began what runs now.
     may_ask: bool,
-    /// The call whose method runs now.
-    call: Option<Arc<Call>>,
+    /// The call whose method runs now, with its id.
+    call: Option<(u64, Arc<Call>)>,
+    /// How often a field was given another value.
+    changes: u64,
     /// Set while a function runs that only says something of the pane, and may not change it.
     only_reads: bool,
 }
@@ -221,11 +223,15 @@ impl PaneShared {
         self.held().started_program = true;
     }
 
-    pub(crate) fn begin_stretch(&self, call: Option<Arc<Call>>, may_ask: bool) {
+    pub(crate) fn begin_stretch(&self, call: Option<(u64, Arc<Call>)>, may_ask: bool) {
         let mut held = self.held();
         held.call = call;
         held.may_ask = may_ask;
         held.started_program = false;
+    }
+
+    pub(crate) fn call_id(&self) -> Option<u64> {
+        self.held().call.as_ref().map(|(id, _)| *id)
     }
 
     /// Says whether the stretch started a program that it does not wait for.
@@ -287,6 +293,9 @@ impl PaneShared {
             value => Some(field.fits(value)?),
         };
         let mut held = self.changing()?;
+        if held.fields.get(name) != value.as_ref() {
+            held.changes += 1;
+        }
         match value {
             Some(value) => drop(held.fields.insert(name.to_string(), value)),
             None => drop(held.fields.remove(name)),
@@ -468,7 +477,7 @@ pub(crate) fn register_view(lua: &Lua, raw: &Table, pane: &Arc<PaneShared>) -> m
                     Some(focus) => Value::String(lua.create_string(focus)?),
                     None => Value::Nil,
                 },
-                "caller" => match held.call.as_ref().and_then(|call| call.caller.as_ref()) {
+                "caller" => match held.call.as_ref().and_then(|(_, call)| call.caller.as_ref()) {
                     Some(caller) => Value::String(lua.create_string(caller)?),
                     None => Value::Nil,
                 },
@@ -904,9 +913,9 @@ impl Instance {
                 return Err(Box::new((last_to_change.unwrap_or_else(|| handler.clone()), fault)));
             }
             for name in moved {
-                let fields = pane.held().fields.clone();
+                let changes = pane.held().changes;
                 self.run_changed(name, &mut ran)?;
-                if pane.held().fields != fields {
+                if pane.held().changes != changes {
                     last_to_change = ran.last().cloned();
                 }
             }

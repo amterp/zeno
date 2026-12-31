@@ -172,7 +172,7 @@ pub(crate) struct SharedStore {
     /// what `store:update` reads and what it writes. Readers do not wait for it.
     writing: Mutex<()>,
     /// Held from the moment a record is kept until the host has taken or refused it, so that no
-    /// other state takes a record that may be refused for the one to go back to.
+    /// other state takes a record that may be refused for the one to go back to, and none is saved.
     publishing: Mutex<()>,
     /// Held while the store is written to disk, so that an older copy never lands on a newer one.
     saving: Mutex<()>,

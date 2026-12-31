@@ -419,9 +419,10 @@ fn call_on_file(
 ) -> mlua::Result<Value> {
     if shared.pane().is_some() {
         let wait = shared.begin_wait(lua, what)?;
+        let asked_by = shared.pane().and_then(|pane| pane.call_id());
         shared.send(move |shared| {
             if let Some(pane) = shared.pane() {
-                pane.waits().add_file_call(wait, call);
+                pane.waits().add_file_call(wait, asked_by, call);
             }
             shared.make_file_call();
         })?;

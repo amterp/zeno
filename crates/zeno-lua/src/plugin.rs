@@ -4830,6 +4830,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 }
                 let published = this.send(move |this| {
                     let _publishing = this.store().publishing();
+                    if this.gate.is_left_behind() {
+                        // The store is another load's by now.
+                        return Err(Refused::because("unavailable"));
+                    }
                     let (before, after) = {
                         let others_bytes = this.state().others_bytes;
                         let mut kept = this.kept();
