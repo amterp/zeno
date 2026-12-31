@@ -10,8 +10,8 @@ use prost::Message;
 use zeno_daemon_proto::connection;
 use zeno_daemon_proto::request::Service;
 use zeno_daemon_proto::{
-    self as proto, ConnectionKind, answer, input_event, pane_request, placement, stream_message,
-    stream_request,
+    self as proto, ConnectionKind, answer, input_event, pane_request, placement, session_request,
+    stream_message, stream_request,
 };
 use zeno_harness::{Control, Input};
 
@@ -35,6 +35,13 @@ pub(crate) struct Daemon {
 impl Daemon {
     pub(crate) fn spawn(binary: &Path) -> Daemon {
         let spawned = zeno_harness::Daemon::start(binary);
+        let socket = spawned.socket_path().to_path_buf();
+        Daemon::with(Some(spawned), socket)
+    }
+
+    /// The same, with the pane types that only tests use.
+    pub(crate) fn spawn_with_test_types(binary: &Path) -> Daemon {
+        let spawned = zeno_harness::Daemon::start_with(binary, &[(zeno_harness::TEST_TYPES, "1")]);
         let socket = spawned.socket_path().to_path_buf();
         Daemon::with(Some(spawned), socket)
     }
@@ -72,6 +79,21 @@ impl Daemon {
 
     /// A pane of its own tab running `command`, and its name.
     pub(crate) fn pane(&mut self, command: &str) -> String {
+        self.make(pane_request::Create {
+            command: Some(command.to_string()),
+            ..pane_request::Create::default()
+        })
+    }
+
+    /// A pane of its own tab of the type `name`, and its name.
+    pub(crate) fn typed_pane(&mut self, name: &str) -> String {
+        self.make(pane_request::Create {
+            r#type: Some(name.to_string()),
+            ..pane_request::Create::default()
+        })
+    }
+
+    fn make(&mut self, create: pane_request::Create) -> String {
         self.made += 1;
         let (pane, tab) =
             (format!("{}p{}", self.prefix, self.made), format!("{}t{}", self.prefix, self.made));
@@ -86,8 +108,7 @@ impl Daemon {
                 })),
             }),
             grid: Some(GRID),
-            command: Some(command.to_string()),
-            ..pane_request::Create::default()
+            ..create
         };
         let asked = self.control.ask(Service::Pane(proto::PaneRequest {
             request: Some(pane_request::Request::Create(create)),
@@ -103,6 +124,18 @@ impl Daemon {
                 ..Default::default()
             })),
         }));
+    }
+
+    /// Runs `source` as a plugin until the daemon ends.
+    pub(crate) fn watch(&mut self, name: &str, source: &str) {
+        let watch = session_request::Request::WatchLua(session_request::WatchLua {
+            name: name.to_string(),
+            source: source.to_string(),
+            ..Default::default()
+        });
+        let asked =
+            self.control.ask(Service::Session(proto::SessionRequest { request: Some(watch) }));
+        assert_eq!(asked.outcome(), proto::Outcome::Done, "a plugin: {}", asked.answer.reason);
     }
 
     /// Types `letter` into `pane`, as a key press libghostty would carry.
@@ -227,11 +260,31 @@ impl Stream {
 
     /// How long until `letter` shows in the pane's output, timed from `from`.
     pub(crate) fn wait_for(&mut self, letter: u8, from: Instant, timeout: Duration) -> Option<f64> {
+        self.wait_until(|bytes| glyph::shows(bytes, letter), from, timeout)
+    }
+
+    /// The same for `text`, which one message holds whole.
+    pub(crate) fn wait_for_text(
+        &mut self,
+        text: &str,
+        from: Instant,
+        timeout: Duration,
+    ) -> Option<f64> {
+        let shows = |bytes: &[u8]| String::from_utf8_lossy(&glyph::text(bytes)).contains(text);
+        self.wait_until(shows, from, timeout)
+    }
+
+    fn wait_until(
+        &mut self,
+        shows: impl Fn(&[u8]) -> bool,
+        from: Instant,
+        timeout: Duration,
+    ) -> Option<f64> {
         let deadline = from + timeout;
         loop {
             let left = deadline.checked_duration_since(Instant::now())?;
             if let Some(bytes) = self.next(left)?
-                && glyph::shows(&bytes, letter)
+                && shows(&bytes)
             {
                 return Some(from.elapsed().as_secs_f64() * 1000.0);
             }

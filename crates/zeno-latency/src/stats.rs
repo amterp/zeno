@@ -98,6 +98,16 @@ pub(crate) fn against_floor(label: &str, path: &Row, floor: &Row) -> Vec<Verdict
     ]
 }
 
+/// A key in a pane of rows against the same key in a pane that runs `cat`.
+pub(crate) fn against_cat(beside: &str, list: &Row, cat: &Row) -> Vec<Verdict> {
+    let judged = |which: &str, over: f64, limit: f64| Verdict {
+        target: format!("a key in a list, {beside}: {which} within {limit} ms of cat"),
+        measured: format!("{over:+.2} ms"),
+        met: over <= limit,
+    };
+    vec![judged("median", list.median - cat.median, 1.0), judged("p95", list.p95 - cat.p95, 3.0)]
+}
+
 /// A keystroke's echo beside a flood, against the same echo with no flood.
 pub(crate) fn beside_flood(alone: &Row, flooded: &Row) -> Vec<Verdict> {
     let median = flooded.median - alone.median;

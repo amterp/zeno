@@ -21,6 +21,7 @@ mod burners;
 mod daemon;
 mod glyph;
 mod keys;
+mod listed;
 mod navigation;
 mod stats;
 mod surface;
@@ -55,6 +56,8 @@ Then, with --daemon, a tab switch and a pane focus in the core, with a daemon an
 with every request that changes its workspace held: neither may wait for the daemon.
 And a keystroke timed from the core, as the app hands it over, in a pane whose type
 declares no keys and in one that declares 100.
+And a keystroke that moves the selection in a list of 10,000 items, beside the same key in
+`cat`: idle, and with a plugin that never rests in the same daemon.
 
 --daemon starts that zeno-daemon for the run. --socket measures one already running,
 such as a devenv's through a forwarded socket; the bare PTY is still this machine's.
@@ -286,6 +289,10 @@ fn main() {
         let (pressed, judged) = keys::run(binary, options.samples);
         verdicts.push(judged);
         report.push(("a key from the core", pressed));
+        println!("a key in a list ({})", load());
+        let (pressed, judged) = listed::run(binary, options.samples);
+        verdicts.extend(judged);
+        report.push(("a key in a list", pressed));
     }
 
     if options.json {
@@ -310,7 +317,8 @@ fn main() {
         flooded.seconds, flooded.behind
     );
     println!(
-        "against MIP-3 section 13's targets, and the rule that navigation waits for no daemon:"
+        "against MIP-3 section 13's targets, the rule that navigation waits for no daemon, and \
+         docs/pane-types.md's targets for a pane of rows:"
     );
     for verdict in &verdicts {
         println!("  {}", verdict.line());
