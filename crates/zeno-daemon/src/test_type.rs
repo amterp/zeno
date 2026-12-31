@@ -23,7 +23,7 @@ pub(crate) fn wanted() -> Vec<PaneType> {
     if !cfg!(debug_assertions) || std::env::var_os(WANTED).is_none() {
         return Vec::new();
     }
-    vec![one_row(), counter()]
+    vec![one_row(), counter(), shell_with_keys()]
 }
 
 fn param(name: &str, kind: ParamType) -> Param {
@@ -98,15 +98,14 @@ fn run_row(hears: &Receiver<Told>, view: &ViewHandle) {
                 view.update(row.clone());
             }
             Told::Closing => return,
-            Told::Call { .. } | Told::CancelCall { .. } => {}
+            Told::Key { .. } | Told::Call { .. } | Told::CancelCall { .. } => {}
         }
     }
 }
 
 fn drawn(args: &JsonMap, mut fields: JsonMap) -> Update {
-    let text = args.get("text").and_then(Json::as_str).unwrap_or_default();
-    let opens = fields.get("opens").and_then(Json::as_u64).unwrap_or(0) + 1;
-    fields.insert("opens".into(), opens.into());
+    let text = argument(args);
+    let opens = add_one(&mut fields, "opens");
     Update {
         fields: Some(fields),
         frame: Some(Frame::from(vec![Row::plain(format!("{text}, opened {opens}"))])),
@@ -172,7 +171,7 @@ fn run_counter(hears: &Receiver<Told>, view: &ViewHandle) {
                 holding.retain(|held| *held != id);
                 refused(id, "Canceled.")
             }
-            Told::Resized(_) => continue,
+            Told::Key { .. } | Told::Resized(_) => continue,
             Told::Closing => return,
         };
         view.update(update);
@@ -185,4 +184,65 @@ fn counted(count: i64) -> JsonMap {
 
 fn refused(id: u64, why: &str) -> Update {
     Update { answers: vec![Answer { id, end: CallEnd::Refused(why.into()) }], ..Update::default() }
+}
+
+/// `test.shell`'s keys. The first tells how many times it was pressed, which the type keeps in a
+/// field, and how many times its code was started. The second makes the type fail, and the third
+/// keeps it busy until it is started again.
+const COUNT: &str = "cmd+j";
+const FAIL: &str = "cmd+shift+f";
+const HANG: &str = "cmd+shift+h";
+
+/// `test.shell`: a shell with [`COUNT`], [`FAIL`] and [`HANG`]. Made with the argument `broken`,
+/// it fails as it opens.
+fn shell_with_keys() -> PaneType {
+    let declaration = Declaration {
+        args: vec![Param { required: false, ..param("text", ParamType::String) }],
+        keys: [COUNT, FAIL, HANG].map(String::from).to_vec(),
+        ..Declaration::plain(Content::Shell)
+    };
+    test_type("test.shell", declaration, take_keys)
+}
+
+fn take_keys(hears: &Receiver<Told>, view: &ViewHandle) {
+    let mut fields = JsonMap::new();
+    let mut opens = 0;
+    for told in hears {
+        match told {
+            Told::Open { args, fields: saved, .. } => {
+                fields = saved;
+                opens = add_one(&mut fields, "opens");
+                view.update(Update { fields: Some(fields.clone()), ..Update::default() });
+                if argument(&args) == "broken" {
+                    view.failed("Broken on purpose.".to_string());
+                }
+            }
+            Told::Key { chord } if chord == COUNT => {
+                let pressed = add_one(&mut fields, "pressed");
+                let notice = Some(format!("pressed {pressed}, opened {opens}"));
+                view.update(Update { fields: Some(fields.clone()), notice, ..Update::default() });
+            }
+            Told::Key { chord } if chord == FAIL => {
+                view.failed("Failed on purpose.".to_string());
+            }
+            Told::Key { chord } if chord == HANG => {
+                while view.update(Update::default()) {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            }
+            Told::Key { .. } | Told::Resized(_) | Told::Call { .. } | Told::CancelCall { .. } => {}
+            Told::Closing => return,
+        }
+    }
+}
+
+fn argument(args: &JsonMap) -> &str {
+    args.get("text").and_then(Json::as_str).unwrap_or_default()
+}
+
+/// Adds one to a count kept in `fields`, and returns it.
+fn add_one(fields: &mut JsonMap, name: &str) -> u64 {
+    let count = fields.get(name).and_then(Json::as_u64).unwrap_or(0) + 1;
+    fields.insert(name.into(), count.into());
+    count
 }

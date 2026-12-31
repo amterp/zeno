@@ -69,6 +69,16 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
             });
             continue;
         }
+        if let Some(input_event::Input::TypeKey(pressed)) = event.input {
+            match panes.get(&event.pane, || shared.lock().pane_io(&event.pane)) {
+                Ok(io) => type_key(&event.pane, &io, pressed.chord),
+                Err(refused) => log::debug(
+                    "daemon.input.refused",
+                    fields! { "pane" => event.pane, "why" => refused.reason },
+                ),
+            }
+            continue;
+        }
         let Some(input) = event.input.and_then(input_of) else {
             continue;
         };
@@ -118,6 +128,16 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
     }
     let _ = stream.shutdown(Shutdown::Both);
     log::info("daemon.input.closed", fields! { "client" => client });
+}
+
+/// Hands a key to the pane's type. It never reaches the program, even with no code to take it.
+fn type_key(pane: &str, io: &PaneIo, chord: String) {
+    if !io.view().is_some_and(|view| view.key(chord)) {
+        log::debug(
+            "daemon.input.type_key_dropped",
+            fields! { "pane" => pane, "why" => "the pane's type is not running" },
+        );
+    }
 }
 
 fn input_answers(stream: &UnixStream) -> Option<Arc<SyncSender<proto::InputWritten>>> {
@@ -235,7 +255,9 @@ pub(crate) fn input_of(input: input_event::Input) -> Option<Input> {
             perform::Action::Reset(_) => Some(Input::Reset),
             perform::Action::ClearScreen(_) => Some(Input::ClearScreen { key: key.map(owned_key) }),
         },
-        Event::AnsweredSend(_) | Event::Perform(input_event::Perform { action: None, .. }) => None,
+        Event::AnsweredSend(_)
+        | Event::TypeKey(_)
+        | Event::Perform(input_event::Perform { action: None, .. }) => None,
     }
 }
 
@@ -337,6 +359,12 @@ fn queue_direct(
     input: Input,
     receipt: Option<Receipt>,
 ) -> bool {
+    if let Input::Key(key) = &input
+        && key.action != KeyAction::Release
+        && let Some(view) = io.view()
+    {
+        view.key_pressed();
+    }
     if io.holds_first_prompt() && input.has_prompt_text() {
         return shared.lock().queue_before_first_prompt(pane, io, input, receipt);
     }

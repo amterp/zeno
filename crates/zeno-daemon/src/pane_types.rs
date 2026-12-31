@@ -83,6 +83,18 @@ impl Types {
         identity: &TypeIdentity,
         content: Content,
     ) -> Result<Option<Arc<dyn Code>>, String> {
+        self.provides(identity, content).map(|known| known.code.clone())
+    }
+
+    /// The chords a pane takes for its type: none when its code cannot run for want of its type.
+    /// Code that fails keeps them, so that a broken type's key is not typed into the shell.
+    pub(crate) fn keys_for(&self, identity: &TypeIdentity, content: Content) -> Vec<String> {
+        self.provides(identity, content)
+            .map(|known| known.declaration.keys.clone())
+            .unwrap_or_default()
+    }
+
+    fn provides(&self, identity: &TypeIdentity, content: Content) -> Result<&PaneType, String> {
         let name = &identity.name;
         let Some(known) = self.find(name) else {
             return Err(format!("No plugin provides the pane type {name}."));
@@ -101,7 +113,7 @@ impl Types {
                 content.as_str()
             ));
         }
-        Ok(known.code.clone())
+        Ok(known)
     }
 }
 
@@ -114,7 +126,10 @@ mod tests {
         let mut types = Types::builtin();
         types.known.push(PaneType {
             identity,
-            declaration: Declaration::plain(Content::Rows),
+            declaration: Declaration {
+                keys: vec!["cmd+j".into()],
+                ..Declaration::plain(Content::Rows)
+            },
             code: None,
         });
         types
@@ -147,5 +162,11 @@ mod tests {
                 .contains("another plugin")
         );
         assert!(why(&identity("files.browser", "local"), Content::Shell).contains("holds rows"));
+
+        let keys = |identity: &TypeIdentity, content| types.keys_for(identity, content);
+        assert_eq!(keys(&identity("files.browser", "local"), Content::Rows), ["cmd+j"]);
+        assert!(keys(&identity("files.gone", "local"), Content::Rows).is_empty());
+        assert!(keys(&identity("files.browser", "package:a/b"), Content::Rows).is_empty());
+        assert!(keys(&identity("files.browser", "local"), Content::Shell).is_empty());
     }
 }

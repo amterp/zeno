@@ -434,7 +434,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn start_views(&self) {
+    pub(crate) fn start_views(&mut self) {
         for index in 0..self.panes.len() {
             self.start_view(index);
         }
@@ -584,6 +584,7 @@ impl Session {
             watching,
         )
         .map_err(|error| format!("pane {name}: {error}"))?;
+        pane.give_view(self.view_of(&name, pane.serial, resuming.typed.cloned(), None));
         let terminal = pane.body.terminal_mut().expect("just adopted a terminal pane");
         if resuming.resume.is_some()
             || resuming.resume_left.as_ref().is_some_and(|left| left.restarted)
@@ -613,7 +614,6 @@ impl Session {
         pane.quiet_before_orphaned = resuming.quiet_before_orphaned;
         pane.kept_after_parent_closed = resuming.kept_after_parent_closed;
         pane.hidden_from = resuming.hidden_from.cloned();
-        pane.view = self.view_of(&name, pane.serial, resuming.typed.cloned(), None);
         let (by, at) = resuming.turn;
         terminal.io.resume_turn(by, at);
         pane.episodes = crate::episodes::Episodes::handoff(

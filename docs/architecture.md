@@ -1791,14 +1791,17 @@ and may add code (`docs/pane-types.md`). A shell has the type `terminal`, a docu
 that a person can open holds rows yet.
 
 The daemon owns a pane's arguments, saved fields and focus. The type's code runs on a thread of its
-own (`crates/zeno-daemon/src/pane_view.rs`). The daemon queues what happened for it: the pane opened,
-took a new size, or is closing. The code answers when it likes, with everything the pane should now
-hold, and nothing in the daemon waits for it. Each start of the code has a number, and the daemon
-drops what an earlier start sends, so code that never returns can be left behind.
+own (`crates/zeno-daemon/src/pane_view.rs`). The daemon queues what happened for it: the pane
+opened, took a new size, was sent a key its type declares, or is closing. The code answers when it
+likes, with everything the pane should now hold, and nothing in the daemon waits for it. Each start
+of the code has a number, and the daemon drops what an earlier start sends, so code that never
+returns can be left behind.
 
-When the code is missing or fails, the pane keeps its rows and its fields, and its bottom row says
-why. A pane remembers its type's source as well as its name. A type of the same name from another
-source does not run for it, since that code would not know the fields.
+When the code is missing or fails, the pane keeps its rows and its fields, and says why: on its
+bottom row when it holds rows, and in its header when it holds anything else. The code can put a
+notice of its own in the same place, which goes at the next key. A pane remembers its type's source
+as well as its name. A type of the same name from another source does not run for it, since that
+code would not know the fields.
 
 A pane that holds rows has libghostty's screen and a bridge, as a terminal does, and no PTY. The
 daemon draws the rows on the alternate screen, cuts each to the pane's width, and sends only those

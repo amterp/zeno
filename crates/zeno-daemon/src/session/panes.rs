@@ -37,8 +37,8 @@ use crate::spawn;
 
 use super::{
     Deferred, HANDING_OVER, Handled, Launched, Locked, ProgramLaunch, Reopening, Replacing, Reply,
-    Session, Shared, Started, StartedPane, Target, applying, close_facts, grid, sync_episodes,
-    sync_last_input, valid_name,
+    Session, Shared, Started, StartedPane, Target, applying, close_facts, grid, live_record,
+    replaced, sync_episodes, sync_last_input, valid_name,
 };
 
 /// How many closed panes' words a draw passes over, newest first. Under half the list, so a
@@ -705,9 +705,14 @@ impl Session {
     }
 
     /// Starts what the type of a pane runs, if anything.
-    pub(super) fn start_view(&self, index: usize) {
-        let pane = &self.panes[index];
-        let Some((view, content)) = pane.view.as_ref().zip(pane.record.content()) else { return };
+    pub(super) fn start_view(&mut self, index: usize) {
+        let pane = &mut self.panes[index];
+        let Some((view, content)) = pane.view.clone().zip(pane.record.content()) else { return };
+        let keys = self.types.keys_for(view.identity(), content);
+        if replaced(&mut pane.record.type_keys, keys) {
+            let record = live_record(pane);
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
         view.start(self.types.code_for(view.identity(), content));
     }
 
@@ -1144,7 +1149,7 @@ impl Session {
         let index = self.panes.len() - 1;
         let pane = &self.panes[index];
         let view = self.view_of(&pane.record.pane, pane.serial, typed, None);
-        self.panes[index].view = view;
+        self.panes[index].give_view(view);
         self.start_view(index);
     }
 

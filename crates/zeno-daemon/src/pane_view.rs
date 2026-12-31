@@ -14,11 +14,13 @@
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use serde_json::Value as Json;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_daemon_proto as proto;
 use zeno_lua::declaration::check_message;
 use zeno_rows::{Frame, Size};
 
@@ -54,6 +56,9 @@ pub(crate) enum Told {
     Open { args: JsonMap, fields: JsonMap, focus: Option<String>, size: Option<Size> },
     /// The pane's grid has a new size, and its last rows are already laid out in it.
     Resized(Size),
+    /// A key the type declares was pressed in the pane, or repeated. Spelled as declared, by a
+    /// declaration that a reload may have replaced since.
+    Key { chord: String },
     /// A method of the type is to run, and its arguments have been checked. The code answers in
     /// an [`Answer`] with this id.
     Call { id: u64, call: Call },
@@ -127,6 +132,8 @@ pub(crate) struct Update {
     pub(crate) events: Vec<Emitted>,
     /// The calls that ended. A caller likewise reads the fields as this update leaves them.
     pub(crate) answers: Vec<Answer>,
+    /// What the type tells the person, until the next key.
+    pub(crate) notice: Option<String>,
 }
 
 /// How the code reaches its pane. It keeps neither the pane nor its view alive.
@@ -143,8 +150,9 @@ impl ViewHandle {
         self.view.upgrade().is_some_and(|view| view.update(self.run, update))
     }
 
-    /// Says in the pane that the code went wrong, until the code next gives rows. The rows and
-    /// the fields stay as they were. False when [`ViewHandle::update`] would be.
+    /// Says in the pane that the code went wrong, until the code next gives rows, or in a pane that
+    /// holds none until it is started again. The rows and the fields stay as they were. False when
+    /// [`ViewHandle::update`] would be.
     pub(crate) fn failed(&self, why: String) -> bool {
         self.view.upgrade().is_some_and(|view| view.failed(self.run, why))
     }
@@ -160,6 +168,8 @@ pub(crate) struct View {
     screen: Option<Arc<PaneScreen>>,
     persister: Arc<Persister>,
     reports: Reports,
+    /// Whether [`Held::notice`] is set, so that a key pressed while it is not takes no lock.
+    has_notice: AtomicBool,
     held: Mutex<Held>,
 }
 
@@ -168,6 +178,10 @@ struct Held {
     fields: JsonMap,
     focus: Option<String>,
     drawing: Drawing,
+    /// Why the type is broken.
+    fault: Option<String>,
+    /// What the type told the person. Shown over a fault, which is there again once this goes.
+    notice: Option<String>,
     /// Which start of the code may update the view.
     run: u64,
     code: Option<Arc<dyn Behavior>>,
@@ -209,6 +223,7 @@ impl View {
             screen: of.screen,
             persister: of.persister,
             reports: of.reports,
+            has_notice: AtomicBool::new(false),
             held: Mutex::new(Held { fields, focus, ..Held::default() }),
         })
     }
@@ -239,7 +254,7 @@ impl View {
         let run = {
             let mut held = self.held();
             // Before the code can say anything, which may be before its start returns.
-            held.drawing.set_notice(None);
+            self.nothing_said(&mut held);
             held.run
         };
         let handle = ViewHandle { view: Arc::downgrade(self), run };
@@ -284,15 +299,55 @@ impl View {
                                     on and loads",
                     },
                 );
-                self.say(&mut held, why);
+                held.fault = Some(why);
+                self.say(&mut held);
             }
         }
     }
 
-    fn say(&self, held: &mut Held, notice: String) {
-        held.drawing.set_notice(Some(notice));
+    /// Shows what the view holds to say: in the bottom row of a pane that holds rows, and for any
+    /// other in its header.
+    fn say(&self, held: &mut Held) {
+        self.has_notice.store(held.notice.is_some(), Ordering::Relaxed);
         if let Some(screen) = &self.screen {
+            let said = held.said();
+            held.drawing.set_notice(said);
             held.drawing.draw(screen);
+        } else {
+            let fault = held.notice.is_none();
+            let said = held.said().map(|text| proto::TypeNotice { text, fault });
+            self.reports.send(self.serial, Reported::TypeNotice(said));
+        }
+    }
+
+    /// Forgets what an earlier start said. Rows stay as drawn until the code gives its first ones.
+    fn nothing_said(&self, held: &mut Held) {
+        (held.fault, held.notice) = (None, None);
+        if self.screen.is_some() {
+            self.has_notice.store(false, Ordering::Relaxed);
+            held.drawing.set_notice(None);
+        } else {
+            self.say(held);
+        }
+    }
+
+    /// Hands the code a key its type declares. False when no code runs to take it.
+    pub(crate) fn key(&self, chord: String) -> bool {
+        self.key_pressed();
+        let held = self.held();
+        if let Some(code) = &held.code {
+            code.tell(Told::Key { chord });
+        }
+        held.code.is_some()
+    }
+
+    /// A key was pressed in the pane, whoever takes it: what the type told the person goes.
+    pub(crate) fn key_pressed(&self) {
+        if self.has_notice.load(Ordering::Relaxed) {
+            let mut held = self.held();
+            if held.notice.take().is_some() {
+                self.say(&mut held);
+            }
         }
     }
 
@@ -323,7 +378,8 @@ impl View {
                 "check" => "the code of the plugin that provides the type",
             },
         );
-        self.say(&mut held, why);
+        held.fault = Some(why);
+        self.say(&mut held);
         true
     }
 
@@ -371,7 +427,7 @@ impl View {
     }
 
     fn update(&self, run: u64, update: Update) -> bool {
-        let Update { fields, focus, frame, title, events, answers } = update;
+        let Update { fields, focus, frame, title, events, answers, notice } = update;
         let Some(mut held) = self.held_by(run) else { return false };
         let mut changed = false;
         if let Some(fields) = fields.filter(|fields| *fields != held.fields) {
@@ -384,8 +440,14 @@ impl View {
         }
         if let (Some(frame), Some(screen)) = (frame, &self.screen) {
             held.drawing.set_frame(frame);
-            held.drawing.set_notice(None);
+            held.fault = None;
+            let said = held.said();
+            held.drawing.set_notice(said);
             held.drawing.draw(screen);
+        }
+        if notice.is_some() {
+            held.notice = notice;
+            self.say(&mut held);
         }
         // Under the lock, so that the titles of two updates arrive in the order they were applied.
         if let Some(title) = title {
@@ -483,6 +545,10 @@ impl View {
 }
 
 impl Held {
+    fn said(&self) -> Option<String> {
+        self.notice.clone().or_else(|| self.fault.clone())
+    }
+
     fn tell_resized(&self, grid: Grid) {
         if let Some(code) = &self.code {
             code.tell(Told::Resized(grid.into()));

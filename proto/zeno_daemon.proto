@@ -4457,6 +4457,21 @@ message Pane {
   // Since 1.32. The type the pane was made with, which `kind` alone does not say. Absent from a
   // daemon before types, whose panes have the built-in type of what they hold.
   PaneType type = 66;
+  // Since 1.32. The chords the pane's type takes before its shell does, as a keymap writes them.
+  // The client compares each key with them and sends a match as `InputEvent.type_key`. Empty when
+  // no plugin provides the type the pane was made with.
+  repeated string type_keys = 67;
+  // Since 1.32. What the pane's type says in the pane's header. Absent for a pane of rows, which
+  // shows it in its bottom row.
+  TypeNotice type_notice = 68;
+}
+
+// Since 1.32.
+message TypeNotice {
+  string text = 1;
+  // The type is broken or missing, which holds until it starts again. Otherwise the type said this
+  // itself, and it goes at the next key pressed in the pane.
+  bool fault = 2;
 }
 
 // Since 1.32. A named definition of what a pane holds and what else it does.
@@ -5050,10 +5065,19 @@ message InputEvent {
     Perform perform = 8;
     // Since 1.25. Answers after the daemon tries to queue the send, like a control send.
     AnsweredSend answered_send = 10;
+    // Since 1.32.
+    TypeKey type_key = 11;
   }
   // Since 1.25. Request a receipt carrying this client monotonic timestamp. The daemon echoes
   // it after the first successful PTY write, or after performing a terminal reset.
   optional uint64 sent_at_ns = 9;
+
+  // A key the pane's type takes (`Pane.type_keys`), pressed or repeated. Nothing is written to the
+  // pane's program, whether or not the type's code runs.
+  message TypeKey {
+    // As the pane's record spells it.
+    string chord = 1;
+  }
 
   // The event libghostty carries for a key.
   message Key {
