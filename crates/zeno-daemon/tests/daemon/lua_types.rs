@@ -13,7 +13,8 @@ use crate::machine_links::{Ssh, set};
 use crate::pane_calls::call;
 use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
-use crate::pushed_plugins::{file, init_lua, pushed};
+use crate::plugin_isolation::HeldFile;
+use crate::pushed_plugins::{answer_to, file, init_lua, pushed, set_plugins};
 use crate::support::*;
 use crate::workspace::{put, workstation};
 
@@ -126,6 +127,29 @@ fn a_shell_runs_the_lua_of_its_type_and_outlives_its_mistakes() {
 
     pane.press('b', proto::KeyAction::Press);
     pane.until_heard(b"b");
+}
+
+/// It is the new code's to do, and not the copy's that makes way.
+#[test]
+fn a_types_key_pressed_while_its_plugin_loads_again_is_told_once() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("counter", &counter("pressed"))]), &Value::Null);
+    make_of_type(&mut control, "first", "user.counter");
+    let mut pane = Listening::of_type(&daemon, "user.counter", &serde_json::json!({}));
+    until_called(&mut pane, "pressed 0");
+
+    let disk = HeldFile::new(&daemon, "slow");
+    let mut slow = init_lua("zeno.fs.read('~/slow')");
+    slow.files.push(file("panes/counter.lua", &counter("counted")));
+    let asked = control.send(set_plugins(vec![slow], &Value::Null));
+    disk.until_read();
+    pane.take("cmd+j");
+    disk.release();
+    assert_eq!(answer_to(&mut control, asked).outcome(), Outcome::Done);
+    until_called(&mut pane, "counted 1");
+    pane.take("cmd+j");
+    until_called(&mut pane, "counted 2");
 }
 
 /// It has the source of a type that Zeno's own code is, and is not one.

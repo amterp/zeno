@@ -34,7 +34,7 @@ pub(crate) fn init_lua(init: &str) -> PushedPlugin {
     }
 }
 
-fn set_plugins(plugins: Vec<PushedPlugin>, settings: &Value) -> proto::request::Service {
+pub(super) fn set_plugins(plugins: Vec<PushedPlugin>, settings: &Value) -> proto::request::Service {
     session(S::SetPlugins(SetPlugins {
         plugins,
         settings_json: if settings.is_null() { String::new() } else { settings.to_string() },
@@ -553,7 +553,7 @@ fn busy_with_a_built_in_plugin() -> Daemon {
     daemon
 }
 
-fn answer_to(control: &mut Control, id: u64) -> proto::Answer {
+pub(super) fn answer_to(control: &mut Control, id: u64) -> proto::Answer {
     loop {
         match control.next_message(zeno_harness::PATIENCE).expect("the push is answered") {
             proto::control_message::Message::Answer(answer) if answer.id == id => return answer,
