@@ -348,3 +348,19 @@ fn a_timer_may_begin_a_load() {
     typed.end_program(0, &said("done"));
     assert_eq!(typed.log(), "done;");
 }
+
+#[test]
+fn a_pane_that_closes_as_a_handler_is_kept_ends_its_programs() {
+    let mut typed = typed(
+        "keys = {
+           ['cmd+j'] = function(view) view:load('one', function() run('git') end) end,
+           ['cmd+k'] = function(view) note(view, 'late') end,
+         }",
+    );
+    typed.key("cmd+j");
+    assert!(typed.bench.host.next_exec().is_some());
+    typed.shown().gone = true;
+    typed.key("cmd+k");
+    typed.bench.advance(Duration::from_secs(1));
+    assert_eq!(typed.bench.host.next_exec(), None, "its program is stopped");
+}
