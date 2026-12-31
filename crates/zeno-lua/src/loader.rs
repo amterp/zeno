@@ -184,7 +184,7 @@ impl PluginSource {
             manifest: Manifest::user(),
             manifest_toml: None,
             layer: Layer::User,
-            files: read_user_files(&init)?,
+            files: read_user_files(&init, path.is_dir())?,
             replaces: Vec::new(),
             repository: String::new(),
         };
@@ -239,7 +239,10 @@ impl PluginSource {
 /// no `init.lua`. Then the `tests/*.lua` beside it, for `zeno plugin test`. Nothing else, since
 /// `init.lua` usually sits in Zeno's home, whose other directories hold no code of the user
 /// plugin's.
-fn read_user_files(init: &Path) -> Result<BTreeMap<String, String>, LoadError> {
+fn read_user_files(
+    init: &Path,
+    may_lack_init: bool,
+) -> Result<BTreeMap<String, String>, LoadError> {
     let directory = init.parent().filter(|parent| !parent.as_os_str().is_empty());
     let directory = directory.unwrap_or(Path::new("."));
     let named = |prefix: &str, path: PathBuf| {
@@ -251,7 +254,7 @@ fn read_user_files(init: &Path) -> Result<BTreeMap<String, String>, LoadError> {
         found => found.map_err(|error| unreadable(&directory.join("tests"), &error))?,
     };
     let has_types = directory.join("panes").is_dir();
-    let needs_init = !has_types || init.is_file();
+    let needs_init = !(may_lack_init && has_types) || init.is_file();
     let paths = needs_init
         .then(|| ("init.lua".to_string(), init.to_path_buf()))
         .into_iter()

@@ -159,6 +159,21 @@ to tidy up, and relied on it also running as the daemon stopped.
       zeno.store:set(pane, text)
     end
 
+### An operation's name cannot look like a pane's
+
+**What changed:** the code of a pane's type names operations too, and Zeno keeps those apart as
+`view:<pane>/<name>`. A plugin's own operation can no longer have a name of that form.
+
+**Who is affected:** plugins with an operation whose name begins with `view:` and has a `/` after it.
+
+**What to do:** give it another name.
+
+    -- before
+    pane:compact({ operation = "view:" .. pane.id .. "/tidy" })
+
+    -- after
+    pane:compact({ operation = "tidy:" .. pane.id })
+
 ## 0.40.0
 
 ### Fifteen harnesses are no longer recognized

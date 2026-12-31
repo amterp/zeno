@@ -1279,7 +1279,8 @@ watch (5.5), and every read a handler makes sees the records as they stand after
 Where a plugin is turned off for a pane (`enabled = false` in that pane's settings), the runtime
 delivers it no event about that pane and no watch runs for it, and it cancels whatever the plugin
 has queued for that pane that has not started. Two kinds are held and delivered when the plugin is
-turned on again: `intent.ended` for what had already started, and tracked answers (5.9).
+turned on again: `intent.ended` for what had already started, and tracked answers (5.9). The code of a
+pane's type is not turned off by another pane's settings, and hears how its own calls end at once.
 
 The workstation also publishes workspace observations. A shell echo of the same focus leaves
 the focus identity unchanged. A new daemon or a handoff seeds observation from its initial state.

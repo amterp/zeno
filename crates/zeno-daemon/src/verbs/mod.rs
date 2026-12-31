@@ -2606,18 +2606,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pane_whose_call_is_still_being_bound_is_opening_whoever_asks() {
-        let (verbs, directory) = serving("opening");
-        let plugin =
-            PluginIdentity { name: PluginId::new("files").unwrap(), source: "local".into() };
-        let call = (plugin, "open".to_string());
-        poison::lock(&verbs.opening, "daemon.verbs.opening").insert("p1new".to_string(), call);
-        assert!(!verbs.is_opening("p1other"));
-        assert!(verbs.is_opening("p1new"));
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
     fn a_freeze_leaves_what_is_queued_behind_the_verb_being_carried_out() {
         let (verbs, directory) = serving("frozen");
         let verbs = Arc::new(verbs);

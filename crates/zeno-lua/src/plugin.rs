@@ -1399,9 +1399,20 @@ fn unnamed_operation(now_ms: u64) -> String {
     format!("#{:016x}", RandomState::new().hash_one(now_ms))
 }
 
+/// The name a plugin gives an operation, which is none that a pane's could have.
+fn own_name(what: &str, operation: String) -> mlua::Result<String> {
+    if pane_of_operation(&operation).is_some() {
+        return Err(wrong(format!(
+            "{what}: Zeno names the operations of a pane's code like {operation:?}, so begin yours \
+             with something else than `view:`"
+        )));
+    }
+    Ok(operation)
+}
+
 fn operation_arg(what: &str, operation: &Value) -> mlua::Result<String> {
     match operation {
-        Value::String(operation) => Ok(operation.to_string_lossy()),
+        Value::String(operation) => own_name(what, operation.to_string_lossy()),
         other => Err(wrong(format!(
             "{what}: expected the operation's name, and was given a {}",
             other.type_name()
@@ -4195,6 +4206,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 Opts::new(&what, &opts)?
             };
             let operation = opts.string("operation")?;
+            let operation = operation.map(|name| own_name(&what, name)).transpose()?;
             let awaits = {
                 let said = opts.said("await")?;
                 let state = this.state();
