@@ -502,6 +502,8 @@ mod tests {
         let source = PluginSource::from_path(&home).unwrap();
         assert_eq!(source.files["init.lua"], "", "types need no init.lua");
         assert!(source.files.contains_key("panes/shell.lua"));
+        let refused = PluginSource::from_path(&home.join("typo.lua")).unwrap_err().0;
+        assert!(refused.contains("typo.lua"), "{refused}");
         let refused = PluginSource::from_path(&home.join("notes")).unwrap_err().0;
         assert!(refused.contains("so it is no plugin"), "{refused}");
         std::fs::remove_dir_all(&home).unwrap();

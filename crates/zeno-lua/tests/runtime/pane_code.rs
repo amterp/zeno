@@ -710,3 +710,17 @@ fn the_code_of_a_plugin_that_loads_again_does_nothing_more() {
     late.tell(Told::Open { args, fields, focus: None, size: None });
     assert_eq!(typed.bench.host.recorded().submissions.len(), 1, "the new code opens it");
 }
+
+#[test]
+fn a_plugin_cannot_name_an_operation_as_a_pane_s_are_named() {
+    let mut bench = Bench::running(
+        "zeno.on('pane.opened', function(event)
+           print(pcall(zeno.intent, 'view:report/refresh'))
+           print(pcall(zeno.intent, 'view:report'))
+         end)",
+    );
+    bench.pane("shell");
+    let printed = bench.printed();
+    assert!(printed[0].starts_with("false") && printed[0].contains("view:"), "{printed:?}");
+    assert!(printed[1].starts_with("true"), "{printed:?}");
+}
