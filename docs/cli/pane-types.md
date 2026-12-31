@@ -1,5 +1,8 @@
 # Using a pane by its type
 
+This page is about panes whose type somebody else wrote. `zeno docs pane-type-guide` builds a type of your
+own from an empty directory.
+
 Every pane has a type. Zeno ships `terminal`, `canvas` and `conversation`, and a plugin may add its
 own, such as a file browser. A plugin's type can declare what other panes, agents and scripts may use:
 **fields** to read, **methods** to run, and **events** to wait for. `zeno window --json` gives each

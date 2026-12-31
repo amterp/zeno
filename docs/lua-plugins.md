@@ -715,8 +715,8 @@ keys = {
 - **Each stretch between two waits is kept or undone by itself**, and `changed` and `title` follow each. The other
   functions of the type run while it waits, so read `view.fields` again afterwards.
 - Eight may wait at a time, and a pane may hold 100 loads and tasks. File calls are made one at a time.
-- A load or a task that a key started may ask the person, and so may what it starts. Until the Zeno window can
-  show such a question, it is answered as one that nobody could be asked.
+- A load or a task that a key started may ask the person, and so may what it starts. The
+  question is shown over the pane.
 - A load, a task or a method has the CPU of one handler between two waits, and 1 s over all of them.
 - When the code stops, all of them end. After a handoff that failed they go on: a program that was waited for has
   ended with the reason `handoff`.

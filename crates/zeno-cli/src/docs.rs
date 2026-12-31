@@ -48,6 +48,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/cli/pane-types.md"),
     },
     Topic {
+        name: "pane-type-guide",
+        about: "writing a pane type in Lua, from an empty directory",
+        text: include_str!("../../../docs/cli/pane-type-guide.md"),
+    },
+    Topic {
         name: "msg",
         about: "agents posting to each other, being woken, and the unread guard",
         text: include_str!("../../../docs/cli/msg.md"),

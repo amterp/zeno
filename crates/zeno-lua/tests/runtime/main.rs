@@ -11,6 +11,7 @@ mod exec;
 mod forwards;
 mod fs;
 mod groups;
+mod guide;
 mod harness;
 mod hostile;
 mod identity;

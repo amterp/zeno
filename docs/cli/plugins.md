@@ -22,6 +22,9 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   `~/.zeno/tour/`. Each demo waits for you to press its button on the card. The tour closes the
   agent, helper and canvas when you leave their step, pause, or close the window.
 
+A plugin can also define kinds of pane, in its `panes/`. `zeno docs pane-type-guide` builds one from an
+empty directory.
+
 Your own plugins are the `init.lua` beside `config.toml`, which is the plugin named `user` and can
 `require` any other `.lua` file beside it by its name (`require("helpers")` for `helpers.lua`), and
 each directory with a `plugin.toml` in the `plugins/` beside it, which replaces a built-in plugin of

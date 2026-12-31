@@ -4594,6 +4594,24 @@ fn plugin_status_parses_its_sort_keys() {
 
 #[cfg(test)]
 #[test]
+fn the_commands_in_the_pane_type_guide_are_ones_zeno_takes() {
+    let guide = include_str!("../../../docs/cli/pane-type-guide.md");
+    let commands: Vec<&str> =
+        guide.lines().filter_map(|line| line.strip_prefix("    zeno ")).collect();
+    assert!(!commands.is_empty());
+    for command in commands {
+        // Only what is between double quotes keeps its spaces.
+        let words = command.split('"').enumerate().flat_map(|(at, part)| {
+            if at % 2 == 1 { vec![part] } else { part.split_whitespace().collect() }
+        });
+        if let Err(error) = Cli::try_parse_from(std::iter::once("zeno").chain(words)) {
+            panic!("zeno {command}: {error}");
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn every_core_command_is_reserved_on_the_daemon() {
     let command = Cli::command();
     let actual: std::collections::BTreeSet<_> = command

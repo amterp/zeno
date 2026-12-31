@@ -1,0 +1,205 @@
+# Writing a pane type
+
+A pane type is a kind of pane that you write in Lua: a shell with keys and commands of its own. It can
+remember things through a restart, and other panes, agents and scripts can use it from outside. This
+page builds one from an empty directory. You need to know a little Lua, and nothing about how Zeno works.
+
+`zeno docs pane-types` is about using a pane by its type. `zeno docs plugins` has everything else a
+plugin can do, and the reference of every call.
+
+The example is `desk.tests`: a shell that runs a project's tests when you press ⌘⌃R, shows the result in
+its title, and tells whoever is waiting for it.
+
+## 1. Make the plugin
+
+A type belongs to a plugin, and a plugin is a directory with a `plugin.toml`. Yours go in
+`~/.zeno/plugins/`. Make `~/.zeno/plugins/desk/`, with this in it:
+
+```toml
+# plugin.toml
+name = "desk"
+version = "1.0.0"
+api = "0.14"
+summary = "Panes for my projects."
+```
+
+`name` has to be the directory's name. `api` is the oldest version of Zeno's Lua API that the plugin
+runs on, and pane types came with 0.14.
+
+## 2. Make a type
+
+Each file in the plugin's `panes/` is one type, and returns one table that describes it. This is
+`panes/tests.lua`, so the type is `desk.tests`:
+
+```lua
+-- panes/tests.lua
+return {
+  content = "shell",
+
+  args = { command = { type = "string", default = "make test" } },
+
+  title = function(view) return "tests" end,
+}
+```
+
+- `content = "shell"` says that the pane holds a shell, like any terminal.
+- `args` is what the pane is made with. This one has a default, so it can be left out.
+- `title` gives the pane's title, which is shown beside its name. Every function of a type gets `view`, which stands for the one pane
+  that it runs in.
+
+Check the plugin, and open a pane:
+
+    zeno plugin check ~/.zeno/plugins/desk
+    zeno pane new --type desk.tests "command=cargo test"
+
+Zeno loads a plugin again when you save one of its files, and the panes that are open get the new code.
+Their shells go on running.
+
+## 3. Remember something
+
+`view.fields` holds what the pane remembers. Zeno saves it, so it is there again after a restart, a
+reload and a reopen. Each field is declared with a type, and with a default unless it is `optional`.
+
+A field must have a value once `open` has ended. `open` is the function that runs first, each time the
+code starts.
+
+```lua
+-- panes/tests.lua
+return {
+  content = "shell",
+
+  args = { command = { type = "string", default = "make test" } },
+
+  fields = {
+    command = { type = "string", optional = true },
+    result  = { type = "enum", values = { "none", "passed", "failed" }, default = "none" },
+  },
+
+  open = function(view, args)
+    view.fields.command = view.fields.command or args.command
+  end,
+
+  title = function(view) return "tests: " .. view.fields.result end,
+}
+```
+
+**`open` prefers the field to the argument.** It gets the arguments the pane was made with every time,
+and by then the field may hold something newer.
+
+For what can be worked out again, such as a list that was read from disk, use `view.scratch`. It is a
+plain table, and nothing in it is saved.
+
+## 4. Do something when a key is pressed
+
+`keys` gives a function for each key. In a shell, choose keys with ⌘ in them: a plain letter would never
+reach the shell again.
+
+Running tests takes a while, and a key's function may not wait: the next key would have to wait with it.
+So it starts a **task**, which may, and returns at once.
+
+```lua
+-- panes/tests.lua
+local function run_tests(view)
+  local ran = zeno.exec({ "sh", "-c", view.fields.command }, {
+    cwd = zeno.pane(view.pane).directory,
+    timeout_ms = 300000,
+  })
+  view.fields.result = ran.ok and "passed" or "failed"
+  view:emit("finished", { passed = ran.ok })
+  return ran.ok
+end
+
+return {
+  content = "shell",
+
+  args = { command = { type = "string", default = "make test" } },
+
+  fields = {
+    command = { type = "string", optional = true },
+    result  = { type = "enum", values = { "none", "passed", "failed" }, default = "none" },
+  },
+
+  events = { finished = { passed = "bool" } },
+
+  open = function(view, args)
+    view.fields.command = view.fields.command or args.command
+  end,
+
+  title = function(view) return "tests: " .. view.fields.result end,
+
+  keys = {
+    ["cmd+ctrl+r"] = function(view)
+      view:task("tests", function() run_tests(view) end)
+    end,
+  },
+
+  methods = {
+    run = {
+      args = {},
+      run = function(view) return { passed = run_tests(view) } end,
+    },
+  },
+}
+```
+
+- `zeno.exec` runs a program and waits for it. `cwd` is the directory it runs in, here the one the shell
+  is in. A program is ended after 30 seconds unless `timeout_ms` says longer, and five minutes is the most.
+- `view:task("tests", ...)` runs one task of that name at a time. Pressing the key twice runs the tests
+  twice, one after the other. `view:load` is the other kind: a new load drops the one before, which is
+  right for showing something and wrong for doing something.
+- `view:emit` announces one of the type's `events`.
+- **If a function fails, everything it did is undone**, and the pane says what went wrong.
+
+## 5. Use it from outside
+
+The file above also has a **method**, which others can call. An agent can now run the tests in this pane
+and read the answer, and a script can wait for the next run. For a pane called `otter`:
+
+    zeno pane describe otter
+    zeno pane call otter run
+    zeno pane get otter result
+    zeno pane next-event otter finished --timeout 10m
+
+A method may wait, as a task may. What it returns is what the caller gets.
+
+## 6. Test it
+
+A file in the plugin's `tests/` tests it with no daemon and no window. Programs do not really run: the
+test says how each one ends.
+
+```lua
+-- tests/tests.lua
+local t = require("zeno.test")
+
+t.case("the key runs the tests and says how they ended", function()
+  local pane = t.open_type("desk.tests", { args = { command = "cargo test" } })
+  t.eq(t.view(pane).title, "tests: none")
+
+  t.exec_fixture{ at = "5s", exit_code = 1 }
+  t.key(pane, "cmd+ctrl+r")
+  t.eq(t.view(pane).fields.result, "none")
+
+  t.advance("5s")
+  t.eq(t.view(pane).title, "tests: failed")
+  t.eq(t.view(pane).events, { { name = "finished", value = { passed = false } } })
+end)
+
+t.case("a restart remembers the command and the result", function()
+  local pane = t.open_type("desk.tests", { args = { command = "cargo test" } })
+  t.exec_fixture{}
+  t.eq(t.call(pane, "run").ended, "done")
+
+  t.restart()
+  t.eq(t.view(pane).fields, { command = "cargo test", result = "passed" })
+end)
+```
+
+    zeno plugin test ~/.zeno/plugins/desk
+
+## When something is wrong
+
+- **The type is not there.** `zeno plugin status desk` says whether the plugin loaded, and names the
+  file and line of a mistake. While a file is broken, open panes keep their shells.
+- **A key does nothing.** Zeno's own shortcuts and those in your `config.toml` go first.
+  `zeno pane describe otter` marks a key that they hide.
+- **To see what a type is doing**, call `zeno.log.info("something")` in it and read `zeno plugin logs desk`.
