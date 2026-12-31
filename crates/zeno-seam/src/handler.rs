@@ -6042,8 +6042,12 @@ fn reload_config(asked: proto::ReloadConfig) -> Response {
         return Response::ok();
     }
     let absent = may_be_absent && matches!(std::path::Path::new(&path).try_exists(), Ok(false));
-    let read =
-        if absent { Some(config::Config::default()) } else { read_config(&path, Reading::Reload) };
+    let read = if absent {
+        session::problems::clear_problem(CONFIG_PROBLEM, "absent");
+        Some(config::Config::default())
+    } else {
+        read_config(&path, Reading::Reload)
+    };
     let Some(config) = read else {
         if asked.wait_for_plugins {
             return Response::failure(format!("could not read the configuration at {path}"));
