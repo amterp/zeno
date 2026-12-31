@@ -17,6 +17,7 @@ use crate::plugin_isolation::HeldFile;
 use crate::pushed_plugins::{
     answer_to, before_it_reads_the_code, file, init_lua, pushed, set_plugins,
 };
+use crate::reopen::{close, reopened};
 use crate::support::*;
 use crate::workspace::{put, workstation};
 
@@ -195,11 +196,27 @@ fn a_types_key_pressed_after_a_handoff_waits_for_the_plugins() {
     pane.take("cmd+j");
     pane.press('a', proto::KeyAction::Press);
     pane.until_heard(b"a");
-    assert_eq!(record(&snapshot(&mut pane.control), "keys").title, "pressed 0");
+    assert_eq!(record(&snapshot(&mut pane.control), "keys").type_title, "pressed 0");
     std::fs::remove_file(&hold).unwrap();
     until_called(&mut pane, "pressed 1");
     pane.take("cmd+j");
     until_called(&mut pane, "pressed 2");
+}
+
+#[test]
+fn a_reopened_shell_keeps_its_title_when_its_type_is_gone() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("counter", &counter("pressed"))]), &Value::Null);
+    make_of_type(&mut control, "p1", "user.counter");
+    let title = |control: &mut Control| record(&snapshot(control), "p1").type_title.clone();
+    until("the pane to have its title", || title(&mut control) == "pressed 0", ());
+
+    close(&mut control, "p1");
+    pushed(&mut control, vec![init_lua("")], &Value::Null);
+    refused_until(&mut control, "user.counter", "no pane type");
+    reopened(&mut control, "p1", "t2");
+    assert_eq!(title(&mut control), "pressed 0");
 }
 
 /// It has the source of a type that Zeno's own code is, and is not one.
