@@ -883,7 +883,7 @@ impl Held {
         let restarts = self.notice.is_none() && self.fault.as_ref().is_some_and(|it| it.restarts);
         let said = self.said().map(|said| Row {
             right: if restarts { Row::dim(rows_input::RESTARTS).spans } else { Vec::new() },
-            ..Row::dim(said)
+            ..Row::plain(said)
         });
         self.drawing.set_notice(said);
     }
