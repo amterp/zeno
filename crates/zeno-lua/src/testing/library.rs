@@ -437,6 +437,15 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "latest_calls",
+        lua.create_function(move |lua, ()| {
+            let calls = with(lua, &this, |harness| Ok(harness.latest_calls()))?;
+            json_to_lua(lua, &calls)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "pane_type",
         lua.create_function(move |lua, (pane, spec): (Value, Value)| {
             let pane = reference(lua, "t.pane_type", &pane)?;

@@ -125,6 +125,7 @@ pub struct Recorded {
     pub pane_rows: BTreeMap<String, super::pane_text::PaneRows>,
     /// What `zeno.pane.describe` and `zeno.pane.get` find, by pane ID.
     pub pane_types: BTreeMap<String, super::pane_type::PaneType>,
+    pub latest_calls: Vec<crate::host::LatestCall>,
     /// The logs `zeno.msg.history` finds, by group. A group with none has an empty one.
     pub group_logs: BTreeMap<String, super::group_log::GroupLog>,
     /// The SSH forwards `zeno.forward.list` finds. None for a daemon that holds no SSH links.
@@ -206,6 +207,7 @@ impl Default for Recorded {
             canvases: BTreeMap::new(),
             pane_rows: BTreeMap::new(),
             pane_types: BTreeMap::new(),
+            latest_calls: Vec::new(),
             group_logs: BTreeMap::new(),
             forwards: Some(Vec::new()),
             canvas_screenshots: BTreeMap::new(),
@@ -657,6 +659,12 @@ impl Host for RecordingHost {
 
     fn describe_pane(&self, pane: &str) -> Result<Json, Reason> {
         Ok(self.typed(pane)?.described(pane))
+    }
+
+    fn call_latest(&self, call: crate::host::LatestCall) -> Result<(), Reason> {
+        self.typed(&call.pane)?;
+        self.recorded().latest_calls.push(call);
+        Ok(())
     }
 
     fn pane_fields(&self, pane: &str, field: Option<&str>) -> Result<Json, Reason> {

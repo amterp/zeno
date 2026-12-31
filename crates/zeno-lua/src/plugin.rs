@@ -2237,15 +2237,20 @@ fn send_intent(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Inten
     })
 }
 
-fn call_intent(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
-    let args = match opts.take("args") {
-        None => JsonMap::new(),
-        Some(Json::Object(args)) => args,
+/// The arguments a method is given by name.
+fn method_args(what: &str, given: Option<Json>) -> mlua::Result<JsonMap> {
+    match given {
+        None | Some(Json::Null) => Ok(JsonMap::new()),
+        Some(Json::Object(args)) => Ok(args),
         Some(_) => {
-            let why = format!("{}: the arguments are a table with their names as keys", opts.what);
-            return Err(wrong(why));
+            Err(wrong(format!("{what}: the arguments are a table with their names as keys")))
         }
-    };
+    }
+}
+
+fn call_intent(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+    let args = opts.take("args");
+    let args = method_args(&opts.what, args)?;
     Ok(Intent::Call {
         pane,
         method: opts.required("method")?,
@@ -4233,6 +4238,17 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 Ok(read) => Ok((Value::Table(pane_read_table(lua, &read)?), Value::Nil)),
                 Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
             }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "call_latest",
+        located(lua, move |lua, (pane, method, args): (String, String, Value)| {
+            let what = "zeno.pane.call_latest";
+            let args = method_args(what, Some(json_arg(what, &args)?))?;
+            let call = crate::host::LatestCall { pane, method, args, through: Vec::new() };
+            done_or_reason(lua, this.env.host().call_latest(call))
         })?,
     )?;
 

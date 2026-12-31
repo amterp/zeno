@@ -1,11 +1,11 @@
 //! The verb `call`: a method of a pane's type, run by the code that runs in the pane. It ends when
 //! that code says so, or is stopped.
 
-use std::collections::BTreeSet;
-use std::sync::{Arc, Weak};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use serde_json::Value as Json;
-use zeno_core::diagnostics::log;
+use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_lua::command::read_params;
 use zeno_lua::declaration::{Method, check_message};
@@ -62,12 +62,119 @@ pub(super) fn carry(
     }
 }
 
+/// Runs a method in a pane that follows another, on whichever machine runs it, and tells nobody how
+/// it ended. A newer call replaces one that has not begun (`docs/pane-types.md`, section 4.4).
+pub(crate) fn latest(shared: &Shared, pane: &str, call: Call) -> Result<(), Reason> {
+    let verbs = shared.plugins.verbs();
+    verbs.latest.keep_or_run(pane, call, |call| latest_in(shared, pane, call))
+}
+
+/// What the daemon keeps of the calls that [`latest`] is asked for.
+#[derive(Debug, Default)]
+pub(super) struct LatestCalls {
+    /// Panes that have an id and are not made yet, each with the newest call that waits for it.
+    opening: Mutex<BTreeMap<String, Option<Call>>>,
+    /// The panes, methods and reasons that a dropped call was logged for.
+    logged: Mutex<BTreeSet<(String, String, Reason)>>,
+}
+
+impl LatestCalls {
+    fn opening(&self) -> MutexGuard<'_, BTreeMap<String, Option<Call>>> {
+        poison::lock(&self.opening, "daemon.verbs.opening")
+    }
+
+    /// Keeps the newest call for `pane` until [`LatestCalls::opened`]. Said before anybody hears of
+    /// the pane's id.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no type opens a pane yet"))]
+    fn opens(&self, pane: &str) {
+        self.opening().insert(pane.to_string(), None);
+    }
+
+    /// The pane is there, or could not be made, and `run` gets the call that waited for it.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no type opens a pane yet"))]
+    fn opened(&self, pane: &str, run: impl FnOnce(Call)) {
+        let mut opening = self.opening();
+        if let Some(call) = opening.remove(pane).flatten() {
+            run(call);
+        }
+    }
+
+    fn keep_or_run(
+        &self,
+        pane: &str,
+        call: Call,
+        run: impl FnOnce(Call) -> Result<(), Reason>,
+    ) -> Result<(), Reason> {
+        let mut opening = self.opening();
+        match opening.get_mut(pane) {
+            Some(waiting) => {
+                *waiting = Some(call);
+                Ok(())
+            }
+            // Still under the lock, so that one that waited for the pane never runs after a newer.
+            None => run(call),
+        }
+    }
+
+    /// Whether this is the first call to be dropped for the pane, the method and the reason. A pane
+    /// that follows another calls at the pace of a held key, and each would log the same.
+    fn is_news(&self, pane: &str, method: &str, reason: Reason) -> bool {
+        let mut logged = poison::lock(&self.logged, "daemon.verbs.latest_logged");
+        logged.insert((pane.to_string(), method.to_string(), reason))
+    }
+}
+
+fn latest_in(shared: &Shared, pane: &str, call: Call) -> Result<(), Reason> {
+    if shared.lock().runs(pane) {
+        return latest_here(shared, pane, &call);
+    }
+    let reaching = shared.api.linked.holding(pane).ok_or(Reason::NoPane)?;
+    super::far::send_latest(shared, &reaching.peer.name, pane, call)
+}
+
+/// [`latest`] for a pane this daemon runs.
+pub(super) fn latest_here(shared: &Shared, pane: &str, call: &Call) -> Result<(), Reason> {
+    let (reason, why) = match checked(shared, pane, call) {
+        Ok((view, call)) => {
+            view.call_latest(call);
+            return Ok(());
+        }
+        Err(refused) => refused,
+    };
+    if shared.plugins.verbs().latest.is_news(pane, &call.method, reason) {
+        log::warn(
+            "verb.latest_call_dropped",
+            fields! {
+                "pane" => pane,
+                "method" => &call.method,
+                "reason" => reason.as_str(),
+                "why" => why,
+                "impact" => "the pane does not follow the one that called it. This is said once for \
+                             the pane, the method and the reason",
+                "check" => "the plugin that calls `zeno.pane.call_latest`",
+            },
+        );
+    }
+    Err(reason)
+}
+
 fn begin(
     shared: &Shared,
     pane: &str,
     call: &Call,
     answered: Answered,
 ) -> Result<Running, (Reason, String)> {
+    let (view, call) = checked(shared, pane, call)?;
+    let id = view.call(call, answered).map_err(|why| (Reason::Cannot, why))?;
+    Ok(Running { view: Arc::downgrade(&view), id })
+}
+
+/// The view to run `call` in and the call as the method takes it, or why it cannot run.
+fn checked(
+    shared: &Shared,
+    pane: &str,
+    call: &Call,
+) -> Result<(Arc<View>, Call), (Reason, String)> {
     no_loop(pane, &call.through)?;
     let Some(typed) = shared.lock().typed(pane) else {
         return Err((Reason::NoPane, format!("no pane {pane} is open")));
@@ -88,9 +195,7 @@ fn begin(
             check_message("What the method is given", &Json::Object(args.clone())).map(|()| args)
         })
         .map_err(|why| (Reason::Invalid, format!("{why}. {}", takes(method))))?;
-    let id =
-        view.call(Call { args, ..call.clone() }, answered).map_err(|why| (Reason::Cannot, why))?;
-    Ok(Running { view: Arc::downgrade(view), id })
+    Ok((Arc::clone(view), Call { args, ..call.clone() }))
 }
 
 /// Refuses a call to a pane that waits, itself or through others, for this call to end.
@@ -133,6 +238,7 @@ fn ending_of(end: CallEnd, revision: String) -> Ending {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pane_view::JsonMap;
 
     #[test]
     fn a_call_back_to_a_pane_that_waits_for_it_is_refused_however_many_are_between() {
@@ -144,6 +250,40 @@ mod tests {
         assert_eq!(refused("viewer", &["list"]), None);
         assert_eq!(refused("list", &["list", "viewer"]), Some(Reason::CallLoop));
         assert_eq!(refused("list", &["list", "viewer", "notes"]), Some(Reason::CallLoop));
+    }
+
+    #[test]
+    fn a_pane_that_is_opening_gets_the_newest_call_once_it_is_there() {
+        let calls = LatestCalls::default();
+        let shows = |line: u64| Call {
+            method: "show".into(),
+            args: JsonMap::from_iter([("line".to_string(), line.into())]),
+            caller: None,
+            through: Vec::new(),
+        };
+        let mut ran = Vec::new();
+        calls.opens("viewer");
+        for line in 1..=3 {
+            let kept = calls.keep_or_run("viewer", shows(line), |_| panic!("it is not there yet"));
+            assert_eq!(kept, Ok(()));
+        }
+        calls.opened("viewer", |call| ran.push(call));
+        calls.opened("viewer", |call| ran.push(call));
+        let run = calls.keep_or_run("viewer", shows(4), |call| {
+            ran.push(call);
+            Err(Reason::NoPane)
+        });
+        assert_eq!(run, Err(Reason::NoPane));
+        assert_eq!(ran, [shows(3), shows(4)]);
+    }
+
+    #[test]
+    fn a_dropped_call_is_logged_once_for_its_pane_method_and_reason() {
+        let calls = LatestCalls::default();
+        assert!(calls.is_news("viewer", "show", Reason::CallLoop));
+        assert!(!calls.is_news("viewer", "show", Reason::CallLoop));
+        assert!(calls.is_news("viewer", "show", Reason::Invalid));
+        assert!(calls.is_news("list", "show", Reason::CallLoop));
     }
 
     #[test]

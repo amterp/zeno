@@ -18,7 +18,7 @@
 //! holds it throughout ([`Verbs::step`]), and the lock on [`State`] only to make its change, so
 //! that a thread holding the session's lock can take that one and never wait on a disk.
 
-mod calling;
+pub(crate) mod calling;
 pub(crate) mod canvas;
 mod carry;
 mod far;
@@ -795,6 +795,7 @@ pub(crate) struct Verbs {
     /// Stopped after a handoff succeeded, so the thread carries out nothing more.
     handed_over: AtomicBool,
     outbox: far::Outbox,
+    latest: calling::LatestCalls,
     workspace: workspace::Worker,
     /// Held by the thread while it carries one job out, so a freeze can wait for it.
     carrying: Mutex<()>,
@@ -824,6 +825,7 @@ impl Verbs {
             frozen: AtomicBool::new(false),
             handed_over: AtomicBool::new(false),
             outbox: far::Outbox::default(),
+            latest: calling::LatestCalls::default(),
             workspace: workspace::Worker::default(),
             carrying: Mutex::new(()),
             round: Round::default(),

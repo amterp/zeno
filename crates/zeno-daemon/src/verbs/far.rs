@@ -31,6 +31,7 @@ use zeno_verbs::{
 
 use super::{Admitted, By, Held, Job, Verbs};
 use crate::messages::{self, peer::Link};
+use crate::pane_view::Call;
 use crate::session::Shared;
 
 /// A try as it arrived over a link, in this machine's names.
@@ -264,6 +265,28 @@ fn field_since() -> &'static [(String, u32)] {
         let pairs = said.split(',').filter_map(|pair| pair.split_once('='));
         pairs.filter_map(|(field, minor)| Some((field.to_string(), minor.parse().ok()?))).collect()
     })
+}
+
+/// Sends a call that [`super::calling::latest`] was asked for to the machine that runs its pane.
+pub(super) fn send_latest(
+    shared: &Shared,
+    machine: &str,
+    pane: &str,
+    call: Call,
+) -> Result<(), Reason> {
+    let link = link(shared, machine).ok_or(Reason::Unreachable)?;
+    if link.speaks.minor < proto::version::PEER_PANE_TYPES {
+        return Err(Reason::PeerTooOld);
+    }
+    let frame = Frame::LatestCall(verb_try::Call {
+        pane: pane.to_string(),
+        method: call.method,
+        args_json: serde_json::Value::Object(call.args).to_string(),
+        caller: call.caller,
+        through: call.through,
+    });
+    send_on(shared, &link, frame, "latest_call", &UseId(String::new()));
+    Ok(())
 }
 
 /// The try as it is sent to `peer`, which speaks protocol 1.`speaks`.
@@ -655,6 +678,13 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Link, frame: Frame) {
                 };
                 send_ended(shared, &told);
             }
+        }
+        Frame::LatestCall(asked) => {
+            let Ok(args) = serde_json::from_str(&asked.args_json) else { return };
+            let (caller, through) = (asked.caller, asked.through);
+            let call = Call { method: asked.method, args, caller, through };
+            // Dropped with a word in the log when it cannot run, since nobody waits for it.
+            let _ = super::calling::latest_here(shared, &asked.pane, &call);
         }
         Frame::VerbCancel(cancel) => verbs.queue(Job::CancelArrived(Arrival {
             use_id: UseId(cancel.use_id),

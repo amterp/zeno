@@ -84,6 +84,11 @@ pub trait Host: Send + Sync {
     fn pane_fields(&self, _pane: &str, _field: Option<&str>) -> Result<Json, Reason> {
         Err(Reason::NoPane)
     }
+    /// Runs a method in a pane that follows another, and tells nobody how it ended. A newer call for
+    /// the pane replaces one that has not begun. The reason is why it was dropped at once.
+    fn call_latest(&self, _call: LatestCall) -> Result<(), Reason> {
+        Err(Reason::NoPane)
+    }
     /// A page of a group's log, in this daemon's names. The reason is `no_group` for a group
     /// nobody knows, and `unreachable` or `peer_too_old` for one kept on another machine.
     fn history(&self, _asked: &HistoryAsked) -> Result<zeno_api::Page, Reason> {
@@ -1528,6 +1533,17 @@ pub fn msg_answered(plugin: &PluginIdentity, answer: &BannerAnswer, at_ms: u64) 
         answered = answered.with("reply", reply.as_str());
     }
     answered
+}
+
+/// What `zeno.pane.call_latest` asks for.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LatestCall {
+    pub pane: String,
+    pub method: String,
+    pub args: JsonMap,
+    /// The panes whose methods led to this call, the first one first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub through: Vec<String>,
 }
 
 /// Whom an `adopt` gives a new parent.

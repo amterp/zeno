@@ -963,6 +963,7 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             Some(
                 frame @ (Frame::VerbTry(_)
                 | Frame::VerbCancel(_)
+                | Frame::LatestCall(_)
                 | Frame::VerbAdmitted(_)
                 | Frame::VerbEnded(_)),
             ) => {

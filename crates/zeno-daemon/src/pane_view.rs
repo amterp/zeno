@@ -115,6 +115,7 @@ struct Held {
     waiting: Option<Vec<String>>,
     /// Whether they wait on, after the start, for those the daemon handing over still holds.
     behind_predecessor: bool,
+    latest: Latest,
 }
 
 /// As many keys as wait for a type that is being started, so that one held down cannot fill the
@@ -144,6 +145,22 @@ pub(crate) struct ViewOf {
     pub(crate) reports: Reports,
 }
 
+/// What [`View::call_latest`] was asked for.
+#[derive(Debug, Default)]
+struct Latest {
+    running: Option<u64>,
+    waiting: Option<Call>,
+}
+
+fn tell_latest(held: &mut Held) {
+    let Some(code) = held.code.clone().filter(|_| held.latest.running.is_none()) else { return };
+    let Some(call) = held.latest.waiting.take() else { return };
+    held.calls.last_id += 1;
+    let id = held.calls.last_id;
+    held.latest.running = Some(id);
+    code.tell(Told::Call { id, call });
+}
+
 impl View {
     /// A view with no code running yet.
     pub(crate) fn new(of: ViewOf) -> Arc<View> {
@@ -171,6 +188,7 @@ impl View {
                 calls: OpenCalls::default(),
                 waiting: None,
                 behind_predecessor: false,
+                latest: Latest::default(),
             }),
         })
     }
@@ -243,6 +261,7 @@ impl View {
                 if !held.behind_predecessor {
                     held.tell_waiting_keys();
                 }
+                tell_latest(&mut held);
                 log::info(
                     "daemon.type.started",
                     fields! { "pane" => &self.pane, "type" => &self.identity.name, "run" => run },
@@ -416,6 +435,15 @@ impl View {
         Ok(id)
     }
 
+    /// Runs a method of the type for whoever follows with this pane and wants no answer. One runs at
+    /// a time. While it does, or while no code runs, the newest call waits and replaces the one that
+    /// did.
+    pub(crate) fn call_latest(&self, call: Call) {
+        let mut held = self.held();
+        held.latest.waiting = Some(call);
+        tell_latest(&mut held);
+    }
+
     /// Asks the code to end a call early. It decides how the call ends, and one that has ended is
     /// left as it is.
     pub(crate) fn cancel_call(&self, id: u64) {
@@ -524,6 +552,17 @@ impl View {
     }
 
     fn answer(&self, held: &mut Held, Answer { id, end }: Answer) {
+        if held.latest.running == Some(id) {
+            held.latest.running = None;
+            if let CallEnd::Refused(why) | CallEnd::Unknown(why) = end {
+                log::info(
+                    "daemon.type.latest_failed",
+                    fields! { "pane" => &self.pane, "type" => &self.identity.name, "why" => why },
+                );
+            }
+            tell_latest(held);
+            return;
+        }
         let Some(answered) = held.calls.waiting.remove(&id) else {
             log::warn(
                 "daemon.type.answer_unasked",
@@ -604,6 +643,7 @@ impl Held {
 
     fn stop(&mut self) {
         self.run += 1;
+        self.latest.running = None;
         if let Some(code) = self.code.take() {
             code.tell(Told::Closing);
         }
@@ -759,6 +799,38 @@ mod tests {
         assert_eq!(heard.ends(), [], "a cancel leaves the end to the code");
         assert!(code.update(answer(first, CallEnd::Refused("Canceled.".into()))));
         assert_eq!(heard.ends(), [CallEnd::Refused("Canceled.".into())]);
+    }
+
+    #[test]
+    fn of_calls_that_only_follow_the_newest_runs_once_the_one_before_it_ends() {
+        let heard = Heard::start();
+        let code = heard.started.recv().unwrap();
+        let shows = |line: u64| Call {
+            method: "show".into(),
+            args: JsonMap::from_iter([("line".to_string(), line.into())]),
+            caller: None,
+            through: Vec::new(),
+        };
+        let told = || -> Vec<(u64, Call)> {
+            let told = heard.told.try_iter().filter_map(|told| match told {
+                Told::Call { id, call } => Some((id, call)),
+                _ => None,
+            });
+            told.collect()
+        };
+        for line in 0..200 {
+            heard.view.call_latest(shows(line));
+        }
+        let first = told();
+        assert_eq!(first.iter().map(|(_, call)| call.clone()).collect::<Vec<_>>(), [shows(0)]);
+        assert!(code.update(answer(first[0].0, CallEnd::Refused("No such line.".into()))));
+        let last = told();
+        assert_eq!(last.iter().map(|(_, call)| call.clone()).collect::<Vec<_>>(), [shows(199)]);
+
+        heard.view.call_latest(shows(200));
+        heard.view.stop();
+        assert_eq!(told(), [], "it waits for the code to run again");
+        assert_eq!(heard.ends(), [], "nobody is told how one ended");
     }
 
     #[test]

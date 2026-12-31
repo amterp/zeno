@@ -27,9 +27,23 @@ zeno.on("pane.type_event", { scope = "all" }, function(ev)
 end)
 "#;
 
-/// A daemon with the test types and a plugin that writes down what it hears of them.
-fn hearing() -> Daemon {
-    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", HEARS)];
+/// Holds the counter of each pane it hears of, then adds to it at the pace of a held key.
+const FOLLOWS: &str = r#"
+local begun = {}
+zeno.on("pane.type_event", { scope = "all" }, function(ev)
+  if begun[ev.pane] then return end
+  begun[ev.pane] = true
+  local _, unknown = zeno.pane.call_latest(ev.pane, "subtract")
+  zeno.pane.call_latest(ev.pane, "subtract")
+  local taken = zeno.pane.call_latest(ev.pane, "hold")
+  for by = 1, 200 do zeno.pane.call_latest(ev.pane, "add", { by = by }) end
+  zeno.store:set(ev.pane, { taken = taken, unknown = unknown or "sent" })
+end)
+"#;
+
+/// A daemon with the test types and a plugin that listens to them.
+fn listening(plugin: &str) -> Daemon {
+    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", plugin)];
     let binary = env!("CARGO_BIN_EXE_zeno-daemon");
     Daemon::start_with_plugins_and_environment(binary, &[("hears", files)], &[TYPES])
 }
@@ -45,7 +59,7 @@ fn told(client: &mut Api, pane: &str) -> (Option<api::Source>, api::PaneTypeEven
 
 #[test]
 fn a_changed_field_is_told_of_on_this_daemon_and_on_a_linked_one() {
-    let (near, far) = (hearing(), daemon_with(&[TYPES]));
+    let (near, far) = (listening(HEARS), daemon_with(&[TYPES]));
     let mut client = near.api();
     client.subscribe(&[api::Topic::Panes]);
     let _link = crate::linked::link(&near, &far, &mut following(&near), 1);
@@ -391,6 +405,41 @@ fn a_method_outlasts_whoever_stops_waiting_for_it() {
         let again = call(pane, "hold", &none, &format!("{pane}-held"), 0);
         let (outcome, result, _) = called(&mut client, again);
         assert_eq!((outcome, result), (api::Outcome::AlreadySo, 0.into()));
+    }
+}
+
+#[test]
+fn of_calls_that_only_follow_a_pane_the_last_one_runs() {
+    let (near, far) = (listening(FOLLOWS), daemon_with(&[TYPES]));
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes]);
+    let _link = crate::linked::link(&near, &far, &mut near_log, 1);
+    let far_machine = crate::api_linked::identity(&far);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
+
+    let mut client = near.api();
+    for (daemon, pane, unknown) in [(&near, "here", "no_method"), (&far, "there", "sent")] {
+        make(&mut daemon.connect(), typed(pane, "test.counter"));
+        let saved = saved_when(&near, "hears", "the plugin to have called", |saved| {
+            !saved["global"][pane].is_null()
+        });
+        let said = serde_json::json!({ "taken": true, "unknown": unknown });
+        assert_eq!(saved["global"][pane], said);
+
+        let count = |client: &mut Api| {
+            let Detail::PaneFields(held) = read(client, get(pane, Some("count"))) else { panic!() };
+            serde_json::Value::from(held.fields.unwrap())["count"].clone()
+        };
+        assert_eq!(count(&mut client), 0, "the first call still runs");
+        let release = call(pane, "release", &serde_json::json!({}), &format!("{pane}-release"), 0);
+        assert_eq!(called(&mut client, release).0, api::Outcome::Done);
+        until("the last call to run", || count(&mut client) == 200, ());
+    }
+    for log in [&mut near_log, &mut far_log] {
+        let lines = log.logged_until("verb.latest_call_dropped", zeno_harness::PATIENCE);
+        let dropped = lines.iter().filter(|line| line.line.contains("verb.latest_call_dropped"));
+        assert_eq!(dropped.count(), 1);
     }
 }
 

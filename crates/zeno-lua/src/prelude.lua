@@ -291,6 +291,9 @@ local pane_verbs = setmetatable_({
     if read == nil then return nil, reason end
     return readonly(read, "a pane read")
   end,
+  call_latest = function(reference, method, args)
+    return raw.call_latest(pane_id(reference, "zeno.pane.call_latest"), method, args)
+  end,
   describe = function(reference)
     local described, reason = raw.describe_pane(pane_id(reference, "zeno.pane.describe"))
     if described == nil then return nil, reason end
