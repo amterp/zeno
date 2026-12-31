@@ -399,6 +399,26 @@ fn fields_that_chase_each_other_fail_and_are_named() {
 }
 
 #[test]
+fn a_loop_of_changes_is_blamed_on_who_keeps_changing_them() {
+    let typed = Typed::new(
+        "return { content = 'shell',
+           fields = { a = { type = 'bool', default = false }, z = { type = 'bool', default = false } },
+           changed = {
+             a = function(view) end,
+             z = function(view)
+               view.fields.a, view.fields.z = not view.fields.a, not view.fields.z
+             end,
+           },
+           keys = { ['cmd+j'] = function(view) view.fields.z = true end } }",
+    );
+    for _ in 0..5 {
+        assert!(typed.key("cmd+j").is_some());
+    }
+    let fault = typed.fault().expect("the pane says who is turned off");
+    assert!(fault.starts_with("`changed.z`"), "{fault}");
+}
+
+#[test]
 fn what_a_type_does_not_declare_is_refused() {
     for (does, saying) in [
         ("view.fields.typo = 1", "the type declares no field `typo`, only at"),

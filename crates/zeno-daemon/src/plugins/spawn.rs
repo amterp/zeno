@@ -400,4 +400,16 @@ mod tests {
         let expected = (1..=LINES).map(|line| line.to_string().into_bytes());
         assert!(lines.iter().cloned().eq(expected), "{} lines came", lines.len());
     }
+
+    #[test]
+    fn a_program_that_ended_without_a_word_of_its_start_may_have_run() {
+        let away = SpawnExit {
+            reason: Some("unreachable"),
+            error: Some("The machine was away.".to_string()),
+            ..SpawnExit::default()
+        };
+        let failure = never_started(&away);
+        assert_eq!(failure.reason, "unknown");
+        assert_eq!(failure.error.as_deref(), Some("The machine was away."));
+    }
 }
