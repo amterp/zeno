@@ -28,9 +28,10 @@ use crate::host::{
 };
 use crate::instance::{
     Begin, GONE_WHILE_WAITING, Instance, LinkedBatch, LinkedSettings, Loading, Outgoing, Start,
-    Task, Work, save_now,
+    Task, TypesRead, Work, save_now,
 };
 use crate::loader::{Layer, PluginSource};
+use crate::pane_type::{self, TypeRead};
 use crate::plugin::{self, Captured, Env, Interrupts, Limits, Settled, Shared};
 use crate::prompt::Prompt;
 use crate::store::{Kept, StoreError, Stored};
@@ -484,6 +485,18 @@ const PAUSE_WITHIN: Duration = Duration::from_secs(5);
 /// The same for a daemon that stops, which has every store to save afterwards.
 const STOP_WITHIN: Duration = Duration::from_secs(2);
 
+/// A pane type that a file in a plugin's `panes/` defines.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginType {
+    /// The plugin's name and the type's: `files.browser`.
+    pub name: String,
+    pub plugin: PluginIdentity,
+    /// What it says about itself, or why no pane can run it.
+    pub read: Result<TypeRead, String>,
+    /// Whether the plugin runs, so that a type which cannot be read has a mistake in its own file.
+    pub plugin_runs: bool,
+}
+
 /// A run of an action, a command, a link preview or a script.
 struct Run {
     state: StateId,
@@ -516,6 +529,8 @@ struct Slot {
     source: PluginSource,
     report: LoadReport,
     loaded: Option<Loaded>,
+    /// What its pane types say about themselves. None until they have been read.
+    types: Option<TypesRead>,
     link_rule_problem: Option<String>,
 }
 
@@ -561,6 +576,8 @@ pub struct Runtime {
     place_again: bool,
     /// The budgets in force at the last [`Runtime::load`].
     loaded_under: Limits,
+    /// Moved each time what [`Runtime::pane_types`] gives may have changed.
+    types_revision: u64,
     workstation: bool,
     loaded_as_workstation: bool,
     settings: Settings,
@@ -694,6 +711,7 @@ impl Runtime {
             evaluating: Vec::new(),
             last_eval: 0,
             started_ms,
+            types_revision: 0,
             place_again: false,
             settings: Settings::default(),
             quiesced: false,
@@ -1536,6 +1554,15 @@ impl Runtime {
                     }
                 }
                 Outgoing::Lost { state, dropped } => self.resync_one(state, dropped),
+                Outgoing::Types { state, types } => {
+                    let holds = |slot: &&mut Slot| {
+                        slot.loaded.as_ref().is_some_and(|loaded| loaded.id == state)
+                    };
+                    if let Some(slot) = self.slots.iter_mut().find(holds) {
+                        slot.types = Some(types);
+                        self.types_revision += 1;
+                    }
+                }
                 Outgoing::End { state } => {
                     let holds = |slot: &&Slot| slot.loaded.as_ref().is_some_and(|l| l.id == state);
                     if let Some(id) = self.slots.iter().find(holds).map(|s| s.source.id().clone()) {
@@ -1544,6 +1571,62 @@ impl Runtime {
                 }
             }
         }
+    }
+
+    /// Has the pane types of a plugin read, in Lua states of their own that end with it: a file
+    /// that takes long holds up neither the plugin nor the runtime.
+    fn read_types(&self, plugin: &Arc<Shared>) {
+        if pane_type::files(&plugin.source).next().is_none() {
+            return;
+        }
+        let id = self.env.next_state();
+        let plugin = Arc::clone(plugin);
+        let read = move || {
+            let types = pane_type::read_all(&plugin, id);
+            plugin.env.outbox.put(Outgoing::Types { state: plugin.state_id(), types });
+            None
+        };
+        self.crew.add(id, Seat::ToMake(Box::new(read)));
+        self.crew.post(id, Lane::Event, Work::due());
+    }
+
+    fn types_moved(&mut self, source: &PluginSource) {
+        if pane_type::files(source).next().is_some() {
+            self.types_revision += 1;
+        }
+    }
+
+    pub fn types_revision(&self) -> u64 {
+        self.types_revision
+    }
+
+    /// Every pane type the plugins define, or none while the types of one that just loaded are
+    /// still being read.
+    pub fn pane_types(&self) -> Option<Vec<PluginType>> {
+        let mut types = Vec::new();
+        for slot in &self.slots {
+            let plugin = slot.source.id();
+            for (name, _) in pane_type::files(&slot.source) {
+                let read = match (&slot.report.outcome, &slot.types) {
+                    (LoadOutcome::Loaded { .. }, None) => return None,
+                    (LoadOutcome::Loaded { .. }, Some(types)) => types.get(name)?.clone(),
+                    (LoadOutcome::NotLoaded(reason), _) => Err(format!(
+                        "The plugin `{plugin}` does not run. {}",
+                        reason.explained(plugin)
+                    )),
+                    (LoadOutcome::Failed { error }, _) => {
+                        Err(format!("The plugin `{plugin}` did not load: {error}"))
+                    }
+                };
+                types.push(PluginType {
+                    name: format!("{plugin}.{name}"),
+                    plugin: slot.source.identity(),
+                    read,
+                    plugin_runs: matches!(slot.report.outcome, LoadOutcome::Loaded { .. }),
+                });
+            }
+        }
+        Some(types)
     }
 
     /// Has one plugin that missed events judge everything again.
@@ -1628,6 +1711,8 @@ impl Runtime {
     /// Unloads a plugin that is to load again, which then hears what this copy had not.
     fn make_way(&mut self, index: usize) {
         let Some(Loaded { id, shared }) = self.slots[index].loaded.take() else { return };
+        self.slots[index].types = None;
+        self.types_moved(&shared.source);
         let Taken { instance, mut events } = self.crew.take(id, TAKE_WITHIN);
         if let Some(mut instance) = instance {
             instance.cancel_io("cancelled");
@@ -1698,8 +1783,10 @@ impl Runtime {
         if let Some(mark) = self.loading_mark.as_mut() {
             mark(None);
         }
+        self.types_moved(&source);
         let (outcome, loaded) = match outcome {
             Ok(loaded) => {
+                self.read_types(&loaded.shared);
                 let state = loaded.shared.state();
                 if layer == Layer::Builtin {
                     self.builtin_commands.extend(
@@ -1785,7 +1872,7 @@ impl Runtime {
             outcome,
             shadows,
         };
-        Slot { source, report, loaded, link_rule_problem }
+        Slot { source, report, loaded, types: None, link_rule_problem }
     }
 
     /// The state `plugin` loads on, and where it is kept.

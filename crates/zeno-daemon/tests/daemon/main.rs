@@ -52,6 +52,7 @@ mod lifecycle;
 mod linked;
 mod log;
 mod lua_scripts;
+mod lua_types;
 mod machine_links;
 mod messaging;
 mod migration;

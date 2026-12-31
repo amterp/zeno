@@ -293,6 +293,8 @@ impl Shared {
         };
         // Outside the lock: dropping a state runs what Lua frees.
         drop((removed, instance));
+        // It may have left something for the runtime, and nobody else would say so.
+        (self.wake)();
     }
 }
 

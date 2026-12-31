@@ -4,6 +4,7 @@
 //! for a shell and for a page have no code, and are held here as data, so that a terminal opens
 //! whatever the plugins do.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,7 @@ use zeno_daemon_proto as proto;
 use zeno_lua::command::read_params;
 use zeno_lua::declaration::Declaration;
 use zeno_lua::host::Clock;
+use zeno_lua::runtime::PluginType;
 
 use crate::pane_view::Code;
 
@@ -37,13 +39,21 @@ pub(crate) struct PaneType {
     pub(crate) identity: TypeIdentity,
     pub(crate) declaration: Declaration,
     pub(crate) code: Option<Arc<dyn Code>>,
+    /// Why the type cannot run now. Its declaration is then the last that could be read, so that
+    /// a mistake saved into its file does not hand its keys to the shell.
+    pub(crate) broken: Option<String>,
 }
 
 impl PaneType {
     fn builtin(content: Content) -> Option<PaneType> {
         let proto::PaneType { name, source } = proto::PaneType::builtin(content)?;
         let identity = TypeIdentity { name, source };
-        Some(PaneType { identity, declaration: Declaration::plain(content), code: None })
+        Some(PaneType {
+            identity,
+            declaration: Declaration::plain(content),
+            code: None,
+            broken: None,
+        })
     }
 
     /// The arguments a pane of this type is made with, from what a caller gave.
@@ -55,15 +65,85 @@ impl PaneType {
 /// Every type this daemon knows.
 #[derive(Debug)]
 pub(crate) struct Types {
-    known: Vec<PaneType>,
+    /// Those that are there with no plugin.
+    own: Vec<PaneType>,
+    of_plugins: Vec<PaneType>,
+    /// Why there is no type of a name that a plugin has a file for.
+    refused: BTreeMap<String, String>,
+    /// Whether the plugins have said which types they have. Until then a pane whose type is not
+    /// known waits for it and says nothing.
+    listed: bool,
+}
+
+/// What a pane's type gives it to run.
+pub(crate) type CodeFor = Result<Option<Arc<dyn Code>>, String>;
+
+/// Whether a pane that was given `before` can go on with it now that it would be given `after`.
+pub(crate) fn is_same_code(before: &CodeFor, after: &CodeFor) -> bool {
+    match (before, after) {
+        (Ok(None), Ok(None)) => true,
+        (Ok(Some(before)), Ok(Some(after))) => Arc::ptr_eq(before, after),
+        (Err(before), Err(after)) => before == after,
+        _ => false,
+    }
 }
 
 impl Types {
     /// The types that are there with no plugin loaded.
     pub(crate) fn builtin() -> Types {
         let known = [Content::Shell, Content::Web].into_iter().filter_map(PaneType::builtin);
-        let known = known.chain(crate::test_type::wanted()).collect();
-        Types { known }
+        let own = known.chain(crate::test_type::wanted()).collect();
+        Types { own, of_plugins: Vec::new(), refused: BTreeMap::new(), listed: false }
+    }
+
+    /// These types with `found` in place of those the plugins had before.
+    pub(crate) fn with_plugins(&self, found: Vec<PluginType>) -> Types {
+        let mut types = Types {
+            own: self.own.clone(),
+            of_plugins: Vec::new(),
+            refused: BTreeMap::new(),
+            listed: true,
+        };
+        for PluginType { name, plugin, read, plugin_runs } in found {
+            let identity = TypeIdentity { name, source: plugin.source };
+            match read {
+                Ok(read) => types.of_plugins.push(PaneType {
+                    identity,
+                    declaration: read.declaration,
+                    code: None,
+                    broken: None,
+                }),
+                Err(why) => {
+                    let last = self.find(&identity.name).filter(|last| last.identity == identity);
+                    match last.filter(|_| plugin_runs) {
+                        Some(last) => types.of_plugins.push(PaneType {
+                            identity,
+                            declaration: last.declaration.clone(),
+                            code: None,
+                            broken: Some(why),
+                        }),
+                        None => drop(types.refused.insert(identity.name, why)),
+                    }
+                }
+            }
+        }
+        types
+    }
+
+    /// Why no pane can be made of the type `name` now, when the plugins say.
+    pub(crate) fn refusal(&self, name: &str) -> Option<String> {
+        if let Some(known) = self.find(name) {
+            return known.broken.clone();
+        }
+        let refused = self.refused.get(name).cloned();
+        refused.or_else(|| {
+            (!self.listed && name.contains('.'))
+                .then(|| "The plugins are still loading. Try again in a moment.".to_string())
+        })
+    }
+
+    fn known(&self) -> impl Iterator<Item = &PaneType> {
+        self.own.iter().chain(&self.of_plugins)
     }
 
     /// The type of a pane made with none.
@@ -72,37 +152,42 @@ impl Types {
     }
 
     pub(crate) fn find(&self, name: &str) -> Option<&PaneType> {
-        self.known.iter().find(|known| known.identity.name == name)
+        self.known().find(|known| known.identity.name == name)
     }
 
     /// The names a pane can be made with, for a refusal to list.
     pub(crate) fn names(&self) -> Vec<&str> {
-        self.known.iter().map(|known| known.identity.name.as_str()).collect()
+        self.known().map(|known| known.identity.name.as_str()).collect()
     }
 
     /// The code to run for a pane that was made with `identity` and holds `content`, or why none
     /// can run. A name that now comes from another source or names another content is another
     /// type, whose code does not know this pane's fields.
-    pub(crate) fn code_for(
-        &self,
-        identity: &TypeIdentity,
-        content: Content,
-    ) -> Result<Option<Arc<dyn Code>>, String> {
-        self.provides(identity, content).map(|known| known.code.clone())
+    pub(crate) fn code_for(&self, identity: &TypeIdentity, content: Content) -> CodeFor {
+        let Some(known) = self.provides(identity, content)? else { return Ok(None) };
+        known.broken.clone().map_or_else(|| Ok(known.code.clone()), Err)
     }
 
     /// The chords a pane takes for its type: none when its code cannot run for want of its type.
     /// Code that fails keeps them, so that a broken type's key is not typed into the shell.
     pub(crate) fn keys_for(&self, identity: &TypeIdentity, content: Content) -> Vec<String> {
-        self.provides(identity, content)
-            .map(|known| known.declaration.keys.clone())
-            .unwrap_or_default()
+        let known = self.provides(identity, content).ok().flatten();
+        known.map(|known| known.declaration.keys.clone()).unwrap_or_default()
     }
 
-    fn provides(&self, identity: &TypeIdentity, content: Content) -> Result<&PaneType, String> {
+    /// None while the plugins have not said yet which types they have.
+    fn provides(
+        &self,
+        identity: &TypeIdentity,
+        content: Content,
+    ) -> Result<Option<&PaneType>, String> {
         let name = &identity.name;
         let Some(known) = self.find(name) else {
-            return Err(format!("No plugin provides the pane type {name}."));
+            return match self.refused.get(name) {
+                Some(why) => Err(why.clone()),
+                None if self.listed => Err(format!("No plugin provides the pane type {name}.")),
+                None => Ok(None),
+            };
         };
         if known.identity.source != identity.source {
             return Err(format!(
@@ -118,24 +203,28 @@ impl Types {
                 content.as_str()
             ));
         }
-        Ok(known)
+        Ok(Some(known))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use zeno_lua::host::{PluginId, PluginIdentity};
+    use zeno_lua::pane_type::TypeRead;
+
     use super::*;
 
     fn types() -> Types {
         let identity = TypeIdentity { name: "files.browser".into(), source: "local".into() };
-        let mut types = Types::builtin();
-        types.known.push(PaneType {
+        let mut types = Types { listed: true, ..Types::builtin() };
+        types.of_plugins.push(PaneType {
             identity,
             declaration: Declaration {
                 keys: vec!["cmd+j".into()],
                 ..Declaration::plain(Content::Rows)
             },
             code: None,
+            broken: None,
         });
         types
     }
@@ -173,5 +262,50 @@ mod tests {
         assert!(keys(&identity("files.gone", "local"), Content::Rows).is_empty());
         assert!(keys(&identity("files.browser", "package:a/b"), Content::Rows).is_empty());
         assert!(keys(&identity("files.browser", "local"), Content::Shell).is_empty());
+    }
+
+    fn found(name: &str, read: Result<Declaration, &str>, plugin_runs: bool) -> PluginType {
+        PluginType {
+            name: name.to_string(),
+            plugin: PluginIdentity {
+                name: PluginId::new("files").unwrap(),
+                source: "local".to_string(),
+            },
+            read: read
+                .map(|declaration| TypeRead { declaration, runs_code: true })
+                .map_err(str::to_string),
+            plugin_runs,
+        }
+    }
+
+    #[test]
+    fn a_pane_says_nothing_of_a_missing_type_until_the_plugins_have_said_theirs() {
+        let gone = TypeIdentity { name: "files.gone".into(), source: "local".into() };
+        let types = Types::builtin();
+        assert!(matches!(types.code_for(&gone, Content::Shell), Ok(None)));
+        assert!(types.refusal("files.gone").unwrap().contains("still loading"));
+        let types = types.with_plugins(Vec::new());
+        assert!(types.code_for(&gone, Content::Shell).unwrap_err().contains("No plugin"));
+        assert_eq!(types.refusal("files.gone"), None);
+        assert!(types.find("terminal").is_some());
+    }
+
+    #[test]
+    fn a_type_with_a_mistake_in_its_file_keeps_what_it_declared_while_its_plugin_runs() {
+        let keys = Declaration { keys: vec!["cmd+j".into()], ..Declaration::plain(Content::Shell) };
+        let identity = TypeIdentity { name: "files.shell".into(), source: "local".into() };
+        let good = Types::builtin().with_plugins(vec![found("files.shell", Ok(keys), true)]);
+        let why = "panes/shell.lua:3: unexpected symbol";
+        let broken = good.with_plugins(vec![found("files.shell", Err(why), true)]);
+        assert_eq!(broken.find("files.shell").unwrap().declaration.keys, ["cmd+j"]);
+        assert_eq!(broken.code_for(&identity, Content::Shell).unwrap_err(), why);
+        assert_eq!(broken.refusal("files.shell").unwrap(), why);
+        let still = broken.with_plugins(vec![found("files.shell", Err(why), true)]);
+        assert_eq!(still.find("files.shell").unwrap().declaration.keys, ["cmd+j"]);
+
+        let off = "The plugin `files` does not run.";
+        let off_now = good.with_plugins(vec![found("files.shell", Err(off), false)]);
+        assert!(off_now.find("files.shell").is_none(), "its keys are the shell's again");
+        assert_eq!(off_now.code_for(&identity, Content::Shell).unwrap_err(), off);
     }
 }

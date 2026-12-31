@@ -22,6 +22,7 @@ mod link_rule;
 pub mod loader;
 pub mod operations;
 pub mod pane_events;
+pub mod pane_type;
 mod pattern;
 mod plugin;
 mod plugin_io;

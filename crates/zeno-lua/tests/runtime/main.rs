@@ -19,6 +19,7 @@ mod json;
 mod link_rules;
 mod loading;
 mod pacing;
+mod pane_types;
 mod pane_verbs;
 mod prompts;
 mod sandbox;

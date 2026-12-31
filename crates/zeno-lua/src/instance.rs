@@ -6,7 +6,7 @@
 //! on any thread, and one that is stuck holds up no other.
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -27,7 +27,8 @@ use crate::host::{
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
-use crate::plugin::{self, Env, HandlerWorld, Newest, Phase, Settled, Shared, Suspending};
+use crate::pane_type::TypeRead;
+use crate::plugin::{self, Env, HandlerWorld, Newest, Phase, Role, Settled, Shared, Suspending};
 use crate::plugin_io;
 use crate::plugin_process::{self, ProcessCallback, ProcessCallbackKind};
 use crate::prompt::{MOST_WAITING, Prompt};
@@ -268,7 +269,15 @@ pub(crate) enum Outgoing {
     End {
         state: StateId,
     },
+    /// What the pane types of the plugin that `state` runs say about themselves, by name.
+    Types {
+        state: StateId,
+        types: TypesRead,
+    },
 }
+
+/// Each pane type of a plugin by its name there, or why it is none.
+pub(crate) type TypesRead = BTreeMap<String, Result<TypeRead, String>>;
 
 /// What instances leave for the runtime, in the order they left it.
 #[derive(Default)]
@@ -641,8 +650,9 @@ impl Instance {
         let persisted = store.kept().stored().records.clone();
         let shared = Arc::new(Shared::new(
             id,
+            Role::Plugin,
             Arc::clone(&env),
-            source,
+            Arc::new(source),
             store,
             kept_as,
             settings,

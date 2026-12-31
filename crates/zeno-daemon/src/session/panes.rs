@@ -18,6 +18,7 @@ use zeno_core::pane_type::Content;
 use zeno_core::telemetry::event::PaneEvent;
 use zeno_daemon_client::environment::{BROWSER, WINDOW_SOCKET};
 use zeno_daemon_proto::{self as proto, compaction as thresholds};
+use zeno_lua::runtime::PluginType;
 use zeno_verbs::Expect;
 
 use crate::canvas::{self, Canvas, Document, Failure as CanvasFailure};
@@ -26,7 +27,7 @@ use crate::control::Outbox;
 use crate::messages::LOOK_AGAIN;
 use crate::pane::{CloseAfterTurn, Pane, PaneBody, Process, Turns, Watching};
 use crate::pane_screen::PaneScreen;
-use crate::pane_types::TypeIdentity;
+use crate::pane_types::{TypeIdentity, Types, is_same_code};
 use crate::pane_view::{View, ViewOf};
 use crate::persist;
 use crate::plugins::PluginClock;
@@ -447,6 +448,10 @@ impl Session {
     ) -> Result<(Option<persist::PaneType>, Content), Reply> {
         let nothing_made = |why: String| Reply::refused(format!("{why}; nothing was made"));
         let name = create.r#type.as_deref().unwrap_or(crate::pane_types::Types::unnamed());
+        if let Some(why) = self.types.refusal(name) {
+            let why = why.trim_end_matches('.');
+            return Err(nothing_made(format!("the pane type {name} cannot be used: {why}")));
+        }
         let Some(known) = self.types.find(name) else {
             return Err(nothing_made(format!(
                 "there is no pane type {name:?}: this daemon has {}",
@@ -724,14 +729,44 @@ impl Session {
 
     /// Starts what the type of a pane runs, if anything.
     pub(super) fn start_view(&mut self, index: usize) {
-        let pane = &mut self.panes[index];
+        self.set_type_keys(index);
+        let pane = &self.panes[index];
         let Some((view, content)) = pane.view.clone().zip(pane.record.content()) else { return };
+        view.start(self.types.code_for(view.identity(), content));
+    }
+
+    /// Gives a pane the keys its type declares now.
+    fn set_type_keys(&mut self, index: usize) {
+        let pane = &mut self.panes[index];
+        let Some((view, content)) = pane.view.as_ref().zip(pane.record.content()) else { return };
         let keys = self.types.keys_for(view.identity(), content);
         if replaced(&mut pane.record.type_keys, keys) {
             let record = live_record(pane);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
-        view.start(self.types.code_for(view.identity(), content));
+    }
+
+    /// Takes the types the plugins define now, gives the open panes their keys, and starts the
+    /// code of each one whose type came, changed or went.
+    pub(crate) fn set_plugin_types(&mut self, found: Vec<PluginType>) {
+        let types = self.types.with_plugins(found);
+        let before = std::mem::replace(&mut self.types, types);
+        // A handoff under way starts them all if it fails.
+        if self.views_stopped {
+            return;
+        }
+        for index in 0..self.panes.len() {
+            let pane = &self.panes[index];
+            let Some((view, content)) = pane.view.as_ref().zip(pane.record.content()) else {
+                continue;
+            };
+            let code_of = |types: &Types| types.code_for(view.identity(), content);
+            if !is_same_code(&code_of(&before), &code_of(&self.types)) {
+                self.start_view(index);
+            } else {
+                self.set_type_keys(index);
+            }
+        }
     }
 
     pub(super) fn check_conversation_available(

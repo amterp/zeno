@@ -368,6 +368,8 @@ impl Env {
 pub(crate) enum Phase {
     /// `init.lua` is running, which is when a plugin registers.
     Loading,
+    /// The file of a pane type is running, which gives back the type's table and does nothing else.
+    Declaring,
     Idle,
     Handling,
     /// A `config.changed` listener is running, the one handler that may declare again what
@@ -637,12 +639,22 @@ pub(crate) struct State {
     pub(crate) emitted: Vec<Observation>,
 }
 
+/// What a Lua state runs of its plugin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    /// Its `init.lua`, and what that registers.
+    Plugin,
+    /// The file of a pane type, once, to read what the type declares.
+    Types,
+}
+
 pub(crate) struct Shared {
     id: StateId,
+    pub(crate) role: Role,
     pub(crate) env: Arc<Env>,
     /// The state's number among all that were ever made, by [`Interrupts`].
     born: u64,
-    pub(crate) source: PluginSource,
+    pub(crate) source: Arc<PluginSource>,
     workstation: bool,
     pub(crate) reads_own_holdings: AtomicBool,
     identity: PluginIdentity,
@@ -755,8 +767,9 @@ pub(crate) const PRINTED_BYTES: usize = 1024 * 1024;
 impl Shared {
     pub(crate) fn new(
         id: StateId,
+        role: Role,
         env: Arc<Env>,
-        source: PluginSource,
+        source: Arc<PluginSource>,
         store: Arc<SharedStore>,
         kept_as: PluginIdentity,
         settings: Settled,
@@ -825,6 +838,7 @@ impl Shared {
         let born = env.interrupts().number_state();
         Shared {
             id,
+            role,
             env,
             born,
             source,
@@ -840,6 +854,21 @@ impl Shared {
             state: Mutex::new(state),
             printed: Mutex::new(None),
         }
+    }
+
+    /// Another state of the same plugin, which has the plugin's store and its settings as they
+    /// stand.
+    pub(crate) fn beside(&self, id: StateId, role: Role) -> Shared {
+        Shared::new(
+            id,
+            role,
+            Arc::clone(&self.env),
+            Arc::clone(&self.source),
+            Arc::clone(&self.store),
+            self.kept_as.clone(),
+            self.state().settings.clone(),
+            self.workstation,
+        )
     }
 
     pub(crate) fn id(&self) -> &PluginId {
@@ -2897,6 +2926,9 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     crate::pattern::install(&lua, &charge, shared.env.limits().memory_bytes)?;
 
     let raw = raw_table(&lua, shared)?;
+    if shared.role != Role::Plugin {
+        crate::pane_type::refuse_while_read(&lua, &raw, shared)?;
+    }
     let prelude = lua.load(include_str!("prelude.lua")).set_name("=zeno").set_mode(ChunkMode::Text);
     #[cfg(not(test))]
     prelude.call::<()>(raw)?;

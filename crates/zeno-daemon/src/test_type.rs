@@ -56,6 +56,7 @@ fn test_type(name: &str, declaration: Declaration, run: Run) -> PaneType {
         identity: TypeIdentity { name: name.into(), source: "local".into() },
         declaration,
         code: Some(Arc::new(OnAThread(run))),
+        broken: None,
     }
 }
 

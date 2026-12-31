@@ -230,6 +230,8 @@ struct Worker {
     home: String,
     action_revision: u64,
     group_defaults_revision: u64,
+    /// Which of the plugins' pane types the session has. None until it was told any.
+    types_revision: Option<u64>,
     feed: Arc<Feed>,
     shared: Weak<Shared>,
     builtin: PathBuf,
@@ -438,6 +440,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         home,
         action_revision: 0,
         group_defaults_revision: 0,
+        types_revision: None,
         feed,
         shared,
         builtin,
@@ -1682,7 +1685,21 @@ impl Worker {
         }
     }
 
+    /// Hands the session the pane types the plugins define, once all of them have been read.
+    fn publish_types(&mut self) {
+        let revision = self.runtime.types_revision();
+        if self.types_revision == Some(revision) {
+            return;
+        }
+        let Some(types) = self.runtime.pane_types() else { return };
+        self.types_revision = Some(revision);
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().set_plugin_types(types);
+        }
+    }
+
     fn publish(&mut self, loaded_plugins: bool) {
+        self.publish_types();
         let actions = self.runtime.action_revision();
         let defaults = self.runtime.group_defaults_revision();
         let publish_actions = loaded_plugins || self.action_revision != actions;
@@ -2230,6 +2247,7 @@ end)
             last_status: 0,
             action_revision: 0,
             group_defaults_revision: 0,
+            types_revision: None,
             feed: Arc::clone(&feed),
             shared: Weak::new(),
             builtin,
@@ -2315,6 +2333,7 @@ zeno.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watch"
             last_status: 0,
             action_revision: 0,
             group_defaults_revision: 0,
+            types_revision: None,
             feed: Arc::clone(&feed),
             shared: Weak::new(),
             builtin,

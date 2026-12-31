@@ -271,7 +271,7 @@ impl View {
         };
         let handle = ViewHandle { view: Arc::downgrade(self), run };
         let started = match code {
-            Ok(None) => return,
+            Ok(None) => return self.say(&mut self.held()),
             Ok(Some(code)) => code.start(&self.pane, handle),
             Err(why) => Err(why),
         };
