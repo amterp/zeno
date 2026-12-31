@@ -194,9 +194,9 @@ impl Elsewhere {
     }
 }
 
+/// A program that surely never ran says so itself, so this one may have.
 fn never_started(exit: &SpawnExit) -> IoFailure {
-    let failure = IoFailure::new(exit.reason.unwrap_or("unknown"));
-    IoFailure { error: exit.error.clone(), ..failure }
+    IoFailure { error: exit.error.clone(), ..IoFailure::new("unknown") }
 }
 
 impl State {

@@ -888,6 +888,7 @@ impl Instance {
             // `open` sets up everything itself.
             seen.clone_from(&pane.held().fields);
         }
+        let mut last_to_change = None;
         for round in 0.. {
             let now = pane.held().fields.clone();
             let names = pane.declaration.fields.iter().map(|field| field.name.as_str());
@@ -898,14 +899,14 @@ impl Instance {
             if round == MOST_ROUNDS {
                 let error = format!("these fields keep changing: {}", moved.join(", "));
                 let fault = Fault::wrong(error);
-                let changing = moved.iter().find_map(|name| self.changed_of(name));
-                return Err(match changing {
-                    Some((handler, _)) => Box::new((handler, fault)),
-                    None => at_fault(fault),
-                });
+                return Err(Box::new((last_to_change.unwrap_or_else(|| handler.clone()), fault)));
             }
             for name in moved {
+                let fields = pane.held().fields.clone();
                 self.run_changed(name, &mut ran)?;
+                if pane.held().fields != fields {
+                    last_to_change = ran.last().cloned();
+                }
             }
             seen = now;
         }
