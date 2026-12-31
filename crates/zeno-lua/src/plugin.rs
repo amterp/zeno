@@ -2,7 +2,7 @@
 //! prelude builds `zeno` from (`docs/contracts.md`, section 5).
 
 use std::collections::hash_map::RandomState;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
@@ -35,8 +35,8 @@ use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Cause,
     Clock, Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
     JsonMap, Kind, NewPaneType, Observation, Pane, PanePlacement, PaneRead, PluginId,
-    PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Side, Subject, Tone,
-    TurnBy, World, caps, pane_facts,
+    PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Settings, Side, Subject,
+    Tone, TurnBy, World, caps, pane_facts,
 };
 use crate::instance::Outbox;
 use crate::loader::PluginSource;
@@ -122,6 +122,8 @@ pub(crate) struct Env {
     /// Every store in memory, for the limit on all of them together.
     stores: Mutex<Vec<Weak<SharedStore>>>,
     limits: Mutex<Limits>,
+    /// The settings in force, for what a piece of work reads as it begins.
+    settings: Mutex<Arc<Settings>>,
     captured: Mutex<Option<Captured>>,
     interrupts: Mutex<Arc<Interrupts>>,
 }
@@ -268,6 +270,7 @@ impl Env {
             group_defaults_revision: AtomicU64::new(0),
             stores: Mutex::default(),
             limits: Mutex::new(limits),
+            settings: Mutex::default(),
             captured: Mutex::new(None),
             interrupts: Mutex::default(),
         }
@@ -309,6 +312,14 @@ impl Env {
 
     pub(crate) fn set_limits(&self, limits: Limits) {
         *poison::lock(&self.limits, "plugin.limits") = limits;
+    }
+
+    pub(crate) fn settings(&self) -> Arc<Settings> {
+        Arc::clone(&poison::lock(&self.settings, "plugin.settings_in_force"))
+    }
+
+    pub(crate) fn set_settings(&self, settings: Settings) {
+        *poison::lock(&self.settings, "plugin.settings_in_force") = Arc::new(settings);
     }
 
     pub(crate) fn host(&self) -> &dyn Host {
@@ -625,6 +636,8 @@ pub(crate) struct Shared {
     pub(crate) gate: Arc<Gate>,
     /// Settings the state has yet to take.
     newest: Mutex<Option<Newest>>,
+    /// Runs whose callers were told they failed while the state was stuck. It goes on with none.
+    given_up: Mutex<HashSet<u64>>,
     state: Mutex<State>,
     /// What the plugin printed, when its prints are collected for a caller and not logged.
     printed: Mutex<Option<String>>,
@@ -667,6 +680,15 @@ impl Gate {
             standing = poison::recover(self.changed.wait(standing), "plugin.gate");
         }
         *standing == Standing::GoesOn
+    }
+
+    /// Ends the piece of work in hand when another state has taken this one's place. It unwinds out
+    /// of [`crate::instance::Instance::perform`], since nothing that would follow is this state's
+    /// to do any more: what its handler emitted, what its panes' ends change, its next listener.
+    pub(crate) fn go_on_or_unwind(&self) {
+        if !self.goes_on() {
+            std::panic::resume_unwind(Box::new(TURNED_OFF));
+        }
     }
 
     pub(crate) fn is_left_behind(&self) -> bool {
@@ -787,6 +809,7 @@ impl Shared {
             gate: Arc::default(),
             kept_as,
             newest: Mutex::default(),
+            given_up: Mutex::default(),
             state: Mutex::new(state),
             printed: Mutex::new(None),
         }
@@ -879,6 +902,14 @@ impl Shared {
         }
     }
 
+    pub(crate) fn give_up(&self, run: u64) {
+        self.given_up().insert(run);
+    }
+
+    pub(crate) fn given_up(&self) -> MutexGuard<'_, HashSet<u64>> {
+        poison::lock(&self.given_up, "plugin.given_up")
+    }
+
     pub(crate) fn take_newest(&self) -> Option<Newest> {
         poison::lock(&self.newest, "plugin.settings").take()
     }
@@ -917,14 +948,14 @@ impl Shared {
 
     pub(crate) fn cancel_exec(&self, id: ExecId) {
         if self.state().execs.remove(&id).is_some() {
-            self.env.host().cancel_exec(id);
+            self.env.host().cancel_execs(&[id]);
         }
     }
 
     pub(crate) fn cancel_execs(&self) {
         let jobs = std::mem::take(&mut self.state().execs);
-        for id in jobs.into_keys() {
-            self.env.host().cancel_exec(id);
+        if !jobs.is_empty() {
+            self.env.host().cancel_execs(&jobs.into_keys().collect::<Vec<_>>());
         }
     }
 

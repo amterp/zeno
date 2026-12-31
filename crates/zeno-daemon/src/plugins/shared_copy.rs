@@ -109,8 +109,9 @@ impl Linked {
 
 impl SharedCopy {
     pub(crate) fn world(&self, shared: &Shared, machine: &Machine) -> Arc<World> {
-        let links = shared.peers.speaking(zeno_daemon_proto::version::OLDEST_LINKED);
         let mut kept = poison::lock(&self.kept, "daemon.plugin.workspace_copy");
+        // Read under the lock, or a reader that waited for it would put back links that had changed.
+        let links = shared.peers.speaking(zeno_daemon_proto::version::OLDEST_LINKED);
         let before = self.parts_made.load(Ordering::Relaxed);
         // One of the daemon's locks at a time, each let go before the next is taken.
         self.renew(

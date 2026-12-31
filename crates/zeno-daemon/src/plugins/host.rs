@@ -166,8 +166,8 @@ impl Host for DaemonHost {
         self.exec.submit(plugin, id, exec)
     }
 
-    fn cancel_exec(&self, id: ExecId) {
-        self.exec.cancel(id);
+    fn cancel_execs(&self, ids: &[ExecId]) {
+        self.exec.cancel(ids);
     }
 
     fn spawn(

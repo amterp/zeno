@@ -22,8 +22,8 @@ use crate::convert::map_to_lua;
 use crate::crew::StateId;
 use crate::diagnostics::slow_handler_threshold;
 use crate::host::{
-    BannerAnswer, ExecId, ExecResult, JsonMap, Kind, Observation, PluginId, PluginIdentity,
-    ProcessEvent, ProcessId, Publication, SpawnExit, Subject, World, ending_of,
+    BannerAnswer, ExecId, ExecResult, JsonMap, Kind, Observation, PanePlacement, PluginId,
+    PluginIdentity, ProcessEvent, ProcessId, Publication, SpawnExit, Subject, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
@@ -32,7 +32,7 @@ use crate::plugin_io;
 use crate::plugin_process::{self, ProcessCallback, ProcessCallbackKind};
 use crate::prompt::{MOST_WAITING, Prompt};
 use crate::runtime::{
-    Call, HANDING_OVER, Outcome, Ran, describe, fields, impact_of, is_memory_error,
+    Call, HANDING_OVER, Outcome, Ran, describe, fields, impact_of, is_memory_error, settle_pane,
 };
 use crate::store::SharedStore;
 use crate::watch::Watch;
@@ -134,6 +134,14 @@ impl Work {
     /// handler that waits, so that the state its plugin loads next can do it.
     pub(crate) fn is_for_any_state(&self) -> bool {
         matches!(self.0, Task::Batch { .. } | Task::Emitted { .. } | Task::Answers { .. })
+    }
+}
+
+impl Work {
+    /// Whether it is [`Work::due`].
+    #[must_use]
+    pub fn is_due(&self) -> bool {
+        matches!(self.0, Task::Due)
     }
 }
 
@@ -488,6 +496,8 @@ pub(crate) struct LinkedBatch {
 pub(crate) enum LinkedSettings {
     /// As the plugin's own settings have them.
     AsHeld,
+    /// To be read as the batch begins, since they may change while it waits for the plugin.
+    ToRead,
     Now(Arc<JsonMap>),
     /// They do not pass the plugin's checks, so it is off for the pane.
     Refused,
@@ -523,6 +533,25 @@ impl LinkedBatch {
         } else {
             world.panes.push(Arc::new(pane));
         }
+    }
+
+    /// Reads the settings for where the pane is now, by those in force now.
+    fn read_settings(&mut self, env: &Env, source: &PluginSource) {
+        if !matches!(self.settings, LinkedSettings::ToRead) {
+            return;
+        }
+        let placement = PanePlacement::from(&self.pane.record);
+        let Some(mut tables) = env.host().linked_pane_settings(&placement) else {
+            self.settings = LinkedSettings::AsHeld;
+            return;
+        };
+        let in_force = env.settings();
+        in_force.filter_linked_settings(&mut tables);
+        let empty = JsonMap::new();
+        let id = source.id().as_str();
+        let root = in_force.plugins.get(id).map_or(&empty, |settings| &settings.root);
+        self.settings = settle_pane(source, root, tables.get(id).unwrap_or(&empty))
+            .map_or(LinkedSettings::Refused, |settings| LinkedSettings::Now(Arc::new(settings)));
     }
 
     /// The settings read for this batch, when they were and `pane` is the one it is about.
@@ -570,6 +599,8 @@ pub struct Instance {
     /// The world as watches compare it within one delivery, read when first wanted.
     world: OnceCell<Arc<World>>,
     linked_batch: Option<LinkedBatch>,
+    /// The piece of work in hand declared defaults for groups, which the runtime's owner publishes.
+    declared: bool,
     local_fact_reports: Vec<Arc<zeno_api::Pane>>,
 }
 
@@ -658,6 +689,7 @@ impl Instance {
             firing: HashMap::new(),
             waiting: HashMap::new(),
             parked: Vec::new(),
+            declared: false,
             reconfiguring: false,
             emitted: 0,
             chain: 0,
@@ -708,6 +740,7 @@ impl Instance {
         self.take_newest_settings();
         self.emitted = 0;
         self.chain = 0;
+        self.declared = false;
         match work.0 {
             Task::Batch { observations, linked } => self.hear(&observations, linked),
             Task::Emitted { observation, chain, linked } => {
@@ -736,7 +769,11 @@ impl Instance {
             }
             Task::Due => self.run_due(),
             Task::Passed(token) => drop(token),
-            Task::Start(start) => self.start(*start),
+            Task::Start(start) => {
+                if !self.shared.given_up().contains(&start.run) {
+                    self.start(*start);
+                }
+            }
             Task::Answer { prompt, run, reply, may_ask, can_wait } => {
                 self.answer(prompt, run, reply, may_ask, can_wait);
             }
@@ -763,7 +800,7 @@ impl Instance {
     /// Whether what the instances made for others waits for the runtime to carry it on.
     #[must_use]
     pub fn left_something(&self) -> bool {
-        !self.env.outbox.is_empty()
+        self.declared || !self.env.outbox.is_empty()
     }
 
     /// Has the runtime tell the plugin that `dropped` events never reached it.
@@ -773,6 +810,10 @@ impl Instance {
 
     /// Stops the plugin after a panic while it ran, which leaves its state in no known order.
     pub fn panicked(&mut self) {
+        // Not a panic: the state ended its work by unwinding, and another stands in its place.
+        if self.shared.gate.is_left_behind() {
+            return;
+        }
         self.env.interrupts().ran(self.shared.born());
         if self.stop_all_work("Zeno failed while running it".to_string()) {
             let source = &self.shared.source;
@@ -824,7 +865,10 @@ impl Instance {
     /// Runs the listeners of each observation, and says whether one was a resync.
     fn run_listeners(&mut self, observations: &[Observation], linked: Option<LinkedBatch>) -> bool {
         self.world.take();
-        self.linked_batch = linked;
+        self.linked_batch = linked.map(|mut batch| {
+            batch.read_settings(&self.env, &self.shared.source);
+            batch
+        });
         for report in observations.iter().filter_map(|event| event.pane_after.as_ref()) {
             if !self.local_fact_reports.last().is_some_and(|last| Arc::ptr_eq(last, report)) {
                 self.local_fact_reports.push(Arc::clone(report));
@@ -1034,7 +1078,9 @@ impl Instance {
         match self.linked_batch.as_ref().and_then(|batch| batch.settings_of(pane)) {
             Some(LinkedSettings::Now(settings)) => plugin::enabled(settings),
             Some(LinkedSettings::Refused) => false,
-            Some(LinkedSettings::AsHeld) | None => settings.enabled_for(pane),
+            Some(LinkedSettings::AsHeld | LinkedSettings::ToRead) | None => {
+                settings.enabled_for(pane)
+            }
         }
     }
 
@@ -1516,7 +1562,7 @@ impl Instance {
             LinkedSettings::Now(settings) => {
                 Some((batch.pane.record.pane.clone(), Arc::clone(settings)))
             }
-            LinkedSettings::AsHeld | LinkedSettings::Refused => None,
+            LinkedSettings::AsHeld | LinkedSettings::ToRead | LinkedSettings::Refused => None,
         });
         let world = match handler {
             Handler::Listener(..) if self.linked_batch.is_some() => {
@@ -1560,6 +1606,7 @@ impl Instance {
         let result = step();
         let cpu = self.env.clock.thread_cpu().saturating_sub(started_cpu);
         interrupts.ran(shared.born());
+        shared.gate.go_on_or_unwind();
         let now = self.env.clock.monotonic();
 
         self.note_handler_step(handler, cpu);
@@ -1578,6 +1625,7 @@ impl Instance {
         };
         if declared {
             self.env.group_defaults_revision.fetch_add(1, Ordering::SeqCst);
+            self.declared = true;
         }
         self.emit(emitted);
         // Turned off, not broken: the handler is not charged a failure.
@@ -2195,6 +2243,10 @@ impl Instance {
     }
 
     fn resume(&mut self) {
+        let given_up = std::mem::take(&mut *self.shared.given_up());
+        for run in given_up {
+            drop(self.unpark(run));
+        }
         let spawns = std::mem::take(&mut self.shared.state().handed_off_spawns);
         for callback in spawns {
             let exit = SpawnExit { reason: Some("handoff"), ..SpawnExit::default() };
@@ -2284,6 +2336,9 @@ impl Instance {
         let Parked { waits: Waits::Prompt(prompt), mut running } = self.parked.remove(at) else {
             return;
         };
+        if self.shared.given_up().contains(&run) {
+            return;
+        }
         running.can_wait = can_wait;
         let answer = prompt.asks.accepts(reply);
         self.step(running, answer, may_ask);
@@ -2574,14 +2629,13 @@ fn signed(nanos: u128) -> i128 {
 /// Saves a plugin's store for one of its own states. One that was left behind saves nothing, since
 /// the file is another's now.
 fn save_own(shared: &Shared) -> bool {
-    if !shared.gate.goes_on() {
-        return true;
-    }
-    let saving = shared.store().saving();
-    if shared.gate.is_left_behind() {
-        return true;
-    }
-    write_store(shared, &saving)
+    let saved = {
+        let saving = shared.store().saving();
+        shared.gate.go_on_or_unwind();
+        write_store(shared, &saving)
+    };
+    shared.gate.go_on_or_unwind();
+    saved
 }
 
 /// Saves a plugin's store, and says whether it could. On failure a schedule made since the last

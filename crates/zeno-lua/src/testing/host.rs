@@ -548,8 +548,10 @@ impl Host for RecordingHost {
         poison::lock(&self.execs, "plugin.test.exec").submit(id, exec, self.clock.monotonic())
     }
 
-    fn cancel_exec(&self, id: ExecId) {
-        poison::lock(&self.execs, "plugin.test.exec").waiting.retain(|(job, _, _)| *job != id);
+    fn cancel_execs(&self, ids: &[ExecId]) {
+        poison::lock(&self.execs, "plugin.test.exec")
+            .waiting
+            .retain(|(job, _, _)| !ids.contains(job));
     }
 
     fn spawn(

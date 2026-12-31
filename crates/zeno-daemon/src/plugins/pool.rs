@@ -48,6 +48,8 @@ pub(super) fn seed() -> Option<u64> {
 struct Resting {
     instance: Instance,
     dues: Dues,
+    /// What is due has been queued and has yet to run.
+    due_queued: bool,
 }
 
 /// A piece of work, which a test that waits for the daemon to be done waits for too.
@@ -234,8 +236,9 @@ impl Shared {
     }
 
     fn run(self: &Arc<Self>, job: Job<StateId, Resting, Piece>) {
-        let Job { id, state: Resting { mut instance, .. }, work: Piece { work, counted }, dropped } =
-            job;
+        let Job { id, state, work: Piece { work, counted }, dropped } = job;
+        let Resting { mut instance, due_queued, .. } = state;
+        let due_queued = due_queued && !work.is_due();
         counted.here();
         RUNS.set(Some((Arc::clone(self), id)));
         // A panic stops the plugin it happened in. The hook has logged it.
@@ -251,10 +254,11 @@ impl Shared {
         let due_ns = self.due_ns(dues);
         let (removed, is_sooner) = {
             let mut held = self.held();
-            let removed = held.schedule.rest(id, Resting { instance, dues });
+            let removed = held.schedule.rest(id, Resting { instance, dues, due_queued });
             let is_sooner = removed.is_none()
                 && due_ns
-                    .is_some_and(|due| held.told_due_ns.is_none_or(|told| due + SOONER_NS < told));
+                    .is_some_and(|due| held.told_due_ns.is_none_or(|told| due + SOONER_NS < told))
+                && !due_queued;
             self.rest.notify_all();
             self.staff(&mut held);
             (removed, is_sooner)
@@ -290,7 +294,8 @@ impl Pool {
     /// The state at rest that was due first, or is due next, and when.
     fn soonest(&self, held: &Held) -> Option<(StateId, i128)> {
         let due = held.schedule.at_rest();
-        due.filter_map(|(id, resting)| Some((id, self.0.due_ns(resting.dues)?)))
+        due.filter(|(_, resting)| !resting.due_queued)
+            .filter_map(|(id, resting)| Some((id, self.0.due_ns(resting.dues)?)))
             .min_by_key(|(_, due_ns)| *due_ns)
     }
 
@@ -308,7 +313,7 @@ impl Pool {
 impl Crew for Pool {
     fn add(&mut self, id: StateId, instance: Instance) {
         let dues = instance.dues();
-        self.0.held().schedule.add(id, Resting { instance, dues });
+        self.0.held().schedule.add(id, Resting { instance, dues, due_queued: false });
     }
 
     fn post(&mut self, id: StateId, lane: Lane, work: Work) {
@@ -352,8 +357,7 @@ impl Crew for Pool {
             return;
         }
         if let Some((_, resting)) = held.schedule.at_rest_mut().find(|(each, _)| *each == id) {
-            // Looked at again once it has run.
-            resting.dues = Dues::default();
+            resting.due_queued = true;
         }
         self.queue(&mut held, id, Lane::Event, Work::due());
     }

@@ -1070,6 +1070,10 @@ impl Worker {
             }
             ToWorker::ConnectionClosed(connection) => self.connection_closed(connection),
             ToWorker::Stop { save } => {
+                // What waits for a plugin still runs, so by the settings as they are now.
+                if self.phase == Phase::Serving {
+                    self.reconfigure();
+                }
                 self.runtime.stop_io();
                 if save {
                     self.save_everything();

@@ -186,7 +186,8 @@ pub trait Host: Send + Sync {
         Err(IoFailure::new("exec_unavailable"))
     }
 
-    fn cancel_exec(&self, _id: ExecId) {}
+    /// Cancels programs that run or wait, all of them before another starts in the place of one.
+    fn cancel_execs(&self, _ids: &[ExecId]) {}
 
     fn spawn(
         &self,

@@ -226,3 +226,74 @@ fn a_plugin_loaded_again_while_stuck_hears_what_its_old_code_had_not() {
         saved["global"]["opened:work"] == true
     });
 }
+
+/// A handler whose last act is the call it is stuck in, so none of its Lua runs after that.
+#[test]
+fn what_a_stuck_plugins_old_code_emitted_reaches_nobody_once_it_is_replaced() {
+    const INIT: &str = r#"
+zeno.on("pane.opened", function(ev)
+  if ev.pane ~= "stick" then return end
+  zeno.emit("late", "read", {})
+  zeno.fs.read("~/late")
+end)
+"#;
+    const LISTENER: &str = r#"
+zeno.on("plugin.late.late.read", function() zeno.store:set("told", true) end)
+zeno.on("pane.opened", function(ev) zeno.store:set("opened:" .. ev.pane, true) end)
+"#;
+    let manifest = "name = \"late\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
+    let listener = "name = \"listener\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
+    let daemon = Daemon::start_with_plugins(
+        env!("CARGO_BIN_EXE_zeno-daemon"),
+        &[
+            ("late", &[("plugin.toml", manifest), ("init.lua", INIT)]),
+            ("listener", &[("plugin.toml", listener), ("init.lua", LISTENER)]),
+        ],
+    );
+    let disk = HeldFile::new(&daemon, "late");
+    let mut control = daemon.connect();
+    make(&mut control, create("stick", in_new_tab("t1")));
+    disk.until_read();
+    plugins(&mut control, S::DisablePlugin(DisablePlugin { name: "late".into(), all_user: false }));
+    plugins(&mut control, S::EnablePlugin(EnablePlugin { name: "late".into() }));
+
+    disk.release();
+    // The old code ends in its own time, and is to be done before the pane that comes next.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    make(&mut control, create("work", in_new_tab("t2")));
+    let saved = saved_when(&daemon, "listener", "it to hear of the pane", |saved| {
+        saved["global"]["opened:work"] == true
+    });
+    assert_eq!(saved["global"].get("told"), None);
+}
+
+/// Its caller was told that it failed, and may have asked the new daemon or this one again.
+#[test]
+fn an_action_that_waited_for_a_stuck_plugin_does_not_run_once_a_handoff_has_failed() {
+    let init = format!(
+        "{}{}",
+        STUCK_INIT.replace("NAME", "stuck"),
+        "zeno.action(\"act\", { title = \"Act\" }, function() zeno.store:set(\"acted\", true) end)"
+    );
+    let manifest = "name = \"stuck\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
+    let mut daemon = Daemon::start_with_plugins_and_environment(
+        env!("CARGO_BIN_EXE_zeno-daemon"),
+        &[("stuck", &[("plugin.toml", manifest), ("init.lua", &init)])],
+        &[("ZENO_DAEMON_HANDOFF_FAULT", "exit-before-ready")],
+    );
+    let disk = HeldFile::new(&daemon, "stuck");
+    let mut api = daemon.api();
+    make(&mut daemon.connect(), create("stick", in_new_tab("t1")));
+    disk.until_read();
+    api.send(run_action("stuck.act", None, None));
+    // Time for the action to reach the plugin's queue. Nothing tells of that.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+
+    assert_eq!(daemon.replace(None).outcome(), proto::Outcome::Refused);
+    disk.release();
+    make(&mut daemon.connect(), create("work", in_new_tab("t2")));
+    let saved = saved_when(&daemon, "stuck", "the stuck plugin to go on", |saved| {
+        saved["global"]["opened:work"] == true
+    });
+    assert_eq!(saved["global"].get("acted"), None);
+}

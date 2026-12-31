@@ -4,13 +4,16 @@
 use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use sha2::{Digest, Sha256};
+use zeno_core::diagnostics::poison;
 use zeno_lua::host::{PluginId, PluginIdentity, PluginStore};
 use zeno_lua::store::{StoreError, Stored};
 
 use crate::persist;
+
+const FILES: &str = "daemon.plugins.files";
 
 /// Clones share what is unwritten, so the worker can retry it while the runtime holds the store.
 #[derive(Debug, Clone)]
@@ -19,25 +22,25 @@ pub(crate) struct FilePluginStore {
     /// What a handoff carried that could not be written: the only copy, so it is what a load
     /// reads, and a handoff carries, until it or a later save of that plugin is written.
     unwritten: Arc<Mutex<HashMap<PluginIdentity, Vec<u8>>>>,
+    /// Shared by plugins that save, each its own file, and held alone by what writes again the
+    /// states above, which would otherwise replace a newer save.
+    files: Arc<RwLock<()>>,
 }
 
 impl FilePluginStore {
     pub(crate) fn in_directory(directory: PathBuf) -> FilePluginStore {
-        FilePluginStore { directory, unwritten: Arc::new(Mutex::new(HashMap::new())) }
+        FilePluginStore { directory, unwritten: Arc::default(), files: Arc::default() }
     }
 
     /// Writes again what a handoff carried and could not be written, keeping what still fails.
     pub(crate) fn retry_unwritten(&self) -> Result<(), StoreError> {
+        let _alone = poison::write(&self.files, FILES);
         let unwritten = self.unwritten().clone();
         let mut failed = Vec::new();
         for (plugin, bytes) in unwritten {
             match self.write(&plugin, &bytes) {
                 Ok(()) => {
-                    let mut kept = self.unwritten();
-                    // A save of something newer may have landed meanwhile and taken its place.
-                    if kept.get(&plugin) == Some(&bytes) {
-                        kept.remove(&plugin);
-                    }
+                    self.unwritten().remove(&plugin);
                 }
                 Err(error) => failed.push(error.to_string()),
             }
@@ -51,7 +54,7 @@ impl FilePluginStore {
     }
 
     fn unwritten(&self) -> std::sync::MutexGuard<'_, HashMap<PluginIdentity, Vec<u8>>> {
-        zeno_core::diagnostics::poison::lock(&self.unwritten, "daemon.plugins.unwritten")
+        poison::lock(&self.unwritten, "daemon.plugins.unwritten")
     }
 
     fn path(&self, plugin: &PluginIdentity) -> PathBuf {
@@ -121,6 +124,7 @@ impl PluginStore for FilePluginStore {
     }
 
     fn save(&self, plugin: &PluginIdentity, stored: &Stored) -> Result<(), StoreError> {
+        let _shared = poison::read(&self.files, FILES);
         self.write(plugin, &stored.encode())?;
         self.unwritten().remove(plugin);
         Ok(())

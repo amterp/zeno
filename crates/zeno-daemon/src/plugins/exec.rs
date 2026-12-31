@@ -187,14 +187,10 @@ impl Pool {
         Ok(())
     }
 
-    pub(super) fn cancel(&self, id: ExecId) {
-        let mut state = poison::lock(&self.shared.state, "plugin.exec");
-        state.waiting.retain(|(_, job)| job.id != id);
-        if let Some(job) = state.running.get(&id) {
-            job.cancelled.store(true, Ordering::Release);
-        }
-        // Its plugin may run another at once, before this one has ended.
-        self.shared.ready.notify_one();
+    pub(super) fn cancel(&self, ids: &[ExecId]) {
+        poison::lock(&self.shared.state, "plugin.exec").cancel(ids);
+        // A plugin may run others at once, before those of its that were cancelled have ended.
+        self.shared.ready.notify_all();
     }
 }
 
@@ -205,6 +201,17 @@ impl State {
         }
         self.waiting.push_back((plugin.clone(), job));
         Ok(())
+    }
+
+    /// Forgets those that wait and marks those that run, in one step: a plugin turned off must not
+    /// have one that waits start in the place of one just cancelled.
+    fn cancel(&mut self, ids: &[ExecId]) {
+        self.waiting.retain(|(_, job)| !ids.contains(&job.id));
+        for id in ids {
+            if let Some(job) = self.running.get(id) {
+                job.cancelled.store(true, Ordering::Release);
+            }
+        }
     }
 
     /// Whether a program of `plugin`, which may run `concurrency` at once, may start now.
@@ -915,6 +922,20 @@ mod tests {
         assert_eq!([(); 4].map(|()| started(&mut state)), [Some(0), Some(1), Some(4), None]);
         state.running.remove(&1);
         assert_eq!([(); 2].map(|()| started(&mut state)), [Some(2), None]);
+    }
+
+    #[test]
+    fn a_program_cancelled_with_the_one_it_waits_for_never_starts() {
+        let mut state = State { workers: 8, ..State::default() };
+        for id in [0, 1] {
+            let mut one_at_a_time = job(id);
+            one_at_a_time.request.concurrency = 1;
+            state.add(&named("off"), one_at_a_time).unwrap();
+        }
+        assert_eq!(state.start().map(|(_, job)| job.id), Some(0));
+        state.cancel(&[0, 1]);
+        assert!(state.running[&0].cancelled.load(Ordering::Acquire));
+        assert!(state.start().is_none());
     }
 
     #[test]

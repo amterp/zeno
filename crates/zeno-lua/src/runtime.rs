@@ -23,8 +23,8 @@ pub use crate::diagnostics::RecentError;
 use crate::diagnostics::just_changed_threshold;
 use crate::host::{
     BannerAnswer, Cause, Clock, ExecId, ExecResult, Host, Json, JsonMap, Kind, Observation, Pane,
-    PanePlacement, PidExit, PluginId, PluginIdentity, PluginStore, ProcessEvent, ProcessId,
-    Settings, Subject, Wanted,
+    PidExit, PluginId, PluginIdentity, PluginStore, ProcessEvent, ProcessId, Settings, Subject,
+    Wanted,
 };
 use crate::instance::{
     Begin, GONE_WHILE_WAITING, Instance, LinkedBatch, LinkedSettings, Loading, Outgoing, Start,
@@ -508,8 +508,8 @@ enum Held {
 struct LinkedChange {
     pane: Arc<Pane>,
     closed: bool,
-    /// Each plugin's settings above the root, when they were read for this change.
-    tables: Option<BTreeMap<String, JsonMap>>,
+    /// Whether the settings the plugins hold may not be those for where the pane is now.
+    placement_changed: bool,
 }
 
 struct Slot {
@@ -1418,6 +1418,7 @@ impl Runtime {
     pub fn put_in_force(&mut self, settings: &Settings, in_force: impl FnOnce()) {
         let mut to_load_again = Vec::new();
         let before = std::mem::replace(&mut self.settings, settings.clone());
+        self.env.set_settings(settings.clone());
         for index in 0..self.slots.len() {
             let id = self.slots[index].source.id().clone();
             let previous = before.plugins.get(id.as_str());
@@ -1505,12 +1506,11 @@ impl Runtime {
             match outgoing {
                 Outgoing::Emitted { from, observation, chain, linked } => {
                     let change = linked.map(|(pane, closed)| self.linked_change(pane, closed));
-                    self.post_to_each(|runtime, slot| {
+                    self.post_to_each(|_, slot| {
                         let shared = &slot.loaded.as_ref()?.shared;
                         (*slot.source.id() != from && shared.has_use_for(&observation)).then(|| {
                             let observation = observation.clone();
-                            let linked =
-                                change.as_ref().map(|change| runtime.linked_batch(slot, change));
+                            let linked = change.as_ref().map(Self::linked_batch);
                             (Lane::Event, Task::Emitted { observation, chain, linked })
                         })
                     });
@@ -1587,6 +1587,11 @@ impl Runtime {
         // One nobody waits for any more was told so, which also ends it if it asks.
         let Some(kept) = self.runs.remove(&run) else { return };
         if let Ran::Asks(prompt) = &ran {
+            // It asked and was then unloaded, so an answer would reach nobody.
+            if !self.running().any(|loaded| loaded.id == kept.state) {
+                self.finished.push((run, Ran::failed(1, GONE_WHILE_WAITING)));
+                return;
+            }
             self.asked.insert(prompt.id, Asked { run, state: kept.state, prompt: prompt.clone() });
         }
         self.finished.push((run, ran));
@@ -1914,10 +1919,10 @@ impl Runtime {
             Some(self.linked_change(pane, event.kind == Kind::PaneClosed))
         });
         let observations: Arc<[Observation]> = observations.into();
-        self.post_to_each(|runtime, slot| {
+        self.post_to_each(|_, slot| {
             let shared = &slot.loaded.as_ref()?.shared;
             observations.iter().any(|event| shared.has_use_for(event)).then(|| {
-                let linked = linked.as_ref().map(|change| runtime.linked_batch(slot, change));
+                let linked = linked.as_ref().map(Self::linked_batch);
                 (Lane::Event, Task::Batch { observations: Arc::clone(&observations), linked })
             })
         });
@@ -1960,33 +1965,19 @@ impl Runtime {
         });
     }
 
-    /// A change to a linked machine's pane, with the settings above the root for where the pane is
-    /// now, when they may differ from those the plugins hold.
+    /// A change to a linked machine's pane.
     fn linked_change(&self, pane: Arc<Pane>, closed: bool) -> LinkedChange {
         let placement_changed = self.settings.pane_placements.as_ref().is_some_and(|placements| {
             placements.get(&pane.record.pane).is_none_or(|live| {
                 live.harness != pane.record.harness || live.directory != pane.record.directory
             })
         });
-        let tables = (closed || placement_changed)
-            .then(|| self.env.host().linked_pane_settings(&PanePlacement::from(&pane.record)))
-            .flatten()
-            .map(|mut tables| {
-                self.settings.filter_linked_settings(&mut tables);
-                tables
-            });
-        LinkedChange { pane, closed, tables }
+        LinkedChange { pane, closed, placement_changed: closed || placement_changed }
     }
 
-    fn linked_batch(&self, slot: &Slot, change: &LinkedChange) -> LinkedBatch {
-        let settings = change.tables.as_ref().map_or(LinkedSettings::AsHeld, |tables| {
-            let empty = JsonMap::new();
-            let id = slot.source.id().as_str();
-            let root = self.settings.plugins.get(id).map_or(&empty, |settings| &settings.root);
-            let table = tables.get(id).unwrap_or(&empty);
-            settle_pane(&slot.source, root, table)
-                .map_or(LinkedSettings::Refused, |settings| LinkedSettings::Now(Arc::new(settings)))
-        });
+    fn linked_batch(change: &LinkedChange) -> LinkedBatch {
+        let settings =
+            if change.placement_changed { LinkedSettings::ToRead } else { LinkedSettings::AsHeld };
         LinkedBatch { pane: Arc::clone(&change.pane), closed: change.closed, settings }
     }
 
@@ -2189,7 +2180,14 @@ impl Runtime {
         self.tend();
         self.crew.each_at_rest(&mut |_, instance| instance.quiesce());
         self.tend();
-        for (run, _) in std::mem::take(&mut self.runs) {
+        for (run, kept) in std::mem::take(&mut self.runs) {
+            // Should the handoff fail, a stuck plugin would go on with it.
+            let holder = self.slots.iter().filter_map(|slot| slot.loaded.as_ref());
+            if stuck.contains(&kept.state)
+                && let Some(loaded) = holder.into_iter().find(|loaded| loaded.id == kept.state)
+            {
+                loaded.shared.give_up(run);
+            }
             self.finished.push((run, Ran::failed(75, HANDING_OVER)));
         }
         self.flush();
@@ -3097,7 +3095,7 @@ fn settle(source: &PluginSource, settings: &Settings) -> Result<Settled, String>
     Ok(Settled { root, panes, pane_placements: settings.pane_placements.clone() })
 }
 
-fn settle_pane(
+pub(crate) fn settle_pane(
     source: &PluginSource,
     root: &JsonMap,
     differs: &JsonMap,
