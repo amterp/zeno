@@ -310,7 +310,8 @@ of them, and a plugin can read or replace another's globals. The cost is that pl
 each other's functions. They talk through events and actions, which the daemon can log and limit.
 
 The pool is what keeps a stuck plugin to itself. A plugin that waits on a dead network disk holds one
-thread, and the others go on hearing events, running their timers and answering actions.
+thread and no place in the pool, so the others go on hearing events, running their timers and
+answering actions. A handoff, a reload and a `disable` do not wait for it either (section 8.2).
 
 - **Within one plugin the order stays.** Its listeners run in the order it registered them, and it
   hears events in the order they happened.
@@ -1099,9 +1100,17 @@ sends `Ready`, and serves only after `Commit`. Plugins join it like this:
    plugin's state serialized from memory, which is the truth even when a save has failed, and
    then tries to save. While the handoff waits, due timers wait too, between one handler and the
    next, so a burst of them does not hold the worker past the deadline; a `zeno.after` timer is
-   in memory, and one the handoff leaves unrun is not carried. If no answer comes in 5 s the
-   handoff fails as it does when a pane cannot be captured, saying which plugin's handler was
-   running or that plugins were loading, and the old daemon carries on.
+   in memory, and one the handoff leaves unrun is not carried.
+
+   A plugin whose handler is still running after 5 s, as one is that reads from a disk that hangs, is
+   left behind: its store is sent as it stood, `plugin.stuck` is logged, and whatever its handler
+   calls next waits. If the handoff fails, the handler goes on from there. If plugins are still
+   loading after 10 s the handoff fails as it does when a pane cannot be captured, saying so, and the
+   old daemon carries on.
+
+   A reload, a push or a `disable` does not wait for a stuck handler either. The plugin's new code
+   loads beside it, with the store as it stood, and `plugin.left_behind` is logged. When the old
+   handler's call returns, its next call to Zeno raises, so it changes nothing more.
 2. **Send.** `Session` says how many plugin states follow (`plugin_states`). Each travels as a
    handoff message of its own, `PluginState` (section 17.1). A message of its own keeps each under
    the 16 MiB a frame may hold whatever the panes add to `Session`: one plugin's state is at most

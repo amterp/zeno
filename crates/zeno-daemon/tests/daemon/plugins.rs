@@ -94,7 +94,7 @@ fn saved_once(daemon: &Daemon, key: &str, wanted: &Value) -> Value {
     })
 }
 
-fn plugins(control: &mut Control, request: S) -> proto::Plugins {
+pub(crate) fn plugins(control: &mut Control, request: S) -> proto::Plugins {
     match expect(control, session(request), proto::Outcome::Done).answer.detail {
         Some(proto::answer::Detail::Plugins(plugins)) => plugins,
         other => panic!("answered with {other:?} rather than the plugins"),
@@ -105,7 +105,7 @@ fn listed(control: &mut Control) -> proto::Plugins {
     plugins(control, S::ListPlugins(ListPlugins {}))
 }
 
-fn health(plugins: &proto::Plugins, name: &str) -> proto::PluginHealth {
+pub(crate) fn health(plugins: &proto::Plugins, name: &str) -> proto::PluginHealth {
     let report = plugins.plugins.iter().find(|report| report.name == name);
     report.unwrap_or_else(|| panic!("no plugin {name} in {plugins:?}")).health()
 }

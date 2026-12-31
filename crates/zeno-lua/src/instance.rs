@@ -8,7 +8,7 @@
 use std::cell::OnceCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use mlua::chunk::ChunkMode;
@@ -873,7 +873,7 @@ impl Instance {
         // An ending is told at most once (`docs/contracts.md`, section 5.4), so it leaves
         // the file before its listener runs: a daemon killed after the listener must not
         // find it there. One that cannot be saved stays held for the next occasion.
-        if !save_now(&self.shared) {
+        if !save_own(&self.shared) {
             let mut kept = self.shared.kept();
             for ending in held {
                 kept.operations_mut().hold_ending(ending);
@@ -1618,7 +1618,7 @@ impl Instance {
 
         let mut schedule_lost = false;
         if save {
-            schedule_lost = !save_now(&shared);
+            schedule_lost = !save_own(&shared);
         } else {
             shared.state().timers_before = None;
         }
@@ -1797,7 +1797,7 @@ impl Instance {
         self.emitted = 0;
         self.chain = 0;
         match due {
-            Due::Save => drop(save_now(&self.shared)),
+            Due::Save => drop(save_own(&self.shared)),
             Due::Ticker(id) => self.run_ticker(id),
             Due::Durable(key) => self.fire_durable(&key),
             Due::Watches => {
@@ -1913,7 +1913,7 @@ impl Instance {
                 state.generations.remove(key);
             }
         }
-        save_now(&self.shared);
+        save_own(&self.shared);
         if dropped {
             let error = if delivered.ran == 0 {
                 "the plugin has no listener for `timer`".to_string()
@@ -1944,17 +1944,13 @@ impl Instance {
             self.finished(run, Ran::failed(75, HANDING_OVER));
         }
         if self.shared.kept().is_dirty() {
-            save_now(&self.shared);
+            save_own(&self.shared);
         }
     }
 
     /// Cancels the plugin's subprocesses and PID watches, and ends the runs that wait on one.
     pub(crate) fn cancel_io(&mut self, reason: &'static str) {
-        self.shared.cancel_execs();
-        self.shared.cancel_spawns(reason);
-        if reason != "handoff" {
-            self.shared.cancel_pid_watches();
-        }
+        self.shared.cancel_io(reason);
         let env = &self.env;
         self.parked.retain(|parked| {
             let waiting_for = match parked.waits {
@@ -2575,10 +2571,26 @@ fn signed(nanos: u128) -> i128 {
     i128::try_from(nanos).unwrap_or(i128::MAX)
 }
 
+/// Saves a plugin's store for one of its own states. One that was left behind saves nothing, since
+/// the file is another's now.
+fn save_own(shared: &Shared) -> bool {
+    if !shared.gate.goes_on() {
+        return true;
+    }
+    let saving = shared.store().saving();
+    if shared.gate.is_left_behind() {
+        return true;
+    }
+    write_store(shared, &saving)
+}
+
 /// Saves a plugin's store, and says whether it could. On failure a schedule made since the last
 /// save is taken back out, because a schedule that is not on disk has not happened.
 pub(crate) fn save_now(shared: &Shared) -> bool {
-    let _saving = shared.store().saving();
+    write_store(shared, &shared.store().saving())
+}
+
+fn write_store(shared: &Shared, _saving: &MutexGuard<'_, ()>) -> bool {
     let before = {
         let mut state = shared.state();
         state.save_now = false;

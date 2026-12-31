@@ -5,7 +5,7 @@ use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use mlua::chunk::ChunkMode;
@@ -622,7 +622,7 @@ pub(crate) struct Shared {
     /// Where the store is read from and saved to: under the plugin's own identity, or under its
     /// name alone while it has yet to take what is kept there.
     pub(crate) kept_as: PluginIdentity,
-    gate: Arc<Gate>,
+    pub(crate) gate: Arc<Gate>,
     /// Settings the state has yet to take.
     newest: Mutex<Option<Newest>>,
     state: Mutex<State>,
@@ -630,11 +630,25 @@ pub(crate) struct Shared {
     printed: Mutex<Option<String>>,
 }
 
+/// Whether a state that is stuck in a call may go on once the call returns.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Standing {
+    #[default]
+    GoesOn,
+    /// Its store has been read for a handoff, so it changes nothing until the handoff has failed.
+    Waits,
+    /// Another state has taken its place.
+    LeftBehind,
+}
+
 /// What a state may not do now, looked at before each call of the API.
 #[derive(Debug, Default)]
-struct Gate {
+pub(crate) struct Gate {
     /// The function given to `store:update` runs, with every other writer of the store waiting.
     updating: AtomicBool,
+    standing: Mutex<Standing>,
+    /// Told when `standing` changes.
+    changed: Condvar,
 }
 
 impl Gate {
@@ -643,7 +657,38 @@ impl Gate {
             return Err("the function given to `store:update` may not call Zeno: read what it \
                         needs before, and act on what it changed after");
         }
-        Ok(())
+        if self.goes_on() { Ok(()) } else { Err(TURNED_OFF) }
+    }
+
+    /// Whether the state goes on, once that is known.
+    pub(crate) fn goes_on(&self) -> bool {
+        let mut standing = self.standing();
+        while *standing == Standing::Waits {
+            standing = poison::recover(self.changed.wait(standing), "plugin.gate");
+        }
+        *standing == Standing::GoesOn
+    }
+
+    pub(crate) fn is_left_behind(&self) -> bool {
+        *self.standing() == Standing::LeftBehind
+    }
+
+    pub(crate) fn hold(&self) {
+        *self.standing() = Standing::Waits;
+    }
+
+    pub(crate) fn let_go_on(&self) {
+        *self.standing() = Standing::GoesOn;
+        self.changed.notify_all();
+    }
+
+    pub(crate) fn leave_behind(&self) {
+        *self.standing() = Standing::LeftBehind;
+        self.changed.notify_all();
+    }
+
+    fn standing(&self) -> MutexGuard<'_, Standing> {
+        poison::lock(&self.standing, "plugin.gate")
     }
 
     /// Runs `change`, the function given to `store:update`.
@@ -925,6 +970,16 @@ impl Shared {
     pub(crate) fn stop_watching_pid(&self, id: ProcessId) {
         if self.state().pid_watches.remove(&id).is_some() {
             self.env.host().stop_watching_pid(id);
+        }
+    }
+
+    /// Cancels every process the plugin started and, unless a handoff may still fail, every PID it
+    /// watches.
+    pub(crate) fn cancel_io(&self, reason: &'static str) {
+        self.cancel_execs();
+        self.cancel_spawns(reason);
+        if reason != "handoff" {
+            self.cancel_pid_watches();
         }
     }
 
@@ -2727,7 +2782,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
             if spent {
                 return Err(mlua::Error::runtime(BUDGET_EXHAUSTED));
             }
-            if hooked.is_interrupted() {
+            if hooked.is_interrupted() || hooked.gate.is_left_behind() {
                 return Err(mlua::Error::runtime(TURNED_OFF));
             }
             Ok(VmState::Continue)

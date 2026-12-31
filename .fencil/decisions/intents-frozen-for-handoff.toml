@@ -25,3 +25,19 @@ reversibility = "two-way"
 answer = "The handoff freezes the `verbs` thread before it stops the plugins and exports their state: it waits for the verb being carried out, carries out nothing more, and seals both journals so the new daemon reads them as they stood. A call made meanwhile is still bound and answered with a submission, in memory only. On success the old daemon stops with those calls undone and unrecorded, and the new daemon reads the sealed journals: it ends what was queued `gave_up` with `restarted`, as a restart does, and sends again what was bound and not answered. On a rollback the old daemon unseals the journals, writes down what was called meanwhile and carries it out in order."
 why = "Without the freeze, a handler running during the handoff could have a verb carried out against panes already captured for the successor, and a journal line written after the successor read the file would be a record nobody holds. Holding rather than refusing keeps the answer true on a rollback. On success the successor's daemon.started has every plugin judge again."
 change = "Intents are bindings in a journal now: a successful handoff no longer logs plugin.intent.dropped, and what was called before the freeze is carried over in the journal."
+
+[[revisions]]
+id = "kqcjo4se"
+base = "q9yj4fwv"
+date = 2026-12-31
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The handoff freezes the `verbs` thread before it stops the plugins and exports their state: it waits for the verb being carried out, carries out nothing more, and seals both journals so the new daemon reads them as they stood. A call made meanwhile is still bound and answered with a submission, in memory only. The plugins get 5 s to finish their handlers. One that has not is left behind: its store is sent as it stood, and the next thing its handler calls waits. On success the old daemon stops with those calls undone and unrecorded, and the new daemon reads the sealed journals: it ends what was queued `gave_up` with `restarted`, as a restart does, and sends again what was bound and not answered. On a rollback the old daemon unseals the journals, writes down what was called meanwhile and carries it out in order, and the handler left behind goes on.
+'''
+why = '''
+Without the freeze, a handler running during the handoff could have a verb carried out against panes already captured for the successor, and a journal line written after the successor read the file would be a record nobody holds. Holding rather than refusing keeps the answer true on a rollback. On success the successor's daemon.started has every plugin judge again. A thread waiting on a dead disk cannot be ended, so waiting for its plugin would make every upgrade fail until the disk answers. Plugins keep their stores outside Lua, so a store can be sent while its plugin's handler runs.
+'''
+change = "A plugin still busy after 5 s no longer fails the handoff: it is left behind, and its store is sent as it stood."

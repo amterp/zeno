@@ -481,6 +481,9 @@ const TAKE_WITHIN: Duration = Duration::from_millis(250);
 /// How long a handoff waits for the plugins to finish what they have begun.
 const PAUSE_WITHIN: Duration = Duration::from_secs(5);
 
+/// The same for a daemon that stops, which has every store to save afterwards.
+const STOP_WITHIN: Duration = Duration::from_secs(2);
+
 /// A run of an action, a command, a link preview or a script.
 struct Run {
     state: StateId,
@@ -1626,6 +1629,8 @@ impl Runtime {
         let Taken { instance, mut events } = self.crew.take(id, TAKE_WITHIN);
         if let Some(mut instance) = instance {
             instance.cancel_io("cancelled");
+        } else {
+            self.leave_behind(&shared);
         }
         events.retain(Work::is_for_any_state);
         self.unheard.insert(shared.id().clone(), events);
@@ -1644,6 +1649,28 @@ impl Runtime {
         if shared.kept().is_dirty() && !save_now(&shared) {
             self.unsaved.insert(shared.kept_as.clone(), shared.kept().stored().clone());
         }
+    }
+
+    /// Cuts off a state that is stuck in a call, so that the plugin can be loaded again beside it.
+    fn leave_behind(&self, shared: &Shared) {
+        shared.gate.leave_behind();
+        // A save it has begun lands before the store is read for its successor.
+        drop(shared.store().saving());
+        shared.cancel_io("cancelled");
+        self.env.log(
+            LogLevel::Warn,
+            "plugin.left_behind",
+            fields([
+                ("plugin", shared.id().to_string()),
+                (
+                    "impact",
+                    "its handler was stuck and does nothing more; its thread is held until the \
+                     call it is in returns"
+                        .to_string(),
+                ),
+                ("check", "a file the plugin reads or writes on a disk that hangs".to_string()),
+            ]),
+        );
     }
 
     /// Each plugin's state as it is in memory, encoded as its store file is. A handoff sends
@@ -2148,16 +2175,17 @@ impl Runtime {
     pub fn quiesce(&mut self) {
         let deadline = std::time::Instant::now() + PAUSE_WITHIN;
         // What one plugin does may give another more to do, which it does here too.
-        loop {
+        let stuck = loop {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             let busy = self.crew.pause(left);
             if self.env.outbox.is_empty() || !busy.is_empty() {
-                break;
+                break busy;
             }
             self.tend();
             self.crew.resume();
-        }
+        };
         self.quiesced = true;
+        self.hold(&stuck, "handoff");
         self.tend();
         self.crew.each_at_rest(&mut |_, instance| instance.quiesce());
         self.tend();
@@ -2169,8 +2197,34 @@ impl Runtime {
 
     /// Cancels subprocesses and PID watches before the runtime's host is shut down.
     pub fn stop_io(&mut self) {
-        self.crew.pause(PAUSE_WITHIN);
+        // One that a handoff did not wait for is not waited for again.
+        let within = if self.quiesced { Duration::ZERO } else { STOP_WITHIN };
+        let stuck = self.crew.pause(within);
+        self.hold(&stuck, "cancelled");
         self.crew.each_at_rest(&mut |_, instance| instance.cancel_io("cancelled"));
+    }
+
+    /// Has the states that are stuck change nothing more until [`Runtime::resume`].
+    fn hold(&self, stuck: &[StateId], reason: &'static str) {
+        let loaded = self.slots.iter().filter_map(|slot| slot.loaded.as_ref());
+        for loaded in loaded.filter(|loaded| stuck.contains(&loaded.id)) {
+            loaded.shared.gate.hold();
+            loaded.shared.cancel_io(reason);
+            self.env.log(
+                LogLevel::Warn,
+                "plugin.stuck",
+                fields([
+                    ("plugin", loaded.shared.id().to_string()),
+                    (
+                        "impact",
+                        "the daemon stops or hands over without waiting for its handler, and \
+                         keeps what its store held"
+                            .to_string(),
+                    ),
+                    ("check", "a file the plugin reads or writes on a disk that hangs".to_string()),
+                ]),
+            );
+        }
     }
 
     /// How each run that answered [`Ran::Waits`] went on since the last call: finished, or
@@ -2262,6 +2316,9 @@ impl Runtime {
 
     pub fn resume(&mut self) {
         self.quiesced = false;
+        for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
+            loaded.shared.gate.let_go_on();
+        }
         self.crew.resume();
         self.post_to_each(|_, _| Some((Lane::Event, Task::Resume)));
         self.tend();

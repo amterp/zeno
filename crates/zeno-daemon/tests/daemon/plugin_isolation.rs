@@ -1,22 +1,25 @@
 //! Plugins beside one that is stuck (`docs/pane-types.md`, section 10): each runs its code in a Lua
-//! state of its own, so the others hear events, run their timers and answer actions meanwhile.
+//! state of its own, so the others hear events, run their timers and answer actions meanwhile, and
+//! the daemon can still be replaced and the stuck plugin turned off.
 
 use std::path::PathBuf;
 
-use crate::plugins::{run_action, said_json, saved_when};
-use crate::support::*;
+use proto::session_request::{DisablePlugin, EnablePlugin, Request as S};
 
-const STUCK_MANIFEST: &str = "name = \"stuck\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
+use crate::plugins::{health, plugins, run_action, said_json, saved_when};
+use crate::support::*;
 
 /// Reads a file for the pane named `stick`, and writes down each pane it hears of once it can.
 const STUCK_INIT: &str = r#"
+zeno.store:set("loads", (zeno.store:get("loads") or 0) + 1)
 zeno.on("pane.opened", function(ev)
-  if ev.pane == "stick" then zeno.store:set("read", zeno.fs.read("~/disk").content) end
+  if ev.pane == "stick" then
+    zeno.store:set("reading", true)
+    zeno.store:set("read", zeno.fs.read("~/NAME").content)
+  end
   zeno.store:set("opened:" .. ev.pane, true)
 end)
 "#;
-
-const BYSTANDER_MANIFEST: &str = "name = \"bystander\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
 
 const BYSTANDER_INIT: &str = r#"
 local ticks = 0
@@ -49,30 +52,46 @@ impl HeldFile {
     }
 }
 
-/// A daemon whose plugin `stuck` waits for the file returned.
-fn beside_a_stuck_plugin() -> (Daemon, HeldFile) {
-    let stuck: &[(&str, &str)] = &[("plugin.toml", STUCK_MANIFEST), ("init.lua", STUCK_INIT)];
-    let bystander: &[(&str, &str)] =
-        &[("plugin.toml", BYSTANDER_MANIFEST), ("init.lua", BYSTANDER_INIT)];
-    let daemon = Daemon::start_with_plugins(
+/// A daemon whose plugins `stuck` each wait for a file of those returned, beside the plugin
+/// `bystander`.
+fn beside(stuck: &[&str], environment: &[(&str, &str)]) -> (Daemon, Vec<HeldFile>) {
+    let manifest = |name: &str| format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.5\"\n");
+    let mut written: Vec<(&str, String, String)> = stuck
+        .iter()
+        .map(|name| (*name, manifest(name), STUCK_INIT.replace("NAME", name)))
+        .collect();
+    written.push(("bystander", manifest("bystander"), BYSTANDER_INIT.to_string()));
+    let files: Vec<[(&str, &str); 2]> = written
+        .iter()
+        .map(|(_, manifest, init)| [("plugin.toml", manifest.as_str()), ("init.lua", init)])
+        .collect();
+    let named: Vec<(&str, &[(&str, &str)])> =
+        written.iter().zip(&files).map(|((name, ..), files)| (*name, files.as_slice())).collect();
+    let daemon = Daemon::start_with_plugins_and_environment(
         env!("CARGO_BIN_EXE_zeno-daemon"),
-        &[("stuck", stuck), ("bystander", bystander)],
+        &named,
+        environment,
     );
-    let disk = HeldFile::new(&daemon, "disk");
+
+    let disks: Vec<HeldFile> = stuck.iter().map(|name| HeldFile::new(&daemon, name)).collect();
     make(&mut daemon.connect(), create("stick", in_new_tab("t1")));
-    disk.until_read();
-    (daemon, disk)
+    disks.iter().for_each(HeldFile::until_read);
+    (daemon, disks)
+}
+
+fn heard_by_the_bystander(daemon: &Daemon, pane: &str) {
+    saved_when(daemon, "bystander", "the other plugin to hear of the pane", |saved| {
+        saved["global"][format!("opened:{pane}")].is_number()
+    });
 }
 
 #[test]
 fn a_plugin_stuck_in_a_file_read_holds_up_no_other_plugins_listeners() {
-    let (daemon, disk) = beside_a_stuck_plugin();
+    let (daemon, disks) = beside(&["stuck"], &[]);
     make(&mut daemon.connect(), create("work", in_new_tab("t2")));
-    saved_when(&daemon, "bystander", "the other plugin to hear of the pane", |saved| {
-        saved["global"]["opened:work"].is_number()
-    });
+    heard_by_the_bystander(&daemon, "work");
 
-    disk.release();
+    disks.into_iter().for_each(HeldFile::release);
     let saved = saved_when(&daemon, "stuck", "the stuck plugin to catch up", |saved| {
         saved["global"]["opened:work"] == true
     });
@@ -81,21 +100,77 @@ fn a_plugin_stuck_in_a_file_read_holds_up_no_other_plugins_listeners() {
 
 #[test]
 fn a_plugin_stuck_in_a_file_read_holds_up_no_other_plugins_actions_or_timers() {
-    let (daemon, _disk) = beside_a_stuck_plugin();
+    let (daemon, _disks) = beside(&["stuck"], &[]);
     let mut api = daemon.api();
     let mut ticks = || said_json(&api.ask(run_action("bystander.ticks", None, None))).as_u64();
     let first = ticks().expect("a count");
     until_some("the other plugin's timer to run again", || (ticks()? > first).then_some(()));
 }
 
+/// More than the most that run at once, so each has to have given up its place.
+#[test]
+fn more_stuck_plugins_than_run_at_once_hold_up_no_other() {
+    let (daemon, _disks) = beside(&["one", "two", "three", "four", "five", "six"], &[]);
+    make(&mut daemon.connect(), create("work", in_new_tab("t2")));
+    heard_by_the_bystander(&daemon, "work");
+}
+
+#[test]
+fn a_daemon_hands_over_beside_a_stuck_plugin_and_carries_its_store() {
+    let (mut daemon, _disks) = beside(&["stuck"], &[]);
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+
+    let saved = saved_when(&daemon, "stuck", "the new daemon to load the plugin", |saved| {
+        saved["global"]["loads"] == 2
+    });
+    assert_eq!(saved["global"]["reading"], true, "the store was not carried");
+    assert_eq!(saved["global"].get("read"), None);
+    make(&mut daemon.connect(), create("work", in_new_tab("t2")));
+    heard_by_the_bystander(&daemon, "work");
+}
+
+#[test]
+fn a_stuck_plugin_goes_on_once_the_handoff_that_left_it_behind_has_failed() {
+    let (mut daemon, disks) =
+        beside(&["stuck"], &[("ZENO_DAEMON_HANDOFF_FAULT", "exit-before-ready")]);
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
+
+    disks.into_iter().for_each(HeldFile::release);
+    let saved = saved_when(&daemon, "stuck", "the stuck plugin to go on", |saved| {
+        saved["global"]["opened:stick"] == true
+    });
+    assert_eq!(
+        (&saved["global"]["read"], &saved["global"]["loads"]),
+        (&"contents".into(), &1.into())
+    );
+}
+
+#[test]
+fn a_stuck_plugin_is_turned_off_and_on_and_its_old_code_does_nothing_more() {
+    let (daemon, disks) = beside(&["stuck"], &[]);
+    let mut control = daemon.connect();
+    let disable = S::DisablePlugin(DisablePlugin { name: "stuck".into(), all_user: false });
+    assert_eq!(health(&plugins(&mut control, disable), "stuck"), proto::PluginHealth::Disabled);
+    let enable = S::EnablePlugin(EnablePlugin { name: "stuck".into() });
+    assert_eq!(health(&plugins(&mut control, enable), "stuck"), proto::PluginHealth::Running);
+
+    disks.into_iter().for_each(HeldFile::release);
+    make(&mut control, create("work", in_new_tab("t2")));
+    let saved = saved_when(&daemon, "stuck", "the new code to hear of the pane", |saved| {
+        saved["global"]["opened:work"] == true
+    });
+    assert_eq!(saved["global"]["loads"], 2);
+    assert_eq!(saved["global"].get("read"), None, "the old code wrote to the store");
+}
+
 #[test]
 fn a_plugin_loaded_again_while_stuck_hears_what_its_old_code_had_not() {
-    let (daemon, _disk) = beside_a_stuck_plugin();
+    let (daemon, _disks) = beside(&["stuck"], &[]);
     let mut control = daemon.connect();
     make(&mut control, create("work", in_new_tab("t2")));
-    saved_when(&daemon, "bystander", "the other plugin to hear of the pane", |saved| {
-        saved["global"]["opened:work"].is_number()
-    });
+    heard_by_the_bystander(&daemon, "work");
     // A plugin that does not listen for `config.changed` loads again with its new settings.
     let turn_off = pane(proto::pane_request::Request::SetPluginSettings(
         proto::pane_request::SetPluginSettings {
