@@ -1740,7 +1740,7 @@ impl Runtime {
             id,
             env: Arc::clone(&self.env),
             source: source.clone(),
-            kept: self.env.hold_store(kept),
+            store: self.env.hold_store(kept),
             kept_as: kept_as.clone(),
             settings,
             workstation: self.workstation,

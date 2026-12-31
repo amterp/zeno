@@ -1035,11 +1035,24 @@ Each plugin has one store with two scopes: its own, and one per pane.
 ```lua
 zeno.store:get(key)            -- any JSON value, or nil
 zeno.store:set(key, value)     -- value: nil, boolean, number, string, array, or string-keyed table
+zeno.store:update(key, fn)     -- stores what fn(value) returns
 zeno.store:delete(key)
 zeno.store:keys()
 
-local s = pane:store()           -- the same four methods, scoped to this pane
+local s = pane:store()           -- the same five methods, scoped to this pane
 ```
+
+`update`, since Lua API 0.14, reads a value and stores the one `fn` makes of it, with nothing
+written in between. A plugin whose code runs in several states at once, its own and one for each of
+its open panes, uses it wherever a new value depends on the old one:
+
+```lua
+zeno.store:update("opened", function(count) return (count or 0) + 1 end)
+```
+
+`fn` gets the value, or `nil` when there is none, and returns the one to store, or `nil` to delete
+the key. `fn` may not call Zeno: any call in it raises, a read of the store included. When `fn` raises,
+the error passes through `update` and nothing is stored. `update` returns what `set` does.
 
 A write changes memory at once and marks the store dirty. The worker saves a dirty store one
 second after the first write since the last save, the way `Persister` delays the state file, and

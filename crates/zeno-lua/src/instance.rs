@@ -34,7 +34,7 @@ use crate::prompt::{MOST_WAITING, Prompt};
 use crate::runtime::{
     Call, HANDING_OVER, Outcome, Ran, describe, fields, impact_of, is_memory_error,
 };
-use crate::store::Kept;
+use crate::store::SharedStore;
 use crate::watch::Watch;
 use serde_json::Value as Json;
 
@@ -440,7 +440,7 @@ pub(crate) struct Loading {
     pub(crate) id: StateId,
     pub(crate) env: Arc<Env>,
     pub(crate) source: PluginSource,
-    pub(crate) kept: Arc<Mutex<Kept>>,
+    pub(crate) store: Arc<SharedStore>,
     pub(crate) kept_as: PluginIdentity,
     pub(crate) settings: Settled,
     pub(crate) workstation: bool,
@@ -489,12 +489,12 @@ impl std::fmt::Debug for Instance {
 impl Instance {
     /// Makes the state and runs its `init.lua`.
     pub(crate) fn load(loading: Loading) -> Result<Instance, LoadFailed> {
-        let Loading { id, env, source, kept, kept_as, settings, workstation } = loading;
+        let Loading { id, env, source, store, kept_as, settings, workstation } = loading;
         let failed = |error: String| LoadFailed { error, link_rule_problem: None };
         let restored_at_ms = env.clock.now_ms();
-        let persisted = poison::lock(&kept, "plugin.store").stored().records.clone();
+        let persisted = store.kept().stored().records.clone();
         let shared =
-            Arc::new(Shared::new(Arc::clone(&env), source, kept, kept_as, settings, workstation));
+            Arc::new(Shared::new(Arc::clone(&env), source, store, kept_as, settings, workstation));
         let lua = plugin::new_state(&shared).map_err(|error| failed(describe(&error)))?;
         for record in persisted {
             // Published again before any of the plugin's code runs, so a client that joins
@@ -2400,6 +2400,7 @@ fn signed(nanos: u128) -> i128 {
 /// Saves a plugin's store, and says whether it could. On failure a schedule made since the last
 /// save is taken back out, because a schedule that is not on disk has not happened.
 pub(crate) fn save_now(shared: &Shared) -> bool {
+    let _saving = shared.store().saving();
     let before = {
         let mut state = shared.state();
         state.save_now = false;
@@ -2440,4 +2441,67 @@ pub(crate) fn save_now(shared: &Shared) -> bool {
         ]),
     );
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::SystemClock;
+    use crate::plugin::Limits;
+    use crate::store::{Kept, MemoryStore, Stored};
+    use crate::testing::RecordingHost;
+
+    /// A plugin can have states beside the one of its `init.lua`, and they are at work together.
+    #[test]
+    fn two_states_of_one_plugin_lose_none_of_what_each_adds_to_a_value() {
+        const EACH: usize = 200;
+        let env = Arc::new(Env::new(
+            Box::new(RecordingHost::new()),
+            Box::new(MemoryStore::new()),
+            Arc::new(SystemClock::new()),
+            Limits::default(),
+        ));
+        let source = PluginSource::in_memory(
+            "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.5\"\n",
+            &[(
+                "init.lua",
+                "zeno.on('resync', function() \
+                   zeno.store:update('heard', function(heard) return (heard or 0) + 1 end) \
+                 end)",
+            )],
+            Layer::Local,
+        )
+        .unwrap();
+        let store = env.hold_store(Kept::new(Stored::empty(&source.identity())));
+        let states = [1, 2].map(|id| {
+            Instance::load(Loading {
+                id: StateId(id),
+                env: Arc::clone(&env),
+                source: source.clone(),
+                store: Arc::clone(&store),
+                kept_as: source.identity(),
+                settings: Settled::default(),
+                workstation: true,
+            })
+            .unwrap_or_else(|failed| panic!("{}", failed.error))
+        });
+
+        let both_loaded = std::sync::Barrier::new(states.len());
+        std::thread::scope(|scope| {
+            for mut state in states {
+                let both_loaded = &both_loaded;
+                scope.spawn(move || {
+                    both_loaded.wait();
+                    for _ in 0..EACH {
+                        let resync = Observation::new(Kind::Resync, Subject::None, 0);
+                        state.perform(Work(Task::Batch {
+                            observations: Arc::new([resync]),
+                            linked: None,
+                        }));
+                    }
+                });
+            }
+        });
+        assert_eq!(store.kept().stored().global["heard"], 2 * EACH);
+    }
 }

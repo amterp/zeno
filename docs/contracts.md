@@ -1573,9 +1573,10 @@ is forgotten, as today.
 
 ### 5.7 Store and settings
 
-`zeno.store` and `pane:store()` are unchanged in their calls: `get`, `set`, `delete`, `keys`. A
-pane's store goes with the pane through a close and a reopen and is dropped when the pane is
-forgotten.
+`zeno.store` and `pane:store()` have the calls `get`, `set`, `update`, `delete` and `keys`. All of a
+plugin's code shares one store. `update(key, fn)`, since Lua API 0.14, stores what `fn` makes of the
+value and lets nothing else write between the read and the write; `fn` may not call Zeno. A pane's
+store goes with the pane through a close and a reopen and is dropped when the pane is forgotten.
 
 `zeno.config` is the plugin's root settings and `pane:config()` the settings that apply to that
 pane. A local pane's own settings come first, then the longest matching directory, its harness,

@@ -44,7 +44,7 @@ use crate::operations::{self, Calling, Operation, Retry, WatchRun};
 use crate::plugin_process::{ProcessCallback, ProcessCallbackKind, SpawnHandlers};
 use crate::prompt::{Asking, Asks, MOST_WAITING};
 use crate::sandbox;
-use crate::store::{Kept, StoredTimer};
+use crate::store::{Kept, SharedStore, StoredTimer};
 use crate::watch::Watch;
 
 /// How often the instruction hook runs.
@@ -120,7 +120,7 @@ pub(crate) struct Env {
     pub(crate) action_revision: AtomicU64,
     pub(crate) group_defaults_revision: AtomicU64,
     /// Every store in memory, for the limit on all of them together.
-    stores: Mutex<Vec<Weak<Mutex<Kept>>>>,
+    stores: Mutex<Vec<Weak<SharedStore>>>,
     limits: Mutex<Limits>,
     captured: Mutex<Option<Captured>>,
     interrupts: Mutex<Arc<Interrupts>>,
@@ -247,22 +247,22 @@ impl Env {
 
     /// Holds what a plugin keeps where every state of the plugin reaches it, and counts it
     /// against what all plugins may keep together.
-    pub(crate) fn hold_store(&self, kept: Kept) -> Arc<Mutex<Kept>> {
-        let kept = Arc::new(Mutex::new(kept));
+    pub(crate) fn hold_store(&self, kept: Kept) -> Arc<SharedStore> {
+        let store = Arc::new(SharedStore::new(kept));
         let mut stores = poison::lock(&self.stores, "plugin.stores");
         stores.retain(|store| store.strong_count() > 0);
-        stores.push(Arc::downgrade(&kept));
-        kept
+        stores.push(Arc::downgrade(&store));
+        store
     }
 
     /// What every store in memory but `own` holds.
-    fn others_bytes(&self, own: &Arc<Mutex<Kept>>) -> usize {
+    fn others_bytes(&self, own: &Arc<SharedStore>) -> usize {
         let others: Vec<_> = poison::lock(&self.stores, "plugin.stores")
             .iter()
             .filter_map(Weak::upgrade)
             .filter(|store| !Arc::ptr_eq(store, own))
             .collect();
-        others.iter().map(|store| poison::lock(store, "plugin.store").bytes()).sum()
+        others.iter().map(|store| store.kept().bytes()).sum()
     }
 
     /// The budgets as they stand. A state's memory limit is set as it is made, so a change to it
@@ -586,15 +586,41 @@ pub(crate) struct Shared {
     pub(crate) overlay_owner: zeno_core::overlay::Owner,
     /// What the plugin keeps in its store. A thread that needs both locks takes the state's
     /// first, and neither is held while the store is written to disk.
-    kept: Arc<Mutex<Kept>>,
+    store: Arc<SharedStore>,
     /// Where the store is read from and saved to: under the plugin's own identity, or under its
     /// name alone while it has yet to take what is kept there.
     pub(crate) kept_as: PluginIdentity,
+    gate: Arc<Gate>,
     /// Settings the state has yet to take.
     newest: Mutex<Option<Newest>>,
     state: Mutex<State>,
     /// What the plugin printed, when its prints are collected for a caller and not logged.
     printed: Mutex<Option<String>>,
+}
+
+/// What a state may not do now, looked at before each call of the API.
+#[derive(Debug, Default)]
+struct Gate {
+    /// The function given to `store:update` runs, with every other writer of the store waiting.
+    updating: AtomicBool,
+}
+
+impl Gate {
+    fn check(&self) -> Result<(), &'static str> {
+        if self.updating.load(Ordering::Relaxed) {
+            return Err("the function given to `store:update` may not call Zeno: read what it \
+                        needs before, and act on what it changed after");
+        }
+        Ok(())
+    }
+
+    /// Runs `change`, the function given to `store:update`.
+    fn updating<T>(&self, change: impl FnOnce() -> T) -> T {
+        self.updating.store(true, Ordering::Relaxed);
+        let changed = change();
+        self.updating.store(false, Ordering::Relaxed);
+        changed
+    }
 }
 
 static OVERLAY_EPOCH: AtomicU64 = AtomicU64::new(1);
@@ -606,7 +632,7 @@ impl Shared {
     pub(crate) fn new(
         env: Arc<Env>,
         source: PluginSource,
-        kept: Arc<Mutex<Kept>>,
+        store: Arc<SharedStore>,
         kept_as: PluginIdentity,
         settings: Settled,
         workstation: bool,
@@ -677,7 +703,8 @@ impl Shared {
             reads_own_holdings: AtomicBool::new(false),
             identity,
             overlay_owner,
-            kept,
+            store,
+            gate: Arc::default(),
             kept_as,
             newest: Mutex::default(),
             state: Mutex::new(state),
@@ -730,7 +757,11 @@ impl Shared {
     }
 
     pub(crate) fn kept(&self) -> MutexGuard<'_, Kept> {
-        poison::lock(&self.kept, "plugin.store")
+        self.store.kept()
+    }
+
+    pub(crate) fn store(&self) -> &SharedStore {
+        &self.store
     }
 
     pub(crate) fn is_stopped(&self) -> bool {
@@ -863,7 +894,7 @@ impl Shared {
         world: HandlerWorld,
         linked_settings: Option<(String, Arc<JsonMap>)>,
     ) {
-        let others_bytes = self.env.others_bytes(&self.kept);
+        let others_bytes = self.env.others_bytes(&self.store);
         let mut state = self.state();
         state.phase = phase;
         state.world = world;
@@ -2613,6 +2644,9 @@ where
             "?" => mlua::Error::runtime(message),
             place => mlua::Error::runtime(format!("{place}: {message}")),
         };
+        if let Some(gate) = lua.app_data_ref::<Arc<Gate>>() {
+            gate.check().map_err(|refused| at(refused.to_string()))?;
+        }
         let given = A::from_lua_multi(given, lua)
             .map_err(|error| at(format!("wrong argument: {}", crate::runtime::describe(&error))))?;
         function(lua, given).map_err(|error| match error {
@@ -2625,6 +2659,7 @@ where
 /// Makes the plugin's state: the sandbox, the instruction hook, and `zeno`.
 pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     let lua = sandbox::new_state(shared.env.limits().memory_bytes)?;
+    lua.set_app_data(Arc::clone(&shared.gate));
     lua.globals().set("os", sandbox::os_table(&lua, &shared.env.clock)?)?;
 
     let hooked = Arc::clone(shared);
@@ -2692,6 +2727,37 @@ fn done_or_reason(lua: &Lua, done: Result<(), zeno_verbs::Reason>) -> mlua::Resu
     match done {
         Ok(()) => Ok((Value::Boolean(true), Value::Nil)),
         Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+    }
+}
+
+/// What the plugin's store holds under `key`.
+fn stored(lua: &Lua, shared: &Shared, pane: Option<&str>, key: &str) -> mlua::Result<Value> {
+    match shared.kept().get(pane, key) {
+        Some(Json::Null) => Ok(Value::NULL),
+        Some(value) => json_to_lua(lua, value),
+        None => Ok(Value::Nil),
+    }
+}
+
+/// Puts `value` in the plugin's store, or takes out what is there for nil. The caller holds the
+/// store's writers off.
+fn store(
+    lua: &Lua,
+    shared: &Shared,
+    what: &str,
+    pane: Option<&str>,
+    key: &str,
+    value: &Value,
+) -> mlua::Result<MultiValue> {
+    if value.is_nil() {
+        shared.kept().delete(pane, key);
+        return Ok(done(Value::Boolean(true)));
+    }
+    let value = json_arg(what, value)?;
+    let others_bytes = shared.state().others_bytes;
+    match shared.kept().set(pane, key, value, others_bytes) {
+        Ok(()) => Ok(done(Value::Boolean(true))),
+        Err(reason) => refused(lua, reason),
     }
 }
 
@@ -3960,12 +4026,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "store_get",
         located(lua, move |lua, (pane, key): (Option<String>, String)| {
-            let kept = this.kept();
-            match kept.get(pane.as_deref(), &key) {
-                Some(Json::Null) => Ok(Value::NULL),
-                Some(value) => json_to_lua(lua, value),
-                None => Ok(Value::Nil),
-            }
+            stored(lua, &this, pane.as_deref(), &key)
         })?,
     )?;
 
@@ -3973,16 +4034,23 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "store_set",
         located(lua, move |lua, (pane, key, value): (Option<String>, String, Value)| {
-            if value.is_nil() {
-                this.kept().delete(pane.as_deref(), &key);
-                return Ok(done(Value::Boolean(true)));
-            }
-            let value = json_arg("store:set", &value)?;
-            let others_bytes = this.state().others_bytes;
-            match this.kept().set(pane.as_deref(), &key, value, others_bytes) {
-                Ok(()) => Ok(done(Value::Boolean(true))),
-                Err(reason) => refused(lua, reason),
-            }
+            let _writing = this.store.writing();
+            store(lua, &this, "store:set", pane.as_deref(), &key, &value)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "store_update",
+        located(lua, move |lua, (pane, key, change): (Option<String>, String, Value)| {
+            let change = function_arg("store:update", change)?;
+            let _writing = this.store.writing();
+            let held = stored(lua, &this, pane.as_deref(), &key)?;
+            // Wrapped, since what it says holds its own place in the source.
+            let changed: Value = this.gate.updating(|| change.call(held)).map_err(|error| {
+                mlua::Error::CallbackError { traceback: String::new(), cause: Arc::new(error) }
+            })?;
+            store(lua, &this, "store:update", pane.as_deref(), &key, &changed)
         })?,
     )?;
 
@@ -3990,6 +4058,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "store_delete",
         located(lua, move |_, (pane, key): (Option<String>, String)| {
+            let _writing = this.store.writing();
             Ok(this.kept().delete(pane.as_deref(), &key))
         })?,
     )?;

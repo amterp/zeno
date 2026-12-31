@@ -102,6 +102,7 @@ local function store_for(pane)
   local store = {}
   function store:get(key) return raw.store_get(pane, key) end
   function store:set(key, value) return raw.store_set(pane, key, value) end
+  function store:update(key, fn) return raw.store_update(pane, key, fn) end
   function store:delete(key) return raw.store_delete(pane, key) end
   function store:keys() return raw.store_keys(pane) end
   return store

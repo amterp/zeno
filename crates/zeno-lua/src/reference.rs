@@ -172,6 +172,7 @@ const FUNCTIONS: &[Item] = items![
     V01 "zeno.log.error" "(event, [fields])" "Write at error level.";
     V01 "store:get" "(key)" "Read a stored value.";
     V01 "store:set" "(key, value)" "Set a stored value.";
+    V14 "store:update" "(key, fn)" "Change a stored value with nothing written between the read and the write. `fn` gets the value, or nil, and returns the one to store, or nil to delete it. Use it when a plugin and its panes both write a key. `fn` may not call Zeno: any call in it raises. Returns true, or nil and a reason, as `store:set` does, and stores nothing when `fn` raises.";
     V01 "store:delete" "(key)" "Delete a stored value.";
     V01 "store:keys" "()" "List stored keys.";
     V01 "timer.cancel" "()" "Cancel a timer returned by zeno.after, zeno.every or zeno.at.";
