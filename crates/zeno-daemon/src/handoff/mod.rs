@@ -46,8 +46,8 @@ use crate::persist::{self, Persister};
 use crate::pty::Grid;
 use crate::server::Socket;
 use crate::session::{
-    HandedPane, Handing, Places, Programless, Replacement, Reply, Resuming, Saved, SavedResumeLeft,
-    Shared, Stop, saved_document,
+    HANDING_OVER, HandedPane, Handing, Places, Programless, Replacement, Reply, Resuming, Saved,
+    SavedResumeLeft, Shared, Stop, saved_document,
 };
 use zeno_descriptors::Sealing;
 
@@ -242,6 +242,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
     }
     // Before the new daemon starts, since ending an SSH forward can wait on ssh, and the new daemon
     // waits only so long for its session.
+    shared.copies.stop(HANDING_OVER);
     shared.machine_links.pause();
     if !shared.canvases.drain_for_handoff(STEP) {
         let why = "the daemon's canvas requests did not finish in time".to_string();
@@ -374,6 +375,7 @@ fn resume_after_failure(shared: &Arc<Shared>) {
     shared.schedules.thaw();
     shared.workspace.thaw();
     MachineLinks::start(shared);
+    shared.copies.resume();
     shared.doorbell.nudge();
 }
 

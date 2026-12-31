@@ -16,6 +16,7 @@ mod clock;
 mod command_status;
 mod compaction;
 mod control;
+mod copies;
 mod core_actions;
 mod crash;
 mod daemon_log;
@@ -488,6 +489,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
         }
     }
     test_hold::wait(test_hold::STOP);
+    shared.copies.stop("the daemon is stopping, so the copy was ended");
     shared.machine_links.pause();
     shared.plugins.stop(true);
     shared.schedules.stop();

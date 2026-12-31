@@ -32,6 +32,7 @@ mod codex_live;
 mod compactions;
 mod context_changes;
 mod conversations;
+mod copies;
 mod core_actions;
 mod crashes;
 mod delegation;

@@ -284,7 +284,7 @@ impl Session {
         self.emit_inner(payload, true);
     }
 
-    pub(super) fn emit_volatile(&mut self, payload: Payload) {
+    pub(crate) fn emit_volatile(&mut self, payload: Payload) {
         self.emit_inner(payload, false);
     }
 

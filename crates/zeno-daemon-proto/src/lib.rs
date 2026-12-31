@@ -311,6 +311,8 @@ fn session_service_name(request: Option<&session_request::Request>) -> &'static 
         Some(session_request::Request::SetConfigSchedules(_)) => "session.set_config_schedules",
         Some(session_request::Request::Forward(_)) => "session.forward",
         Some(session_request::Request::ForwardLease(_)) => "session.forward_lease",
+        Some(session_request::Request::RunCopy(_)) => "session.run_copy",
+        Some(session_request::Request::CancelCopy(_)) => "session.cancel_copy",
         Some(session_request::Request::CoreActionRan(_)) => "session.core_action_ran",
         Some(session_request::Request::CanvasScreenshotTaken(_)) => {
             "session.canvas_screenshot_taken"

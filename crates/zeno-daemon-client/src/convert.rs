@@ -149,7 +149,8 @@ pub fn event(event: proto::Event) -> Option<BackendEvent> {
         | event::Event::Replaced(_)
         | event::Event::Asking(_)
         | event::Event::Presence(_)
-        | event::Event::Shown(_) => return None,
+        | event::Event::Shown(_)
+        | event::Event::CopiesChanged(_) => return None,
         event::Event::WorkspaceChanged(changed) => {
             BackendEvent::WorkspaceChanged(Box::new(workspace::read(changed.workspace?)))
         }

@@ -295,6 +295,12 @@ message SessionRequest {
     // Since 1.30. What came of a `ScrollCanvas` this connection was sent. Answered as
     // `core_action_ran` is.
     CanvasScrolled canvas_scrolled = 309;
+    // Since 1.32. Copies files and folders between two machines, each this one or one this
+    // daemon holds an SSH link to. Answered with Copied once the copy has ended, however long
+    // that takes, and canceled when this connection closes first.
+    RunCopy run_copy = 330;
+    // Since 1.32. Ends a copy, whoever asked for it. NOT_THERE when none has that id.
+    CancelCopy cancel_copy = 331;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -2653,7 +2659,53 @@ message Answer {
     LinkPreviewLoaded link_preview_loaded = 126;
     // Since 1.30.
     CloseBlocked close_blocked = 127;
+    // Since 1.32.
+    Copied copied = 130;
   }
+}
+
+// A file, folder or directory on one machine.
+message CopyPlace {
+  // The name of one of this daemon's SSH links, or empty for the machine this daemon is on.
+  string machine = 1;
+  // Absolute.
+  string path = 2;
+  // The link's `MachineLinkInfo.local_socket` when the path was read. The copy is REFUSED if the
+  // link now goes somewhere else, so that a file never reaches another machine under that name.
+  optional string expected_daemon_socket = 3;
+}
+
+message RunCopy {
+  // Chosen by the asker, to know this copy by in CancelCopy and CopiesChanged. One word that no
+  // running copy has.
+  string id = 1;
+  // Files and folders. A folder's links are copied as links; one named here is followed.
+  repeated CopyPlace sources = 2;
+  oneof target {
+    // A directory. Each source keeps its name there, or gets a number after it when the name is
+    // taken. Nothing is replaced.
+    CopyPlace into = 3;
+    // The path of one file, which is replaced if it exists. Takes one source, a file.
+    CopyPlace replacing = 4;
+    // The folder of files for that machine's panes to read, which its daemon empties of what is
+    // a week old. Its `path` is empty. At most 1 GiB in one copy.
+    CopyPlace drops = 5;
+  }
+}
+
+// REFUSED when any source was not copied, with the reason.
+message Copied {
+  // Where each source is now, in the sources' order. Shorter than the sources on a refusal.
+  repeated string paths = 1;
+  // The connection went after everything was sent and before the target answered, so the source
+  // that failed may have arrived. False for every other refusal, which left nothing of it.
+  bool unconfirmed = 2;
+  // It was ended by a CancelCopy, or because the asker's connection closed.
+  bool canceled = 3;
+}
+
+message CancelCopy {
+  string id = 1;
 }
 
 message CloseBlocked {
@@ -3862,7 +3914,31 @@ message Event {
     PluginActions plugin_actions_changed = 27;
     // Since 1.23. The workspace changed, or this daemon began keeping one.
     WorkspaceEvent workspace_changed = 35;
+    // Since 1.32. Sent at least once a second while a copy that has lasted one is running, and
+    // when the last one ends.
+    CopiesChanged copies_changed = 40;
   }
+}
+
+// Every running copy that has lasted a second. Empty once there is none.
+message CopiesChanged {
+  repeated RunningCopy copies = 1;
+}
+
+message RunningCopy {
+  string id = 1;
+  // The first source's name, and how many sources there are.
+  string name = 2;
+  uint32 source_count = 3;
+  // As in CopyPlace. Of the first source.
+  string from_machine = 4;
+  string to_machine = 5;
+  uint64 moved_bytes = 6;
+  // 0 until the sources have been measured. `moved_bytes` can end a little above it, since
+  // names travel too.
+  uint64 total_bytes = 7;
+  // Nothing has moved for a while, as when a link hangs. It goes on if the link does.
+  bool stalled = 8;
 }
 
 message MessagingChanged {}
