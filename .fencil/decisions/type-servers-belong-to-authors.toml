@@ -1,0 +1,22 @@
+id = "type-servers-belong-to-authors"
+question = "Does Zeno run or manage a server whose page a pane type shows?"
+tags = ["panes", "plugins", "canvas"]
+paths = ["docs/pane-types.md"]
+
+[[revisions]]
+id = "y5nbmusk"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "No. The type's author starts and watches the server, and gives Zeno the URL to show."
+why = '''
+Readiness, ports and restarts differ for every server. An earlier design in which Zeno ran the server
+in a helper pane was rejected as too complicated.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "this seems a little bit complicated and complex. ... if the user wants to write a dev preview pane type, I think it's kind of on them to handle running the dev server"
+  note = "Responding to a proposal that Zeno run a type's server in a helper pane."

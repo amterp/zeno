@@ -1,0 +1,24 @@
+id = "file-work-runs-where-the-file-is"
+question = "On which machine does a pane type's work on a file run?"
+tags = ["panes", "plugins", "files", "ssh"]
+paths = ["docs/pane-types.md"]
+
+[[revisions]]
+id = "07mf80sz"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+On the machine that has the file, wherever the pane is. A file value names its machine, and the
+pane's daemon relays file calls and commands to that machine's daemon.'''
+why = '''
+Types written as if every file were local would all have to change later. The daemons are already
+linked, so one can relay for the other.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "Not sure why you want to leave this out. I feel like it's best to make sure that we have a clean design and that we're not painting ourselves into any corners"
+  note = "Overriding a proposal to leave work on another machine's files out of the pane types design."

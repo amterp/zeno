@@ -1,0 +1,25 @@
+id = "built-in-panes-on-the-public-api"
+question = "May Zeno's own pane types use an interface that a person's type cannot?"
+tags = ["panes", "plugins", "api"]
+paths = ["docs/pane-types.md"]
+
+[[revisions]]
+id = "kujnk1si"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+No. The built-in terminal type uses exactly the interface that a person's type has, so a copy of it in
+somebody's plugin behaves like the original. Conversations are the exception for now
+(`conversations-stay-native`).'''
+why = '''
+The rule forces the right interface: anything a built-in type needs, a person's type gets. Nobody is
+expected to replace the terminal in practice.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "you should be able to because terminal is simply using the exact same API and substrate that users can. ... I'm just trying to force the correct API and design here in architecture. It's not because I actually ever expect anyone to replace the terminal type in practice."
+  note = "Explaining why the terminal has to be replaceable in the pane types design."
