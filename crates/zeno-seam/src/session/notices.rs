@@ -503,7 +503,7 @@ fn canvas_change_with(
     })))
 }
 
-fn report(daemon: &DaemonId, change: &Change) {
+fn log_agent_change(daemon: &DaemonId, change: &Change) {
     if let Change::FinishedUnseen { pane, unseen } = change {
         log::info(
             "agent.finished_unseen",
@@ -525,7 +525,10 @@ fn report(daemon: &DaemonId, change: &Change) {
             },
         );
     }
+}
 
+fn report(daemon: &DaemonId, change: &Change) {
+    log_agent_change(daemon, change);
     if let Change::Restored(restored) = change {
         restored_from_disk(daemon, restored);
     }

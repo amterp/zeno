@@ -961,10 +961,7 @@ pub(crate) fn take_over(
     shared.schedules.start(Arc::downgrade(&shared));
     crate::session::workspace::start(&shared);
     MachineLinks::start(&shared);
-    #[cfg(debug_assertions)]
-    crate::test_clock::serves(&shared);
-    crate::test_type::start(&shared);
-    crate::test_work::start(&shared);
+    start_for_tests(&shared);
     shared.socket.accepting.release();
     crate::daemon_log::lifecycle(
         "daemon.handoff.serving",
@@ -976,6 +973,14 @@ pub(crate) fn take_over(
         },
     );
     Ok(TakenOver { shared, stop, persister })
+}
+
+/// Starts what only tests use, which does nothing in a daemon that no test started.
+fn start_for_tests(shared: &Arc<Shared>) {
+    #[cfg(debug_assertions)]
+    crate::test_clock::serves(shared);
+    crate::test_type::start(shared);
+    crate::test_work::start(shared);
 }
 
 fn confirm_and_receive_last(

@@ -1557,6 +1557,15 @@ impl Session {
         self.forget(pane, reason, exit_status);
     }
 
+    fn release_callsign(&mut self, closed: &proto::Pane) {
+        if let Some(callsign) = closed.callsign.clone() {
+            self.released.push_back(callsign);
+            if self.released.len() > RELEASED_CALLSIGNS {
+                self.released.pop_front();
+            }
+        }
+    }
+
     /// Drops a pane that is in no tree any more, and hangs it up.
     pub(super) fn forget(
         &mut self,
@@ -1597,12 +1606,7 @@ impl Session {
         if !self.stopping && !self.replacing.is_frozen() {
             self.end_waits_on_unavailable_sender(pane, crate::messages::Over::SenderClosed);
         }
-        if let Some(callsign) = removed.record.callsign.clone() {
-            self.released.push_back(callsign);
-            if self.released.len() > RELEASED_CALLSIGNS {
-                self.released.pop_front();
-            }
-        }
+        self.release_callsign(&removed.record);
         let ending = !self.stopping && !self.replacing.is_frozen();
         let at_ms = clock::now_ms();
         let closing = ending.then(|| removed.episodes.closing());

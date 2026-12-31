@@ -387,7 +387,9 @@ fn ask(hears: &Receiver<Told>, view: &ViewHandle) {
             }
             Told::Closing => {
                 let mut session = shared.lock();
-                open.into_values().for_each(|question| session.withdraw_question(question));
+                for question in open.into_values() {
+                    session.withdraw_question(question);
+                }
                 return;
             }
             Told::Open { .. }

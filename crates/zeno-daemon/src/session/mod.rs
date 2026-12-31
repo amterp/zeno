@@ -936,11 +936,7 @@ impl Session {
         use session_request::Request as S;
         // Before the check for a handoff, which may yet fail: the window has taken the question
         // down to send this.
-        if let Service::Session(proto::SessionRequest {
-            request: Some(S::AnswerPluginPrompt(answer)),
-        }) = &service
-            && let Some(reply) = self.question_answered(asker.id, answer)
-        {
+        if let Some(reply) = self.question_answered(asker.id, &service) {
             return Handled::Reply(reply);
         }
         if self.replacing.is_frozen() && changes_anything(&service) {

@@ -178,8 +178,23 @@ impl Mirror {
         // After the panes, because a tree names them: a reader told the arrangement first
         // would be handed a tree referring to a pane it has not been told exists. A tab that
         // went away is a TabRemoved and needs no second announcement about its tree.
+        changes.extend(self.changed_tabs(&previous_tabs));
+        let groups: std::collections::BTreeSet<&String> =
+            previous_human.keys().chain(self.human.keys()).collect();
+        for group in groups {
+            if previous_human.get(group) != self.human.get(group) {
+                changes.push(Change::HumanNoticed(group.clone()));
+            }
+        }
+        changes.extend(self.restart_settled());
+        changes
+    }
+
+    /// What moved in the tabs there are now, a new one's tree among it.
+    fn changed_tabs(&self, previous: &Ordered<TabId, Tab>) -> Vec<Change> {
+        let mut changes = Vec::new();
         for (id, tab) in self.tabs.iter() {
-            if let Some(before) = previous_tabs.get(id) {
+            if let Some(before) = previous.get(id) {
                 if before.label != tab.label || before.generation != tab.generation {
                     changes.push(Change::TabRelabelled(id.clone()));
                 }
@@ -193,14 +208,6 @@ impl Mirror {
                 changes.push(Change::LayoutChanged(id.clone()));
             }
         }
-        let groups: std::collections::BTreeSet<&String> =
-            previous_human.keys().chain(self.human.keys()).collect();
-        for group in groups {
-            if previous_human.get(group) != self.human.get(group) {
-                changes.push(Change::HumanNoticed(group.clone()));
-            }
-        }
-        changes.extend(self.restart_settled());
         changes
     }
 

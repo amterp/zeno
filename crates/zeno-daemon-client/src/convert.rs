@@ -304,18 +304,9 @@ pub fn pane(mut record: proto::Pane) -> Pane {
     let episodes = Box::new(record.episodes());
     let type_facts = type_facts(&mut record);
     let facts = record.facts.unwrap_or_default();
-    let kind = match record.kind {
-        Some(proto::pane::Kind::Canvas(canvas)) => PaneKind::Canvas(canvas_metadata(canvas)),
-        Some(proto::pane::Kind::Conversation(conversation)) => {
-            PaneKind::Conversation(read_conversation(conversation))
-        }
-        Some(proto::pane::Kind::Terminal(_)) => PaneKind::Terminal,
-        Some(proto::pane::Kind::Rows(_)) => PaneKind::Rows,
-        None => PaneKind::Unknown,
-    };
     Pane {
         id: PaneId::new(record.pane),
-        kind,
+        kind: pane_kind(record.kind),
         pane_type,
         // Which tab holds it is the tab trees' to say; the mirror sets it.
         tab: TabId::new(""),
@@ -391,6 +382,18 @@ pub fn pane(mut record: proto::Pane) -> Pane {
         decorations: record.decorations.into_iter().map(pane_decoration).collect(),
         tags: record.tags.into_iter().map(|tag| tag.name).collect(),
         type_facts,
+    }
+}
+
+fn pane_kind(kind: Option<proto::pane::Kind>) -> PaneKind<zeno_core::canvas::CanvasMetadata> {
+    match kind {
+        Some(proto::pane::Kind::Canvas(canvas)) => PaneKind::Canvas(canvas_metadata(canvas)),
+        Some(proto::pane::Kind::Conversation(conversation)) => {
+            PaneKind::Conversation(read_conversation(conversation))
+        }
+        Some(proto::pane::Kind::Terminal(_)) => PaneKind::Terminal,
+        Some(proto::pane::Kind::Rows(_)) => PaneKind::Rows,
+        None => PaneKind::Unknown,
     }
 }
 

@@ -11,11 +11,12 @@ use zeno_core::fields;
 use zeno_core::plugin_prompt::PluginReply;
 use zeno_daemon_proto as proto;
 use zeno_daemon_proto::control_message::Message;
+use zeno_daemon_proto::session_request;
 use zeno_lua::host::{PaneAnswer, PaneAnswered};
 use zeno_lua::prompt::Prompt;
 
 use super::events::live_record;
-use super::{Payload, Reply, Session};
+use super::{Payload, Reply, Service, Session};
 use crate::control::Outbox;
 use crate::{clock, plugins, settle};
 
@@ -235,12 +236,14 @@ impl Session {
         Reply::ended(told)
     }
 
-    /// Takes the person's answer when it is to a pane's question.
-    pub(super) fn question_answered(
-        &mut self,
-        connection: u64,
-        answer: &proto::AnswerPluginPrompt,
-    ) -> Option<Reply> {
+    /// Takes the person's answer when `asked` is one to a pane's question.
+    pub(super) fn question_answered(&mut self, connection: u64, asked: &Service) -> Option<Reply> {
+        let Service::Session(proto::SessionRequest {
+            request: Some(session_request::Request::AnswerPluginPrompt(answer)),
+        }) = asked
+        else {
+            return None;
+        };
         let said = plugins::actions::reply(answer);
         let told = self.questions.answer(connection, answer.id, said)?;
         self.show_what_panes_ask();
