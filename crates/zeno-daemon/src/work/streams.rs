@@ -1027,8 +1027,8 @@ pub(super) mod tests {
         heard(&taken).expect("the answer of the stream it took");
     }
 
-    #[test]
-    fn leaving_waits_for_what_the_other_end_asked() {
+    /// Leaves a connection while the other end waits for an answer, which it then gets.
+    fn leave_while_asked() -> (End, End) {
         let (near, far) = ends(LONG_BYTES);
         let (asked, taken) = open(&near, &far);
         asked.end();
@@ -1039,7 +1039,23 @@ pub(super) mod tests {
         taken.finish();
         heard(&asked).expect("the answer, though the other end was leaving");
         left.join().unwrap();
+        (near, far)
+    }
+
+    #[test]
+    fn leaving_waits_for_what_the_other_end_asked() {
+        let (near, _far) = leave_while_asked();
         near.ended.recv_timeout(SOON).expect("the connection to end");
+    }
+
+    /// The end comes just as each reader starts to wait again after a message.
+    #[test]
+    fn both_ends_hear_every_time_that_a_connection_ended() {
+        for _ in 0..500 {
+            let (near, far) = leave_while_asked();
+            far.ended.recv_timeout(SOON).expect("the end that left to stop reading");
+            near.ended.recv_timeout(SOON).expect("the other end to hear of it");
+        }
     }
 
     #[test]
