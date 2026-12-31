@@ -123,7 +123,8 @@ impl Frame {
         let at_byte = input.map(|input| {
             let before = self.cursor.filter(|_| laid.cursor.is_some_and(|(at, _)| at == row));
             let line = Line::new(&input.row.spans, clusters);
-            line.byte_at(col + before.map_or(0, |cursor| line.scrolled(cursor, size.cols).1))
+            let hidden = before.map_or(0, |cursor| line.hidden_at(col, cursor, size.cols));
+            line.byte_at(col.saturating_add(hidden))
         });
         Some(Under { piece, item: row_here.item.clone(), at_byte })
     }
@@ -274,6 +275,12 @@ impl Line<'_> {
         let room = cols.saturating_sub(self.cols(0..prompt)).saturating_sub(1);
         let from = self.start(at, room).max(prompt);
         (from, self.cols(prompt..from))
+    }
+
+    /// The columns that are hidden to the left of `col`, which are none in the prompt.
+    fn hidden_at(&self, col: u16, cursor: Cursor, cols: u16) -> u16 {
+        let prompt = self.cols(0..self.cell_at(cursor.prompt_bytes));
+        if col < prompt { 0 } else { self.scrolled(cursor, cols).1 }
     }
 }
 
