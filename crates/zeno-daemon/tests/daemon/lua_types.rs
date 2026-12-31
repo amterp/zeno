@@ -228,7 +228,7 @@ fn a_pane_of_rows_shows_what_its_type_draws() {
     until_text(&mut control, "rows", "second\nsrc\nnotes.md\n");
     press_in_rows(&mut input, "rows", Key::Enter, "");
     until_text(&mut control, "rows", "opened notes.md");
-    assert_eq!(record(&snapshot(&mut control), "rows").title, "2 opened");
+    assert_eq!(record(&snapshot(&mut control), "rows").type_title, "2 opened");
 }
 
 /// It is the new code's to do, and not the copy's that makes way.
