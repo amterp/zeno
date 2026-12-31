@@ -1,10 +1,12 @@
 //! A `Host` that records what plugins ask for and answers as a daemon would, without one.
 
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use zeno_core::diagnostics::poison;
+use zeno_core::file_ref::FileRef;
 use zeno_core::input::{Chord, check_key_count};
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode, Scope};
 use zeno_verbs::asked::{self, Bindings, Change, Effect, Standing};
@@ -13,6 +15,7 @@ use zeno_verbs::{Ending, Reason, Rules, UseId, lines};
 use super::FixtureWorld;
 use super::fixtures::Tag;
 use super::io::{Execs, Files, Processes, SpawnFixtureEvent};
+use crate::crew::StateId;
 use crate::host::{
     Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap,
     MachineStatus, Observation, PanePlacement, PaneRead, PluginId, PluginIdentity, Publication,
@@ -22,6 +25,7 @@ use crate::host::{
     Exec, ExecId, ExecResult, FileStat, IoFailure, PidInfo, PidWatch, ProcessEvent, ProcessId,
     Spawn, WriteFile,
 };
+use crate::host_io::{FileCall, FileDone};
 use crate::plugin::expect_to_json;
 
 type LinkedSettings = BTreeMap<String, JsonMap>;
@@ -426,6 +430,15 @@ impl RecordingHost {
         host
     }
 
+    /// Where the test keeps `file`: a file of another machine is apart from this one's.
+    pub(super) fn fixture_path(&self, file: &FileRef) -> String {
+        if file.daemon.is_empty() || file.daemon == self.recorded().world.machine.daemon {
+            file.path.clone()
+        } else {
+            format!("/machines/{}{}", file.daemon, file.path)
+        }
+    }
+
     pub fn expect_exec(&self, delay: Duration, result: ExecResult) {
         poison::lock(&self.execs, "plugin.test.exec").answers.push_back((delay, result));
     }
@@ -561,6 +574,10 @@ impl Host for RecordingHost {
     }
 
     fn exec(&self, _: &PluginIdentity, id: ExecId, exec: Exec) -> Result<(), IoFailure> {
+        let machine = exec.directory.as_ref().map(|directory| &directory.daemon);
+        if machine.is_some_and(|machine| self.recorded().down.contains(machine)) {
+            return Err(IoFailure::new("unreachable"));
+        }
         poison::lock(&self.execs, "plugin.test.exec").submit(id, exec, self.clock.monotonic())
     }
 
@@ -606,6 +623,19 @@ impl Host for RecordingHost {
             &self.recorded().world.machine.home,
             max_bytes,
         )
+    }
+
+    fn on_file(&self, _: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
+        let mut call = call;
+        let (FileCall::Read { file, .. } | FileCall::Write { file, .. } | FileCall::Stat { file }) =
+            &mut call;
+        done(if self.recorded().down.contains(&file.daemon) {
+            Err(IoFailure::new("unreachable"))
+        } else {
+            file.path = self.fixture_path(file);
+            call.make_here(self)
+        });
+        Box::new(())
     }
 
     fn write_file(&self, path: &str, content: &[u8], options: WriteFile) -> Result<(), IoFailure> {

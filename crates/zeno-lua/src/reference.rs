@@ -260,6 +260,15 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
     V01 "t.now_ms" "()" "The fake clock's time.";
     V02 "t.cancels" "()" "Read each cancellation since the last assertion.";
+    V14 "t.open_type" "(type, { [args], [size], [fields], ... })" "Open a pane of a type the plugin defines, such as `standup.board`, with its code running, and return it. `size` is `{ cols, rows }`, 80 by 24 when left out, and `fields` what the pane had saved. The rest is as for `t.pane`.";
+    V14 "t.view" "(pane)" "What a pane of the plugin's type holds and has sent: `fields`, `focus`, `title`, `notice`, which is what the type says to the person until the next key, `failed`, and `events`, a list of `{ name, value }`.";
+    V14 "t.key" "(pane, chord)" "Press a key that the pane's type declares.";
+    V14 "t.resize" "(pane, { cols, rows })" "Give the pane a new size.";
+    V14 "t.call" "(pane, method, [args], [{ caller }])" "Call a method of the pane's type. Returns `{ ended = \"done\", value }`, `{ ended = \"refused\" or \"unknown\", error }`, or `{ waits = true, call }`. `caller` is a pane.";
+    V14 "t.call_ended" "(pane, call)" "How a call that waited has ended since, as `t.call` returns it.";
+    V14 "t.cancel_call" "(pane, call)" "Cancel a call that has not ended.";
+    V14 "t.file_fixture" "(file, [content])" "The path may be a file, `{ daemon, path }`, on another machine. A call for it fails with `unreachable` while `t.link(daemon, false)` holds the link down, and so does a program with a `cwd` there.";
+    V14 "t.exec_requests" "()" "`cwd` is a file where the plugin gave one on another machine.";
 ];
 
 const PANE_METHODS: &[Item] = items![

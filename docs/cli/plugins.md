@@ -423,6 +423,24 @@ contain line feeds and goes to the agent as a bracketed paste followed by Return
 refuse other control characters. Invalid text ends the try `refused` with `invalid` in a pane
 running an agent.
 
+`t.open_type` opens a pane of one of the plugin's own types, with its code running. The test presses its
+keys, calls its methods and reads what it holds. A program that a load waits for takes the time its
+`t.exec_fixture` says, so other keys can be pressed meanwhile:
+
+```lua
+t.case("a key stages, and says so once git has ended", function()
+  local pane = t.open_type("shelf.repo", { args = { repo = { daemon = "devenv", path = "/src/app" } } })
+  t.exec_fixture{ at = "5s" }
+  t.key(pane, "cmd+ctrl+s")
+  t.eq(t.view(pane).events, {})
+  t.advance("5s")
+  t.eq(t.view(pane).events[1].name, "staged")
+end)
+```
+
+`t.reload`, `t.restart` and `t.handoff` start the code again with the fields the pane has saved, as a
+daemon does.
+
 A test file may `require` the plugin's own modules, such as `require("lib.thresholds")`, to
 test a function directly. It gets its own copy: the plugin under test is loaded separately for
 each case.

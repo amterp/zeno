@@ -15,6 +15,7 @@ mod overlays;
 mod pane_text;
 mod pane_type;
 mod project;
+mod typed;
 
 use mlua::chunk::ChunkMode;
 

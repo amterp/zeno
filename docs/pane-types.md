@@ -937,7 +937,7 @@ canvases and conversations. Panes that are open during the upgrade stay open wit
   must give the same rows, fields and events.
 - **Order:** daemon tests can take a seed that chooses which state runs next, so a failure can be run
   again.
-- **For authors:** `zeno plugin test` opens a type at a given size, sends keys and calls, reads rows,
+- **For authors:** `zeno plugin test` opens a type at a given size, resizes it, sends keys and calls, reads rows,
   documents, fields and events, disconnects a machine, and presses other keys while a task waits. `zeno
   plugin check` finds an undeclared field, a field and an event with one name, a bad argument type, and
   `draw` on a type that holds no rows.
