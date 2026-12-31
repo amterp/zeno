@@ -82,6 +82,7 @@ impl TypeCode {
             sink,
             held: Mutex::default(),
             waits: Mutex::default(),
+            new_size: Mutex::default(),
         };
         let shared = Arc::new(self.plugin.beside(id, Role::Pane(Arc::new(pane))));
         let made = Arc::clone(&shared);
@@ -107,7 +108,15 @@ impl Behavior for PaneCode {
         let lane = match &told {
             Told::Open { .. } | Told::Key { .. } | Told::Input(_) | Told::Focused => Lane::Input,
             Told::Call { .. } => Lane::Call,
-            Told::Resized(_) | Told::SourceChanged => Lane::Event,
+            Told::SourceChanged => Lane::Event,
+            Told::Resized(size) => {
+                let Some(pane) = self.shared.pane() else { return };
+                // While a divider is dragged only the newest size counts.
+                if pane.new_size().replace(*size).is_some() {
+                    return;
+                }
+                Lane::Event
+            }
             Told::CancelCall { id } => {
                 // Known at once, so that a call whose turn has not come does not begin.
                 if let Some(pane) = self.shared.pane() {
@@ -134,6 +143,8 @@ pub(crate) struct PaneShared {
     pub(crate) sink: Arc<dyn Sink>,
     held: Mutex<Held>,
     waits: Mutex<Waits>,
+    /// The size the pane was given last, until the code has taken it.
+    new_size: Mutex<Option<Size>>,
 }
 
 /// What the handler that runs has made of the pane so far.
@@ -166,6 +177,10 @@ type Note = Box<dyn FnOnce(&Arc<Shared>) + Send>;
 impl PaneShared {
     fn held(&self) -> MutexGuard<'_, Held> {
         poison::lock(&self.held, "plugin.pane")
+    }
+
+    fn new_size(&self) -> MutexGuard<'_, Option<Size>> {
+        poison::lock(&self.new_size, "plugin.pane.new_size")
     }
 
     pub(crate) fn waits(&self) -> MutexGuard<'_, Waits> {
@@ -631,7 +646,7 @@ impl Instance {
         let stopped = self.shared.state().stopped.clone();
         match told {
             Told::Open { args, fields, focus, size } => self.open_pane(&args, fields, focus, size),
-            Told::Resized(size) => pane.held().size = Some(size),
+            Told::Resized(_) => self.pane_resized(stopped.is_none()),
             Told::Call { id, call } => {
                 let Some(why) = stopped else { return self.pane_call(id, call) };
                 let answers = vec![Answer { id, end: CallEnd::Refused(why) }];
@@ -701,6 +716,15 @@ impl Instance {
                 ("check".to_string(), format!("what {} declares in `fields` now", run.shared.path)),
             ]),
         );
+    }
+
+    fn pane_resized(&mut self, runs: bool) {
+        let Some(run) = &self.pane else { return };
+        let Some(size) = run.shared.new_size().take() else { return };
+        let is_new = run.shared.held().size.replace(size) != Some(size);
+        if let Some(resized) = run.functions.resized.clone().filter(|_| runs && is_new) {
+            self.run_in_pane("resized".to_string(), &resized);
+        }
     }
 
     fn pane_key(&mut self, chord: &str) {

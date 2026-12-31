@@ -198,7 +198,7 @@ again.
 
 ### 4.2 Handlers
 
-A handler is any function of the type's that Zeno calls to do something: `open`, `drop`, a key's
+A handler is any function of the type's that Zeno calls to do something: `open`, `resized`, `drop`, a key's
 function, an input's `submit` and `cancel`, a listener, a timer's function, and `on_exit` and
 `on_lines`. Each stretch of a load, a task or a method between two waits is one too (4.3). A state runs
 one handler at a time.
@@ -226,6 +226,11 @@ undone.
 **A type whose `open` fails stops at once**, and its pane says why until the code starts again. Its fields
 may be half set, and any other handler would save them so. A `changed` that fails counts against itself and
 not against the handler that set the field.
+
+**`resized(view)` runs once `view.size` has a new value**, such as to load what a wider pane has room for.
+While a divider is dragged, a size that still waits is replaced by the next, so a type hears the last one and
+perhaps a few before it. It does not run for the size at `open`. A pane of rows is laid out again first
+(section 5.2), and what `resized` changes is drawn after it.
 
 ### 4.3 Work that waits
 
@@ -272,7 +277,7 @@ rest queue. In a plugin's `init.lua` they work as they do today.
 | `view:act("files.down")` | Runs a list's command, as a key would. |
 | `view:close()` | Closes the pane. |
 | `view.focus` | The id of the list or input that has the keys. It can be set, and is saved. When that piece is no longer drawn, the first list gets the keys. |
-| `view.pane`, `view.size`, `view.caller` | This pane's id, its columns and rows, and the id of the pane that called the method. |
+| `view.pane`, `view.size`, `view.caller` | This pane's id, its columns and rows, and the id of the pane that called the method. A new size runs `resized` (4.2). |
 
 Setting any other field on `view` is an error. In the spike the type's own functions shared a table
 with these, so `self:open("viewer")` called the type's own `open` and reset the pane with no error.

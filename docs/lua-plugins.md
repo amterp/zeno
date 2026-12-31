@@ -663,7 +663,9 @@ plugin's store and nothing else. `view` is the first argument of every function 
 that no longer fits its field goes back to the default, and `plugin.pane.fields_dropped` in the log names it. A
 function in `keys` runs when its key is pressed. After any of them `changed[field](view)` runs for each field
 that has a new value, but not for what `open` set, and again for what `changed` itself set, up to eight times.
-Then `title(view)` gives the pane's title. It may read and not change anything.
+`resized(view)` runs once
+`view.size` has a new value. While a divider is dragged only the newest size waits, and it does not run for the
+size at `open`. After any handler `title(view)` gives the pane's title. It may read and not change anything.
 
 **`run` is the first command of the pane's shell**, such as `run = "lazygit"`. When it ends, the shell is there.
 It may be a function of the arguments that returns the line. That function may do what the file itself may, runs

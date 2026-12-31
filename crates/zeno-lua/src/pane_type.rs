@@ -23,8 +23,10 @@ use crate::plugin::{self, HandlerWorld, Phase, Role, Shared, located};
 use crate::runtime::describe;
 
 /// What a type's table may hold.
-pub(crate) const TAKES: [&str; 10] =
-    ["content", "title", "args", "run", "fields", "open", "changed", "methods", "events", "keys"];
+pub(crate) const TAKES: [&str; 11] = [
+    "content", "title", "args", "run", "fields", "open", "changed", "resized", "methods", "events",
+    "keys",
+];
 
 /// What Lua may ask of Zeno while a type's file runs. The file runs again for each pane and once
 /// more to read what the type declares, so it may do nothing that somebody would notice.
@@ -75,6 +77,7 @@ pub(crate) struct Functions {
     pub(crate) open: Option<Function>,
     /// By the field each is for.
     pub(crate) changed: BTreeMap<String, Function>,
+    pub(crate) resized: Option<Function>,
     pub(crate) methods: BTreeMap<String, Function>,
     /// By the chord as the file spells it.
     pub(crate) keys: BTreeMap<String, Function>,
@@ -85,6 +88,7 @@ impl Functions {
         self.title.is_none()
             && self.open.is_none()
             && self.changed.is_empty()
+            && self.resized.is_none()
             && self.methods.is_empty()
             && self.keys.is_empty()
     }
@@ -248,6 +252,7 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
     let mut functions = Functions {
         title: function(given.remove("title"), "`title`")?,
         open: function(given.remove("open"), "`open`")?,
+        resized: function(given.remove("resized"), "`resized`")?,
         ..Functions::default()
     };
     let run = match given.remove("run") {

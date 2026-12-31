@@ -1,7 +1,7 @@
 //! A pane type at work in a pane (`docs/pane-types.md`, sections 4 and 10), with a stand-in for
 //! the daemon's side of the pane.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use serde_json::json;
 use zeno_lua::Limits;
@@ -137,6 +137,79 @@ pub(crate) fn start(
     let size = Some(Size { cols: 80, rows: 24 });
     code.tell(Told::Open { args: object(args), fields: object(saved), focus: None, size });
     (code, shown)
+}
+
+#[test]
+fn resized_runs_for_a_new_size_and_its_failure_is_undone() {
+    let typed = Typed::new(
+        "return { content = 'shell',
+           fields = {
+             sizes = { type = 'string', default = '' },
+             seen = { type = 'string', default = '' },
+           },
+           changed = { sizes = function(view) view.fields.seen = view.fields.sizes end },
+           resized = function(view)
+             view.fields.sizes = view.fields.sizes .. view.size.cols .. ';'
+             if view.size.cols < 20 then view:fail('too narrow') end
+           end }",
+    );
+    let resize = |cols| typed.code.tell(Told::Resized(Size { cols, rows: 24 }));
+    resize(80);
+    assert_eq!(typed.fields(), json!({ "sizes": "", "seen": "" }), "the size it opened at");
+    resize(100);
+    resize(100);
+    assert_eq!(typed.fields(), json!({ "sizes": "100;", "seen": "100;" }));
+    resize(10);
+    assert_eq!(typed.fields(), json!({ "sizes": "100;", "seen": "100;" }));
+    assert_eq!(typed.shown().notice.as_deref(), Some("too narrow"));
+    resize(90);
+    assert_eq!(typed.fields(), json!({ "sizes": "100;90;", "seen": "100;90;" }));
+}
+
+/// The daemon's side of a pane that is made three sizes while its first handler runs.
+#[derive(Default)]
+struct Dragged {
+    shown: Recorder,
+    code: OnceLock<Weak<PaneCode>>,
+}
+
+impl Sink for Dragged {
+    fn update(&self, update: Update) -> bool {
+        if update.fields.as_ref().is_some_and(|fields| fields["sizes"] == "begins;") {
+            let code = self.code.get().and_then(Weak::upgrade).expect("the code runs");
+            for cols in [90, 95, 100] {
+                code.tell(Told::Resized(Size { cols, rows: 24 }));
+            }
+        }
+        self.shown.update(update)
+    }
+
+    fn failed(&self, why: String) -> bool {
+        self.shown.failed(why)
+    }
+}
+
+#[test]
+fn of_several_sizes_in_a_row_only_the_newest_is_told() {
+    let mut bench = Bench::new();
+    let text = "return { content = 'shell',
+           fields = { sizes = { type = 'string', default = '' } },
+           resized = function(view)
+             view.fields.sizes = view.fields.sizes .. view.size.cols .. ';'
+           end,
+           keys = { ['cmd+j'] = function(view) view.fields.sizes = 'begins;' end } }";
+    bench.load(&[source(&[("init.lua", ""), ("panes/it.lua", text)])]);
+    let pane = bench.pane("shell");
+    let types = bench.runtime.pane_types().expect("every type has been read");
+    let dragged = Arc::new(Dragged::default());
+    let code = types[0].code.as_ref().unwrap();
+    let code = Arc::new(code.start(&pane.id, Arc::clone(&dragged) as Arc<dyn Sink>));
+    dragged.code.set(Arc::downgrade(&code)).unwrap();
+    let (args, fields) = (JsonMap::new(), JsonMap::new());
+    let size = Some(Size { cols: 80, rows: 24 });
+    code.tell(Told::Open { args, fields, focus: None, size });
+    code.tell(Told::Key { chord: "cmd+j".to_string() });
+    assert_eq!(dragged.shown.0.lock().unwrap().fields, json!({ "sizes": "begins;100;" }));
 }
 
 #[test]

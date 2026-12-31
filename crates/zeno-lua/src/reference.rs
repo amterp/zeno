@@ -291,6 +291,7 @@ const PANE_TYPE: &[Item] = items![
     V14 "fields" "table" "What the pane saves, by name and declared as `args` are, with a `default`, or `optional = true`.";
     V14 "open" "function(view, args)" "Runs first, when the pane opens and each time its code starts again.";
     V14 "changed" "table of function(view)" "By a field's name, what runs after any function of the type gave it a new value. Not for what `open` set.";
+    V14 "resized" "function(view)" "Runs once `view.size` has a new value, and not for the size at `open`. Of several in a row only the newest counts.";
     V14 "methods" "table" "What others may call, by name: `{ args, run = function(view, args) }`. `run` may wait, and returns plain data of at most 64 KiB.";
     V14 "events" "table" "What the pane sends with `view:emit`, by name, each with the fields of its value.";
     V14 "keys" "table of function(view)" "By chord, what runs when it is pressed in the pane.";
