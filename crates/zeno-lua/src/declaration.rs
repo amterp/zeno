@@ -38,8 +38,9 @@ pub struct Event {
 /// The most that the value of one event, or the result of one call, may take as JSON.
 pub const MESSAGE_MAX_BYTES: usize = 64 * 1024;
 
-/// Refuses a `value` that is too large to be an event's or a result. `what` names it.
+/// Refuses a `value` that cannot be an event's or a result. `what` names it.
 pub fn check_message(what: &str, value: &Json) -> Result<(), String> {
+    zeno_api::Value::try_from(value).map_err(|why| format!("{what} cannot be sent: {why}."))?;
     let size_bytes = value.to_string().len();
     if size_bytes <= MESSAGE_MAX_BYTES {
         return Ok(());

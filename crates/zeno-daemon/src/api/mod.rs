@@ -20,10 +20,11 @@ mod plugins;
 mod posting;
 pub(crate) mod reading;
 mod topics;
+pub(crate) mod type_events;
 mod ui;
 mod workspace;
 
-pub(crate) use hub::{Api, Cause};
+pub(crate) use hub::{Api, Cause, draw_epoch};
 pub(crate) use intents::intent_ended;
 pub(crate) use messages::{Published, Whereabouts, entry_of as message_entry, plugin_holding};
 pub(crate) use plugins::{carry_plugin_action, carry_plugin_command};

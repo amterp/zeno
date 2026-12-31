@@ -828,6 +828,7 @@ kinds!(
     PaneUnreadInput => "pane.unread_input" [] "Unread input appeared, changed or cleared.",
     PaneTurn => "pane.turn" ["by"] "The turn or work episode changed.",
     PaneParent => "pane.parent" [] "Parent or orphan state changed.",
+    PaneTypeEvent => "pane.type_event" ["event", "value", "field", "revision"] "The pane's type told of an event, which event names and value holds, or changed the field that field names.",
     MsgPosted => "msg.posted" ["entry"] "A post was kept in a group. The entry includes up to 4 KiB of its body.",
     MsgAnswered => "msg.answered" ["question", "entry", "operation", "data", "answer", "reply"] "The person answered a tracked post from this plugin. Question and entry are the numbers of the post and its answer in the group. Answer is the option picked, and reply is the text typed.",
     MsgRead => "msg.read" ["member", "place"] "A member's read position moved in a group this daemon keeps or replicates.",

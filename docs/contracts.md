@@ -1223,6 +1223,7 @@ on its own.
 | `pane.unread_input` | `unread_input` appears, changes or clears | |
 | `pane.turn` | `turn` or `work` changes | `by` |
 | `pane.parent` | `parent` or `orphan` changes | |
+| `pane.type_event` | the pane's type tells of an event, or changes one of its fields | `event`, the event's name, and `value`, its fields; or `field`, the name of the field that changed; `revision`, the pane's once it had happened |
 | `msg.posted` | a post is kept in a group | `entry`: the log entry (3.4), its post's `body` cut to 4 KiB |
 | `msg.answered` | the person answers a tracked post from this plugin | 5.9 |
 | `msg.read` | a member's place moves | `member`, `place` |
@@ -2103,6 +2104,7 @@ The key an event adds, and what is under it:
 |---|---|---|
 | `pane_appeared`, `pane_changed` | `pane` | the event's `pane` field, a whole `Pane` |
 | `pane_closed` | `pane`, `reason`, `by` | the pane's id, the reported close reason, and the closing pane's id when known |
+| `pane_type_event` | `event` | the event's whole message, `PaneTypeEvent` |
 | `source_changed` | `status` | the event's `status` field |
 | `machine_link_changed` | `machine_link` | the event's whole message, `MachineLinkChanged` |
 | `machine_removed` | `removed_source` | the event's `source` field, renamed because the envelope has a `source` |

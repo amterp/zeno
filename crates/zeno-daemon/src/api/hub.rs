@@ -595,7 +595,7 @@ pub(super) fn frame(message: api::daemon_message::Message) -> Arc<[u8]> {
 
 /// An epoch no other subscription on any daemon has had: drawn, and never 0, which an answer
 /// on a connection that has not subscribed carries.
-fn draw_epoch() -> u64 {
+pub(crate) fn draw_epoch() -> u64 {
     let mut bytes = [0u8; 8];
     loop {
         if OsRandom.fill_bytes(&mut bytes).is_err() {

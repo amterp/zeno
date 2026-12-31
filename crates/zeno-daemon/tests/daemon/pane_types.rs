@@ -13,10 +13,10 @@ use crate::persistence::{record, state_file, stop, until_restored, until_saved};
 use crate::reopen::{close, reopened};
 use crate::support::*;
 
-const TYPES: (&str, &str) = (TEST_TYPES, "1");
+pub(crate) const TYPES: (&str, &str) = (TEST_TYPES, "1");
 const FAULT: &str = "ZENO_DAEMON_HANDOFF_FAULT";
 
-fn row(name: &str, placement: proto::Placement, text: &str) -> Create {
+pub(crate) fn row(name: &str, placement: proto::Placement, text: &str) -> Create {
     Create {
         r#type: Some("test.row".to_string()),
         args_json: serde_json::json!({ "text": text }).to_string(),

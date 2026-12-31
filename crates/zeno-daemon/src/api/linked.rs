@@ -674,6 +674,14 @@ impl Linked {
                 let now = held.plugin_holdings.get(&group).map_or(&[][..], Vec::as_slice);
                 held.tell_plugin_holdings(hub, &group, &old, now);
             }
+            Some(api::event::Event::PaneTypeEvent(event))
+                if held.panes.contains_key(&event.pane) =>
+            {
+                super::type_events::tell_plugins(hub, &event, false);
+                hub.publish_from(&held.source(), Feed::Linked, cause, || {
+                    api::event::Event::PaneTypeEvent(event)
+                });
+            }
             // Published only by the daemon the verb was asked of, so each subscriber on either
             // machine hears it once: from its own daemon, or passed on here.
             Some(api::event::Event::IntentEnded(ended)) => {

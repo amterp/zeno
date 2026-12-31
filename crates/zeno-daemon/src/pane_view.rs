@@ -25,6 +25,7 @@ use zeno_lua::declaration::check_message;
 use zeno_rows::{Frame, Size};
 
 use crate::effects::{Reported, Reports};
+use crate::pane_history::{Happened, History};
 use crate::pane_screen::PaneScreen;
 use crate::pane_types::TypeIdentity;
 use crate::persist::{self, Persister};
@@ -173,10 +174,11 @@ pub(crate) struct View {
     held: Mutex<Held>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Held {
     fields: JsonMap,
     focus: Option<String>,
+    history: History,
     drawing: Drawing,
     /// Why the type is broken.
     fault: Option<String>,
@@ -224,7 +226,17 @@ impl View {
             persister: of.persister,
             reports: of.reports,
             has_notice: AtomicBool::new(false),
-            held: Mutex::new(Held { fields, focus, ..Held::default() }),
+            held: Mutex::new(Held {
+                fields,
+                focus,
+                history: History::new(),
+                drawing: Drawing::default(),
+                fault: None,
+                notice: None,
+                run: 0,
+                code: None,
+                calls: OpenCalls::default(),
+            }),
         })
     }
 
@@ -431,17 +443,25 @@ impl View {
     pub(crate) fn forget(&self) {
         self.stop();
         let mut held = self.held();
-        held.fields = JsonMap::new();
+        let before = std::mem::take(&mut held.fields);
+        let revision = held.history.revision();
+        held.history.fields_changed(&before, &JsonMap::new());
         held.focus = None;
+        if held.history.revision() != revision {
+            self.reports.send(self.serial, Reported::TypeNews);
+        }
         self.persister.changed();
     }
 
     fn update(&self, run: u64, update: Update) -> bool {
         let Update { fields, focus, frame, title, events, answers, notice } = update;
         let Some(mut held) = self.held_by(run) else { return false };
+        let revision = held.history.revision();
         let mut changed = false;
         if let Some(fields) = fields.filter(|fields| *fields != held.fields) {
-            held.fields = fields;
+            let before = std::mem::replace(&mut held.fields, fields);
+            let Held { fields, history, .. } = &mut *held;
+            history.fields_changed(&before, fields);
             changed = true;
         }
         if focus.is_some() && focus != held.focus {
@@ -467,7 +487,11 @@ impl View {
             self.persister.changed();
         }
         for event in events {
-            self.emit(event);
+            self.emit(&mut held, event);
+        }
+        if held.history.revision() != revision {
+            // One that the full queue drops is made up for by the next, which tells of both.
+            self.reports.send(self.serial, Reported::TypeNews);
         }
         for answer in answers {
             self.answer(&mut held, answer);
@@ -475,20 +499,28 @@ impl View {
         true
     }
 
-    fn emit(&self, Emitted { name, value }: Emitted) {
-        if let Err(why) = check_message(&format!("The event {name}"), &Json::Object(value)) {
-            log::warn(
+    fn emit(&self, held: &mut Held, event: Emitted) {
+        let Emitted { name, value } = &event;
+        let checked = check_message(&format!("The event {name}"), &Json::Object(value.clone()));
+        match checked {
+            Ok(()) => held.history.emitted(event),
+            Err(why) => log::warn(
                 "daemon.type.event_dropped",
                 fields! {
                     "pane" => &self.pane,
                     "type" => &self.identity.name,
-                    "event" => &name,
+                    "name" => name,
                     "why" => &why,
                     "impact" => "whoever waits for this event does not hear of it",
                     "check" => "the code of the plugin that provides the type",
                 },
-            );
+            ),
         }
+    }
+
+    /// What happened since this was last asked, for those who follow the pane.
+    pub(crate) fn news(&self) -> Vec<Happened> {
+        self.held().history.news()
     }
 
     fn answer(&self, held: &mut Held, Answer { id, end }: Answer) {
@@ -573,6 +605,7 @@ mod tests {
     use zeno_lua::declaration::MESSAGE_MAX_BYTES;
 
     use super::*;
+    use crate::pane_history::What;
     use crate::screen::Screen;
 
     const GRID: Grid = Grid { cols: 20, rows: 2, width_px: 0, height_px: 0 };
@@ -688,6 +721,27 @@ mod tests {
         assert_eq!(heard.ends(), [], "a cancel leaves the end to the code");
         assert!(code.update(answer(first, CallEnd::Refused("Canceled.".into()))));
         assert_eq!(heard.ends(), [CallEnd::Refused("Canceled.".into())]);
+    }
+
+    #[test]
+    fn what_an_update_changes_is_told_before_its_events_and_none_is_too_large() {
+        let heard = Heard::start();
+        let code = heard.started.recv().unwrap();
+        let event = |name: &str, text: String| Emitted {
+            name: name.into(),
+            value: JsonMap::from_iter([("text".to_string(), text.into())]),
+        };
+        let update = Update {
+            fields: Some(JsonMap::from_iter([("file".to_string(), "a".into())])),
+            events: vec![event("large", "x".repeat(MESSAGE_MAX_BYTES)), event("small", "x".into())],
+            ..Update::default()
+        };
+        assert!(code.update(update.clone()));
+        let told = |view: &View| view.news().into_iter().map(|news| news.what).collect::<Vec<_>>();
+        let small = What::Event(event("small", "x".into()));
+        assert_eq!(told(&heard.view), [What::Field("file".into()), small.clone()]);
+        assert!(code.update(update));
+        assert_eq!(told(&heard.view), [small], "the field kept its value");
     }
 
     #[test]

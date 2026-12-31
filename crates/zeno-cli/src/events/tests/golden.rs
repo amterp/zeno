@@ -53,7 +53,7 @@ fn recorded_snapshot(
 fn json_stream_matches_the_recording() {
     use api::event::Event::{
         IntentEnded, MachineLinkChanged, MachineRemoved, PaneAppeared, PaneChanged, PaneClosed,
-        PluginEvent, PluginRecordRemoved, PluginRecordSet, SourceChanged,
+        PaneTypeEvent, PluginEvent, PluginRecordRemoved, PluginRecordSet, SourceChanged,
     };
 
     let epoch = u64::MAX;
@@ -118,6 +118,7 @@ fn json_stream_matches_the_recording() {
             step: "line".into(),
         }),
         PaneClosed(recorded_close()),
+        PaneTypeEvent(recorded_type_event()),
         MachineLinkChanged(api::MachineLinkChanged {
             link: Some(api::MachineLink {
                 name: "devenv".into(),
@@ -151,6 +152,17 @@ fn json_stream_matches_the_recording() {
     };
     emit_line(&mut output, &format_ended(&ended, true)).unwrap();
     assert_eq!(String::from_utf8(output).unwrap(), CURRENT);
+}
+
+fn recorded_type_event() -> api::PaneTypeEvent {
+    api::PaneTypeEvent {
+        pane: "p1".into(),
+        revision: "5f3a90c17be2d604.12".into(),
+        what: Some(api::pane_type_event::What::Event(api::TypeEvent {
+            name: "opened".into(),
+            value: Some(api::Value::try_from(&json!({"path": "notes.md"})).unwrap()),
+        })),
+    }
 }
 
 fn recorded_close() -> api::PaneClosed {

@@ -466,6 +466,13 @@ pub(crate) fn event_json(event: &api::Event) -> Option<Value> {
             "reason": closed.reason,
             "by": closed.by,
         })),
+        api::event::Event::PaneTypeEvent(told) => Some(json!({
+            "type": "pane_type_event",
+            "epoch": event.epoch,
+            "number": event.number,
+            "source": source,
+            "event": message_json("zeno.api.PaneTypeEvent", told),
+        })),
         api::event::Event::SourceChanged(changed) => Some(json!({
             "type": "source_changed",
             "epoch": event.epoch,
@@ -553,6 +560,14 @@ fn event_text(event: &api::Event) -> Option<String> {
         }
         api::event::Event::PaneClosed(closed) => {
             Some(format!("{}  pane_closed  {}", event.number, closed.pane))
+        }
+        api::event::Event::PaneTypeEvent(told) => {
+            use api::pane_type_event::What;
+            let what = match told.what.as_ref()? {
+                What::Event(event) => format!("event  {}", event.name),
+                What::Field(field) => format!("field  {field}"),
+            };
+            Some(format!("{}  pane_type_event  {}  {what}", event.number, told.pane))
         }
         api::event::Event::SourceChanged(changed) => {
             let status = changed.status.as_ref()?;

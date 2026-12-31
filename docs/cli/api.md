@@ -650,6 +650,10 @@ and whether it is hidden or quiet. An event when a pane appears, when anything a
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
 The feed carries pane records. A title change arrives with the next pane update.
 
+Since 0.18, `PaneTypeEvent` says what the type of a pane tells of: an event that the type declares,
+with its value, or the name of a field that changed. `revision` is the pane's as it was then. When a
+field changes several times in quick succession, one event may stand for all of them.
+
 Since 0.18, `Pane.type` names the pane's type: `terminal`, `canvas` or `conversation`, which Zeno
 ships, or a plugin's name and the type's, such as `files.browser`. `type_source` says where the type
 came from. `content` says what the pane holds: a shell, rows its type draws, a web page or document,
@@ -968,6 +972,8 @@ and prints one JSON object per line (NDJSON), flushed per line, until stopped:
 - A `pane_closed` line carries the pane id under `pane`, the close `reason` (`exited` or
   `requested`), and `by` when the closing pane is known. The last two keys are null when the
   owner could not supply them.
+- Since 0.18, a `pane_type_event` line carries the `PaneTypeEvent` under `event`: something the
+  type of a pane told of, or a field of it that changed.
 - The stream can also include `plugin_record_set`, `plugin_record_removed`, and `plugin_event` lines.
   Each `value` is printed as JSON, including every digit of a signed 64-bit integer.
 - Since 0.8, an `intent_ended` line carries the `IntentEnded` event under `intent`: how a verb

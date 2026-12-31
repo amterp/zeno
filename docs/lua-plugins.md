@@ -388,6 +388,12 @@ up. The fields are absent when the owner supplied no close record. A daemon that
 `pane.closed` for the panes it runs, since its next run brings them back. Until it has gone,
 `zeno.pane.lifecycle(id)` answers `closed` for them.
 
+`pane.type_event` tells what the type of a pane says of it (`docs/pane-types.md`, section 8). When the
+type tells of an event, `event` is its name and `value` holds its fields. When one of the pane's
+fields changes, `field` is that field's name, and its value is left for `zeno.pane.get` to read.
+`revision` is the pane's as it was then. Several changes to one field in quick succession can arrive
+as one.
+
 `pane.forgotten` means the pane cannot be reopened. Listen with `scope = "all"` to include
 linked panes. The feed also delivers this event if a refreshed snapshot shows that the owner
 no longer holds a pane the feed remembered. Use `zeno.pane.lifecycle(id)` after a resync or

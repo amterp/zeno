@@ -1879,6 +1879,8 @@ message Event {
     PaneClosed pane_closed = 22;
     // Since 1.23. TOPIC_PANES, API 0.11.
     PaneForgotten pane_forgotten = 23;
+    // Since 1.32. TOPIC_PANES, API 0.18.
+    PaneTypeEvent pane_type_event = 24;
     // TOPIC_MESSAGES.
     GroupMade group_made = 30;
     GroupChanged group_changed = 31;
@@ -2043,6 +2045,25 @@ message PaneClosed {
 // Since 1.23. The pane can no longer be reopened on its daemon.
 message PaneForgotten {
   string pane = 1;
+}
+
+// Since 1.32. The type of a pane told of an event, or changed one of its fields.
+message PaneTypeEvent {
+  string pane = 1;
+  // An opaque word for the pane as it was once this had happened.
+  string revision = 2;
+  oneof what {
+    TypeEvent event = 3;
+    // The field of this name has a new value, or none.
+    string field = 4;
+  }
+}
+
+// An event that a pane's type declares.
+message TypeEvent {
+  string name = 1;
+  // An object with the event's own fields.
+  Value value = 2;
 }
 
 // ---------------------------------------------------------------------------------------------

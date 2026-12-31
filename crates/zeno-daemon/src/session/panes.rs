@@ -1468,6 +1468,7 @@ impl Session {
             self.orphan(&parent.pane, called, Some(number), at_ms);
         }
         removed.mark_closed();
+        self.tell_type_news(&removed);
         if let Some(terminal) = removed.body.terminal() {
             sync_last_input(&mut removed.record, &terminal.io);
             if let Some(cached) = self.api_panes.get_mut(pane) {
