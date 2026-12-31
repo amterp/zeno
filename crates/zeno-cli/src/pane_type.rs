@@ -8,16 +8,17 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use zeno_api::json::message_json;
 use zeno_api::{self as api, answer::Detail, pane_request};
+use zeno_core::input::{Action, Chord, TEXT_EDITING};
 
 use crate::args::{milliseconds, reference};
 use crate::environment::PANE_NAME;
 use crate::files::{self, Near};
-use crate::plugins::{printable, values_by_name};
+use crate::plugins::{WINDOW_PATIENCE, printable, values_by_name};
 use crate::workspace::{exchange, pane_id, panes};
-use crate::{Trouble, daemon, events};
+use crate::{Trouble, daemon, dial, events};
 
 /// The longest one request waits. The daemon allows no longer.
 const ROUND: Duration = Duration::from_mins(1);
@@ -144,10 +145,18 @@ pub(crate) fn run(
         Task::Describe { pane } => {
             let pane = pane_id(&known, &pane)?;
             let description = describe(&mut stream, api::DescribePane { pane, r#type: None })?;
+            let hidden = hidden_keys(&description.keys, environment);
             Ok(if json {
-                message_json("zeno.api.PaneDescription", &description).to_string()
+                let mut said = message_json("zeno.api.PaneDescription", &description);
+                if let Some(hidden) = hidden {
+                    said["hidden_keys"] = hidden
+                        .iter()
+                        .map(|(key, used_for)| json!({ "key": key, "used_for": used_for }))
+                        .collect();
+                }
+                said.to_string()
             } else {
-                described(&description)
+                described(&description, &hidden.unwrap_or_default())
             })
         }
         Task::Get { pane, field } => {
@@ -229,6 +238,57 @@ fn ask(stream: &mut UnixStream, asked: pane_request::Request) -> Result<Detail, 
     let request = api::request::Request::Pane(api::PaneRequest { request: Some(asked) });
     let answer = exchange(stream, "pane-type", request, false)?;
     answer.detail.ok_or(Trouble::Refused(answer.reason))
+}
+
+/// Those of `keys` that never reach the pane, each with what Zeno uses it for. None when no window
+/// answers, since the keymap is the window's.
+fn hidden_keys(
+    keys: &[String],
+    environment: &BTreeMap<String, String>,
+) -> Option<BTreeMap<String, String>> {
+    if keys.is_empty() {
+        return None;
+    }
+    let request = zeno_proto::Request {
+        payload: Some(zeno_proto::request::Payload::ReadBindings(zeno_proto::ReadBindings {})),
+        ..zeno_proto::Request::default()
+    };
+    let answer = dial::ask_within(&request, None, environment, WINDOW_PATIENCE).ok()?;
+    let Some(zeno_proto::response::Payload::Bindings(bindings)) = answer.payload else {
+        return None;
+    };
+    Some(hidden_by(&bindings, keys))
+}
+
+fn hidden_by(bindings: &zeno_proto::Bindings, keys: &[String]) -> BTreeMap<String, String> {
+    let chord = |binding: &zeno_proto::Binding| {
+        let named = binding.modifiers.iter().chain([&binding.key]);
+        Chord::parse(&named.map(String::as_str).collect::<Vec<_>>().join("+")).ok()
+    };
+    let with_arguments = bindings.with_arguments.iter().filter_map(|with| with.binding.as_ref());
+    let actions = bindings
+        .bindings
+        .iter()
+        .chain(with_arguments)
+        .filter(|binding| !binding.in_text_field && !binding.in_url_canvas)
+        .filter_map(|binding| {
+            let action = Action::parse(&binding.action).map(Action::catalog_id);
+            Some((chord(binding)?, action.unwrap_or_else(|| binding.action.clone())))
+        });
+    let text = bindings.text.iter().filter_map(|binding| {
+        Some((chord(binding)?, "text, by [text] in config.toml".to_string()))
+    });
+    let edits = TEXT_EDITING
+        .iter()
+        .map(|(key, modifiers, _, does)| (Chord::new(*key, *modifiers), (*does).to_string()));
+    let uses: Vec<_> = actions.chain(text).chain(edits).collect();
+    keys.iter()
+        .filter_map(|key| {
+            let pressed = Chord::parse(key).ok()?;
+            let (_, used_for) = uses.iter().find(|(used, _)| *used == pressed)?;
+            Some((key.clone(), used_for.clone()))
+        })
+        .collect()
 }
 
 /// Turns the words given for the files that a type is made with into the files they name. A type that
@@ -336,7 +396,7 @@ fn next_event(
     }
 }
 
-fn described(description: &api::PaneDescription) -> String {
+fn described(description: &api::PaneDescription, hidden: &BTreeMap<String, String>) -> String {
     let content = description.content().as_str_name().trim_start_matches("PANE_CONTENT_");
     let mut out = format!("type     {}", printable(&description.r#type));
     if !description.type_source.is_empty() {
@@ -357,7 +417,7 @@ fn described(description: &api::PaneDescription) -> String {
         ("fields", description.fields.iter().map(param).collect()),
         ("methods", methods.collect()),
         ("events", events.collect()),
-        ("keys", description.keys.iter().map(|key| printable(key)).collect()),
+        ("keys", description.keys.iter().map(|key| declared_key(key, hidden)).collect()),
     ];
     for (heading, lines) in sections.iter().filter(|(_, lines)| !lines.is_empty()) {
         let _ = write!(out, "\n\n{heading}");
@@ -372,6 +432,16 @@ fn described(description: &api::PaneDescription) -> String {
         out.push_str("\n\nIt has no fields, methods or events.");
     }
     out
+}
+
+fn declared_key(key: &str, hidden: &BTreeMap<String, String>) -> String {
+    let named = printable(key);
+    match hidden.get(key) {
+        Some(used_for) => {
+            format!("{named}  never reaches the pane: Zeno uses it for {}", printable(used_for))
+        }
+        None => named,
+    }
 }
 
 /// What a parameter may be: its type, or the words an enum has.
@@ -479,8 +549,6 @@ fn happened(news: &api::PaneNews) -> String {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn of(value: &Value) -> Option<api::Value> {
@@ -542,7 +610,49 @@ mod tests {
         };
         let said = "type     terminal (built-in)\ncontent  shell\n\n\
                     It has no fields, methods or events.";
-        assert_eq!(described(&plain), said);
+        assert_eq!(described(&plain, &BTreeMap::new()), said);
+    }
+
+    #[test]
+    fn a_key_that_the_windows_keymap_takes_says_what_for() {
+        let binding = |action: &str, key: &str, modifiers: &[&str]| zeno_proto::Binding {
+            action: action.into(),
+            key: key.into(),
+            modifiers: modifiers.iter().map(ToString::to_string).collect(),
+            ..Default::default()
+        };
+        let argument = zeno_proto::bindings::ArgumentBinding {
+            binding: Some(binding("mine.note", "KeyN", &["super", "control"])),
+            args_json: "{}".into(),
+        };
+        let bindings = zeno_proto::Bindings {
+            bindings: vec![
+                binding("split_right", "KeyJ", &["super"]),
+                binding("zoom", "", &[]),
+                zeno_proto::Binding {
+                    in_url_canvas: true,
+                    ..binding("canvas_reload", "KeyR", &["super"])
+                },
+            ],
+            with_arguments: vec![argument],
+            text: vec![binding("", "KeyT", &["super", "alt"])],
+        };
+        let keys = ["cmd+j", "cmd+d", "cmd+r", "ctrl+cmd+n", "opt+cmd+t", "cmd+left"];
+        let keys = keys.map(str::to_string);
+        let description = api::PaneDescription {
+            r#type: "user.it".into(),
+            content: api::PaneContent::Shell.into(),
+            keys: keys.to_vec(),
+            ..Default::default()
+        };
+        let said = described(&description, &hidden_by(&bindings, &keys));
+        let takes = "never reaches the pane: Zeno uses it for";
+        let expected = format!(
+            "keys\n  cmd+j  {takes} core.split_right\n  cmd+d\n  cmd+r\n  ctrl+cmd+n  {takes} \
+             mine.note\n  opt+cmd+t  {takes} text, by [text] in config.toml\n  cmd+left  {takes} \
+             moving to the start of the line"
+        );
+        assert!(said.contains(&expected), "{said}");
     }
 
     #[test]
@@ -558,13 +668,16 @@ mod tests {
             ..arg("sort", "enum")
         };
         let paths = api::TypeParam { required: true, list: true, ..arg("paths", "file") };
-        let said = described(&api::PaneDescription {
-            r#type: "files.browser".into(),
-            content: api::PaneContent::Rows.into(),
-            fields: vec![sort.clone()],
-            methods: vec![api::TypeMethod { name: "open".into(), args: vec![paths, sort] }],
-            ..Default::default()
-        });
+        let said = described(
+            &api::PaneDescription {
+                r#type: "files.browser".into(),
+                content: api::PaneContent::Rows.into(),
+                fields: vec![sort.clone()],
+                methods: vec![api::TypeMethod { name: "open".into(), args: vec![paths, sort] }],
+                ..Default::default()
+            },
+            &BTreeMap::new(),
+        );
         let wanted = "type     files.browser\ncontent  rows\n\n\
                       fields\n  sort  name|size, name when left out\n\n\
                       methods\n  open paths=file... [sort=name|size]";

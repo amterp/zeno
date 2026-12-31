@@ -20,8 +20,8 @@ use zeno_core::daemons::Holding;
 use zeno_core::equalize::Evenly;
 use zeno_core::font::{self, FontReport};
 use zeno_core::input::{
-    Action, CompositionOutcome, InputEvent, KeyEvent, Modifiers, Mouse, MouseAction, MouseButton,
-    Wheel, check_sent_keys, composition_outcome,
+    Action, Chord, CompositionOutcome, InputEvent, KeyEvent, Modifiers, Mouse, MouseAction,
+    MouseButton, Wheel, check_sent_keys, composition_outcome,
 };
 use zeno_core::intent::{
     BackendIntent, Branch, Directory, NewPane, NewPaneBody, NewPaneType, Outcome, PanePlacement,
@@ -4221,6 +4221,11 @@ fn bindings_message() -> proto::Bindings {
                     args_json: argument.args_json(),
                 }
             })
+            .collect(),
+        text: session::startup::pane_input()
+            .text
+            .keys()
+            .map(|text| binding_message("", Some(Chord::new(text.key, text.modifiers))))
             .collect(),
     }
 }

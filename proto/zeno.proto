@@ -3885,6 +3885,8 @@ message Machine {
 message Bindings {
   repeated Binding bindings = 1;
   repeated ArgumentBinding with_arguments = 2;
+  // The chords that `[text]` in the config file turns into text. `action` is empty.
+  repeated Binding text = 3;
 
   message ArgumentBinding {
     Binding binding = 1;
