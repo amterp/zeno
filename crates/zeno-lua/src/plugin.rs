@@ -3347,7 +3347,12 @@ fn ask_in_pane(lua: &Lua, shared: &Arc<Shared>, what: &str, asks: Asks) -> mlua:
             );
         });
         if let Some(pane) = shared.pane() {
-            shared.env.host().ask_in_pane(&pane.pane, prompt, answered);
+            let host = shared.env.host();
+            host.ask_in_pane(&pane.pane, prompt, answered);
+            // The host may have taken back this pane's questions just before this one reached it.
+            if shared.gate.is_left_behind() {
+                host.withdraw_question(id);
+            }
         }
     })?;
     Ok(())
