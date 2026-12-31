@@ -21,7 +21,7 @@ import (
 )
 
 // The version of the schema this client was generated from, which the daemon judges it by.
-var speaks = &api.Version{Major: 0, Minor: 8}
+var speaks = &api.Version{Major: 0, Minor: 18}
 
 func main() {
 	socket := os.Getenv("ZENO_DAEMON_SOCKET")
@@ -111,23 +111,21 @@ func main() {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if slices.Contains(features.GetFields(), "msg.post.recipient_outcomes") {
-		posted := client.ask(&api.Request{Request: &api.Request_Msg{Msg: &api.MsgRequest{
-			Request: &api.MsgRequest_Post{Post: &api.NewPost{
-				Operation: fmt.Sprintf("api-client-go-post-%d", time.Now().UnixNano()),
-				To:        []string{pane},
-				Body:      "Hello from the example Go client",
-			}},
-		}}})
-		fmt.Printf("msg.post: %v, #%d in %s\n", posted.GetOutcome(),
-			posted.GetPosted().GetNumber(), posted.GetPosted().GetGroup())
-		for _, outcome := range posted.GetPosted().GetRecipientOutcomes() {
-			fmt.Printf("  %s: %s", outcome.GetRecipient(), outcome.GetDisposition())
-			if reason := outcome.GetReason(); reason != "" {
-				fmt.Printf(" (%s)", reason)
-			}
-			fmt.Println()
+	posted := client.ask(&api.Request{Request: &api.Request_Msg{Msg: &api.MsgRequest{
+		Request: &api.MsgRequest_Post{Post: &api.NewPost{
+			Operation: fmt.Sprintf("api-client-go-post-%d", time.Now().UnixNano()),
+			To:        []string{pane},
+			Body:      "Hello from the example Go client",
+		}},
+	}}})
+	fmt.Printf("msg.post: %v, #%d in %s\n", posted.GetOutcome(),
+		posted.GetPosted().GetNumber(), posted.GetPosted().GetGroup())
+	for _, outcome := range posted.GetPosted().GetRecipientOutcomes() {
+		fmt.Printf("  %s: %s", outcome.GetRecipient(), outcome.GetDisposition())
+		if reason := outcome.GetReason(); reason != "" {
+			fmt.Printf(" (%s)", reason)
 		}
+		fmt.Println()
 	}
 }
 

@@ -188,8 +188,8 @@ impl Recorded {
             self.world.panes.iter().find(|fixture| fixture.id == pane).ok_or(Reason::NoPane)?;
         let projected = fixture.project().map_err(|_| Reason::Cannot)?;
         let holds = matches!(
-            projected.record.kind,
-            Some(zeno_api::pane::Kind::Canvas(canvas)) if canvas.kind() == kind
+            projected.record.body,
+            Some(zeno_api::pane::Body::Canvas(canvas)) if canvas.kind() == kind
         );
         if !holds {
             return Err(Reason::Cannot);
@@ -632,7 +632,7 @@ impl Host for RecordingHost {
             return Err(Reason::Unreachable);
         }
         let projected = fixture.project().map_err(|_| Reason::Cannot)?;
-        if matches!(projected.record.kind, Some(zeno_api::pane::Kind::Canvas(_))) {
+        if matches!(projected.record.body, Some(zeno_api::pane::Body::Canvas(_))) {
             return Err(Reason::Invalid);
         }
         let rows = recorded.pane_rows.get(&asked.pane).cloned().unwrap_or_default();

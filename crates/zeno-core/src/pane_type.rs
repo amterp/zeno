@@ -28,4 +28,29 @@ impl Content {
             Content::Conversation => "conversation",
         }
     }
+
+    /// The type Zeno ships for it, which for rows is none.
+    pub fn builtin_type(self) -> Option<PaneType> {
+        let name = match self {
+            Content::Shell => "terminal",
+            Content::Web => "canvas",
+            Content::Conversation => "conversation",
+            Content::Rows => return None,
+        };
+        Some(PaneType { name: name.to_string(), source: PaneType::BUILTIN.to_string() })
+    }
+}
+
+/// The type a pane was made with, by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaneType {
+    /// `terminal`, or a plugin's name and the type's: `files.browser`.
+    pub name: String,
+    /// Where it came from, which tells apart two of one name.
+    pub source: String,
+}
+
+impl PaneType {
+    /// The source of a type Zeno ships.
+    pub const BUILTIN: &str = "builtin";
 }

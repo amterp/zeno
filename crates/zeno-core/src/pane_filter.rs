@@ -6,14 +6,14 @@ use std::borrow::Cow;
 use serde_json::{Map, Value};
 
 use crate::AgentState;
-use crate::plugin_action::ActionPaneKind;
+use crate::pane_type::Content;
 
 /// The most tests one filter may hold.
 pub const MOST_TESTS: usize = 16;
 
 /// Every field a test may hold.
-const FIELDS: &str = "owned, harness, state, kind, directory, parent, helper, floating, hidden, \
-                      quiet, daemon, has_decoration, tag and selection";
+const FIELDS: &str = "owned, harness, state, type, content, directory, parent, helper, floating, \
+                      hidden, quiet, daemon, has_decoration, tag and selection";
 
 /// Tests, one of which has to pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,7 +22,9 @@ pub struct PaneFilter(Vec<PaneTest>);
 /// What one test asks. Everything it asks has to hold.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PaneTest {
-    pub kind: Option<ActionPaneKind>,
+    /// The names of the types it may have.
+    pub types: Option<Vec<String>>,
+    pub content: Option<Content>,
     pub harness: Option<Vec<String>>,
     pub state: Option<Vec<AgentState>>,
     /// A directory the pane's is, or is under.
@@ -48,7 +50,9 @@ pub struct PaneTest {
 /// What a filter is held against. A fact with no answer, as every fact about a pane is over a
 /// tab's menu, passes no test that asks for it.
 pub trait FilterSubject {
-    fn kind(&self) -> Option<ActionPaneKind>;
+    /// The name of its type.
+    fn pane_type(&self) -> Option<&str>;
+    fn content(&self) -> Option<Content>;
     fn harness(&self) -> Option<&str>;
     fn state(&self) -> Option<AgentState>;
     fn directory(&self) -> Option<&str>;
@@ -157,10 +161,12 @@ impl PaneTest {
         fn is<T: PartialEq>(asked: Option<T>, held: impl FnOnce() -> Option<T>) -> bool {
             asked.is_none_or(|asked| held() == Some(asked))
         }
-        is(self.kind, || subject.kind())
-            && self.harness.as_ref().is_none_or(|asked| {
-                subject.harness().is_some_and(|held| asked.iter().any(|name| name == held))
-            })
+        fn among(asked: Option<&Vec<String>>, held: impl FnOnce() -> Option<String>) -> bool {
+            asked.is_none_or(|asked| held().is_some_and(|held| asked.contains(&held)))
+        }
+        among(self.types.as_ref(), || subject.pane_type().map(str::to_string))
+            && is(self.content, || subject.content())
+            && among(self.harness.as_ref(), || subject.harness().map(str::to_string))
             && self
                 .state
                 .as_ref()
@@ -219,15 +225,23 @@ fn parse_test(what: &str, fields: &Map<String, Value>) -> Result<PaneTest, Strin
                 let states = list()?.into_iter().map(|word| state(what, word));
                 test.state = Some(states.collect::<Result<_, _>>()?);
             }
-            "kind" => {
+            "type" => test.types = Some(list()?.into_iter().map(str::to_string).collect()),
+            "content" => {
                 let given = word()?.unwrap_or_default();
-                let kind = ActionPaneKind::parse(&given).ok_or_else(|| {
+                let content = Content::parse(&given).ok_or_else(|| {
                     format!(
-                        "{what}: `{given}` is not a kind of pane. The kinds are terminal, canvas \
-                         and conversation"
+                        "{what}: `{given}` is not something a pane holds. A pane's content is \
+                         shell, rows, web or conversation"
                     )
                 })?;
-                test.kind = Some(kind);
+                test.content = Some(content);
+            }
+            "kind" => {
+                return Err(format!(
+                    "{what}: `kind` is no longer a filter. Use `type` for the name of a pane's \
+                     type, such as terminal or canvas, or `content` for what it holds: shell, \
+                     rows, web or conversation"
+                ));
             }
             "parent" => test.parent = word()?,
             "helper" => test.helper = flag()?,

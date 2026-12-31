@@ -11,8 +11,10 @@ use zeno_core::AgentState;
 use zeno_core::attention::HumanNotice;
 use zeno_core::composition::{Daemon, Endpoint};
 use zeno_core::mirror::backend::{
-    AgentFacts, ClosedPane, CopyNode, LayoutNode, Pane, PaneId, Snapshot, SplitAxis, Tab, TabId,
+    AgentFacts, ClosedPane, CopyNode, LayoutNode, Pane, PaneId, PaneKind, Snapshot, SplitAxis, Tab,
+    TabId,
 };
+use zeno_core::pane_type::{Content, PaneType};
 
 pub(crate) fn text(value: &Value, key: &str) -> String {
     value.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
@@ -182,42 +184,47 @@ pub(crate) fn read_copy(text: &str) -> CopyNode {
     read
 }
 
-pub(crate) fn read_pane(given: &Value) -> Pane {
-    use zeno_core::mirror::backend::PaneKind;
+fn read_kind(given: &Value) -> PaneKind<zeno_core::canvas::CanvasMetadata> {
+    if let Some(canvas) = given.get("canvas") {
+        use zeno_core::canvas::{CanvasInfo, CanvasKind, CanvasMetadata};
+        PaneKind::Canvas(CanvasMetadata {
+            info: CanvasInfo {
+                revision: canvas["revision"].as_u64().expect("canvas revision"),
+                kind: match canvas["kind"].as_str() {
+                    Some("markdown") => CanvasKind::Markdown,
+                    Some("html") => CanvasKind::Html,
+                    Some("image") => CanvasKind::Image,
+                    Some("url") => CanvasKind::Url,
+                    _ => CanvasKind::Unknown,
+                },
+                title: text(canvas, "title"),
+            },
+            bytes: canvas["bytes"].as_u64().unwrap_or_default(),
+            opened_by: optional(canvas, "openedBy").map(PaneId::new),
+        })
+    } else if let Some(target) = given.get("conversation") {
+        PaneKind::Conversation(zeno_core::attention::ConversationTarget {
+            daemon: text(target, "daemon"),
+            group: text(target, "group"),
+        })
+    } else if given.get("kind").is_some_and(Value::is_null) {
+        PaneKind::Unknown
+    } else {
+        PaneKind::Terminal
+    }
+}
 
+pub(crate) fn read_pane(given: &Value) -> Pane {
     Pane {
         id: PaneId::new(text(given, "id")),
         quick_terminal: false,
         show_in_sidebar: given["show_in_sidebar"].as_bool(),
         window_float: None,
         window_float_rev: 0,
-        kind: if let Some(canvas) = given.get("canvas") {
-            use zeno_core::canvas::{CanvasInfo, CanvasKind, CanvasMetadata};
-            PaneKind::Canvas(CanvasMetadata {
-                info: CanvasInfo {
-                    revision: canvas["revision"].as_u64().expect("canvas revision"),
-                    kind: match canvas["kind"].as_str() {
-                        Some("markdown") => CanvasKind::Markdown,
-                        Some("html") => CanvasKind::Html,
-                        Some("image") => CanvasKind::Image,
-                        Some("url") => CanvasKind::Url,
-                        _ => CanvasKind::Unknown,
-                    },
-                    title: text(canvas, "title"),
-                },
-                bytes: canvas["bytes"].as_u64().unwrap_or_default(),
-                opened_by: optional(canvas, "openedBy").map(PaneId::new),
-            })
-        } else if let Some(target) = given.get("conversation") {
-            PaneKind::Conversation(zeno_core::attention::ConversationTarget {
-                daemon: text(target, "daemon"),
-                group: text(target, "group"),
-            })
-        } else if given.get("kind").is_some_and(Value::is_null) {
-            PaneKind::Unknown
-        } else {
-            PaneKind::Terminal
-        },
+        kind: read_kind(given),
+        pane_type: optional(given, "type")
+            .map(|name| PaneType { name, source: PaneType::BUILTIN.to_string() })
+            .or_else(|| read_kind(given).content().and_then(Content::builtin_type)),
         // Set by the mirror from the trees; a case never has to.
         tab: TabId::new(""),
         agent_state: AgentState::from_backend(&text(given, "agentState")),

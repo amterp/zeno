@@ -45,7 +45,7 @@ zeno.action("restart", { title = "Restart", interactive = true }, function()
 end)
 zeno.action("pane_target", {
   menus = { "pane", "agent_row" }, pane = "required",
-  when = { { kind = "canvas" }, { kind = "terminal", quiet = false, owned = true, helper = false } },
+  when = { { content = "web" }, { type = "terminal", quiet = false, owned = true, helper = false } },
 }, function(ctx) return ctx.pane.pane end)
 zeno.action("tab_target", {
   menus = { "tab" }, when = { hidden = false, daemon = "local" },
@@ -53,7 +53,7 @@ zeno.action("tab_target", {
 zeno.action("never_under", {
   menus = { "pane" }, when = { { directory = "/nowhere" }, { helper = true }, { owned = false } },
 }, function() end)
-zeno.action("never", { menus = { "omni", "pane" }, when = { kind = "canvas" } }, function() end)
+zeno.action("never", { menus = { "omni", "pane" }, when = { type = "canvas" } }, function() end)
 zeno.action("quote", { menus = { "pane", "omni" }, when = { selection = true } }, function(ctx)
   return "> " .. tostring(ctx.selection)
 end)

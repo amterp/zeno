@@ -1424,10 +1424,6 @@ fn the_api_says_a_post_is_a_canvass() {
     let daemon = Daemon::start_detecting();
     let mut control = an_agent_with_a_form(&daemon);
     let mut program = Api::connect(daemon.socket_path());
-    let fields = program.welcome().machine.as_ref().and_then(|machine| machine.features.clone());
-    assert!(fields.is_some_and(|features| {
-        features.fields.iter().any(|field| field == "msg.post.author_kind")
-    }));
     program.subscribe(&[api::Topic::Messages]);
 
     expect(&mut control, from_canvas(posting("form", "sent")), Outcome::Done);

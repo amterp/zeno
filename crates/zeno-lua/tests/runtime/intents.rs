@@ -752,16 +752,43 @@ fn typing_a_line_by_the_methods_old_name_says_the_new_one() {
 }
 
 #[test]
-fn an_unknown_pane_kind_is_nil_in_lua() {
+fn a_pane_says_its_type_and_what_it_holds_and_reading_its_kind_is_an_error() {
     let mut bench = Bench::running(
         "zeno.on('pane.facts', function(ev) \
            local pane = zeno.pane(ev.pane) \
-           print(pane.pane, pane.kind, pane.terminal) \
+           print(pane.type, pane.type_source, pane.content, pane.body) \
+           print(select(2, pcall(function() return pane.kind end))) \
+           print(select(2, pcall(zeno.panes, { kind = 'terminal' }))) \
          end)",
     );
-    let pane = bench.pane_like(Pane { callsign: "otter".into(), ..Default::default() });
+    let canvas = bench.pane_like(Pane {
+        callsign: "sage".into(),
+        body_fields: [("canvas".into(), json!({ "kind": "html" }))].into_iter().collect(),
+        ..Pane::default()
+    });
+    bench.facts(&canvas, json!({}));
+    let printed = bench.printed();
+    assert_eq!(printed[0], "canvas\tbuiltin\tweb\tcanvas");
+    for said in &printed[1..] {
+        assert!(said.contains("`type`") && said.contains("`content`"), "{said}");
+    }
+}
+
+#[test]
+fn a_pane_that_holds_something_unknown_says_so_in_lua() {
+    let mut bench = Bench::running(
+        "zeno.on('pane.facts', function(ev) \
+           local pane = zeno.pane(ev.pane) \
+           print(pane.pane, pane.content, pane.body, pane.terminal) \
+         end)",
+    );
+    let pane = bench.pane_like(Pane {
+        callsign: "otter".into(),
+        body_fields: [("content".into(), json!("unspecified"))].into_iter().collect(),
+        ..Default::default()
+    });
     bench.facts(&pane, json!({}));
-    assert_eq!(bench.printed(), ["id-otter\tnil\tnil"]);
+    assert_eq!(bench.printed(), ["id-otter\tunspecified\tnil\tnil"]);
 }
 
 #[test]
@@ -814,7 +841,7 @@ fn pane_and_holding_filters_use_the_records_a_plugin_reads() {
         zeno.on('pane.facts', { scope = 'all' }, function()
           for _, filter in ipairs{
             { owned = false }, { harness = 'claude' }, { state = 'working' },
-            { kind = 'terminal' }, { parent = 'id-parent' }, { helper = true },
+            { type = { 'terminal' }, content = 'shell', helper = true }, { parent = 'id-parent' }, { helper = true },
             { directory = '/repo/work' },
           } do
             local panes = zeno.panes(filter)
@@ -837,7 +864,6 @@ fn pane_and_holding_filters_use_the_records_a_plugin_reads() {
         harness: Some("claude".into()),
         state: zeno_lua::host::PaneState::Working,
         parent: Some("id-parent".into()),
-        kind_fields: [("terminal".into(), json!({}))].into_iter().collect(),
         ..Pane::default()
     });
     bench.host.recorded().holdings.extend([

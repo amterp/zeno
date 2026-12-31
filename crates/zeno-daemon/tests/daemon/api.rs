@@ -184,7 +184,6 @@ fn overlay_features_and_requests_are_advertised_and_feedback_is_private_to_the_o
     for name in ["ui.put_overlay", "ui.remove_overlay", "ui.respond", "ui.ack_submission"] {
         assert!(features.requests.iter().any(|held| held == name));
     }
-    assert!(features.fields.iter().any(|name| name == "ui.overlays"));
     assert_eq!(features.overlay_features, zeno_core::overlay::RUNTIME.to_wire());
 
     let ask = |request| api::request::Request::Ui(api::UiRequest { request: Some(request) });

@@ -3057,7 +3057,8 @@ message PluginActionStrings {
 
 // Since 1.23.
 message PluginActionWhen {
-  optional string kind = 1;
+  reserved 1;
+  reserved "kind";
   PluginActionStrings harness = 2;
   PluginActionStrings state = 3;
   optional bool floating = 4;
@@ -3080,6 +3081,10 @@ message PluginActionWhen {
   optional string tag = 14;
   // Since 1.30. Whether text is selected in the pane.
   optional bool selection = 15;
+  // Since 1.32. The names of the types it may have.
+  PluginActionStrings type = 16;
+  // Since 1.32. What it holds: `shell`, `rows`, `web` or `conversation`.
+  optional string content = 17;
 }
 
 enum PluginPaneUse {

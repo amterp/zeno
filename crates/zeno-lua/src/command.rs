@@ -873,7 +873,7 @@ mod tests {
     use serde_json::json;
     use zeno_core::AgentState;
     use zeno_core::pane_filter::PaneTest;
-    use zeno_core::plugin_action::ActionPaneKind;
+    use zeno_core::pane_type::Content;
 
     fn plugin() -> PluginId {
         PluginId::new("wake").unwrap()
@@ -1281,7 +1281,7 @@ mod tests {
             "menus": ["pane", "agent_row", "tab"],
             "run_on": "workstation",
             "when": {
-                "kind": "terminal", "harness": "codex", "state": ["idle", "done"],
+                "type": ["terminal"], "content": "shell", "harness": "codex", "state": ["idle", "done"],
                 "floating": false, "hidden": true, "quiet": false,
                 "daemon": "build", "has_decoration": "pr_number"
             }
@@ -1291,7 +1291,8 @@ mod tests {
         assert_eq!(
             explicit.when,
             Some(PaneFilter::from(PaneTest {
-                kind: Some(ActionPaneKind::Terminal),
+                types: Some(vec!["terminal".to_string()]),
+                content: Some(Content::Shell),
                 harness: Some(vec!["codex".to_string()]),
                 state: Some(vec![AgentState::Idle, AgentState::Done]),
                 floating: Some(false),

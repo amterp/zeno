@@ -549,6 +549,7 @@ fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
         window_float: None,
         window_float_rev: 0,
         kind: zeno_core::mirror::backend::PaneKind::Terminal,
+        pane_type: zeno_core::pane_type::Content::Shell.builtin_type(),
         tab: tab.clone(),
         agent_state: AgentState::Idle,
         finished_unseen: false,

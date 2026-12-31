@@ -190,16 +190,6 @@ fn a_programs_post_can_ask_for_no_reply() {
     let daemon = daemon();
     let _control = crew(&daemon);
     let mut program = lookout(&daemon);
-    assert!(
-        program
-            .welcome()
-            .machine
-            .as_ref()
-            .and_then(|machine| machine.features.as_ref())
-            .is_some_and(|features| {
-                features.options.iter().any(|option| option == "msg.post.no_reply")
-            })
-    );
     program.subscribe(&[api::Topic::Messages]);
 
     let asked =

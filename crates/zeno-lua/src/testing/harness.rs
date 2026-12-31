@@ -775,7 +775,7 @@ impl Harness {
             pane.session = to.map(str::to_string);
             pane.context_generation += 1;
             if let Some(kind) = change.filter(|kind| ["cleared", "compacted"].contains(kind)) {
-                pane.kind_fields.insert(
+                pane.body_fields.insert(
                     "context_change".into(),
                     serde_json::json!({ "kind": kind, "at_ms": at_ms }),
                 );

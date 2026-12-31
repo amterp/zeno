@@ -75,7 +75,7 @@ pub(crate) fn post_from_canvas(shared: &Arc<Shared>, asked: &proto::PostFromCanv
 
 pub(crate) fn linked_html_canvas(shared: &Shared, pane: &str) -> Option<(HtmlCanvas, Peer)> {
     let (record, peer) = shared.api.linked.connected_pane(pane)?;
-    let Some(api::pane::Kind::Canvas(canvas)) = record.kind else { return None };
+    let Some(api::pane::Body::Canvas(canvas)) = record.body else { return None };
     (canvas.kind() == api::CanvasKind::Html).then_some((
         HtmlCanvas {
             callsign: record.callsign.filter(|callsign| !callsign.is_empty()),

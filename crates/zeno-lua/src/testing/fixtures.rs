@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use zeno_api as api;
 use zeno_core::mirror::ProgramStatuses;
+use zeno_core::pane_type::{Content, PaneType};
 
 use crate::host::{
     Activity, Busy, Can, ClosedPane, Crash, Episode, Group, Json, JsonMap, Machine, Orphan, Pane,
@@ -31,7 +32,7 @@ pub struct FixturePane {
     pub program_status: Json,
     pub trust_osc_7501: bool,
     #[serde(flatten)]
-    pub kind_fields: JsonMap,
+    pub body_fields: JsonMap,
     pub state_since_ms: Option<u64>,
     pub last_input_at_ms: Option<u64>,
     pub activity: Activity,
@@ -100,10 +101,10 @@ impl Default for FixturePane {
             state_source: StateSource::Process,
             program_status: Json::Array(Vec::new()),
             trust_osc_7501: false,
-            kind_fields: JsonMap::from_iter([
-                ("kind".to_string(), Json::Null),
-                ("canvas".to_string(), Json::Null),
-            ]),
+            body_fields: ["type", "type_source", "content", "rows", "canvas", "conversation"]
+                .into_iter()
+                .map(|name| (name.to_string(), Json::Null))
+                .collect(),
             state_since_ms: None,
             last_input_at_ms: None,
             activity: Activity::Unknown,
@@ -229,6 +230,7 @@ impl FixturePane {
         });
         facts.insert("other".into(), Json::Object(other));
         fields["facts"] = Json::Object(facts);
+        fill_body(&mut fields);
         fields["can"] = serde_json::to_value(self.harness_can()).map_err(|e| e.to_string())?;
         let mut record: api::Pane = super::project::project("zeno.api.Pane", &fields)?;
         self.project_display(&mut record);
@@ -273,6 +275,32 @@ impl FixturePane {
 
     fn named(&self, name: &str) -> bool {
         self.id == name || self.callsign == name
+    }
+}
+
+/// Says what the pane holds and its type where the test did not, as a daemon would. A pane the
+/// test says nothing of is a terminal.
+fn fill_body(fields: &mut Json) {
+    const BODIES: [(&str, Content); 4] = [
+        ("conversation", Content::Conversation),
+        ("canvas", Content::Web),
+        ("rows", Content::Rows),
+        ("terminal", Content::Shell),
+    ];
+    let given = |name: &str| fields.get(name).is_some_and(|value| !value.is_null());
+    let body = match fields["content"].as_str() {
+        Some(word) => BODIES.into_iter().find(|(_, content)| content.as_str() == word),
+        None => BODIES.into_iter().find(|(name, _)| given(name)).or(Some(BODIES[3])),
+    };
+    let Some((name, content)) = body else { return };
+    let (has_body, has_type) = (given(name), given("type"));
+    fields["content"] = content.as_str().into();
+    if !has_body {
+        fields[name] = serde_json::json!({});
+    }
+    if !has_type && let Some(PaneType { name, source }) = content.builtin_type() {
+        fields["type"] = name.into();
+        fields["type_source"] = source.into();
     }
 }
 

@@ -533,7 +533,8 @@ fn when_message(filter: &PaneFilter) -> crate::proto::PluginActionWhen {
     use crate::proto::{PluginActionStrings, PluginActionWhen};
 
     let mut tests = filter.tests().iter().cloned().map(|test| PluginActionWhen {
-        kind: test.kind.map(|kind| kind.as_str().to_owned()),
+        r#type: test.types.map(|values| PluginActionStrings { values }),
+        content: test.content.map(|content| content.as_str().to_owned()),
         harness: test.harness.map(|values| PluginActionStrings { values }),
         state: test.state.map(|states| PluginActionStrings {
             values: states.iter().map(|state| state.as_str().to_owned()).collect(),

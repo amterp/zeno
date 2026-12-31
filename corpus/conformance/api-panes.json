@@ -82,7 +82,7 @@
                         "contextGeneration": "?",
                         "adapter": "*",
                         "displayState": "DISPLAY_STATE_UNKNOWN",
-                        "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"
+                        "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"
                       }
                     ]
                   }
@@ -165,7 +165,7 @@
                       "contextGeneration": "?",
                       "adapter": "*",
                       "displayState": "DISPLAY_STATE_UNKNOWN",
-                      "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"
                     }
                   }
                 }
@@ -310,7 +310,7 @@
                       "contextGeneration": "?",
                       "adapter": "*",
                       "displayState": "DISPLAY_STATE_IDLE",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -362,7 +362,7 @@
                       "contextGeneration": "?",
                       "adapter": "*",
                       "displayState": "DISPLAY_STATE_BLOCKED",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "stateSource": "?",
                       "displayStateSource": "?"
                     }
@@ -425,7 +425,7 @@
                   "epoch": "$epoch",
                   "number": "1",
                   "source": "*",
-                  "paneAppeared": {"pane": {"pane": "$pane", "source": "*", "callsign": "*", "title": "?", "directory": "*", "state": "PANE_STATE_UNKNOWN", "stateSinceMs": "*", "facts": {}, "contextGeneration": "?", "adapter": "*", "displayState": "DISPLAY_STATE_UNKNOWN", "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"}}
+                  "paneAppeared": {"pane": {"pane": "$pane", "source": "*", "callsign": "*", "title": "?", "directory": "*", "state": "PANE_STATE_UNKNOWN", "stateSinceMs": "*", "facts": {}, "contextGeneration": "?", "adapter": "*", "displayState": "DISPLAY_STATE_UNKNOWN", "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS", "displayStateSource": "STATE_SOURCE_PROCESS"}}
                 }
               }
             ]
@@ -443,7 +443,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "$pane",
-                      "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS",
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {}, "stateSource": "STATE_SOURCE_PROCESS",
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -544,7 +544,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "$pane",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -584,7 +584,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "$pane",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -634,7 +634,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "$pane",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -701,7 +701,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -741,7 +741,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -780,7 +780,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -820,7 +820,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -860,7 +860,7 @@
                   "paneChanged": {
                     "pane": {
                       "pane": "p1",
-                      "terminal": {},
+                      "type": "terminal", "typeSource": "builtin", "content": "PANE_CONTENT_SHELL", "terminal": {},
                       "source": "*",
                       "callsign": "*",
                       "title": "?",
@@ -925,7 +925,7 @@
                       "facts": {},
                       "adapter": "ADAPTER_UNSAID",
                       "displayState": "DISPLAY_STATE_UNKNOWN",
-                      "conversation": {"daemon": "$home", "group": "review"}
+                      "type": "conversation", "typeSource": "builtin", "content": "PANE_CONTENT_CONVERSATION", "conversation": {"daemon": "$home", "group": "review"}
                     }
                   }
                 }
@@ -977,7 +977,7 @@
     },
     {
       "name": "a snapshot distinguishes a canvas from a conversation",
-      "why": "Document panes carry one kind and a conversation gives the same daemon identity that its home announces.",
+      "why": "Each pane carries the body its content names, and a conversation gives the same daemon identity that its home announces.",
       "given": {
         "daemon": {}
       },
@@ -1058,7 +1058,7 @@
                         "facts": {},
                         "displayState": "DISPLAY_STATE_UNKNOWN",
                         "title": "review",
-                        "conversation": {
+                        "type": "conversation", "typeSource": "builtin", "content": "PANE_CONTENT_CONVERSATION", "conversation": {
                           "daemon": "$home",
                           "group": "review"
                         }
@@ -1072,7 +1072,7 @@
                         "adapter": "ADAPTER_UNSAID",
                         "facts": {},
                         "displayState": "DISPLAY_STATE_UNKNOWN",
-                        "canvas": {
+                        "type": "canvas", "typeSource": "builtin", "content": "PANE_CONTENT_WEB", "canvas": {
                           "revision": "1",
                           "kind": "CANVAS_KIND_MARKDOWN",
                           "title": "Notes",
@@ -1166,7 +1166,7 @@
                         "adapter": "ADAPTER_UNSAID",
                         "facts": {},
                         "displayState": "DISPLAY_STATE_UNKNOWN",
-                        "canvas": {
+                        "type": "canvas", "typeSource": "builtin", "content": "PANE_CONTENT_WEB", "canvas": {
                           "revision": "1",
                           "kind": "CANVAS_KIND_URL",
                           "bytes": "24"

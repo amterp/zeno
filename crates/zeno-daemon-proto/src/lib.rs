@@ -198,17 +198,12 @@ impl Pane {
 
 impl PaneType {
     /// The source of a type Zeno ships.
-    pub const BUILTIN: &str = "builtin";
+    pub const BUILTIN: &str = zeno_core::pane_type::PaneType::BUILTIN;
 
     /// The type Zeno ships for a content, which for rows is none.
     pub fn builtin(content: Content) -> Option<PaneType> {
-        let name = match content {
-            Content::Shell => "terminal",
-            Content::Web => "canvas",
-            Content::Conversation => "conversation",
-            Content::Rows => return None,
-        };
-        Some(PaneType { name: name.to_string(), source: PaneType::BUILTIN.to_string() })
+        let zeno_core::pane_type::PaneType { name, source } = content.builtin_type()?;
+        Some(PaneType { name, source })
     }
 
     pub fn is_builtin(&self) -> bool {

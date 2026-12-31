@@ -972,7 +972,8 @@ message PluginActionStrings {
 }
 
 message PluginActionWhen {
-  optional string kind = 1;
+  reserved 1;
+  reserved "kind";
   PluginActionStrings harness = 2;
   PluginActionStrings state = 3;
   optional bool floating = 4;
@@ -995,6 +996,10 @@ message PluginActionWhen {
   optional string tag = 14;
   // Whether text is selected in the pane.
   optional bool selection = 15;
+  // The names of the types it may have.
+  PluginActionStrings type = 16;
+  // What it holds: `shell`, `rows`, `web` or `conversation`.
+  optional string content = 17;
 }
 
 message OmniBarPane {
@@ -5455,6 +5460,9 @@ message RosterPane {
     Terminal terminal = 27;
     Rows rows = 31;
   }
+  // The name of the type the pane was made with, and where that type came from.
+  string type = 32;
+  string type_source = 33;
   // Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 30;
 }

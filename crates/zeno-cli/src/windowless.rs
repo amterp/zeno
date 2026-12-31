@@ -2230,6 +2230,10 @@ fn roster_tab(
             .into_iter()
             .map(|pane| {
                 let record = records.get(pane.as_str());
+                let made_with = record.and_then(|record| {
+                    let builtin = || record.content().and_then(daemon_proto::PaneType::builtin);
+                    record.r#type.clone().or_else(builtin)
+                });
                 zeno_proto::RosterPane {
                     daemon_id: machine.to_string(),
                     label: record.map_or_else(String::new, |record| label_of(record)),
@@ -2246,6 +2250,8 @@ fn roster_tab(
                     quiet: record.is_some_and(|record| record.quiet),
                     parent: record.and_then(|record| record.parent.clone()).unwrap_or_default(),
                     kind: record.and_then(|record| roster_kind(record)),
+                    r#type: made_with.as_ref().map(|held| held.name.clone()).unwrap_or_default(),
+                    type_source: made_with.map(|held| held.source).unwrap_or_default(),
                     floating: floating.iter().find(|(id, _)| *id == pane).map(|(_, float)| *float),
                     pane_id: pane,
                     ..zeno_proto::RosterPane::default()

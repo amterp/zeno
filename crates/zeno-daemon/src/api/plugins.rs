@@ -392,7 +392,8 @@ fn when(when: zeno_daemon_proto::PluginActionWhen) -> api::PluginActionWhen {
         values: list.values,
     };
     api::PluginActionWhen {
-        kind: when.kind,
+        r#type: when.r#type.map(strings),
+        content: when.content,
         harness: when.harness.map(strings),
         state: when.state.map(strings),
         floating: when.floating,

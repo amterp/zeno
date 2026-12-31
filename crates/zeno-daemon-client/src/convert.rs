@@ -17,6 +17,7 @@ use zeno_core::mirror::backend::{
     Progress, ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
 };
 use zeno_core::mirror::{BackendEvent, Restored, Snapshot};
+use zeno_core::pane_type::PaneType;
 use zeno_daemon_proto::{self as proto, event, input_event, pane_effect};
 
 pub mod messaging;
@@ -278,8 +279,16 @@ fn lost(restored: proto::Restored) -> Restored {
     }
 }
 
+fn pane_type(record: &proto::Pane) -> Option<PaneType> {
+    let made_with = record.r#type.clone();
+    made_with
+        .map(|made_with| PaneType { name: made_with.name, source: made_with.source })
+        .or_else(|| record.content()?.builtin_type())
+}
+
 pub fn pane(record: proto::Pane) -> Pane {
     let agent_state = record.agent_state();
+    let pane_type = pane_type(&record);
     let adapter = match record.adapter() {
         proto::Adapter::Unsaid => Adapter::Unsaid,
         proto::Adapter::Reporting => Adapter::Reporting,
@@ -306,6 +315,7 @@ pub fn pane(record: proto::Pane) -> Pane {
     Pane {
         id: PaneId::new(record.pane),
         kind,
+        pane_type,
         // Which tab holds it is the tab trees' to say; the mirror sets it.
         tab: TabId::new(""),
         agent_state: match agent_state {

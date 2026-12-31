@@ -135,7 +135,8 @@ uses the name, and a dash means it lacks the fact.
 | parent, absent when none | `parent` | | `""` when none | | |
 | in a hidden tab | `hidden` | | | on the tab | listed under `hidden[]` |
 | raises nothing for the person | `quiet` | | | | |
-| what it holds | `kind`: `terminal`, `canvas` or `conversation`, with the detail under that key | - | the oneof `body` | the oneof `body` | `kind` |
+| what it holds | `content`: `shell`, `rows`, `web` or `conversation`, with the detail under `canvas` or `conversation` | - | the enum `content` and the oneof `body` | the oneof `kind` | `content` |
+| its type | `type` and `type_source` | - | | the message `type` | |
 | state | `state` | | | computed, not a field | |
 | what the state was read from | `state_source`: `hook`, `screen`, `process`, `osc7501`, `link` | | no `link`; unreachable is unspecified | no `link` | no `osc7501`; key removed when unreachable |
 | when the state began | `state_since_ms` | `since_ms`, 0 for unknown | `since_ms` | | `since`, float seconds |
@@ -182,12 +183,13 @@ handoff, number included.
 
 Notes on single rows:
 
-- **`kind`.** The schema keeps one oneof for what a pane holds, as `pane-body` decided, and the
-  oneof is renamed from `body` to `kind`, which changes nothing on the wire. Reflection prints a
-  oneof as a key with the oneof's name whose value is the arm set, beside the arm itself:
-  `"kind": "canvas", "canvas": {...}`. A pane whose oneof is unset prints `"kind": null`, is `nil`
-  in Lua, and a reader treats it as unknown, never as a terminal. A daemon of this version always
-  sets one arm. `ConversationTarget.daemon_id` becomes `daemon`.
+- **`type` and `content`.** `kind` had to mean either the name of a pane's type or what the pane
+  holds, so each got a field. The schema keeps one oneof for the detail, as `pane-body` decided,
+  named `body`. Reflection prints a oneof as a key with the oneof's name whose value is the arm set,
+  beside the arm itself: `"body": "canvas", "canvas": {...}`. A pane that holds something this
+  reader does not know has the content `unspecified` and prints `"body": null`, and a reader treats
+  it as unknown, never as a terminal. In Lua, reading `kind` of a pane is an error that names the two
+  fields. `ConversationTarget.daemon_id` becomes `daemon`.
 - **`state_source`.** `link` joins the API's enum. The app's own enum gains `osc7501` and `link`
   so `window --json` can print both.
 - **`state` and OSC 7501.** What a program's status report changes is
@@ -1297,7 +1299,8 @@ of them.
 | Field | Matches |
 |---|---|
 | `harness`, `state` | the pane's, given one or a list of them. An empty list matches nothing |
-| `kind` | `terminal`, `canvas` or `conversation` |
+| `type` | the name of the pane's type, given one or a list of them: `terminal`, `canvas`, `conversation`, or a plugin's, such as `files.browser` |
+| `content` | `shell`, `rows`, `web` or `conversation` |
 | `directory` | a pane in this directory or under it. `~/` is the home of the plugin's machine, wherever the pane is |
 | `parent`, `helper` | the pane this one is a helper of, and whether it is a helper at all |
 | `owned` | whether the plugin's own daemon runs the pane |
@@ -1307,7 +1310,8 @@ of them.
 | `tag` | a pane any plugin gave this tag |
 | `selection` | whether text is selected in the pane. Only in an action's `when`, since only a window knows |
 
-A field, a `state` or a `kind` that does not exist is an error, and names the ones that do.
+A field, a `state` or a `content` that does not exist is an error, and names the ones that do. `kind`,
+which `type` and `content` replaced, is one too.
 
 A record is read-only, and every read in one handler run sees the same moment. `zeno.busy` is
 gone: whether a post would reach a participant is its pane's `in_reach`. `zeno.holding` takes a

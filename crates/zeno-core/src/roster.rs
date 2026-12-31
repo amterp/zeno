@@ -190,6 +190,7 @@ pub struct RosterPane {
     pub color: Option<String>,
     pub key: PaneKey,
     pub kind: PaneKind<crate::canvas::CanvasInfo>,
+    pub pane_type: Option<crate::pane_type::PaneType>,
     pub floating: Option<crate::floating::Placement>,
 
     /// Where this pane sits among the window's top-level pane rows, counting from one.
@@ -929,6 +930,7 @@ fn pane_row(daemon: &DaemonId, pane: &Pane, place_in_tab: usize, on_screen: bool
     RosterPane {
         show_in_sidebar: pane.show_in_sidebar,
         kind: roster_kind(pane),
+        pane_type: pane.pane_type.clone(),
         floating: None,
         key: PaneKey::new(daemon, &pane.id),
         place: 0,

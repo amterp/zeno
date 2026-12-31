@@ -2,7 +2,8 @@ use zeno_core::AgentState;
 use zeno_core::composition::{DaemonId, WindowName};
 use zeno_core::mirror::backend::PaneId;
 use zeno_core::pane_filter::{PaneFilter, PaneTest};
-use zeno_core::plugin_action::{ActionPaneKind, ActionTab, ActionWindow};
+use zeno_core::pane_type::Content;
+use zeno_core::plugin_action::{ActionTab, ActionWindow};
 
 use crate::{PluginActionStrings, PluginActionTab, PluginActionWhen, PluginActionWindow};
 
@@ -16,7 +17,8 @@ impl From<PaneFilter> for PluginActionWhen {
 
 fn test_to_wire(test: PaneTest) -> PluginActionWhen {
     PluginActionWhen {
-        kind: test.kind.map(|kind| kind.as_str().to_owned()),
+        r#type: test.types.map(|values| PluginActionStrings { values }),
+        content: test.content.map(|content| content.as_str().to_owned()),
         harness: test.harness.map(|values| PluginActionStrings { values }),
         state: test.state.map(|states| PluginActionStrings {
             values: states.into_iter().map(|state| state.as_str().to_owned()).collect(),
@@ -60,7 +62,8 @@ fn test_from_wire(when: PluginActionWhen) -> Result<PaneTest, ()> {
         })
         .transpose()?;
     Ok(PaneTest {
-        kind: when.kind.map(|kind| ActionPaneKind::parse(&kind).ok_or(())).transpose()?,
+        types: when.r#type.map(|list| list.values),
+        content: when.content.map(|word| Content::parse(&word).ok_or(())).transpose()?,
         harness: when.harness.map(|list| list.values),
         state,
         directory: when.directory,
@@ -78,15 +81,24 @@ fn test_from_wire(when: PluginActionWhen) -> Result<PaneTest, ()> {
 }
 
 impl PluginActionWhen {
-    /// Whether a reader from before 1.30, which knows fewer of these fields, reads this whole.
-    pub fn is_whole_before_filters(&self) -> bool {
-        self.owned.is_none()
-            && self.directory.is_none()
-            && self.parent.is_none()
-            && self.helper.is_none()
-            && self.tag.is_none()
-            && self.selection.is_none()
-            && self.alternatives.is_empty()
+    /// The first protocol minor whose window reads this whole. An older one knows fewer of its
+    /// fields.
+    pub fn read_since(&self) -> u32 {
+        let own = if self.r#type.is_some() || self.content.is_some() {
+            crate::version::PANE_TYPES
+        } else if self.owned.is_some()
+            || self.directory.is_some()
+            || self.parent.is_some()
+            || self.helper.is_some()
+            || self.tag.is_some()
+            || self.selection.is_some()
+            || !self.alternatives.is_empty()
+        {
+            crate::version::PANE_FILTERS
+        } else {
+            0
+        };
+        self.alternatives.iter().map(Self::read_since).fold(own, u32::max)
     }
 }
 

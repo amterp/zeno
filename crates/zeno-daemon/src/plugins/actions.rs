@@ -433,11 +433,11 @@ pub(super) fn shown_since(asks: &PluginAsks) -> u32 {
 /// Takes out of every menu each action whose `when` a window of protocol `minor` would read only
 /// part of. It stays in the catalog, so that a key bound to it still runs it.
 pub(crate) fn hide_unreadable(actions: &mut proto::PluginActions, minor: u32) {
-    if minor >= proto::version::PANE_FILTERS {
+    if minor >= proto::version::PANE_TYPES {
         return;
     }
     for action in &mut actions.actions {
-        if action.when.as_ref().is_some_and(|when| !when.is_whole_before_filters()) {
+        if action.when.as_ref().is_some_and(|when| when.read_since() > minor) {
             action.menus = Some(proto::PluginActionStrings::default());
         }
     }

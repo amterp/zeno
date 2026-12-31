@@ -1482,7 +1482,7 @@ ssh connection; nothing is downloaded. Linux on x86_64 or aarch64 and macOS on A
 machines it carries a daemon for, and the run log says so for any other. A daemon Zeno would
 start this way that stops answering - a devenv that rebooted, a daemon that was killed - is started
 again by the open window, and its panes come back from what it saved. The window needs daemon
-protocol 1.20 or later to identify each pane's kind. A managed daemon that speaks an earlier
+protocol 1.20 or later to learn what each pane holds. A managed daemon that speaks an earlier
 protocol hands its panes over before the window attaches. When a `[[daemon]]` block names a
 `socket`, you manage that daemon yourself. Update it if the window reports an earlier protocol.
 

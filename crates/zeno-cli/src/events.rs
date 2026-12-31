@@ -700,7 +700,10 @@ mod tests {
             display_program_status_id: Some("build/test".to_string()),
             program_status: vec![status],
             context_generation: 3,
-            kind: Some(api::pane::Kind::Conversation(api::ConversationTarget {
+            r#type: "conversation".to_string(),
+            type_source: "builtin".to_string(),
+            content: api::PaneContent::Conversation.into(),
+            body: Some(api::pane::Body::Conversation(api::ConversationTarget {
                 daemon: "d1".to_string(),
                 group: "review".to_string(),
             })),
@@ -768,7 +771,8 @@ mod tests {
         assert_eq!(pane["program_status"][0]["message"], "Failed");
         assert_eq!(pane["program_status"][0]["since_ms"], 1_700_000_006_000_u64);
         assert_eq!(pane["program_status"][0]["source"], "osc7501");
-        assert_eq!(pane["kind"], "conversation");
+        assert_eq!(pane["type"], "conversation");
+        assert_eq!(pane["content"], "conversation");
         assert_eq!(pane["conversation"]["daemon"], "d1");
         assert_eq!(pane["conversation"]["group"], "review");
         assert_eq!(pane["rest"], json!({"number": 2, "since_ms": 1_700_000_005_000_u64}));
@@ -779,23 +783,24 @@ mod tests {
     }
 
     #[test]
-    fn pane_kinds_print_the_selected_arm_or_null() {
-        use api::pane::Kind;
+    fn pane_bodies_print_the_selected_arm_or_null() {
+        use api::pane::Body;
 
-        for (arm, kind) in [
-            ("terminal", Kind::Terminal(api::Terminal {})),
-            ("canvas", Kind::Canvas(api::Canvas::default())),
-            ("conversation", Kind::Conversation(api::ConversationTarget::default())),
+        for (arm, body) in [
+            ("terminal", Body::Terminal(api::Terminal {})),
+            ("rows", Body::Rows(api::Rows {})),
+            ("canvas", Body::Canvas(api::Canvas::default())),
+            ("conversation", Body::Conversation(api::ConversationTarget::default())),
         ] {
-            let pane = api::Pane { kind: Some(kind), ..api::Pane::default() };
+            let pane = api::Pane { body: Some(body), ..api::Pane::default() };
             let json = pane_json(&pane);
-            assert_eq!(json["kind"], arm);
+            assert_eq!(json["body"], arm);
             assert!(json[arm].is_object());
             assert!(json.get("_name").is_none());
         }
         let json = pane_json(&api::Pane::default());
-        assert_eq!(json.get("kind"), Some(&Value::Null));
-        for arm in ["terminal", "canvas", "conversation"] {
+        assert_eq!(json.get("body"), Some(&Value::Null));
+        for arm in ["terminal", "rows", "canvas", "conversation"] {
             assert!(json.get(arm).is_none());
         }
     }

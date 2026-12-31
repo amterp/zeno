@@ -13,6 +13,46 @@ The guide starts at 0.40.0. For earlier releases, read their notes at
 
 ## Unreleased
 
+### A pane says its `type` and `content`, not its `kind`
+
+**What changed:** `kind` is gone from `zeno window --json`, from Lua's pane records and filters, and
+from the daemon API. `type` is the name of the pane's type (`terminal`, `canvas`, `conversation`, or
+a plugin's, such as `files.browser`), `type_source` says where that type came from, and `content`
+says what the pane holds: `shell`, `rows`, `web` or `conversation`. The empty `terminal` object is
+gone from `zeno window --json` too. In the API, the oneof `kind` of a `Pane` is called `body`.
+
+**Who is affected:** scripts that read `kind` from `zeno window --json`, plugins that read
+`pane.kind` or filter by `kind`, and API clients. A plugin gets an error that names both new fields.
+A script that reads the missing key gets nothing.
+
+**What to do:** read `content` to learn what can be done with a pane, and `type` to find panes of
+one type. `kind = "terminal"` is `content = "shell"`, and `kind = "canvas"` is `content = "web"` or
+`type = "canvas"`.
+
+    # before
+    zeno window --json | jq '.panes[] | select(.kind == "canvas")'
+
+    # after
+    zeno window --json | jq '.panes[] | select(.type == "canvas")'
+
+    -- before
+    zeno.panes{ kind = "terminal" }
+
+    -- after
+    zeno.panes{ content = "shell" }
+
+### An API client from before 0.18 is refused
+
+**What changed:** the daemon API is 0.18 and serves no client that says an older version in its
+Hello.
+
+**Who is affected:** programs built from the published schema of an earlier release.
+
+**What to do:** print the new schema with `zeno docs api --schema`, generate the client again, and
+say 0.18 in its Hello. Fields that used to be listed in `features.options` and `features.fields` are
+now served to every client, so code that looks for one of those entries before it uses the field
+must stop looking.
+
 ### A linked machine from before this release shares nothing until it is upgraded
 
 **What changed:** a machine whose daemon speaks a protocol older than 1.32 is shown as `too_old`.

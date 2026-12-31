@@ -432,6 +432,11 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
     ("PaneDecoration.color", V03),
     ("Facts.context_window_tokens", V03),
     ("Pane.parent", V03),
+    ("Pane.type", V14),
+    ("Pane.type_source", V14),
+    ("Pane.content", V14),
+    ("Pane.body", V14),
+    ("Pane.rows", V14),
     ("PaneOrphan.parent", V03),
     ("PaneOrphan.parent_label", V03),
     ("PaneOrphan.parent_closing", V03),
@@ -452,6 +457,10 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
     ("Participant.pane", V08),
     ("Participant.daemon", V08),
 ];
+
+fn schema_since(path: &str) -> &'static str {
+    SCHEMA_SINCE.iter().find(|(name, _)| *name == path).map_or(V02, |(_, since)| since)
+}
 
 /// Events newer than the first Lua API release.
 const EVENT_SINCE: &[(&str, &str)] = &[
@@ -651,7 +660,8 @@ const RECORDS: &[Record] = &[
     Record {
         name: "Pane filter",
         fields: items![
-            V05 "kind" "string" "Pane kind, terminal, canvas, or conversation.";
+            V14 "type" "string or list of strings" "Match any of these pane types by name: terminal, canvas, conversation, or a plugin's, such as files.browser.";
+            V14 "content" "string" "What the pane holds: shell, rows, web or conversation.";
             V05 "harness" "string or list of strings" "Match any of these harness IDs.";
             V05 "state" "string or list of strings" "Match any of these displayed pane states.";
             V05 "floating" "boolean" "Whether the pane floats.";
@@ -787,11 +797,12 @@ fn schema_record(out: &mut String, seen: &mut BTreeSet<String>, descriptor: &Mes
         };
         let list = if field.is_list() { "list of " } else { "" };
         let path = format!("{record}.{}", field.name());
-        let since = SCHEMA_SINCE.iter().find(|(name, _)| *name == path).map_or(V02, |(_, v)| v);
+        let since = schema_since(&path);
         writeln!(out, "| `{}` | {list}{kind} | {since} |", field.name()).unwrap();
     }
     for oneof in descriptor.oneofs().filter(|oneof| !oneof.is_synthetic()) {
-        writeln!(out, "| `{}` | selected arm's name | {V02} |", oneof.name()).unwrap();
+        let since = schema_since(&format!("{record}.{}", oneof.name()));
+        writeln!(out, "| `{}` | selected arm's name | {since} |", oneof.name()).unwrap();
     }
     if API_RECORDS[..3].contains(&record) {
         writeln!(out, "| `owned` | boolean (Lua) | {V02} |").unwrap();

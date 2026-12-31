@@ -262,37 +262,10 @@ pub(crate) fn new_pane(
     from_pane: Option<&str>,
     explicit_pane: bool,
 ) -> Result<Response, Trouble> {
-    let (mut stream, welcome) =
+    let (mut stream, _) =
         daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket))?;
     if let Some(reference) = from_pane {
         resolve_new_pane_context(&mut stream, &mut request, reference, explicit_pane)?;
-    }
-    let options = welcome
-        .machine
-        .and_then(|machine| machine.features)
-        .map(|features| features.options)
-        .unwrap_or_default();
-    if request.show_in_sidebar == Some(false)
-        && !options.iter().any(|opt| opt == "pane.new.show_in_sidebar")
-    {
-        return Err(Trouble::Refused("this daemon cannot exclude a pane from the sidebar".into()));
-    }
-    if request.r#type.is_some() && !options.iter().any(|opt| opt == "pane.new.type") {
-        return Err(Trouble::Refused("this daemon cannot make a pane of a type".into()));
-    }
-    let needed = [
-        (request.tab.is_some(), "pane.new.tab"),
-        (request.window.is_some(), "pane.new.window"),
-        (request.split.is_some(), "pane.new.split"),
-        (request.floating.is_some(), "pane.new.floating"),
-        (request.scope.is_some(), "pane.new.scope"),
-        (request.rect.is_some(), "pane.new.rect"),
-        (request.minimized.is_some(), "pane.new.minimized"),
-    ];
-    if needed.iter().any(|(used, name)| *used && !options.iter().any(|opt| opt == name)) {
-        return Err(Trouble::Refused(
-            "this daemon does not support workspace placement on pane.new".into(),
-        ));
     }
     if request.operation.is_empty() {
         let now = std::time::SystemTime::now()
