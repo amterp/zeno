@@ -22,7 +22,7 @@ pub(super) fn to_wire(failure: IoFailure) -> WorkFailure {
 
 /// A reason this daemon does not know, from a newer one, is an `io_error` that names it.
 pub(super) fn from_wire(failure: WorkFailure) -> IoFailure {
-    const KNOWN: [&str; 11] = [
+    const KNOWN: [&str; 13] = [
         "cancelled",
         "far_limit",
         "home_unavailable",
@@ -34,6 +34,8 @@ pub(super) fn from_wire(failure: WorkFailure) -> IoFailure {
         "not_regular",
         "permission_denied",
         "too_large",
+        "unknown",
+        "unreachable",
     ];
     let WorkFailure { reason, error } = failure;
     match KNOWN.into_iter().find(|known| *known == reason) {

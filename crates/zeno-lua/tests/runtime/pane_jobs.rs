@@ -9,7 +9,7 @@ use zeno_lua::pane_code::{Behavior, Call, CallEnd, Told};
 use zeno_verbs::{Ending, Reason};
 
 use crate::bench::Bench;
-use crate::pane_code::{Typed, object};
+use crate::pane_code::{Typed, object, source};
 
 /// A type with a field `log`, to which `note(view, text)` adds, and the given functions.
 fn typed(rest: &str) -> Typed {
@@ -156,6 +156,7 @@ fn what_waits_is_refused_outside_a_load_a_task_or_a_method() {
     for (does, saying) in [
         ("run('git')", "call it in a load, a task or a method"),
         ("zeno.fs.read('/a')", "zeno.fs.read waits, so call it in a load, a task or a method"),
+        ("zeno.fs.copy({ '/a' }, '/b')", "zeno.fs.copy waits"),
         ("zeno.canvas.read(view.pane)", "zeno.canvas.read waits"),
         ("zeno.pane(view.pane):close({ await = true })", "`await` works in a load, a task"),
         ("ui.confirm({ title = 'Sure?' })", "ui.confirm waits"),
@@ -252,6 +253,90 @@ fn a_call_says_which_pane_makes_it_and_whose_methods_led_to_it() {
     let latest = recorded.latest_calls.iter();
     let latest = latest.map(|call| (call.caller.clone(), call.through.clone()));
     assert_eq!(latest.collect::<Vec<_>>(), expected);
+}
+
+/// A type whose key `cmd+j` puts files on two machines and copies, as `copies` says, and notes the
+/// answer.
+fn copying(copies: &str) -> Typed {
+    typed(&format!(
+        "keys = {{
+           ['cmd+j'] = function(view)
+             view:load('it', function()
+               local far = {{ daemon = 'far', path = '/work' }}
+               local function put(file) zeno.fs.write(file, 'text', {{ create_parents = true }}) end
+               put('/a.txt') put('/folder/b') put('/folder/inner/c')
+               put({{ daemon = 'far', path = '/work/a.txt' }})
+               local copied = {copies}
+               note(view, tostring(copied.ok) .. ' ' .. tostring(copied.error))
+               for _, file in ipairs(copied.files) do note(view, file.daemon .. ' ' .. file.path) end
+             end)
+           end,
+           ['cmd+k'] = function(view) view:cancel('it') end,
+         }}",
+    ))
+}
+
+#[test]
+fn a_copy_says_where_each_file_is_now_and_numbers_a_name_that_is_taken() {
+    let typed = copying("zeno.fs.copy({ '/a.txt', zeno.fs.file('/folder') }, far)");
+    assert_eq!(typed.key("cmd+j"), None);
+    assert_eq!(typed.log(), "true nil;far /work/a 2.txt;far /work/folder;");
+
+    let typed = copying(
+        "zeno.fs.copy({ { daemon = 'far', path = '/work' } }, '/folder')
+         note(view, zeno.fs.read('/folder/work/a.txt').content)
+         copied = zeno.fs.copy({ '/folder' }, '/folder/inner')
+         note(view, zeno.fs.read('/folder/inner/folder/inner/c').content)
+         note(view, tostring(zeno.fs.stat('/folder/inner/folder/inner/folder').exists))",
+    );
+    assert_eq!(typed.key("cmd+j"), None);
+    let log = typed.log();
+    assert!(log.starts_with("text;text;false;true nil;"), "{log}");
+}
+
+#[test]
+fn a_copy_that_fails_says_why() {
+    let typed = copying("zeno.fs.copy({ '/a.txt', '/none', '/folder' }, far)");
+    assert_eq!(typed.key("cmd+j"), None);
+    assert_eq!(typed.log(), "false /none does not exist;", "found before anything was copied");
+
+    let typed = copying("zeno.fs.copy({ '/a.txt' }, '/folder/b')");
+    assert_eq!(typed.key("cmd+j"), None);
+    assert_eq!(typed.log(), "false there is no folder /folder/b;");
+}
+
+#[test]
+fn a_copy_ends_with_the_load_that_waits_for_it() {
+    let typed = copying("zeno.fs.copy({ '/a.txt' }, far)");
+    typed.bench.host.hold_copies();
+    typed.key("cmd+j");
+    assert_eq!(typed.bench.host.copies_under_way(), 1);
+    typed.key("cmd+j");
+    assert_eq!(typed.bench.host.copies_under_way(), 1, "the new load's, and not the first one's");
+    typed.key("cmd+k");
+    assert_eq!(typed.bench.host.copies_under_way(), 0);
+    assert_eq!(typed.log(), "");
+}
+
+#[test]
+fn what_is_no_copy_is_refused() {
+    for (copies, saying) in [
+        ("zeno.fs.copy({}, far)", "pass a list with at least one file"),
+        ("zeno.fs.copy('/a.txt', far)", "pass a list with at least one file"),
+        ("zeno.fs.copy({ 'a.txt' }, far)", "zeno.fs"),
+        ("zeno.fs.copy({ '/a.txt' })", "zeno.fs"),
+    ] {
+        let typed = copying(copies);
+        typed.key("cmd+j");
+        let notice = typed.shown().notice.clone().unwrap_or_default();
+        assert!(notice.contains(saying), "`{copies}`: {notice:?}");
+    }
+
+    let mut bench = Bench::new();
+    let code = "print(select(2, pcall(zeno.fs.copy, { '/a' }, '/b')))";
+    bench.load(&[source(&[("init.lua", code)])]);
+    let said = bench.printed().join("\n");
+    assert!(said.contains("zeno.fs.copy: only a pane's type copies files"), "{said}");
 }
 
 #[test]

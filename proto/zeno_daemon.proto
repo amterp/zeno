@@ -163,6 +163,22 @@ message WorkRequest {
     RunProgram run_program = 4;
     SpawnProgram spawn_program = 5;
     OpenList open_list = 6;
+    CopyFiles copy_files = 7;
+  }
+
+  // Copies files and folders into a directory, on any machines this daemon reaches, for as long as
+  // that takes. Answered with `files_copied`. Closing the stream ends the copy.
+  message CopyFiles {
+    repeated Place sources = 1;
+    // Each source keeps its name there, or gets a number after it when the name is taken.
+    Place into = 2;
+
+    message Place {
+      // The identity of the machine's daemon, and what the machine is called.
+      string daemon = 1;
+      string machine = 2;
+      string path = 3;
+    }
   }
 
   // Answered with the content as data, then `done`.
@@ -245,6 +261,13 @@ message WorkAnswer {
     ProgramResult program_result = 5;
     ProgramExited program_exited = 6;
     ListShown list_shown = 7;
+    FilesCopied files_copied = 8;
+  }
+
+  message FilesCopied {
+    // Where each source is now, in the sources' order. Those that arrived, on a failure.
+    repeated string paths = 1;
+    optional WorkFailure failure = 2;
   }
 
   message FileStatus {

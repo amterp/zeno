@@ -327,6 +327,16 @@ pub enum FileAnswer {
     Stat(Option<FileStat>),
 }
 
+/// What a copy came to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FilesCopied {
+    /// Where each file is now, in the order they were given. Those that arrived, on a failure.
+    pub files: Vec<FileRef>,
+    pub failure: Option<IoFailure>,
+}
+
+pub type CopyDone = Box<dyn FnOnce(FilesCopied) + Send>;
+
 /// What a list of [`Host::open_list`] shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileList {

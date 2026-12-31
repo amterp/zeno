@@ -34,7 +34,9 @@ pub use daemon::{
 pub use input::Input;
 pub use relay::{AnswerGate, Holding, Pump, Relay};
 pub use scratch::scratch_home;
-pub use scripts::{link_or_copy_executable, script_body_path, write_local_script, write_script};
+pub use scripts::{
+    HeldCopies, link_or_copy_executable, script_body_path, write_local_script, write_script,
+};
 pub use stream::Stream;
 pub use terminal::{dd, stty};
 pub use until::{

@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde_json::{Value as Json, json};
 use zeno_core::file_ref::{FileKind, FileRef};
 use zeno_lua::host::{
-    Exec, ExecResult, FileList, IoFailure, Spawn, SpawnExit, SpawnStreams, WriteFile,
+    Exec, ExecResult, FileList, FilesCopied, IoFailure, Spawn, SpawnExit, SpawnStreams, WriteFile,
 };
 use zeno_rows::{Asked, From, Item, Key, ListSource, Page, State};
 
@@ -96,7 +96,7 @@ fn run(asked: &Json) -> Run {
     Run { owner: "test".into(), number: asked["run"].as_u64().unwrap_or_default() }
 }
 
-fn file(asked: &Json) -> FileRef {
+fn file_of(asked: &Json) -> FileRef {
     let text = |name: &str| asked[name].as_str().unwrap_or_default().to_string();
     FileRef {
         daemon: text("daemon"),
@@ -147,7 +147,7 @@ fn spawn(
     let wake = Box::new(move || {
         let _ = woken.send(());
     });
-    let program = match shared.work.spawn(&run(asked), &file(asked), &spawn, wake) {
+    let program = match shared.work.spawn(&run(asked), &file_of(asked), &spawn, wake) {
         Ok(program) => Arc::new(program),
         Err(why) => {
             say(answers, id, failed(&why));
@@ -182,7 +182,7 @@ fn open_list(
     let wake = Box::new(move || {
         let _ = woken.send(());
     });
-    let list = match shared.work.open_list(&run(asked), &file(asked), of, wake) {
+    let list = match shared.work.open_list(&run(asked), &file_of(asked), of, wake) {
         Ok(list) => list,
         Err(why) => {
             say(answers, id, failed(&why));
@@ -295,7 +295,7 @@ fn ended(result: &ExecResult) -> Json {
 fn begin(shared: &Arc<Shared>, id: u64, asked: &Json, answers: &Arc<Mutex<UnixStream>>) -> Ticket {
     let text = |name: &str| asked[name].as_str().unwrap_or_default().to_string();
     let flag = |name: &str| asked[name].as_bool().unwrap_or_default();
-    let file = file(asked);
+    let file = file_of(asked);
     let (answers, told) = (Arc::clone(answers), Arc::clone(answers));
     let tell = move |result: Result<Json, IoFailure>| {
         let answer = result.map_or_else(|why| failed(&why), |done| json!({ "done": done }));
@@ -324,6 +324,16 @@ fn begin(shared: &Arc<Shared>, id: u64, asked: &Json, answers: &Arc<Mutex<UnixSt
             let done = move |written: Result<(), _>| tell(written.map(|()| Json::Null));
             let content = text("content").into_bytes();
             shared.work.write(&run, &file, content, options, Box::new(done))
+        }
+        Some("copy") => {
+            let files = asked["files"].as_array().into_iter().flatten().map(file_of).collect();
+            let done = move |copied: FilesCopied| {
+                let mut answer = copied.failure.as_ref().map_or_else(|| json!({}), failed);
+                let place = |file: &FileRef| json!({ "daemon": file.daemon, "path": file.path });
+                answer["files"] = copied.files.iter().map(place).collect();
+                say(&told, id, answer);
+            };
+            shared.work.copy(&run, files, file, Box::new(done))
         }
         Some("stat") => {
             let done = move |found: Result<Option<_>, _>| {

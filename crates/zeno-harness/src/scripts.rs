@@ -8,6 +8,8 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use crate::scratch::scratch_home;
+
 const DISPATCHER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fake-agent/run-body.sh");
 
 /// Where [`write_script`] and [`write_local_script`] store the non-executable body for `path`.
@@ -32,6 +34,39 @@ pub fn write_script(path: &Path, body: &str) {
 pub fn write_local_script(path: &Path, body: &str) {
     write_body(path, body);
     link_or_copy_executable(Path::new(DISPATCHER), path);
+}
+
+/// Has the copies that a daemon on this machine makes wait just before their end, until this is
+/// dropped. The daemon has to be started with [`HeldCopies::path`] as its `PATH`.
+#[derive(Debug)]
+pub struct HeldCopies {
+    directory: PathBuf,
+}
+
+impl HeldCopies {
+    /// `name` is as [`scratch_home`] takes it.
+    pub fn begin(name: &str) -> HeldCopies {
+        let directory = scratch_home(name);
+        let held = directory.join("held");
+        std::fs::write(&held, "").expect("the test directory is writable");
+        let body = format!(
+            "while [ -e '{}' ]; do sleep 0.02; done\nexec /bin/cat \"$@\"\n",
+            held.display()
+        );
+        // What unpacks a copy runs it once it has read everything.
+        write_script(&directory.join("cat"), &body);
+        HeldCopies { directory }
+    }
+
+    pub fn path(&self) -> String {
+        format!("{}:/usr/bin:/bin", self.directory.display())
+    }
+}
+
+impl Drop for HeldCopies {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(self.directory.join("held"));
+    }
 }
 
 /// Places a read-only checked-in executable at `to` without creating a new executable inode when

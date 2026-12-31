@@ -47,6 +47,14 @@ pub fn normalized(path: &str) -> String {
     format!("/{}", parts.join("/"))
 }
 
+/// Where a number goes in a name that is taken: `notes 2.txt`, `a.folder 2`, `.env 2`.
+pub fn numbered_parts(name: &str, is_directory: bool) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && !is_directory => name.split_at(dot),
+        _ => (name, ""),
+    }
+}
+
 impl PartialEq for FileRef {
     fn eq(&self, other: &FileRef) -> bool {
         (&self.daemon, &self.path) == (&other.daemon, &other.path)

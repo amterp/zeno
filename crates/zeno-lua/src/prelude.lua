@@ -46,7 +46,7 @@ if raw.view then
   end
   waiting(raw, { "forwards", "history", "read_canvas", "read_pane", "screenshot_canvas",
     "screenshot_window", "scroll_canvas" })
-  waiting(raw.fs, { "read", "stat", "write" })
+  waiting(raw.fs, { "copy", "read", "stat", "write" })
 end
 
 -- Lua gives each coroutine its own hook, so one made by Lua itself would run uncounted.

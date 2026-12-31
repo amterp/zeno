@@ -2,11 +2,11 @@
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use zeno_core::diagnostics::poison;
-use zeno_core::file_ref::{FileKind, FileRef};
+use zeno_core::file_ref::{FileKind, FileRef, numbered_parts};
 use zeno_core::input::{Chord, check_key_count};
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode, Scope};
 use zeno_rows::{Item, ListSource};
@@ -27,7 +27,7 @@ use crate::host::{
     Exec, ExecId, ExecResult, FileStat, IoFailure, PidInfo, PidWatch, ProcessEvent, ProcessId,
     Spawn, WriteFile,
 };
-use crate::host_io::{FileCall, FileDone, FileList, Wake};
+use crate::host_io::{CopyDone, FileCall, FileDone, FileList, FilesCopied, Wake};
 use crate::plugin::expect_to_json;
 
 type LinkedSettings = BTreeMap<String, JsonMap>;
@@ -391,6 +391,18 @@ impl Recorded {
     }
 }
 
+/// A file or folder among those a copy takes, by its path from the one that was asked for.
+struct Held {
+    path: String,
+    /// None for a folder.
+    content: Option<Vec<u8>>,
+}
+
+/// A daemon's copy, which a shell makes, says no more than this about why it failed.
+fn copy_failed(error: String) -> IoFailure {
+    IoFailure { reason: "io_error", error: Some(error) }
+}
+
 /// Whether a compaction, a clear or a send holds something a daemon would refuse to type.
 fn cannot_be_typed(intent: &Intent) -> bool {
     match intent {
@@ -415,6 +427,8 @@ pub struct RecordingHost {
     processes: Arc<Mutex<Processes>>,
     files: Arc<Mutex<Files>>,
     pub(super) lists: Lists,
+    /// What tells of each copy whether it is still under way, once a test holds them.
+    held_copies: Arc<Mutex<Option<Vec<Weak<()>>>>>,
 }
 
 impl RecordingHost {
@@ -433,9 +447,102 @@ impl RecordingHost {
         host
     }
 
+    /// Has every copy from now on go on until nothing waits for it any more.
+    pub fn hold_copies(&self) {
+        poison::lock(&self.held_copies, "plugin.test.copies").get_or_insert_default();
+    }
+
+    /// How many of the held copies go on.
+    pub fn copies_under_way(&self) -> usize {
+        let held = poison::lock(&self.held_copies, "plugin.test.copies");
+        held.iter().flatten().filter(|copy| copy.strong_count() > 0).count()
+    }
+
     /// Whether `file` is one of this machine.
     pub(super) fn has_here(&self, file: &FileRef) -> bool {
         file.daemon.is_empty() || file.daemon == self.recorded().world.machine.daemon
+    }
+
+    /// Copies files and folders into a directory. As a daemon's copy does, it looks at every one
+    /// before the first is copied.
+    fn copy_each(&self, files: &[FileRef], directory: &FileRef) -> FilesCopied {
+        let mut copied = FilesCopied::default();
+        let kinds: Result<Vec<bool>, IoFailure> =
+            files.iter().map(|file| self.is_folder(file)).collect();
+        let done = kinds.and_then(|kinds| {
+            for (file, is_folder) in files.iter().zip(kinds) {
+                copied.files.push(self.copy(file, is_folder, directory)?);
+            }
+            Ok(())
+        });
+        copied.failure = done.err().map(IoFailure::worded);
+        copied
+    }
+
+    fn stat_of(&self, file: &FileRef) -> Result<Option<FileStat>, IoFailure> {
+        let home = self.recorded().world.machine.home.clone();
+        poison::lock(&self.files, "plugin.test.fs").stat(&self.reach(file)?, &home)
+    }
+
+    fn is_folder(&self, file: &FileRef) -> Result<bool, IoFailure> {
+        let missing = || copy_failed(format!("{} does not exist", file.path));
+        Ok(self.stat_of(file)?.ok_or_else(missing)?.kind == "directory")
+    }
+
+    /// Copies one file or folder, and says where it is then.
+    fn copy(
+        &self,
+        file: &FileRef,
+        is_folder: bool,
+        directory: &FileRef,
+    ) -> Result<FileRef, IoFailure> {
+        if self.stat_of(directory)?.is_none_or(|stat| stat.kind != "directory") {
+            return Err(copy_failed(format!("there is no folder {}", directory.path)));
+        }
+        let name = file.path.rsplit('/').next().unwrap_or_default();
+        let (stem, extension) = numbered_parts(name, is_folder);
+        let mut number = 1;
+        let copy = loop {
+            let name =
+                if number == 1 { name.into() } else { format!("{stem} {number}{extension}") };
+            let path = format!("{}/{name}", directory.path.trim_end_matches('/'));
+            let copy = FileRef { path, kind: None, size_bytes: None, ..directory.clone() };
+            if self.stat_of(&copy)?.is_none() {
+                break copy;
+            }
+            number += 1;
+        };
+        // All of it is read first, so that a folder copied into itself is not in its own copy.
+        for Held { path, content } in self.held_in(file, is_folder)? {
+            let path = format!("{}{path}", copy.path);
+            let path = self.reach(&FileRef { path, ..copy.clone() })?;
+            if let Some(content) = content {
+                self.write_file(&path, &content, WriteFile::default())?;
+            } else {
+                let home = self.recorded().world.machine.home.clone();
+                let now_ms = self.clock.now_ms();
+                poison::lock(&self.files, "plugin.test.fs").make_directory(&path, &home, now_ms)?;
+            }
+        }
+        Ok(copy)
+    }
+
+    /// Everything in a file or folder, itself first.
+    fn held_in(&self, file: &FileRef, is_folder: bool) -> Result<Vec<Held>, IoFailure> {
+        if !is_folder {
+            return Ok(vec![Held { path: String::new(), content: Some(self.content_of(file)?) }]);
+        }
+        let mut held = vec![Held { path: String::new(), content: None }];
+        for entry in self.entries_of(file)? {
+            let Item::Entry { file, name, .. } = entry else { continue };
+            let within = self.held_in(&file, file.kind == Some(FileKind::Directory))?;
+            held.extend(
+                within
+                    .into_iter()
+                    .map(|inner| Held { path: format!("/{name}{}", inner.path), ..inner }),
+            );
+        }
+        Ok(held)
     }
 
     fn reach(&self, file: &FileRef) -> Result<String, IoFailure> {
@@ -675,6 +782,22 @@ impl Host for RecordingHost {
             file.path = self.fixture_path(file);
             call.make_here(self)
         });
+        Box::new(())
+    }
+
+    fn copy_files(
+        &self,
+        _: StateId,
+        files: Vec<FileRef>,
+        directory: FileRef,
+        done: CopyDone,
+    ) -> Box<dyn Any + Send> {
+        if let Some(held) = &mut *poison::lock(&self.held_copies, "plugin.test.copies") {
+            let under_way = Arc::new(());
+            held.push(Arc::downgrade(&under_way));
+            return Box::new(under_way);
+        }
+        done(self.copy_each(&files, &directory));
         Box::new(())
     }
 

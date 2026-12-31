@@ -13,10 +13,10 @@ use zeno_core::file_ref::FileRef;
 
 use zeno_lua::crew::StateId;
 use zeno_lua::host::{
-    Bound, Called, Cause, Clock, Exec, ExecId, FileAnswer, FileCall, FileDone, FileList, FileStat,
-    Holding, Host, Intent, IoFailure, JsonMap, Machine, PaneAnswered, PanePlacement, PidInfo,
-    PidWatch, PluginId, PluginIdentity, ProcessEvent, ProcessId, Publication, RecordPane, Refused,
-    Spawn, SystemClock, Wake, World, WriteFile,
+    Bound, Called, Cause, Clock, CopyDone, Exec, ExecId, FileAnswer, FileCall, FileDone, FileList,
+    FileStat, FilesCopied, Holding, Host, Intent, IoFailure, JsonMap, Machine, PaneAnswered,
+    PanePlacement, PidInfo, PidWatch, PluginId, PluginIdentity, ProcessEvent, ProcessId,
+    Publication, RecordPane, Refused, Spawn, SystemClock, Wake, World, WriteFile,
 };
 
 use zeno_lua::prompt::Prompt;
@@ -236,6 +236,21 @@ impl Host for DaemonHost {
                 shared.work.stat(&run, &file, Box::new(done))
             }
         })
+    }
+
+    fn copy_files(
+        &self,
+        asker: StateId,
+        files: Vec<FileRef>,
+        directory: FileRef,
+        done: CopyDone,
+    ) -> Box<dyn Any + Send> {
+        let Some(shared) = self.shared.upgrade() else {
+            let failure = Some(IoFailure::new("fs_unavailable"));
+            done(FilesCopied { files: Vec::new(), failure });
+            return Box::new(());
+        };
+        Box::new(shared.work.copy(&Run::of_state(asker), files, directory, done))
     }
 
     fn open_list(

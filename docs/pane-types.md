@@ -816,7 +816,9 @@ the copy service bring them there from any machine.
   another.
 - **A link to a machine Zeno is not attached to is refused**, and the message names the machine.
 
-**One copy service in the Mac's daemon** does every copy: drops on panes, drops on Finder and `zeno cp`.
+**One copy service in the Mac's daemon** does every copy between machines: drops on panes, drops on Finder,
+`zeno cp` and `zeno.fs.copy`. A `zeno.fs.copy` within one SSH machine is done by that machine's daemon, and
+is shown and canceled in the same way.
 That daemon holds the SSH connections, and `zeno cp` works with no window open. Finder drops on an SSH
 pane and `zeno cp` used SFTP on the connection that the panes share. This changes `remote-file-drops` and
 `ssh-file-copy`.

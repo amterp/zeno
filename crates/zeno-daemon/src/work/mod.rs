@@ -30,6 +30,7 @@ use crate::session::Shared;
 
 mod bell;
 mod connections;
+mod copy;
 mod exec;
 mod failure;
 mod lists;
@@ -150,11 +151,11 @@ impl Work {
             }),
             content: Vec::new(),
             repeats: true,
-            runs_for: None,
+            lasts: Lasts::Briefly,
         };
         self.begin(
             run,
-            file,
+            on_machine_of(file),
             asked,
             move |_| files::read(&path, &serve::home(), max_bytes),
             |content, answer| matches!(answer, work_answer::Answer::Done(_)).then_some(content),
@@ -182,11 +183,11 @@ impl Work {
             }),
             content,
             repeats: false,
-            runs_for: None,
+            lasts: Lasts::Briefly,
         };
         self.begin(
             run,
-            file,
+            on_machine_of(file),
             asked,
             move |here| {
                 let still_wanted = || !here.cancel.is_cancelled();
@@ -204,11 +205,11 @@ impl Work {
             request: Request::StatFile(StatFile { path: path.clone() }),
             content: Vec::new(),
             repeats: true,
-            runs_for: None,
+            lasts: Lasts::Briefly,
         };
         self.begin(
             run,
-            file,
+            on_machine_of(file),
             asked,
             move |_| files::stat(&path, &serve::home()),
             |_, answer| match answer {
@@ -310,12 +311,13 @@ impl Work {
         Some(Held { runs: Arc::clone(&self.runs), run: run.clone(), numbers })
     }
 
-    /// Starts a call on a thread of its own. `here` does it on this machine, and `read` makes the
-    /// result of what another machine sent: its content and its answer.
+    /// Starts a call on a thread of its own, for the machine that `on` gives. `here` does it on this
+    /// machine, and `read` makes the result of what another machine sent: its content and its
+    /// answer.
     fn begin<T: Send + 'static>(
         &self,
         run: &Run,
-        file: &FileRef,
+        on: impl FnOnce(&Shared) -> Result<Machine, IoFailure> + Send + 'static,
         asked: Asked,
         here: impl FnOnce(&Here) -> Result<T, IoFailure> + Send + 'static,
         read: impl FnOnce(Vec<u8>, work_answer::Answer) -> Option<T> + Send + 'static,
@@ -330,11 +332,10 @@ impl Work {
         };
         let call = {
             let shared = self.shared.clone();
-            let file = file.clone();
             move |answering: Answering<T>| {
                 let cancel = Arc::clone(&answering.cancel);
                 let result = shared.upgrade().ok_or_else(failure::cancelled).and_then(|shared| {
-                    let machine = resolve(&shared, &file)?;
+                    let machine = on(&shared)?;
                     if machine.is_this() {
                         let content = &asked.content;
                         return here(&Here { shared: &shared, content, cancel: &cancel });
@@ -431,6 +432,7 @@ pub(crate) fn accept(stream: UnixStream, shared: &Arc<Shared>) {
 }
 
 /// The machine a file is on.
+#[derive(Clone)]
 struct Machine {
     /// What the link to it is called. Empty for this one.
     link: String,
@@ -438,15 +440,26 @@ struct Machine {
 }
 
 impl Machine {
+    fn this(shared: &Shared) -> Machine {
+        Machine { link: String::new(), name: shared.api.machine().name.clone() }
+    }
+
     fn is_this(&self) -> bool {
         self.link.is_empty()
     }
 }
 
+fn on_machine_of(
+    file: &FileRef,
+) -> impl FnOnce(&Shared) -> Result<Machine, IoFailure> + Send + 'static {
+    let file = file.clone();
+    move |shared| resolve(shared, &file)
+}
+
 /// The machine a file is on: the one with that identity, or else the one with that name.
 fn resolve(shared: &Shared, file: &FileRef) -> Result<Machine, IoFailure> {
     let this = shared.api.machine();
-    let here = || Machine { link: String::new(), name: this.name.clone() };
+    let here = || Machine::this(shared);
     if this.source.as_ref().is_some_and(|source| source.daemon == file.daemon) {
         return Ok(here());
     }
@@ -471,9 +484,18 @@ struct Asked {
     content: Vec<u8>,
     /// Whether it changes nothing there, and so may be asked for again after it was cut off.
     repeats: bool,
-    /// How long a program may run, which is counted from when its turn there comes. A file call
-    /// has [`FILE_CALL_WITHIN`] for all of it.
-    runs_for: Option<Duration>,
+    lasts: Lasts,
+}
+
+/// How long the other machine may take for a request.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lasts {
+    /// [`FILE_CALL_WITHIN`], for all of it.
+    Briefly,
+    /// As long as the program may run, counted from when its turn there comes.
+    ProgramOf(Duration),
+    /// As long as it takes, once it was sent.
+    AsItMay,
 }
 
 type Answered = (Vec<u8>, work_answer::Answer);
@@ -598,7 +620,7 @@ impl Asked {
         if stream.send(&self.content, until, cancel).is_ok() {
             stream.end();
             // It may wait there for others to finish, for as long as they take.
-            until = until.filter(|_| self.runs_for.is_none());
+            until = until.filter(|_| self.lasts == Lasts::Briefly);
         }
         let mut content = Vec::new();
         loop {
@@ -607,9 +629,9 @@ impl Asked {
                 Next::Heard(Heard::Answer(WorkAnswer {
                     answer: Some(work_answer::Answer::ProgramStarted(_)),
                 })) => {
-                    until = self
-                        .runs_for
-                        .map(|runs_for| clock::machine_now() + runs_for + result_within());
+                    if let Lasts::ProgramOf(runs_for) = self.lasts {
+                        until = Some(clock::machine_now() + runs_for + result_within());
+                    }
                 }
                 Next::Heard(Heard::Answer(WorkAnswer { answer: Some(answer) })) => {
                     return Ok(match answer {
@@ -628,7 +650,7 @@ impl Asked {
         if !committed {
             return failure::unreachable(format!("{machine} took nothing for {within} seconds."));
         }
-        let error = if self.runs_for.is_some() {
+        let error = if matches!(self.lasts, Lasts::ProgramOf(_)) {
             format!("{machine} did not say how the program ended once its time was up.")
         } else {
             format!("{machine} did not answer within {within} seconds.")

@@ -1189,6 +1189,26 @@ write syncs the temporary file before the rename. After a crash, the directory c
 the previous file. A failed call returns `{ ok = false, reason, error? }`. Reads or writes over the
 byte limit return `reason = "too_large"`. Invalid arguments raise an error.
 
+Since Lua API 0.14, `zeno.fs.copy(files, directory)` copies a list of files and folders into a directory, and a pane's
+code waits for it in a load, a task or a method. The files and the directory can be on any linked machines, each on
+another one if need be. Only a pane has it: in `init.lua`, run `zeno cp`. It returns `{ ok = true, files }` with where
+each file is now, in the order given.
+
+```lua
+view:task("copy", function()
+  local copied = zeno.fs.copy(view.scratch.picked, view.fields.directory)
+  if not copied.ok then view:fail(copied.error) end
+end)
+```
+
+A name that is taken in the directory gets a number, as in `notes 2.txt`, and nothing is replaced. A copy may take as
+long as it needs. After a second it shows in the window, with a button that cancels it. It also ends when the load, task
+or method that waits for it is canceled. A copy that fails returns `{ ok = false, reason, error, files }`: the files
+before the one that failed have arrived, `files` says where they are, and nothing is left of the one that failed. When a
+file is missing or cannot be read, nothing is copied at all. `reason` is `cancelled` when somebody canceled it,
+`unreachable` when a machine is not connected, `io_error` for what `error` says, and `unknown` when a connection was
+lost at a moment when files may have arrived.
+
 Since Lua API 0.14, two calls give a list for a pane to show. Its items stay out of Lua, so a directory of 100,000
 entries or a log of a gigabyte costs the plugin's memory nothing.
 
@@ -1208,7 +1228,7 @@ read again only when it changed, and looked at less often when a look takes long
 machine was away and is back. `zeno pane items` looks again first, whatever machine the list is of and whether or not
 a window shows it, but for a file that is not followed.
 
-In `zeno plugin test` both read the files of `t.file_fixture`. A directory of this machine, and a file here that is
+In `zeno plugin test` both read the files of `t.file_fixture`, and `zeno.fs.copy` copies them. A directory of this machine, and a file here that is
 followed, keep up with the fixtures.
 
 ### 7.2 Budgets

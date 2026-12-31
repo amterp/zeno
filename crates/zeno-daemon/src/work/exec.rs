@@ -17,7 +17,7 @@ use zeno_lua::host::{
 use zeno_lua::spawn_output::StdoutMatch;
 
 use super::streams::Stream;
-use super::{Asked, Here, Run, Ticket, Work, failure};
+use super::{Asked, Here, Lasts, Run, Ticket, Work, failure, on_machine_of};
 use crate::clock;
 use crate::programs;
 use crate::session::Shared;
@@ -38,11 +38,11 @@ impl Work {
             request: Request::RunProgram(to_wire(&exec)),
             content: exec.stdin.clone(),
             repeats: false,
-            runs_for: Some(exec.timeout),
+            lasts: Lasts::ProgramOf(exec.timeout),
         };
         self.begin(
             run,
-            directory,
+            on_machine_of(directory),
             asked,
             move |here: &Here| execute(here.shared, exec, &|| here.cancel.is_cancelled()),
             |content, answer| match answer {
