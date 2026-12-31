@@ -1,0 +1,942 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/amterp/zeno/raw/main/proto/zeno_pane.schema.json",
+  "title": "Zeno pane programs, contract 0.1",
+  "description": "The messages between Zeno and a program that powers a pane type, one JSON object to a line. Both sides ignore a message or a field they do not know. `zeno docs pane-programs` explains them.",
+  "anyOf": [{"$ref": "#/$defs/ToProgram"}, {"$ref": "#/$defs/FromProgram"}],
+  "$defs": {
+    "Seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The number of this message. They start at 1 and grow by 1."
+    },
+    "RequestId": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "A number of the program's choosing, which the answer repeats. It may be used again once it is answered."
+    },
+    "Value": {
+      "description": "Any JSON. A whole number keeps all 64 bits, and one with a fraction or an exponent is a float."
+    },
+    "Fields": {
+      "description": "Fields by name.",
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/Value"}
+    },
+    "File": {
+      "type": "object",
+      "description": "A file or directory on some machine. Two are the same when `daemon` and `path` are.",
+      "properties": {
+        "daemon": {
+          "type": "string",
+          "description": "The identity of the file's machine. Copy it from a file that Zeno gave, or from `machine` in `open`."
+        },
+        "machine": {"type": "string", "description": "The machine's name, for showing."},
+        "path": {
+          "type": "string",
+          "pattern": "^/",
+          "description": "Absolute, without `.` or `..`."
+        },
+        "kind": {"enum": ["file", "directory", "symlink", "other"]},
+        "size_bytes": {"type": "integer", "minimum": 0, "description": "Its size, when known."}
+      },
+      "required": ["daemon", "path"]
+    },
+    "Key": {
+      "description": "What tells an item from the others of its list, and what a field that follows the list holds.",
+      "anyOf": [{"type": "integer"}, {"type": "string"}, {"$ref": "#/$defs/File"}]
+    },
+    "Size": {
+      "type": "object",
+      "description": "The pane's grid, in cells.",
+      "properties": {
+        "cols": {"type": "integer", "minimum": 1, "description": "Columns."},
+        "rows": {"type": "integer", "minimum": 1, "description": "Rows."}
+      },
+      "required": ["cols", "rows"]
+    },
+    "Color": {
+      "type": "string",
+      "pattern": "^((bright_)?(black|red|green|yellow|blue|magenta|cyan|white)|#[0-9a-fA-F]{6})$",
+      "description": "One of the theme's 16 colors, such as `blue` or `bright_red`, or a hex value such as `#a42e80`."
+    },
+    "Span": {
+      "type": "object",
+      "description": "Some text in one style.",
+      "properties": {
+        "text": {"type": "string", "description": "Control characters in it are not drawn."},
+        "fg": {
+          "description": "The text's color. The theme's own without one.",
+          "$ref": "#/$defs/Color"
+        },
+        "bg": {"description": "The color behind it.", "$ref": "#/$defs/Color"},
+        "bold": {"type": "boolean", "description": "Bold."},
+        "dim": {"type": "boolean", "description": "Dim."},
+        "file": {
+          "description": "The file this part stands for, in place of the row's.",
+          "$ref": "#/$defs/File"
+        },
+        "link": {"type": "string", "description": "The URL that a click with ⌘ opens."}
+      },
+      "required": ["text"]
+    },
+    "Row": {
+      "type": "object",
+      "description": "One row.",
+      "properties": {
+        "spans": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Span"},
+          "description": "From the left. In a list with `columns`, one for each column."
+        },
+        "right": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Span"},
+          "description": "Kept at the right edge. What is on the left is cut to make room for it."
+        },
+        "file": {
+          "description": "The file the row stands for, for a drag or a click on any of it.",
+          "$ref": "#/$defs/File"
+        },
+        "link": {"type": "string", "description": "The URL that a click with ⌘ opens."}
+      },
+      "required": ["spans"]
+    },
+    "Item": {
+      "type": "object",
+      "description": "One item of a list, with its row already made.",
+      "properties": {
+        "key": {"$ref": "#/$defs/Key"},
+        "row": {"$ref": "#/$defs/Row"},
+        "text": {
+          "type": "string",
+          "description": "What a filter searches, in a list whose items Zeno keeps. Without it, the key: a file's is its path."
+        },
+        "value": {
+          "type": "object",
+          "description": "What other panes and agents read as the item, as with `zeno pane items`. Without it, `{ key, text }`."
+        }
+      },
+      "required": ["key", "row"]
+    },
+    "Column": {
+      "type": "object",
+      "description": "How one column of a list lines up.",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Its width in cells. Columns without one share what the others leave."
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The fewest cells that a column without a `width` makes do with."
+        },
+        "drop": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The column goes when another would get less than its `min`, the lowest number first."
+        },
+        "align": {"enum": ["left", "right"]},
+        "cut": {
+          "enum": ["end", "start"],
+          "description": "Which end of a text too long for the column is lost. `start` suits a path."
+        }
+      }
+    },
+    "Piece": {
+      "description": "What a pane of rows stacks from top to bottom.",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "One row.",
+          "properties": {"type": {"const": "line"}, "row": {"$ref": "#/$defs/Row"}},
+          "required": ["type", "row"]
+        },
+        {
+          "type": "object",
+          "description": "One line of text that a person edits, kept in a `string` field.",
+          "properties": {
+            "type": {"const": "input"},
+            "id": {"$ref": "#/$defs/PieceId"},
+            "field": {"type": "string", "description": "The name of the field."},
+            "prompt": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/Span"},
+              "description": "Shown before the text."
+            }
+          },
+          "required": ["type", "id", "field"]
+        },
+        {
+          "type": "object",
+          "description": "A list, which Zeno scrolls, filters and selects in. `selected`, `filter`, `top` and `follow` are names of fields.",
+          "properties": {
+            "type": {"const": "list"},
+            "id": {"$ref": "#/$defs/PieceId"},
+            "source": {
+              "type": "string",
+              "description": "A name for what the list shows, such as a directory's path. While it stays the same the list keeps its place, and under another name it starts at its top. Zeno forgets the items of a source that no list names."
+            },
+            "asks": {
+              "type": "boolean",
+              "description": "The items stay in the program, and Zeno asks for those on screen with `ask`. Without it Zeno keeps the items that `items` in an `update` gives."
+            },
+            "max_items": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The oldest items go when there are more. For a list whose items Zeno keeps."
+            },
+            "selected": {
+              "type": "string",
+              "description": "Holds the key of the selected item. Without it the list only scrolls."
+            },
+            "filter": {"type": "string", "description": "Holds the text that `/` edits."},
+            "top": {"type": "string", "description": "Holds the key of the first item on screen."},
+            "follow": {
+              "type": "string",
+              "description": "A `bool`. While it is true the list stays at its end."
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many rows it takes. Lists without one share what is left."
+            },
+            "wrap": {
+              "type": "boolean",
+              "description": "A row too long for the pane goes on below. Not with `columns`."
+            },
+            "columns": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/Column"},
+              "description": "Lines the rows up."
+            },
+            "empty": {"type": "string", "description": "Shown when there is no item."}
+          },
+          "required": ["type", "id", "source"]
+        }
+      ]
+    },
+    "PieceId": {
+      "type": "string",
+      "pattern": "^[^.]+$",
+      "description": "Names the piece within its pane. No two pieces have the same."
+    },
+    "From": {
+      "description": "Which items. Positions count the items that the filter leaves, from 0.",
+      "type": "object",
+      "properties": {
+        "index": {"type": "integer", "minimum": 0, "description": "Those from this position on."},
+        "around": {
+          "description": "Those on both sides of the item with this key, or of where it would be.",
+          "$ref": "#/$defs/Key"
+        },
+        "end": {"const": true, "description": "The last ones."}
+      },
+      "oneOf": [{"required": ["index"]}, {"required": ["around"]}, {"required": ["end"]}]
+    },
+    "At": {
+      "type": "object",
+      "description": "Where the item is that `around` asked for.",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Its position among the items that the filter leaves."
+        },
+        "exact": {
+          "type": "boolean",
+          "description": "False when the item is gone or the filter hides it, and `index` is where it would be."
+        }
+      },
+      "required": ["index", "exact"]
+    },
+    "Gesture": {
+      "description": "The `seq` of the `key`, `submit`, `input_canceled` or `drop` that this is for. Zeno asks the person only for what they began.",
+      "$ref": "#/$defs/Seq"
+    },
+    "Option": {
+      "description": "Something to choose.",
+      "anyOf": [
+        {"type": "string", "minLength": 1},
+        {
+          "type": "object",
+          "description": "The same with more to say.",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the answer names. No two options have the same."
+            },
+            "label": {"type": "string", "description": "Shown in place of the `id`."},
+            "detail": {"type": "string", "description": "Shown beside it."},
+            "section": {"type": "string", "description": "The heading it is under."},
+            "selected": {"type": "boolean", "description": "It is chosen at first."}
+          },
+          "required": ["id"]
+        }
+      ]
+    },
+    "Emitted": {
+      "type": "object",
+      "description": "One of the type's events.",
+      "properties": {
+        "name": {"type": "string", "description": "As the type declares it."},
+        "value": {
+          "description": "What the event declares.",
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/Value"}
+        }
+      },
+      "required": ["name"]
+    },
+    "ItemsChange": {
+      "type": "object",
+      "description": "A change to the items that Zeno keeps for a list.",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "The `source` of a list among the pieces, those of the same `update` included."
+        },
+        "set": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Item"},
+          "description": "Replaces every item. An empty one says that there are none."
+        },
+        "append": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Item"},
+          "description": "Adds items at the end."
+        }
+      },
+      "required": ["source"],
+      "oneOf": [{"required": ["set"]}, {"required": ["append"]}]
+    },
+    "CallAnswer": {
+      "type": "object",
+      "description": "How a call of a method ended.",
+      "properties": {
+        "call": {"description": "The `seq` of the `call`.", "$ref": "#/$defs/Seq"},
+        "result": {
+          "description": "What the method returns. It is `null` when it returns nothing.",
+          "$ref": "#/$defs/Value"
+        },
+        "refused": {"type": "string", "description": "Nothing happened, and this is why."},
+        "unknown": {
+          "type": "string",
+          "description": "Part of what the method does may have happened, and this is why nobody knows."
+        }
+      },
+      "required": ["call"],
+      "oneOf": [{"required": ["result"]}, {"required": ["refused"]}, {"required": ["unknown"]}]
+    },
+    "ToProgram": {
+      "description": "A line that Zeno writes on the program's stdin.",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "The first message, at every start of the program.",
+          "properties": {
+            "type": {"const": "open"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "contract": {
+              "type": "string",
+              "description": "The version of these messages that Zeno speaks with the program, which is the one its `.toml` names."
+            },
+            "pane": {"type": "string", "description": "The pane's id."},
+            "pane_type": {
+              "type": "string",
+              "description": "The pane's type, such as `files.browser`."
+            },
+            "machine": {
+              "type": "object",
+              "description": "The pane's machine.",
+              "properties": {
+                "daemon": {"type": "string", "description": "Its identity, for a file on it."},
+                "name": {"type": "string", "description": "Its name, for showing."},
+                "home": {"type": "string", "description": "The person's home directory there."}
+              },
+              "required": ["daemon", "name", "home"]
+            },
+            "args": {
+              "description": "What the pane was made with, at every start.",
+              "$ref": "#/$defs/Fields"
+            },
+            "fields": {
+              "description": "The fields as they were last saved, or with their defaults in a new pane.",
+              "$ref": "#/$defs/Fields"
+            },
+            "focus": {"description": "The piece that had the keys.", "$ref": "#/$defs/PieceId"},
+            "size": {"description": "Only in a pane of rows.", "$ref": "#/$defs/Size"},
+            "on_screen": {"type": "boolean", "description": "Whether some window shows the pane."}
+          },
+          "required": [
+            "type",
+            "seq",
+            "contract",
+            "pane",
+            "pane_type",
+            "machine",
+            "args",
+            "fields",
+            "on_screen"
+          ]
+        },
+        {
+          "type": "object",
+          "description": "Zeno changed fields, as when a person moved a list or edited an input.",
+          "properties": {
+            "type": {"const": "changed"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "fields": {
+              "description": "Each field that has a new value. `null` when it has none.",
+              "$ref": "#/$defs/Fields"
+            },
+            "focus": {
+              "description": "The piece that has the keys now, when that changed.",
+              "$ref": "#/$defs/PieceId"
+            }
+          },
+          "required": ["type", "seq", "fields"]
+        },
+        {
+          "type": "object",
+          "description": "A person pressed a key that the type's `keys` gives a name that is none of a list's commands.",
+          "properties": {
+            "type": {"const": "key"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "name": {"type": "string", "description": "That name."},
+            "chord": {"type": "string", "description": "The key, as the `.toml` spells it."}
+          },
+          "required": ["type", "seq", "name", "chord"]
+        },
+        {
+          "type": "object",
+          "description": "Return in an input.",
+          "properties": {
+            "type": {"const": "submit"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "input": {"$ref": "#/$defs/PieceId"},
+            "text": {"type": "string", "description": "What it holds."}
+          },
+          "required": ["type", "seq", "input", "text"]
+        },
+        {
+          "type": "object",
+          "description": "Esc in an input.",
+          "properties": {
+            "type": {"const": "input_canceled"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "input": {"$ref": "#/$defs/PieceId"}
+          },
+          "required": ["type", "seq", "input"]
+        },
+        {
+          "type": "object",
+          "description": "Another pane, an agent or a script runs a method. An `update` answers it.",
+          "properties": {
+            "type": {"const": "call"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "method": {"type": "string", "description": "Its name."},
+            "args": {
+              "description": "Checked already, with their defaults.",
+              "$ref": "#/$defs/Fields"
+            },
+            "caller": {"type": "string", "description": "The id of the pane it was called from."}
+          },
+          "required": ["type", "seq", "method", "args"]
+        },
+        {
+          "type": "object",
+          "description": "The caller no longer wants the method to run. The call still needs an answer.",
+          "properties": {
+            "type": {"const": "cancel"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "call": {"description": "The `seq` of the `call`.", "$ref": "#/$defs/Seq"}
+          },
+          "required": ["type", "seq", "call"]
+        },
+        {
+          "type": "object",
+          "description": "A person dropped files on the pane.",
+          "properties": {
+            "type": {"const": "drop"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "files": {"type": "array", "items": {"$ref": "#/$defs/File"}, "minItems": 1},
+            "list": {"description": "The list under the pointer.", "$ref": "#/$defs/PieceId"},
+            "item": {"description": "The item under the pointer.", "$ref": "#/$defs/Key"}
+          },
+          "required": ["type", "seq", "files"]
+        },
+        {
+          "type": "object",
+          "description": "The pane has a new size. Zeno has laid the last pieces out in it already.",
+          "properties": {
+            "type": {"const": "resize"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "size": {"$ref": "#/$defs/Size"}
+          },
+          "required": ["type", "seq", "size"]
+        },
+        {
+          "type": "object",
+          "description": "Some window shows the pane now, or none does any more.",
+          "properties": {
+            "type": {"const": "shown"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "on_screen": {"type": "boolean", "description": "Which of the two."}
+          },
+          "required": ["type", "seq", "on_screen"]
+        },
+        {
+          "type": "object",
+          "description": "Zeno needs items of a list that `asks`. A `page` answers it.",
+          "properties": {
+            "type": {"const": "ask"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "source": {"type": "string", "description": "The list's `source`."},
+            "filter": {
+              "type": "string",
+              "description": "What the items must hold, in upper or lower case. Empty for all of them."
+            },
+            "find": {
+              "type": "string",
+              "description": "What they must hold as well. Only without `screen`, and with a `filter`: ⌘F looks among the items that the filter leaves."
+            },
+            "from": {"$ref": "#/$defs/From"},
+            "count": {"type": "integer", "minimum": 1, "description": "At most this many."},
+            "screen": {
+              "type": "boolean",
+              "description": "The answer is for the screen. While this is the last such ask of its source, it may be answered again whenever its items change."
+            },
+            "reload": {
+              "type": "boolean",
+              "description": "The pane got the keyboard, or somebody asked for it: read again what the items are made from."
+            }
+          },
+          "required": ["type", "seq", "source", "filter", "from", "count", "screen"]
+        },
+        {
+          "type": "object",
+          "description": "How something that the program asked for ended.",
+          "properties": {
+            "type": {"const": "answer"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "ok": {"type": "boolean", "description": "Whether it was done."},
+            "result": {
+              "description": "What each request gives. Its parts are those of the same call in Lua.",
+              "type": "object"
+            },
+            "reason": {
+              "type": "string",
+              "description": "A word for why Zeno could not do it. A command that ran and failed has none."
+            },
+            "error": {
+              "type": "string",
+              "description": "Why it was not done, for a person to read."
+            }
+          },
+          "required": ["type", "seq", "id", "ok"]
+        },
+        {
+          "type": "object",
+          "description": "Output of a command that `spawn` started.",
+          "properties": {
+            "type": {"const": "lines"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "id": {"description": "The request that started it.", "$ref": "#/$defs/RequestId"},
+            "stream": {"enum": ["stdout", "stderr"]},
+            "lines": {
+              "type": "array",
+              "items": {"type": "string"},
+              "description": "Without their line breaks."
+            },
+            "dropped": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many lines were left out before these."
+            }
+          },
+          "required": ["type", "seq", "id", "stream", "lines"]
+        },
+        {
+          "type": "object",
+          "description": "A list that `open_list` or `open_lines` opened has other items.",
+          "properties": {
+            "type": {"const": "list_changed"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "id": {"description": "The request that opened it.", "$ref": "#/$defs/RequestId"}
+          },
+          "required": ["type", "seq", "id"]
+        },
+        {
+          "type": "object",
+          "description": "The last message. The program has 2 seconds to end.",
+          "properties": {
+            "type": {"const": "close"},
+            "seq": {"$ref": "#/$defs/Seq"},
+            "reason": {
+              "enum": ["closed", "restart"],
+              "description": "`closed` when the pane is, for good unless somebody reopens it. `restart` when the program starts again with its fields, as after an upgrade of Zeno."
+            }
+          },
+          "required": ["type", "seq", "reason"]
+        }
+      ]
+    },
+    "FromProgram": {
+      "description": "A line that the program writes on its stdout.",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "What the pane should now hold. All of it is applied at once, and what is left out stays as it was.",
+          "properties": {
+            "type": {"const": "update"},
+            "handled": {
+              "description": "The `seq` of the last message the program has handled. A field that Zeno has changed since then keeps Zeno's value.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "fields": {
+              "description": "The fields to change. `null` puts a field's default back.",
+              "$ref": "#/$defs/Fields"
+            },
+            "focus": {"description": "The piece to give the keys.", "$ref": "#/$defs/PieceId"},
+            "pieces": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/Piece"},
+              "description": "Everything the pane shows, from the top. For a pane of rows."
+            },
+            "items": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/ItemsChange"},
+              "description": "Changes to the items that Zeno keeps, in order."
+            },
+            "act": {
+              "type": "array",
+              "items": {"type": "string"},
+              "description": "Commands for the lists, such as `down` or `files.bottom`, run in order after the pieces are in place."
+            },
+            "title": {"type": "string", "description": "The pane's title."},
+            "notice": {
+              "type": "string",
+              "description": "Something to tell the person, shown until the next key."
+            },
+            "events": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/Emitted"},
+              "description": "What happened, in order."
+            },
+            "answers": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/CallAnswer"},
+              "description": "The calls that ended."
+            }
+          },
+          "required": ["type", "handled"]
+        },
+        {
+          "type": "object",
+          "description": "The items that an `ask` asked for.",
+          "properties": {
+            "type": {"const": "page"},
+            "ask": {"description": "The `seq` of the `ask`.", "$ref": "#/$defs/Seq"},
+            "state": {
+              "enum": ["ready", "loading", "not_connected", "failed"],
+              "description": "`ready` when left out. While `loading`, the items and counts are what there is so far, and another `page` follows."
+            },
+            "error": {
+              "type": "string",
+              "description": "Why there are no items, or no newer ones, when it `failed`."
+            },
+            "machine": {"type": "string", "description": "The machine that is `not_connected`."},
+            "total": {"type": "integer", "minimum": 0, "description": "How many items there are."},
+            "matching": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many of them the filter leaves."
+            },
+            "from": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The position of the first of `items` among those."
+            },
+            "items": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/Item"},
+              "description": "At most as many as were asked for."
+            },
+            "at": {"$ref": "#/$defs/At"},
+            "generation": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Another number once the keys no longer mean what they did, as when a log was replaced and its line 500 is another line."
+            }
+          },
+          "required": ["type", "ask", "total", "matching", "from", "items"]
+        },
+        {
+          "type": "object",
+          "description": "Opens a pane beside this one. The result has its id in `pane`.",
+          "properties": {
+            "type": {"const": "open_pane"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "pane_type": {
+              "type": "string",
+              "description": "The type of the new pane. A terminal without one."
+            },
+            "args": {"description": "What it is made with.", "$ref": "#/$defs/Fields"},
+            "split": {
+              "enum": ["left", "right", "up", "down"],
+              "description": "`right` when left out."
+            },
+            "beside": {"type": "string", "description": "The pane to split. This one without it."},
+            "ratio": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1,
+              "description": "The share of the split that the existing pane keeps."
+            }
+          },
+          "required": ["type", "id"]
+        },
+        {
+          "type": "object",
+          "description": "Runs a method of another pane. The result has what it returned in `result`.",
+          "properties": {
+            "type": {"const": "call"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "pane": {"type": "string", "description": "The pane's id."},
+            "method": {"type": "string", "description": "Its name."},
+            "args": {"description": "Its arguments.", "$ref": "#/$defs/Fields"},
+            "latest": {
+              "type": "boolean",
+              "description": "For a pane that follows this one. A newer such call to it replaces one that has not begun, and the answer says only whether it was sent."
+            },
+            "during": {
+              "description": "The `seq` of the `call` this one is made for, so that panes that would call each other forever are stopped.",
+              "$ref": "#/$defs/Seq"
+            }
+          },
+          "required": ["type", "id", "pane", "method"]
+        },
+        {
+          "type": "object",
+          "description": "Has the person choose among options. The result has `picked`: the option's `id`, or with `multiple` a list of them. It is `null` when they dismiss the question.",
+          "properties": {
+            "type": {"const": "pick"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "during": {"$ref": "#/$defs/Gesture"},
+            "title": {"type": "string", "description": "What is asked."},
+            "options": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/Option"},
+              "minItems": 1,
+              "maxItems": 256
+            },
+            "multiple": {"type": "boolean", "description": "More than one may be chosen."}
+          },
+          "required": ["type", "id", "during", "options"]
+        },
+        {
+          "type": "object",
+          "description": "Has the person type a line. The result has `text`, which is `null` when they dismiss the question.",
+          "properties": {
+            "type": {"const": "input"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "during": {"$ref": "#/$defs/Gesture"},
+            "title": {"type": "string", "description": "What is asked."},
+            "placeholder": {"type": "string", "description": "Shown while nothing is typed."}
+          },
+          "required": ["type", "id", "during"]
+        },
+        {
+          "type": "object",
+          "description": "Asks the person before something happens. The result has `confirmed`, which is `false` when they dismiss the question.",
+          "properties": {
+            "type": {"const": "confirm"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "during": {"$ref": "#/$defs/Gesture"},
+            "title": {"type": "string", "description": "What is asked."},
+            "body": {
+              "type": "object",
+              "description": "More about it.",
+              "properties": {
+                "markdown": {"type": "string", "description": "Up to 16 KiB of Markdown."}
+              },
+              "required": ["markdown"]
+            },
+            "confirm": {
+              "type": "string",
+              "description": "The words on the button. `Confirm` when left out."
+            },
+            "tone": {
+              "enum": ["neutral", "info", "success", "warning", "error"],
+              "description": "The color of the button."
+            },
+            "type_to_confirm": {
+              "type": "string",
+              "description": "The person has to type this first."
+            }
+          },
+          "required": ["type", "id", "during", "title"]
+        },
+        {
+          "type": "object",
+          "description": "Runs a command to its end. The result has `exit_code`, `signal`, `stdout`, `stderr` and `timed_out`.",
+          "properties": {
+            "type": {"const": "exec"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "argv": {
+              "type": "array",
+              "items": {"type": "string"},
+              "minItems": 1,
+              "description": "The program and its arguments."
+            },
+            "cwd": {
+              "description": "The directory to run in. A file runs the command on that file's machine. A string is a path on the pane's machine, which is also where it runs without one.",
+              "anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/$defs/File"}]
+            },
+            "env": {
+              "type": "object",
+              "additionalProperties": {"type": "string"},
+              "description": "Added to the environment."
+            },
+            "stdin": {"type": "string", "description": "What it reads."},
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "It is ended after this long."
+            },
+            "max_output_bytes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Output past this is dropped, for each stream."
+            }
+          },
+          "required": ["type", "id", "argv"]
+        },
+        {
+          "type": "object",
+          "description": "Starts a command. Its output arrives as `lines`, and the answer comes when it ends, with `exit_code` and `signal`.",
+          "properties": {
+            "type": {"const": "spawn"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "argv": {
+              "type": "array",
+              "items": {"type": "string"},
+              "minItems": 1,
+              "description": "The program and its arguments."
+            },
+            "cwd": {
+              "description": "The directory to run in. A file runs the command on that file's machine. A string is a path on the pane's machine, which is also where it runs without one.",
+              "anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/$defs/File"}]
+            },
+            "env": {
+              "type": "object",
+              "additionalProperties": {"type": "string"},
+              "description": "Added to the environment."
+            },
+            "streams": {
+              "enum": ["stdout", "stderr", "both"],
+              "description": "`stdout` when left out."
+            }
+          },
+          "required": ["type", "id", "argv"]
+        },
+        {
+          "type": "object",
+          "description": "Reads a file. The result has `content`, or `content_base64` when it is not UTF-8.",
+          "properties": {
+            "type": {"const": "read"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "file": {"$ref": "#/$defs/File"},
+            "max_bytes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "A larger file is refused."
+            }
+          },
+          "required": ["type", "id", "file"]
+        },
+        {
+          "type": "object",
+          "description": "Writes a file. The result has `bytes`.",
+          "properties": {
+            "type": {"const": "write"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "file": {"$ref": "#/$defs/File"},
+            "content": {"type": "string", "description": "The text to write."},
+            "content_base64": {"type": "string", "description": "The bytes to write."},
+            "atomic": {
+              "type": "boolean",
+              "description": "Replace the file in one step. True when left out."
+            },
+            "append": {"type": "boolean", "description": "Add to the end."},
+            "create_parents": {"type": "boolean", "description": "Make the directories above it."}
+          },
+          "required": ["type", "id", "file"],
+          "oneOf": [{"required": ["content"]}, {"required": ["content_base64"]}]
+        },
+        {
+          "type": "object",
+          "description": "Looks at a file. The result has `exists`, `kind`, `size_bytes` and `modified_at_ms`.",
+          "properties": {
+            "type": {"const": "stat"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "file": {"$ref": "#/$defs/File"}
+          },
+          "required": ["type", "id", "file"]
+        },
+        {
+          "type": "object",
+          "description": "Has Zeno read a directory, and keep it up to date where it can. The answer says that it began, and `list_changed` that there is more.",
+          "properties": {
+            "type": {"const": "open_list"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "file": {"$ref": "#/$defs/File"}
+          },
+          "required": ["type", "id", "file"]
+        },
+        {
+          "type": "object",
+          "description": "The same for the lines of a file.",
+          "properties": {
+            "type": {"const": "open_lines"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "file": {"$ref": "#/$defs/File"},
+            "follow": {"type": "boolean", "description": "Hear of lines as the file grows."}
+          },
+          "required": ["type", "id", "file"]
+        },
+        {
+          "type": "object",
+          "description": "Reads items of a list that Zeno opened. The result has the parts of a `page`, with items as Lua sees them.",
+          "properties": {
+            "type": {"const": "read_list"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "list": {"description": "The `id` that opened it.", "$ref": "#/$defs/RequestId"},
+            "filter": {"type": "string", "description": "What the items must hold."},
+            "from": {"$ref": "#/$defs/From"},
+            "count": {"type": "integer", "minimum": 1, "maximum": 512}
+          },
+          "required": ["type", "id", "list", "from", "count"]
+        },
+        {
+          "type": "object",
+          "description": "Ends a request that has no answer yet, or closes a list that Zeno opened.",
+          "properties": {"type": {"const": "cancel"}, "id": {"$ref": "#/$defs/RequestId"}},
+          "required": ["type", "id"]
+        },
+        {
+          "type": "object",
+          "description": "Closes the pane.",
+          "properties": {"type": {"const": "close"}},
+          "required": ["type"]
+        }
+      ]
+    }
+  }
+}

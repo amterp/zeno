@@ -535,7 +535,8 @@ enum What {
         /// A topic, or `all` for every one of them. Omit for the list.
         topic: Option<String>,
 
-        /// With `api`: print the API's schema, zeno_api.proto, to generate a client from
+        /// With `api`: print the API's schema, zeno_api.proto, to generate a client from. With
+        /// `pane-programs`: print the JSON Schema of the messages of a pane's program
         #[arg(long)]
         schema: bool,
     },
@@ -4480,8 +4481,11 @@ fn documentation(topic: Option<&str>, schema: bool) -> Result<String, Failure> {
     if schema {
         return match topic {
             Some("api") => Ok(docs::API_SCHEMA.trim_end().to_string()),
+            Some("pane-programs") => Ok(docs::PANE_PROGRAM_SCHEMA.trim_end().to_string()),
             _ => Err(Failure::Refused(
-                "only the `api` topic has a schema: `zeno docs api --schema`".to_string(),
+                "two topics have a schema: `zeno docs api --schema` and `zeno docs pane-programs \
+                 --schema`"
+                    .to_string(),
             )),
         };
     }

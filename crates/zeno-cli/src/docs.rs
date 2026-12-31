@@ -53,6 +53,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/cli/pane-type-guide.md"),
     },
     Topic {
+        name: "pane-programs",
+        about: "writing a pane type in any language; --schema prints its messages' JSON Schema",
+        text: include_str!("../../../docs/cli/pane-programs.md"),
+    },
+    Topic {
         name: "msg",
         about: "agents posting to each other, being woken, and the unread guard",
         text: include_str!("../../../docs/cli/msg.md"),
@@ -132,6 +137,10 @@ pub const TOPICS: &[Topic] = &[
 /// `zeno_api.proto`, which `zeno docs api --schema` prints so that a client in any language
 /// can generate its bindings from the version of the API this binary was built with.
 pub const API_SCHEMA: &str = include_str!("../../../proto/zeno_api.proto");
+
+/// The JSON Schema of the messages between Zeno and a program that powers a pane type, which
+/// `zeno docs pane-programs --schema` prints.
+pub const PANE_PROGRAM_SCHEMA: &str = include_str!("../../../proto/zeno_pane.schema.json");
 
 /// What `zeno docs` prints on its own: what there is to read.
 pub fn listing() -> String {
