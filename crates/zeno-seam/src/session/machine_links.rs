@@ -684,6 +684,39 @@ fn remove_on(stream: &mut UnixStream, id: String) -> Result<(), String> {
     }
 }
 
+/// Has the daemon that holds the SSH connections copy files between machines, and returns where
+/// each is once all have arrived. `started` is handed the connection the copy lasts as long as:
+/// closing it cancels the copy.
+pub(crate) fn run_copy(
+    asked: proto::RunCopy,
+    started: impl FnOnce(UnixStream),
+) -> Result<Vec<String>, NotCopied> {
+    let (mut stream, _) = connect(&coordinator()?)?;
+    stream.set_read_timeout(None).map_err(|error| error.to_string())?;
+    started(stream.try_clone().map_err(|error| error.to_string())?);
+    let answer = ask(&mut stream, Asked::RunCopy(asked))?;
+    match (answer.outcome(), answer.detail) {
+        (proto::Outcome::Done, Some(proto::answer::Detail::Copied(copied))) => Ok(copied.paths),
+        (_, Some(proto::answer::Detail::Copied(copied))) if copied.canceled => {
+            Err(NotCopied::Canceled)
+        }
+        _ => Err(NotCopied::Failed(answer.reason)),
+    }
+}
+
+/// Why [`run_copy`] copied nothing, or not everything.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NotCopied {
+    Canceled,
+    Failed(String),
+}
+
+impl From<String> for NotCopied {
+    fn from(why: String) -> NotCopied {
+        NotCopied::Failed(why)
+    }
+}
+
 pub(super) fn coordinator() -> Result<PathBuf, String> {
     let current = poison::lock(&CURRENT, "machine link configuration");
     current

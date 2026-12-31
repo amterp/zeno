@@ -1309,13 +1309,6 @@ pub(crate) fn is_remote(daemon: &DaemonId) -> bool {
     poison::lock(&SESSION, "session").remote(daemon)
 }
 
-/// The SSH link to the machine `daemon` runs on: its master, and the daemon's socket there.
-pub(crate) fn machine_link(
-    daemon: &DaemonId,
-) -> Result<zeno_daemon_proto::MachineLinkInfo, String> {
-    machine_links::link_of(daemon)
-}
-
 /// Removes a forward this window made for a pane's port and could not use.
 pub(crate) fn remove_forward(id: &str) {
     if let Err(why) = machine_links::remove_forward(id) {

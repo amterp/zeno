@@ -287,6 +287,19 @@ port or a Unix socket in a private directory. The master carries traffic over a 
 socket for each forward. A reverse listener follows its control connection to the coordinator.
 The desired forwards survive reconnects and daemon handoff. See `docs/cli/ssh.md` for their lifetime.
 
+**Files travel on a second SSH connection to the machine.** Everything on one connection shares a TCP stream, so on a
+2 MB/s link a key typed during a copy waited over a second. `MachineLinks::lease` gives whoever moves a lot of bytes the
+machine's second connection, opened when first asked for and closed a minute after its last user
+(`crates/zeno-ssh/src/traffic.rs`). Where a second login fails or takes over 10 s, the lease is on the panes' connection
+and says so.
+
+**The coordinator runs every copy**, whether a Finder drop, `zeno cp` or a program asked for it
+(`crates/zeno-daemon/src/copies.rs`, Fencil: `ssh-file-copy`). It is the daemon that holds the SSH connections, and a
+copy between two SSH machines passes through it, since they may not reach each other. `tar` at the source writes to
+`tar` at the target (`crates/zeno-ssh/src/copy.rs`). The target unpacks into a private directory, compares the size and
+number of files with the source's, and then moves the copy into place. The daemon holds back the last 64 KiB until the
+source has ended well, so a copy that was canceled or cut arrives short and the target discards it.
+
 **Zeno's SSH clients leave the control path to the master.** Every ssh that runs a command over a master pins
 `ControlMaster=no` and `ControlPersist=no`, because under a personal config's `ControlMaster auto` a client that finds
 nothing answering its `-S` path becomes the master for it, with no forward, and `-O check` then calls a tunnel healthy

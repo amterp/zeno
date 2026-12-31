@@ -766,7 +766,7 @@ fn dropped_files_and_folders_are_copied_before_held_input_is_typed() {
         &host,
         &options,
         &format!(
-            "cd {} && test -d nested/empty && test -w nested && cat nested/.hidden",
+            "cd {} && test -d nested/empty && test ! -w nested && cat nested/.hidden",
             zeno_ssh::quoted(&folder_path),
         ),
     );

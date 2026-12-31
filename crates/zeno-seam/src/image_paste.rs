@@ -188,7 +188,7 @@ pub(crate) fn paste(_window: WindowId, request: proto::PasteImage) -> Response {
     let invalid =
         if request.error.is_empty() { check_png(&request.png).err() } else { Some(request.error) };
     if let Some(why) = invalid {
-        destination.input.finish(&destination.key.pane, upload.id, Err(why));
+        destination.input.finish(&destination.key.pane, upload.id, Err(why.into()));
         return Response::ok();
     }
     let key = destination.key.clone();
@@ -216,14 +216,20 @@ pub(crate) fn paste(_window: WindowId, request: proto::PasteImage) -> Response {
             },
         );
         match result {
-            Ok(path) => worker_input.finish(&worker_key.pane, id, quoted_image_path(&path)),
-            Err(NotStored::Failed(why)) => worker_input.finish(&worker_key.pane, id, Err(why)),
+            Ok(path) => worker_input.finish(
+                &worker_key.pane,
+                id,
+                quoted_image_path(&path).map_err(Into::into),
+            ),
+            Err(NotStored::Failed(why)) => {
+                worker_input.finish(&worker_key.pane, id, Err(why.into()))
+            }
             Err(NotStored::Restarted) => worker_input.discard(&worker_key.pane, id),
         };
     });
     if let Err(error) = spawned {
         let why = format!("could not start the image upload: {error}");
-        input.finish(&key.pane, id, Err(why));
+        input.finish(&key.pane, id, Err(why.into()));
     }
     Response::ok()
 }
@@ -234,7 +240,9 @@ fn expire(id: u64) {
         pending.destination.input.finish(
             &pending.destination.key.pane,
             pending.upload.id,
-            Err("the clipboard image did not finish converting within ten seconds".into()),
+            Err("the clipboard image did not finish converting within ten seconds"
+                .to_string()
+                .into()),
         );
     }
 }

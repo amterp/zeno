@@ -16,6 +16,12 @@ pub enum ImagePasteError {
     Canceled,
 }
 
+impl From<String> for ImagePasteError {
+    fn from(why: String) -> ImagePasteError {
+        ImagePasteError::Failed(why)
+    }
+}
+
 type Finished = Box<dyn FnOnce(Result<(), ImagePasteError>) + Send>;
 type Stop = Box<dyn FnOnce() + Send>;
 type Dispatch = Box<dyn FnOnce(&PaneId, InputEvent) -> Result<(), NotSent> + Send>;
@@ -184,7 +190,7 @@ impl ImageInput {
     /// Ends upload `id` into `pane`: pastes `result`'s text, already quoted for the pane, then
     /// sends what was typed while it ran. An upload into a pane that has closed is discarded
     /// instead, with that typing, whatever `result` is.
-    pub fn finish(&self, pane: &PaneId, id: u64, result: Result<String, String>) -> bool {
+    pub fn finish(&self, pane: &PaneId, id: u64, result: Result<String, ImagePasteError>) -> bool {
         if self.closed(pane, id) {
             return self.discard(pane, id);
         }
@@ -193,11 +199,11 @@ impl ImageInput {
         let result = result.and_then(|text| {
             self.sink
                 .send(pane, InputEvent::Paste { text, confirmed: false })
-                .map_err(|why| format!("the path was not sent: {why}"))
+                .map_err(|why| ImagePasteError::Failed(format!("the path was not sent: {why}")))
         });
         self.release(pane, held.input);
         drop(state);
-        (held.finished)(result.map_err(ImagePasteError::Failed));
+        (held.finished)(result);
         true
     }
 
@@ -508,7 +514,8 @@ mod tests {
 
     #[test]
     fn a_closed_panes_upload_sends_nothing_whether_it_succeeded_or_failed() {
-        for result in [Ok("/tmp/old.png".to_string()), Err("conversion failed".to_string())] {
+        for result in [Ok("/tmp/old.png".to_string()), Err("conversion failed".to_string().into())]
+        {
             let graph = Graph::new();
             let upload = graph.begin();
             graph.send(InputEvent::Bytes(b"draft".to_vec()));
@@ -566,7 +573,7 @@ mod tests {
         let upload = graph.begin();
         let enter = key(Key::Enter, Modifiers::NONE);
         graph.send(enter.clone());
-        graph.input.finish(&graph.pane, upload.id, Err("disk full".into()));
+        graph.input.finish(&graph.pane, upload.id, Err("disk full".to_string().into()));
         assert_eq!(graph.received(), [(graph.pane.clone(), enter)]);
         assert_eq!(
             *graph.finished.lock().unwrap(),
@@ -668,7 +675,7 @@ mod tests {
         let typing = InputEvent::Bytes(b"new draft".to_vec());
         graph.send(typing.clone());
         assert!(!graph.input.discard(&graph.pane, old.id));
-        assert!(graph.input.finish(&graph.pane, new.id, Err("disk full".into())));
+        assert!(graph.input.finish(&graph.pane, new.id, Err("disk full".to_string().into())));
         assert_eq!(graph.received(), [(graph.pane.clone(), typing)]);
         assert_eq!(graph.finished.lock().unwrap()[0], Err(ImagePasteError::Canceled));
     }

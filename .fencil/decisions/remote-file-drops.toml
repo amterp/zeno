@@ -1,7 +1,7 @@
 id = "remote-file-drops"
 question = "What does dropping files from the Finder on a pane do, and where do the files go on an SSH machine?"
 tags = ["ssh", "files", "input", "panes"]
-paths = ["crates/zeno-seam/src/file_drop.rs", "crates/zeno-core/src/input/dropped.rs", "crates/zeno-daemon/src/drops.rs", "crates/zeno-ssh/src/transfer.rs", "Sources/ZenoMac/SurfaceView.swift", "docs/cli/ssh.md"]
+paths = ["crates/zeno-seam/src/file_drop.rs", "crates/zeno-core/src/input/dropped.rs", "crates/zeno-daemon/src/drops.rs", "crates/zeno-daemon/src/copies.rs", "Sources/ZenoMac/SurfaceView.swift", "docs/cli/ssh.md"]
 
 [[revisions]]
 id = "f57f0hf2"
@@ -75,3 +75,41 @@ the pane. SFTP streams over the existing link. The aggregate cap bounds the file
 both single-file and recursive drops. The seven-day retention matches the image paste cache.
 '''
 change = "Allow Finder folder drops over SSH under the existing transfer cap and retention policy."
+
+[[revisions]]
+id = "4ib1gx7q"
+base = "ty8xismy"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A Finder drop pastes escaped paths into the terminal pane where it landed, as in Ghostty.
+An SSH pane gets the paths of its copies after the transfer succeeds. The coordinator's copy
+service (ssh-file-copy) puts each file or folder in daemon.drops/drop-<drawn id>/<original name>
+beside the pane's daemon socket. Each item has a fresh 0700 wrapper. The 0700 drops root must be a
+real directory owned by the user, and the parent cannot be writable by other users outside the
+user's group. Remote drops share a 1 GiB cap on regular-file contents across all items. A folder can
+contain files, directories and symlinks, which stay links, and the folders in it keep their
+permissions. A socket, pipe or device inside it refuses the drop.
+
+Typing waits behind the copy. Escape or Ctrl+C cancels it. Only the window can initiate a
+Finder drop. The daemon sweeps private, owned drop directories older than seven days at startup
+and hourly. The sweep accepts regular files, directories, and symlinks owned by the daemon's user,
+and removes symlinks as links. A tree containing other entries is left in place.
+'''
+why = '''
+A private wrapper preserves names without a collision and keeps partial transfers away from
+the pane. SFTP over the panes' connection made typing wait behind the copy, dropped symlinks without
+an error, and took 11 times as long as tar on many small files. The aggregate cap bounds the file
+contents in both single-file and recursive drops. The seven-day retention matches the image paste
+cache.
+'''
+change = "Drops go through the copy service: tar over a second SSH connection instead of SFTP over the panes' one. A folder keeps its symlinks, and a copy shows progress and can be canceled from its row."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "this all seems pretty reasonable. I approve it."
+  note = "Asked to approve the pane types design, which lists this among the recorded decisions it changes."

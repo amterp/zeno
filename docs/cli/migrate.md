@@ -13,6 +13,18 @@ The guide starts at 0.40.0. For earlier releases, read their notes at
 
 ## Unreleased
 
+### File drops over SSH and `zeno cp` need `tar`
+
+**What changed:** files dropped on an SSH pane, and `zeno cp`, are copied with `tar` by the Mac's
+daemon. They used SFTP. A dropped folder now keeps its symbolic links and its folders' permissions.
+
+**Who is affected:** anybody with an SSH machine that has no `tar`, and anybody who runs this
+release's `zeno cp` while the Mac's daemon is still an older one.
+
+**What to do:** install `tar` on the SSH machine. It no longer needs the SFTP subsystem. If
+`zeno cp` says that the daemon does not know the request, open this release's Zeno, whose daemon
+takes over from the older one.
+
 ### A plugin hears no `pane.closed` when the daemon stops
 
 **What changed:** a daemon that is stopping no longer sends its plugins `pane.closed` for the panes

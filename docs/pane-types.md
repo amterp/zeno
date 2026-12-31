@@ -756,9 +756,10 @@ the copy service bring them there from any machine.
   another.
 - **A link to a machine Zeno is not attached to is refused**, and the message names the machine.
 
-**One copy service in the core** does every copy: drops on panes, drops on Finder and `zeno cp`. Today a
-Finder drop on an SSH pane and `zeno cp` use SFTP on the connection that the panes share. This changes
-`remote-file-drops` and `ssh-file-copy`.
+**One copy service in the Mac's daemon** does every copy: drops on panes, drops on Finder and `zeno cp`.
+That daemon holds the SSH connections, and `zeno cp` works with no window open. Finder drops on an SSH
+pane and `zeno cp` used SFTP on the connection that the panes share. This changes `remote-file-drops` and
+`ssh-file-copy`.
 
 - It uses an SSH connection of its own, or the shared one where a second cannot be made.
 - Zeno shows each copy that takes over a second, with its name, machine, progress and a cancel button.
@@ -768,7 +769,7 @@ Finder drop on an SSH pane and `zeno cp` use SFTP on the connection that the pan
 - A copy whose size differs from the original has failed. The spike only logged it.
 - Quitting with copies running asks first.
 - A folder travels as a `tar` stream. In the spike `sftp` dropped symbolic links with no error, and took 11
-  times as long on many small files. Today's Finder drop refuses a folder that holds a link.
+  times as long on many small files. The SFTP drop refused a folder that held a link.
 - What `remote-file-drops` says about private folders, their cleanup after 7 days, the 1 GiB limit and
   typing that waits behind a drop stays.
 

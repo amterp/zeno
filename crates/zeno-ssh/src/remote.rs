@@ -55,17 +55,6 @@ impl Remote {
         Self { host: "zeno-transfer".into(), options: Vec::new(), control_path, only_master: true }
     }
 
-    pub fn sftp_batch(&self) -> Command {
-        let mut command = crate::sealed_command("sftp");
-        command
-            .args(["-q", "-b", "-", "-F", "/dev/null"])
-            .args(MASTER_ONLY)
-            .arg("-o")
-            .arg(format!("ControlPath={}", self.control_path))
-            .args(["--", &self.host]);
-        command
-    }
-
     #[must_use]
     pub fn only_master(mut self) -> Remote {
         self.only_master = true;

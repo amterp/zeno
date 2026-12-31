@@ -29,7 +29,6 @@ mod latency;
 mod remote;
 mod route;
 mod traffic;
-pub mod transfer;
 mod tunnel;
 mod wake;
 
