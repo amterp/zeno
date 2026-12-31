@@ -1507,6 +1507,9 @@ impl Rows<'_> {
                 [&report.message, &report.title].into_iter().find(|text| !text.is_empty())
             })
             .map_or(subtitle, String::as_str);
+        // A window's subtitle is the question while the pane asks, and the notes say it too.
+        let question = agent.and_then(asks_words);
+        let subtitle = if question.as_deref() == Some(subtitle) { "" } else { subtitle };
         let crash = agent
             .and_then(|agent| agent.episodes.as_deref())
             .and_then(|episodes| episodes.crash.as_ref())
@@ -4821,6 +4824,18 @@ mod tests {
         let json: serde_json::Value =
             serde_json::from_str(&super::pane_state_answer(&asking, true)).unwrap();
         assert_eq!(json["asks"]["agent_state"], "working");
+
+        let rows = zeno_proto::RosterPane {
+            pane_id: "p1".to_string(),
+            subtitle: "files.browser asks: Delete notes.md?".to_string(),
+            ..rows
+        };
+        let tab = zeno_proto::RosterTab { panes: vec![rows], ..Default::default() };
+        let roster = zeno_proto::RosterChanged { tabs: vec![tab], ..Default::default() };
+        let window =
+            zeno_proto::Window { roster: Some(roster), panes: vec![asking], ..Default::default() };
+        let text = unstyled(&window_text(&window, 0, Others::All, false, &Local::default()));
+        assert_eq!(text.matches("Delete notes.md?").count(), 1, "{text}");
     }
 
     #[test]
