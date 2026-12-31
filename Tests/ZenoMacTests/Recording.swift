@@ -214,9 +214,12 @@ func recorder() -> RecordingDispatcher {
 /// Every test shares the main thread, and so does what is waited for. Time the thread spent on
 /// other tests is therefore hardly counted: on a busy machine a wait can be given its second look
 /// after the whole allowance has passed.
+///
+/// `state` says how things stand when it gives up, for a wait whose name does not tell why.
 @MainActor
 func until(
-  _ what: String, within seconds: Double = 20, _ ready: @MainActor () -> Bool
+  _ what: String, within seconds: Double = 20, state: @autoclosure @MainActor () -> String = "",
+  _ ready: @MainActor () -> Bool
 ) async {
   let mostPerLook = 0.1
   var waited = 0.0
@@ -230,7 +233,9 @@ func until(
     waited += min(Date().timeIntervalSince(looked), mostPerLook)
     looked = Date()
   }
-  Issue.record("timed out after \(seconds)s waiting for \(what)")
+  let state = state()
+  Issue.record(
+    "timed out after \(seconds)s waiting for \(what)\(state.isEmpty ? "" : ": \(state)")")
 }
 
 /// Adds a wait that used more than half its allowance to the file `ZENO_SLOW_WAITS` names, as

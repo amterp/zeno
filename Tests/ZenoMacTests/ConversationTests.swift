@@ -938,6 +938,13 @@ struct ConversationTests {
     return view.subviews.lazy.compactMap(scroller).first
   }
 
+  /// Where a thread's scroll view is, beside what the thread says of it.
+  private func standing(_ scrolled: NSScrollView, _ thread: ConversationThread) -> String {
+    let clip = scrolled.contentView.bounds
+    let documentPt = scrolled.documentView?.frame.height ?? 0
+    return "shows \(clip.minY) to \(clip.maxY) pt of \(documentPt) pt, atEnd \(thread.atEnd)"
+  }
+
   /// Scrolls as somebody's hand does, `pt` toward the start or, below zero, the end. SwiftUI takes a
   /// clip view that moves for somebody scrolling only between AppKit's live scroll notifications,
   /// and otherwise goes back to where it last scrolled itself. Sent a wheel event instead, the
@@ -991,7 +998,9 @@ struct ConversationTests {
       return !thread.atEnd
     }
     try await scrollByHand(scrolled, by: -5000)
-    await until("the thread to notice it is at its end again") {
+    await until(
+      "the thread to notice it is at its end again", state: standing(scrolled, thread)
+    ) {
       pane.layoutSubtreeIfNeeded()
       return thread.atEnd
     }
