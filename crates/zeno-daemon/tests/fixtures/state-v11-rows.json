@@ -1,0 +1,39 @@
+{
+  "version": 11,
+  "daemon": "0.41.0",
+  "settings": {},
+  "tabs": [
+    {
+      "tab": "t1",
+      "label": {},
+      "root": {
+        "pane": "p1"
+      }
+    }
+  ],
+  "panes": [
+    {
+      "pane": "p1",
+      "word": "otter",
+      "rows": {
+        "grid": {
+          "cols": 80,
+          "rows": 24,
+          "width_px": 800,
+          "height_px": 480
+        }
+      },
+      "type": {
+        "name": "files.browser",
+        "source": "package:github.com/someone/files",
+        "args": {
+          "path": "/tmp"
+        },
+        "fields": {
+          "at": "/tmp/notes"
+        },
+        "focus": "list"
+      }
+    }
+  ]
+}

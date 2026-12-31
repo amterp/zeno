@@ -12,7 +12,12 @@ use crate::msg_request::{self, Request as Asked};
 /// Bump `minor` with any change to the schema once a release has shipped the daemon, and `major`
 /// when a message stops meaning what it meant. `proto/zeno_daemon.proto`'s header says how the
 /// baseline follows, and the `compatible` test holds the two together.
-pub const PROTOCOL: Version = Version { major: 1, minor: 31 };
+pub const PROTOCOL: Version = Version { major: 1, minor: 32 };
+
+/// The first minor whose panes have a type and may hold rows. A daemon before it reads a pane of
+/// rows as one with nothing in it, and shares no messages with one after it
+/// (`too_old`: Fencil, `linked-daemons-older-than-the-feed`).
+pub const PANE_TYPES: u32 = 32;
 
 /// The first minor whose window shows a `ui.confirm` (`PluginPrompt.confirm`). An older one would
 /// tell the person that the action failed and leave its handler waiting.

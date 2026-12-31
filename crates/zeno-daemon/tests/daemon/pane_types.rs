@@ -1,0 +1,300 @@
+//! Panes whose type draws rows (`docs/pane-types.md`): made, read, attached, closed, and brought
+//! back by a reopen, a restart and another daemon. `test.row` draws its argument and how many
+//! times its code was started, which it keeps in a field.
+
+use proto::Outcome;
+use proto::pane_request::{self, Create};
+
+use crate::persistence::{record, state_file, stop, until_restored, until_saved};
+use crate::reopen::{close, reopened};
+use crate::support::*;
+
+const TYPES: (&str, &str) = ("ZENO_DAEMON_TEST_TYPES", "1");
+const FAULT: &str = "ZENO_DAEMON_HANDOFF_FAULT";
+
+fn row(name: &str, placement: proto::Placement, text: &str) -> Create {
+    Create {
+        r#type: Some("test.row".to_string()),
+        args_json: serde_json::json!({ "text": text }).to_string(),
+        ..create(name, placement)
+    }
+}
+
+fn refusal(control: &mut Control, create: Create) -> String {
+    expect(control, create_request(create), Outcome::Refused).answer.reason
+}
+
+/// Waits until the pane has a title too, which its type sends with its row.
+fn until_drawn(control: &mut Control, name: &str, shown: &str) {
+    until_text(control, name, shown);
+    let title = shown.split(',').next().unwrap();
+    let titled = |control: &mut Control| record(&snapshot(control), name).title == title;
+    until("the pane's title", || titled(control), ());
+}
+
+#[test]
+fn a_pane_of_a_type_holds_the_rows_its_code_gives() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let made = make(&mut control, row("rows", beside("p1", proto::Side::Right), "hello"));
+    until_drawn(&mut control, "rows", "hello, opened 1");
+
+    let snapshot = snapshot(&mut control);
+    let rows = record(&snapshot, "rows");
+    assert!(matches!(rows.kind, Some(proto::pane::Kind::Rows(_))), "{rows:?}");
+    let named = |pane: &str| record(&snapshot, pane).r#type.clone().unwrap();
+    assert_eq!((named("rows").name, named("rows").source), ("test.row".into(), "local".into()));
+    assert_eq!((named("p1").name, named("p1").source), ("terminal".into(), "builtin".into()));
+    assert_eq!(rows.directory, "", "no program runs in it");
+    let Some(proto::answer::Detail::Created(created)) = made.answer.detail else {
+        panic!("{:?}", made.answer);
+    };
+    assert_eq!(rows.callsign.as_deref(), Some(created.callsign.as_str()));
+}
+
+#[test]
+fn what_a_type_cannot_be_made_with_is_refused_and_makes_nothing() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    let made = |change: &dyn Fn(&mut Create)| {
+        let mut create = row("rows", in_new_tab("t1"), "hello");
+        change(&mut create);
+        create
+    };
+    let cases: [(&str, Create); 9] = [
+        ("test.row", made(&|create| create.r#type = Some("test.gone".into()))),
+        ("text", made(&|create| create.args_json = String::new())),
+        ("texts", made(&|create| create.args_json = r#"{"text":"a","texts":"b"}"#.into())),
+        ("JSON object", made(&|create| create.args_json = "[]".into())),
+        ("no command", made(&|create| create.command = Some("top".into()))),
+        ("no directory", made(&|create| create.directory = Some("/tmp".into()))),
+        (
+            "zeno canvas open",
+            made(&|create| {
+                create.r#type = Some("canvas".into());
+                create.args_json = String::new();
+            }),
+        ),
+        ("no pane type", made(&|create| create.r#type = Some("conversation".into()))),
+        ("text", made(&|create| create.r#type = Some("terminal".into()))),
+    ];
+    for (expected, create) in cases {
+        let why = refusal(&mut control, create);
+        assert!(why.contains(expected), "{expected}: {why}");
+    }
+    assert!(snapshot(&mut control).panes.is_empty());
+}
+
+#[test]
+fn a_test_type_is_not_there_unless_asked_for() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let why = refusal(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    assert!(why.contains("this daemon has terminal, canvas"), "{why}");
+}
+
+#[test]
+fn a_surface_shows_the_rows_and_a_new_size_draws_them_again() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+
+    let mut stream = attached(&daemon, "rows", false);
+    let mut surface = Surface::new(80, 24);
+    surface.follow(&mut stream, "the replay", true, |surface| {
+        surface.screen().contains("hello, opened 1")
+    });
+
+    stream.resize(proto::Grid { cols: 5, rows: 3, width_px: 50, height_px: 60 });
+    until("the pane to take the size", || grid_of(&mut control, "rows").cols == 5, ());
+    assert_eq!(only_row(&mut control, "rows"), "hello", "cut, never wrapped");
+    stream.resize(proto::Grid { cols: 40, rows: 3, width_px: 400, height_px: 60 });
+    until_text(&mut control, "rows", "hello, opened 1");
+
+    close(&mut control, "rows");
+    surface.follow(&mut stream, "the pane closing", true, |surface| surface.detached.is_some());
+    assert_eq!(surface.detached, Some(proto::DetachReason::Closed));
+}
+
+/// The screen of a pane that shows one row, whole.
+fn only_row(control: &mut Control, pane: &str) -> String {
+    let screen = screen_text(control, pane);
+    screen.strip_prefix("its screen:\n").expect("the pane has a screen").trim_end().to_string()
+}
+
+fn grid_of(control: &mut Control, pane: &str) -> proto::Grid {
+    let answer = expect(control, read_grids_request(), Outcome::Done).answer;
+    let Some(proto::answer::Detail::Grids(grids)) = answer.detail else { panic!("{answer:?}") };
+    grids.panes[pane]
+}
+
+#[test]
+fn code_that_fails_says_why_in_its_pane_until_it_draws() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "broken"));
+    until_text(&mut control, "rows", "Broken on purpose.");
+
+    let mut stream = attached(&daemon, "rows", false);
+    stream.resize(proto::Grid { cols: 40, rows: 3, width_px: 400, height_px: 60 });
+    until_text(&mut control, "rows", "broken, opened 1");
+    assert_eq!(only_row(&mut control, "rows"), "broken, opened 1");
+}
+
+#[test]
+fn nothing_is_typed_at_rows() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+    let capture = pane_request::Request::Capture(pane_request::Capture {
+        pane: "rows".into(),
+        ..Default::default()
+    });
+    let refused = expect(&mut control, pane(capture), Outcome::Refused).answer.reason;
+    assert!(refused.contains("no program runs in it"), "{refused}");
+}
+
+#[test]
+fn a_reopened_pane_gives_its_type_what_it_saved() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, row("rows", beside("p1", proto::Side::Right), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+    close(&mut control, "rows");
+    let back = reopened(&mut control, "rows", "t2");
+    assert_eq!((back.tab.as_str(), back.made_tab), ("t1", false));
+    until_drawn(&mut control, "rows", "hello, opened 2");
+}
+
+#[test]
+fn a_restarted_daemon_gives_a_type_what_it_saved() {
+    let mut daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+    let before = record(&snapshot(&mut control), "rows").clone();
+    stop(&mut daemon, &mut control);
+    daemon.restart();
+
+    let mut control = daemon.connect();
+    until_restored(&mut control, 1);
+    until_drawn(&mut control, "rows", "hello, opened 2");
+    let after = record(&snapshot(&mut control), "rows").clone();
+    assert_eq!((after.r#type, after.callsign), (before.r#type, before.callsign));
+}
+
+#[test]
+fn a_pane_whose_type_is_gone_says_so_and_keeps_what_it_saved() {
+    let mut daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+    stop(&mut daemon, &mut control);
+
+    daemon.set_environment(TYPES.0, None);
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 1);
+    until_text(&mut control, "rows", "No plugin provides the pane type test.row.");
+    make(&mut control, create("p1", in_new_tab("t2")));
+    until_saved(&daemon, "\"p1\"");
+    stop(&mut daemon, &mut control);
+
+    daemon.set_environment(TYPES.0, Some(TYPES.1));
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 2);
+    until_text(&mut control, "rows", "hello, opened 2");
+}
+
+/// An older daemon started on the file later refuses a format it does not know, and with it every
+/// pane, so the new one is used only while something needs it.
+#[test]
+fn the_state_file_takes_the_new_format_only_while_a_type_needs_it() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    let version = |daemon: &Daemon| {
+        let written = std::fs::read(state_file(daemon)).ok()?;
+        serde_json::from_slice::<serde_json::Value>(&written).ok()?["version"].as_u64()
+    };
+    make(&mut control, create("p1", in_new_tab("t1")));
+    until_saved(&daemon, "\"p1\"");
+    assert_eq!(version(&daemon), Some(1));
+
+    make(&mut control, row("rows", beside("p1", proto::Side::Right), "hello"));
+    until("the new format", || version(&daemon) == Some(11), ());
+    crate::reopen::set_reopen_closed(&mut control, 0);
+    close(&mut control, "rows");
+    until("the old format", || version(&daemon) == Some(1), ());
+}
+
+#[test]
+fn another_daemon_taking_over_starts_the_type_with_what_it_saved() {
+    let mut daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, row("rows", beside("p1", proto::Side::Right), "hello"));
+    until_drawn(&mut control, "rows", "hello, opened 1");
+    let mut stream = attached(&daemon, "rows", false);
+    let mut surface = Surface::new(80, 24);
+    surface.follow(&mut stream, "the replay", true, |surface| surface.replays > 0);
+    let before = snapshot(&mut control);
+
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), Outcome::Done, "{replaced:?}");
+    surface.follow(&mut stream, "the detach", true, |surface| surface.detached.is_some());
+    assert_eq!(surface.detached, Some(proto::DetachReason::Replaced));
+
+    let mut control = daemon.connect();
+    until_drawn(&mut control, "rows", "hello, opened 2");
+    let after = snapshot(&mut control);
+    assert_eq!(after.tabs, before.tabs);
+    let order = |snapshot: &proto::Snapshot| -> Vec<String> {
+        snapshot.panes.iter().map(|pane| pane.pane.clone()).collect()
+    };
+    assert_eq!(order(&after), order(&before));
+    assert_eq!(record(&after, "rows").r#type, record(&before, "rows").r#type);
+}
+
+#[test]
+fn a_daemon_from_before_types_is_not_handed_a_pane_it_cannot_hold() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "accept-1.31")]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, row("rows", beside("p1", proto::Side::Right), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+    let pid = daemon.pid();
+    for state in ["live", "remembered"] {
+        let refused = daemon.replace(None);
+        assert_eq!(refused.outcome(), Outcome::Refused, "{state}: {refused:?}");
+        for said in ["rows", "protocol 1.32", "1.31"] {
+            assert!(refused.reason.contains(said), "{state}: {said}: {}", refused.reason);
+        }
+        assert_eq!(daemon.pid(), pid);
+        if state == "live" {
+            // Refused before the types were stopped, so none was started again.
+            until_text(&mut control, "rows", "hello, opened 1");
+            close(&mut control, "rows");
+        }
+    }
+    reopened(&mut control, "rows", "t2");
+    crate::reopen::set_reopen_closed(&mut control, 0);
+    close(&mut control, "rows");
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), Outcome::Done, "with no such pane left: {replaced:?}");
+}
+
+#[test]
+fn a_handoff_that_fails_starts_the_types_again() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "exit-before-ready")]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+    let refused = daemon.replace(None);
+    assert_eq!(refused.outcome(), Outcome::Refused, "{refused:?}");
+    until_text(&mut control, "rows", "hello, opened 2");
+}

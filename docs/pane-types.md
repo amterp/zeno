@@ -779,6 +779,9 @@ Finder drop on an SSH pane and `zeno cp` use SFTP on the connection that the pan
   cannot be handed a pane without one. This comes first and changes no behavior.
 - **`PaneBody` is what a pane holds**: `Terminal`, `Canvas` and `Conversation` as today, and a new `Rows`.
   They are exclusive, as `pane-body` ruled. The pane's record also names its type and the type's source.
+- **A type's code is told what happened, and answers with what the pane should now hold.** Being told
+  only queues, so the daemon never waits for the code. The pane's id and a number for each start of the
+  code say which start an answer is from, and an answer from an earlier start is dropped.
 - **Outside the daemon, `type` and `content` replace `kind`** in `zeno window --json`, Lua and the API.
   `kind` would have to mean one of them.
 - **`pane.new` gets `type` and `args`**, on the CLI, in Lua and in the API. `zeno canvas open` makes a pane

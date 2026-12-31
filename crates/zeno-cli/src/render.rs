@@ -2187,6 +2187,7 @@ fn with_pane(
             row["terminal"] = json!({});
             "terminal".into()
         }
+        Some(Kind::Rows(_)) => "rows".into(),
         Some(Kind::Canvas(canvas)) => {
             row["canvas"] = json!({
                 "kind": canvas_kind(canvas.kind()),

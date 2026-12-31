@@ -300,7 +300,7 @@ fn reopened(
     let handled = session.handle(service, &caller.outbox);
     session.cause = None;
     let starting = match handled {
-        Handled::Start(_) | Handled::ReopenCanvas(_) | Handled::ReopenConversation(_) => handled,
+        Handled::Start(_) | Handled::Reopen(_) => handled,
         Handled::Reply(reply) => {
             operation.forget(&mut session);
             let refusal = match reply.outcome {

@@ -19,13 +19,13 @@ use crate::verbs::Verbs;
 
 /// The daemon's clock, for plugins. The CPU time a handler spends and the local time zone are the
 /// machine's.
-pub(super) struct PluginClock {
+pub(crate) struct PluginClock {
     started: Moment,
     machine: SystemClock,
 }
 
 impl PluginClock {
-    pub(super) fn new() -> PluginClock {
+    pub(crate) fn new() -> PluginClock {
         PluginClock { started: clock::now(), machine: SystemClock::new() }
     }
 }

@@ -21,6 +21,7 @@ use crate::messages::{Block, BlockNotice};
 use crate::pane::{
     Pane, PaneBody, PaneIo, Process, PromptInput, ResumeLeft, Turns, TypedBy, Watching,
 };
+use crate::pane_screen::PaneScreen;
 use crate::persist::{self, Persister, Tab};
 use crate::program_resume;
 use crate::pty::{self, Grid};
@@ -72,8 +73,15 @@ pub(crate) struct Handing {
     pub(crate) panes: Vec<HandedPane>,
     pub(crate) canvases: Vec<HandedCanvas>,
     pub(crate) conversations: Vec<proto::Pane>,
+    pub(crate) rows: Vec<HandedRows>,
     pub(crate) persister: Arc<Persister>,
     pub(crate) log: Option<Arc<DaemonLog>>,
+}
+
+impl Handing {
+    pub(crate) fn pane_count(&self) -> usize {
+        self.panes.len() + self.canvases.len() + self.conversations.len() + self.rows.len()
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -133,6 +141,7 @@ pub(crate) struct Resuming<'a> {
     pub(crate) quiet_before_orphaned: Option<bool>,
     pub(crate) kept_after_parent_closed: bool,
     pub(crate) hidden_from: Option<&'a persist::ClosedTab>,
+    pub(crate) typed: Option<&'a persist::PaneType>,
     pub(crate) episodes: &'a crate::episodes::Saved,
     pub(crate) delegations: &'a [proto::handoff::DelegatedAttachment],
 }
@@ -140,6 +149,12 @@ pub(crate) struct Resuming<'a> {
 pub(crate) struct HandedCanvas {
     pub(crate) record: proto::Pane,
     pub(crate) canvas: Arc<Canvas>,
+}
+
+/// A pane that holds rows. Its type's code stays here: the new daemon starts its own.
+pub(crate) struct HandedRows {
+    pub(crate) record: proto::Pane,
+    pub(crate) screen: Arc<PaneScreen>,
 }
 
 pub(crate) struct HandedPane {
@@ -316,6 +331,16 @@ impl Session {
                 .filter(|pane| matches!(pane.body, PaneBody::Conversation))
                 .map(|pane| pane.record.clone())
                 .collect(),
+            rows: self
+                .panes
+                .iter()
+                .filter_map(|pane| match &pane.body {
+                    PaneBody::Rows(screen) => {
+                        Some(HandedRows { record: pane.record.clone(), screen: Arc::clone(screen) })
+                    }
+                    _ => None,
+                })
+                .collect(),
             persister: Arc::clone(&self.persister),
             log: self.log.clone(),
         }
@@ -364,12 +389,23 @@ impl Session {
             };
             handed.record = pane.record.clone();
         }
+        for handed in &mut handing.rows {
+            let Some(pane) = self.panes.iter().find(|pane| {
+                matches!(&pane.body, PaneBody::Rows(screen) if Arc::ptr_eq(screen, &handed.screen))
+            }) else {
+                return Err(format!("pane {} closed during the handoff", handed.record.pane));
+            };
+            handed.record = pane.record.clone();
+        }
         if let Some(made) = self.panes.iter().find(|pane| match &pane.body {
             PaneBody::Terminal(terminal) => {
                 !handing.panes.iter().any(|handed| Arc::ptr_eq(&terminal.io, &handed.io))
             }
             PaneBody::Canvas(canvas) => {
                 !handing.canvases.iter().any(|handed| Arc::ptr_eq(canvas, &handed.canvas))
+            }
+            PaneBody::Rows(screen) => {
+                !handing.rows.iter().any(|handed| Arc::ptr_eq(screen, &handed.screen))
             }
             PaneBody::Conversation => !handing.conversations.contains(&pane.record),
         }) {
@@ -389,8 +425,27 @@ impl Session {
         self.subscribers.clone()
     }
 
+    /// Stops what every pane's type runs, for a handoff: nothing it does from here on would
+    /// reach the new daemon.
+    pub(crate) fn stop_views(&mut self) {
+        self.views_stopped = true;
+        for view in self.panes.iter().filter_map(|pane| pane.view.as_ref()) {
+            view.stop();
+        }
+    }
+
+    pub(crate) fn start_views(&self) {
+        for index in 0..self.panes.len() {
+            self.start_view(index);
+        }
+    }
+
     pub(crate) fn resume_after_failed_handoff(&mut self) {
         self.replacing = Replacing::Refusing;
+        // A handoff refused before it stopped them left them running.
+        if std::mem::take(&mut self.views_stopped) {
+            self.start_views();
+        }
         for (pane, events, ready) in std::mem::take(&mut self.deferred_verb_endings) {
             self.verb_events(&pane, events);
             self.ready_lines_ended(&pane, ready);
@@ -454,6 +509,7 @@ impl Session {
         resuming: Resuming<'_>,
     ) -> Result<(), String> {
         record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
+        record.fill_type();
         let mut screen = Screen::new(grid, &self.settled).map_err(|error| error.to_string())?;
         screen.take_over(replay, resuming.oldest_row);
         screen.program_status = crate::program_status::Statuses::restore(
@@ -557,6 +613,7 @@ impl Session {
         pane.quiet_before_orphaned = resuming.quiet_before_orphaned;
         pane.kept_after_parent_closed = resuming.kept_after_parent_closed;
         pane.hidden_from = resuming.hidden_from.cloned();
+        pane.view = self.view_of(&name, pane.serial, resuming.typed.cloned(), None);
         let (by, at) = resuming.turn;
         terminal.io.resume_turn(by, at);
         pane.episodes = crate::episodes::Episodes::handoff(
@@ -684,6 +741,7 @@ mod tests {
                     quiet_before_orphaned: None,
                     kept_after_parent_closed: false,
                     hidden_from: None,
+                    typed: None,
                     delegations: &[],
                     episodes: &crate::episodes::Saved::default(),
                 },

@@ -47,6 +47,7 @@ pub mod pane_address;
 pub mod pane_filter;
 pub mod pane_focus;
 pub mod pane_text;
+pub mod pane_type;
 pub mod plugin_action;
 pub mod plugin_code;
 pub mod plugin_manifest;

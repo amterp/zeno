@@ -399,6 +399,8 @@ impl DaemonBackend {
                     env: self.environment.clone().into_iter().collect(),
                     command: run,
                     prompt,
+                    r#type: None,
+                    args_json: String::new(),
                     name,
                     quiet,
                     show_in_sidebar,

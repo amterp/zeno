@@ -171,6 +171,8 @@ pub struct Pane {
 pub enum PaneKind<C> {
     Unknown,
     Terminal,
+    /// Drawn on the terminal grid by its type, with no program in it.
+    Rows,
     Canvas(C),
     Conversation(crate::attention::ConversationTarget),
 }
@@ -453,6 +455,7 @@ impl Pane {
         let name = || self.called().unwrap_or_else(|| self.id.to_string());
         match self.kind {
             PaneKind::Terminal => Ok(()),
+            PaneKind::Rows => Err(format!("pane {} holds rows, and no program runs in it", name())),
             PaneKind::Canvas(_) => Err(crate::canvas::terminal_refusal(&name())),
             PaneKind::Conversation(_) => {
                 Err(format!("pane {} is a conversation and has no terminal", name()))

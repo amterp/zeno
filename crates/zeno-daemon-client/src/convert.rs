@@ -299,6 +299,7 @@ pub fn pane(record: proto::Pane) -> Pane {
             PaneKind::Conversation(read_conversation(conversation))
         }
         Some(proto::pane::Kind::Terminal(_)) => PaneKind::Terminal,
+        Some(proto::pane::Kind::Rows(_)) => PaneKind::Rows,
         None => PaneKind::Unknown,
     };
     Pane {

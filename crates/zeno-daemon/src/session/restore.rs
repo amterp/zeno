@@ -12,7 +12,7 @@ use zeno_daemon_proto as proto;
 
 use crate::canvas::{Document, Store};
 use crate::clock;
-use crate::pane::Pane;
+use crate::pane::{Pane, PaneBody};
 use crate::persist::{self, Tab};
 use crate::program_resume;
 use crate::pty::{self, Grid, Launch};
@@ -21,7 +21,7 @@ use crate::scrollback::Saver;
 use crate::spawn;
 use crate::test_hold;
 
-use super::{Session, Shared, given_name};
+use super::{Programless, Session, Shared, given_name};
 
 /// A process started for a pane, or why it did not.
 pub(super) type Started = std::io::Result<pty::Started>;
@@ -118,8 +118,8 @@ pub(super) struct Restarted {
 
 #[derive(Debug)]
 enum RestoredBody {
-    Canvas(std::io::Result<Document>),
-    Conversation,
+    /// A pane that runs no program, and what it shows ([`saved_document`]).
+    Programless(std::io::Result<Option<Document>>),
     /// A terminal's process, and its terminal when it had scrollback saved.
     Terminal(Restarted, Option<Box<Screen>>),
 }
@@ -144,8 +144,7 @@ impl Restoring {
         self.panes
             .iter()
             .map(|pane| match &pane.terminal {
-                None if pane.saved.conversation.is_some() => RestoredBody::Conversation,
-                None => RestoredBody::Canvas(canvases.read(&pane.saved.name)),
+                None => RestoredBody::Programless(saved_document(&pane.saved, canvases)),
                 Some(terminal) => {
                     let restarted =
                         self.start_terminal(&pane.saved, terminal, directories, resume_directories);
@@ -350,6 +349,11 @@ pub(super) fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane 
             .canvas()
             .map(|canvas| persist::Canvas { opened_by: canvas.opened_by.clone() }),
         conversation: pane.record.conversation().cloned(),
+        rows: match &pane.body {
+            PaneBody::Rows(screen) => Some(persist::Rows { grid: screen.grid() }),
+            _ => None,
+        },
+        typed: pane.view.as_ref().map(|view| view.saved()),
         resume: terminal.and_then(|terminal| terminal.resume.clone()),
         program_resume: terminal.and_then(|terminal| terminal.io.program_resume(false)),
         crash_resume: terminal.and_then(|terminal| terminal.crash_resume.clone()),
@@ -370,39 +374,51 @@ pub(super) fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane 
     }
 }
 
-pub(super) fn saved_canvas_record(saved: &persist::Pane, document: &Document) -> proto::Pane {
-    let canvas = saved.canvas.as_ref().expect("the saved pane is a canvas");
-    proto::Pane {
-        pane: saved.name.clone(),
-        name: saved.label.clone(),
-        color: saved.color.clone(),
-        callsign: saved.callsign.clone(),
-        quiet: saved.quiet,
-        show_in_sidebar: saved.show_in_sidebar,
-        state_since_ms: saved.episodes.state_since_ms,
-        reopened_after: saved.episodes.reopened_after(),
-        kind: Some(proto::pane::Kind::Canvas(document.metadata(canvas.opened_by.clone()))),
-        plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
-        ..proto::Pane::default()
+impl Programless {
+    /// A saved pane that runs no program, showing `document` when it is a canvas.
+    pub(crate) fn saved(saved: &persist::Pane, document: Option<&Document>) -> Programless {
+        use proto::pane::Kind;
+        let kind =
+            if let Some(conversation) = &saved.conversation {
+                Some(Kind::Conversation(conversation.clone()))
+            } else if saved.rows.is_some() {
+                Some(Kind::Rows(proto::Rows {}))
+            } else {
+                saved.canvas.as_ref().zip(document).map(|(canvas, document)| {
+                    Kind::Canvas(document.metadata(canvas.opened_by.clone()))
+                })
+            };
+        let title = saved.conversation.as_ref().map(|conversation| conversation.group.clone());
+        let record = proto::Pane {
+            pane: saved.name.clone(),
+            name: saved.label.clone(),
+            color: saved.color.clone(),
+            callsign: saved.callsign.clone(),
+            quiet: saved.quiet,
+            show_in_sidebar: saved.show_in_sidebar,
+            state_since_ms: saved.episodes.state_since_ms,
+            reopened_after: saved.episodes.reopened_after(),
+            title: title.unwrap_or_default(),
+            kind,
+            r#type: saved.type_record(),
+            plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
+            ..proto::Pane::default()
+        };
+        Programless {
+            record,
+            typed: saved.typed.clone(),
+            grid: saved.rows.as_ref().map(|rows| rows.grid),
+            hidden_from: saved.hidden_from.clone(),
+        }
     }
 }
 
-pub(crate) fn saved_conversation_record(saved: &persist::Pane) -> proto::Pane {
-    let conversation = saved.conversation.as_ref().expect("a saved conversation");
-    proto::Pane {
-        pane: saved.name.clone(),
-        name: saved.label.clone(),
-        color: saved.color.clone(),
-        callsign: saved.callsign.clone(),
-        quiet: saved.quiet,
-        show_in_sidebar: saved.show_in_sidebar,
-        state_since_ms: saved.episodes.state_since_ms,
-        reopened_after: saved.episodes.reopened_after(),
-        title: conversation.group.clone(),
-        kind: Some(proto::pane::Kind::Conversation(conversation.clone())),
-        plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
-        ..proto::Pane::default()
-    }
+/// What a saved pane that runs no program shows, when that is kept in a file of its own.
+pub(crate) fn saved_document(
+    saved: &persist::Pane,
+    canvases: &Store,
+) -> std::io::Result<Option<Document>> {
+    saved.canvas.is_some().then(|| canvases.read(&saved.name)).transpose()
 }
 
 /// How long a restore holding a resume waits for the first manifests, which take tens of
@@ -883,32 +899,39 @@ impl Session {
         Some(GaveWay { resume: resume.clone(), holder })
     }
 
-    fn restore_canvas(
+    fn restore_programless(
         &mut self,
         saved: &persist::Pane,
-        document: std::io::Result<Document>,
+        document: std::io::Result<Option<Document>>,
     ) -> bool {
         if self.stopping {
             return false;
         }
-        match document {
-            Ok(document) => {
-                self.open_document(
-                    saved_canvas_record(saved, &document),
-                    saved.hidden_from.clone(),
-                );
-                self.restored_from_file = true;
-                true
-            }
+        let document = match document {
+            Ok(document) => document,
             Err(error) => {
                 self.telemetry.failed(Subsystem::Canvas, ErrorCode::Unreadable);
                 log::warn(
                     "daemon.canvas.not_restored",
                     fields! { "pane" => saved.name, "error" => error },
                 );
-                false
+                return false;
             }
+        };
+        if let Err(why) = self.open_programless(Programless::saved(saved, document.as_ref())) {
+            log::warn(
+                "daemon.pane.not_restored",
+                fields! {
+                    "pane" => saved.name,
+                    "why" => why,
+                    "impact" => "the saved pane is not brought back",
+                    "check" => "whether the daemon is out of memory",
+                },
+            );
+            return false;
         }
+        self.restored_from_file = true;
+        true
     }
 
     fn restore_terminal(
@@ -946,6 +969,7 @@ impl Session {
         let shown_resume = resume.as_ref().or(crash_resume.as_ref());
         let record = proto::Pane {
             pane: name.clone(),
+            r#type: saved.typed.as_ref().map(|typed| typed.identity.record()),
             quick_terminal: saved.quick_terminal,
             show_in_sidebar: saved.show_in_sidebar,
             window_float: saved.window_float.map(|float| proto::WindowFloat {
@@ -988,6 +1012,7 @@ impl Session {
         {
             return false;
         }
+        self.give_type(saved.typed);
         let index = self.pane_index(&name).expect("the pane just opened");
         self.panes[index].quiet_before_orphaned = saved.quiet_before_orphaned;
         self.panes[index].kept_after_parent_closed = saved.kept_after_parent_closed;
@@ -1022,18 +1047,8 @@ impl Session {
         for (pane, started) in panes.into_iter().zip(started) {
             let name = pane.saved.name.clone();
             let restored = match started {
-                RestoredBody::Canvas(document) => self.restore_canvas(&pane.saved, document),
-                RestoredBody::Conversation => {
-                    if self.stopping {
-                        false
-                    } else {
-                        self.open_document(
-                            saved_conversation_record(&pane.saved),
-                            pane.saved.hidden_from,
-                        );
-                        self.restored_from_file = true;
-                        true
-                    }
+                RestoredBody::Programless(document) => {
+                    self.restore_programless(&pane.saved, document)
                 }
                 RestoredBody::Terminal(restarted, screen) => {
                     self.restore_terminal(pane, restarted, screen.map(|screen| *screen))
@@ -1115,7 +1130,7 @@ mod tests {
             "tidy".to_string(),
             r#"{"after":"1m"}"#.to_string(),
         )]));
-        let record = saved_conversation_record(&saved);
+        let record = Programless::saved(&saved, None).record;
         assert_eq!(record.plugin_settings["tidy"], r#"{"after":"1m"}"#);
     }
 

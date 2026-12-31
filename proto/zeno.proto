@@ -5370,12 +5370,16 @@ message RosterPane {
     CanvasInfo canvas = 22;
     ConversationTarget conversation = 25;
     Terminal terminal = 27;
+    Rows rows = 31;
   }
   // Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 30;
 }
 
 message Terminal {}
+
+// A pane whose type draws rows on the terminal grid. No program runs in it.
+message Rows {}
 
 // Everything this window is showing, as one message.
 //

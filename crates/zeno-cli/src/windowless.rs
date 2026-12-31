@@ -1488,7 +1488,6 @@ fn make_pane(
     split: &zeno_proto::SplitPane,
     environment: &BTreeMap<String, String>,
 ) -> Result<Response, Trouble> {
-    let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
     let Some(side) = split_side(&split.side) else {
         return Ok(failure(format!(
             "there is no side called {:?}, so nothing was made. They are left, right, up \
@@ -1500,24 +1499,7 @@ fn make_pane(
         return Ok(failure(zeno_core::making::HIDDEN_AND_FOCUSED.to_string()));
     }
     let beside = said(&split.pane_id);
-    let window = environment
-        .get(environment::WINDOW_SOCKET)
-        .filter(|window| !window.is_empty())
-        .map(|window| (environment::WINDOW_SOCKET.to_string(), window.clone()));
-    let new = making::NewPane {
-        beside: beside.clone(),
-        side,
-        ratio: (split.ratio > 0.0).then_some(split.ratio),
-        hidden: split.hidden,
-        quiet: split.quiet,
-        show_in_sidebar: split.show_in_sidebar,
-        cwd: said(&split.cwd),
-        run: said(&split.run),
-        name: said(&split.name),
-        parent: said(&split.parent),
-        env: window.into_iter().collect(),
-        prompt: said(&split.prompt),
-    };
+    let new = pane_asked(split, side, environment);
     let mut held: Option<daemon_proto::Snapshot> = None;
     let lookup = |pane: &str| {
         if held.is_none() {
@@ -1591,6 +1573,36 @@ fn make_pane(
         }
         _ => failure(answer.reason),
     })
+}
+
+fn said(text: &str) -> Option<String> {
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn pane_asked(
+    split: &zeno_proto::SplitPane,
+    side: daemon_proto::Side,
+    environment: &BTreeMap<String, String>,
+) -> making::NewPane {
+    let window = environment
+        .get(environment::WINDOW_SOCKET)
+        .filter(|window| !window.is_empty())
+        .map(|window| (environment::WINDOW_SOCKET.to_string(), window.clone()));
+    making::NewPane {
+        beside: said(&split.pane_id),
+        side,
+        ratio: (split.ratio > 0.0).then_some(split.ratio),
+        hidden: split.hidden,
+        quiet: split.quiet,
+        show_in_sidebar: split.show_in_sidebar,
+        cwd: said(&split.cwd),
+        run: said(&split.run),
+        name: said(&split.name),
+        parent: said(&split.parent),
+        env: window.into_iter().collect(),
+        prompt: said(&split.prompt),
+        ..making::NewPane::default()
+    }
 }
 
 fn split_side(side: &str) -> Option<daemon_proto::Side> {
@@ -2267,6 +2279,7 @@ fn roster_kind(pane: &daemon_proto::Pane) -> Option<zeno_proto::roster_pane::Kin
     use zeno_proto::roster_pane::Kind;
     Some(match pane.kind.as_ref()? {
         daemon_proto::pane::Kind::Terminal(_) => Kind::Terminal(zeno_proto::Terminal {}),
+        daemon_proto::pane::Kind::Rows(_) => Kind::Rows(zeno_proto::Rows {}),
         daemon_proto::pane::Kind::Canvas(canvas) => Kind::Canvas(zeno_proto::CanvasInfo {
             revision: canvas.revision,
             kind: roster_canvas_kind(canvas.kind()),

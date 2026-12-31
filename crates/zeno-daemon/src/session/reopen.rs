@@ -8,10 +8,11 @@ use proto::pane_request;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
+use zeno_core::pane_type::Content;
 use zeno_core::telemetry::event::PaneEvent;
 use zeno_daemon_proto as proto;
 
-use crate::canvas::Document;
+use crate::canvas::{Document, Store};
 use crate::clock;
 use crate::pane::TerminalPane;
 use crate::persist::{self, Tab};
@@ -22,16 +23,15 @@ use crate::spawn;
 use crate::tab_layout::Layout;
 
 use super::{
-    Cause, Handled, Launched, ProgramLaunch, Reply, Session, Shared, Starting, Target, flag_names,
-    given_name, place_in, put_back, saved_canvas_record, saved_conversation_record, saved_pane,
-    valid_name,
+    Cause, Handled, Launched, ProgramLaunch, Programless, Reply, Session, Shared, Starting, Target,
+    flag_names, given_name, place_in, put_back, saved_document, saved_pane, valid_name,
 };
 
 /// How long a closed pane is remembered for a reopen when no setting says, in minutes.
 pub(super) const REOPEN_CLOSED_MINUTES: u32 = 60;
 
 #[derive(Debug)]
-pub(crate) struct ReopeningDocument {
+pub(crate) struct ReopeningProgramless {
     closed: persist::ClosedPane,
     target: Target,
     label: Option<String>,
@@ -40,9 +40,11 @@ pub(crate) struct ReopeningDocument {
     name_taken: Option<String>,
 }
 
-impl ReopeningDocument {
-    pub(crate) fn name(&self) -> &str {
-        &self.closed.pane.name
+impl ReopeningProgramless {
+    /// Reads what the pane shows from its file, when it is kept in one. Called with a
+    /// [`Store::operation`] held until the pane is open.
+    pub(crate) fn read(&self, canvases: &Store) -> std::io::Result<Option<Document>> {
+        saved_document(&self.closed.pane, canvases)
     }
 }
 
@@ -128,17 +130,12 @@ pub(crate) fn carry_out<T>(
             session.cause = cause.cloned();
             (session.started(*starting, started), ran, session)
         }
-        Handled::ReopenCanvas(starting) => {
+        Handled::Reopen(starting) => {
             _canvas = shared.canvases.operation();
-            let document = shared.canvases.read(starting.name());
+            let document = starting.read(&shared.canvases);
             let mut session = shared.lock();
             session.cause = cause.cloned();
-            (session.reopen_canvas(*starting, document), false, session)
-        }
-        Handled::ReopenConversation(starting) => {
-            let mut session = shared.lock();
-            session.cause = cause.cloned();
-            (session.reopen_conversation(*starting), false, session)
+            (session.reopen_programless(*starting, document), false, session)
         }
         other => unreachable!("only a prepared reopen gets here, never {other:?}"),
     };
@@ -254,13 +251,14 @@ impl Session {
         };
         self.reserve_pane(&pane, &target, &callsign);
         if saved.grid.is_none() {
-            let reopening =
-                ReopeningDocument { closed, target, label, callsign, callsign_taken, name_taken };
-            return Ok(if saved.conversation.is_some() {
-                Handled::ReopenConversation(Box::new(reopening))
-            } else {
-                Handled::ReopenCanvas(Box::new(reopening))
-            });
+            return Ok(Handled::Reopen(Box::new(ReopeningProgramless {
+                closed,
+                target,
+                label,
+                callsign,
+                callsign_taken,
+                name_taken,
+            })));
         }
 
         let called = given_name(label.as_deref()).unwrap_or(&callsign).to_string();
@@ -309,6 +307,8 @@ impl Session {
                 brought_back: None,
             })),
             prompt: None,
+            typed: saved.typed.clone(),
+            content: Content::Shell,
         })))
     }
 
@@ -388,43 +388,41 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) fn reopen_conversation(&mut self, starting: ReopeningDocument) -> Reply {
-        let record = saved_conversation_record(&starting.closed.pane);
-        self.reopen_document(starting, record)
-    }
-
-    pub(crate) fn reopen_canvas(
+    /// Opens and places a reopened pane that runs no program, once what it shows has been read.
+    pub(crate) fn reopen_programless(
         &mut self,
-        starting: ReopeningDocument,
-        document: std::io::Result<Document>,
+        starting: ReopeningProgramless,
+        document: std::io::Result<Option<Document>>,
     ) -> Reply {
-        let document = match document {
-            Ok(document) => document,
-            Err(error) => {
-                let name = &starting.closed.pane.name;
-                self.release_pane(name, &starting.target);
-                self.reopen_failed(&starting.closed);
-                return Reply::refused(format!("could not reopen canvas {name}: {error}"));
-            }
-        };
-        let record = saved_canvas_record(&starting.closed.pane, &document);
-        self.reopen_document(starting, record)
-    }
-
-    fn reopen_document(&mut self, starting: ReopeningDocument, mut record: proto::Pane) -> Reply {
-        let ReopeningDocument { closed, mut target, label, callsign, callsign_taken, name_taken } =
-            starting;
+        let ReopeningProgramless {
+            closed,
+            mut target,
+            label,
+            callsign,
+            callsign_taken,
+            name_taken,
+        } = starting;
         let name = closed.pane.name.clone();
         self.release_pane(&name, &target);
         if let Some(refused) = self.starting_refusal(&name, &target) {
             self.reopen_failed(&closed);
             return refused;
         }
-        record.name = label;
-        record.callsign = Some(callsign.clone());
-        record.reopened_after = closed.pane.episodes.reopened_after();
-        let reopened_after = record.reopened_after;
-        self.open_document(record, closed.pane.hidden_from);
+        let document = match document {
+            Ok(document) => document,
+            Err(error) => {
+                self.reopen_failed(&closed);
+                return Reply::refused(format!("could not reopen canvas {name}: {error}"));
+            }
+        };
+        let mut opening = Programless::saved(&closed.pane, document.as_ref());
+        opening.record.name = label;
+        opening.record.callsign = Some(callsign.clone());
+        let reopened_after = opening.record.reopened_after;
+        if let Err(why) = self.open_programless(opening) {
+            self.reopen_failed(&closed);
+            return Reply::refused(why);
+        }
         self.no_longer_closed(&name, &mut target);
         self.rejoin_helpers(&name, reopened_after);
         let (tab, made_tab) = self.place_reopen_target(&name, target);
@@ -528,6 +526,7 @@ impl Session {
             self.reopen_failed(&reopening.closed);
             return reply;
         }
+        self.give_type(saved.typed.clone());
         self.no_longer_closed(&record.pane, &mut target);
         let index = self.pane_index(&record.pane).expect("the pane just opened");
         let reopened = &mut self.panes[index];

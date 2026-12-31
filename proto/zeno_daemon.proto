@@ -976,6 +976,13 @@ message PaneRequest {
     optional string prompt = 12;
     // Since 1.24. Defaults to true. False excludes the pane from the sidebar.
     optional bool show_in_sidebar = 13;
+    // Since 1.32. The type of the pane, by name; absent for `terminal`. Refused when no type of
+    // that name can be made this way. Only a type that holds a shell takes `directory`, `env`,
+    // `command`, `prompt` and `parent`: any other is refused all but `env`, which it ignores.
+    optional string type = 14;
+    // Since 1.32. What the type is made with, as a JSON object: refused, naming what the type
+    // declares, when it does not fit. Empty for none.
+    string args_json = 15;
   }
 
   // Hangs the pane up: SIGHUP to its process groups, then the PTY closed. Since 1.10 the
@@ -4131,6 +4138,8 @@ message Pane {
     Canvas canvas = 33;
     // Since 1.20. The target of a conversation pane.
     ConversationTarget conversation = 43;
+    // Since 1.32.
+    Rows rows = 65;
   }
   // Since 1.20. Native decorations set by Lua plugins.
   repeated PaneDecoration decorations = 44;
@@ -4180,7 +4189,23 @@ message Pane {
   repeated PaneTag tags = 63;
   // Since 1.31. Whether the pane closes once its agent rests, as `Close.after_turn` asked.
   bool closes_after_turn = 64;
+  // Since 1.32. The type the pane was made with, which `kind` alone does not say. Absent from a
+  // daemon before types, whose panes have the built-in type of what they hold.
+  PaneType type = 66;
 }
+
+// Since 1.32. A named definition of what a pane holds and what else it does.
+message PaneType {
+  // `terminal`, or a plugin's name and the type's: `files.browser`.
+  string name = 1;
+  // Where it came from, which tells it apart from a type of the same name that replaces it:
+  // `builtin`, `local`, `user`, or `package:` and the package's repository.
+  string source = 2;
+}
+
+// Since 1.32. A pane whose type gives Zeno rows to draw on the terminal grid. No program runs in
+// it, so nothing that needs one applies: it takes no text, and shows no agent.
+message Rows {}
 
 message PaneTag {
   // The plugin that set it.

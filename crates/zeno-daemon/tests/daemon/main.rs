@@ -59,6 +59,7 @@ mod overlays;
 mod own_app;
 mod own_arguments;
 mod pane_names;
+mod pane_types;
 mod panes;
 mod persistence;
 mod person_elsewhere;

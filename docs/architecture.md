@@ -1672,10 +1672,10 @@ The backend seam needs no such file, because zeno-daemon takes its settings as r
 
 ## Pane bodies
 
-A daemon's tab tree holds terminal, canvas, and conversation panes. A terminal has a PTY, program,
-and output stream. A conversation pane stores the identity of the daemon keeping the group's log
-and the group's name on that daemon. The daemon that owns the pane saves its target and placement
-together for restart, handoff, and reopen.
+A daemon's tab tree holds terminal, canvas, rows, and conversation panes. A terminal has a PTY,
+program, and output stream. A conversation pane stores the identity of the daemon keeping the
+group's log and the group's name on that daemon. The daemon that owns the pane saves its target and
+placement together for restart, handoff, and reopen.
 The group log stays with the messaging service, and the shell renders its conversation inside the
 pane. See the [conversation target decision](../.fencil/decisions/conversation-pane-target.toml).
 
@@ -1769,6 +1769,28 @@ so a write needs no step that clears it. Nothing saves it or hands it to a repla
 because the shell reports again whenever it draws the page. An error's text is the page's own
 words: all three hold it to 20 errors of 1024 bytes each, it is drawn only as plain text, and it
 is written to neither the run log nor telemetry.
+
+### Types
+
+Every pane has a type: a name, and the source the name came from. A type picks what the pane holds
+and may add code (`docs/pane-types.md`). A shell has the type `terminal`, a document or web page
+`canvas`, and a group's messages `conversation`. These three are built in and have no code. No type
+that a person can open holds rows yet.
+
+The daemon owns a pane's arguments, saved fields and focus. The type's code runs on a thread of its
+own (`crates/zeno-daemon/src/pane_view.rs`). The daemon queues what happened for it: the pane opened,
+took a new size, or is closing. The code answers when it likes, with everything the pane should now
+hold, and nothing in the daemon waits for it. Each start of the code has a number, and the daemon
+drops what an earlier start sends, so code that never returns can be left behind.
+
+When the code is missing or fails, the pane keeps its rows and its fields, and its bottom row says
+why. A pane remembers its type's source as well as its name. A type of the same name from another
+source does not run for it, since that code would not know the fields.
+
+A pane that holds rows has libghostty's screen and a bridge, as a terminal does, and no PTY. The
+daemon draws the rows on the alternate screen, cuts each to the pane's width, and sends only those
+that changed, as one synchronized frame. libghostty's own table measures the text, so the daemon and
+the renderer agree where a row ends.
 
 ## Degradation
 
@@ -1979,6 +2001,13 @@ deleted. A
 live handoff also transfers canvas panes and uses the same document files. Each of these paths
 keeps the revision the file holds. If a document cannot be read, the daemon reports that
 failure. Reopening it does not start a terminal.
+
+A pane's saved record names its type, arguments, fields and focus when the type is not built in. A
+restart or a reopen starts the type's code again and gives it those. So does a handoff, which stops
+the code before the daemon takes its final copy, and starts it again if the handoff fails. Rows are
+not saved: the code draws them again. The daemon writes state format 11 only while an open or
+reopenable pane needs it, and an older daemon leaves such a file alone. The daemon refuses to hand
+over to one from before protocol 1.32 while it holds or can reopen such a pane, and names the panes.
 
 A pane remembers each group entry that began its work. The daemon appends each addition or
 retraction to a file beside its state file. State format 6 records how many bytes are committed

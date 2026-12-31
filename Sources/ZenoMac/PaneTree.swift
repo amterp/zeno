@@ -169,7 +169,7 @@ extension Roster.Pane {
     case .conversation(let target):
       canvas = nil
       conversation = ConversationGroup(target)
-    case .terminal, nil:
+    case .terminal, .rows, nil:
       canvas = nil
       conversation = nil
     }

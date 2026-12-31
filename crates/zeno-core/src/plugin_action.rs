@@ -196,7 +196,7 @@ impl ActionPaneKind {
             PaneKind::Terminal => Some(Self::Terminal),
             PaneKind::Canvas(_) => Some(Self::Canvas),
             PaneKind::Conversation(_) => Some(Self::Conversation),
-            PaneKind::Unknown => None,
+            PaneKind::Rows | PaneKind::Unknown => None,
         }
     }
 }

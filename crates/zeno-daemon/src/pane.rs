@@ -36,6 +36,7 @@ use crate::input::Receipt;
 use crate::kill::{group_in_session, kill_groups, kill_unowned_group};
 use crate::messages::Block;
 use crate::pane_screen::PaneScreen;
+use crate::pane_view::View;
 use crate::persist::Persister;
 use crate::process;
 use crate::program_resume;
@@ -430,6 +431,10 @@ impl Deref for PaneIo {
 }
 
 impl PaneIo {
+    pub(crate) fn pane_screen(&self) -> &Arc<PaneScreen> {
+        &self.screen
+    }
+
     pub(crate) fn program_resume(&self, reopening: bool) -> Option<program_resume::Record> {
         self.check_resume_launch();
         poison::lock(&self.program_resume, "daemon.pane.program_resume").record(reopening)
@@ -1249,6 +1254,8 @@ pub(crate) struct Pane {
     /// Tells this pane apart from a later pane given the same name.
     pub(crate) serial: u64,
     pub(crate) body: PaneBody,
+    /// Its type at work, when that is not one Zeno ships.
+    pub(crate) view: Option<Arc<View>>,
     /// Whether it was quiet before its parent closed (`persist::Pane::quiet_before_orphaned`).
     pub(crate) quiet_before_orphaned: Option<bool>,
     /// The person took it over after its parent closed
@@ -1261,14 +1268,72 @@ pub(crate) struct Pane {
 #[derive(Debug)]
 pub(crate) enum PaneBody {
     Terminal(Box<TerminalPane>),
+    Rows(Arc<PaneScreen>),
     Canvas(Arc<crate::canvas::Canvas>),
     Conversation,
+}
+
+/// A pane drawn on the terminal grid, as a surface showing it sees it, whatever draws there.
+#[derive(Debug, Clone)]
+pub(crate) enum OnGrid {
+    Program(Arc<PaneIo>),
+    Rows { screen: Arc<PaneScreen>, view: Arc<View> },
+}
+
+impl Deref for OnGrid {
+    type Target = PaneScreen;
+
+    fn deref(&self) -> &PaneScreen {
+        match self {
+            OnGrid::Program(io) => io,
+            OnGrid::Rows { screen, .. } => screen,
+        }
+    }
+}
+
+impl OnGrid {
+    /// Attaches a bridge to the pane, at `grid` when it says one.
+    pub(crate) fn attach(
+        &self,
+        bridge: Bridge,
+        grid: Option<Grid>,
+        takeover: bool,
+    ) -> Result<(), Refusal> {
+        match self {
+            OnGrid::Program(io) => io.attach(bridge, grid, takeover),
+            OnGrid::Rows { screen, view } => view.attach(screen, bridge, grid, takeover),
+        }
+    }
+
+    pub(crate) fn resize(&self, grid: Grid) {
+        match self {
+            OnGrid::Program(io) => io.resize(grid),
+            OnGrid::Rows { screen, view } => view.resize(screen, grid),
+        }
+    }
+
+    /// Applies what the app last said to the pane's terminal.
+    pub(crate) fn settle(&self, settled: &Settled) {
+        match self {
+            OnGrid::Program(io) => io.settle(settled),
+            OnGrid::Rows { screen, .. } => drop(screen.settle_screen(settled)),
+        }
+    }
 }
 
 impl PaneBody {
     pub(crate) fn terminal(&self) -> Option<&TerminalPane> {
         match self {
             Self::Terminal(terminal) => Some(terminal),
+            Self::Rows(_) | Self::Canvas(_) | Self::Conversation => None,
+        }
+    }
+
+    /// The screen the pane is drawn on, when it is drawn on the terminal grid.
+    pub(crate) fn screen(&self) -> Option<&Arc<PaneScreen>> {
+        match self {
+            Self::Terminal(terminal) => Some(terminal.io.pane_screen()),
+            Self::Rows(screen) => Some(screen),
             Self::Canvas(_) | Self::Conversation => None,
         }
     }
@@ -1276,14 +1341,14 @@ impl PaneBody {
     pub(crate) fn canvas(&self) -> Option<&Arc<crate::canvas::Canvas>> {
         match self {
             Self::Canvas(canvas) => Some(canvas),
-            Self::Terminal(_) | Self::Conversation => None,
+            Self::Terminal(_) | Self::Rows(_) | Self::Conversation => None,
         }
     }
 
     pub(crate) fn terminal_mut(&mut self) -> Option<&mut TerminalPane> {
         match self {
             Self::Terminal(terminal) => Some(terminal),
-            Self::Canvas(_) | Self::Conversation => None,
+            Self::Rows(_) | Self::Canvas(_) | Self::Conversation => None,
         }
     }
 }
@@ -1691,6 +1756,7 @@ impl Pane {
             serial,
             episodes: crate::episodes::Episodes::default(),
             quiet_before_orphaned: None,
+            view: None,
             kept_after_parent_closed: false,
             hidden_from: None,
             body: PaneBody::Terminal(Box::new(TerminalPane {
@@ -1735,9 +1801,35 @@ impl Pane {
         live_cwd(terminal.io.master.as_fd(), terminal.process)
     }
 
+    pub(crate) fn on_grid(&self) -> Option<OnGrid> {
+        match &self.body {
+            PaneBody::Terminal(terminal) => Some(OnGrid::Program(Arc::clone(&terminal.io))),
+            PaneBody::Rows(screen) => {
+                let view = self.view.as_ref().expect("a pane that holds rows has a type");
+                Some(OnGrid::Rows { screen: Arc::clone(screen), view: Arc::clone(view) })
+            }
+            PaneBody::Canvas(_) | PaneBody::Conversation => None,
+        }
+    }
+
+    /// Ends what is done for the pane as the session forgets it: its type's updates, and new
+    /// bridges and input.
+    pub(crate) fn mark_closed(&self) {
+        if let Some(view) = &self.view {
+            view.stop();
+        }
+        match &self.body {
+            PaneBody::Terminal(terminal) => terminal.io.mark_closed(),
+            PaneBody::Rows(screen) => screen.set_closed(),
+            PaneBody::Canvas(_) | PaneBody::Conversation => {}
+        }
+    }
+
     pub(crate) fn hang_up(self, reason: proto::DetachReason) {
-        if let PaneBody::Terminal(terminal) = self.body {
-            terminal.hang_up(&self.record.pane, reason);
+        match self.body {
+            PaneBody::Terminal(terminal) => terminal.hang_up(&self.record.pane, reason),
+            PaneBody::Rows(screen) => drop(screen.close(reason)),
+            PaneBody::Canvas(_) | PaneBody::Conversation => {}
         }
     }
 }

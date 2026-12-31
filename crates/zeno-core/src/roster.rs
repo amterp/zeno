@@ -290,6 +290,7 @@ fn roster_kind(pane: &Pane) -> PaneKind<crate::canvas::CanvasInfo> {
     match &pane.kind {
         PaneKind::Unknown => PaneKind::Unknown,
         PaneKind::Terminal => PaneKind::Terminal,
+        PaneKind::Rows => PaneKind::Rows,
         PaneKind::Canvas(canvas) => PaneKind::Canvas(canvas.info.clone()),
         PaneKind::Conversation(target) => PaneKind::Conversation(target.clone()),
     }

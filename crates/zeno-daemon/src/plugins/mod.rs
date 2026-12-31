@@ -14,7 +14,7 @@ mod exec;
 mod files;
 mod host;
 pub(crate) mod lua;
-pub(crate) use host::banner_answer;
+pub(crate) use host::{PluginClock, banner_answer};
 mod observe;
 mod pid;
 pub(crate) use zeno_lua::pane_events as pane_deltas;

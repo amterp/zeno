@@ -150,6 +150,7 @@ fn kind(record: &proto::Pane) -> Option<api::pane::Kind> {
     use api::pane::Kind;
     Some(match record.kind.as_ref()? {
         proto::pane::Kind::Terminal(_) => Kind::Terminal(api::Terminal {}),
+        proto::pane::Kind::Rows(_) => return None,
         proto::pane::Kind::Canvas(canvas) => Kind::Canvas(api::Canvas {
             revision: canvas.revision,
             kind: super::pane::canvas::public_kind(canvas.kind()).into(),

@@ -763,12 +763,11 @@ pub(crate) fn serve(
                 let started = starting.start();
                 locked().started(*starting, started)
             }
-            Handled::ReopenCanvas(starting) => {
+            Handled::Reopen(starting) => {
                 let _operation = shared.canvases.operation();
-                let document = shared.canvases.read(starting.name());
-                locked().reopen_canvas(*starting, document)
+                let document = starting.read(&shared.canvases);
+                locked().reopen_programless(*starting, document)
             }
-            Handled::ReopenConversation(starting) => locked().reopen_conversation(*starting),
             Handled::Read(reading) => reading.read(),
             Handled::Find(finding) => finding.find(),
             Handled::Capture(capturing) => capturing.capture(),

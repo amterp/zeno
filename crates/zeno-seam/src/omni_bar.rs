@@ -187,7 +187,7 @@ fn pick_of(pick: proto::PluginPick) -> Pick {
 fn state_word(pane: &RosterPane, state: Option<AgentState>) -> String {
     use zeno_core::mirror::backend::PaneKind;
     match pane.kind {
-        PaneKind::Canvas(_) | PaneKind::Conversation(_) => return String::new(),
+        PaneKind::Rows | PaneKind::Canvas(_) | PaneKind::Conversation(_) => return String::new(),
         PaneKind::Unknown => return "unknown".to_string(),
         PaneKind::Terminal => {}
     }

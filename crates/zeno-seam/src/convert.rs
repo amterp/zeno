@@ -402,6 +402,7 @@ fn roster_kind(
     Some(match kind {
         PaneKind::Unknown => return None,
         PaneKind::Terminal => Kind::Terminal(proto::Terminal {}),
+        PaneKind::Rows => Kind::Rows(proto::Rows {}),
         PaneKind::Canvas(canvas) => Kind::Canvas(canvas_info(canvas)),
         PaneKind::Conversation(target) => Kind::Conversation(proto::ConversationTarget {
             daemon: target.daemon.clone(),
