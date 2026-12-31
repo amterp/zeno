@@ -22,8 +22,8 @@ use crate::convert::map_to_lua;
 use crate::crew::StateId;
 use crate::diagnostics::slow_handler_threshold;
 use crate::host::{
-    BannerAnswer, ExecId, ExecResult, JsonMap, Kind, Observation, PanePlacement, PluginId,
-    PluginIdentity, ProcessEvent, ProcessId, Publication, SpawnExit, Subject, World, ending_of,
+    BannerAnswer, ExecId, ExecResult, JsonMap, Kind, Observation, PanePlacement, PluginIdentity,
+    ProcessEvent, ProcessId, Publication, SpawnExit, Subject, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
@@ -241,7 +241,7 @@ pub(crate) enum Begin {
 /// What an instance leaves for the runtime to carry on.
 pub(crate) enum Outgoing {
     Emitted {
-        from: PluginId,
+        from: StateId,
         observation: Observation,
         chain: u32,
         /// The linked machine's pane whose change it was emitted in answer to, and whether that
@@ -669,7 +669,7 @@ pub struct Instance {
     world: OnceCell<Arc<World>>,
     linked_batch: Option<LinkedBatch>,
     /// The piece of work in hand declared defaults for groups, which the runtime's owner publishes.
-    declared: bool,
+    pub(crate) declared: bool,
     local_fact_reports: Vec<Arc<zeno_api::Pane>>,
 }
 
@@ -838,6 +838,8 @@ impl Instance {
                 self.hear_answers(home.as_deref(), &answers, all);
                 self.settle();
             }
+            // A pane has none of these, and has taken its settings by now.
+            Task::CatchUp if self.pane.is_some() => {}
             Task::CatchUp => {
                 self.world.take();
                 self.deliver_held_endings();
@@ -977,16 +979,34 @@ impl Instance {
         let mut resynced = false;
         for observation in observations {
             if observation.kind == Kind::IntentEnded {
-                let mut observation = observation.clone();
-                let ended = self.take_in(&mut observation);
-                self.deliver_now(&observation);
-                while self.resume_one_awaiting(&observation, ended.as_ref()) {}
+                self.hear_ending(observation.clone());
             } else {
                 self.deliver_now(observation);
             }
             resynced |= observation.kind == Kind::Resync;
         }
         resynced
+    }
+
+    fn hear_ending(&mut self, mut observation: Observation) {
+        let operation = observation.body.get("operation").and_then(Json::as_str);
+        let Some(operation) = operation.map(str::to_string) else { return };
+        // The pane may have closed, or its code started, since the ending was sent here.
+        if !self.shared.takes_in(&operation) {
+            return;
+        }
+        let ended = self.take_in(&mut observation);
+        let told = match plugin::pane_of_operation(&operation) {
+            None => observation.clone(),
+            // The pane is gone, and nobody else gave the operation its name.
+            Some(_) if self.pane.is_none() => return,
+            Some(_) => {
+                let name = operation.split_once('/').map(|(_, name)| name).unwrap_or_default();
+                observation.clone().with("operation", name)
+            }
+        };
+        self.deliver_now(&told);
+        while self.resume_one_awaiting(&observation, ended.as_ref()) {}
     }
 
     /// What follows the listeners of one delivery: the watches they called for.
@@ -1344,7 +1364,7 @@ impl Instance {
             }
             self.emitted += 1;
             self.env.outbox.put(Outgoing::Emitted {
-                from: self.shared.id().clone(),
+                from: self.shared.state_id(),
                 observation,
                 chain: self.chain + 1,
                 linked: self
@@ -1466,7 +1486,10 @@ impl Instance {
         // Read before the state is locked, which is never held while the host answers.
         let about = if filtered { self.about(observation, subject_pane) } else { About::default() };
         let state = self.shared.state();
-        let turned_off = subject_pane.is_some() && !self.enabled_for(subject_pane, &state.settings);
+        let is_own_ending = self.pane.is_some() && observation.kind == Kind::IntentEnded;
+        let turned_off = subject_pane.is_some()
+            && !is_own_ending
+            && !self.enabled_for(subject_pane, &state.settings);
         let mut matching = Vec::new();
         for (at, listener) in state.listeners.iter().enumerate() {
             if !listener_hears(listener, observation, subject_pane, &about) {
@@ -1677,7 +1700,13 @@ impl Instance {
         func: &Function,
         args: impl IntoLuaMulti,
     ) -> Result<MultiValue, String> {
-        self.run_budgeted(handler, None, || func.call::<MultiValue>(args))
+        if self.pane.is_none() {
+            return self.run_budgeted(handler, None, || func.call::<MultiValue>(args));
+        }
+        self.transact(handler, false, |_| func.call::<MultiValue>(args)).map_err(|fault| {
+            self.say_in_pane(&fault);
+            fault.into_text()
+        })
     }
 
     fn begin_handler(&self, handler: &Handler, suspending: Option<Suspending>) {
@@ -1798,7 +1827,7 @@ impl Instance {
         // Its breaker hears of a success once the run has ended, and a pane's once all that
         // followed from the handler has.
         let settles_later = match handler {
-            Handler::Pane { .. } => true,
+            _ if self.pane.is_some() => true,
             Handler::LinkLoader(_) => failure.is_none(),
             _ => false,
         };

@@ -18,19 +18,19 @@ use crate::bench::Bench;
 
 /// What the pane holds, as the daemon keeps it.
 #[derive(Default)]
-struct Shown {
-    fields: Json,
-    focus: Option<String>,
-    title: Option<String>,
-    notice: Option<String>,
-    fault: Option<String>,
-    events: Vec<(String, Json)>,
-    updates: usize,
-    gone: bool,
+pub(crate) struct Shown {
+    pub(crate) fields: Json,
+    pub(crate) focus: Option<String>,
+    pub(crate) title: Option<String>,
+    pub(crate) notice: Option<String>,
+    pub(crate) fault: Option<String>,
+    pub(crate) events: Vec<(String, Json)>,
+    pub(crate) updates: usize,
+    pub(crate) gone: bool,
 }
 
 #[derive(Default)]
-struct Recorder(Mutex<Shown>);
+pub(crate) struct Recorder(pub(crate) Mutex<Shown>);
 
 impl Sink for Recorder {
     fn update(&self, update: Update) -> bool {
@@ -58,66 +58,71 @@ impl Sink for Recorder {
 }
 
 /// A pane with a type's code running in it.
-struct Typed {
-    bench: Bench,
-    pane: FixturePane,
-    code: PaneCode,
-    shown: Arc<Recorder>,
+pub(crate) struct Typed {
+    pub(crate) bench: Bench,
+    pub(crate) pane: FixturePane,
+    pub(crate) code: PaneCode,
+    pub(crate) shown: Arc<Recorder>,
 }
 
-fn source(files: &[(&str, &str)]) -> PluginSource {
+pub(crate) fn source(files: &[(&str, &str)]) -> PluginSource {
     let manifest = "name = \"shells\"\napi = \"0.13\"\n";
     PluginSource::in_memory(manifest, files, Layer::Local).unwrap()
 }
 
-fn object(value: Json) -> JsonMap {
+pub(crate) fn object(value: Json) -> JsonMap {
     let Json::Object(map) = value else { panic!("{value} is no table of names") };
     map
 }
 
 impl Typed {
-    fn new(text: &str) -> Typed {
+    pub(crate) fn new(text: &str) -> Typed {
         Typed::with(text, json!({}), json!({}))
     }
 
-    fn with(text: &str, args: Json, saved: Json) -> Typed {
+    pub(crate) fn with(text: &str, args: Json, saved: Json) -> Typed {
         Typed::in_bench(Bench::new(), text, args, saved)
     }
 
-    fn within(limits: Limits, text: &str) -> Typed {
+    pub(crate) fn within(limits: Limits, text: &str) -> Typed {
         Typed::in_bench(Bench::with(limits, MemoryStore::new()), text, json!({}), json!({}))
     }
 
-    fn in_bench(mut bench: Bench, text: &str, args: Json, saved: Json) -> Typed {
+    pub(crate) fn in_bench(mut bench: Bench, text: &str, args: Json, saved: Json) -> Typed {
         bench.load(&[source(&[("init.lua", ""), ("panes/it.lua", text)])]);
         let pane = bench.pane("shell");
         let (code, shown) = start(&bench, &pane, args, saved);
         Typed { bench, pane, code, shown }
     }
 
-    fn shown(&self) -> MutexGuard<'_, Shown> {
+    pub(crate) fn shown(&self) -> MutexGuard<'_, Shown> {
         self.shown.0.lock().unwrap()
     }
 
     /// Presses a key, which takes away what the type told the person before, and gives what it
     /// tells them now.
-    fn key(&self, chord: &str) -> Option<String> {
+    pub(crate) fn key(&self, chord: &str) -> Option<String> {
         self.shown().notice = None;
         self.code.tell(Told::Key { chord: chord.to_string() });
         self.shown().notice.clone()
     }
 
-    fn fields(&self) -> Json {
+    pub(crate) fn fields(&self) -> Json {
         self.shown().fields.clone()
     }
 
-    fn fault(&self) -> Option<String> {
+    pub(crate) fn fault(&self) -> Option<String> {
         self.shown().fault.clone()
     }
 }
 
 /// Starts the plugin's one type in `pane`.
-fn start(bench: &Bench, pane: &FixturePane, args: Json, saved: Json) -> (PaneCode, Arc<Recorder>) {
+pub(crate) fn start(
+    bench: &Bench,
+    pane: &FixturePane,
+    args: Json,
+    saved: Json,
+) -> (PaneCode, Arc<Recorder>) {
     let types = bench.runtime.pane_types().expect("every type has been read");
     let read = types[0].read.as_ref();
     let code = types[0].code.as_ref().unwrap_or_else(|| panic!("{:?}", read.err()));

@@ -290,7 +290,9 @@ opening waits for it. `pane call` is a recorded verb, and a plugin gets 20 verbs
 again for each pane, which would have registered its listeners and timers twice. A type shares code
 with its plugin through `require`. It may call `zeno.on` in `open`, and `zeno.after`, `zeno.every`,
 `zeno.exec` and `zeno.spawn` in any handler, and all of them end with the pane. `zeno.action`,
-`zeno.command`, `zeno.schedule` and `zeno.watch` belong to `init.lua` and raise.
+`zeno.command`, `zeno.link_rule`, `zeno.group_defaults`, `zeno.schedule`, `zeno.watch` and
+`zeno.ui.overlay` belong to `init.lua` and raise, as does a post's `track_reply`, whose answer may come
+once the pane has closed. A pane's `zeno.emit` reaches `init.lua` and the plugin's other panes.
 
 ## 5. Rows
 

@@ -20,6 +20,7 @@ mod link_rules;
 mod loading;
 mod pacing;
 mod pane_code;
+mod pane_events;
 mod pane_types;
 mod pane_verbs;
 mod prompts;

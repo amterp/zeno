@@ -37,7 +37,7 @@ use crate::host::{
     Clock, Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
     JsonMap, Kind, NewPaneType, Observation, Pane, PanePlacement, PaneRead, PluginId,
     PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Settings, Side, Subject,
-    Tone, TurnBy, World, caps, pane_facts,
+    Tone, TurnBy, Wanted, World, caps, pane_facts,
 };
 use crate::instance::{Outbox, Task, Work};
 use crate::loader::PluginSource;
@@ -131,6 +131,10 @@ pub(crate) struct Env {
     /// Moved each time a plugin's actions or its defaults for groups may have changed.
     pub(crate) action_revision: AtomicU64,
     pub(crate) group_defaults_revision: AtomicU64,
+    /// Moved when a pane's code begins to listen for events.
+    pub(crate) listening_revision: AtomicU64,
+    /// The states that run a type in a pane.
+    panes: Mutex<BTreeMap<StateId, Weak<Shared>>>,
     /// Every store in memory, for the limit on all of them together.
     stores: Mutex<Vec<Weak<SharedStore>>>,
     limits: Mutex<Limits>,
@@ -283,6 +287,8 @@ impl Env {
             last_prompt,
             action_revision: AtomicU64::new(0),
             group_defaults_revision: AtomicU64::new(0),
+            listening_revision: AtomicU64::new(0),
+            panes: Mutex::default(),
             stores: Mutex::default(),
             limits: Mutex::new(limits),
             settings: Mutex::default(),
@@ -299,6 +305,28 @@ impl Env {
         if let Some(crew) = self.crew.upgrade() {
             crew.add(id, seat);
         }
+    }
+
+    /// Counts `shared` among the states that run a type in a pane, for as long as it runs.
+    pub(crate) fn add_pane(&self, shared: &Arc<Shared>) {
+        let mut panes = poison::lock(&self.panes, "plugin.panes");
+        panes.insert(shared.state_id(), Arc::downgrade(shared));
+    }
+
+    /// The states that run a type in a pane now.
+    pub(crate) fn panes(&self) -> Vec<Arc<Shared>> {
+        let mut panes = poison::lock(&self.panes, "plugin.panes");
+        let mut running = Vec::with_capacity(panes.len());
+        panes.retain(|_, shared| {
+            let shared = shared.upgrade().filter(|shared| !shared.gate.is_left_behind());
+            running.extend(shared.clone());
+            shared.is_some()
+        });
+        running
+    }
+
+    pub(crate) fn pane_state(&self, id: StateId) -> Option<Arc<Shared>> {
+        poison::lock(&self.panes, "plugin.panes").get(&id)?.upgrade()
     }
 
     /// Has a state do `task`, unless the runtime is gone.
@@ -491,6 +519,21 @@ pub(crate) struct Listener {
     pub(crate) breaker: Breaker,
 }
 
+impl Listener {
+    /// Adds the kinds of events the listener hears.
+    pub(crate) fn wants(&self, wanted: &mut Wanted) {
+        for kind in Kind::NAMED {
+            if self.pattern.matches(kind.name()) {
+                wanted.add(*kind);
+            }
+        }
+        if self.pattern.hears_plugins() {
+            wanted.add(Kind::Plugin);
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct Ticker {
     pub(crate) id: u64,
     /// When it is next due, on the monotonic clock.
@@ -651,13 +694,6 @@ pub(crate) struct State {
     pub(crate) hearing: Hearing,
     /// What `zeno.emit` queued for the other plugins.
     pub(crate) emitted: Vec<Observation>,
-}
-
-impl State {
-    /// The number of the timer made last.
-    pub(crate) fn last_ticker(&self) -> u64 {
-        self.next_ticker
-    }
 }
 
 /// What a Lua state runs of its plugin.
@@ -939,6 +975,21 @@ impl Shared {
         self.pane().map_or_else(|| name.to_string(), |pane| format!("view:{}/{name}", pane.pane))
     }
 
+    /// Whether the end of `operation` is for this state to take in: a pane's own, and for the
+    /// plugin's `init.lua` any that no pane's code is left to hear of.
+    pub(crate) fn takes_in(&self, operation: &str) -> bool {
+        let caller = pane_of_operation(operation);
+        match (self.pane(), caller) {
+            (Some(own), Some(caller)) => own.pane == caller,
+            (Some(_), None) => false,
+            (None, None) => true,
+            (None, Some(caller)) => !self.env.panes().iter().any(|state| {
+                state.identity == self.identity
+                    && state.pane().is_some_and(|pane| pane.pane == caller)
+            }),
+        }
+    }
+
     /// Takes back what the plugin shows for as long as its `init.lua` runs: its cards and its
     /// records.
     pub(crate) fn withdraw(&self) {
@@ -1059,16 +1110,14 @@ impl Shared {
         if !observation.to.as_ref().is_none_or(|to| to.is_for(&self.identity)) {
             return false;
         }
+        if observation.kind == Kind::IntentEnded {
+            let operation = observation.body.get("operation").and_then(Json::as_str);
+            return operation.is_some_and(|operation| self.takes_in(operation));
+        }
         // What the plugin keeps for a pane, and what waits for an ending, follow these.
-        let kept_by = [
-            Kind::PaneOpened,
-            Kind::PaneClosed,
-            Kind::PaneForgotten,
-            Kind::Resync,
-            Kind::IntentEnded,
-        ];
+        let kept_by = [Kind::PaneOpened, Kind::PaneClosed, Kind::PaneForgotten, Kind::Resync];
         let state = self.state();
-        kept_by.contains(&observation.kind)
+        (self.pane().is_none() && kept_by.contains(&observation.kind))
             || !state.watches.is_empty()
             || state.listeners.iter().any(|each| each.pattern.matches(observation.kind_name()))
     }
@@ -2021,7 +2070,51 @@ fn listener_pattern(what: &str, kind: &str) -> mlua::Result<Pattern> {
     }
 }
 
+/// The pane whose code gave an operation its name, unless a plugin's `init.lua` did
+/// ([`Shared::operation`]).
+pub(crate) fn pane_of_operation(operation: &str) -> Option<&str> {
+    Some(operation.strip_prefix("view:")?.split_once('/')?.0)
+}
+
+/// What only a plugin's `init.lua` may do, since it holds for as long as the plugin runs and a
+/// pane may close at any time.
+const ONLY_IN_INIT: [(&str, &str); 13] = [
+    ("action", "zeno.action"),
+    ("again", "zeno.again"),
+    ("command", "zeno.command"),
+    ("group_defaults", "zeno.group_defaults"),
+    ("link_rule", "zeno.link_rule"),
+    ("put_overlay", "zeno.ui.overlay"),
+    ("remove_overlay", "zeno.ui.remove_overlay"),
+    ("respond_overlay", "zeno.ui.respond"),
+    ("schedule", "zeno.schedule"),
+    ("scheduled", "zeno.scheduled"),
+    ("unschedule", "zeno.unschedule"),
+    ("watch", "zeno.watch"),
+    ("watch_run", "zeno.watch"),
+];
+
+fn refuse_in_a_pane(lua: &Lua, raw: &Table) -> mlua::Result<()> {
+    for (name, what) in ONLY_IN_INIT {
+        let refusing = located(lua, move |_, _: MultiValue| {
+            Err::<(), _>(wrong(format!(
+                "{what} belongs to init.lua, which runs once for the plugin: a pane that wants it \
+                 done can `zeno.emit` an event that init.lua listens for"
+            )))
+        })?;
+        raw.set(name, refusing)?;
+    }
+    Ok(())
+}
+
 fn registering(shared: &Shared, what: &str) -> mlua::Result<()> {
+    if let Some(pane) = shared.pane() {
+        return if pane.is_opening() {
+            Ok(())
+        } else {
+            Err(wrong(format!("{what} is called in the type's `open`, and nowhere else")))
+        };
+    }
     if shared.state().phase == Phase::Loading {
         Ok(())
     } else {
@@ -3007,6 +3100,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     let raw = raw_table(&lua, shared)?;
     if let Some(pane) = shared.pane() {
         pane_run::register_view(&lua, &raw, pane)?;
+        refuse_in_a_pane(&lua, &raw)?;
     }
     if !matches!(shared.role, Role::Plugin) {
         crate::pane_type::refuse_while_read(&lua, &raw, shared)?;
@@ -3519,7 +3613,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             name,
             located(lua, move |lua, (length, func): (Value, Value)| {
                 let what = format!("zeno.{name}");
-                if repeating {
+                if repeating && this.pane().is_none() {
                     registering(&this, &what)?;
                 }
                 let length = duration_arg(&what, &length)?;
@@ -3990,6 +4084,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let retry = opts.retry()?;
             let data = opts.data()?;
             let track_reply = name == "post" && opts.flag("track_reply")?;
+            if track_reply && this.pane().is_some() {
+                return Err(wrong(format!(
+                    "{what}: `track_reply` belongs to init.lua: the answer may come once the pane \
+                     has closed"
+                )));
+            }
             let now_ms = this.env.clock.now_ms();
             let mut intent = intent_from(&name, pane, &mut opts, now_ms)?;
             opts.done()?;

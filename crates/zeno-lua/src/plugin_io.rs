@@ -7,6 +7,7 @@ use mlua::{Function, Lua, Table, Value};
 use crate::host::{
     DEFAULT_EXEC_CONCURRENCY, DEFAULT_EXEC_OUTPUT_BYTES, DEFAULT_EXEC_TIMEOUT, Exec, ExecId,
     ExecResult, IoFailure, MAX_EXEC_OUTPUT_BYTES, MAX_EXEC_STDIN_BYTES, MAX_EXEC_TIMEOUT,
+    PANE_EXEC_CONCURRENCY,
 };
 use crate::plugin::{Shared, located};
 use crate::prompt::MOST_WAITING;
@@ -29,7 +30,8 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
                 None => lua.create_table()?,
             };
             let (timeout, concurrency) = exec_settings(shared.state().settings.for_pane(None));
-            let (exec, callback) = exec_of(argv, &opts, timeout, concurrency)?;
+            let (mut exec, callback) = exec_of(argv, &opts, timeout, concurrency)?;
+            exec.state_concurrency = shared.pane().map(|_| PANE_EXEC_CONCURRENCY);
             let waits = callback.is_none();
             let callback =
                 callback.map(|function| ExecCallback { function, at: crate::plugin::caller(lua) });

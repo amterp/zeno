@@ -1455,8 +1455,9 @@ impl Runtime {
             let previous = before.plugins.get(id.as_str());
             let current = settings.plugins.get(id.as_str());
             if previous == current {
-                if let Some(loaded) = &self.slots[index].loaded {
-                    loaded.shared.give_placements(settings.pane_placements.clone());
+                let states = self.panes_of(index).chain(self.state_of(index));
+                for shared in states {
+                    shared.give_placements(settings.pane_placements.clone());
                 }
                 continue;
             }
@@ -1476,7 +1477,11 @@ impl Runtime {
             });
             match (settled, told) {
                 (Ok(settled), Some(loaded)) if settled.enabled_for(None) => {
-                    loaded.shared.give_settings(settled);
+                    loaded.shared.give_settings(settled.clone());
+                    for shared in self.panes_of(index) {
+                        shared.give_settings(settled.clone());
+                        self.post(shared.state_id(), Lane::Event, Task::CatchUp);
+                    }
                 }
                 _ => {
                     if let Some(loaded) = &self.slots[index].loaded {
@@ -1494,6 +1499,16 @@ impl Runtime {
             }
         }
         self.catch_up();
+    }
+
+    fn state_of(&self, index: usize) -> Option<Arc<Shared>> {
+        self.slots[index].loaded.as_ref().map(|loaded| Arc::clone(&loaded.shared))
+    }
+
+    /// The states that run a type of the plugin at `index` in a pane.
+    fn panes_of(&self, index: usize) -> impl Iterator<Item = Arc<Shared>> {
+        let plugin = self.slots[index].source.identity();
+        self.env.panes().into_iter().filter(move |shared| *shared.identity() == plugin)
     }
 
     /// Has every plugin hear what waited for it: endings held for panes it is on for now, answers
@@ -1530,6 +1545,15 @@ impl Runtime {
         }
     }
 
+    /// Gives each pane whose type runs the work `task` makes for it.
+    fn post_to_panes(&self, task: impl Fn(&Shared) -> Option<(Lane, Task)>) {
+        for shared in self.env.panes() {
+            if let Some((lane, task)) = task(&shared) {
+                self.post(shared.state_id(), lane, task);
+            }
+        }
+    }
+
     /// Carries on what the plugins left for others, until they leave nothing more. A crew with
     /// threads says when there is something to carry on.
     pub fn tend(&mut self) {
@@ -1537,13 +1561,19 @@ impl Runtime {
             match outgoing {
                 Outgoing::Emitted { from, observation, chain, linked } => {
                     let change = linked.map(|(pane, closed)| self.linked_change(pane, closed));
+                    let emitted = || {
+                        let observation = observation.clone();
+                        let linked = change.as_ref().map(Self::linked_batch);
+                        (Lane::Event, Task::Emitted { observation, chain, linked })
+                    };
                     self.post_to_each(|_, slot| {
                         let shared = &slot.loaded.as_ref()?.shared;
-                        (*slot.source.id() != from && shared.has_use_for(&observation)).then(|| {
-                            let observation = observation.clone();
-                            let linked = change.as_ref().map(Self::linked_batch);
-                            (Lane::Event, Task::Emitted { observation, chain, linked })
-                        })
+                        (shared.state_id() != from && shared.has_use_for(&observation))
+                            .then(emitted)
+                    });
+                    self.post_to_panes(|shared| {
+                        (shared.state_id() != from && shared.has_use_for(&observation))
+                            .then(emitted)
                     });
                 }
                 Outgoing::Finished { run, ran } => self.run_finished(run, ran),
@@ -1650,10 +1680,9 @@ impl Runtime {
     /// Has one plugin that missed events judge everything again.
     fn resync_one(&mut self, state: StateId, dropped: u64) {
         let holds = |slot: &&Slot| slot.loaded.as_ref().is_some_and(|l| l.id == state);
-        let Some(identity) = self.slots.iter().find(holds).map(|slot| slot.source.identity())
-        else {
-            return;
-        };
+        let plugin = self.slots.iter().find(holds).map(|slot| slot.source.identity());
+        let of_pane = || self.env.pane_state(state).map(|shared| shared.identity().clone());
+        let Some(identity) = plugin.or_else(of_pane) else { return };
         self.env.log(
             LogLevel::Warn,
             "plugin.events.dropped",
@@ -2018,13 +2047,14 @@ impl Runtime {
             Some(self.linked_change(pane, event.kind == Kind::PaneClosed))
         });
         let observations: Arc<[Observation]> = observations.into();
-        self.post_to_each(|_, slot| {
-            let shared = &slot.loaded.as_ref()?.shared;
+        let batch_for = |shared: &Shared| {
             observations.iter().any(|event| shared.has_use_for(event)).then(|| {
                 let linked = linked.as_ref().map(Self::linked_batch);
                 (Lane::Event, Task::Batch { observations: Arc::clone(&observations), linked })
             })
-        });
+        };
+        self.post_to_each(|_, slot| batch_for(&slot.loaded.as_ref()?.shared));
+        self.post_to_panes(batch_for);
         self.end_ephemeral_after(&observations);
         if resynced
             && self
@@ -2303,15 +2333,19 @@ impl Runtime {
 
     /// Has the states that are stuck change nothing more until [`Runtime::resume`].
     fn hold(&self, stuck: &[StateId], reason: &'static str) {
-        let loaded = self.slots.iter().filter_map(|slot| slot.loaded.as_ref());
-        for loaded in loaded.filter(|loaded| stuck.contains(&loaded.id)) {
-            loaded.shared.gate.hold();
-            loaded.shared.cancel_io(reason);
+        let plugins = self.slots.iter().filter_map(|slot| slot.loaded.as_ref());
+        let plugins = plugins.map(|loaded| Arc::clone(&loaded.shared));
+        for shared in plugins.chain(self.env.panes()) {
+            if !stuck.contains(&shared.state_id()) {
+                continue;
+            }
+            shared.gate.hold();
+            shared.cancel_io(reason);
             self.env.log(
                 LogLevel::Warn,
                 "plugin.stuck",
                 fields([
-                    ("plugin", loaded.shared.id().to_string()),
+                    ("plugin", shared.id().to_string()),
                     (
                         "impact",
                         "the daemon stops or hands over without waiting for its handler, and \
@@ -2348,8 +2382,9 @@ impl Runtime {
         finished
     }
 
-    fn starter_of(&self, id: ProgramId) -> Option<&Loaded> {
-        self.running().find(|loaded| loaded.id == id.state)
+    fn starter_of(&self, id: ProgramId) -> Option<Arc<Shared>> {
+        let plugin = self.running().find(|loaded| loaded.id == id.state);
+        plugin.map(|loaded| Arc::clone(&loaded.shared)).or_else(|| self.env.pane_state(id.state))
     }
 
     pub fn waiting_process_runs(&self) -> impl Iterator<Item = u64> + '_ {
@@ -2360,9 +2395,9 @@ impl Runtime {
         if self.quiesced {
             return;
         }
-        let Some(loaded) = self.starter_of(id) else { return };
+        let Some(starter) = self.starter_of(id) else { return };
         // One with no callback is awaited by a run.
-        let awaited = match loaded.shared.state().execs.get(&id) {
+        let awaited = match starter.state().execs.get(&id) {
             Some(callback) => callback.is_none(),
             None => return,
         };
@@ -2379,8 +2414,8 @@ impl Runtime {
             return;
         }
         let id = event.id();
-        let known = self.starter_of(id).is_some_and(|loaded| {
-            let state = loaded.shared.state();
+        let known = self.starter_of(id).is_some_and(|starter| {
+            let state = starter.state();
             match &event {
                 ProcessEvent::PidExited(..) => state.pid_watches.contains_key(&id),
                 ProcessEvent::SpawnStarted(..)
@@ -2400,8 +2435,8 @@ impl Runtime {
     /// Has the plugin that started the process `id` take what the host holds of it.
     pub fn process_ready(&mut self, id: ProcessId) {
         let starter = if self.quiesced { None } else { self.starter_of(id) };
-        let awaited = starter.and_then(|loaded| {
-            loaded.shared.state().spawns.get(&id).map(|spawn| spawn.start_handle.is_some())
+        let awaited = starter.and_then(|starter| {
+            starter.state().spawns.get(&id).map(|spawn| spawn.start_handle.is_some())
         });
         match awaited {
             Some(awaited) => {
@@ -2418,6 +2453,9 @@ impl Runtime {
         self.quiesced = false;
         for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
             loaded.shared.gate.let_go_on();
+        }
+        for shared in self.env.panes() {
+            shared.gate.let_go_on();
         }
         self.crew.resume();
         self.post_to_each(|_, _| Some((Lane::Event, Task::Resume)));
@@ -2457,6 +2495,10 @@ impl Runtime {
     /// What another thread sets to stop plugins' handlers while this runtime runs them.
     pub fn use_interrupts(&mut self, interrupts: Arc<Interrupts>) {
         self.env.set_interrupts(interrupts);
+    }
+
+    pub fn listening_revision(&self) -> u64 {
+        self.env.listening_revision.load(Ordering::SeqCst)
     }
 
     pub fn group_defaults_revision(&self) -> u64 {
@@ -2592,16 +2634,10 @@ impl Runtime {
                     }
                 }
             }
-            for listener in &state.listeners {
-                for kind in Kind::NAMED {
-                    if listener.pattern.matches(kind.name()) {
-                        wanted.add(*kind);
-                    }
-                }
-                if listener.pattern.hears_plugins() {
-                    wanted.add(Kind::Plugin);
-                }
-            }
+            state.listeners.iter().for_each(|listener| listener.wants(&mut wanted));
+        }
+        for shared in self.env.panes() {
+            shared.state().listeners.iter().for_each(|listener| listener.wants(&mut wanted));
         }
         wanted
     }

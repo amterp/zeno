@@ -8,6 +8,7 @@
 //! nothing has left the state.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use mlua::{Function, Lua, MultiValue, Table, Value};
@@ -24,7 +25,7 @@ use crate::host::{Json, JsonMap};
 use crate::instance::{Fault, Handler, Instance, Task};
 use crate::pane_code::{Answer, Behavior, CallEnd, Emitted, Sink, Told, Update};
 use crate::pane_type::{self, Functions};
-use crate::plugin::{self, Role, Shared, located};
+use crate::plugin::{self, Role, Shared, Ticker, located};
 use crate::runtime::describe;
 
 /// How often `changed` may set fields that `changed` then runs for again.
@@ -70,6 +71,7 @@ impl TypeCode {
         };
         let shared = Arc::new(self.plugin.beside(id, Role::Pane(Arc::new(pane))));
         let made = Arc::clone(&shared);
+        env.add_pane(&shared);
         env.add(id, Seat::ToMake(Box::new(move || make(&made))));
         PaneCode { shared }
     }
@@ -121,6 +123,8 @@ struct Held {
     events: Vec<Emitted>,
     /// What else goes out once the handler is kept, in order.
     notes: Vec<Note>,
+    /// Set while `open` runs.
+    opening: bool,
     /// The panes that this handler opens.
     opened: Vec<String>,
     /// Set while a function runs that only says something of the pane, and may not change it.
@@ -145,6 +149,10 @@ impl PaneShared {
         let pane = Minter::new(Mint::Drawn).pane().to_string();
         self.changing()?.opened.push(pane.clone());
         Ok(pane)
+    }
+
+    pub(crate) fn is_opening(&self) -> bool {
+        self.held().opening
     }
 
     /// Whether the handler that runs has opened `pane`.
@@ -435,7 +443,7 @@ struct Before {
     fields: JsonMap,
     focus: Option<String>,
     scratch: Vec<(Value, Value)>,
-    last_timer: u64,
+    timers: Vec<Ticker>,
 }
 
 impl Before {
@@ -445,7 +453,7 @@ impl Before {
             fields: held.fields.clone(),
             focus: held.focus.clone(),
             scratch: run.scratch.pairs().collect::<mlua::Result<_>>()?,
-            last_timer: shared.state().last_ticker(),
+            timers: shared.state().tickers.clone(),
         })
     }
 
@@ -458,7 +466,7 @@ impl Before {
             held.notes.clear();
             held.opened.clear();
         }
-        shared.state().tickers.retain(|ticker| ticker.id <= self.last_timer);
+        shared.state().tickers = self.timers;
         let now: Vec<(Value, Value)> = run.scratch.pairs().collect::<mlua::Result<_>>()?;
         for (key, _) in now {
             run.scratch.raw_set(key, Value::Nil)?;
@@ -522,13 +530,20 @@ impl Instance {
         run.fields = saved;
         run.focus = focus;
         let open = run.functions.open.clone();
+        let pane = Arc::clone(&run.shared);
         if !dropped.is_empty() {
             self.log_dropped_fields(&dropped);
         }
         let handler = Handler::of_pane("open".to_string(), open.as_ref());
         let lua = self.lua.clone();
         let opened = self.transact(&handler, true, |view| match &open {
-            Some(open) => open.call((view, map_to_lua(&lua, args)?)),
+            Some(open) => {
+                let args = map_to_lua(&lua, args)?;
+                pane.held().opening = true;
+                let opened = open.call((view, args));
+                pane.held().opening = false;
+                opened
+            }
             None => Ok(MultiValue::new()),
         });
         // Its fields may be half set, and any other handler would save them so.
@@ -536,6 +551,9 @@ impl Instance {
             && let Some(why) = fault.said()
         {
             self.stop_pane(why);
+        } else if !self.shared.state().listeners.is_empty() {
+            self.env.listening_revision.fetch_add(1, Ordering::SeqCst);
+            self.declared = true;
         }
     }
 
@@ -580,7 +598,7 @@ impl Instance {
         handler.breaker(&mut self.shared.state()).is_some_and(|breaker| breaker.is_disabled())
     }
 
-    fn say_in_pane(&self, fault: &Fault) {
+    pub(crate) fn say_in_pane(&self, fault: &Fault) {
         if let (Some(run), Some(said)) = (&self.pane, fault.said()) {
             run.shared.sink.update(Update { notice: Some(said), ..Update::default() });
         }

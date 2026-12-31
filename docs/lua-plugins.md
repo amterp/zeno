@@ -666,11 +666,22 @@ Then `title(view)` gives the pane's title. It may read and not change anything.
 **A handler and all that follows from it are kept or undone together.** What it sends goes out only once it has
 ended well: its events, `zeno.emit`, records, tags, decorations, and every verb. If any of it raises, the
 fields, the focus and the entries of `scratch` go back to what they were, and nothing is sent. The plugin's store,
-the log, and a table inside `scratch` that was changed in place are not undone.
+the log, a program that was started, and a table inside `scratch` that was changed in place are not undone.
 
 So a verb called in a pane returns only its `operation`. The daemon has not seen the call yet, so reading
 `submission` or `outcome` raises and says so. An operation's name belongs to the pane: two panes of a type may
-use the same one.
+use the same one, and `intent.ended` tells each only of its own calls.
+
+**What a pane listens for, times and starts ends with it.** `open` may call `zeno.on`, and any of the type's
+functions may call `zeno.after`, `zeno.every`, and `zeno.exec` and `zeno.spawn` with callbacks. Those functions are
+handlers like the others, so `changed` and `title` follow them, and one that fails is undone and said in the pane. A
+pane runs two of its programs from `zeno.exec` at a time. `zeno.emit` reaches `init.lua` and the plugin's other
+panes, and not the pane that sent it. `init.lua` runs once for the plugin, so what holds for as long as the plugin runs
+belongs there and raises in a pane: `zeno.action`, `zeno.command`, `zeno.link_rule`, `zeno.group_defaults`,
+`zeno.schedule`, `zeno.watch`, `zeno.ui.overlay` and a post's `track_reply`.
+
+A change of the plugin's settings loads it again, its panes too, unless its `init.lua` listens for
+`config.changed`. Its types may then listen for it as well, and must if they keep something made from a setting.
 
 **A failure is said in the pane.** One in a key's function shows until the next key. If `open` fails, by
 `view:fail` too, the type stops at once, because its fields may be half set. A function that keeps failing is turned
