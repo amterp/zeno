@@ -658,17 +658,19 @@ impl View {
             held.focus = focus;
             changed = true;
         }
-        if let (Some(frame), Some(screen)) = (frame, &self.screen) {
+        let drawn = frame.filter(|_| self.screen.is_some());
+        let says = drawn.is_some() || notice.is_some();
+        if let Some(frame) = drawn {
             held.drawing.set_frame(frame);
             held.fault = None;
-            held.show_said();
-            held.drawing.draw(screen);
         }
-        self.tell_takes_text(&mut held);
         if notice.is_some() {
             held.notice = notice;
+        }
+        if says {
             self.say(&mut held);
         }
+        self.tell_takes_text(&mut held);
         // Under the lock, so that the titles of two updates arrive in the order they were applied.
         if let Some(title) = title {
             self.reports.send(self.serial, Reported::Title(title));
@@ -824,10 +826,13 @@ impl View {
     }
 }
 
-/// Whether an event is a key somebody pressed, or bound to text of their own.
+/// Whether an event is a key somebody pressed, or bound to text of their own, or a `pane send`,
+/// whose sender would read an old notice as the answer.
 fn presses(event: &Event) -> bool {
     match event {
-        Event::TypeKey(_) | Event::Perform(input_event::Perform { action: Some(_), .. }) => true,
+        Event::TypeKey(_)
+        | Event::Send(_)
+        | Event::Perform(input_event::Perform { action: Some(_), .. }) => true,
         Event::Key(key) => key.action() != proto::KeyAction::Release,
         _ => false,
     }
