@@ -201,7 +201,9 @@ fn warnings_of(file: &str, text: &str, declaration: &Declaration) -> Vec<String>
 
 /// What Zeno's default keymap does with `chord`, which it is asked about before a pane's type.
 fn use_of_key(chord: Chord) -> Option<String> {
-    let action = Bindings::default().all().find(|(_, bound)| *bound == Some(chord));
+    let action = Bindings::default()
+        .all()
+        .find(|(action, bound)| *bound == Some(chord) && action.hides_chord_from_panes());
     let action = action.map(|(action, _)| format!("`{}`", action.catalog_id()));
     action.or_else(|| {
         let edits = TEXT_EDITING
