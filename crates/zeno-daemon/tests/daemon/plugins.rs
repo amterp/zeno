@@ -1108,6 +1108,8 @@ end
 zeno.on("msg.holding", function(ev)
   local held = ev.holding
   if ev.member ~= "worker" or not held or not held.revision or zeno.store:get("guard") then return end
+  -- The ring moves the revision once more.
+  if held.wake ~= "rung" then return end
   zeno.store:set("guard", { group = held.group, member = held.member, first = held.first,
     revision = held.revision })
 end)
