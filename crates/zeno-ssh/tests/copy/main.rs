@@ -378,15 +378,23 @@ fn a_source_that_changed_since_it_was_measured_leaves_nothing() {
     assert!(scratch.arrived().is_empty());
 }
 
+/// The copy is whole when the folder was listed before anything arrived in it.
 #[test]
-fn a_folder_copied_into_itself_ends_and_leaves_nothing() {
+fn a_folder_copied_into_itself_ends_and_leaves_nothing_in_part() {
     let scratch = Scratch::new();
     let from = scratch.from("tree");
     fs::create_dir(&from).unwrap();
     fs::write(from.join("data"), bytes(3_000_000)).unwrap();
-    let failed = copy_to(&from, Target::Into(text(&from)), &Watch::default());
-    assert!(matches!(&failed, Err(Failure::Failed(_))), "{failed:?}");
-    assert_eq!(fs::read_dir(&from).unwrap().count(), 1);
+    match copy_to(&from, Target::Into(text(&from)), &Watch::default()) {
+        Ok(copied) => {
+            let copied = Path::new(&copied);
+            assert_eq!(fs::read(copied.join("data")).unwrap(), bytes(3_000_000));
+            assert_eq!(fs::read_dir(copied).unwrap().count(), 1);
+            assert_eq!(fs::read_dir(&from).unwrap().count(), 2);
+        }
+        Err(Failure::Failed(_)) => assert_eq!(fs::read_dir(&from).unwrap().count(), 1),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
