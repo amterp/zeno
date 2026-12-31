@@ -3276,13 +3276,19 @@ fn exec_wait_leaves_control_responsive_and_disable_reaps_the_child() {
 
     let _ = control
         .send(session(S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false })));
-    for caller in [running, waiting] {
-        let result = until_some("a cancelled caller's reply", || {
+    let mut callers = vec![running, waiting];
+    until(
+        "both cancelled callers' replies",
+        || {
             let reply = next_exec_answer(&mut control);
-            (reply.id == caller).then_some(reply)
-        });
-        assert_eq!(exec_json(result)["reason"], "cancelled");
-    }
+            if let Some(caller) = callers.iter().position(|caller| *caller == reply.id) {
+                callers.remove(caller);
+                assert_eq!(exec_json(reply)["reason"], "cancelled");
+            }
+            callers.is_empty()
+        },
+        || "one never came".to_string(),
+    );
     until_some("the cancelled process to be reaped", || {
         // SAFETY: signal zero only checks whether the fixture's PID exists.
         let gone = unsafe { libc::kill(pid, 0) } == -1;
