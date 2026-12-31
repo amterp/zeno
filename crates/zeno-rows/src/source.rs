@@ -26,6 +26,10 @@ pub trait ListSource: Debug + Send + Sync {
     /// Reads again what the items were made from.
     fn reload(&self);
 
+    /// Whether some window shows the list. A source that looks for changes on a clock does so only
+    /// meanwhile, and once when it is shown again. It counts as shown until this is called.
+    fn on_screen(&self, _is_on_screen: bool) {}
+
     /// Reads items without changing what the screen asked for. `done` is called at most once, from
     /// any thread, and can be called before this returns.
     fn page(&self, asked: Asked, done: Paged) -> Ticket;

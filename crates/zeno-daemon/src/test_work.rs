@@ -74,6 +74,7 @@ fn serve(client: &UnixStream, shared: &Arc<Shared>) {
             }
             Some("list_ask") => lists[&id].ask(items_asked(&asked)),
             Some("list_reload") => lists[&id].reload(),
+            Some("list_on_screen") => lists[&id].on_screen(asked["is_on_screen"] == true),
             Some("list_page") => {
                 let answers = Arc::clone(&answers);
                 let done = move |page: Result<Page, String>| {
@@ -172,8 +173,11 @@ fn open_list(
     asked: &Json,
     answers: &Arc<Mutex<UnixStream>>,
 ) -> Option<Arc<dyn ListSource>> {
-    let is_lines = asked["lines"].as_bool().unwrap_or_default();
-    let of = if is_lines { FileList::Lines } else { FileList::Entries };
+    let of = if asked["lines"] == true {
+        FileList::Lines { follow: asked["follow"] == true }
+    } else {
+        FileList::Entries
+    };
     let (woken, wakes) = mpsc::channel();
     let wake = Box::new(move || {
         let _ = woken.send(());

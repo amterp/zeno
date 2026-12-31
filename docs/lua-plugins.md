@@ -1075,14 +1075,19 @@ entries or a log of a gigabyte costs the plugin's memory nothing.
 | Call | Its items |
 |---|---|
 | `zeno.fs.open_list(directory)` | The entries of a directory: directories first, then by name, whatever the case. An item's key is its `file`. |
-| `zeno.fs.open_lines(file)` | The lines of a regular file, read as the pane needs them. An item's key is the line's number, from 1. |
+| `zeno.fs.open_lines(file, opts?)` | The lines of a regular file, read as the pane needs them. An item's key is the line's number, from 1. `follow = true` adds lines as the file grows. |
 
 Both take a path or a file, on any linked machine, and return at once: a handler does not wait for them, and what
 goes wrong while the list loads is shown where the items would be. Only code that may change the pane can open a
 list, so `title` cannot, and `init.lua` has no pane to show one in. A pane holds at most 16 of them at a time. Keep each in
 `view.scratch` and open another only for another file: a list that nothing holds any more ends, on its machine too.
 
-In `zeno plugin test` both read the files of `t.file_fixture`. A directory of this machine follows its fixtures.
+A list of a directory on the daemon's machine is looked at every second, and a file there that is followed every
+250 ms. It is read again only when it changed, and looked at less often when a look takes long. Every other list reads
+again when its machine was away and is back.
+
+In `zeno plugin test` both read the files of `t.file_fixture`. A directory of this machine, and a file here that is
+followed, keep up with the fixtures.
 
 ### 7.2 Budgets
 

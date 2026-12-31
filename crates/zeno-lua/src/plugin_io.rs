@@ -409,20 +409,43 @@ fn register_file_names(lua: &Lua, fs: &Table, shared: &Arc<Shared>) -> mlua::Res
 }
 
 fn register_lists(lua: &Lua, fs: &Table, shared: &Arc<Shared>) -> mlua::Result<()> {
-    for (name, of) in [("open_list", FileList::Entries), ("open_lines", FileList::Lines)] {
-        let this = Arc::clone(shared);
-        fs.raw_set(
-            name,
-            located(lua, move |lua, file: Value| {
-                let file = match file {
-                    Value::Table(file) => file_table(FS, file)?,
-                    path => file_here(&this, path)?,
-                };
-                pane_source::open_list(lua, &this, &format!("{FS}.{name}"), &file, of)
-            })?,
-        )?;
+    let this = Arc::clone(shared);
+    fs.raw_set(
+        "open_list",
+        located(lua, move |lua, directory: Value| {
+            let directory = file_or_here(&this, directory)?;
+            let what = "zeno.fs.open_list";
+            pane_source::open_list(lua, &this, what, &directory, FileList::Entries)
+        })?,
+    )?;
+    let this = Arc::clone(shared);
+    fs.raw_set(
+        "open_lines",
+        located(lua, move |lua, (file, opts): (Value, Option<Table>)| {
+            let file = file_or_here(&this, file)?;
+            let mut follow = false;
+            for entry in opts.iter().flat_map(Table::pairs::<Value, Value>) {
+                let (key, value) = entry?;
+                match (option_name(key)?.as_str(), value) {
+                    ("follow", Value::Boolean(value)) => follow = value,
+                    ("follow", _) => return Err(fs_error("follow must be a boolean")),
+                    (unknown, _) => {
+                        return Err(fs_error(format!("unknown open_lines option {unknown}")));
+                    }
+                }
+            }
+            let what = "zeno.fs.open_lines";
+            pane_source::open_list(lua, &this, what, &file, FileList::Lines { follow })
+        })?,
+    )
+}
+
+/// A file, or a path of this machine.
+fn file_or_here(shared: &Shared, file: Value) -> mlua::Result<FileRef> {
+    match file {
+        Value::Table(file) => file_table(FS, file),
+        path => file_here(shared, path),
     }
-    Ok(())
 }
 
 /// Makes a call on a file. A job of a pane waits for it, and so does a plugin's state, which has

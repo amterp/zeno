@@ -1,7 +1,8 @@
 //! Lists of the files that a test keeps in memory.
 //!
-//! A list of this machine follows its files. One of another machine reads them again when it is
-//! told to, or when that machine is back, as in a daemon.
+//! A directory of this machine, and a file here whose lines are followed, are read again when a test
+//! changes a file. Any other list is read again when it is told to, or when its machine is back.
+//! The same lists keep up in a daemon.
 
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
@@ -48,7 +49,8 @@ impl Lists {
     /// Has each list of this machine's files look at them again.
     pub(super) fn files_changed(&self) {
         for list in self.all() {
-            if list.of == FileList::Entries && list.host.has_here(&list.file) {
+            let follows = list.of != FileList::Lines { follow: false };
+            if follows && list.host.has_here(&list.file) {
                 list.read();
                 (list.wake)();
             }
@@ -124,7 +126,7 @@ impl FixtureList {
                 entries.sort_by_cached_key(name_of);
                 Ok(entries)
             }
-            FileList::Lines => {
+            FileList::Lines { .. } => {
                 let content = self.host.content_of(&self.file)?;
                 let lines = content.split_inclusive(|byte| *byte == b'\n').zip(1..);
                 let item = |(line, number): (&[u8], i64)| {
@@ -321,8 +323,11 @@ mod tests {
         };
         assert_eq!(failed("/none", FileList::Entries), "No such file or directory.");
         assert_eq!(failed("/work/a.txt", FileList::Entries), "Not a directory");
-        assert_eq!(failed("/none", FileList::Lines), "No such file or directory.");
-        assert_eq!(failed("/work", FileList::Lines), "It is not a regular file.");
+        assert_eq!(
+            failed("/none", FileList::Lines { follow: false }),
+            "No such file or directory."
+        );
+        assert_eq!(failed("/work", FileList::Lines { follow: false }), "It is not a regular file.");
     }
 
     #[test]
@@ -330,7 +335,7 @@ mod tests {
         let host = RecordingHost::new();
         let log = file("", "/a.log");
         put(&host, &log, "one\r\ntwo\nthr");
-        let lines = open(&host, &log, FileList::Lines);
+        let lines = open(&host, &log, FileList::Lines { follow: false });
         assert_eq!(lines.texts(), ["one", "two", "thr"]);
         let first = lines.list.shown().generation;
 
@@ -345,6 +350,23 @@ mod tests {
         lines.list.reload();
         assert_eq!(lines.texts(), ["other"]);
         assert_ne!(lines.list.shown().generation, first);
+    }
+
+    #[test]
+    fn the_lines_of_a_file_that_is_followed_grow_with_it() {
+        let host = RecordingHost::new();
+        let [here, there] = ["", "far"].map(|daemon| file(daemon, "/a.log"));
+        let follow = FileList::Lines { follow: true };
+        for log in [&here, &there] {
+            put(&host, log, "one\n");
+        }
+        let [near, far] = [&here, &there].map(|log| open(&host, log, follow));
+        for log in [&here, &there] {
+            put(&host, log, "one\ntwo\n");
+        }
+        assert_eq!(near.texts(), ["one", "two"]);
+        assert!(near.wakes() > 0);
+        assert_eq!((far.texts(), far.wakes()), (vec!["one".into()], 0));
     }
 
     #[test]

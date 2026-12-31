@@ -309,7 +309,8 @@ message WorkAnswer {
 }
 
 message WorkListAsk {
-  // Each ask has a higher one than those before it. 0 asks for nothing but what `reload` says.
+  // Each ask has a higher one than those before it. 0 asks for nothing but what `reload` or
+  // `on_clock` says.
   uint64 number = 1;
   // Text that the items are to hold, in whatever case.
   string filter = 2;
@@ -326,6 +327,9 @@ message WorkListAsk {
   bool beside_screen = 7;
   // The file is looked at again.
   bool reload = 8;
+  // As `reload`, and asked at every tick of a clock: it is passed over while there is still work, or
+  // when looking takes long.
+  bool on_clock = 9;
 
   message Key {
     int64 line = 1;

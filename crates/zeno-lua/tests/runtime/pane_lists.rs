@@ -23,6 +23,7 @@ fn a_pane_opens_the_lists_of_a_directory_and_of_a_file_on_any_machine() {
          local there = { daemon = 'far', path = '/logs/a.log' }
          for _, list in ipairs({
            zeno.fs.open_list('~/work'), zeno.fs.open_list(here), zeno.fs.open_lines(there),
+           zeno.fs.open_lines('/a.log', { follow = true }),
          }) do
            assert(type(list) == 'userdata')
          end",
@@ -51,6 +52,18 @@ fn a_file_that_cannot_be_one_is_refused() {
         let said = typed.key("cmd+j").unwrap_or_else(|| panic!("`{wrong}` is refused"));
         assert!(said.contains("zeno.fs"), "`{wrong}`: {said}");
         assert_eq!(typed.fields()["at"], 0);
+    }
+}
+
+#[test]
+fn a_wrong_option_is_refused() {
+    for (options, saying) in [
+        ("{ follow = 1 }", "follow must be a boolean"),
+        ("{ tail = true }", "unknown open_lines option tail"),
+    ] {
+        let typed = listing(&format!("zeno.fs.open_lines('/a.log', {options})"), "");
+        let said = typed.key("cmd+j").unwrap_or_else(|| panic!("`{options}` is refused"));
+        assert!(said.contains(saying), "`{options}`: {said}");
     }
 }
 

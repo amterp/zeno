@@ -332,8 +332,8 @@ pub enum FileAnswer {
 pub enum FileList {
     /// The entries of a directory.
     Entries,
-    /// The lines of a file.
-    Lines,
+    /// The lines of a file. One of this machine keeps up as the file grows if it is to `follow`.
+    Lines { follow: bool },
 }
 
 /// Called when a list has something newer to show.

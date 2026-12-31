@@ -28,6 +28,10 @@ const LOOKS_EVERY: Duration = Duration::from_secs(1);
 /// The longest that a list waits before it tries a machine again that is linked and cannot be
 /// connected to.
 const TRIES_WITHIN: Duration = Duration::from_secs(30);
+/// How often a directory of this machine is looked at while a window shows its list, and a file whose
+/// lines are followed.
+const DIRECTORY_EVERY: Duration = Duration::from_secs(1);
+const FOLLOWED_EVERY: Duration = Duration::from_millis(250);
 /// How many asks of the screen's are remembered until an answer says which of them it is to.
 const SCREEN_ASKS: usize = 16;
 /// How many reads beside the screen may wait at the other machine. The others wait here.
@@ -37,8 +41,9 @@ impl Work {
     /// Lists a directory's entries or a file's lines, on its machine. `wake` is called when there
     /// is a newer [`Shown`], on a thread that must not be kept and with no lock held.
     ///
-    /// It reads again only when it is told to [`reload`](ListSource::reload), or when its machine
-    /// was away and is back. Err when it cannot even be asked for.
+    /// A directory of this machine, and a file here whose lines are followed, are looked at on a
+    /// clock. Any other list reads again only when it is told to [`reload`](ListSource::reload), or
+    /// when its machine was away and is back. Err when it cannot even be asked for.
     pub(crate) fn open_list(
         &self,
         run: &Run,
@@ -92,6 +97,9 @@ struct Asking {
     screen: VecDeque<(u64, Asked)>,
     reads: BTreeMap<u64, Read>,
     is_to_reload: bool,
+    is_on_screen: bool,
+    /// When it was last to be looked at. None for at once.
+    looked_at: Option<Instant>,
     shown: Arc<Shown>,
 }
 
@@ -128,8 +136,18 @@ impl Asking {
             screen: VecDeque::new(),
             reads: BTreeMap::new(),
             is_to_reload: false,
+            is_on_screen: true,
+            looked_at: None,
             shown: Arc::new(shown),
         }
+    }
+
+    /// How long until a list that is looked at so often is to be looked at next. None while nobody
+    /// sees it.
+    fn looks_in(&self, every: Duration) -> Option<Duration> {
+        let is_seen = self.is_on_screen && !self.screen.is_empty();
+        let since = self.looked_at.map_or(every, |at| at.elapsed());
+        is_seen.then(|| every.saturating_sub(since))
     }
 
     fn next(&mut self) -> u64 {
@@ -145,13 +163,14 @@ impl Wanted {
 
     /// Shows this instead, if it is anything else.
     fn show(&self, change: impl FnOnce(&Shown) -> Shown) {
-        let mut state = self.lock();
-        let shown = change(&state.shown);
-        if *state.shown == shown {
-            return;
+        let shown = change(&self.lock().shown);
+        if *self.lock().shown != shown {
+            self.set(shown);
         }
-        state.shown = Arc::new(shown);
-        drop(state);
+    }
+
+    fn set(&self, shown: Shown) {
+        self.lock().shown = Arc::new(shown);
         (self.wake)();
     }
 
@@ -190,6 +209,15 @@ impl ListSource for FarList {
 
     fn reload(&self) {
         self.wanted.lock().is_to_reload = true;
+        self.wanted.bell.ring();
+    }
+
+    fn on_screen(&self, is_on_screen: bool) {
+        let mut state = self.wanted.lock();
+        if !std::mem::replace(&mut state.is_on_screen, is_on_screen) && is_on_screen {
+            state.looked_at = None;
+        }
+        drop(state);
         self.wanted.bell.ring();
     }
 
@@ -335,7 +363,7 @@ impl Follower {
         };
         let asked = OpenList {
             path: self.file.path.clone(),
-            lines: self.of == FileList::Lines,
+            lines: matches!(self.of, FileList::Lines { .. }),
             generation: self.wanted.lock().shown.generation,
             mark: self.mark.clone(),
         };
@@ -349,6 +377,9 @@ impl Follower {
         self.daemon = Arc::clone(&connection.theirs().daemon);
         self.items.clear();
         self.sent = Sent::default();
+        // A new stream begins with a look.
+        self.wanted.lock().looked_at = Some(clock::machine_now());
+        let looks_every = self.looks_every(&machine);
         loop {
             if let Some(ended) = self.hear(&stream, &machine) {
                 return ended;
@@ -356,17 +387,33 @@ impl Follower {
             if self.closed.is_cancelled() {
                 return away(&machine.name, true);
             }
-            self.send(&stream);
-            self.wanted.bell.wait(None);
+            let looks_in = self.send(&stream, looks_every);
+            self.wanted.bell.wait(looks_in);
         }
     }
 
-    /// Sends what was asked and has not been sent on this stream.
-    fn send(&mut self, stream: &Stream) {
+    /// How often the file is looked at on a clock. None where the list waits to be told.
+    fn looks_every(&self, machine: &Machine) -> Option<Duration> {
+        let every = match self.of {
+            FileList::Entries => DIRECTORY_EVERY,
+            FileList::Lines { follow: true } => FOLLOWED_EVERY,
+            FileList::Lines { follow: false } => return None,
+        };
+        machine.is_this().then_some(every)
+    }
+
+    /// Sends what was asked and has not been sent on this stream, and says how long until the file
+    /// is to be looked at again.
+    fn send(&mut self, stream: &Stream, looks_every: Option<Duration>) -> Option<Duration> {
         let sent = &mut self.sent;
         let mut state = self.wanted.lock();
-        if std::mem::take(&mut state.is_to_reload) {
-            stream.ask(WorkListAsk { reload: true, ..WorkListAsk::default() });
+        let is_to_reload = std::mem::take(&mut state.is_to_reload);
+        let looks_in = looks_every.and_then(|every| state.looks_in(every));
+        let is_time = looks_in == Some(Duration::ZERO);
+        if is_to_reload || is_time {
+            state.looked_at = Some(clock::machine_now());
+            let ask = WorkListAsk { reload: is_to_reload, on_clock: is_time, ..Default::default() };
+            stream.ask(ask);
         }
         if let Some((number, asked)) =
             state.screen.back().filter(|(number, _)| *number > sent.screen)
@@ -380,6 +427,7 @@ impl Follower {
             sent.read = *number;
             sent.unanswered.insert(*number);
         }
+        looks_every.and_then(|every| state.looks_in(every))
     }
 
     /// Takes everything the other daemon said. None when more may come.
@@ -436,12 +484,13 @@ impl Follower {
         }
         let ready = if shown.ready { State::Ready } else { State::Loading };
         let state = failed.map_or(ready, State::Failed);
-        self.wanted.show(|_| Shown { asked, state, page, generation: shown.generation });
+        // The other end sends only what is new. An entry whose size alone is new equals the old one.
+        self.wanted.set(Shown { asked, state, page, generation: shown.generation });
     }
 
     fn item(&self, item: work_list::Item, machine: &Machine) -> Item {
         let work_list::Item { text, kind, size_bytes, modified_at_ms, number, cut } = item;
-        if self.of == FileList::Lines {
+        if matches!(self.of, FileList::Lines { .. }) {
             return Item::Line { number, text, cut };
         }
         let kind = match kind.as_str() {
@@ -487,5 +536,6 @@ fn to_wire(number: u64, asked: &Asked, beside_screen: bool) -> WorkListAsk {
         from: Some(from),
         beside_screen,
         reload: false,
+        on_clock: false,
     }
 }
