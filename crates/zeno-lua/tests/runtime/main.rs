@@ -22,6 +22,7 @@ mod pacing;
 mod pane_code;
 mod pane_events;
 mod pane_jobs;
+mod pane_lists;
 mod pane_model;
 mod pane_types;
 mod pane_verbs;

@@ -11,8 +11,9 @@ use std::path::PathBuf;
 use sha2::{Digest, Sha256};
 use zeno_daemon_proto::work_list::Item;
 use zeno_lua::host::IoFailure;
+use zeno_rows::{Search, line_text};
 
-use super::filter::Filter;
+use super::filter::{Filter, look};
 use super::has_settled;
 
 /// How many lines apart the kept places are.
@@ -178,7 +179,7 @@ impl Lines {
         let read = read_at(file, &mut bytes, looked.through_bytes).map_err(IoFailure::from)?;
         let bytes = &bytes[..read];
         if let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') {
-            looked.lines = self.ended.min(text.look(&bytes[..=end], looked.holds, matches));
+            looked.lines = self.ended.min(look(text, &bytes[..=end], looked.holds, matches));
             looked.holds = false;
             looked.through_bytes += end as u64 + 1;
         } else if read <= OVERLAP_BYTES {
@@ -194,7 +195,7 @@ impl Lines {
     }
 
     /// Whether the line that has not ended holds the filter.
-    fn last_holds(&self, file: &File, text: &super::filter::Text) -> io::Result<bool> {
+    fn last_holds(&self, file: &File, text: &Search) -> io::Result<bool> {
         let mut at = self.last_from_bytes;
         let mut bytes = vec![0; STEP_BYTES];
         loop {
@@ -238,7 +239,7 @@ impl Lines {
             }
             let (text, cut) = line(&mut from, most_bytes).map_err(IoFailure::from)?;
             let number = i64::try_from(position + 1).unwrap_or(i64::MAX);
-            items.push(Item { text: shown(&text, cut), number, cut, ..Item::default() });
+            items.push(Item { text: line_text(&text, cut), number, cut, ..Item::default() });
             reader = Some((next + 1, from));
         }
         Ok(items)
@@ -343,21 +344,9 @@ fn line(from: &mut impl BufRead, most_bytes: usize) -> io::Result<(Vec<u8>, bool
         let used = part.len() + usize::from(end.is_some());
         from.consume(used);
         if is_last {
-            if !cut && line.last() == Some(&b'\r') {
-                line.pop();
-            }
             return Ok((line, cut));
         }
     }
-}
-
-/// The text of a line. One that was cut inside a character ends before it.
-fn shown(line: &[u8], cut: bool) -> String {
-    let whole = match line.utf8_chunks().last() {
-        Some(last) if cut && !last.invalid().is_empty() => line.len() - last.invalid().len(),
-        _ => line.len(),
-    };
-    String::from_utf8_lossy(&line[..whole]).into_owned()
 }
 
 #[cfg(test)]

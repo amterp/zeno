@@ -1069,6 +1069,21 @@ write syncs the temporary file before the rename. After a crash, the directory c
 the previous file. A failed call returns `{ ok = false, reason, error? }`. Reads or writes over the
 byte limit return `reason = "too_large"`. Invalid arguments raise an error.
 
+Since Lua API 0.14, two calls give a list for a pane to show. Its items stay out of Lua, so a directory of 100,000
+entries or a log of a gigabyte costs the plugin's memory nothing.
+
+| Call | Its items |
+|---|---|
+| `zeno.fs.open_list(directory)` | The entries of a directory: directories first, then by name, whatever the case. An item's key is its `file`. |
+| `zeno.fs.open_lines(file)` | The lines of a regular file, read as the pane needs them. An item's key is the line's number, from 1. |
+
+Both take a path or a file, on any linked machine, and return at once: a handler does not wait for them, and what
+goes wrong while the list loads is shown where the items would be. Only code that may change the pane can open a
+list, so `title` cannot, and `init.lua` has no pane to show one in. A pane holds at most 16 of them at a time. Keep each in
+`view.scratch` and open another only for another file: a list that nothing holds any more ends, on its machine too.
+
+In `zeno plugin test` both read the files of `t.file_fixture`. A directory of this machine follows its fixtures.
+
 ### 7.2 Budgets
 
 | Limit | Default | When it is reached |

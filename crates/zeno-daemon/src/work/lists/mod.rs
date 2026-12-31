@@ -33,8 +33,6 @@ mod filter;
 mod lines;
 mod matches;
 
-pub(crate) use asking::ListOf;
-
 use directory::Directory;
 use filter::Filter;
 use lines::{Lines, Now};
@@ -259,7 +257,7 @@ impl<'a> Keeper<'a> {
             self.source = Source::Directory(Directory::new(self.path.clone()));
         }
         self.filter_again();
-        self.failed = Some(failure::worded(why));
+        self.failed = Some(why.worded());
         self.is_changed = true;
         let _ = self.share.hold(0);
     }
@@ -395,7 +393,7 @@ impl<'a> Keeper<'a> {
             let _ = self.hold(0);
             match page {
                 Ok((shown, items)) => return (shown, WorkList { items }.encode_to_vec()),
-                Err(why) if ask.beside_screen => failed = Some(failure::worded(why)),
+                Err(why) if ask.beside_screen => failed = Some(why.worded()),
                 Err(why) => {
                     self.fail(why);
                     failed.clone_from(&self.failed);

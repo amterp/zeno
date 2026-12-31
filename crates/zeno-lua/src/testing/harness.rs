@@ -1095,6 +1095,7 @@ impl Harness {
             }
             (mirrored, held)
         };
+        self.host.lists.machine_changed(machine);
         let machine_event = Observation::new(
             Kind::MachineChanged,
             Subject::Machine(machine.to_string()),

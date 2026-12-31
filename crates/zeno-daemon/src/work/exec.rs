@@ -118,7 +118,7 @@ fn execute(
     let started = clock::machine_now();
     let mut run = programs::Run { request, matcher, environment, started };
     let mut result = programs::execute(&mut run, &|| cancelled() || execs.is_ending());
-    result.failure = result.failure.map(failure::worded);
+    result.failure = result.failure.map(IoFailure::worded);
     Ok(result)
 }
 

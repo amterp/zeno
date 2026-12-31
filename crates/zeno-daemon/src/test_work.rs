@@ -11,12 +11,14 @@ use std::time::Duration;
 
 use serde_json::{Value as Json, json};
 use zeno_core::file_ref::{FileKind, FileRef};
-use zeno_lua::host::{Exec, ExecResult, IoFailure, Spawn, SpawnExit, SpawnStreams, WriteFile};
+use zeno_lua::host::{
+    Exec, ExecResult, FileList, IoFailure, Spawn, SpawnExit, SpawnStreams, WriteFile,
+};
 use zeno_rows::{Asked, From, Item, Key, ListSource, Page, State};
 
 use crate::programs::Reported;
 use crate::session::Shared;
-use crate::work::{ListOf, Program, Run, Ticket};
+use crate::work::{Program, Run, Ticket};
 
 /// Set in the environment of a debug build's daemon that is to listen beside its own socket, at
 /// that path with the ending `work`. A line written there is one call as JSON, and each line read
@@ -171,7 +173,7 @@ fn open_list(
     answers: &Arc<Mutex<UnixStream>>,
 ) -> Option<Arc<dyn ListSource>> {
     let is_lines = asked["lines"].as_bool().unwrap_or_default();
-    let of = if is_lines { ListOf::Lines } else { ListOf::Entries };
+    let of = if is_lines { FileList::Lines } else { FileList::Entries };
     let (woken, wakes) = mpsc::channel();
     let wake = Box::new(move || {
         let _ = woken.send(());

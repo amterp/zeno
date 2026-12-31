@@ -17,7 +17,9 @@ use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
 use crate::prompt::Prompt;
 use crate::store::{StoreError, Stored};
+use zeno_core::file_ref::FileRef;
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode};
+use zeno_rows::ListSource;
 
 pub type Json = serde_json::Value;
 pub type JsonMap = serde_json::Map<String, Json>;
@@ -265,6 +267,20 @@ pub trait Host: Send + Sync {
     fn on_file(&self, _asker: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
         done(call.make_here(self));
         Box::new(())
+    }
+
+    /// Opens a list of files for the state `asker`, on the machine of `file`, and returns at once.
+    /// `wake` is called when the list has something newer to show, on a thread that must not be
+    /// kept, and never from inside a call of the list. The list ends with the state, or once
+    /// nothing holds it.
+    fn open_list(
+        &self,
+        _asker: StateId,
+        _file: &FileRef,
+        _of: FileList,
+        _wake: Wake,
+    ) -> Result<Arc<dyn ListSource>, IoFailure> {
+        Err(IoFailure::new("fs_unavailable"))
     }
 
     /// Does `work`, which may wait for the app or for another machine, beside the states.

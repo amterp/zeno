@@ -11,6 +11,7 @@ mod harness;
 mod host;
 mod io;
 mod library;
+mod lists;
 mod overlays;
 mod pane_text;
 mod pane_type;

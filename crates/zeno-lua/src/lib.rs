@@ -24,6 +24,7 @@ pub mod pane_code;
 pub mod pane_events;
 mod pane_jobs;
 pub mod pane_run;
+mod pane_source;
 pub mod pane_type;
 mod pattern;
 mod plugin;

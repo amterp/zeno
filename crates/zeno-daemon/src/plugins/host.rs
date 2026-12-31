@@ -9,16 +9,18 @@ use zeno_api::answer::Detail;
 use zeno_api::pane_request::Request as Asked;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::file_ref::FileRef;
 
 use zeno_lua::crew::StateId;
 use zeno_lua::host::{
-    Bound, Called, Cause, Clock, Exec, ExecId, FileAnswer, FileCall, FileDone, FileStat, Holding,
-    Host, Intent, IoFailure, JsonMap, Machine, PaneAnswered, PanePlacement, PidInfo, PidWatch,
-    PluginId, PluginIdentity, ProcessEvent, ProcessId, Publication, RecordPane, Refused, Spawn,
-    SystemClock, World, WriteFile,
+    Bound, Called, Cause, Clock, Exec, ExecId, FileAnswer, FileCall, FileDone, FileList, FileStat,
+    Holding, Host, Intent, IoFailure, JsonMap, Machine, PaneAnswered, PanePlacement, PidInfo,
+    PidWatch, PluginId, PluginIdentity, ProcessEvent, ProcessId, Publication, RecordPane, Refused,
+    Spawn, SystemClock, Wake, World, WriteFile,
 };
 
 use zeno_lua::prompt::Prompt;
+use zeno_rows::ListSource;
 
 use super::pool::aside;
 use crate::clock::{self, Moment};
@@ -234,6 +236,17 @@ impl Host for DaemonHost {
                 shared.work.stat(&run, &file, Box::new(done))
             }
         })
+    }
+
+    fn open_list(
+        &self,
+        asker: StateId,
+        file: &FileRef,
+        of: FileList,
+        wake: Wake,
+    ) -> Result<Arc<dyn ListSource>, IoFailure> {
+        let shared = self.shared.upgrade().ok_or_else(|| IoFailure::new("fs_unavailable"))?;
+        shared.work.open_list(&Run::of_state(asker), file, of, wake)
     }
 
     fn beside(&self, work: Box<dyn FnOnce() + Send>) {

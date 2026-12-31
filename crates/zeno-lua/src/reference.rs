@@ -55,6 +55,8 @@ const FUNCTIONS: &[Item] = items![
     V05 "zeno.fs.write" "(path, content, [opts])" "Write up to 4 MiB, atomically by default. Options are atomic, append and create_parents.";
     V05 "zeno.fs.stat" "(path)" "Read existence, kind, size in bytes and modification time in Unix milliseconds.";
     V14 "zeno.fs.file" "(path)" "Make a file of this machine, `{ daemon, machine, path }`, from an absolute path or one that starts with `~`. The file calls, and the `cwd` of `zeno.exec` and `zeno.spawn`, take one in place of a path, and in a pane it may be on a linked machine. Reads no disk.";
+    V14 "zeno.fs.open_list" "(file)" "In a pane, a list of a directory's entries for the pane to show, directories first and then by name. It returns at once and loads on the file's machine. An item's key is its `file`.";
+    V14 "zeno.fs.open_lines" "(file)" "In a pane, a list of a file's lines for the pane to show, read as they are needed. An item's key is the line's number.";
     V14 "zeno.fs.parent" "(file)" "The directory above a file, on the same machine, or nil at the root. Reads no disk.";
     V09 "zeno.json" "" "Turn Lua values into JSON text and back, by the rules that carry records and events.";
     V09 "zeno.json.encode" "(value)" "Return JSON text for a value. A table with only a sequence is an array, `zeno.array({})` an empty one, and any other table an object with string keys; an empty table is `{}`. `nil` and `zeno.null` are `null`, and object keys come out sorted. Raises for a function, a table nested more than 32 deep or holding itself, a table mixing a sequence with named keys, NaN or infinity, text that is not UTF-8, or more than 100000 values or 4 MiB of text.";

@@ -25,6 +25,7 @@ use crate::host::{Json, JsonMap};
 use crate::instance::{Fault, Handler, Instance, Task};
 use crate::pane_code::{Answer, Behavior, Call, CallEnd, Emitted, Sink, Told, Update};
 use crate::pane_jobs::{CANCELED, JobChange, Jobs, MOST_JOBS, Stretch, Waits};
+use crate::pane_source::Opened;
 use crate::pane_type::{self, Functions};
 use crate::plugin::{self, Role, Shared, Ticker, located};
 use crate::runtime::describe;
@@ -82,6 +83,7 @@ impl TypeCode {
             sink,
             held: Mutex::default(),
             waits: Mutex::default(),
+            lists: Mutex::default(),
             new_size: Mutex::default(),
         };
         let shared = Arc::new(self.plugin.beside(id, Role::Pane(Arc::new(pane))));
@@ -150,6 +152,7 @@ pub(crate) struct PaneShared {
     pub(crate) sink: Arc<dyn Sink>,
     held: Mutex<Held>,
     waits: Mutex<Waits>,
+    lists: Mutex<Opened>,
     /// The size the pane was given last, until the code has taken it.
     new_size: Mutex<Option<Size>>,
 }
@@ -211,6 +214,10 @@ impl PaneShared {
 
     pub(crate) fn waits(&self) -> MutexGuard<'_, Waits> {
         poison::lock(&self.waits, "plugin.pane.waits")
+    }
+
+    pub(crate) fn lists(&self) -> MutexGuard<'_, Opened> {
+        poison::lock(&self.lists, "plugin.pane.lists")
     }
 
     pub(crate) fn set_job_names(&self, names: Vec<String>) {
@@ -304,6 +311,11 @@ impl PaneShared {
             return Err("`title` only says what to call the pane, and may not change it".into());
         }
         Ok(held)
+    }
+
+    /// Err when what runs only says something of the pane.
+    pub(crate) fn check_may_change(&self) -> Result<(), String> {
+        self.changing().map(drop)
     }
 
     fn emit(&self, name: &str, value: &Json) -> Result<(), String> {

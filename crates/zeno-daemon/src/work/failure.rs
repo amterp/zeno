@@ -8,34 +8,12 @@ pub(super) fn said(reason: &'static str, error: String) -> IoFailure {
 }
 
 pub(super) fn cancelled() -> IoFailure {
-    worded(IoFailure::new("cancelled"))
+    IoFailure::new("cancelled").worded()
 }
 
 /// It was never begun.
 pub(super) fn unreachable(error: String) -> IoFailure {
     said("unreachable", error)
-}
-
-/// With words for a person, where `failure` has only a reason.
-pub(super) fn worded(failure: IoFailure) -> IoFailure {
-    let IoFailure { reason, error } = failure;
-    let error = error.filter(|error| !error.is_empty()).unwrap_or_else(|| {
-        let words = match reason {
-            "cancelled" => "It was cancelled.",
-            "far_limit" => "That machine is doing too much for this one already.",
-            "home_unavailable" => "The home directory is not known.",
-            "invalid_match" => "The pattern is not a regular expression.",
-            "invalid_path" => "The path is not one a file can have.",
-            "match_too_large" => "The pattern is too long.",
-            "not_found" => "No such file or directory.",
-            "not_regular" => "It is not a regular file.",
-            "permission_denied" => "Permission denied.",
-            "too_large" => "The file is too large.",
-            _ => "It failed.",
-        };
-        words.to_string()
-    });
-    said(reason, error)
 }
 
 pub(super) fn to_wire(failure: IoFailure) -> WorkFailure {
@@ -59,7 +37,7 @@ pub(super) fn from_wire(failure: WorkFailure) -> IoFailure {
     ];
     let WorkFailure { reason, error } = failure;
     match KNOWN.into_iter().find(|known| *known == reason) {
-        Some(reason) => worded(IoFailure { reason, error: Some(error) }),
+        Some(reason) => IoFailure { reason, error: Some(error) }.worded(),
         None if error.is_empty() => said("io_error", format!("It failed: {reason}.")),
         None => said("io_error", error),
     }
@@ -74,7 +52,7 @@ mod tests {
         let crossed = |failure| from_wire(to_wire(failure));
         let denied = said("permission_denied", "Permission denied (os error 13)".to_string());
         assert_eq!(crossed(denied.clone()), denied);
-        assert_eq!(crossed(IoFailure::new("too_large")), worded(IoFailure::new("too_large")));
+        assert_eq!(crossed(IoFailure::new("too_large")), IoFailure::new("too_large").worded());
         let newer = WorkFailure { reason: "quota".into(), error: String::new() };
         assert_eq!(from_wire(newer), said("io_error", "It failed: quota.".to_string()));
     }

@@ -14,7 +14,7 @@ use zeno_core::file_ref::{FileKind, FileRef};
 use zeno_daemon_proto::work_answer::{Answer, ListShown};
 use zeno_daemon_proto::work_request::{OpenList, Request};
 use zeno_daemon_proto::{WorkAnswer, WorkList, WorkListAsk, WorkRequest, work_list, work_list_ask};
-use zeno_lua::host::IoFailure;
+use zeno_lua::host::{FileList, IoFailure, Wake};
 use zeno_rows::{Asked, At, From, Item, Key, ListSource, Page, Paged, Shown, State, Ticket};
 
 use crate::clock;
@@ -33,13 +33,6 @@ const SCREEN_ASKS: usize = 16;
 /// How many reads beside the screen may wait at the other machine. The others wait here.
 const READS_THERE: usize = 4;
 
-/// What a list is of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ListOf {
-    Entries,
-    Lines,
-}
-
 impl Work {
     /// Lists a directory's entries or a file's lines, on its machine. `wake` is called when there
     /// is a newer [`Shown`], on a thread that must not be kept and with no lock held.
@@ -50,8 +43,8 @@ impl Work {
         &self,
         run: &Run,
         file: &FileRef,
-        of: ListOf,
-        wake: Box<dyn Fn() + Send + Sync>,
+        of: FileList,
+        wake: Wake,
     ) -> Result<Arc<dyn ListSource>, IoFailure> {
         let bell = Arc::new(Bell::default());
         let closed = Arc::new(Cancel::telling(bell.ringer()));
@@ -89,7 +82,7 @@ struct FarList {
 struct Wanted {
     state: Mutex<Asking>,
     bell: Arc<Bell>,
-    wake: Box<dyn Fn() + Send + Sync>,
+    wake: Wake,
 }
 
 struct Asking {
@@ -214,7 +207,7 @@ impl ListSource for FarList {
 struct Follower {
     shared: Weak<Shared>,
     file: FileRef,
-    of: ListOf,
+    of: FileList,
     wanted: Arc<Wanted>,
     closed: Arc<Cancel>,
     /// What tells the other daemon whether the lines are still the ones shown.
@@ -342,7 +335,7 @@ impl Follower {
         };
         let asked = OpenList {
             path: self.file.path.clone(),
-            lines: self.of == ListOf::Lines,
+            lines: self.of == FileList::Lines,
             generation: self.wanted.lock().shown.generation,
             mark: self.mark.clone(),
         };
@@ -448,7 +441,7 @@ impl Follower {
 
     fn item(&self, item: work_list::Item, machine: &Machine) -> Item {
         let work_list::Item { text, kind, size_bytes, modified_at_ms, number, cut } = item;
-        if self.of == ListOf::Lines {
+        if self.of == FileList::Lines {
             return Item::Line { number, text, cut };
         }
         let kind = match kind.as_str() {
@@ -470,7 +463,7 @@ impl Follower {
 }
 
 fn words(why: IoFailure) -> String {
-    failure::worded(why).error.unwrap_or_default()
+    why.worded().error.unwrap_or_default()
 }
 
 fn to_wire(number: u64, asked: &Asked, beside_screen: bool) -> WorkListAsk {
