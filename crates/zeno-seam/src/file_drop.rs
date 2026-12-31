@@ -23,9 +23,10 @@ use zeno_core::mirror::backend::PaneId;
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto as daemon_proto;
 
+use crate::copies;
 use crate::ffi;
 use crate::proto::{self, Event, Response, event};
-use crate::session::machine_links::{self, NotCopied};
+use crate::session::machine_links::NotCopied;
 use crate::session::{self, WindowId};
 
 pub(crate) fn drop_files(window: WindowId, dropped: &proto::DropFiles) -> Response {
@@ -145,7 +146,7 @@ fn copy_to(
         sources,
         target: Some(daemon_proto::run_copy::Target::Drops(to)),
     };
-    let copied = machine_links::run_copy(asked, |asking| {
+    let copied = copies::run(asked, |asking| {
         cancellation.on_cancel(move || {
             let _ = asking.shutdown(Shutdown::Both);
         });

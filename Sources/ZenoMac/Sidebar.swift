@@ -1768,6 +1768,7 @@ public final class SidebarView: NSView {
   private let strip = NeedsYouStripView()
   private let scroll = SidebarScrollView()
   private let problemsView = ProblemsView()
+  let copies = CopiesView(frame: .zero)
 
   /// Everything wrong with the window, as the core last said it.
   private var outstanding: [Problem] = []
@@ -1845,6 +1846,7 @@ public final class SidebarView: NSView {
       self?.redrawProblems()
     }
     addSubview(problemsView)
+    addSubview(copies)
   }
 
   /// Tells the roster what is wrong with the window.
@@ -1858,6 +1860,11 @@ public final class SidebarView: NSView {
     redrawProblems()
   }
 
+  func apply(copies running: [RunningCopy]) {
+    copies.show(running)
+    needsLayout = true
+  }
+
   private func redrawProblems() {
     problems = ProblemsModel.display(problems: outstanding, dismissed: dismissed)
     problemsView.show(problems)
@@ -1868,7 +1875,7 @@ public final class SidebarView: NSView {
     didSet { if windowHeaderHeightPoints != oldValue { needsLayout = true } }
   }
 
-  /// Splits the sidebar between the list and whatever is wrong with the window.
+  /// Splits the sidebar between the list, the running copies and whatever is wrong with the window.
   ///
   /// Hand-laid rather than autoresized because the problems area's height depends on how long
   /// its message is at this width, and an autoresizing mask cannot ask that question. The list
@@ -1876,11 +1883,14 @@ public final class SidebarView: NSView {
   public override func layout() {
     super.layout()
     let wanted = problemsView.height(forWidth: bounds.width)
-    let height = min(wanted, bounds.height)
-    problemsView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
-    // The list from the top, and the strip under it, over the problems. Under rather than over,
-    // so that a card arriving or leaving does not move a single row of the list (Fencil
-    // `needs-you-strip`).
+    let problemsHeight = min(wanted, bounds.height)
+    problemsView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: problemsHeight)
+    let copiesHeight = min(copies.heightPoints, bounds.height - problemsHeight)
+    copies.frame = CGRect(x: 0, y: problemsHeight, width: bounds.width, height: copiesHeight)
+    let height = problemsHeight + copiesHeight
+    // The list from the top, and the strip under it, over the copies and the problems. Under
+    // rather than over, so that a card arriving or leaving does not move a single row of the list
+    // (Fencil `needs-you-strip`).
     let below = min(
       strip.height(forWidth: bounds.width, limit: (bounds.height * Self.stripShare).rounded(.down)),
       max(0, bounds.height - height - windowHeaderHeightPoints))

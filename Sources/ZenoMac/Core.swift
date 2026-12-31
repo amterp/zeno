@@ -735,6 +735,12 @@ public enum Core {
     return nil
   }
 
+  static func cancelCopy(id: String) {
+    var request = Zeno_Request()
+    request.cancelCopy.id = id
+    send(request)
+  }
+
   static func completeImagePaste(id: UInt64, png: Data = Data(), error: String = "") {
     var request = Zeno_Request()
     request.pasteImage.uploadID = id
@@ -3700,6 +3706,7 @@ public enum Core {
     case .openPanePort: return "open_pane_port"
     case .openPaneLink: return "open_pane_link"
     case .dropFiles: return "drop_files"
+    case .cancelCopy: return "cancel_copy"
     case .readImagePasteTarget: return "read_image_paste_target"
     case .prepareImagePaste: return "prepare_image_paste"
     case .pasteImage: return "paste_image"
@@ -3920,6 +3927,14 @@ public enum Core {
             "on_screen": String(roster.panes.filter(\.onScreen).count),
           ]
         ) { $1 })
+    case .copiesChanged(let changed):
+      Copies.apply(
+        changed.copies.map {
+          RunningCopy(
+            id: $0.id, title: $0.title, machine: $0.machine,
+            progress: $0.hasProgress ? $0.progress : nil, stalled: $0.stalled,
+            endsWithApp: $0.endsWithApp)
+        })
     case .problemsChanged(let changed):
       let problems = changed.problems.map {
         Problem(
@@ -3972,6 +3987,7 @@ public enum Core {
         pane: PaneKey(daemon: changed.daemonID, pane: changed.paneID),
         imagePasting: changed.pasting, error: changed.error)
     case .fileDropChanged(let changed):
+      Copies.dropChanged(copying: changed.copying)
       window(for: event)?.apply(
         pane: PaneKey(daemon: changed.daemonID, pane: changed.paneID),
         fileCopying: changed.copying, error: changed.error)

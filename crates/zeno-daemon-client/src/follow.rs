@@ -103,6 +103,9 @@ pub enum Notice {
         name: String,
         data_json: String,
     },
+    /// Every copy this daemon is running that has lasted a second. Only from the daemon on this
+    /// machine, which is the one that copies.
+    CopiesChanged(Vec<proto::RunningCopy>),
 }
 
 /// Where a follower reads what it reports of the person at the desk, at every connect and every
@@ -874,6 +877,24 @@ fn canvas_event(canvas: proto::CanvasEvent) -> Option<Notice> {
     })
 }
 
+/// What an event from a daemon is worth telling, having applied it to the mirror.
+fn notices(event: proto::Event, remote: bool, mirror: &Mutex<Mirror>) -> Vec<Notice> {
+    if let Some(proto::event::Event::CopiesChanged(changed)) = event.event {
+        return if remote { Vec::new() } else { vec![Notice::CopiesChanged(changed.copies)] };
+    }
+    match convert::event(event) {
+        None => Vec::new(),
+        Some(BackendEvent::HumanNotice { .. }) if remote => Vec::new(),
+        Some(event) => mirror
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .apply(event)
+            .into_iter()
+            .map(Notice::Changed)
+            .collect(),
+    }
+}
+
 /// What the control connection's reader does with each thing the daemon says.
 fn delivery(
     following: &Following,
@@ -944,13 +965,8 @@ fn delivery(
             connection.snapshot_arrived.notify_all();
         }
         Delivered::Event(event) => {
-            let Some(event) = convert::event(*event) else { return };
-            if remote && matches!(event, BackendEvent::HumanNotice { .. }) {
-                return;
-            }
-            let changes = mirror.lock().unwrap_or_else(PoisonError::into_inner).apply(event);
-            for change in changes {
-                notify(Notice::Changed(change));
+            for notice in notices(*event, remote, &mirror) {
+                notify(notice);
             }
         }
         // The snapshot that answers says where things stand, and arrives as `Subscribed`.

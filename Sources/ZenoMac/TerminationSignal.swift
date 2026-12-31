@@ -13,6 +13,9 @@ public enum TerminationSignal {
   /// Held for the life of the app: dropping it stops the watch.
   private static var source: DispatchSourceSignal?
 
+  /// Whether this quit was asked for by signal.
+  private(set) static var arrived = false
+
   public static func quitsTheApp() {
     // Handled rather than ignored, so the signal still arrives as an event below and does not end
     // the process first. Not `SIG_IGN`: an ignored signal stays ignored across `exec`, so every
@@ -23,6 +26,7 @@ public enum TerminationSignal {
     source.setEventHandler {
       MainActor.assumeIsolated {
         Core.info("app.terminate.signalled", [:])
+        arrived = true
         NSApp.terminate(nil)
       }
     }

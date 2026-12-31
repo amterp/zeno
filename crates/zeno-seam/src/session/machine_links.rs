@@ -717,6 +717,15 @@ impl From<String> for NotCopied {
     }
 }
 
+pub(crate) fn cancel_copy(id: String) -> Result<(), String> {
+    let (mut stream, _) = connect(&coordinator()?)?;
+    let answer = ask(&mut stream, Asked::CancelCopy(proto::CancelCopy { id }))?;
+    match answer.outcome() {
+        proto::Outcome::Done | proto::Outcome::NotThere => Ok(()),
+        _ => Err(answer.reason),
+    }
+}
+
 pub(super) fn coordinator() -> Result<PathBuf, String> {
     let current = poison::lock(&CURRENT, "machine link configuration");
     current

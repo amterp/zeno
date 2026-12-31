@@ -194,6 +194,7 @@ message Request {
     ConfirmOverlayEffect confirm_overlay_effect = 322;
     LinkMatchOverlay link_match_overlay = 323;
     BeginShellAction begin_shell_action = 324;
+    CancelCopy cancel_copy = 412;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -3460,6 +3461,11 @@ message DropFiles {
   repeated string paths = 3;
 }
 
+// Ends a running copy, leaving nothing of it at the target. Does nothing when it has ended.
+message CancelCopy {
+  string id = 1;
+}
+
 // Opens a TCP port a pane's process tree listens on in this window's browser. For a pane on an
 // SSH machine the window first forwards the port to this machine, for as long as that pane is
 // open.
@@ -4665,6 +4671,7 @@ message Event {
     TakeWindowScreenshot take_window_screenshot = 342;
     GiveInput give_input = 344;
     ScrollCanvasPage scroll_canvas_page = 346;
+    CopiesChanged copies_changed = 410;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -4782,6 +4789,27 @@ message FileDropChanged {
   string pane_id = 2;
   bool copying = 3;
   string error = 4;
+}
+
+// Every copy between machines that has run for over a second, whoever asked for it. Sent at least
+// once a second while there is one, so a window opened during a copy need not ask, and once more,
+// empty, when the last has ended.
+message CopiesChanged {
+  repeated RunningCopy copies = 1;
+}
+
+message RunningCopy {
+  string id = 1;
+  // What is copied, to be shown: `shot.png`, or `shot.png +2` for three files.
+  string title = 2;
+  // The SSH machine it goes to, or comes from when it goes to this one.
+  string machine = 3;
+  // From 0 to 1. Absent while its size is not known yet.
+  optional double progress = 4;
+  // Nothing has moved for a while.
+  bool stalled = 5;
+  // Quitting the app ends it.
+  bool ends_with_app = 6;
 }
 
 // A program in a pane set the clipboard (OSC 52), and the config allows it. Only ever the

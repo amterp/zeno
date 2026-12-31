@@ -261,9 +261,15 @@ fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Optio
     // A drop copies a file of this Mac's, and a click opens a browser without the checks a
     // program's `zeno open` meets: both are the person's own gestures, and every SSH pane can
     // reach this socket.
-    if matches!(payload, request::Payload::DropFiles(_) | request::Payload::OpenPaneLink(_)) {
+    if matches!(
+        payload,
+        request::Payload::DropFiles(_)
+            | request::Payload::OpenPaneLink(_)
+            | request::Payload::CancelCopy(_)
+    ) {
         return Some(Response::failure(
-            "dropping files and clicking links are the person's to do, in the window itself",
+            "dropping files, clicking links and canceling a copy are the person's to do, in the \
+             window itself",
         ));
     }
     if matches!(payload, request::Payload::ActionUsed(_)) {
@@ -655,6 +661,7 @@ fn route(
         request::Payload::OpenPanePort(open) => open_pane_port(window, &open, from_pane),
         request::Payload::OpenPaneLink(open) => open_pane_link(window, open),
         request::Payload::DropFiles(drop) => crate::file_drop::drop_files(window, &drop),
+        request::Payload::CancelCopy(asked) => crate::copies::cancel(asked),
         request::Payload::SendToPane(send) => send_to_pane(window, &send),
         request::Payload::ReadDaemons(_) => read_daemons(),
         request::Payload::WatchPanes(_) => watch_without_a_socket(),

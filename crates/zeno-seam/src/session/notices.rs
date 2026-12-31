@@ -137,6 +137,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             return watchdog::input_written(&PaneKey::new(daemon, &pane), sent_at_ns);
         }
         Notice::ProcessesReplaced { .. } => cancel_all_images(daemon),
+        Notice::CopiesChanged(copies) => return crate::copies::changed(&copies),
         Notice::Bootstrapped { changes, unreadable } => {
             announce_bootstrap(daemon, changes, unreadable);
             super::daemon_overlays::connected(daemon);
@@ -212,7 +213,12 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
                 super::overlays::link_rules_changed();
             }
         }
-        Notice::Stale { detail } => announce_stale(daemon, detail),
+        Notice::Stale { detail } => {
+            if !super::is_remote(daemon) {
+                crate::copies::changed(&[]);
+            }
+            announce_stale(daemon, detail);
+        }
         Notice::Reconnected => {
             log::info("backend.reconnected", fields! { "daemon" => daemon.to_string() });
             health(daemon, Health::Connected, "");

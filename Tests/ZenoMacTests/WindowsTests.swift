@@ -404,6 +404,7 @@ final class StandIn: ShellWindow {
   func apply(appearance: Core.Appearance) { applied.append("appearance") }
   func apply(bindings: [Core.Binding]) { applied.append("bindings") }
   func apply(problems: [Problem]) { applied.append("problems") }
+  func apply(copies: [RunningCopy]) { applied.append("copies") }
   func apply(groups: [SidebarModel.MessageGroup]) { applied.append("groups") }
   func apply(asking: [AskingEntry]) { applied.append("asking") }
   func hold(_ held: HeldPaste) { applied.append("paste") }

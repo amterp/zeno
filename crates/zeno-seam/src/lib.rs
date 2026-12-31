@@ -20,6 +20,7 @@ mod asks;
 mod bridge_link;
 pub mod command;
 mod convert;
+mod copies;
 pub mod ffi;
 mod file_drop;
 mod handler;
