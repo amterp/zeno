@@ -427,6 +427,21 @@ fn a_pane_is_used_by_what_its_type_declares() {
     assert_eq!(ok(&add(&["by=2", "--operation", "first"])), "2");
     let returned: Value = serde_json::from_str(&ok(&add(&["--json"]))).unwrap();
     assert_eq!(returned["result"], json!(3));
+    let files = ["pane", "call", &counter, "files", "files=/tmp/../a", "files=b"];
+    let files: Value = serde_json::from_str(&ok(&here.zeno(&files))).unwrap();
+    let [first, second] = files.as_array().unwrap().as_slice() else { panic!("{files}") };
+    assert_eq!((&first["path"], &first["daemon"]), (&json!("/a"), &second["daemon"]));
+    assert!(second["path"].as_str().is_some_and(|path| path.ends_with("/b")), "{second}");
+    let rooted = made_id(&here, &["--type", "test.row", "text=a", "root=/srv/repo/"]);
+    let root = ["pane", "get", &rooted, "root"];
+    let root = until_some("the pane to keep its file", || {
+        serde_json::from_slice::<Value>(&here.zeno(&root).stdout).ok()
+    });
+    assert_eq!((&root["path"], &root["daemon"]), (&json!("/srv/repo"), &first["daemon"]));
+    let away = ["pane", "new", "--type", "test.row", "text=a", "root=nowhere:/a"];
+    let why = refused_with(&here.zeno(&away), 1);
+    assert!(why.contains("no machine called nowhere"), "{why}");
+
     let why = refused_with(&add(&["by=two"]), 1);
     assert!(why.contains("`add` takes [by=int]"), "{why}");
     let why = refused_with(&here.zeno(&["pane", "call", &shell, "add"]), 1);

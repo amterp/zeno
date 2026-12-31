@@ -88,9 +88,11 @@ impl Behavior for Running {
 }
 
 /// `test.row`: one row that says its argument and how many times its code was started, which it
-/// keeps in a field. Made with the argument `broken`, it fails, and draws once it is resized.
+/// keeps in a field, as it does the file `root` it may be made with. Made with the argument
+/// `broken`, it fails, and draws once it is resized.
 fn one_row() -> PaneType {
-    let args = vec![param("text", ParamType::String)];
+    let root = Param { required: false, ..param("root", ParamType::File) };
+    let args = vec![param("text", ParamType::String), root];
     let declaration = Declaration { args, ..Declaration::plain(Content::Rows) };
     test_type("test.row", declaration, run_row)
 }
@@ -119,6 +121,9 @@ fn run_row(hears: &Receiver<Told>, view: &ViewHandle) {
 fn drawn(args: &JsonMap, mut fields: JsonMap) -> Update {
     let text = argument(args);
     let opens = add_one(&mut fields, "opens");
+    if let Some(root) = args.get("root") {
+        fields.insert("root".into(), root.clone());
+    }
     Update {
         fields: Some(fields),
         frame: Some(Frame::from(vec![Row::plain(format!("{text}, opened {opens}"))])),
@@ -128,7 +133,7 @@ fn drawn(args: &JsonMap, mut fields: JsonMap) -> Update {
 }
 
 /// `test.counter`: a shell whose methods change and tell of a count. `hold` does not end until
-/// `release` is called or it is canceled.
+/// `release` is called or it is canceled, and `files` returns the files it is given.
 fn counter() -> PaneType {
     let method = |name: &str, args| Method { name: name.into(), args };
     let by = Param { required: false, default: Some(1.into()), ..param("by", ParamType::Int) };
@@ -140,6 +145,7 @@ fn counter() -> PaneType {
             method("fail", vec![param("message", ParamType::String)]),
             method("hold", Vec::new()),
             method("release", Vec::new()),
+            method("files", vec![Param { repeatable: true, ..param("files", ParamType::File) }]),
         ],
         events: vec![Event { name: "added".into(), fields: vec![count()] }],
         ..Declaration::plain(Content::Shell)
@@ -163,6 +169,13 @@ fn run_counter(hears: &Receiver<Told>, view: &ViewHandle) {
                         fields: Some(counted(count)),
                         events: vec![Emitted { name: "added".into(), value: counted(count) }],
                         answers: vec![Answer { id, end: CallEnd::Done(count.into()) }],
+                        ..Update::default()
+                    }
+                }
+                "files" => {
+                    let files = args.get("files").cloned().unwrap_or_default();
+                    Update {
+                        answers: vec![Answer { id, end: CallEnd::Done(files) }],
                         ..Update::default()
                     }
                 }

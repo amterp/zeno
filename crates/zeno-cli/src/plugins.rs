@@ -1027,7 +1027,7 @@ fn run_action_task(
     errors: &mut impl Write,
 ) -> i32 {
     let args_json = match values_by_name(arguments).map_err(Trouble::Refused) {
-        Ok(json) => json,
+        Ok(args) => Value::Object(args).to_string(),
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
     if action.starts_with("core.") {
@@ -1135,7 +1135,9 @@ fn core_action_output(payload: Option<zeno_proto::response::Payload>) -> String 
 
 /// `NAME=VALUE` words as a JSON object of strings, which the daemon reads as what is declared. A
 /// name given again makes a list of its values.
-pub(crate) fn values_by_name(arguments: &[String]) -> Result<String, String> {
+pub(crate) fn values_by_name(
+    arguments: &[String],
+) -> Result<serde_json::Map<String, Value>, String> {
     let mut args = serde_json::Map::new();
     for argument in arguments {
         let (name, value) = argument
@@ -1151,7 +1153,7 @@ pub(crate) fn values_by_name(arguments: &[String]) -> Result<String, String> {
             Some(first) => *first = Value::Array(vec![first.take(), value]),
         }
     }
-    Ok(Value::Object(args).to_string())
+    Ok(args)
 }
 
 fn list_actions(

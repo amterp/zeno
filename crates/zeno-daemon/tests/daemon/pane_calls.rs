@@ -149,7 +149,7 @@ fn called(client: &mut Api, asked: Pane) -> (api::Outcome, serde_json::Value, St
 }
 
 fn describe(pane: &str) -> Pane {
-    Pane::Describe(api::DescribePane { pane: pane.to_string() })
+    Pane::Describe(api::DescribePane { pane: pane.to_string(), r#type: None })
 }
 
 fn get(pane: &str, field: Option<&str>) -> Pane {
@@ -209,7 +209,7 @@ fn a_type_is_described_and_a_terminal_declares_nothing() {
             ("test.counter", api::PaneContent::Shell)
         );
         let methods: Vec<&str> = said.methods.iter().map(|method| method.name.as_str()).collect();
-        assert_eq!(methods, ["add", "fail", "hold", "release"]);
+        assert_eq!(methods, ["add", "fail", "hold", "release", "files"]);
         let by = &said.methods[0].args[0];
         assert_eq!((by.name.as_str(), by.r#type.as_str(), by.required), ("by", "int", false));
         assert_eq!(by.default, api::Value::try_from(&serde_json::json!(1)).ok());
@@ -230,6 +230,14 @@ fn a_type_is_described_and_a_terminal_declares_nothing() {
         assert!(said.contains("terminal"), "{said}");
     }
     assert_eq!(refused(&mut client, describe("nobody")).0, api::Refusal::NotFound);
+
+    let of_type = |name: &str| {
+        Pane::Describe(api::DescribePane { pane: String::new(), r#type: Some(name.into()) })
+    };
+    let Detail::PaneDescription(said) = read(&mut client, of_type("test.row")) else { panic!() };
+    let args: Vec<_> = said.args.iter().map(|arg| (&*arg.name, &*arg.r#type)).collect();
+    assert_eq!((said.pane.as_str(), &args[..]), ("", &[("text", "string"), ("root", "file")][..]));
+    assert_eq!(refused(&mut client, of_type("no.such")).0, api::Refusal::Invalid);
 }
 
 #[test]
@@ -356,7 +364,7 @@ fn a_call_that_cannot_run_says_why_and_may_be_made_again() {
         known(&mut client, pane);
         let (none, message) = (serde_json::json!({}), serde_json::json!({ "message": "No." }));
         for (target, method, args, word, saying) in [
-            (pane, "subtract", &none, "no_method", "add, fail, hold, release"),
+            (pane, "subtract", &none, "no_method", "add, fail, files, hold, release"),
             (pane, "add", &message, "invalid", "`add` takes [by=int]"),
             (pane, "fail", &none, "invalid", "`fail` takes message=string"),
             (pane, "fail", &message, "failed", "No."),

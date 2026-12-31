@@ -54,6 +54,12 @@ fn pane_of(asked: &Request) -> &str {
 /// Reads from the daemon that runs the pane, this one or one linked to it. It never waits for
 /// something to happen.
 pub(crate) fn read(shared: &Shared, asked: &Request) -> Read {
+    if let Request::Describe(api::DescribePane { r#type: Some(name), .. }) = asked {
+        let typed = shared.lock().type_named(name);
+        let typed =
+            typed.ok_or_else(|| (Reason::Invalid, format!("no pane type is called {name}")));
+        return typed.map(|typed| Detail::PaneDescription(typed.described("")));
+    }
     let pane = pane_of(asked);
     if shared.lock().runs(pane) {
         return read_here(shared, asked);

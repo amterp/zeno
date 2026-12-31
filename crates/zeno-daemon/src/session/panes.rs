@@ -730,6 +730,19 @@ impl Session {
         Some(Typed { name, source, content, declaration, problem, view })
     }
 
+    /// A type by its name, with no pane of it.
+    pub(crate) fn type_named(&self, name: &str) -> Option<Typed> {
+        let known = self.types.find(name)?;
+        Some(Typed {
+            name: known.identity.name.clone(),
+            source: known.identity.source.clone(),
+            content: known.declaration.content,
+            declaration: Some(known.declaration.clone()),
+            problem: known.broken.clone(),
+            view: None,
+        })
+    }
+
     /// Starts what the type of a pane runs, if anything, with what it saved or, to start `over`,
     /// without.
     pub(super) fn start_view(&mut self, index: usize, over: bool) -> Result<(), String> {

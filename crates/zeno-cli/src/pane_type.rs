@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -12,6 +13,7 @@ use zeno_api::{self as api, answer::Detail, pane_request};
 
 use crate::args::{milliseconds, reference};
 use crate::environment::PANE_NAME;
+use crate::files::{self, Near};
 use crate::plugins::{printable, values_by_name};
 use crate::workspace::{exchange, pane_id, panes};
 use crate::{Trouble, daemon, events};
@@ -104,19 +106,18 @@ impl Task {
 
 pub(crate) fn run(
     task: Task,
+    here: Option<&Path>,
     environment: &BTreeMap<String, String>,
     json: bool,
 ) -> Result<String, Trouble> {
-    let (mut stream, _) =
+    let (mut stream, welcome) =
         daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket))?;
+    let machine = welcome.machine.unwrap_or_default();
     let known = panes(&mut stream)?;
     match task {
         Task::Describe { pane } => {
             let pane = pane_id(&known, &pane)?;
-            let asked = pane_request::Request::Describe(api::DescribePane { pane });
-            let Detail::PaneDescription(description) = ask(&mut stream, asked)? else {
-                return Err(another_answer());
-            };
+            let description = describe(&mut stream, api::DescribePane { pane, r#type: None })?;
             Ok(if json {
                 message_json("zeno.api.PaneDescription", &description).to_string()
             } else {
@@ -138,13 +139,20 @@ pub(crate) fn run(
         }
         Task::Call { pane: named, method, args, operation } => {
             let operation = operation.unwrap_or_else(fresh_operation);
-            let given = values_by_name(&args).map_err(Trouble::Refused)?;
-            let given: Value = serde_json::from_str(&given)
-                .map_err(|why| Trouble::Refused(format!("the arguments cannot be sent: {why}")))?;
+            let pane = pane_id(&known, &named)?;
+            let mut given = values_by_name(&args).map_err(Trouble::Refused)?;
+            if !given.is_empty() {
+                let of = api::DescribePane { pane: pane.clone(), r#type: None };
+                let declared = describe(&mut stream, of)?.methods;
+                let declared = declared.into_iter().find(|declared| declared.name == method);
+                let declared = declared.map_or_else(Vec::new, |method| method.args);
+                files::read(&mut given, &declared, &near(&machine, &known, here, environment))
+                    .map_err(Trouble::Refused)?;
+            }
             let asked = api::CallPane {
-                pane: pane_id(&known, &named)?,
+                pane,
                 method: method.clone(),
-                args: api::Value::try_from(&given).ok(),
+                args: api::Value::try_from(&Value::Object(given)).ok(),
                 caller_pane: environment.get(PANE_NAME).cloned().unwrap_or_default(),
                 wait_ms: CALL_WAIT_MS,
                 guards: Some(api::Guards {
@@ -182,6 +190,55 @@ fn ask(stream: &mut UnixStream, asked: pane_request::Request) -> Result<Detail, 
     let request = api::request::Request::Pane(api::PaneRequest { request: Some(asked) });
     let answer = exchange(stream, "pane-type", request, false)?;
     answer.detail.ok_or(Trouble::Refused(answer.reason))
+}
+
+/// Turns the words given for the files that a type is made with into the files they name. A type that
+/// is not known here is left for whoever makes the pane to refuse.
+pub(crate) fn read_files(
+    r#type: &str,
+    args_json: &mut String,
+    here: Option<&Path>,
+    environment: &BTreeMap<String, String>,
+) -> Result<(), Trouble> {
+    if r#type.is_empty() || args_json.is_empty() {
+        return Ok(());
+    }
+    let connected =
+        daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket));
+    let Ok((mut stream, welcome)) = connected else { return Ok(()) };
+    let of = api::DescribePane { pane: String::new(), r#type: Some(r#type.to_string()) };
+    let Ok(description) = describe(&mut stream, of) else { return Ok(()) };
+    if !description.args.iter().any(|arg| arg.r#type == "file") {
+        return Ok(());
+    }
+    let machine = welcome.machine.unwrap_or_default();
+    let known = panes(&mut stream)?;
+    let mut given = serde_json::from_str(args_json)
+        .map_err(|why| Trouble::Refused(format!("the arguments cannot be read: {why}")))?;
+    files::read(&mut given, &description.args, &near(&machine, &known, here, environment))
+        .map_err(Trouble::Refused)?;
+    *args_json = Value::Object(given).to_string();
+    Ok(())
+}
+
+fn near<'a>(
+    machine: &'a api::Machine,
+    attached: &'a api::Snapshot,
+    directory: Option<&'a Path>,
+    environment: &'a BTreeMap<String, String>,
+) -> Near<'a> {
+    let home = environment.get("HOME").filter(|home| !home.is_empty()).map(Path::new);
+    Near { directory, home, machine, attached }
+}
+
+fn describe(
+    stream: &mut UnixStream,
+    of: api::DescribePane,
+) -> Result<api::PaneDescription, Trouble> {
+    match ask(stream, pane_request::Request::Describe(of))? {
+        Detail::PaneDescription(description) => Ok(description),
+        _ => Err(another_answer()),
+    }
 }
 
 fn call(

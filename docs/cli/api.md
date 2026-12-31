@@ -617,6 +617,11 @@ code, such as a terminal, declares none, and the answer's lists are empty. `prob
 type's code does not run in the pane, when it should. A linked daemon too old to say is refused
 `UNSUPPORTED`.
 
+With `type` in place of `pane`, it describes a type by its name with no pane of it, from the types the
+daemon that is asked knows. A name it does not know is refused `INVALID`. An argument of the type
+`file` is an object with the machine's identity as `daemon`, its name as `machine` and an absolute
+`path`. `zeno pane call` and `zeno pane new --type` make one of what is typed; other clients send it.
+
 ### pane.get
 
 Since 0.18, reads the fields a pane's type makes public, all of them or the one that `field` names. A

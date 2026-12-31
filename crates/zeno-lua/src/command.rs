@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
-use zeno_core::file_ref::FileRef;
+use zeno_core::file_ref::{FileRef, normalized};
 use zeno_core::pane_filter::PaneFilter;
 use zeno_core::plugin_action::{ActionMenu, ActionRunOn};
 
@@ -417,6 +417,7 @@ impl Param {
             (ParamType::File, Json::Object(_)) => FileRef::deserialize(value)
                 .ok()
                 .filter(|file| !file.daemon.is_empty() && file.path.starts_with('/'))
+                .map(|file| FileRef { path: normalized(&file.path), ..file })
                 .and_then(|file| serde_json::to_value(file).ok()),
             _ => None,
         };

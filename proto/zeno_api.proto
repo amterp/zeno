@@ -1005,6 +1005,9 @@ message PaneRequest {
 message DescribePane {
   // The pane's id.
   string pane = 1;
+  // The name of a type, to describe it with no pane, in place of `pane`. The daemon that is asked
+  // answers for the types it knows. INVALID when it knows none of that name.
+  optional string type = 2;
 }
 
 // The fields that a pane's type makes public, since 0.18.

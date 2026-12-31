@@ -31,6 +31,22 @@ pub enum FileKind {
     Other,
 }
 
+/// An absolute path without `.`, `..`, doubled slashes or a slash at its end. Read from the text
+/// alone, since the file may be on another machine, so a `..` after a link goes back over the link.
+pub fn normalized(path: &str) -> String {
+    let mut parts = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    format!("/{}", parts.join("/"))
+}
+
 impl PartialEq for FileRef {
     fn eq(&self, other: &FileRef) -> bool {
         (&self.daemon, &self.path) == (&other.daemon, &other.path)
@@ -48,6 +64,19 @@ impl Hash for FileRef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_normalized_path_says_a_place_in_one_way() {
+        for (path, normal) in [
+            ("/", "/"),
+            ("/a/./b//c/", "/a/b/c"),
+            ("/a/b/../../c", "/c"),
+            ("/../a", "/a"),
+            ("/a b/..c", "/a b/..c"),
+        ] {
+            assert_eq!(normalized(path), normal);
+        }
+    }
 
     #[test]
     fn a_file_is_the_same_while_its_machine_and_path_are() {

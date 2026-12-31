@@ -69,6 +69,12 @@ declares, each as `NAME=VALUE`. The daemon refuses a type or an argument it does
 which there are. A type that draws rows runs no program, so it takes no `--run`, `--cwd` or
 `--helper`.
 
+Where a type or one of its methods declares a `file`, give a path. It is read from your directory,
+and `~/notes.md` from your home. `devenv:/srv/app/notes.md` names a file on an attached machine, as
+it does for `zeno cp`, so write `./devenv:/x` for a file here whose name looks like that:
+
+    zeno pane new --type NAME file=devenv:/srv/app/notes.md
+
 Pass `--no-sidebar` to leave the pane out of the sidebar and its Hidden section. Commands can
 still address it by callsign.
 

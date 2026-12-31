@@ -257,7 +257,7 @@ impl Host for DaemonHost {
     }
 
     fn describe_pane(&self, pane: &str) -> Result<serde_json::Value, zeno_verbs::Reason> {
-        let asked = zeno_api::DescribePane { pane: pane.to_string() };
+        let asked = zeno_api::DescribePane { pane: pane.to_string(), r#type: None };
         match self.read_pane_type(&Asked::Describe(asked))? {
             Detail::PaneDescription(described) => {
                 Ok(zeno_api::json::message_json("zeno.api.PaneDescription", &described))

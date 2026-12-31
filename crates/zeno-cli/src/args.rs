@@ -3413,7 +3413,10 @@ fn pane(
             let args_json = match type_args.as_slice() {
                 [] => String::new(),
                 [word, ..] if pane_type.is_none() => return Err(unexpected_word_after_new(word)),
-                given => crate::plugins::values_by_name(given).map_err(Failure::Refused)?,
+                given => serde_json::Value::Object(
+                    crate::plugins::values_by_name(given).map_err(Failure::Refused)?,
+                )
+                .to_string(),
             };
             if prompt.as_deref().is_some_and(|prompt| prompt.trim().is_empty()) {
                 return Err(usage_missing(EMPTY_PROMPT));

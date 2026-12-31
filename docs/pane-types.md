@@ -176,7 +176,8 @@ Sections 6 and 7 have a type on a shell and one on a page.
 **`args` declares what the pane is made with**, by the rules of a method's arguments. They are checked
 before the pane exists, so `zeno pane new --type review.queue rpeo=.` is refused with the list of
 arguments. On the command line a `file` is a path from the caller's directory, or `devenv:/path` as in
-`zeno cp`.
+`zeno cp`. The command asks the daemon what the type declares, turns such a word into the file it names,
+and sends that.
 
 ### 4.1 Fields
 
