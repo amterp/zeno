@@ -294,7 +294,7 @@ fn two_panes_whose_methods_call_each_other_are_stopped() {
     let args = serde_json::json!({ "other": "p2" });
     let asked = call("p1", "begin", &args, "begin", 0);
     daemon.api().ask(on_pane(asked));
-    let mut stopped = || record(&snapshot(&mut control), "p1").title.clone();
+    let mut stopped = || record(&snapshot(&mut control), "p1").type_title.clone();
     until("the call back to be refused", || stopped() == "done refused call_loop from p1", ());
 }
 
