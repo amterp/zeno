@@ -191,7 +191,7 @@ impl Typed {
         if let Some(field) = field {
             let known: BTreeSet<&str> = self.field_names(&fields).collect();
             if !known.contains(field) {
-                return Err(self.has_none("field", field, &known));
+                return Err(self.has_none(Reason::Invalid, "field", field, &known));
             }
             fields.retain(|name, _| name == field);
         }
@@ -214,7 +214,7 @@ impl Typed {
             // With no declaration to say, any name may be an event's.
             if !is_field && self.declaration.is_some() && !known.contains(name.as_str()) {
                 known.extend(self.field_names(&fields));
-                return Err(self.has_none("event or field", name, &known));
+                return Err(self.has_none(Reason::Invalid, "event or field", name, &known));
             }
         }
         let quiet = |revision, missed| api::PaneNews { happened: None, missed, revision };
@@ -235,14 +235,20 @@ impl Typed {
         declared.map(|field| field.name.as_str()).chain(held.keys().map(String::as_str))
     }
 
-    fn has_none(&self, what: &str, name: &str, known: &BTreeSet<&str>) -> (Reason, String) {
+    pub(super) fn has_none(
+        &self,
+        reason: Reason,
+        what: &str,
+        name: &str,
+        known: &BTreeSet<&str>,
+    ) -> (Reason, String) {
         let known: Vec<&str> = known.iter().copied().collect();
         let has = if known.is_empty() {
             "it has none".to_string()
         } else {
             format!("it has {}", known.join(", "))
         };
-        (Reason::Invalid, format!("the pane type {} has no {what} called {name}: {has}", self.name))
+        (reason, format!("the pane type {} has no {what} called {name}: {has}", self.name))
     }
 }
 

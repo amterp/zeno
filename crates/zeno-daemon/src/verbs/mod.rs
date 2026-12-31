@@ -18,6 +18,7 @@
 //! holds it throughout ([`Verbs::step`]), and the lock on [`State`] only to make its change, so
 //! that a thread holding the session's lock can take that one and never wait on a disk.
 
+mod calling;
 pub(crate) mod canvas;
 mod carry;
 mod far;
@@ -314,6 +315,8 @@ enum Underway {
     AtHome { first_sent_at_ms: u64, lost: Option<Lost> },
     /// Being carried out on a thread of its own, which ends it.
     Working,
+    /// A method that the code of a pane's type runs.
+    Calling(calling::Running),
 }
 
 impl Underway {
@@ -1260,7 +1263,7 @@ impl Verbs {
             let reason = match state.underway.get(&binding.use_id) {
                 Some(Underway::Pane(_)) => "waiting_for_prompt",
                 Some(Underway::AtHome { .. }) => WAITING_FOR_HOME,
-                Some(Underway::Working) => "running",
+                Some(Underway::Working | Underway::Calling(_)) => "running",
                 None if binding.acting != HERE => WAITING_FOR_DAEMON,
                 None => "queued",
             };
@@ -2133,6 +2136,7 @@ impl Verbs {
                 Underway::AtHome { first_sent_at_ms, lost: None }
             }
             carry::Carried::Working => Underway::Working,
+            carry::Carried::Calling(running) => Underway::Calling(running),
             carry::Carried::Ended(ending) => {
                 self.work_ended(shared, &arrival.use_id, ending);
                 return;
@@ -2206,7 +2210,7 @@ impl Verbs {
     }
 
     /// A cancel arrived for a use: what it has queued and not typed is dropped, and a try that
-    /// has begun is left to end as it really ends.
+    /// has begun is left to end as it really ends. A method is asked to end early.
     fn cancel_here(self: &Arc<Self>, shared: &Arc<Shared>, arrival: &Arrival) {
         let cancel = |state: &mut State| {
             let cancelled = state.records.on_cancel(arrival);
@@ -2219,17 +2223,21 @@ impl Verbs {
                     state.keep_record(&arrival.use_id, "ended");
                 }
             }
-            let pane = match state.underway.get(&arrival.use_id) {
-                Some(Underway::Pane(pane)) => Some(pane.clone()),
-                _ => None,
-            };
-            (cancelled, pane)
+            (cancelled, state.underway.get(&arrival.use_id).cloned())
         };
-        let Some((cancelled, pane)) = self.step(cancel, |_, cancelled| cancelled) else { return };
+        let Some((cancelled, underway)) = self.step(cancel, |_, cancelled| cancelled) else {
+            return;
+        };
         let ending = match cancelled {
-            Cancelled::Nothing | Cancelled::Underway => return,
+            Cancelled::Nothing => return,
+            Cancelled::Underway => {
+                if let Some(Underway::Calling(running)) = underway {
+                    running.cancel();
+                }
+                return;
+            }
             Cancelled::Drop(ending) => {
-                if let Some(pane) = pane {
+                if let Some(Underway::Pane(pane)) = underway {
                     shared.lock().cancel_use(&pane, &arrival.use_id);
                 }
                 if let Some(state) = self.state().as_mut() {

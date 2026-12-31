@@ -397,6 +397,7 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | clear | `pane:clear{...}` | `pane.clear` | `zeno pane clear` | the same for its clear line |
 | type | `pane:type_line(text, {...})` | `pane.type` | `zeno pane send --when-ready` | the line was typed at a ready prompt and taken |
 | send | `zeno.pane.send(pane, {...})` | `pane.send` | `zeno pane send` | the input was handed to the pane's terminal, or with `confirm` the pane shows it |
+| call | `zeno.pane.call(pane, method, args, {...})` | `pane.call` | `zeno pane call` | the method of the pane's type ended, and the ending has its `result` |
 | close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed, or the daemon queued `after_turn` |
 | post | `zeno.post{...}` | `msg.post` | `zeno msg post` | the post is kept at its group's home |
 | ring | `zeno.ring{...}` | `msg.ring` | `zeno msg ring` | the wake was handed to the member's doorbell. The holding's `wake` says what became of it |
@@ -558,7 +559,7 @@ Which guards a verb takes, what they read, and who checks them:
 | compact, clear, type | the verb's pane | `pending`, `holding` | the daemon that runs the pane: `expect` and `unless = pending` under the lock it queues and types with, `unless = holding` before that lock |
 | send | the verb's pane | `pending`, `holding` | the daemon that runs the pane, as it takes the verb up, and `expect` again just before it hands the input to the pane's terminal |
 | close | the verb's pane | `holding` | the daemon that runs the pane: `expect` under the lock it closes with, `unless = holding` before that lock |
-| rename, color, quiet, mark_unread, mark_seen, hide, show, restart, canvas_write | the verb's pane | `holding` | the daemon that runs the pane, as it takes the verb up |
+| rename, color, quiet, mark_unread, mark_seen, hide, show, restart, canvas_write, call | the verb's pane | `holding` | the daemon that runs the pane, as it takes the verb up |
 | adopt | the one helper | `holding` | the daemon that runs the helper, when the daemon that acts asks it, before anything changes. With `helpers_of`, a guard is an error |
 | new, canvas_open | the `helper_of` pane, or the `beside` pane | `holding` | the daemon that makes the pane, as it takes the verb up. With no such pane, a guard on a pane is an error |
 | post | the `about` pane, and `holding` | `pending` and `holding` about the `about` pane, `out_of_reach` | each fact by the daemon that owns it, as below |
@@ -932,6 +933,10 @@ Reasons a verb can end with:
 | `cannot` | `refused` | compact, clear, type | the harness has no such line, or its prompt cannot be read (`Pane.can`) |
 | `cannot` | `refused` | send | the pane's agent is restarting, or its program has stopped reading and more input waits than the daemon holds |
 | `not_ready` | `refused` | send | the agent's prompt holds a draft, and `append` is not set |
+| `no_method` | `refused` | call | the pane's type has no method of that name; the message lists those it has |
+| `failed` | `refused` | call | the method says that nothing happened, and its message says why |
+| `call_loop` | `refused` | call | a method of the pane led to this call, so it would wait for itself |
+| `cannot` | `refused` | call | the code of the pane's type does not run |
 | `cannot` | `refused` | new, rename, quiet, mark_seen, hide, show, restart, canvas_open, canvas_write | the daemon could not do it as things stand: a restart of an agent that reported no session, a hide of a pane in a tab two machines hold, a write to a pane that holds no canvas. Its log says which |
 | `pending` | `refused` | compact, clear, type | something of that kind is already queued (4.3) |
 | `no_group` | `refused` | post, ring, group verbs | no such group |
@@ -960,6 +965,7 @@ A verb that made or changed something says what on its `done` ending:
 | Verb | Its `done` ending carries |
 |---|---|
 | new | `pane` and `callsign`, of the pane it made |
+| call | `result`, what the method returned, absent when that is nothing, and the pane's `revision` once it had |
 | reopen | `pane` and the `callsign` it came back with |
 | adopt | `helpers`, the ids of those that changed parent |
 | canvas_open | `pane` and `callsign`, of the canvas it made, and the `revision` its document began at |
@@ -1353,7 +1359,7 @@ work stands. The call never returns `nil, reason`. Wrong arguments raise a Lua e
 | `operation` | its operation |
 | `intent` | the verb, by its name in 4.1 |
 | `pane` | the pane it is about, when it is about one. For `new` and `canvas_open`, the pane it made, once it ended `done` |
-| `callsign`, `revision`, `program`, `killed`, `typed` | what a `done` verb made or did (4.5) |
+| `callsign`, `revision`, `program`, `killed`, `typed`, `result` | what a `done` verb made or did (4.5) |
 | `outcome` | nil while it is in flight, then one of 4.5's words |
 | `reason`, `guard` | with every outcome but `done` |
 | `step` | for a compact or clear that did not end `done`: `line` or `then` |
@@ -1457,6 +1463,15 @@ last went to work, and `find` for the rows where a literal text starts. A call g
 and one that gives two raises an error. Its reasons are `no_pane`, `invalid` for a pane with no
 terminal, `cannot` when no turn has started, a search matches too much or the result does not fit
 the plugin's memory, `unreachable` and `peer_too_old`.
+
+`zeno.pane.call(pane, method, args)` runs a method that the pane's type declares
+([`pane-types.md`](pane-types.md), section 8). The daemon that runs the pane checks the arguments
+first. The ending that is `done` has the method's `result`, at most 64 KiB as JSON, and the pane's
+`revision` once it had ended. A method that says nothing happened ends `refused` with `failed`, so it
+may be called again under its operation. One that was stopped partway ends `unknown` with
+`interrupted`, and a repeat does not run it again. A caller that stops waiting does not end the
+method. A cancel asks it to end, and the method says how it ended. The operation is bound to the pane
+and the method together.
 
 `zeno.pane.describe(pane)` and `zeno.pane.get(pane, field)` are reads in the same way, under the same
 limit for a linked machine. The first returns what the pane's type declares, and the second
@@ -1952,6 +1967,7 @@ terminal text out of shell strings.
 | `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.restart_type` | new | the verb restart_type. Takes `pane`, `start_over`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.describe`, `pane.get`, `pane.next_event` | 0.18 | read what a pane's type declares, its fields with the pane's `revision`, and the first thing that happened after a revision, waiting `wait_ms` for one. They are no verbs and record nothing |
+| `pane.call` | 0.18 | the verb call. Takes `pane`, `method`, `args`, `caller_pane`, `wait_ms`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when the method ends or `wait_ms` is over |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |
 | `pane.close` | today | takes `operation`, `expect`, `unless`, `with_parent`, `after_turn` |

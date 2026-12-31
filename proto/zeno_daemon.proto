@@ -6464,6 +6464,18 @@ message VerbTry {
     string pane = 1;
     bool start_over = 2;
   }
+  // Since 1.32. Runs a method of the pane's type.
+  message Call {
+    string pane = 1;
+    string method = 2;
+    // A JSON object with the arguments by name.
+    string args_json = 3;
+    // The pane it is called from.
+    optional string caller = 4;
+    // The panes whose methods led to this call, the first one first. REFUSED `call_loop` when the
+    // pane is one of them.
+    repeated string through = 5;
+  }
   message Restart {
     string pane = 1;
     // Set for the agent the restart starts.
@@ -6608,6 +6620,8 @@ message VerbTry {
     MsgRequest.Resume resume = 45;
     // Since 1.32.
     RestartType restart_type = 50;
+    // Since 1.32.
+    Call call = 51;
   }
 }
 
@@ -6718,6 +6732,13 @@ message VerbEnded {
     string message = 1;
   }
 
+  // What the method of a `call` that ended `done` returned, as JSON, and the pane's revision once it
+  // had.
+  message Returned {
+    string result_json = 1;
+    string revision = 2;
+  }
+
   // The helpers an `adopt` that ended `done` gave a new parent, by id.
   message Adopted {
     repeated string helpers = 1;
@@ -6744,6 +6765,8 @@ message VerbEnded {
     Adopted adopted = 20;
     // Since 1.28.
     Forwarded forwarded = 30;
+    // Since 1.32.
+    Returned returned = 31;
   }
 }
 

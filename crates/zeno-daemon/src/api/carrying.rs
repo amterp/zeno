@@ -117,6 +117,7 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             | Pane::SetSeen(_)
             | Pane::SetHidden(_)
             | Pane::Adopt(_)
+            | Pane::Call(_)
             | Pane::Reopenable(_)
             // Read over the link that messages take.
             | Pane::Describe(_)

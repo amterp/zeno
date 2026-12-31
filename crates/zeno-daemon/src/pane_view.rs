@@ -102,9 +102,9 @@ pub(crate) enum CallEnd {
     Unknown(String),
 }
 
-/// Takes the end of one call. It may be called with the locks of the session and the view held,
-/// so it only queues.
-type Answered = Box<dyn FnOnce(CallEnd) + Send>;
+/// Takes the end of one call, and the pane's revision then. It may be called with the locks of the
+/// session and the view held, so it only queues.
+pub(crate) type Answered = Box<dyn FnOnce(CallEnd, String) + Send>;
 
 /// Something that happened in the pane, for whoever waits for it.
 #[derive(Debug, Clone, PartialEq)]
@@ -403,16 +403,15 @@ impl View {
         if let Some(code) = held.code.take() {
             code.tell(Told::Closing);
         }
+        let revision = held.history.revision();
         for answered in std::mem::take(&mut held.calls.waiting).into_values() {
-            answered(CallEnd::Unknown(
-                "The code of the pane's type was stopped before the method ended.".to_string(),
-            ));
+            let why = "The code of the pane's type was stopped before the method ended.";
+            answered(CallEnd::Unknown(why.to_string()), revision.clone());
         }
     }
 
     /// Runs a method of the type, and gives its id. `answered` gets its end, whatever becomes of
     /// the pane. An error when no code runs to be told of it, and then `answered` is dropped.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no command calls a method yet"))]
     pub(crate) fn call(&self, call: Call, answered: Answered) -> Result<u64, String> {
         let mut held = self.held();
         let Some(code) = held.code.clone() else {
@@ -430,7 +429,6 @@ impl View {
 
     /// Asks the code to end a call early. It decides how the call ends, and one that has ended is
     /// left as it is.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no command calls a method yet"))]
     pub(crate) fn cancel_call(&self, id: u64) {
         let held = self.held();
         if let Some(code) = held.code.as_ref().filter(|_| held.calls.waiting.contains_key(&id)) {
@@ -554,14 +552,15 @@ impl View {
             );
             return;
         };
-        answered(match end {
+        let end = match end {
             CallEnd::Done(result) => match check_message("The method's result", &result) {
                 Ok(()) => CallEnd::Done(result),
                 // It ran, so nobody may take this for a call that did nothing.
                 Err(why) => CallEnd::Unknown(why),
             },
             end => end,
-        });
+        };
+        answered(end, held.history.revision());
     }
 
     /// Attaches a bridge to the pane's rows, at `grid` when it says one.
@@ -705,7 +704,7 @@ mod tests {
                 caller: Some("p2".into()),
                 through: vec!["p3".into()],
             };
-            let answered = Box::new(move |end| ended.send(end).expect("the test still listens"));
+            let answered = Box::new(move |end, _| ended.send(end).expect("the test still listens"));
             let id = self.view.call(call.clone(), answered).expect("the code runs");
             assert_eq!(self.told.try_recv(), Ok(Told::Call { id, call }));
             id
@@ -782,7 +781,7 @@ mod tests {
 
         let call =
             Call { method: "show".into(), args: JsonMap::new(), caller: None, through: Vec::new() };
-        let why = heard.view.call(call, Box::new(|_| panic!("nothing ran"))).unwrap_err();
+        let why = heard.view.call(call, Box::new(|_, _| panic!("nothing ran"))).unwrap_err();
         assert_eq!(why, "The code of the pane type test.early is not running.");
     }
 

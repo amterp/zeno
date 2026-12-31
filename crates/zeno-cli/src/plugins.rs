@@ -1133,7 +1133,8 @@ fn core_action_output(payload: Option<zeno_proto::response::Payload>) -> String 
     }
 }
 
-/// `NAME=VALUE` words as a JSON object of strings, which the daemon reads as what is declared.
+/// `NAME=VALUE` words as a JSON object of strings, which the daemon reads as what is declared. A
+/// name given again makes a list of its values.
 pub(crate) fn values_by_name(arguments: &[String]) -> Result<String, String> {
     let mut args = serde_json::Map::new();
     for argument in arguments {
@@ -1141,8 +1142,13 @@ pub(crate) fn values_by_name(arguments: &[String]) -> Result<String, String> {
             .split_once('=')
             .filter(|(name, _)| !name.is_empty())
             .ok_or_else(|| format!("an argument needs NAME=VALUE: {argument}"))?;
-        if args.insert(name.to_string(), Value::String(value.to_string())).is_some() {
-            return Err(format!("argument {name} was given twice"));
+        let value = Value::String(value.to_string());
+        match args.get_mut(name) {
+            None => {
+                args.insert(name.to_string(), value);
+            }
+            Some(Value::Array(values)) => values.push(value),
+            Some(first) => *first = Value::Array(vec![first.take(), value]),
         }
     }
     Ok(Value::Object(args).to_string())

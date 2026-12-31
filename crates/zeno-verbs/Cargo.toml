@@ -9,8 +9,6 @@ publish.workspace = true
 # and no clock, so the rules run against every order of events in a test with no daemon.
 [dependencies]
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
 
 [lints]

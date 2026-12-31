@@ -182,6 +182,46 @@ pub(super) fn adopt(
     });
 }
 
+/// `pane.call`: a method of a pane's type, answered when it ends or when `wait_ms` is over.
+pub(super) fn call(shared: &Shared, caller: &Caller, correlation: String, asked: api::CallPane) {
+    let args = match asked.args.map(serde_json::Value::from) {
+        None => Ok(serde_json::Map::new()),
+        Some(serde_json::Value::Object(args)) => Ok(args),
+        Some(_) => Err("the arguments are an object; nothing was called".to_string()),
+    };
+    let guards = asked.guards.as_ref();
+    let intent = guarded_or(guards, "nothing was called").and_then(|guards| {
+        Ok(Intent::Call {
+            pane: asked.pane,
+            method: asked.method,
+            args: args?,
+            caller: Some(asked.caller_pane).filter(|pane| !pane.is_empty()),
+            through: Vec::new(),
+            guards,
+        })
+    });
+    let wait = match asked.wait_ms {
+        0 => ANSWERING,
+        wait_ms => Duration::from_millis(wait_ms.into()).min(ANSWERING),
+    };
+    let answer = match called(shared, caller, operation(guards), intent) {
+        Err(answer) => answer(correlation),
+        Ok(calling) => {
+            let submission = calling.0.called.submission.unwrap_or_default();
+            let ending = end_of(&calling, wait);
+            let standing = api::VerbStanding {
+                standing: ending.as_ref().map_or(api::Standing::Started, standing_of_ending).into(),
+                submission,
+                ending: ending.as_ref().map(ending_words),
+            };
+            let answer = answer_ended(correlation, ending);
+            let detail = answer.detail.or(Some(api::answer::Detail::Standing(standing)));
+            api::Answer { detail, ..answer }
+        }
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
 /// `api.operation`: how a program's operation stands, which submits nothing.
 pub(super) fn read_operation(
     shared: &Shared,
@@ -385,9 +425,14 @@ fn from_ending(correlation: String, ending: &Ending, submission: u64) -> api::An
 }
 
 /// The answer to a verb answered when it ends: a ring, or a close `with_parent`.
-fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) -> api::Answer {
+fn ended(correlation: String, calling: &(Calling, String), wait: Duration) -> api::Answer {
+    answer_ended(correlation, end_of(calling, wait))
+}
+
+/// How a try ends, or none when it has not after `wait`.
+fn end_of((calling, _): &(Calling, String), wait: Duration) -> Option<Ending> {
     let deadline = clock::machine_now() + wait;
-    let ending = calling.called.ending.clone().or_else(|| {
+    calling.called.ending.clone().or_else(|| {
         let hearing = calling.hearing.as_ref()?;
         loop {
             let left = deadline.saturating_duration_since(clock::machine_now());
@@ -403,7 +448,10 @@ fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) 
                 }
             }
         }
-    });
+    })
+}
+
+fn answer_ended(correlation: String, ending: Option<Ending>) -> api::Answer {
     let Some(ending) = ending else {
         let reason = "it has not ended yet; asking again under the operation is safe";
         return api::Answer {
@@ -429,6 +477,12 @@ fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) 
             Some(api::answer::Detail::Made(api::MadePane {
                 pane: pane.clone(),
                 callsign: callsign.clone(),
+            }))
+        }
+        Some(zeno_verbs::Detail::Returned { result, revision }) => {
+            Some(api::answer::Detail::Returned(api::Returned {
+                result: api::Value::try_from(result).ok(),
+                revision: revision.clone(),
             }))
         }
         Some(zeno_verbs::Detail::Adopted { helpers }) => {
@@ -489,7 +543,7 @@ pub(super) fn refusal_for(ending: &Ending) -> api::Refusal {
             Reason::NoPane | Reason::NoTab | Reason::NoWindow | Reason::NoGroup | Reason::NotMember,
         ) => api::Refusal::NotFound,
         Some(Reason::Policy) => api::Refusal::Policy,
-        Some(Reason::Invalid) => api::Refusal::Invalid,
+        Some(Reason::Invalid | Reason::NoMethod) => api::Refusal::Invalid,
         Some(Reason::OperationReused) => api::Refusal::OperationReused,
         _ => api::Refusal::Unspecified,
     }

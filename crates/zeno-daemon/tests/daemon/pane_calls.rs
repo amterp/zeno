@@ -92,6 +92,48 @@ fn refused(client: &mut Api, asked: Pane) -> (api::Refusal, String) {
     (asked.refusal(), asked.answer.reason)
 }
 
+/// Calls `method` under `operation`, and waits `wait_ms` for its end.
+fn call(pane: &str, method: &str, args: &serde_json::Value, operation: &str, wait_ms: u32) -> Pane {
+    let guards = api::Guards { operation: Some(operation.into()), ..Default::default() };
+    Pane::Call(api::CallPane {
+        pane: pane.into(),
+        method: method.into(),
+        args: api::Value::try_from(args).ok(),
+        wait_ms,
+        guards: Some(guards),
+        ..Default::default()
+    })
+}
+
+/// How an operation ended, and how the daemon that acts says it stands.
+fn standing(client: &mut Api, operation: &str) -> (Option<api::VerbEnding>, api::Standing) {
+    let read = client.ask(crate::verbs::read_operation(operation));
+    let Some(Detail::OperationStanding(standing)) = read.answer.detail else { panic!() };
+    (standing.ending, standing.record.unwrap_or_default().standing())
+}
+
+/// Waits until the method that an operation calls has begun.
+fn begun(client: &mut Api, operation: &str) {
+    let started = |client: &mut Api| standing(client, operation).1 == api::Standing::Started;
+    until("the method to begin", || started(client), ());
+}
+
+/// How a call was answered: the outcome, and what it returned or why it did not.
+fn called(client: &mut Api, asked: Pane) -> (api::Outcome, serde_json::Value, String) {
+    let asked = client.ask(on_pane(asked));
+    let outcome = asked.outcome();
+    match asked.answer.detail {
+        Some(Detail::Returned(returned)) => {
+            (outcome, returned.result.unwrap_or_default().into(), returned.revision)
+        }
+        Some(Detail::Standing(standing)) => {
+            let word = standing.ending.map_or_else(String::new, |ending| ending.reason);
+            (outcome, word.into(), asked.answer.reason)
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 fn describe(pane: &str) -> Pane {
     Pane::Describe(api::DescribePane { pane: pane.to_string() })
 }
@@ -244,4 +286,141 @@ fn a_wait_goes_on_over_a_broken_link_and_says_what_may_be_missed() {
     let Some(Detail::PaneNews(news)) = answer.detail else { panic!("{answer:?}") };
     assert!(news.missed, "{news:?}");
     drop(link);
+}
+
+#[test]
+fn a_method_runs_once_under_an_operation_and_tells_of_what_it_changed() {
+    let (near, far) = (daemon_with(&[TYPES]), daemon_with(&[TYPES]));
+    let _link = crate::linked::link(&near, &far, &mut following(&near), 1);
+    let mut client = near.api();
+    for (daemon, pane) in [(&near, "here"), (&far, "there")] {
+        make(&mut daemon.connect(), typed(pane, "test.counter"));
+        known(&mut client, pane);
+        let counted = |client: &mut Api| match read(client, get(pane, None)) {
+            Detail::PaneFields(held) => {
+                (serde_json::Value::from(held.fields.unwrap()), held.revision)
+            }
+            other => panic!("{other:?}"),
+        };
+        let started = serde_json::json!({ "count": 0 });
+        let now = until_some("the counter to start", || {
+            let (fields, revision) = counted(&mut client);
+            (fields == started).then_some(revision.unwrap())
+        });
+
+        let (first, by) = (format!("{pane}-first"), serde_json::json!({ "by": 2 }));
+        let mut waiting = near.api();
+        let asked = waiting.send(on_pane(next(pane, Some("added"), Some(&now), 60_000)));
+        let (outcome, result, revision) = called(&mut client, call(pane, "add", &by, &first, 0));
+        assert_eq!((outcome, result), (api::Outcome::Done, 2.into()));
+        assert_eq!(
+            counted(&mut client),
+            (serde_json::json!({ "count": 2 }), Some(revision.clone()))
+        );
+        let Some(Detail::PaneNews(news)) = answer_to(&mut waiting, &asked).detail else { panic!() };
+        let Some(What::Event(told)) = news.happened.unwrap().what else { panic!() };
+        assert_eq!(serde_json::Value::from(told.value.unwrap()), serde_json::json!({ "count": 2 }));
+        assert_eq!(news.revision, revision, "the call's answer is no older than what it told of");
+
+        let again = called(&mut client, call(pane, "add", &by, &first, 0));
+        assert_eq!(again, (api::Outcome::AlreadySo, 2.into(), revision), "it did not run again");
+        let none = serde_json::json!({});
+        let (outcome, result, _) =
+            called(&mut client, call(pane, "add", &none, &format!("{pane}-by-default"), 0));
+        assert_eq!((outcome, result), (api::Outcome::Done, 3.into()));
+    }
+}
+
+#[test]
+fn a_call_that_cannot_run_says_why_and_may_be_made_again() {
+    let (near, far) = (daemon_with(&[TYPES]), daemon_with(&[TYPES]));
+    let _link = crate::linked::link(&near, &far, &mut following(&near), 1);
+    let mut client = near.api();
+    make(&mut near.connect(), create("terminal", in_new_tab("plain")));
+    for (daemon, pane) in [(&near, "here"), (&far, "there")] {
+        make(&mut daemon.connect(), typed(pane, "test.counter"));
+        known(&mut client, pane);
+        let (none, message) = (serde_json::json!({}), serde_json::json!({ "message": "No." }));
+        for (target, method, args, word, saying) in [
+            (pane, "subtract", &none, "no_method", "add, fail, hold, release"),
+            (pane, "add", &message, "invalid", "`add` takes [by=int]"),
+            (pane, "fail", &none, "invalid", "`fail` takes message=string"),
+            (pane, "fail", &message, "failed", "No."),
+            ("terminal", "add", &none, "no_method", "it has none"),
+        ] {
+            for _ in 0..2 {
+                let operation = format!("{pane}-{target}-{method}-{word}");
+                let (outcome, reason, why) =
+                    called(&mut client, call(target, method, args, &operation, 0));
+                assert_eq!((outcome, reason), (api::Outcome::Refused, word.into()), "{why}");
+                assert!(why.contains(saying), "{why}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_method_outlasts_whoever_stops_waiting_for_it() {
+    let (near, far) = (daemon_with(&[TYPES]), daemon_with(&[TYPES]));
+    let mut logging = following(&near);
+    let link = crate::linked::link(&near, &far, &mut logging, 1);
+    let mut client = near.api();
+    let none = serde_json::json!({});
+    for (daemon, pane) in [(&near, "here"), (&far, "there")] {
+        make(&mut daemon.connect(), typed(pane, "test.counter"));
+        known(&mut client, pane);
+        let [held, canceled] = ["held", "canceled"].map(|name| format!("{pane}-{name}"));
+        for operation in [&held, &canceled] {
+            let (outcome, _, _) = called(&mut client, call(pane, "hold", &none, operation, 1));
+            assert_eq!(outcome, api::Outcome::Unknown, "it has not ended");
+            begun(&mut client, operation);
+        }
+        client.ask(crate::verbs::cancel(&canceled));
+        let ending =
+            until_some("the canceled method to end", || standing(&mut client, &canceled).0);
+        assert_eq!((ending.outcome, ending.reason), ("refused".into(), "failed".into()));
+        assert_eq!(standing(&mut client, &held), (None, api::Standing::Started));
+    }
+
+    drop(link);
+    let _link = crate::linked::link(&near, &far, &mut logging, 2);
+    for pane in ["here", "there"] {
+        known(&mut client, pane);
+        let release = call(pane, "release", &none, &format!("{pane}-release"), 0);
+        assert_eq!(called(&mut client, release).0, api::Outcome::Done);
+        let again = call(pane, "hold", &none, &format!("{pane}-held"), 0);
+        let (outcome, result, _) = called(&mut client, again);
+        assert_eq!((outcome, result), (api::Outcome::AlreadySo, 0.into()));
+    }
+}
+
+#[test]
+fn a_method_stopped_partway_ends_unknown_and_is_not_run_again() {
+    let mut daemon = daemon_with(&[TYPES]);
+    let (mut client, mut control) = (daemon.api(), daemon.connect());
+    let none = serde_json::json!({});
+    for pane in ["closed", "handed-over"] {
+        make(&mut control, typed(pane, "test.counter"));
+        let (outcome, _, _) = called(&mut client, call(pane, "hold", &none, pane, 1));
+        assert_eq!(outcome, api::Outcome::Unknown);
+        begun(&mut client, pane);
+    }
+    expect(&mut control, close_request("closed"), proto::Outcome::Done);
+    let (outcome, reason, why) = called(&mut client, call("closed", "hold", &none, "closed", 0));
+    assert_eq!((outcome, reason), (api::Outcome::Unknown, "interrupted".into()));
+    assert!(why.contains("stopped before the method ended"), "{why}");
+
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    let mut client = daemon.api();
+    let again = called(&mut client, call("handed-over", "hold", &none, "handed-over", 0));
+    assert_eq!((again.0, again.1), (api::Outcome::Unknown, "interrupted".into()));
+
+    let restarted = |wait_ms| call("handed-over", "hold", &none, "restarted", wait_ms);
+    assert_eq!(called(&mut client, restarted(1)).0, api::Outcome::Unknown);
+    begun(&mut client, "restarted");
+    daemon.kill();
+    daemon.restart();
+    let again = called(&mut daemon.api(), restarted(0));
+    assert_eq!((again.0, again.1), (api::Outcome::Unknown, "interrupted".into()));
 }

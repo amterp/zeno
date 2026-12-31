@@ -654,11 +654,7 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::Detect { request: None, .. } => {
             Some(json!("reading a saved screen, with no window or daemon"))
         }
-        Asking::PaneType(Task::Describe { pane }) => Some(json!({ "describe": pane })),
-        Asking::PaneType(Task::Get { pane, field }) => Some(json!({ "get": pane, "field": field })),
-        Asking::PaneType(Task::NextEvent { pane, name, after, timeout_ms }) => Some(json!({
-            "next_event": pane, "name": name, "after": after, "timeout_ms": timeout_ms,
-        })),
+        Asking::PaneType(task) => Some(asks_by_type(task)),
         Asking::PluginCommand(_) => Some(json!("a plugin command")),
         Asking::Print(_) => Some(json!("printing something this binary holds")),
         Asking::Plugin(_) => Some(json!("reading a plugin's files on this machine")),
@@ -737,6 +733,19 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::RestartPaneType { pane, start_over } => {
             Some(json!({ "restart_pane_type": pane, "start_over": start_over }))
         }
+    }
+}
+
+fn asks_by_type(task: &Task) -> Value {
+    match task {
+        Task::Describe { pane } => json!({ "describe": pane }),
+        Task::Call { pane, method, args, operation } => json!({
+            "call": pane, "method": method, "args": args, "operation": operation,
+        }),
+        Task::Get { pane, field } => json!({ "get": pane, "field": field }),
+        Task::NextEvent { pane, name, after, timeout_ms } => json!({
+            "next_event": pane, "name": name, "after": after, "timeout_ms": timeout_ms,
+        }),
     }
 }
 

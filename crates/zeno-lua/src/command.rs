@@ -349,10 +349,28 @@ impl Param {
     }
 
     /// Reads a value that arrived as JSON: a string is read as a person's typing, and anything
-    /// else must already be the right type.
+    /// else must already be the right type. Where a list is taken, one value is a list of it.
     fn read_json(&self, given: &Json, clock: &dyn Clock) -> Result<Json, String> {
+        match given {
+            Json::Array(items) if self.takes_list() => {
+                items.iter().map(|item| self.read_one(item, clock)).collect()
+            }
+            Json::Array(items) => Err(format!(
+                "`{}` takes one {}, and was given {}",
+                self.name,
+                self.kind.as_str(),
+                items.len()
+            )),
+            // An empty Lua table says nothing of which of the two it is.
+            Json::Object(empty) if self.takes_list() && empty.is_empty() => Ok(Json::from([(); 0])),
+            one if self.takes_list() => Ok(Json::Array(vec![self.read_one(one, clock)?])),
+            one => self.read_one(one, clock),
+        }
+    }
+
+    fn read_one(&self, given: &Json, clock: &dyn Clock) -> Result<Json, String> {
         let right = match (self.kind, given) {
-            (ParamType::File, _) => return self.fits(given),
+            (ParamType::File, _) => return self.fits_one(given),
             (_, Json::String(text)) => return self.read(text, clock),
             (ParamType::Int, Json::Number(number)) => number.is_i64() || number.is_u64(),
             (ParamType::Number | ParamType::Duration | ParamType::Time, Json::Number(_))
@@ -557,7 +575,9 @@ pub fn read_params(
             (None, None) if param.required => {
                 return Err(format!("`{name}` needs `{}`", param.name));
             }
-            (None, None) => {}
+            (None, None) => {
+                read.extend(param.left_out().map(|value| (param.name.clone(), value)));
+            }
         }
     }
     Ok(read)

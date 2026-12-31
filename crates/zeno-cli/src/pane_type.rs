@@ -1,4 +1,4 @@
-//! `zeno pane describe`, `get` and `next-event`: using a pane by what its type declares
+//! `zeno pane describe`, `get`, `call` and `next-event`: using a pane by what its type declares
 //! (`docs/pane-types.md`, section 8). Each asks the daemon, so none needs a window.
 
 use std::collections::BTreeMap;
@@ -11,12 +11,16 @@ use zeno_api::json::message_json;
 use zeno_api::{self as api, answer::Detail, pane_request};
 
 use crate::args::{milliseconds, reference};
-use crate::plugins::printable;
+use crate::environment::PANE_NAME;
+use crate::plugins::{printable, values_by_name};
 use crate::workspace::{exchange, pane_id, panes};
 use crate::{Trouble, daemon, events};
 
 /// The longest one request waits. The daemon allows no longer.
 const ROUND: Duration = Duration::from_mins(1);
+
+/// How long a call waits for its method to end, which `zeno action run` waits too.
+const CALL_WAIT_MS: u32 = 30_000;
 
 /// The verbs of `zeno pane` that use a pane by what its type declares.
 #[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
@@ -39,6 +43,28 @@ pub enum Task {
 
         /// The field; omit for every one
         field: Option<String>,
+    },
+
+    /// Run a method that a pane's type declares, and print what it returns
+    ///
+    /// `zeno pane describe` lists the methods and what each takes. A method that has not ended
+    /// after 30 seconds goes on, and this exits 4 with how to ask for its result.
+    Call {
+        /// The pane
+        #[arg(value_name = "REF", value_parser = reference)]
+        pane: String,
+
+        /// The method
+        method: String,
+
+        /// Its arguments. A name given more than once makes a list
+        #[arg(value_name = "NAME=VALUE")]
+        args: Vec<String>,
+
+        /// A name for this call. Calling again under it returns the first call's result, or waits
+        /// for it, and does not run the method again
+        #[arg(long, value_name = "NAME", value_parser = reference)]
+        operation: Option<String>,
     },
 
     /// Wait for an event of a pane's type, or for one of its fields to change
@@ -70,6 +96,7 @@ impl Task {
         match self {
             Task::Describe { .. } => "`zeno pane describe`",
             Task::Get { .. } => "`zeno pane get`",
+            Task::Call { .. } => "`zeno pane call`",
             Task::NextEvent { .. } => "`zeno pane next-event`",
         }
     }
@@ -109,6 +136,35 @@ pub(crate) fn run(
                 fields(held.fields, one)
             })
         }
+        Task::Call { pane: named, method, args, operation } => {
+            let operation = operation.unwrap_or_else(fresh_operation);
+            let given = values_by_name(&args).map_err(Trouble::Refused)?;
+            let given: Value = serde_json::from_str(&given)
+                .map_err(|why| Trouble::Refused(format!("the arguments cannot be sent: {why}")))?;
+            let asked = api::CallPane {
+                pane: pane_id(&known, &named)?,
+                method: method.clone(),
+                args: api::Value::try_from(&given).ok(),
+                caller_pane: environment.get(PANE_NAME).cloned().unwrap_or_default(),
+                wait_ms: CALL_WAIT_MS,
+                guards: Some(api::Guards {
+                    operation: Some(operation.clone()),
+                    ..api::Guards::default()
+                }),
+            };
+            let returned = call(&mut stream, asked, || {
+                format!(
+                    "{method} has not ended after 30 seconds, and goes on. To get what it \
+                     returns, call it again with --operation {operation}, which does not run it a \
+                     second time"
+                )
+            })?;
+            Ok(if json {
+                message_json("zeno.api.Returned", &returned).to_string()
+            } else {
+                alone(returned.result.map_or(Value::Null, Value::from))
+            })
+        }
         Task::NextEvent { pane, name, after, timeout_ms } => {
             let asked =
                 api::NextPaneEvent { pane: pane_id(&known, &pane)?, name, after, wait_ms: 0 };
@@ -126,6 +182,31 @@ fn ask(stream: &mut UnixStream, asked: pane_request::Request) -> Result<Detail, 
     let request = api::request::Request::Pane(api::PaneRequest { request: Some(asked) });
     let answer = exchange(stream, "pane-type", request, false)?;
     answer.detail.ok_or(Trouble::Refused(answer.reason))
+}
+
+fn call(
+    stream: &mut UnixStream,
+    asked: api::CallPane,
+    goes_on: impl FnOnce() -> String,
+) -> Result<api::Returned, Trouble> {
+    let asked = api::PaneRequest { request: Some(pane_request::Request::Call(asked)) };
+    let answer = exchange(stream, "pane-call", api::request::Request::Pane(asked), true)?;
+    match (answer.outcome(), answer.detail) {
+        (_, Some(Detail::Returned(returned))) => Ok(returned),
+        (api::Outcome::Unknown, Some(Detail::Standing(standing)))
+            if standing.standing() == api::Standing::Started =>
+        {
+            Err(Trouble::Unanswered(goes_on()))
+        }
+        (api::Outcome::Unknown, _) => Err(Trouble::Unanswered(answer.reason)),
+        _ => Err(Trouble::Refused(answer.reason)),
+    }
+}
+
+/// A name for a call that nobody named, for asking again when it takes long.
+fn fresh_operation() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    format!("call-{}-{:x}", std::process::id(), now.map_or(0, |now| now.as_nanos()))
 }
 
 fn another_answer() -> Trouble {
@@ -223,14 +304,20 @@ fn param(param: &api::TypeParam) -> String {
     printable(&line)
 }
 
+/// A value that is all there is to print: a text as it is, and nothing for none.
+fn alone(value: Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::String(text) => text,
+        value => value.to_string(),
+    }
+}
+
 /// The value alone when one field was asked for, else a line for each.
 fn fields(held: Option<api::Value>, one: bool) -> String {
     let Some(Value::Object(held)) = held.map(Value::from) else { return String::new() };
     if one {
-        return held.into_values().next().map_or_else(String::new, |value| match value {
-            Value::String(text) => text,
-            value => value.to_string(),
-        });
+        return alone(held.into_values().next().unwrap_or_default());
     }
     let lines = held.iter().map(|(name, value)| format!("{}  {}", printable(name), shown(value)));
     lines.collect::<Vec<_>>().join("\n")

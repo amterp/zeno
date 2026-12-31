@@ -992,6 +992,8 @@ message PaneRequest {
     GetPaneFields get = 28;
     // "pane.next_event", since 0.18: answered with PaneNews.
     NextPaneEvent next_event = 29;
+    // "pane.call", since 0.18: answered with Returned once the method ends.
+    CallPane call = 30;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
@@ -1026,6 +1028,22 @@ message NextPaneEvent {
   // How long to wait when nothing has happened, 60 seconds at most. The connection's later requests
   // wait as long.
   uint32 wait_ms = 4;
+}
+
+// Running a method that a pane's type declares, as `zeno pane call` does, since 0.18.
+message CallPane {
+  // The pane's id.
+  string pane = 1;
+  string method = 2;
+  // An object with the method's arguments by name.
+  Value args = 3;
+  // The pane the call is made from, if any.
+  string caller_pane = 4;
+  // How long to wait for the method to end, 60 seconds at most, which 0 means too. When it has not
+  // ended by then the answer is UNKNOWN with a `standing` of STARTED. The method goes on, and asking
+  // again under the same operation waits for its end or gives it.
+  uint32 wait_ms = 5;
+  Guards guards = 6;
 }
 
 // Naming a pane, as a plugin's `zeno.pane.rename` does, since 0.11. This and the four requests
@@ -1735,6 +1753,8 @@ message Answer {
     PaneFields pane_fields = 89;
     // Since 0.18. "pane.next_event".
     PaneNews pane_news = 90;
+    // Since 0.18. "pane.call".
+    Returned returned = 91;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;
@@ -1789,6 +1809,13 @@ message PaneFields {
   // The pane's revision at that moment, for "pane.next_event" to go on from. Absent when the pane's
   // type has no code.
   optional string revision = 2;
+}
+
+// Since 0.18. What a method returned.
+message Returned {
+  Value result = 1;
+  // The pane's revision once the method had ended, for "pane.next_event" to go on from.
+  string revision = 2;
 }
 
 // Since 0.18. What a "pane.next_event" found.

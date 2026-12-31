@@ -270,6 +270,12 @@ local pane_verbs = setmetatable_({
   restart = function(reference, opts) return on_pane("restart", reference, opts) end,
   restart_type = function(reference, opts) return on_pane("restart_type", reference, opts) end,
   send = function(reference, opts) return on_pane("send", reference, opts) end,
+  call = function(reference, method, args, opts)
+    return on_pane("call", reference, opts, function(given)
+      given.method = method
+      given.args = args
+    end)
+  end,
   read = function(reference, opts)
     local read, reason = raw.read_pane(pane_id(reference, "zeno.pane.read"), opts)
     if read == nil then return nil, reason end

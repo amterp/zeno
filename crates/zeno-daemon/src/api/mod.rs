@@ -74,6 +74,7 @@ const REQUESTS: &[&str] = &[
     "msg.resume",
     "msg.ring",
     "pane.adopt",
+    "pane.call",
     "pane.clear",
     "pane.close",
     "pane.color",
@@ -381,6 +382,7 @@ fn waits_on_another_party(request: &api::Request) -> bool {
                         | api::pane_request::Request::ScrollCanvas(_)
                         | api::pane_request::Request::NavigateCanvas(_)
                         | api::pane_request::Request::NextEvent(_)
+                        | api::pane_request::Request::Call(_)
                 ),
             }))
         )
@@ -604,6 +606,7 @@ fn pane_request(
         Pane::Restart(asked) => acting::restart(shared, caller, correlation, &asked),
         Pane::Reopen(asked) => pane::reopen(shared, caller, correlation, &asked),
         Pane::Adopt(asked) => intents::adopt(shared, caller, correlation, asked),
+        Pane::Call(asked) => intents::call(shared, caller, correlation, asked),
         Pane::Reopenable(api::ListReopenable {}) => pane::reopenable(shared, caller, correlation),
         Pane::NewCanvas(asked) => pane::canvas::new(shared, caller, correlation, asked),
         Pane::WriteCanvas(asked) => pane::canvas::write(shared, caller, correlation, asked),

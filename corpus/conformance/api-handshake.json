@@ -44,6 +44,7 @@
                         "msg.resume",
                         "msg.ring",
                         "pane.adopt",
+                        "pane.call",
                         "pane.clear",
                         "pane.close",
                         "pane.color",

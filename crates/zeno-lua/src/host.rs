@@ -846,7 +846,7 @@ kinds!(
     MsgHolding => "msg.holding" ["member", "holding"] "A holding began, changed or ended.",
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "helpers", "id", "listen", "url", "message"] "An intent this plugin submitted ended.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "helpers", "id", "listen", "url", "message", "result"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     UiFeedback => "ui.feedback" ["key", "generation", "signal", "window", "tab", "reason", "effect", "invocation", "subject", "button", "origin", "submission", "choice", "text"] "An overlay this plugin owns changed or received a response.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
@@ -1046,6 +1046,21 @@ pub enum Intent {
         pane: String,
         text: String,
         turn_by: TurnBy,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    /// Runs a method of the pane's type.
+    Call {
+        pane: String,
+        method: String,
+        #[serde(default, skip_serializing_if = "JsonMap::is_empty")]
+        args: JsonMap,
+        /// The pane it is called from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caller: Option<String>,
+        /// The panes whose methods led to this call, the first one first.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        through: Vec<String>,
         #[serde(flatten)]
         guards: Guards,
     },
@@ -1529,6 +1544,7 @@ impl Intent {
             Intent::Clear { .. } => Verb::Clear,
             Intent::Type { .. } => Verb::Type,
             Intent::Send { .. } => Verb::Send,
+            Intent::Call { .. } => Verb::Call,
             Intent::Close { .. } => Verb::Close,
             Intent::Post { .. } => Verb::Post,
             Intent::Ring { .. } => Verb::Ring,
@@ -1558,7 +1574,7 @@ impl Intent {
 
     /// Drops what only carrying the intent out needs and nothing reads once its try has ended:
     /// a canvas document's body, which is megabytes to keep for as long as a binding is kept, and
-    /// what a send typed, which can be a secret.
+    /// what a send typed or a method was given, which can be a secret.
     pub fn shed(&mut self) {
         if let Intent::CanvasOpen { document, .. } | Intent::CanvasWrite { document, .. } = self {
             document.bytes = Vec::new();
@@ -1566,6 +1582,9 @@ impl Intent {
         if let Intent::Send { text, keys, .. } = self {
             *text = String::new();
             *keys = Vec::new();
+        }
+        if let Intent::Call { args, .. } = self {
+            *args = JsonMap::new();
         }
     }
 
@@ -1576,6 +1595,7 @@ impl Intent {
             | Intent::Clear { pane, .. }
             | Intent::Type { pane, .. }
             | Intent::Send { pane, .. }
+            | Intent::Call { pane, .. }
             | Intent::Close { pane, .. }
             | Intent::Rename { pane, .. }
             | Intent::Color { pane, .. }
@@ -1605,6 +1625,7 @@ impl Intent {
             | Intent::Clear { guards, .. }
             | Intent::Type { guards, .. }
             | Intent::Send { guards, .. }
+            | Intent::Call { guards, .. }
             | Intent::Close { guards, .. }
             | Intent::Post { guards, .. }
             | Intent::Ring { guards, .. }
@@ -1643,7 +1664,8 @@ impl Intent {
     }
 
     /// What an operation's name is bound to by this intent (`docs/contracts.md`, section 4.4):
-    /// its verb, and its pane, or its group and recipients, or its group and members. A call
+    /// its verb, and its pane, or its group and recipients, or its group and members. For a method
+    /// it is the pane and the method. A call
     /// under the name with any of these different is `operation_reused`, and no other field is
     /// compared.
     pub fn work(&self) -> asked::Work {
@@ -1663,6 +1685,7 @@ impl Intent {
             | Intent::Reopen { pane, .. }
             | Intent::CanvasWrite { pane, .. }
             | Intent::Adopt { whom: Adoptees::Pane(pane), .. } => pane.clone(),
+            Intent::Call { pane, method, .. } => format!("{pane} {method}"),
             Intent::CanvasOpen { beside, .. } => {
                 beside.as_ref().map(|beside| beside.pane.clone()).unwrap_or_default()
             }
@@ -1799,7 +1822,11 @@ impl Bound {
         ) && !binding.work.target.starts_with(HELPERS_OF);
         Bound {
             work: binding.work.clone(),
-            pane: on_a_pane.then(|| binding.work.target.clone()),
+            pane: on_a_pane.then(|| {
+                let target = &binding.work.target;
+                let called = target.split_once(' ').filter(|_| binding.work.verb == Verb::Call);
+                called.map_or(target.as_str(), |(pane, _)| pane).to_string()
+            }),
             submission: binding.submission,
             ending: binding.ending().cloned(),
             recorded: None,
@@ -1822,6 +1849,7 @@ pub fn ending_of(ended: &Observation) -> Option<Ending> {
             Detail::of_fields(verb, |name| match (name, &ended.subject) {
                 // The pane a verb made is the event's pane, which is no field of its body.
                 ("pane", Subject::Pane(pane)) => Some(Field::Text(pane.clone())),
+                ("result", _) => body.get(name).cloned().map(Field::Json),
                 _ => match body.get(name)? {
                     Json::String(text) => Some(Field::Text(text.clone())),
                     Json::Bool(flag) => Some(Field::Bool(*flag)),
@@ -1883,6 +1911,7 @@ pub fn intent_ended(
             Field::Bool(flag) => ended.with(name, flag),
             Field::Int(number) => ended.with(name, number),
             Field::Names(names) => ended.with(name, names),
+            Field::Json(value) => ended.with(name, value),
         };
     }
     ended

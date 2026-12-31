@@ -470,6 +470,12 @@ fn ending_out(speaks: u32, use_id: &UseId, try_number: u32, ending: &Ending) -> 
                     ..verb_ended::Forwarded::default()
                 }))
             }
+            Detail::Returned { result, revision } => {
+                verb_ended::Detail::Returned(verb_ended::Returned {
+                    result_json: result.to_string(),
+                    revision: revision.clone(),
+                })
+            }
             Detail::Explanation { message } => {
                 verb_ended::Detail::Explanation(verb_ended::Explanation {
                     message: message.clone(),
@@ -736,6 +742,10 @@ fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
                 }
                 None => Detail::Reached { url: made.url.unwrap_or_default() },
             },
+            verb_ended::Detail::Returned(returned) => Detail::Returned {
+                result: serde_json::from_str(&returned.result_json).unwrap_or_default(),
+                revision: returned.revision,
+            },
             verb_ended::Detail::Explanation(detail) => {
                 Detail::Explanation { message: detail.message }
             }
@@ -850,6 +860,15 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
         Intent::Forward { .. } => unreachable!("the daemon asked changes its own forwards"),
         Intent::Rename { pane, name, .. } => {
             verb_try::Verb::Rename(verb_try::Rename { pane: pane.clone(), name: name.clone() })
+        }
+        Intent::Call { pane, method, args, caller, through, .. } => {
+            verb_try::Verb::Call(verb_try::Call {
+                pane: pane.clone(),
+                method: method.clone(),
+                args_json: serde_json::Value::Object(args.clone()).to_string(),
+                caller: caller.clone(),
+                through: through.clone(),
+            })
         }
         Intent::Color { pane, color, .. } => {
             verb_try::Verb::Color(verb_try::Color { pane: pane.clone(), color: color.clone() })
@@ -1051,6 +1070,14 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         verb_try::Verb::Rename(rename) => {
             Intent::Rename { pane: rename.pane, name: rename.name, guards }
         }
+        verb_try::Verb::Call(call) => Intent::Call {
+            pane: call.pane,
+            method: call.method,
+            args: serde_json::from_str(&call.args_json).ok()?,
+            caller: call.caller,
+            through: call.through,
+            guards,
+        },
         verb_try::Verb::Color(color) => {
             Intent::Color { pane: color.pane, color: color.color, guards }
         }

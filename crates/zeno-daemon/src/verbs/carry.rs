@@ -26,6 +26,7 @@ use crate::compaction::{Rank, Ticket};
 use crate::messages::{
     self, Also, Answered, Holds, PluginPost, PostEnded, Said, TellBetween, TellPerson,
 };
+use crate::pane_view::Call;
 use crate::ready_line;
 use crate::session::{Asking, Queueing, Shared};
 
@@ -40,6 +41,8 @@ pub(super) enum Carried {
     /// Work that takes seconds, begun on a thread of its own so the verbs behind it are not
     /// held up. That thread ends it.
     Working,
+    /// A method that the code of a pane's type runs, which ends it.
+    Calling(super::calling::Running),
     Ended(Ending),
 }
 
@@ -296,6 +299,15 @@ fn act(
                 shared.doorbell.nudge();
             }
             Carried::Ended(ending)
+        }
+        Intent::Call { pane, method, args, caller, through, .. } => {
+            let call = Call {
+                method: method.clone(),
+                args: args.clone(),
+                caller: caller.clone(),
+                through: through.clone(),
+            };
+            super::calling::carry(verbs, shared, use_id, pane, &call)
         }
         Intent::Restart { pane, env, .. } => restart(verbs, shared, use_id, pane, env),
         Intent::New { .. } => make(verbs, shared, use_id, intent),

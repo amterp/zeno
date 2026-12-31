@@ -623,6 +623,28 @@ Since 0.18, reads the fields a pane's type makes public, all of them or the one 
 field with no value is left out, and a name the type does not have is refused `INVALID` with those it
 has. `revision` is the pane's at that moment, and is absent for a pane whose type has no code.
 
+### pane.call
+
+Since 0.18, runs a method that the pane's type declares and answers with what it returned, in
+`returned`, together with the pane's `revision` once it had ended. `args` is an object with the
+arguments by name. A string in it is read as a person's typing is, so `"2"` will do for a number. A
+wrong argument is refused `INVALID` with what the method takes.
+
+A request waits for the method for `wait_ms`, 60 seconds at most, which 0 means too. When the method
+has not ended by then, the answer is UNKNOWN with a `standing` of STARTED, and the method goes on. Ask
+again under the same operation to wait for it further. That gives the first call's result and does
+not run the method again. `api.cancel` asks the method to end early, and the method says how it ended.
+
+A call that did not return has a `standing` whose `ending` gives the reason:
+
+| Outcome | Reason | |
+|---|---|---|
+| REFUSED | `failed` | the method says that nothing happened, and `reason` has its words. It may be asked for again under its operation |
+| REFUSED | `no_method` | the type has no method of that name |
+| REFUSED | `invalid` | the arguments are not what it takes |
+| REFUSED | `cannot` | the code of the pane's type does not run |
+| UNKNOWN | `interrupted` | the method was stopped partway, as by a reload of its plugin. Part of what it does may have happened |
+
 ### pane.next_event
 
 Since 0.18, answers with the first event that a pane's type tells of, or field that it changes, after

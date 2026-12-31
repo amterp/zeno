@@ -5434,6 +5434,16 @@
       }
     },
     {
+      "name": "a pane's method is called with arguments by name",
+      "why": "The daemon knows what the type declares, so it checks the arguments and this only carries them.",
+      "given": {
+        "argv": ["pane", "call", "otter", "open", "path=a", "path=b", "--operation", "first"]
+      },
+      "expect": {
+        "answers_here": { "call": "otter", "method": "open", "args": ["path=a", "path=b"], "operation": "first" }
+      }
+    },
+    {
       "name": "describing a pane needs the pane",
       "why": "The pane this runs in is an agent's or a shell's, which declares nothing, so leaving the name out is a mistake.",
       "given": {

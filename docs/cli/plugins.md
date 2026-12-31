@@ -568,6 +568,12 @@ terminal has none of them:
       if ev.field == "path" then zeno.log.info("moved", { pane = ev.pane }) end
     end)
 
+`zeno.pane.call` runs one of the type's methods and returns an intent, whose `result` is what the
+method returned:
+
+    local sorted = zeno.pane.call(pane, "sort", { by = "size" }, { await = true })
+    if sorted.outcome ~= "done" then return "not sorted: " .. (sorted.message or sorted.reason) end
+
 A failed read returns nil and `no_pane`, `invalid` for a field the type does not have, `unreachable`,
 `peer_too_old`, or `cannot` when the result does not fit the plugin's memory. In a test, `t.pane_type`
 sets what both find.

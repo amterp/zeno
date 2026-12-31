@@ -61,6 +61,7 @@ words! {
         Clear => "clear",
         Type => "type",
         Send => "send",
+        Call => "call",
         Close => "close",
         Post => "post",
         Ring => "ring",
@@ -164,6 +165,12 @@ words! {
         Restarted => "restarted",
         Late => "late",
         NoAnswer => "no_answer",
+        /// The type of the pane has no method of that name.
+        NoMethod => "no_method",
+        /// A method says that nothing happened.
+        Failed => "failed",
+        /// Methods of panes would call each other for ever.
+        CallLoop => "call_loop",
         Interrupted => "interrupted",
     }
 }
@@ -218,6 +225,7 @@ pub enum Field {
     Bool(bool),
     Int(i64),
     Names(Vec<String>),
+    Json(serde_json::Value),
 }
 
 /// What a verb that ended `done` has to say beyond that it happened. It is kept with the ending,
@@ -276,6 +284,11 @@ pub enum Detail {
     Explanation {
         message: String,
     },
+    /// What a method that a `call` ran returned, and the pane's revision once it had.
+    Returned {
+        result: serde_json::Value,
+        revision: String,
+    },
 }
 
 impl Detail {
@@ -312,6 +325,10 @@ impl Detail {
             }
             Detail::Reached { url } => vec![("url", Field::Text(url.clone()))],
             Detail::Explanation { message } => vec![("message", Field::Text(message.clone()))],
+            Detail::Returned { result, revision } => vec![
+                ("result", Field::Json(result.clone())),
+                ("revision", Field::Text(revision.clone())),
+            ],
         }
     }
 
@@ -334,6 +351,13 @@ impl Detail {
                 program: text("program")?,
                 killed: flag("killed"),
                 typed: text("typed")?,
+            }),
+            Verb::Call => Some(Detail::Returned {
+                result: match field("result") {
+                    Some(Field::Json(result)) => result,
+                    _ => serde_json::Value::Null,
+                },
+                revision: text("revision")?,
             }),
             Verb::New | Verb::Reopen | Verb::MsgOpen => {
                 Some(Detail::Made { pane: text("pane")?, callsign: text("callsign")? })

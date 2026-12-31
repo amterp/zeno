@@ -1166,6 +1166,8 @@ pub(crate) fn intent_table(
                 Field::Bool(flag) => table.set(name, flag)?,
                 Field::Int(number) => table.set(name, number)?,
                 Field::Names(names) => table.set(name, names)?,
+                Field::Json(Json::Null) => {}
+                Field::Json(value) => table.set(name, json_to_lua(lua, &value)?)?,
             }
         }
     }
@@ -2107,6 +2109,25 @@ fn send_intent(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Inten
     })
 }
 
+fn call_intent(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+    let args = match opts.take("args") {
+        None => JsonMap::new(),
+        Some(Json::Object(args)) => args,
+        Some(_) => {
+            let why = format!("{}: the arguments are a table with their names as keys", opts.what);
+            return Err(wrong(why));
+        }
+    };
+    Ok(Intent::Call {
+        pane,
+        method: opts.required("method")?,
+        args,
+        caller: None,
+        through: Vec::new(),
+        guards: opts.guards(now_ms)?,
+    })
+}
+
 fn reopen(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
     Ok(Intent::Reopen {
         pane,
@@ -2148,6 +2169,7 @@ fn intent_from(
         },
         "type" => type_intent(needs_pane(pane)?, opts, now_ms)?,
         "send" => send_intent(needs_pane(pane)?, opts, now_ms)?,
+        "call" => call_intent(needs_pane(pane)?, opts, now_ms)?,
         "close" => Intent::Close {
             pane: needs_pane(pane)?,
             with_parent: opts.flag("with_parent")?,

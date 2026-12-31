@@ -377,7 +377,7 @@ fn a_pane_is_made_from_a_type_and_its_arguments() {
 
     for (args, saying) in [
         (&["--type", "test.row", "text"][..], "NAME=VALUE"),
-        (&["--type", "test.row", "text=a", "text=b"][..], "given twice"),
+        (&["--type", "test.row", "text=a", "text=b"][..], "takes one string"),
         (&["--type", "test.row"][..], "needs `text`"),
         (&["--type", "no.such"][..], "no.such"),
         (&["--type", "test.row", "text=a", "--run", "top"][..], "no command"),
@@ -420,6 +420,17 @@ fn a_pane_is_used_by_what_its_type_declares() {
     let now = held["revision"].as_str().unwrap();
     let why = refused_with(&here.zeno(&["pane", "get", &row, "closes"]), 1);
     assert!(why.contains("it has opens"), "{why}");
+
+    let counter = made_id(&here, &["--type", "test.counter"]);
+    let add = |given: &[&str]| here.zeno(&[&["pane", "call", &counter, "add"], given].concat());
+    assert_eq!(ok(&add(&["by=2", "--operation", "first"])), "2");
+    assert_eq!(ok(&add(&["by=2", "--operation", "first"])), "2");
+    let returned: Value = serde_json::from_str(&ok(&add(&["--json"]))).unwrap();
+    assert_eq!(returned["result"], json!(3));
+    let why = refused_with(&add(&["by=two"]), 1);
+    assert!(why.contains("`add` takes [by=int]"), "{why}");
+    let why = refused_with(&here.zeno(&["pane", "call", &shell, "add"]), 1);
+    assert!(why.contains("no method called add"), "{why}");
 
     let first = format!("{}.0", now.split_once('.').unwrap().0);
     let next = ["pane", "next-event", &row, "--after"];

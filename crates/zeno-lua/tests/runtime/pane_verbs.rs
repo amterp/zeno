@@ -37,11 +37,21 @@ fn each_function_reaches_the_host_as_its_intent() {
            zeno.pane.mark_seen(pane) \
            zeno.pane.hide(pane) \
            zeno.pane.show(pane) \
+           zeno.pane.call(pane, 'open', { path = '/a' }) \
+           zeno.pane.call(pane, 'reload') \
          end)",
     );
     bench.pane("otter");
     let pane = || "id-otter".to_string();
     let any = Guards::default;
+    let called = |method: &str, args: serde_json::Value| Intent::Call {
+        pane: pane(),
+        method: method.into(),
+        args: args.as_object().unwrap().clone(),
+        caller: None,
+        through: Vec::new(),
+        guards: any(),
+    };
     assert_eq!(errors(&bench), Vec::<String>::new());
     assert_eq!(
         asked(&bench),
@@ -67,6 +77,8 @@ fn each_function_reaches_the_host_as_its_intent() {
             Intent::Seen { pane: pane(), seen: true, guards: any() },
             Intent::Hidden { pane: pane(), hidden: true, guards: any() },
             Intent::Hidden { pane: pane(), hidden: false, guards: any() },
+            called("open", serde_json::json!({ "path": "/a" })),
+            called("reload", serde_json::json!({})),
         ]
     );
 }
@@ -100,6 +112,33 @@ fn a_repeat_under_one_operation_submits_once_and_another_pane_cannot_take_the_na
             "nil\trename\tid-heron\trefused\toperation_reused\tnil",
             "ended\trename\tname\tdone\tnil",
             "1\trename\tid-otter\tdone\tnil\ttrue",
+        ]
+    );
+}
+
+#[test]
+fn what_a_method_returned_is_in_the_intent_and_its_ending() {
+    let mut bench = Bench::running(
+        "zeno.on('intent.ended', function(ev) print(ev.pane, ev.result.lines[2], ev.revision) end)
+         zeno.on('pane.facts', function(ev)
+           local read = zeno.pane.call(ev.pane, 'read', {}, { operation = 'read' })
+           print(read.pane, read.outcome, read.result and read.result.lines[2])
+           print(zeno.pane.call(ev.pane, 'write', {}, { operation = 'read' }).reason)
+         end)",
+    );
+    let otter = bench.pane("otter");
+    bench.facts(&otter, serde_json::json!({}));
+    let (result, revision) = (serde_json::json!({ "lines": [1, 2] }), "a.4".to_string());
+    bench.finish(1, Ending::done().with(Detail::Returned { result, revision }));
+    bench.facts(&otter, serde_json::json!({}));
+    assert_eq!(
+        bench.printed(),
+        [
+            "id-otter\tnil\tnil",
+            "operation_reused",
+            "id-otter\t2\ta.4",
+            "id-otter\tdone\t2",
+            "operation_reused",
         ]
     );
 }
