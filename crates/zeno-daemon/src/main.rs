@@ -82,9 +82,11 @@ mod telemetry;
 mod test_clock;
 mod test_hold;
 mod test_type;
+mod test_work;
 mod tree;
 mod unread;
 mod verbs;
+mod work;
 mod workspace;
 mod writer;
 
@@ -356,6 +358,7 @@ fn run(
     test_clock::serves(&shared);
     serve(&shared, signals, stopping).map_err(Failure::Other)?;
     machine_links::MachineLinks::start(&shared);
+    test_work::start(&shared);
     own_app::say(&shared, own_app);
 
     // Once the socket is served: a shell starting in a directory on a hung mount must not keep
@@ -491,6 +494,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     }
     test_hold::wait(test_hold::STOP);
     shared.copies.stop("the daemon is stopping, so the copy was ended");
+    shared.work.stop();
     shared.machine_links.pause();
     shared.plugins.stop(true);
     shared.schedules.stop();

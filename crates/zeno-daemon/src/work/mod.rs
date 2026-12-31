@@ -1,0 +1,551 @@
+//! Work on files and programs of any machine this daemon is linked with, its own included
+//! (`docs/pane-types.md`, section 11).
+//!
+//! Each call names the run of code it is for and a file that names its machine, returns at once,
+//! and answers later. What another machine is asked for goes over one connection to its daemon
+//! ([`connections`]), on a stream of its own ([`streams`]), and is done there by [`serve`].
+//!
+//! One rule decides what a lost connection means. The other machine does nothing until the last
+//! frame of a request has arrived, so a request cut off before that frame was written is
+//! `unreachable`, which promises that nothing happened. After it, a write is `unknown`. What only
+//! reads is asked for again.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
+
+use zeno_core::diagnostics::poison;
+use zeno_core::file_ref::FileRef;
+use zeno_daemon_proto::work_request::{ReadFile, Request, StatFile};
+use zeno_daemon_proto::{WorkAnswer, WorkRequest, work_answer, work_request};
+use zeno_lua::host::{FileStat, IoFailure, WriteFile};
+
+use crate::clock;
+use crate::plugins::files;
+use crate::session::Shared;
+
+mod connections;
+mod failure;
+mod serve;
+mod streams;
+
+use connections::Connections;
+use streams::{Cancel, Closed, Heard, Next, Stream};
+
+/// How long a call on a file of another machine may take.
+const FILE_CALL_WITHIN: Duration = Duration::from_secs(30);
+/// How long after a connection was lost a read is still asked for again.
+const REPEATS_WITHIN: Duration = Duration::from_secs(10);
+const REPEATS_EVERY: Duration = Duration::from_millis(100);
+/// How many ended runs are remembered, so that code still on its way into a call is refused.
+const ENDED_RUNS: usize = 4096;
+
+/// One run of a pane's code, or of a plugin. All that was started for it ends with
+/// [`Work::end_run`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Run {
+    /// The pane or the plugin.
+    pub(crate) owner: String,
+    pub(crate) number: u64,
+}
+
+/// Told what a call came to, on a thread that every answer shares, so it must only pass it on.
+pub(crate) type Done<T> = Box<dyn FnOnce(Result<T, IoFailure>) + Send>;
+
+#[derive(Debug)]
+pub(crate) struct Work {
+    shared: Weak<Shared>,
+    connections: Connections,
+    limits: Arc<serve::Limits>,
+    runs: Arc<Mutex<Runs>>,
+    answers: Arc<Answers>,
+}
+
+#[derive(Debug, Default)]
+struct Runs {
+    under_way: HashMap<Run, HashMap<u64, Arc<Cancel>>>,
+    ended: HashSet<Run>,
+    /// The ended runs, oldest first.
+    ended_in_order: VecDeque<Run>,
+}
+
+/// A call under way. Dropping it cancels the call and does not wait: its answer may still come
+/// if it had already begun to.
+#[derive(Debug)]
+#[must_use = "dropping it cancels the call"]
+pub(crate) struct Ticket {
+    cancel: Arc<Cancel>,
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+impl Work {
+    pub(crate) fn new(shared: Weak<Shared>) -> Work {
+        Work {
+            shared,
+            connections: Connections::default(),
+            limits: Arc::default(),
+            runs: Arc::default(),
+            answers: Answers::start(),
+        }
+    }
+
+    /// Reads a whole file of at most `max_bytes`, as `zeno.fs.read` does.
+    pub(crate) fn read(
+        &self,
+        run: &Run,
+        file: &FileRef,
+        max_bytes: usize,
+        done: Done<Vec<u8>>,
+    ) -> Ticket {
+        let path = file.path.clone();
+        let asked = Asked {
+            request: Request::ReadFile(ReadFile {
+                path: path.clone(),
+                max_bytes: max_bytes as u64,
+            }),
+            content: Vec::new(),
+            repeats: true,
+        };
+        self.begin(
+            run,
+            file,
+            asked,
+            move |_, home| files::read(&path, home, max_bytes),
+            |content, answer| matches!(answer, work_answer::Answer::Done(_)).then_some(content),
+            done,
+        )
+    }
+
+    /// Writes a whole file, as `zeno.fs.write` does. It is asked for once, so when the connection
+    /// is lost at the wrong moment, whether it was written is `unknown`.
+    pub(crate) fn write(
+        &self,
+        run: &Run,
+        file: &FileRef,
+        content: Vec<u8>,
+        options: WriteFile,
+        done: Done<()>,
+    ) -> Ticket {
+        let path = file.path.clone();
+        let asked = Asked {
+            request: Request::WriteFile(work_request::WriteFile {
+                path: path.clone(),
+                atomic: options.atomic,
+                append: options.append,
+                create_parents: options.create_parents,
+            }),
+            content,
+            repeats: false,
+        };
+        self.begin(
+            run,
+            file,
+            asked,
+            move |content, home| files::write(&path, home, content, options),
+            |_, answer| matches!(answer, work_answer::Answer::Done(_)).then_some(()),
+            done,
+        )
+    }
+
+    /// Says what is at a path, as `zeno.fs.stat` does: None when nothing is.
+    pub(crate) fn stat(&self, run: &Run, file: &FileRef, done: Done<Option<FileStat>>) -> Ticket {
+        let path = file.path.clone();
+        let asked = Asked {
+            request: Request::StatFile(StatFile { path: path.clone() }),
+            content: Vec::new(),
+            repeats: true,
+        };
+        self.begin(
+            run,
+            file,
+            asked,
+            move |_, home| files::stat(&path, home),
+            |_, answer| match answer {
+                work_answer::Answer::FileStatus(status) => {
+                    Some(status.found.as_ref().map(from_wire))
+                }
+                _ => None,
+            },
+            done,
+        )
+    }
+
+    /// Cancels everything started for `run` and refuses whatever is still asked for it. Never
+    /// waits.
+    pub(crate) fn end_run(&self, run: &Run) {
+        let mut runs = self.runs();
+        if runs.ended.insert(run.clone()) {
+            runs.ended_in_order.push_back(run.clone());
+            if runs.ended_in_order.len() > ENDED_RUNS
+                && let Some(oldest) = runs.ended_in_order.pop_front()
+            {
+                runs.ended.remove(&oldest);
+            }
+        }
+        let under_way = runs.under_way.remove(run);
+        drop(runs);
+        for cancel in under_way.into_iter().flatten().map(|(_, cancel)| cancel) {
+            cancel.cancel();
+        }
+    }
+
+    /// Ends every connection to another machine, once what has begun there and here has had a
+    /// moment to finish. No answer is given from here on, so that no code hears of the loss.
+    pub(crate) fn stop(&self) {
+        self.answers.hold(true);
+        self.connections.pause();
+    }
+
+    /// Goes on after [`stop`](Self::stop): what was under way is asked for again where that is
+    /// safe, and the answers held back are given.
+    pub(crate) fn resume(&self) {
+        self.connections.resume();
+        self.answers.hold(false);
+    }
+
+    pub(crate) fn unlinked(&self, machine: &str) {
+        self.connections.unlinked(machine);
+    }
+
+    /// Connects to `machine` because its daemon asked, having no way to connect itself.
+    pub(crate) fn open_for(&self, shared: &Arc<Shared>, machine: &str) -> Result<(), String> {
+        let until = clock::machine_now() + FILE_CALL_WITHIN;
+        if !shared.machine_links.has(machine) {
+            return Err(format!("{machine} is not one of this machine's SSH machines"));
+        }
+        let opened = self.connections.to(shared, machine, until, &Cancel::default());
+        opened.map(drop).map_err(|why| why.error.unwrap_or_default())
+    }
+
+    fn runs(&self) -> MutexGuard<'_, Runs> {
+        poison::lock(&self.runs, "work.runs")
+    }
+
+    /// Starts a call on a thread of its own. `here` does it on this machine, and `read` makes the
+    /// result of what another machine sent: its content and its answer.
+    fn begin<T: Send + 'static>(
+        &self,
+        run: &Run,
+        file: &FileRef,
+        asked: Asked,
+        here: impl FnOnce(&[u8], &str) -> Result<T, IoFailure> + Send + 'static,
+        read: impl FnOnce(Vec<u8>, work_answer::Answer) -> Option<T> + Send + 'static,
+        done: Done<T>,
+    ) -> Ticket {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let cancel = Arc::new(Cancel::default());
+        let ticket = Ticket { cancel: Arc::clone(&cancel) };
+        let answers = Arc::clone(&self.answers);
+        {
+            let mut runs = self.runs();
+            if runs.ended.contains(run) {
+                drop(runs);
+                answers.give(cancel, move || done(Err(failure::cancelled())));
+                return ticket;
+            }
+            let under_way = runs.under_way.entry(run.clone()).or_default();
+            under_way.insert(number, Arc::clone(&cancel));
+        }
+        let call = {
+            let (shared, runs) = (self.shared.clone(), Arc::clone(&self.runs));
+            let (run, file, answers) = (run.clone(), file.clone(), Arc::clone(&answers));
+            move || {
+                let result =
+                    shared.upgrade().ok_or_else(failure::cancelled).and_then(
+                        |shared| match resolve(&shared, &file)? {
+                            Machine::This => here(&asked.content, &serve::home()),
+                            Machine::Linked(name) => {
+                                let (content, answer) = asked.of(&shared, &name, &cancel)?;
+                                read(content, answer).ok_or_else(|| {
+                                    let error = format!("{name} gave an answer that does not fit.");
+                                    failure::said("io_error", error)
+                                })
+                            }
+                        },
+                    );
+                let mut runs = poison::lock(&runs, "work.runs");
+                if let Some(under_way) = runs.under_way.get_mut(&run) {
+                    under_way.remove(&number);
+                    if under_way.is_empty() {
+                        runs.under_way.remove(&run);
+                    }
+                }
+                drop(runs);
+                answers.give(cancel, move || done(result.map_err(failure::worded)));
+            }
+        };
+        // Without a thread the call is dropped unanswered, so its code goes on waiting. A daemon
+        // that cannot start one is past serving anything.
+        let _ = std::thread::Builder::new().name("work".into()).spawn(call);
+        ticket
+    }
+}
+
+/// Serves a connection of the WORK kind that another daemon dialed.
+pub(crate) fn accept(stream: UnixStream, shared: &Arc<Shared>) {
+    shared.work.connections.accept(shared, stream);
+}
+
+enum Machine {
+    This,
+    /// Another, by what its link is called.
+    Linked(String),
+}
+
+/// The machine a file is on: the one with that identity, or else the one with that name.
+fn resolve(shared: &Shared, file: &FileRef) -> Result<Machine, IoFailure> {
+    let this = shared.api.machine();
+    if this.source.is_some_and(|source| source.daemon == file.daemon) {
+        return Ok(Machine::This);
+    }
+    let linked = &shared.api.linked;
+    if let Some(found) = linked.machine(&file.daemon).or_else(|| linked.named(&file.machine)) {
+        return Ok(Machine::Linked(found.peer.name));
+    }
+    // A daemon too old to share its panes is linked, and not among the machines above.
+    if shared.peers.minor_of(&file.machine).is_some() {
+        return Ok(Machine::Linked(file.machine.clone()));
+    }
+    if !file.machine.is_empty() && file.machine == this.name {
+        return Ok(Machine::This);
+    }
+    let named = if file.machine.is_empty() { "The file's machine" } else { &file.machine };
+    Err(failure::unreachable(format!("{named} is not connected.")))
+}
+
+/// A request to another machine.
+struct Asked {
+    request: Request,
+    content: Vec<u8>,
+    /// Whether it changes nothing there, and so may be asked for again after it was cut off.
+    repeats: bool,
+}
+
+type Answered = (Vec<u8>, work_answer::Answer);
+
+/// A try at a request that got no answer.
+struct Miss {
+    why: IoFailure,
+    after: After,
+}
+
+/// What may follow a try that got no answer.
+#[derive(Clone, Copy)]
+enum After {
+    Nothing,
+    /// There was no connection. Another try makes sense only where there has just been one.
+    NoConnection,
+    /// It was cut off. `repeats` says that it may be asked for again whoever ended the
+    /// connection, and `began` that the other machine may have acted on it.
+    Cut {
+        repeats: bool,
+        began: bool,
+    },
+}
+
+impl Asked {
+    /// Asks `machine`, again if that is safe when the connection is lost.
+    fn of(
+        &self,
+        shared: &Arc<Shared>,
+        machine: &str,
+        cancel: &Cancel,
+    ) -> Result<Answered, IoFailure> {
+        let connections = &shared.work.connections;
+        let recently = |at: Option<Instant>| at.is_some_and(|at| at.elapsed() < REPEATS_WITHIN);
+        let mut resumed_at = connections.resumed_at(cancel);
+        let mut until = clock::machine_now() + call_within();
+        let mut lost_at = None;
+        loop {
+            let Miss { why, after } = match self.once(shared, machine, until, cancel) {
+                Ok(answered) => return Ok(answered),
+                Err(miss) => miss,
+            };
+            // A connection that this daemon itself ended is not a loss, and uses up no time.
+            let paused = connections.paused_since(resumed_at);
+            let again = match after {
+                After::Nothing => false,
+                After::NoConnection => paused || recently(lost_at) || recently(resumed_at),
+                After::Cut { repeats, began } => {
+                    lost_at.get_or_insert_with(clock::machine_now);
+                    (paused && !began) || (repeats && (paused || recently(lost_at)))
+                }
+            };
+            if !again {
+                return Err(why);
+            }
+            std::thread::sleep(REPEATS_EVERY);
+            if paused {
+                resumed_at = connections.resumed_at(cancel);
+                until = clock::machine_now() + call_within();
+                lost_at = None;
+            }
+        }
+    }
+
+    fn once(
+        &self,
+        shared: &Arc<Shared>,
+        machine: &str,
+        until: Instant,
+        cancel: &Cancel,
+    ) -> Result<Answered, Miss> {
+        let miss = |after, why| Err(Miss { why, after });
+        let connection = match shared.work.connections.to(shared, machine, until, cancel) {
+            Ok(connection) => connection,
+            Err(why) if why.reason == "unreachable" => return miss(After::NoConnection, why),
+            Err(why) => return miss(After::Nothing, why),
+        };
+        let request = WorkRequest { request: Some(self.request.clone()) };
+        let (next, began) = match connection.open(request) {
+            Some(stream) => match self.over(&stream, until, cancel) {
+                Ok(Ok(answered)) => return Ok(answered),
+                Ok(Err(why)) => return miss(After::Nothing, why),
+                Err(next) => (next, stream.is_committed()),
+            },
+            None => (Next::Closed(Closed::NotTaken), false),
+        };
+        match next {
+            Next::Closed(Closed::NotTaken) => miss(
+                After::Cut { repeats: true, began: false },
+                failure::unreachable(format!("The daemon on {machine} is being replaced.")),
+            ),
+            Next::Closed(Closed::Lost { never_ran, why }) => {
+                let began = began && !never_ran;
+                let why = if began {
+                    unknown(machine, &why)
+                } else {
+                    failure::unreachable(format!("The connection to {machine} ended: {why}."))
+                };
+                miss(After::Cut { repeats: self.repeats, began }, why)
+            }
+            Next::TimedOut => miss(After::Nothing, timed_out(machine, began)),
+            Next::Cancelled | Next::Heard(_) => miss(After::Nothing, failure::cancelled()),
+        }
+    }
+
+    /// Sends the whole request over `stream` and takes what comes back. Err when nothing more
+    /// comes and there is no answer.
+    fn over(
+        &self,
+        stream: &Stream,
+        until: Instant,
+        cancel: &Cancel,
+    ) -> Result<Result<Answered, IoFailure>, Next> {
+        let until = Some(until);
+        // When the other end closed the stream, it may have said why first.
+        if stream.send(&self.content, until, cancel).is_ok() {
+            stream.end();
+        }
+        let mut content = Vec::new();
+        loop {
+            match stream.next(until, cancel) {
+                Next::Heard(Heard::Data(data)) => content.extend(data),
+                Next::Heard(Heard::Answer(WorkAnswer { answer: Some(answer) })) => {
+                    return Ok(match answer {
+                        work_answer::Answer::Failure(why) => Err(failure::from_wire(why)),
+                        answer => Ok((content, answer)),
+                    });
+                }
+                Next::Heard(_) => {}
+                nothing => return Err(nothing),
+            }
+        }
+    }
+}
+
+fn call_within() -> Duration {
+    crate::test_work::patience().unwrap_or(FILE_CALL_WITHIN)
+}
+
+fn timed_out(machine: &str, committed: bool) -> IoFailure {
+    let within = call_within().as_secs();
+    if committed {
+        failure::said("timeout", format!("{machine} did not answer within {within} seconds."))
+    } else {
+        failure::unreachable(format!("{machine} took nothing for {within} seconds."))
+    }
+}
+
+fn unknown(machine: &str, why: &str) -> IoFailure {
+    let error =
+        format!("The connection to {machine} ended before it said whether this was done: {why}.");
+    failure::said("unknown", error)
+}
+
+fn from_wire(found: &work_answer::Found) -> FileStat {
+    const KINDS: [&str; 7] =
+        ["file", "directory", "symlink", "fifo", "socket", "block_device", "char_device"];
+    let kind = KINDS.into_iter().find(|kind| *kind == found.kind).unwrap_or("other");
+    FileStat { kind, size_bytes: found.size_bytes, modified_at_ms: found.modified_at_ms }
+}
+
+type Answer = Box<dyn FnOnce() + Send>;
+
+/// Gives answers one at a time, on one thread, with no lock held.
+#[derive(Default)]
+struct Answers {
+    waiting: Mutex<Waiting>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Waiting {
+    answers: VecDeque<(Arc<Cancel>, Answer)>,
+    held: bool,
+}
+
+impl std::fmt::Debug for Answers {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Answers").finish_non_exhaustive()
+    }
+}
+
+impl Answers {
+    fn start() -> Arc<Answers> {
+        let answers = Arc::new(Answers::default());
+        let giving = Arc::clone(&answers);
+        let _ = std::thread::Builder::new().name("work-answers".into()).spawn(move || {
+            loop {
+                giving.give_next();
+            }
+        });
+        answers
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Waiting> {
+        poison::lock(&self.waiting, "work.answers")
+    }
+
+    fn give(&self, cancel: Arc<Cancel>, answer: impl FnOnce() + Send + 'static) {
+        self.lock().answers.push_back((cancel, Box::new(answer)));
+        self.changed.notify_all();
+    }
+
+    fn hold(&self, held: bool) {
+        self.lock().held = held;
+        self.changed.notify_all();
+    }
+
+    fn give_next(&self) {
+        let mut waiting = self
+            .changed
+            .wait_while(self.lock(), |waiting| waiting.held || waiting.answers.is_empty())
+            .unwrap_or_else(PoisonError::into_inner);
+        let next = waiting.answers.pop_front();
+        drop(waiting);
+        if let Some((cancel, answer)) = next
+            && !cancel.is_cancelled()
+        {
+            answer();
+        }
+    }
+}

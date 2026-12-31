@@ -11,7 +11,7 @@
 pub(crate) mod actions;
 pub(crate) mod commands;
 mod exec;
-mod files;
+pub(crate) mod files;
 mod host;
 pub(crate) mod lua;
 pub(crate) use host::{PluginClock, banner_answer};

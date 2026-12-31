@@ -19,7 +19,7 @@ use crate::support::*;
 use api::event::Event;
 use api::pane_request::Request as Pane;
 
-fn identity(daemon: &Daemon) -> String {
+pub(crate) fn identity(daemon: &Daemon) -> String {
     daemon.api().welcome().machine.as_ref().and_then(|m| m.source.clone()).unwrap().daemon
 }
 

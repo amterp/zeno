@@ -93,6 +93,114 @@ enum ConnectionKind {
   CONNECTION_KIND_PEER = 4;
   // Since 1.9. The rest of the connection is zeno_api.proto's, its Hello included.
   CONNECTION_KIND_API = 5;
+  // Since 1.32. Files and programs of one daemon's machine, used by the other (WorkFrame).
+  CONNECTION_KIND_WORK = 6;
+}
+
+// A frame of a connection of the WORK kind. After the handshake the dialer sends a WorkHello and
+// the other daemon answers with one. Then either opens streams, each for one piece of work.
+//
+// The one that opens a stream sends `open`, then `data` if the request has content, then `end`.
+// Nothing is done before `end` has arrived, so a request cut off before it was never begun. The
+// other sends `data` and `answer`, and `close` once it has said everything. Either may send
+// `close` at any time to have the stream forgotten.
+//
+// Neither sends more `data` than it was given credit for: 256 KiB on each stream at first,
+// then what `credit_bytes` adds, and across all streams what WorkHello.window_bytes says, added to
+// by `credit_bytes` on stream 0. Since 1.32.
+message WorkFrame {
+  // The dialer's streams are odd and the other daemon's even, each counting up. 0 is the
+  // connection itself.
+  uint64 stream = 1;
+  oneof frame {
+    WorkHello hello = 2;
+    WorkRequest open = 3;
+    bytes data = 4;
+    uint32 credit_bytes = 5;
+    WorkEnd end = 6;
+    WorkAnswer answer = 7;
+    WorkClose close = 8;
+    WorkGoodbye goodbye = 9;
+  }
+}
+
+message WorkHello {
+  // What the sender's machine is called, in the names the two use on their link.
+  string name = 1;
+  // The sender's identity, as in zeno.api.Source.
+  string daemon = 2;
+  uint64 instance = 3;
+  // How much data may be under way each way, on all streams together. The dialer's holds for both.
+  uint32 window_bytes = 4;
+}
+
+message WorkEnd {}
+
+message WorkClose {
+  // The request was not begun, and will not be.
+  bool never_ran = 1;
+}
+
+// The sender takes no more streams, and closes the connection once those it has are done.
+message WorkGoodbye {
+  // The last of the receiver's streams that the sender took. Any later one was never begun.
+  uint64 taken_through = 1;
+}
+
+message WorkRequest {
+  oneof request {
+    ReadFile read_file = 1;
+    WriteFile write_file = 2;
+    StatFile stat_file = 3;
+  }
+
+  // Answered with the content as data, then `done`.
+  message ReadFile {
+    string path = 1;
+    // A larger file is refused.
+    uint64 max_bytes = 2;
+  }
+
+  // The content is the stream's data. Answered with `done`.
+  message WriteFile {
+    string path = 1;
+    bool atomic = 2;
+    bool append = 3;
+    bool create_parents = 4;
+  }
+
+  // Answered with `file_status`.
+  message StatFile {
+    string path = 1;
+  }
+}
+
+message WorkAnswer {
+  oneof answer {
+    WorkDone done = 1;
+    WorkFailure failure = 2;
+    FileStatus file_status = 3;
+  }
+
+  message FileStatus {
+    // Absent when nothing is there.
+    optional Found found = 1;
+  }
+
+  message Found {
+    string kind = 1;
+    uint64 size_bytes = 2;
+    optional int64 modified_at_ms = 3;
+  }
+}
+
+message WorkDone {}
+
+message WorkFailure {
+  // A word for a program, such as `not_found`.
+  string reason = 1;
+  // Words for a person. Empty when `reason` says it all.
+  string error = 2;
 }
 
 // The first frame on every connection, from the client.
@@ -6724,10 +6832,15 @@ message PeerCall {
     // loopback. Answered with `pane_ports`, or `refused` with `code` set to `no_pane`, `invalid`
     // for a pane with no terminal, or `cannot`.
     PaneRequest.ListenPorts pane_ports = 136;
+    // Since 1.32. Asks the daemon that can dial this one, over SSH, for a connection of the WORK
+    // kind. Answered with `work_opened` once it is there, or `refused`.
+    OpenWork open_work = 140;
     // Since 1.23. An HTML canvas on the sending daemon posts to its opener or a group it is in.
     PeerCanvasPost canvas_post = 61;
   }
   reserved 60;
+
+  message OpenWork {}
 
   message CheckGuards {
     string pane = 1;
@@ -6926,6 +7039,8 @@ message PeerReply {
     bytes history_page = 94;
     // Since 1.28.
     PanePorts pane_ports = 95;
+    // Since 1.32.
+    bool work_opened = 100;
     // Since 1.23. Where the canvas's post was kept on its opener's machine.
     CanvasPosted canvas_posted = 61;
   }

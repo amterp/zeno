@@ -187,6 +187,30 @@ impl MachineLinks {
         Ok(traffic.lease(&panes))
     }
 
+    /// Connects to `name`'s daemon with `dial`, which is given a socket on this machine and
+    /// whether the connection is one that `name`'s panes use too. The connection lasts no longer
+    /// than the lease returned with it.
+    pub(crate) fn dial_beside_panes<T>(
+        &self,
+        name: &str,
+        dial: impl FnOnce(&Path, bool) -> Result<T, String>,
+    ) -> Result<(Lease, T), String> {
+        let lease = self.lease(name)?;
+        let not_connected = || format!("{name} is not connected");
+        let dialed = if lease.shares_with_panes() {
+            dial(Path::new(&self.local_socket(name).ok_or_else(not_connected)?), true)
+        } else {
+            let far_socket = self.far_socket(name).ok_or_else(not_connected)?;
+            let passage = forwards::Passage::to(lease.remote().clone(), &far_socket)?;
+            dial(passage.socket().ok_or_else(not_connected)?, false)
+        };
+        dialed.map(|dialed| (lease, dialed))
+    }
+
+    pub(crate) fn has(&self, name: &str) -> bool {
+        poison::lock(&self.state, "machine links").workers.contains_key(name)
+    }
+
     pub(crate) fn configure(shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Reply {
         match shared.machine_links.set(shared, asked) {
             Ok(()) => Reply::done(),

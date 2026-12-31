@@ -18,6 +18,9 @@ pub const PROTOCOL: Version = Version { major: 1, minor: 32 };
 /// rows as one with nothing in it.
 pub const PANE_TYPES: u32 = 32;
 
+/// The first minor that works on files and runs programs for a linked daemon (`WorkFrame`).
+pub const FAR_WORK: u32 = 32;
+
 /// The first minor whose window shows a `ui.confirm` (`PluginPrompt.confirm`). An older one would
 /// tell the person that the action failed and leave its handler waiting.
 pub const PLUGIN_CONFIRMS: u32 = 30;

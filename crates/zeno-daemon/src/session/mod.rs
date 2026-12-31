@@ -175,6 +175,7 @@ pub(crate) struct Shared {
     pub(crate) peers: Arc<Peers>,
     pub(crate) machine_links: crate::machine_links::MachineLinks,
     pub(crate) copies: crate::copies::Copies,
+    pub(crate) work: crate::work::Work,
     /// The manifests panes are detected by, which the doorbell reads a prompt with too.
     pub(crate) detecting: Arc<Detecting>,
     /// Told when the daemon should exit, and why.
@@ -231,6 +232,7 @@ impl Shared {
                 );
             }
             persister.start(shared.clone());
+            let work = crate::work::Work::new(shared.clone());
             let shared = shared.clone();
             let ended: Ended = Arc::new(move |serial, status| {
                 if let Some(shared) = shared.upgrade() {
@@ -272,6 +274,7 @@ impl Shared {
                 peers: Arc::clone(&peers),
                 machine_links: crate::machine_links::MachineLinks::beside(&socket.path),
                 copies: crate::copies::Copies::default(),
+                work,
                 detecting: Arc::clone(&detecting),
                 session: Counted::new(Session {
                     instance,

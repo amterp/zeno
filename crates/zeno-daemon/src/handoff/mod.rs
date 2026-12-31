@@ -240,10 +240,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
         );
         return Handoff::Refused(Reply::refused(why));
     }
-    // Before the new daemon starts, since ending an SSH forward can wait on ssh, and the new daemon
-    // waits only so long for its session.
-    shared.copies.stop(HANDING_OVER);
-    shared.machine_links.pause();
+    leave_machines(shared);
     if !shared.canvases.drain_for_handoff(STEP) {
         let why = "the daemon's canvas requests did not finish in time".to_string();
         let reply = failed(shared, replacement, Failure::ThisDaemon(why));
@@ -354,6 +351,14 @@ fn close_handed_panes(handing: &Handing) -> Vec<crate::stream::Written> {
     detaches
 }
 
+/// Done before the new daemon starts, since ending an SSH forward can wait on ssh, and the new
+/// daemon waits only so long for its session.
+fn leave_machines(shared: &Shared) {
+    shared.copies.stop(HANDING_OVER);
+    shared.work.stop();
+    shared.machine_links.pause();
+}
+
 fn finish_trailing_logs(link: &mut UnixStream, log: Option<&DaemonLog>, protocol: proto::Version) {
     let Some(log) = log else { return };
     let lines = log.seal_withheld();
@@ -375,6 +380,7 @@ fn resume_after_failure(shared: &Arc<Shared>) {
     shared.schedules.thaw();
     shared.workspace.thaw();
     MachineLinks::start(shared);
+    shared.work.resume();
     shared.copies.resume();
     shared.doorbell.nudge();
 }

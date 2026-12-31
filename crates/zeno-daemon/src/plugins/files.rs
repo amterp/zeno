@@ -22,7 +22,7 @@ fn regular(metadata: &Metadata) -> Result<(), IoFailure> {
     if metadata.is_file() { Ok(()) } else { Err(IoFailure::new("not_regular")) }
 }
 
-pub(super) fn read(path: &str, home: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
+pub(crate) fn read(path: &str, home: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
     let path = checked_path(path, home)?;
     regular(&fs::metadata(&path).map_err(IoFailure::from)?)?;
     let file = OpenOptions::new()
@@ -46,7 +46,7 @@ pub(super) fn read(path: &str, home: &str, max_bytes: usize) -> Result<Vec<u8>, 
     Ok(content)
 }
 
-pub(super) fn write(
+pub(crate) fn write(
     path: &str,
     home: &str,
     content: &[u8],
@@ -107,7 +107,7 @@ fn replace(path: &Path, directory: &Path, content: &[u8], mode: Option<u32>) -> 
     result
 }
 
-pub(super) fn stat(path: &str, home: &str) -> Result<Option<FileStat>, IoFailure> {
+pub(crate) fn stat(path: &str, home: &str) -> Result<Option<FileStat>, IoFailure> {
     let path = checked_path(path, home)?;
     let metadata = match path.symlink_metadata() {
         Ok(metadata) => metadata,
