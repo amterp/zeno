@@ -29,20 +29,6 @@ zeno.on("pane.type_event", { scope = "all" }, function(ev)
 end)
 "#;
 
-/// Holds the counter of each pane it hears of, then adds to it at the pace of a held key.
-const FOLLOWS: &str = r#"
-local begun = {}
-zeno.on("pane.type_event", { scope = "all" }, function(ev)
-  if begun[ev.pane] then return end
-  begun[ev.pane] = true
-  local _, unknown = zeno.pane.call_latest(ev.pane, "subtract")
-  zeno.pane.call_latest(ev.pane, "subtract")
-  local taken = zeno.pane.call_latest(ev.pane, "hold")
-  for by = 1, 200 do zeno.pane.call_latest(ev.pane, "add", { by = by }) end
-  zeno.store:set(ev.pane, { taken = taken, unknown = unknown or "sent" })
-end)
-"#;
-
 /// A pane that opens another beside the one it was told, and at once has it add to its count.
 const OPENS: &str = r#"
 local function opens(name)
@@ -469,22 +455,39 @@ fn a_method_outlasts_whoever_stops_waiting_for_it() {
 
 #[test]
 fn of_calls_that_only_follow_a_pane_the_last_one_runs() {
-    let (near, far) = (listening(FOLLOWS), daemon_with(&[TYPES]));
-    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let (near, far) = (listening(""), daemon_with(&[TYPES]));
+    let mut near_log = following(&near);
     let mut client = near.api();
     client.subscribe(&[api::Topic::Panes]);
     let _link = crate::linked::link(&near, &far, &mut near_log, 1);
     let far_machine = crate::api_linked::identity(&far);
     until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
 
-    let mut client = near.api();
+    let (mut client, mut control) = (near.api(), near.connect());
+    let mut latest = |pane: &str, method: &str| {
+        let calls = format!("local sent, why = zeno.pane.call_latest('{pane}', '{method}')");
+        workspace::eval(&mut control, &format!("{calls} return sent and 'sent' or why"))
+    };
     for (daemon, pane, unknown) in [(&near, "here", "no_method"), (&far, "there", "sent")] {
         make(&mut daemon.connect(), typed(pane, "test.counter"));
-        let saved = saved_when(&near, "hears", "the plugin to have called", |saved| {
-            !saved["global"][pane].is_null()
-        });
-        let said = serde_json::json!({ "taken": true, "unknown": unknown });
-        assert_eq!(saved["global"][pane], said);
+        known(&mut client, pane);
+        let mut log = following(daemon);
+        // A newer call replaces one that has not left for another machine yet, and this ends only
+        // after the calls before it have arrived there.
+        let mut arrived = |step: &str| {
+            let files = serde_json::json!({ "files": [] });
+            let after = call(pane, "files", &files, &format!("{pane}-{step}"), 10_000);
+            assert_eq!(called(&mut client, after).0, api::Outcome::Done);
+        };
+        for step in ["first", "second"] {
+            assert_eq!(latest(pane, "subtract"), unknown);
+            arrived(step);
+        }
+        assert_eq!(latest(pane, "hold"), "sent");
+        arrived("hold");
+        let add = format!("zeno.pane.call_latest('{pane}', 'add', {{ by = by }})");
+        let adds = format!("for by = 1, 200 do {add} end return true");
+        workspace::eval(&mut near.connect(), &adds);
 
         let count = |client: &mut Api| {
             let Detail::PaneFields(held) = read(client, get(pane, Some("count"))) else { panic!() };
@@ -494,11 +497,9 @@ fn of_calls_that_only_follow_a_pane_the_last_one_runs() {
         let release = call(pane, "release", &serde_json::json!({}), &format!("{pane}-release"), 0);
         assert_eq!(called(&mut client, release).0, api::Outcome::Done);
         until("the last call to run", || count(&mut client) == 200, ());
-    }
-    for log in [&mut near_log, &mut far_log] {
         let lines = log.logged_until("verb.latest_call_dropped", zeno_harness::PATIENCE);
         let dropped = lines.iter().filter(|line| line.line.contains("verb.latest_call_dropped"));
-        assert_eq!(dropped.count(), 1);
+        assert_eq!(dropped.count(), 1, "it is said once");
     }
 }
 
@@ -547,9 +548,7 @@ fn a_pane_gets_the_last_call_made_to_it_before_it_was_there() {
         let counted = || {
             let read = client.ask(on_pane(get(&opened, Some("count"))));
             *seen.borrow_mut() = format!("{opened} beside {beside}: {:?}", read.answer);
-            let Some(Detail::PaneFields(held)) = read.answer.detail else {
-                return false;
-            };
+            let Some(Detail::PaneFields(held)) = read.answer.detail else { return false };
             let fields = held.fields.map(serde_json::Value::from).unwrap_or_default();
             fields["count"].as_i64().is_some_and(|count| count >= 100)
         };
