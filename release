@@ -3,10 +3,11 @@
 Cut a Zeno release on this Mac, from the version bump to the cask Homebrew installs it by.
 
 Write packaging/release-notes/<version>.md first: it is the one part a script cannot do,
-and this refuses to start without it. Then './release minor' bumps the version, runs the
-gate, the Linux suites and the contract tier, commits, builds, signs and notarizes the app,
-checks it, pushes main and the tag, publishes the ZIP, downloads it as somebody with no GitHub
-account would, checks that, and points the cask here at it.
+and this refuses to start without it. If docs/cli/migrate.md has an Unreleased section, rename it
+to the version: a release with a breaking change needs one. Then './release minor' bumps the
+version, runs the gate, the Linux suites and the contract tier, commits, builds, signs and
+notarizes the app, checks it, pushes main and the tag, publishes the ZIP, downloads it as
+somebody with no GitHub account would, checks that, and points the cask here at it.
 
 What it publishes is a nightly: a GitHub prerelease, which only people on the nightly track are
 given. './release promote <version>' makes one that has held up the stable release. It rebuilds
@@ -20,7 +21,7 @@ and ZENO_NOTARY_PROFILE name others than the ones it finds), and asks for them b
 codesign has to be allowed to use the Developer ID's private key without a keychain dialog, which a
 trial signature checks.
 
-The working tree has to be clean apart from those notes and board edits under .kan/, which
+The working tree has to be clean apart from those notes, that guide and board edits under .kan/, which
 the release leaves uncommitted as it found them.
 
 It pushes main and a tag without asking, and promoting pushes the stable branch and the tap:
@@ -40,6 +41,8 @@ args:
 
 REPO = "amterp/zeno"
 CASK = "packaging/homebrew/zeno.rb"
+GUIDE = "docs/cli/migrate.md"
+NOTES_FOLDER = "packaging/release-notes/"
 TAP = "amterp/homebrew-tap"
 TAP_CASK = "Casks/zeno.rb"
 SIGNING_REQUIREMENT = 'anchor apple generic and identifier "dev.amterp.zeno" and certificate leaf[subject.OU] = "CV4835A2BN"'
@@ -485,21 +488,48 @@ fn release_body(notes, install, sha):
     lines = [notes, "", "Apple Silicon, macOS 26.4 or newer. Notarized and stapled.", ""] + install + ["", "sha256 `{sha}`"]
     return join(lines, "\n")
 
-fn nightly_body(target, sha):
+// What the migration guide says about `version`, or "" when it says nothing.
+fn migrations(guide, version):
+    said = []
+    inside = false
+    for line in guide.split_lines():
+        if line.starts_with("## "):
+            inside = line.trim() == "## {version}"
+        else if inside:
+            said += [line]
+    return join(said, "\n").trim()
+
+// The commits since `tag` that AGENTS.md's marks call breaking, one to a line.
+fn breaking_since(tag):
+    footer = "^BREAKING[ -]CHANGE: "
+    subjects = quiet $`git log --format="%h %s" {tag}..HEAD`.stdout.trim().split_lines()
+    footed = quiet $`git log -E --grep={footer} --format="%h %s" {tag}..HEAD`.stdout.trim().split_lines()
+    return join(subjects.filter(fn(s) s in footed or matches(s, "[0-9a-f]+ [a-z]+(\\([^)]*\\))?!: .*")), "\n")
+
+fn migration_link(guide, versions, target):
+    if len(versions.filter(fn(v) migrations(guide, v) != "")) == 0:
+        return ""
+    return "\n\n**[What this breaks, and what to do about it](https://github.com/{REPO}/blob/v{target}/{GUIDE})**, also in `zeno docs migrate`."
+
+fn nightly_body(target, commit, sha):
     guide = "https://github.com/{REPO}/blob/main/docs/configuration.md#release-tracks"
     install = ["This is a nightly release. [How to be given these]({guide}) by **Upgrade Zeno** and `zeno upgrade`.",
                "Zeno 0.39.2 and earlier refuse a `config.toml` that names a release track, so read that first."]
-    return release_body(read_file("packaging/release-notes/{target}.md").content.trim_right(), install, sha)
+    notes = read_file("packaging/release-notes/{target}.md").content.trim_right()
+    return release_body(notes + migration_link(guide_at(commit), [target], target), install, sha)
 
-// The notes of every version released since `stable`, newest first, since somebody on the stable track
-// was given none of those between.
-fn notes_since(stable, target):
-    folder = "packaging/release-notes/"
+fn released_since(stable, target):
+    folder = NOTES_FOLDER
     files = quiet $`git ls-tree --name-only v{target} {folder}`.stdout.trim().split_lines()
     versions = files.map(fn(f) f.trim_prefix(folder).trim_suffix(".md"))
     versions = versions.filter(fn(v) matches(v, "[0-9]+\\.[0-9]+\\.[0-9]+") and newer(v, stable) and not newer(v, target))
     // One that was given up has notes and no tag.
-    versions = versions.filter(fn(v) quiet $`git rev-parse -q --verify refs/tags/v{v} >/dev/null`.ok)
+    return versions.filter(fn(v) quiet $`git rev-parse -q --verify refs/tags/v{v} >/dev/null`.ok)
+
+// The notes of every one of `versions`, newest first, since somebody on the stable track was given none
+// of those between.
+fn notes_of(versions, target):
+    folder = NOTES_FOLDER
     if len(versions) == 1:
         return quiet $`git show v{target}:{folder}{target}.md`.stdout.trim_right()
     parts = []
@@ -524,11 +554,19 @@ fn newest_first(versions):
         left = left.filter(fn(v) v != newest)
     return sorted
 
+// A release from before the guide has none.
+fn guide_at(commit):
+    if not quiet $`git cat-file -e {commit}:{GUIDE} 2>/dev/null`.ok:
+        return ""
+    return quiet $`git show {commit}:{GUIDE}`.stdout
+
 fn stable_body(stable, target, sha):
     install = ["```", "brew install --cask amterp/tap/zeno", "```", "",
                "If you already have Zeno, choose **Upgrade Zeno** in its app menu or run `zeno upgrade`."]
     changelog = "**Full Changelog**: https://github.com/{REPO}/compare/v{stable}...v{target}"
-    return release_body(notes_since(stable, target), install, sha) + "\n\n{changelog}"
+    versions = released_since(stable, target)
+    notes = notes_of(versions, target) + migration_link(guide_at("v{target}"), versions, target)
+    return release_body(notes, install, sha) + "\n\n{changelog}"
 
 // Publishes the ZIP as a draft first, which only this repository's writers can see, and makes it public
 // once what GitHub holds has been downloaded and checked. A release an earlier run left
@@ -545,13 +583,13 @@ fn publish_release(target, commit, sha):
         print("v{target} was published meanwhile, so it is left as it is.")
         return
     if release == null:
-        write_file(body_file, nightly_body(target, sha))
+        write_file(body_file, nightly_body(target, commit, sha))
         $`gh release create v{target} {zip} -R {REPO} --draft --prerelease --verify-tag --title {title} --generate-notes --notes-file {body_file}` catch:
             fail(["GitHub did not take the v{target} release."] + unfinished)
     else:
         print("v{target} is on GitHub unfinished: replacing its ZIP.")
         // The body gh wrote is kept, changelog included, and only its checksum follows this build.
-        body = nightly_body(target, sha)
+        body = nightly_body(target, commit, sha)
         if matches(release.body, "sha256 `[0-9a-f]+`", partial=true):
             body = replace(release.body, "sha256 `[0-9a-f]+`", "sha256 `{sha}`", regex=true)
         write_file(body_file, body)
@@ -932,6 +970,19 @@ if not quiet $`test -f {notes}`.ok:
 // What is left to do decides what this Mac has to have, and both are settled before the gate.
 bumped_in_head = pending_marker != "" and pending_marker in cask_committed
 tagged = quiet $`git rev-parse -q --verify refs/tags/v{target} >/dev/null`.ok
+// A tagged release has its guide already, and what is written since is for the next one.
+if not tagged:
+    guide = read_file(GUIDE).content
+    if migrations(guide, "Unreleased") != "":
+        fail(["{GUIDE} still has entries under '## Unreleased'.",
+              "Impact: somebody whose script {target} breaks would not find what to do under the version they installed.",
+              "Rename that heading to '## {target}', joining it to that section if there is one, and run this again."])
+    breaking = breaking_since("v{latest}")
+    if breaking != "" and migrations(guide, target) == "":
+        fail(["{GUIDE} says nothing under '## {target}', and these commits since {latest} are marked breaking:",
+              breaking,
+              "Impact: the people and agents they break would not be told what to change.",
+              "Add that section with an entry for each: what changed, who is affected and what to do."])
 changed = ""
 if tagged:
     changed = same_code("v{target}", "HEAD") ? code_since_release(target, "HEAD") : quiet $`git diff --stat v{target} HEAD -- . :!.kan`.stdout.trim_right()
@@ -969,11 +1020,11 @@ if not published and (not gated or len(finished_build(target)) == 0):
 // built or tagged reads it, and both commits this makes name their paths, so board edits
 // stay out of them, staged or not. A rerun also finds the bump it left.
 if not gated:
-    own = [notes] + (resuming ? RELEASE_FILES : [])
+    own = [notes, GUIDE] + (resuming ? RELEASE_FILES : [])
     apart = [":!{path}" for path in own]
     changed = quiet $`git status --porcelain -- . :!.kan {apart}`.stdout.trim_right()
     if changed != "":
-        fail(["The working tree has changes besides {resuming ? "the bump" : notes} and the board in .kan/.",
+        fail(["The working tree has changes besides {resuming ? "the bump" : notes}, {GUIDE} and the board in .kan/.",
               changed,
               "Impact: the release would be built without them, though the gate had judged a tree with them.",
               "Commit or stash them, then run this again."])
@@ -1053,9 +1104,9 @@ if not gated:
         message += "\nThe cask names {target} and still carries {latest}'s checksum, marked\nas such, until the notarized build gives its own.\n"
     message_file = quiet $`mktemp`.stdout.trim()
     write_file(message_file, message)
-    $`git add {RELEASE_FILES} {notes}`
-    if not quiet $`git diff --cached --quiet HEAD -- {RELEASE_FILES} {notes}`.ok:
-        $`git commit -q -F {message_file} -- {RELEASE_FILES} {notes}`
+    $`git add {RELEASE_FILES} {notes} {GUIDE}`
+    if not quiet $`git diff --cached --quiet HEAD -- {RELEASE_FILES} {notes} {GUIDE}`.ok:
+        $`git commit -q -F {message_file} -- {RELEASE_FILES} {notes} {GUIDE}`
     record_gate(target, to_ship, head_commit())
 
 if not published:
