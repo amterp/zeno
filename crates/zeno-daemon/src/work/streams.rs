@@ -9,8 +9,10 @@
 //! write or a call into anything else.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::io::Read;
 use std::net::Shutdown;
 use std::ops::Bound::{Excluded, Included};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
@@ -128,6 +130,22 @@ struct Held {
     leaving: bool,
 }
 
+/// A socket whose reads wait in `poll`. On macOS a `recv` that begins just as either end shuts the
+/// socket down can sleep for good (`docs/observations/macos-27.2.1.md`, section 8).
+struct Woken(UnixStream);
+
+impl Read for Woken {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let mut readable =
+            libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: one pollfd, valid for the call; -1 waits for as long as it takes.
+        if unsafe { libc::poll(&raw mut readable, 1, -1) } == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+        self.0.read(into)
+    }
+}
+
 /// How much of what opens a stream was given to the socket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sent {
@@ -239,11 +257,8 @@ impl Connection {
 
     /// Reads until the connection ends, and says why it did. `serve` is given each stream the
     /// other end opens, on this thread, and must not wait.
-    pub(crate) fn read(
-        &self,
-        mut socket: UnixStream,
-        serve: &dyn Fn(Stream, WorkRequest),
-    ) -> String {
+    pub(crate) fn read(&self, socket: UnixStream, serve: &dyn Fn(Stream, WorkRequest)) -> String {
+        let mut socket = Woken(socket);
         let why = loop {
             match connection::receive::<WorkFrame>(&mut socket) {
                 Ok(Some(WorkFrame { stream, frame: Some(frame) })) => {
