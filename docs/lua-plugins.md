@@ -1205,7 +1205,8 @@ list, so `title` cannot, and `init.lua` has no pane to show one in. A pane holds
 While a window shows the pane, a list of a directory on the daemon's machine is looked at every second, and a file
 there that is followed every 250 ms. A pane that comes back on screen has its lists looked at once right away. A list is
 read again only when it changed, and looked at less often when a look takes long. Every other list reads again when its
-machine was away and is back.
+machine was away and is back. `zeno pane items` looks again first, whatever machine the list is of and whether or not
+a window shows it, but for a file that is not followed.
 
 In `zeno plugin test` both read the files of `t.file_fixture`. A directory of this machine, and a file here that is
 followed, keep up with the fixtures.

@@ -405,6 +405,8 @@ impl Follower {
     /// Sends what was asked and has not been sent on this stream, and says how long until the file
     /// is to be looked at again.
     fn send(&mut self, stream: &Stream, looks_every: Option<Duration>) -> Option<Duration> {
+        // Whoever reads a list that no window shows is to have what is there now.
+        let reads_anew = !matches!(self.of, FileList::Lines { follow: false });
         let sent = &mut self.sent;
         let mut state = self.wanted.lock();
         let is_to_reload = std::mem::take(&mut state.is_to_reload);
@@ -423,7 +425,7 @@ impl Follower {
         }
         let more = READS_THERE - sent.unanswered.len();
         for (number, read) in state.reads.range(sent.read + 1..).take(more) {
-            stream.ask(to_wire(*number, &read.asked, true));
+            stream.ask(WorkListAsk { reload: reads_anew, ..to_wire(*number, &read.asked, true) });
             sent.read = *number;
             sent.unanswered.insert(*number);
         }
