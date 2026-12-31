@@ -1034,9 +1034,6 @@ impl Worker {
                 }
             }
             ToWorker::ExecFinished { id, result } => {
-                if let Some(exec) = &self.exec {
-                    exec.finished(id);
-                }
                 if self.phase == Phase::Serving {
                     self.runtime.exec_finished(id, &result);
                     self.publish(false);

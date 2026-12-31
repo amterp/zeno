@@ -3266,21 +3266,23 @@ fn exec_wait_leaves_control_responsive_and_disable_reaps_the_child() {
     let reply = next_exec_answer(&mut control);
     assert_eq!(reply.id, ping);
     assert_eq!(exec_outcome(reply).stdout, "pong");
-    let limit = control.send(exec_action("long"));
-    let reply = next_exec_answer(&mut control);
-    assert_eq!(reply.id, limit);
-    assert_eq!(exec_json(reply)["reason"], "exec_limit");
-    let report = exec_status(&mut control);
-    assert_eq!(report.exec_active, 1);
-    assert_eq!(report.exec_total, 1);
+    std::fs::remove_file(daemon.root().join("home/child.pid")).unwrap();
+    let waiting = control.send(exec_action("long"));
+    let report = until_some("the second exec to be taken", || {
+        Some(exec_status(&mut control)).filter(|report| report.exec_total == 2)
+    });
+    assert_eq!(report.exec_active, 2);
+    assert!(!daemon.root().join("home/child.pid").exists(), "the second did not wait its turn");
 
     let _ = control
         .send(session(S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false })));
-    let result = until_some("the cancelled caller's reply", || {
-        let reply = next_exec_answer(&mut control);
-        (reply.id == running).then_some(reply)
-    });
-    assert_eq!(exec_json(result)["reason"], "cancelled");
+    for caller in [running, waiting] {
+        let result = until_some("a cancelled caller's reply", || {
+            let reply = next_exec_answer(&mut control);
+            (reply.id == caller).then_some(reply)
+        });
+        assert_eq!(exec_json(result)["reason"], "cancelled");
+    }
     until_some("the cancelled process to be reaped", || {
         // SAFETY: signal zero only checks whether the fixture's PID exists.
         let gone = unsafe { libc::kill(pid, 0) } == -1;

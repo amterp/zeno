@@ -547,8 +547,9 @@ own.** Each state has a queue and runs one handler at a time. A pool of threads 
   threads gave the same median.
 
 **A pane runs two programs with `zeno.exec` at a time, and more wait their turn.** The daemon runs 8 for all
-plugins and refuses the ninth, so one pane with 8 stuck `git`s would stop every plugin's commands. An `exec`
-past any limit now waits instead, and 2 of the 8 are kept for plugins that have none running.
+plugins. If it refused the ninth, one pane with 8 stuck `git`s would stop every plugin's commands. So an
+`exec` past any limit waits, and 2 of the 8 are kept for plugins that have none running. A plugin with 256
+waiting is refused the next, with `exec_limit`.
 
 **A call that waits gives up its place in the pool.** Another thread takes that place, so a plugin
 stuck on a dead network disk costs the others nothing. Only file calls hold a thread while they wait,

@@ -13,6 +13,31 @@ The guide starts at 0.40.0. For earlier releases, read their notes at
 
 ## Unreleased
 
+### `zeno.exec` waits for its turn
+
+**What changed:** when a plugin already runs as many programs as it may, `zeno.exec` starts the next
+one once there is room, oldest first. It used to return `reason = "exec_limit"` at once. That answer now
+means that 256 of the plugin's programs are waiting. A program's timeout starts when it does.
+
+**Who is affected:** plugins that relied on being refused to skip work while a program runs. This
+includes a plugin with `exec_concurrency = 1`.
+
+**What to do:** remember that you started one.
+
+    -- before: refused while the last one ran
+    zeno.every("10s", function() zeno.exec{ argv = check, on_exit = show } end)
+
+    -- after
+    local running = false
+    zeno.every("10s", function()
+      if running then return end
+      local started = zeno.exec{ argv = check, on_exit = function(result)
+        running = false
+        show(result)
+      end }
+      running = started.ok
+    end)
+
 ### Two plugins may hear the same event in either order
 
 **What changed:** a daemon runs its plugins side by side, each on its own. Before, they ran one after

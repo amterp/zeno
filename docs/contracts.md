@@ -1845,9 +1845,9 @@ reference from that table, and four tests hold it:
 `zeno.exec(argv, opts?)` passes an argument vector to a program on the plugin's daemon.
 An action or command may await its result. A handler that cannot suspend supplies an `on_exit`
 callback. Prompts, awaited intents and execs share the limit of eight suspended handlers. The
-daemon limits the time, bytes and number of processes it accepts. Reload, disable, unload and
-handoff terminate active process groups and end their waiting calls. Exec results apply only to
-the plugin load that submitted them.
+daemon limits a process's time and output and how many run at once, and a program past that number
+waits its turn. Reload, disable, unload and handoff terminate active process groups and end their
+waiting calls. Exec results apply only to the plugin load that submitted them.
 
 The daemon reports each plugin's handler and CPU counts, sampled Lua memory peak, exec counts and
 duration, and intent calls and refusals through `zeno plugin status`. A slow step exceeds

@@ -804,11 +804,14 @@ Use an absolute path or a daemon-relative path for `cwd`. The following options 
 An action or command that omits `on_exit` suspends its handler until the result arrives. Its
 wait shares the limit of eight suspended handlers with prompts and awaited verbs. A listener,
 timer or other handler that cannot suspend must pass `on_exit`. A callback call returns
-`{ ok = true }` when admitted. Either form returns `{ ok = false, reason = "exec_limit" }`
-when its allotment is full. The daemon owns eight exec workers. Set `exec_concurrency` (1 to 8)
-or `exec_timeout_ms` (1 to 300,000) in `[plugins.<name>]` when the plugin declares those
-integer settings in its manifest. They tune admission and the default timeout for that plugin.
-Each worker stays reserved until its result reaches the plugin runtime.
+`{ ok = true }` when admitted.
+
+A daemon runs eight of its plugins' programs at once, and two of those places are kept for plugins that
+have none running. A program past either limit waits its turn, oldest first, and the wait does not count
+toward its timeout or its `duration_ms`. Up to 256 of one plugin may wait, and past that either form
+returns `{ ok = false, reason = "exec_limit" }`. Set `exec_concurrency` (1 to 8) or `exec_timeout_ms`
+(1 to 300,000) in `[plugins.<name>]` when the plugin declares those integer settings in its manifest.
+They set how many of that plugin's programs run at once and their default timeout.
 
 A process result contains `ok`, `matched`, `exit_code`, `signal`, `stdout`, `stderr`,
 `stdout_truncated`, `stderr_truncated`, `timed_out` and `duration_ms`. `ok` means the exit
