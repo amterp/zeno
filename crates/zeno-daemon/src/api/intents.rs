@@ -11,6 +11,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 use zeno_api as api;
+use zeno_lua::declaration::check_message;
 use zeno_lua::host::{Adoptees, Guards, Intent, TurnBy};
 use zeno_verbs::acting::Standing as Stands;
 use zeno_verbs::{Ending, Episode, EpisodeWant, Expect, GuardWord, Outcome, Reason, Unless, Want};
@@ -186,8 +187,12 @@ pub(super) fn adopt(
 pub(super) fn call(shared: &Shared, caller: &Caller, correlation: String, asked: api::CallPane) {
     let args = match asked.args.map(serde_json::Value::from) {
         None => Ok(serde_json::Map::new()),
-        Some(serde_json::Value::Object(args)) => Ok(args),
-        Some(_) => Err("the arguments are an object; nothing was called".to_string()),
+        Some(given) => {
+            check_message("What the method is given", &given).and_then(|()| match given {
+                serde_json::Value::Object(args) => Ok(args),
+                _ => Err("the arguments are an object; nothing was called".to_string()),
+            })
+        }
     };
     let guards = asked.guards.as_ref();
     let intent = guarded_or(guards, "nothing was called").and_then(|guards| {

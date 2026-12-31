@@ -632,8 +632,8 @@ has. `revision` is the pane's at that moment, and is absent for a pane whose typ
 
 Since 0.18, runs a method that the pane's type declares and answers with what it returned, in
 `returned`, together with the pane's `revision` once it had ended. `args` is an object with the
-arguments by name. A string in it is read as a person's typing is, so `"2"` will do for a number. A
-wrong argument is refused `INVALID` with what the method takes.
+arguments by name, at most 64 KiB as JSON. A string in it is read as a person's typing is, so `"2"`
+will do for a number. A wrong argument is refused `INVALID` with what the method takes.
 
 A request waits for the method for `wait_ms`, 60 seconds at most, which 0 means too. When the method
 has not ended by then, the answer is UNKNOWN with a `standing` of STARTED, and the method goes on. Ask
@@ -665,7 +665,8 @@ on from the answer's `revision`. A wait on a linked machine's pane goes on while
 one on a pane that closes is refused `NOT_FOUND`.
 
 A client that follows panes for long subscribes to `TOPIC_PANES` instead, and hears of the same things
-in `PaneTypeEvent`.
+in `PaneTypeEvent`. When a pane tells of more at once than it keeps, that client hears only of what was
+kept.
 
 ### api.open_url
 

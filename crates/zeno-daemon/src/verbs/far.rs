@@ -71,9 +71,38 @@ pub(super) struct Outbox {
     tries: Arc<Tries>,
 }
 
+/// What waits for a link, in the order it was given.
+enum Queued {
+    Verb(Box<Outgoing>),
+    /// The place of a pane's call in the queue. The call itself is in [`Following`].
+    Latest(String),
+}
+
+/// The newest call for each pane that waits for one link. A pane that follows another calls faster
+/// than a slow link writes, so a newer call takes the place of the older one, and calls never fill
+/// the queue that other verbs use.
+#[derive(Default)]
+struct Following(Mutex<BTreeMap<String, verb_try::Call>>);
+
+impl Following {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, verb_try::Call>> {
+        poison::lock(&self.0, "daemon.verbs.following")
+    }
+
+    /// Whether the pane had no call waiting, so that this one needs a place in the queue.
+    fn put(&self, call: verb_try::Call) -> bool {
+        self.lock().insert(call.pane.clone(), call).is_none()
+    }
+
+    fn take(&self, pane: &str) -> Option<verb_try::Call> {
+        self.lock().remove(pane)
+    }
+}
+
 struct Writer {
     link: Arc<Link>,
-    frames: SyncSender<Outgoing>,
+    queue: SyncSender<Queued>,
+    following: Arc<Following>,
 }
 
 impl Outbox {
@@ -83,15 +112,10 @@ impl Outbox {
             unsent(link, outgoing.what, &outgoing.use_id);
             return;
         }
-        let at = writers.iter().position(|writer| Arc::ptr_eq(&writer.link, link));
-        let at = if let Some(at) = at {
-            at
-        } else {
-            let Some(writer) = self.writer(link) else { return };
-            writers.push(writer);
-            writers.len() - 1
-        };
-        if let Err(TrySendError::Full(outgoing)) = writers[at].frames.try_send(outgoing) {
+        let Some(writer) = self.writer_of(&mut writers, link) else { return };
+        if let Err(TrySendError::Full(Queued::Verb(outgoing))) =
+            writer.queue.try_send(Queued::Verb(Box::new(outgoing)))
+        {
             log::warn(
                 "verb.far.queue_full",
                 fields! {
@@ -108,16 +132,54 @@ impl Outbox {
         }
     }
 
+    /// Queues a call that only the newest of its pane matters for.
+    fn push_latest(&self, link: &Arc<Link>, call: verb_try::Call) -> Result<(), Reason> {
+        let mut writers = poison::lock(&self.writers, "daemon.verbs.writers");
+        if link.is_closed() {
+            return Err(Reason::Unreachable);
+        }
+        let writer = self.writer_of(&mut writers, link).ok_or(Reason::Unreachable)?;
+        let pane = call.pane.clone();
+        if writer.following.put(call)
+            && writer.queue.try_send(Queued::Latest(pane.clone())).is_err()
+        {
+            writer.following.take(&pane);
+            return Err(Reason::Unreachable);
+        }
+        Ok(())
+    }
+
+    fn writer_of<'a>(&self, writers: &'a mut Vec<Writer>, link: &Arc<Link>) -> Option<&'a Writer> {
+        let at = writers.iter().position(|writer| Arc::ptr_eq(&writer.link, link));
+        let at = if let Some(at) = at {
+            at
+        } else {
+            writers.push(self.writer(link)?);
+            writers.len() - 1
+        };
+        Some(&writers[at])
+    }
+
     fn writer(&self, link: &Arc<Link>) -> Option<Writer> {
-        let (frames, queued) = mpsc::sync_channel::<Outgoing>(WAITING_PER_LINK);
+        let (queue, queued) = mpsc::sync_channel::<Queued>(WAITING_PER_LINK);
         let (to, tries) = (Arc::clone(link), Arc::clone(&self.tries));
+        let following = Arc::new(Following::default());
+        let calls = Arc::clone(&following);
         let writing = move || {
-            for outgoing in queued {
+            for queued in queued {
+                let outgoing = match queued {
+                    Queued::Verb(outgoing) => *outgoing,
+                    Queued::Latest(pane) => {
+                        let Some(call) = calls.take(&pane) else { continue };
+                        let (frame, use_id) = (Frame::LatestCall(call), UseId(String::new()));
+                        Outgoing { frame, what: "latest_call", use_id }
+                    }
+                };
                 write(&to, &tries, outgoing);
             }
         };
         match std::thread::Builder::new().name("verbs-far".to_string()).spawn(writing) {
-            Ok(_) => Some(Writer { link: Arc::clone(link), frames }),
+            Ok(_) => Some(Writer { link: Arc::clone(link), queue, following }),
             Err(error) => {
                 log::error(
                     "verb.far.no_thread",
@@ -274,19 +336,18 @@ pub(super) fn send_latest(
     pane: &str,
     call: Call,
 ) -> Result<(), Reason> {
-    let link = link(shared, machine).ok_or(Reason::Unreachable)?;
+    let link = shared.peers.to(machine).ok_or(Reason::Unreachable)?;
     if link.speaks.minor < proto::version::PEER_PANE_TYPES {
         return Err(Reason::PeerTooOld);
     }
-    let frame = Frame::LatestCall(verb_try::Call {
+    let call = verb_try::Call {
         pane: pane.to_string(),
         method: call.method,
         args_json: serde_json::Value::Object(call.args).to_string(),
         caller: call.caller,
         through: call.through,
-    });
-    send_on(shared, &link, frame, "latest_call", &UseId(String::new()));
-    Ok(())
+    };
+    shared.plugins.verbs().outbox.push_latest(&link, call)
 }
 
 /// The try as it is sent to `peer`, which speaks protocol 1.`speaks`.
@@ -1391,6 +1452,22 @@ mod tests {
     use zeno_lua::group_change::GroupChange;
 
     use super::*;
+
+    #[test]
+    fn only_the_newest_call_for_a_pane_waits_for_a_link() {
+        let following = Following::default();
+        let call = |pane: &str, line: u32| verb_try::Call {
+            pane: pane.into(),
+            args_json: line.to_string(),
+            ..verb_try::Call::default()
+        };
+        let places: Vec<bool> = (0..2000).map(|line| following.put(call("viewer", line))).collect();
+        assert_eq!(places.iter().filter(|needed| **needed).count(), 1, "one place in the queue");
+        assert!(following.put(call("notes", 1)));
+        assert_eq!(following.take("viewer"), Some(call("viewer", 1999)));
+        assert_eq!(following.take("viewer"), None);
+        assert!(following.put(call("viewer", 2000)), "the one before was written");
+    }
 
     /// What a daemon of this build speaks.
     const THIS: u32 = proto::version::PROTOCOL.minor;

@@ -78,6 +78,10 @@ pub(super) struct LatestCalls {
     logged: Mutex<BTreeSet<(String, String, Reason)>>,
 }
 
+/// How many dropped calls are remembered as logged. Past that they are forgotten, and may be logged
+/// once more.
+const LOGGED_AT_MOST: usize = 1000;
+
 impl LatestCalls {
     fn opening(&self) -> MutexGuard<'_, BTreeMap<String, Option<Call>>> {
         poison::lock(&self.opening, "daemon.verbs.opening")
@@ -92,11 +96,22 @@ impl LatestCalls {
 
     /// The pane is there, or could not be made, and `run` gets the call that waited for it.
     #[cfg_attr(not(test), expect(dead_code, reason = "no type opens a pane yet"))]
-    fn opened(&self, pane: &str, run: impl FnOnce(Call)) {
-        let mut opening = self.opening();
-        if let Some(call) = opening.remove(pane).flatten() {
+    fn opened(&self, pane: &str, mut run: impl FnMut(Call)) {
+        // A call that comes while one runs is kept, so it never runs before an older one. No lock
+        // is held while one runs.
+        while let Some(call) = self.waiting_for(pane) {
             run(call);
         }
+    }
+
+    /// The call that waits for the pane. Once there is none, the pane is no longer opening.
+    fn waiting_for(&self, pane: &str) -> Option<Call> {
+        let mut opening = self.opening();
+        let call = opening.get_mut(pane)?.take();
+        if call.is_none() {
+            opening.remove(pane);
+        }
+        call
     }
 
     fn keep_or_run(
@@ -105,21 +120,20 @@ impl LatestCalls {
         call: Call,
         run: impl FnOnce(Call) -> Result<(), Reason>,
     ) -> Result<(), Reason> {
-        let mut opening = self.opening();
-        match opening.get_mut(pane) {
-            Some(waiting) => {
-                *waiting = Some(call);
-                Ok(())
-            }
-            // Still under the lock, so that one that waited for the pane never runs after a newer.
-            None => run(call),
+        if let Some(waiting) = self.opening().get_mut(pane) {
+            *waiting = Some(call);
+            return Ok(());
         }
+        run(call)
     }
 
     /// Whether this is the first call to be dropped for the pane, the method and the reason. A pane
     /// that follows another calls at the pace of a held key, and each would log the same.
     fn is_news(&self, pane: &str, method: &str, reason: Reason) -> bool {
         let mut logged = poison::lock(&self.logged, "daemon.verbs.latest_logged");
+        if logged.len() >= LOGGED_AT_MOST {
+            logged.clear();
+        }
         logged.insert((pane.to_string(), method.to_string(), reason))
     }
 }
@@ -267,14 +281,20 @@ mod tests {
             let kept = calls.keep_or_run("viewer", shows(line), |_| panic!("it is not there yet"));
             assert_eq!(kept, Ok(()));
         }
+        calls.opened("viewer", |call| {
+            if ran.is_empty() {
+                let newer = calls.keep_or_run("viewer", shows(4), |_| panic!("an older one runs"));
+                assert_eq!(newer, Ok(()));
+            }
+            ran.push(call);
+        });
         calls.opened("viewer", |call| ran.push(call));
-        calls.opened("viewer", |call| ran.push(call));
-        let run = calls.keep_or_run("viewer", shows(4), |call| {
+        let run = calls.keep_or_run("viewer", shows(5), |call| {
             ran.push(call);
             Err(Reason::NoPane)
         });
         assert_eq!(run, Err(Reason::NoPane));
-        assert_eq!(ran, [shows(3), shows(4)]);
+        assert_eq!(ran, [shows(3), shows(4), shows(5)]);
     }
 
     #[test]

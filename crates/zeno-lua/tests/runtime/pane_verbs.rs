@@ -163,6 +163,8 @@ fn a_wrong_argument_or_guard_raises_and_submits_nothing() {
              raised(zeno.pane.hide, 'otter', { unless = { 'pending' } }),
              raised(zeno.pane.show, nil),
              raised(function() zeno.pane.later = 1 end),
+             raised(zeno.pane.call, 'otter', 'open', { text = ('x'):rep(70000) }),
+             raised(zeno.pane.call_latest, 'otter', 'open', { text = ('x'):rep(70000) }),
              tostring(zeno.pane('otter').callsign),
            }, '\\n')
          end)",
@@ -170,13 +172,15 @@ fn a_wrong_argument_or_guard_raises_and_submits_nothing() {
     bench.pane("otter");
     let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
     let said: Vec<&str> = outcome.stdout.lines().collect();
-    assert_eq!(said.len(), 6, "{outcome:?}");
+    assert_eq!(said.len(), 8, "{outcome:?}");
     assert!(said[0].contains("zeno.pane.quiet: say true or false after the pane"), "{said:?}");
     assert!(said[1].contains("`name` must be a string"), "{said:?}");
     assert!(said[2].contains("it takes no `pending` guard"), "{said:?}");
     assert!(said[3].contains("zeno.pane.show: expected a pane"), "{said:?}");
     assert!(said[4].contains("zeno.pane is read-only"), "{said:?}");
-    assert_eq!(said[5], "otter");
+    assert!(said[5].contains("zeno.pane.call: what the method is given is 70"), "{said:?}");
+    assert!(said[6].contains("zeno.pane.call_latest: what the method is given is 70"), "{said:?}");
+    assert_eq!(said[7], "otter");
     assert!(asked(&bench).is_empty());
 }
 

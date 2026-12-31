@@ -1475,7 +1475,7 @@ and the method together.
 
 `zeno.pane.call_latest(pane, method, args)` is no verb. It is for a pane that follows another, has no
 operation and no ending, and is kept only in memory. The daemon that runs the pane carries out one at
-a time and keeps the newest that waits. It returns true, or nil and the reason it was dropped.
+a time and keeps the newest that waits. Of those on their way to another machine it is the newest too. It returns true, or nil and the reason it was dropped.
 
 `zeno.pane.describe(pane)` and `zeno.pane.get(pane, field)` are reads in the same way, under the same
 limit for a linked machine. The first returns what the pane's type declares, and the second

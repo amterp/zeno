@@ -2239,6 +2239,10 @@ fn send_intent(pane: String, opts: &mut Opts, now_ms: u64) -> mlua::Result<Inten
 
 /// The arguments a method is given by name.
 fn method_args(what: &str, given: Option<Json>) -> mlua::Result<JsonMap> {
+    if let Some(given) = &given {
+        crate::declaration::check_message(&format!("{what}: what the method is given"), given)
+            .map_err(wrong)?;
+    }
     match given {
         None | Some(Json::Null) => Ok(JsonMap::new()),
         Some(Json::Object(args)) => Ok(args),
