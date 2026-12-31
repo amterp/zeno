@@ -768,6 +768,7 @@ impl Session {
             screen: screen.cloned(),
             persister: Arc::clone(&self.persister),
             reports: self.reports.clone(),
+            daemon: self.identity.clone(),
         }))
     }
 

@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use serde_json::Value as Json;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::file_ref::FileRef;
 use zeno_daemon_proto as proto;
 use zeno_daemon_proto::input_event::{self, Input as Event};
 use zeno_lua::declaration::check_message;
@@ -27,7 +28,7 @@ pub(crate) use zeno_lua::pane_code::{
     Answer, Behavior, Call, CallEnd, Emitted, Ended, Sink, Told, Update,
 };
 use zeno_lua::pane_run::TypeCode;
-use zeno_rows::Size;
+use zeno_rows::{Size, Under};
 
 use crate::effects::{Reported, Reports};
 use crate::pane_history::{Happened, History, Look};
@@ -178,6 +179,8 @@ pub(crate) struct ViewOf {
     pub(crate) screen: Option<Arc<PaneScreen>>,
     pub(crate) persister: Arc<Persister>,
     pub(crate) reports: Reports,
+    /// The identity of the daemon that runs the pane.
+    pub(crate) daemon: String,
 }
 
 /// What [`View::call_latest`] was asked for.
@@ -215,7 +218,7 @@ impl View {
                 focus,
                 size,
                 history: History::new(),
-                drawing: Drawing::default(),
+                drawing: Drawing::of_daemon(of.daemon),
                 fault: None,
                 notice: None,
                 run: 0,
@@ -430,6 +433,18 @@ impl View {
             code.tell(Told::Input(queued));
         }
         Ok(())
+    }
+
+    /// The file that the whole of a row stands for, at a row counted from 0.
+    #[expect(dead_code, reason = "a drag and a drop ask it")]
+    pub(crate) fn file_at(&self, row: u16) -> Option<FileRef> {
+        self.held().drawing.file_of(row, self.screen.as_ref()?.grid())
+    }
+
+    /// The piece, and in a list the item, at a cell counted from 0.
+    #[expect(dead_code, reason = "a drag and a drop ask it")]
+    pub(crate) fn item_at(&self, row: u16, col: u16) -> Option<Under> {
+        self.held().drawing.under((row, col), self.screen.as_ref()?.grid())
     }
 
     /// Takes away what the pane says of dropped input, once the code has done all that waited.
@@ -851,6 +866,7 @@ mod tests {
             screen,
             persister: Persister::new("/nonexistent/state.json".into(), true),
             reports: Reports::channel().0,
+            daemon: String::new(),
         })
     }
 
@@ -1087,6 +1103,7 @@ mod key_tests {
                 screen: None,
                 persister: Persister::new(PathBuf::from("/nonexistent/state.json"), true),
                 reports: sender.clone(),
+                daemon: String::new(),
             });
             Shell { view, heard: Arc::default(), reports, sender }
         }

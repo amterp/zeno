@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
+use zeno_core::file_ref::FileRef;
 use zeno_rows::{Color, Frame, Laid, LaidRow, NamedColor, Placed, Row, Size, Style, Under};
 
 use crate::pane_screen::PaneScreen;
@@ -29,22 +30,67 @@ const SELECTED: Style = Style {
     dim: false,
 };
 
-/// A row as terminal output.
-fn encoded(row: &LaidRow) -> String {
+/// The longest link sent. libghostty ignores one of 2 KiB or more, and with it that the link before
+/// it has ended.
+const LINK_BYTES: usize = 2000;
+
+/// A row as terminal output, from the daemon whose identity is `daemon`.
+fn encoded(row: &LaidRow, daemon: &str) -> String {
     let base = if row.selected { SELECTED } else { Style::default() };
     // Erased before it is written: erasing after a full row would take its last cell. It erases
     // in the color of the highlight, which reaches the edge without spaces for a copy to pick up.
     let mut encoded = format!("{}\x1b[2K", sequence(base));
+    let row_link = url(row.link.as_deref(), row.file.as_ref(), daemon);
+    let mut linked = None;
     let mut at = 0;
     for Placed { col, cols, span } in &row.spans {
         if *col != at {
             let _ = write!(encoded, "\x1b[{}G", col + 1);
+        }
+        let link = url(span.link.as_deref(), span.file.as_ref(), daemon).or(row_link.clone());
+        if link != linked {
+            let _ = write!(encoded, "\x1b]8;;{}\x1b\\", link.as_deref().unwrap_or_default());
+            linked = link;
         }
         let Style { fg, bg, bold, dim } = span.style;
         let style = Style { fg: fg.or(base.fg), bg: bg.or(base.bg), bold, dim };
         encoded.push_str(&sequence(style));
         encoded.push_str(&span.text);
         at = col + cols;
+    }
+    if linked.is_some() {
+        encoded.push_str("\x1b]8;;\x1b\\");
+    }
+    encoded
+}
+
+/// What a link in the terminal points at: `link`, or else `file`, which on the pane's own machine
+/// names no host.
+fn url(link: Option<&str>, file: Option<&FileRef>, daemon: &str) -> Option<String> {
+    let url = match (link, file) {
+        (Some(link), _) => percent_encoded(link, |byte| byte.is_ascii_graphic()),
+        (None, Some(file)) => {
+            let machine = if file.daemon == daemon { "" } else { file.machine.as_str() };
+            let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte);
+            format!(
+                "file://{}{}",
+                percent_encoded(machine, plain),
+                percent_encoded(&file.path, plain)
+            )
+        }
+        (None, None) => return None,
+    };
+    (url.len() <= LINK_BYTES).then_some(url)
+}
+
+fn percent_encoded(text: &str, stays: impl Fn(u8) -> bool) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if stays(byte) {
+            encoded.push(byte.into());
+        } else {
+            let _ = write!(encoded, "%{byte:02X}");
+        }
     }
     encoded
 }
@@ -79,6 +125,8 @@ fn sequence(style: Style) -> String {
 /// What a pane that holds rows shows, and what of it is on the screen.
 #[derive(Debug, Default)]
 pub(crate) struct Drawing {
+    /// The identity of the daemon that runs the pane, whose files need no machine named.
+    daemon: String,
     frame: Frame,
     /// What went wrong with the code behind the rows, on the bottom row of the pane.
     notice: Option<String>,
@@ -90,6 +138,10 @@ pub(crate) struct Drawing {
 }
 
 impl Drawing {
+    pub(crate) fn of_daemon(daemon: String) -> Drawing {
+        Drawing { daemon, ..Drawing::default() }
+    }
+
     pub(crate) fn set_frame(&mut self, frame: Frame) {
         self.frame = frame;
     }
@@ -105,10 +157,23 @@ impl Drawing {
 
     /// What of the pieces is at a cell, counted from 0. Nothing is under a notice.
     pub(crate) fn under(&self, cell: (u16, u16), grid: Grid) -> Option<Under> {
-        if self.notice.is_some() && cell.0 + 1 >= grid.rows {
+        if self.is_on_notice(cell.0, grid) {
             return None;
         }
-        self.frame.under(cell, Size { cols: grid.cols, rows: grid.rows }, zeno_vt::clusters)
+        self.frame.under(cell, grid.into(), zeno_vt::clusters)
+    }
+
+    /// The file that the whole of a row stands for, counted from 0.
+    pub(crate) fn file_of(&self, row: u16, grid: Grid) -> Option<FileRef> {
+        if self.is_on_notice(row, grid) {
+            return None;
+        }
+        let laid = self.frame.laid_out(grid.into(), zeno_vt::clusters);
+        laid.rows.into_iter().nth(row.into())?.file
+    }
+
+    fn is_on_notice(&self, row: u16, grid: Grid) -> bool {
+        self.notice.is_some() && row + 1 >= grid.rows
     }
 
     /// Sends the rows that differ from those on the screen.
@@ -144,14 +209,14 @@ impl Drawing {
 
     /// The terminal output that puts the frame on the screen, which is empty when it is there.
     fn output(&mut self, grid: Grid) -> String {
-        let size = Size { cols: grid.cols, rows: grid.rows };
+        let size = Size::from(grid);
         let Laid { mut rows, mut cursor } = self.frame.laid_out(size, zeno_vt::clusters);
         if let (Some(notice), Some(bottom)) = (&self.notice, rows.last_mut()) {
             let notice = Frame::from(vec![Row::dim(notice.as_str())]);
             *bottom = notice.laid_out(size, zeno_vt::clusters).rows.swap_remove(0);
             cursor = cursor.filter(|(row, _)| row + 1 < grid.rows);
         }
-        let wanted: Vec<String> = rows.iter().map(encoded).collect();
+        let wanted: Vec<String> = rows.iter().map(|row| encoded(row, &self.daemon)).collect();
 
         let mut output = String::new();
         for (index, row) in wanted.iter().enumerate() {
@@ -278,6 +343,42 @@ mod tests {
             sequence(style("#0a0b0c", "#ffffff")),
             "\x1b[0;1;38;2;10;11;12;48;2;255;255;255m"
         );
+    }
+
+    #[test]
+    fn a_row_links_to_what_it_stands_for_and_a_span_to_its_own() {
+        let file = |daemon: &str, path: &str| FileRef {
+            daemon: daemon.into(),
+            machine: "dev box".into(),
+            path: path.into(),
+            ..FileRef::default()
+        };
+        let span = Span { link: Some("https://x.dev/é\x07".into()), ..Span::plain("b") };
+        let row = Row {
+            spans: vec![Span::plain("a"), span, Span::plain("c")],
+            file: Some(file("own", "/a b/#1")),
+            ..Row::default()
+        };
+        let mut drawing = Drawing::of_daemon("own".into());
+        drawing.set_frame(framed([row.clone()]));
+        let output = drawing.output(GRID);
+        let row_link = "\x1b]8;;file:///a%20b/%231\x1b\\";
+        assert!(
+            output.contains(&format!(
+                "{row_link}\x1b[0ma\x1b]8;;https://x.dev/%C3%A9%07\x1b\\\x1b[0mb{row_link}\x1b[0mc\
+                 \x1b]8;;\x1b\\"
+            )),
+            "{output:?}"
+        );
+        assert_eq!(drawing.file_of(0, GRID), row.file);
+        assert_eq!(drawing.file_of(1, GRID), None);
+
+        let far = Row { file: Some(file("other", "/x")), ..Row::plain("far") };
+        let long = Row { link: Some("x".repeat(LINK_BYTES + 1)), ..Row::plain("long") };
+        drawing.set_frame(framed([far, long]));
+        let output = drawing.output(GRID);
+        assert!(output.contains("\x1b]8;;file://dev%20box/x\x1b\\"), "{output:?}");
+        assert!(!output.contains("xxx"), "{output:?}");
     }
 
     #[test]
