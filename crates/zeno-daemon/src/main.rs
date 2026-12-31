@@ -360,6 +360,7 @@ fn run(
     test_clock::serves(&shared);
     serve(&shared, signals, stopping).map_err(Failure::Other)?;
     machine_links::MachineLinks::start(&shared);
+    test_type::start(&shared);
     test_work::start(&shared);
     own_app::say(&shared, own_app);
 

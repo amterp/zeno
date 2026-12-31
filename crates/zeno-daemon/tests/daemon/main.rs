@@ -64,6 +64,7 @@ mod own_app;
 mod own_arguments;
 mod pane_calls;
 mod pane_names;
+mod pane_questions;
 mod pane_types;
 mod panes;
 mod persistence;

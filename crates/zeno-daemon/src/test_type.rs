@@ -2,19 +2,27 @@
 //!
 //! Only in a debug build started with [`WANTED`] set, so nobody can open one.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, OnceLock, Weak};
 
 use serde_json::Value as Json;
+use zeno_core::overlay::Tone;
 use zeno_core::pane_type::Content;
+use zeno_core::plugin_prompt::{Confirm, Pick, PluginAsks, PluginReply};
 use zeno_lua::command::{Param, ParamType};
 use zeno_lua::declaration::{Declaration, Event, Method};
+use zeno_lua::host::{PaneAnswer, PluginId};
+use zeno_lua::loader::Layer;
+use zeno_lua::prompt::{Asks, Prompt};
 use zeno_rows::{Frame, Row};
 
 use crate::pane_types::{PaneType, TypeIdentity};
 use crate::pane_view::{
     Answer, Behavior, Call, CallEnd, Code, Emitted, JsonMap, Sink as _, Told, Update, ViewHandle,
 };
+use crate::session::Shared;
 
 /// Set in the environment of a debug build's daemon that is to know the types. Set to one of
 /// [`COPIES`], it also makes every shell that names no type one of that type.
@@ -29,8 +37,15 @@ pub(crate) fn wanted() -> Vec<PaneType> {
     if said().is_none() {
         return Vec::new();
     }
-    vec![one_row(), counter(), shell_with_keys(), copied_terminal()]
+    vec![one_row(), counter(), shell_with_keys(), copied_terminal(), asks()]
 }
+
+/// Lets `test.asks` reach the daemon it runs in.
+pub(crate) fn start(shared: &Arc<Shared>) {
+    let _ = SHARED.set(Arc::downgrade(shared));
+}
+
+static SHARED: OnceLock<Weak<Shared>> = OnceLock::new();
 
 /// The type of a pane made with none, when that is not the built-in terminal.
 pub(crate) fn unnamed() -> Option<&'static str> {
@@ -309,4 +324,74 @@ fn copied_terminal() -> PaneType {
     test_type(COPY, Declaration::plain(Content::Shell), |hears, _| {
         hears.iter().find(|told| matches!(told, Told::Closing));
     })
+}
+
+/// `test.asks`: a shell whose methods `pick`, `input` and `confirm` ask the person, and return
+/// their answer, or why there is none.
+fn asks() -> PaneType {
+    let title = || vec![param("title", ParamType::String)];
+    let methods =
+        ["pick", "input", "confirm"].map(|name| Method { name: name.into(), args: title() });
+    let declaration =
+        Declaration { methods: methods.to_vec(), ..Declaration::plain(Content::Shell) };
+    test_type("test.asks", declaration, ask)
+}
+
+fn ask(hears: &Receiver<Told>, view: &ViewHandle) {
+    static NEXT: AtomicU64 = AtomicU64::new(1 << 40);
+    let Some(shared) = SHARED.get().and_then(Weak::upgrade) else { return };
+    let mut open = HashMap::new();
+    for told in hears {
+        match told {
+            Told::Call { id: call, call: Call { method, args, .. } } => {
+                let title =
+                    args.get("title").and_then(Json::as_str).unwrap_or_default().to_string();
+                let kind = match method.as_str() {
+                    "pick" => PluginAsks::Pick(Pick::one_of(["red", "blue"].map(String::from))),
+                    "input" => PluginAsks::Input { placeholder: "a name".into() },
+                    _ => PluginAsks::Confirm(Confirm {
+                        markdown: None,
+                        label: "Go on".into(),
+                        tone: Tone::Neutral,
+                        type_to_confirm: None,
+                    }),
+                };
+                let id = NEXT.fetch_add(1, Ordering::Relaxed);
+                open.insert(call, id);
+                let prompt = Prompt {
+                    id,
+                    plugin: PluginId::new("test").expect("a plugin's name"),
+                    layer: Layer::Local,
+                    asks: Asks { title, kind },
+                };
+                let pane = view.pane();
+                let view = view.clone();
+                let answered = Box::new(move |answer| {
+                    let said: Json = match answer {
+                        PaneAnswer::Given(PluginReply::Text(text)) => text.into(),
+                        PaneAnswer::Given(PluginReply::Picked(ids)) => ids.into(),
+                        PaneAnswer::Given(PluginReply::Confirmed { .. }) => true.into(),
+                        PaneAnswer::Nothing => "nothing".into(),
+                        PaneAnswer::NoWindow => "no window".into(),
+                    };
+                    let answers = vec![Answer { id: call, end: CallEnd::Done(said) }];
+                    view.update(Update { answers, ..Update::default() });
+                });
+                shared.lock().ask_in_pane(&pane, prompt, answered);
+            }
+            Told::CancelCall { id } => {
+                if let Some(question) = open.remove(&id) {
+                    shared.lock().withdraw_question(question);
+                }
+                view.update(refused(id, "Canceled."));
+            }
+            Told::Closing => return,
+            Told::Open { .. }
+            | Told::Key { .. }
+            | Told::Input(_)
+            | Told::Focused
+            | Told::SourceChanged
+            | Told::Resized(_) => {}
+        }
+    }
 }

@@ -17,8 +17,6 @@ use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
 use crate::prompt::Prompt;
 use crate::store::{StoreError, Stored};
-use zeno_core::plugin_prompt::PluginReply;
-
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode};
 
 pub type Json = serde_json::Value;
@@ -28,16 +26,18 @@ pub use crate::host_io::*;
 pub use crate::identity::PluginIdentity;
 pub use zeno_core::canvas::{CanvasDocument, CanvasDocumentKind, CanvasImageType};
 pub use zeno_core::plugin_manifest::PluginId;
+use zeno_core::plugin_prompt::PluginReply;
 
 fn overlays_unavailable() -> Rejection {
     Rejection::new(RejectionCode::Unsupported, "this host does not serve overlays")
 }
 
-/// What came of a question that a pane asked the person.
-#[derive(Clone, Debug, PartialEq)]
+/// What came of a question a pane's code asked the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaneAnswer {
+    /// What the person said, which may not be an answer the question allows.
     Given(PluginReply),
-    /// They dismissed it, or the window that asked them went away.
+    /// They dismissed it, or the window it was in has gone.
     Nothing,
     /// No window shows the pane, or none that shows it can ask.
     NoWindow,
@@ -159,6 +159,13 @@ pub trait Host: Send + Sync {
     /// Gives `heir` every operation kept under its name alone, as [`PluginStore::adopt`] gives it
     /// the stored state.
     fn adopt(&self, heir: &PluginIdentity);
+    /// Asks the person at the window that shows `pane`. `answered` is called once, on a thread
+    /// that holds no lock, unless the question is withdrawn, and then it is dropped.
+    fn ask_in_pane(&self, _pane: &str, _prompt: Prompt, answered: PaneAnswered) {
+        answered(PaneAnswer::NoWindow);
+    }
+    /// Takes back a question of [`Host::ask_in_pane`]. A number that names none is passed over.
+    fn withdraw_question(&self, _id: u64) {}
     fn begin_overlays(&self, _owner: &Owner) {}
     fn retire_overlays(&self, _owner: &Owner) {}
     /// Publishes an overlay. `by_person` says the plugin is answering something the person at a
@@ -260,17 +267,6 @@ pub trait Host: Send + Sync {
     fn beside(&self, work: Box<dyn FnOnce() + Send>) {
         work();
     }
-
-    /// Asks the person at the window that shows `pane`, and returns at once. `answered` is called
-    /// once, unless the question is withdrawn first.
-    fn ask_in_pane(&self, _pane: &str, _prompt: Prompt, answered: PaneAnswered) {
-        answered(PaneAnswer::NoWindow);
-    }
-
-    /// Takes back a question of [`ask_in_pane`](Host::ask_in_pane) that nobody waits for any more,
-    /// and drops its `answered` uncalled. Does nothing for the number of anything else that was
-    /// waited for, or of a question that has ended.
-    fn withdraw_question(&self, _id: u64) {}
 
     fn read_file(&self, _path: &str, _max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
         Err(IoFailure::new("fs_unavailable"))

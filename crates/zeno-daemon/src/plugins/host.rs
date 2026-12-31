@@ -13,10 +13,12 @@ use zeno_core::fields;
 use zeno_lua::crew::StateId;
 use zeno_lua::host::{
     Bound, Called, Cause, Clock, Exec, ExecId, FileAnswer, FileCall, FileDone, FileStat, Holding,
-    Host, Intent, IoFailure, JsonMap, Machine, PanePlacement, PidInfo, PidWatch, PluginId,
-    PluginIdentity, ProcessEvent, ProcessId, Publication, RecordPane, Refused, Spawn, SystemClock,
-    World, WriteFile,
+    Host, Intent, IoFailure, JsonMap, Machine, PaneAnswered, PanePlacement, PidInfo, PidWatch,
+    PluginId, PluginIdentity, ProcessEvent, ProcessId, Publication, RecordPane, Refused, Spawn,
+    SystemClock, World, WriteFile,
 };
+
+use zeno_lua::prompt::Prompt;
 
 use super::pool::aside;
 use crate::clock::{self, Moment};
@@ -467,6 +469,18 @@ impl Host for DaemonHost {
             &shared,
             zeno_daemon_proto::EmitCanvas { pane: pane.to_string(), name, data_json },
         )
+    }
+
+    fn ask_in_pane(&self, pane: &str, prompt: Prompt, answered: PaneAnswered) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().ask_in_pane(pane, prompt, answered);
+        }
+    }
+
+    fn withdraw_question(&self, id: u64) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().withdraw_question(id);
+        }
     }
 
     fn adopt(&self, heir: &PluginIdentity) {

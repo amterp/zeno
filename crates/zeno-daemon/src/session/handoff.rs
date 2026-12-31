@@ -192,6 +192,7 @@ pub(super) fn changes_anything(service: &Service) -> bool {
                     | S::ReadPluginLog(_)
                     | S::ReadGrids(_)
                     | S::ReadHarnesses(_)
+                    | S::PaneQuestionTaken(_)
                     | S::ListPlugins(_)
                     | S::ListPluginActions(_)
                     | S::ListPluginCommands(_)
@@ -451,6 +452,7 @@ impl Session {
         for view in self.panes.iter().filter_map(|pane| pane.view.as_ref()) {
             view.pause();
         }
+        self.withdraw_every_question();
     }
 
     /// The keys that wait for each pane's type, for the daemon that has taken over.

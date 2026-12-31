@@ -560,6 +560,9 @@ message SessionRequest {
     // Since 1.30. What came of a `ScrollCanvas` this connection was sent. Answered as
     // `core_action_ran` is.
     CanvasScrolled canvas_scrolled = 309;
+    // Since 1.32. Whether this connection shows the `PaneQuestion` it was sent. Answered DONE,
+    // including for a question that has gone; REFUSED from a connection it was not sent to.
+    PaneQuestionTaken pane_question_taken = 340;
     // Since 1.32. Copies files and folders between two machines, each this one or one this
     // daemon holds an SSH link to. Answered with Copied once the copy has ended, however long
     // that takes, and canceled when this connection closes first.
@@ -2672,7 +2675,34 @@ message ControlMessage {
     // Since 1.30. Sent to one subscriber that `runs_core_actions`: a program asked for a canvas's
     // page to be scrolled.
     ScrollCanvas scroll_canvas = 308;
+    // Since 1.32. Sent to one subscriber that `runs_core_actions`: the code of a pane's type asks
+    // the person at the window that shows the pane.
+    PaneQuestion pane_question = 340;
+    // Since 1.32. Sent to the subscriber that holds the question.
+    PaneQuestionWithdrawn pane_question_withdrawn = 341;
   }
+}
+
+// A question for the person at the window that shows `pane`. The app says at once whether it has
+// such a window, with `PaneQuestionTaken`, and sends the person's answer as `AnswerPluginPrompt`,
+// which is answered with an empty PluginActionOutcome. Since 1.32.
+message PaneQuestion {
+  // The pane's ID here.
+  string pane = 1;
+  PluginPrompt prompt = 2;
+}
+
+// Whether the app will show a `PaneQuestion`. Since 1.32.
+message PaneQuestionTaken {
+  // `PaneQuestion.prompt.id`.
+  uint64 id = 1;
+  // False when none of the app's windows shows the pane, and then another app is asked.
+  bool shown = 2;
+}
+
+// Nobody waits for the answer to a `PaneQuestion` any more, so the app takes it down. Since 1.32.
+message PaneQuestionWithdrawn {
+  uint64 id = 1;
 }
 
 enum CanvasMove {
@@ -4560,6 +4590,16 @@ message Pane {
   TypeNotice type_notice = 68;
   // Since 1.32. Whether `PaneRequest.restart_type` has code to start here.
   bool type_restarts = 69;
+  // Since 1.32. What the code of the pane's type asks the person, while a window has the question.
+  // A client shows such a pane as blocked. `state` stays the agent's own.
+  PaneAsks asks = 70;
+}
+
+// Since 1.32.
+message PaneAsks {
+  // The name of the pane's type.
+  string type = 1;
+  string title = 2;
 }
 
 // Since 1.32.

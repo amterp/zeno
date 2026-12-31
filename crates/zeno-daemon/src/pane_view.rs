@@ -69,6 +69,13 @@ pub(crate) struct ViewHandle {
     run: u64,
 }
 
+impl ViewHandle {
+    /// The pane, or nothing once it has closed.
+    pub(crate) fn pane(&self) -> String {
+        self.view.upgrade().map_or_else(String::new, |view| view.pane.clone())
+    }
+}
+
 impl Sink for ViewHandle {
     fn update(&self, update: Update) -> bool {
         self.view.upgrade().is_some_and(|view| view.update(self.run, update))

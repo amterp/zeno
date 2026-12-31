@@ -28,6 +28,7 @@ mod layout;
 mod lifecycle;
 mod panes;
 mod plugins;
+mod questions;
 mod reopen;
 mod reports;
 mod restore;
@@ -305,6 +306,7 @@ impl Shared {
                     attending: HashSet::new(),
                     runs_core_actions: Vec::new(),
                     core_actions: Arc::default(),
+                    questions: questions::PaneQuestions::default(),
                     attention: Attention::default(),
                     human: human
                         .into_iter()
@@ -583,6 +585,7 @@ pub(crate) struct Session {
     runs_core_actions: Vec<u64>,
     /// The `core.` actions handed to those apps and not yet ended.
     pub(crate) core_actions: Arc<crate::core_actions::CoreActions>,
+    questions: questions::PaneQuestions,
     /// What waits for the human, per group, as last told to the windows, with the order the
     /// message service decided it in: two posts decided one after the other can reach here the
     /// other way round, and the older must not overwrite the newer.
@@ -931,6 +934,15 @@ impl Session {
 
     pub(crate) fn handle(&mut self, service: Service, asker: &Outbox) -> Handled {
         use session_request::Request as S;
+        // Before the check for a handoff, which may yet fail: the window has taken the question
+        // down to send this.
+        if let Service::Session(proto::SessionRequest {
+            request: Some(S::AnswerPluginPrompt(answer)),
+        }) = &service
+            && let Some(reply) = self.question_answered(asker.id, answer)
+        {
+            return Handled::Reply(reply);
+        }
         if self.replacing.is_frozen() && changes_anything(&service) {
             return Handled::Reply(Reply::refused(HANDING_OVER));
         }
@@ -952,6 +964,7 @@ impl Session {
                 | S::WindowScreenshotTaken(_)
                 | S::CanvasScrolled(_)
                 | S::WindowAnswered(_)) => self.window_said(asker, answer),
+                S::PaneQuestionTaken(taken) => self.question_taken(asker.id, &taken),
                 S::Shown(shown) => self.shown(shown),
                 S::EnsureQuickTerminal(ensure) => return self.ensure_quick_terminal(ensure),
                 S::WindowFloat(float) => self.window_float(float),
@@ -1149,6 +1162,7 @@ impl Session {
         self.canvas_subscribers.remove(&connection);
         self.runs_core_actions.retain(|runner| *runner != connection);
         self.core_actions.runner_left(connection);
+        self.question_app_left(connection);
         self.attention.left(connection);
         self.tell_presence();
         if let Some(log) = &self.log {
@@ -1375,19 +1389,24 @@ impl Session {
     }
 
     pub(crate) fn core_action_runner_on(&self, local_only: bool, minor: u32) -> Option<Outbox> {
-        let runner = |id: &u64| {
-            self.subscribers
-                .iter()
-                .find(|subscriber| subscriber.id == *id && subscriber.protocol_minor >= minor)
-        };
-        let latest = |attending: bool| {
+        let mut runners = self.core_action_runners(minor);
+        runners.find(|runner| !local_only || self.attending.contains(&runner.id)).cloned()
+    }
+
+    /// The apps that run `core.` actions and speak at least `minor`, the one to ask first first.
+    fn core_action_runners(&self, minor: u32) -> impl Iterator<Item = &Outbox> {
+        let latest = move |attending: bool| {
             self.runs_core_actions
                 .iter()
                 .rev()
-                .filter(|id| self.attending.contains(id) == attending)
-                .find_map(runner)
+                .filter(move |id| self.attending.contains(id) == attending)
+                .filter_map(move |id| {
+                    self.subscribers.iter().find(|subscriber| {
+                        subscriber.id == *id && subscriber.protocol_minor >= minor
+                    })
+                })
         };
-        latest(true).or_else(|| (!local_only).then(|| latest(false)).flatten()).cloned()
+        latest(true).chain(latest(false))
     }
 
     /// Whether a restore is still bringing back the panes a previous run saved.

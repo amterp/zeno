@@ -249,7 +249,9 @@ fn asked_of_the_window(
         | Message::LogLine(_)
         | Message::CanvasEvent(_)
         | Message::Overlays(_)
-        | Message::OverlayFeedback(_) => return None,
+        | Message::OverlayFeedback(_)
+        | Message::PaneQuestion(_)
+        | Message::PaneQuestionWithdrawn(_) => return None,
     })
 }
 

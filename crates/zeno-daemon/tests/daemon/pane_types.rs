@@ -15,7 +15,7 @@ use crate::reopen::{close, reopened};
 use crate::support::*;
 
 pub(crate) const TYPES: (&str, &str) = (TEST_TYPES, "1");
-const FAULT: &str = "ZENO_DAEMON_HANDOFF_FAULT";
+pub(crate) const FAULT: &str = "ZENO_DAEMON_HANDOFF_FAULT";
 
 pub(crate) fn row(name: &str, placement: proto::Placement, text: &str) -> Create {
     Create {
@@ -698,7 +698,12 @@ fn a_types_key_is_not_told_twice_when_the_new_daemon_dies_after_it_starts() {
     assert_eq!(log.matches("daemon.type.failed").count(), 1, "{log}");
 }
 
-fn restart_type(control: &mut Control, name: &str, start_over: bool, outcome: Outcome) -> String {
+pub(crate) fn restart_type(
+    control: &mut Control,
+    name: &str,
+    start_over: bool,
+    outcome: Outcome,
+) -> String {
     let restart = pane_request::RestartType { pane: name.to_string(), start_over };
     expect(control, pane(pane_request::Request::RestartType(restart)), outcome).answer.reason
 }
@@ -786,7 +791,7 @@ fn a_type_with_nothing_to_start_is_refused_and_forgets_nothing() {
 }
 
 /// Hands the daemon over to one started with `environment`, as `env` takes it.
-fn taken_over_with(daemon: &mut Daemon, environment: &str) -> proto::Answer {
+pub(crate) fn taken_over_with(daemon: &mut Daemon, environment: &str) -> proto::Answer {
     let program = daemon.root().join("next-daemon");
     let built = env!("CARGO_BIN_EXE_zeno-daemon");
     write_script(&program, &format!("exec env {environment} {built} \"$@\"\n"));

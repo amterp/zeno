@@ -807,11 +807,17 @@ impl Session {
         let Some((view, content)) = pane.view.clone().zip(pane.record.content()) else {
             return Ok(());
         };
-        if self.types.awaits(view.identity()) {
+        let started = if self.types.awaits(view.identity()) {
             view.pause();
-            return Ok(());
-        }
-        view.start(self.types.code_for(view.identity(), content), over)
+            Ok(())
+        } else {
+            view.start(self.types.code_for(view.identity(), content), over)
+        };
+        // Those of the code that ran before: what was started now cannot ask until the session is
+        // let go.
+        let pane = pane.record.pane.clone();
+        self.withdraw_questions_of(&pane);
+        started
     }
 
     /// Says in a pane's record what its type declares now.
@@ -1560,6 +1566,7 @@ impl Session {
     ) {
         let Some(index) = self.pane_index(pane) else { return };
         let mut removed = self.panes.remove(index);
+        self.withdraw_questions_of(pane);
         self.plugin_placements.remove(pane);
         // A pane closed by a daemon that stops or hands over comes back, to the place it had.
         if !self.stopping && !self.replacing.is_frozen() {

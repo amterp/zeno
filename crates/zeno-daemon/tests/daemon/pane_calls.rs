@@ -105,7 +105,7 @@ fn a_changed_field_is_told_of_on_this_daemon_and_on_a_linked_one() {
     }
 }
 
-fn typed(name: &str, r#type: &str) -> proto::pane_request::Create {
+pub(crate) fn typed(name: &str, r#type: &str) -> proto::pane_request::Create {
     let create = create(name, in_new_tab(&format!("tab-{name}")));
     proto::pane_request::Create { r#type: Some(r#type.to_string()), ..create }
 }
@@ -123,7 +123,13 @@ fn refused(client: &mut Api, asked: Pane) -> (api::Refusal, String) {
 }
 
 /// Calls `method` under `operation`, and waits `wait_ms` for its end.
-fn call(pane: &str, method: &str, args: &serde_json::Value, operation: &str, wait_ms: u32) -> Pane {
+pub(crate) fn call(
+    pane: &str,
+    method: &str,
+    args: &serde_json::Value,
+    operation: &str,
+    wait_ms: u32,
+) -> Pane {
     let guards = api::Guards { operation: Some(operation.into()), ..Default::default() };
     Pane::Call(api::CallPane {
         pane: pane.into(),
@@ -149,7 +155,7 @@ fn begun(client: &mut Api, operation: &str) {
 }
 
 /// How a call was answered: the outcome, and what it returned or why it did not.
-fn called(client: &mut Api, asked: Pane) -> (api::Outcome, serde_json::Value, String) {
+pub(crate) fn called(client: &mut Api, asked: Pane) -> (api::Outcome, serde_json::Value, String) {
     let asked = client.ask(on_pane(asked));
     let outcome = asked.outcome();
     match asked.answer.detail {
