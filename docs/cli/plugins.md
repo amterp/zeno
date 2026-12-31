@@ -574,6 +574,12 @@ method returned:
     local sorted = zeno.pane.call(pane, "sort", { by = "size" }, { await = true })
     if sorted.outcome ~= "done" then return "not sorted: " .. (sorted.message or sorted.reason) end
 
+`zeno.pane.call_latest` is for a pane that follows another, such as a preview that follows a selection.
+While one such call runs, only the newest of those that come after it is kept. It has no result, and
+returns true, or nil and why the call was dropped:
+
+    zeno.pane.call_latest(preview, "show", { file = ev.value.file })
+
 A failed read returns nil and `no_pane`, `invalid` for a field the type does not have, `unreachable`,
 `peer_too_old`, or `cannot` when the result does not fit the plugin's memory. In a test, `t.pane_type`
 sets what both find.

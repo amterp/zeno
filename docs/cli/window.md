@@ -285,7 +285,7 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
 - `content` - what the pane holds: `shell`, a program on the terminal grid; `rows`, drawn by the
   pane's type; `web`, a document or a page; or `conversation`. It is `null` when Zeno does not know,
   and such a pane refuses terminal commands. Read `content` to learn whether you can type into a
-  pane, and `type` to find the panes of one type.
+  pane, and `type` to find the panes of one type. `zeno docs pane-types` says how to use one.
 - `canvas` - a canvas pane's document metadata, with `kind`, `title`, and `revision`. Use
   `zeno canvas read` to get its document.
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.

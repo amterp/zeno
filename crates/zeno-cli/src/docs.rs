@@ -43,6 +43,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/cli/canvas.md"),
     },
     Topic {
+        name: "pane-types",
+        about: "reading, calling and waiting on a pane by what its type declares",
+        text: include_str!("../../../docs/cli/pane-types.md"),
+    },
+    Topic {
         name: "msg",
         about: "agents posting to each other, being woken, and the unread guard",
         text: include_str!("../../../docs/cli/msg.md"),
