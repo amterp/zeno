@@ -306,6 +306,9 @@ return {
         ["cmd+d"] = run,
         ["cmd+left"] = run,
         ["cmd+ctrl+opt+j"] = function(view) view.fields.rot = nil end,
+        -- Zeno has these, for a message box and a web page alone.
+        ["cmd+enter"] = run,
+        ["cmd+l"] = run,
     },
 }
 "#,
