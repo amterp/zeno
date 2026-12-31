@@ -295,7 +295,8 @@ fn last_words(said: &str) -> Option<&str> {
 /// What both ends' scripts begin with. macOS's own `tar` is named because another one may not
 /// know its options, and without them it writes a file's extended attributes as a second file
 /// called `._name`, and a file with holes in a form only some can read. It also needs a UTF-8
-/// locale to read a name that is not ASCII.
+/// locale to read a name that is not ASCII. GNU `tar` takes a backslash in a name it is given for an
+/// escape unless told otherwise.
 ///
 /// Every `cd` is `cd -P`. Without it the shell takes `link/..` for the folder the link is in, where
 /// every other program goes to the one above what the link points at.
@@ -306,6 +307,8 @@ if [ "$(uname)" = Darwin ]; then
   tar() { /usr/bin/tar "$@"; }
   export COPYFILE_DISABLE=1 LC_ALL=en_US.UTF-8
   pack='--no-mac-metadata --no-xattrs --no-acls --no-fflags --no-read-sparse'
+else
+  case "$(tar --version 2>/dev/null)" in *GNU*) pack=--no-unquote ;; esac
 fi
 tree() {
   ( cd -P -- "$1" || exit 1
