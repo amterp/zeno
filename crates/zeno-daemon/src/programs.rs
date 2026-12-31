@@ -299,6 +299,21 @@ pub(crate) fn command(
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
+    // SAFETY: the closure runs in the child between fork and exec, and sigemptyset and sigprocmask
+    // are async-signal-safe.
+    unsafe {
+        command.pre_exec(|| {
+            // The daemon blocks SIGTERM for the thread that waits on it (`main.rs`), and std passes
+            // the block on. The program would never hear that it is asked to end.
+            let mut unblocked = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+            libc::sigemptyset(unblocked.as_mut_ptr());
+            if libc::sigprocmask(libc::SIG_SETMASK, unblocked.as_ptr(), std::ptr::null_mut()) == -1
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
     command
 }
 
