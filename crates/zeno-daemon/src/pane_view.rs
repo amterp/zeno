@@ -12,12 +12,14 @@
 //! A view's lock is taken after the session's and before its pane's, and the persister's after all
 //! of them. Nothing waits for the code while holding any.
 
-use std::fmt::Debug;
+use std::collections::BTreeMap;
+use std::fmt::{self, Debug};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use serde_json::Value as Json;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_lua::declaration::check_message;
 
 use crate::effects::{Reported, Reports};
 use crate::pane_screen::PaneScreen;
@@ -51,9 +53,57 @@ pub(crate) enum Told {
     Open { args: JsonMap, fields: JsonMap, focus: Option<String>, size: Option<Size> },
     /// The pane's grid has a new size, and its last rows are already laid out in it.
     Resized(Size),
+    /// A method of the type is to run, and its arguments have been checked. The code answers in
+    /// an [`Answer`] with this id.
+    Call { id: u64, call: Call },
+    /// Somebody asked for this call to be canceled. A caller that only stops waiting for its
+    /// answer does not ask. The call still needs an answer.
+    CancelCall { id: u64 },
     /// Nothing the code sends from here on is used. The pane is closing, or this daemon is handing
     /// it over.
     Closing,
+}
+
+/// One call of a method of a pane's type.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Call {
+    pub(crate) method: String,
+    pub(crate) args: JsonMap,
+    /// The pane it was called from.
+    pub(crate) caller: Option<String>,
+    /// The panes whose methods led to this call, the first one first. When this method calls
+    /// another pane it passes them on with its own pane added, so that panes that would call each
+    /// other for ever are stopped.
+    pub(crate) through: Vec<String>,
+}
+
+/// What the code answers a call with.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Answer {
+    /// The id [`Told::Call`] gave it.
+    pub(crate) id: u64,
+    pub(crate) end: CallEnd,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum CallEnd {
+    /// The method returned this.
+    Done(Json),
+    /// The method says that nothing happened, and why.
+    Refused(String),
+    /// Part of what the method does may have happened, and why nobody knows.
+    Unknown(String),
+}
+
+/// Takes the end of one call. It may be called with the locks of the session and the view held,
+/// so it only queues.
+type Answered = Box<dyn FnOnce(CallEnd) + Send>;
+
+/// Something that happened in the pane, for whoever waits for it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Emitted {
+    pub(crate) name: String,
+    pub(crate) value: JsonMap,
 }
 
 /// A pane's grid, in cells.
@@ -79,6 +129,10 @@ pub(crate) struct Update {
     /// Every row, from the top. Ignored in a pane that holds no rows.
     pub(crate) rows: Option<Vec<Row>>,
     pub(crate) title: Option<String>,
+    /// What happened, in order. Whoever hears of one reads the fields as this update leaves them.
+    pub(crate) events: Vec<Emitted>,
+    /// The calls that ended. A caller likewise reads the fields as this update leaves them.
+    pub(crate) answers: Vec<Answer>,
 }
 
 /// How the code reaches its pane. It keeps neither the pane nor its view alive.
@@ -123,6 +177,20 @@ struct Held {
     /// Which start of the code may update the view.
     run: u64,
     code: Option<Arc<dyn Behavior>>,
+    calls: OpenCalls,
+}
+
+/// The calls the running code has not answered.
+#[derive(Default)]
+struct OpenCalls {
+    last_id: u64,
+    waiting: BTreeMap<u64, Answered>,
+}
+
+impl Debug for OpenCalls {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.waiting.keys()).finish()
+    }
 }
 
 /// What a view of a pane is made from.
@@ -273,10 +341,43 @@ impl View {
         if let Some(code) = held.code.take() {
             code.tell(Told::Closing);
         }
+        for answered in std::mem::take(&mut held.calls.waiting).into_values() {
+            answered(CallEnd::Unknown(
+                "The code of the pane's type was stopped before the method ended.".to_string(),
+            ));
+        }
+    }
+
+    /// Runs a method of the type, and gives its id. `answered` gets its end, whatever becomes of
+    /// the pane. An error when no code runs to be told of it, and then `answered` is dropped.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no command calls a method yet"))]
+    pub(crate) fn call(&self, call: Call, answered: Answered) -> Result<u64, String> {
+        let mut held = self.held();
+        let Some(code) = held.code.clone() else {
+            return Err(format!(
+                "The code of the pane type {} is not running.",
+                self.identity.name
+            ));
+        };
+        held.calls.last_id += 1;
+        let id = held.calls.last_id;
+        held.calls.waiting.insert(id, answered);
+        code.tell(Told::Call { id, call });
+        Ok(id)
+    }
+
+    /// Asks the code to end a call early. It decides how the call ends, and one that has ended is
+    /// left as it is.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no command calls a method yet"))]
+    pub(crate) fn cancel_call(&self, id: u64) {
+        let held = self.held();
+        if let Some(code) = held.code.as_ref().filter(|_| held.calls.waiting.contains_key(&id)) {
+            code.tell(Told::CancelCall { id });
+        }
     }
 
     fn update(&self, run: u64, update: Update) -> bool {
-        let Update { fields, focus, rows, title } = update;
+        let Update { fields, focus, rows, title, events, answers } = update;
         let Some(mut held) = self.held_by(run) else { return false };
         let mut changed = false;
         if let Some(fields) = fields.filter(|fields| *fields != held.fields) {
@@ -299,7 +400,54 @@ impl View {
         if changed {
             self.persister.changed();
         }
+        for event in events {
+            self.emit(event);
+        }
+        for answer in answers {
+            self.answer(&mut held, answer);
+        }
         true
+    }
+
+    fn emit(&self, Emitted { name, value }: Emitted) {
+        if let Err(why) = check_message(&format!("The event {name}"), &Json::Object(value)) {
+            log::warn(
+                "daemon.type.event_dropped",
+                fields! {
+                    "pane" => &self.pane,
+                    "type" => &self.identity.name,
+                    "event" => &name,
+                    "why" => &why,
+                    "impact" => "whoever waits for this event does not hear of it",
+                    "check" => "the code of the plugin that provides the type",
+                },
+            );
+        }
+    }
+
+    fn answer(&self, held: &mut Held, Answer { id, end }: Answer) {
+        let Some(answered) = held.calls.waiting.remove(&id) else {
+            log::warn(
+                "daemon.type.answer_unasked",
+                fields! {
+                    "pane" => &self.pane,
+                    "type" => &self.identity.name,
+                    "call" => id,
+                    "impact" => "none: a call has the first answer it was given",
+                    "check" => "the code that runs the type, which answered a call twice or made \
+                                its id up",
+                },
+            );
+            return;
+        };
+        answered(match end {
+            CallEnd::Done(result) => match check_message("The method's result", &result) {
+                Ok(()) => CallEnd::Done(result),
+                // It ran, so nobody may take this for a call that did nothing.
+                Err(why) => CallEnd::Unknown(why),
+            },
+            end => end,
+        });
     }
 
     /// Attaches a bridge to the pane's rows, at `grid` when it says one.
@@ -350,6 +498,10 @@ impl Held {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::{Receiver, Sender, channel};
+
+    use zeno_lua::declaration::MESSAGE_MAX_BYTES;
+
     use super::*;
     use crate::screen::Screen;
 
@@ -373,12 +525,9 @@ mod tests {
         fn tell(&self, _told: Told) {}
     }
 
-    #[test]
-    fn what_code_says_before_its_start_returns_stays() {
-        let screen = Screen::for_tests(GRID);
-        let screen = Arc::new(PaneScreen::new(1, screen, GRID, None));
+    fn view(screen: Option<Arc<PaneScreen>>) -> Arc<View> {
         let identity = TypeIdentity { name: "test.early".into(), source: "local".into() };
-        let view = View::new(ViewOf {
+        View::new(ViewOf {
             pane: "p1".into(),
             serial: 1,
             saved: persist::PaneType {
@@ -387,10 +536,121 @@ mod tests {
                 fields: JsonMap::new(),
                 focus: None,
             },
-            screen: Some(Arc::clone(&screen)),
+            screen,
             persister: Persister::new("/nonexistent/state.json".into(), true),
             reports: Reports::channel().0,
-        });
+        })
+    }
+
+    /// Hands a test the handle of each start and everything its code is told.
+    #[derive(Debug, Clone)]
+    struct Overheard {
+        started: Sender<ViewHandle>,
+        told: Sender<Told>,
+    }
+
+    impl Code for Overheard {
+        fn start(&self, _pane: &str, view: ViewHandle) -> Result<Arc<dyn Behavior>, String> {
+            self.started.send(view).expect("the test still listens");
+            Ok(Arc::new(self.clone()))
+        }
+    }
+
+    impl Behavior for Overheard {
+        fn tell(&self, told: Told) {
+            let _ = self.told.send(told);
+        }
+    }
+
+    struct Heard {
+        view: Arc<View>,
+        started: Receiver<ViewHandle>,
+        told: Receiver<Told>,
+        ended: (Sender<CallEnd>, Receiver<CallEnd>),
+    }
+
+    impl Heard {
+        fn start() -> Heard {
+            let ((started, starts), (told, hears)) = (channel(), channel());
+            let view = view(None);
+            view.start(Ok(Some(Arc::new(Overheard { started, told }))));
+            let Ok(Told::Open { .. }) = hears.try_recv() else { panic!("opened first") };
+            Heard { view, started: starts, told: hears, ended: channel() }
+        }
+
+        fn call(&self) -> u64 {
+            let ended = self.ended.0.clone();
+            let call = Call {
+                method: "show".into(),
+                args: JsonMap::new(),
+                caller: Some("p2".into()),
+                through: vec!["p3".into()],
+            };
+            let answered = Box::new(move |end| ended.send(end).expect("the test still listens"));
+            let id = self.view.call(call.clone(), answered).expect("the code runs");
+            assert_eq!(self.told.try_recv(), Ok(Told::Call { id, call }));
+            id
+        }
+
+        fn ends(&self) -> Vec<CallEnd> {
+            self.ended.1.try_iter().collect()
+        }
+    }
+
+    fn answer(id: u64, end: CallEnd) -> Update {
+        Update { answers: vec![Answer { id, end }], ..Update::default() }
+    }
+
+    #[test]
+    fn a_call_has_the_first_end_its_code_gives_it() {
+        let heard = Heard::start();
+        let code = heard.started.recv().unwrap();
+        let (first, second) = (heard.call(), heard.call());
+        assert_ne!(first, second);
+
+        assert!(code.update(answer(second, CallEnd::Done(2.into()))));
+        assert!(code.update(answer(second, CallEnd::Done(3.into()))));
+        assert_eq!(heard.ends(), [CallEnd::Done(2.into())]);
+
+        heard.view.cancel_call(second);
+        heard.view.cancel_call(first);
+        assert_eq!(heard.told.try_iter().collect::<Vec<_>>(), [Told::CancelCall { id: first }]);
+        assert_eq!(heard.ends(), [], "a cancel leaves the end to the code");
+        assert!(code.update(answer(first, CallEnd::Refused("Canceled.".into()))));
+        assert_eq!(heard.ends(), [CallEnd::Refused("Canceled.".into())]);
+    }
+
+    #[test]
+    fn a_result_too_large_to_hand_over_leaves_its_call_unknown() {
+        let heard = Heard::start();
+        let id = heard.call();
+        let result = Json::String("x".repeat(MESSAGE_MAX_BYTES));
+        heard.started.recv().unwrap().update(answer(id, CallEnd::Done(result)));
+        let [CallEnd::Unknown(why)] = &heard.ends()[..] else { panic!("one unknown end") };
+        assert!(why.starts_with("The method's result is 65538 bytes"), "{why}");
+    }
+
+    #[test]
+    fn a_call_open_when_its_code_stops_is_unknown() {
+        let heard = Heard::start();
+        let code = heard.started.recv().unwrap();
+        let id = heard.call();
+        heard.view.stop();
+        assert!(matches!(heard.ends()[..], [CallEnd::Unknown(_)]));
+        assert!(!code.update(answer(id, CallEnd::Done(1.into()))), "it was left behind");
+        assert_eq!(heard.ends(), []);
+
+        let call =
+            Call { method: "show".into(), args: JsonMap::new(), caller: None, through: Vec::new() };
+        let why = heard.view.call(call, Box::new(|_| panic!("nothing ran"))).unwrap_err();
+        assert_eq!(why, "The code of the pane type test.early is not running.");
+    }
+
+    #[test]
+    fn what_code_says_before_its_start_returns_stays() {
+        let screen = Screen::for_tests(GRID);
+        let screen = Arc::new(PaneScreen::new(1, screen, GRID, None));
+        let view = view(Some(Arc::clone(&screen)));
         view.start(Ok(Some(Arc::new(FailsAtOnce))));
 
         // A new size draws the pane again from what the view holds.

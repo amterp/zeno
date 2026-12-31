@@ -1,5 +1,6 @@
 //! What a pane type says about itself (`docs/pane-types.md`, sections 3 and 4).
 
+use serde_json::Value as Json;
 use zeno_core::pane_type::Content;
 
 use crate::command::Param;
@@ -32,6 +33,21 @@ pub struct Method {
 pub struct Event {
     pub name: String,
     pub fields: Vec<Param>,
+}
+
+/// The most that the value of one event, or the result of one call, may take as JSON.
+pub const MESSAGE_MAX_BYTES: usize = 64 * 1024;
+
+/// Refuses a `value` that is too large to be an event's or a result. `what` names it.
+pub fn check_message(what: &str, value: &Json) -> Result<(), String> {
+    let size_bytes = value.to_string().len();
+    if size_bytes <= MESSAGE_MAX_BYTES {
+        return Ok(());
+    }
+    Err(format!(
+        "{what} is {size_bytes} bytes as JSON, and the most is {MESSAGE_MAX_BYTES}. Send a file or \
+         an id in its place, and let whoever wants the rest read it."
+    ))
 }
 
 impl Declaration {

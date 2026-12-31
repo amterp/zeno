@@ -1,4 +1,4 @@
-//! A type that holds rows, for tests of what every such type relies on.
+//! Types written here, for tests of what every type relies on.
 //!
 //! Only in a debug build started with [`WANTED`] set, so nobody can open one.
 
@@ -8,47 +8,58 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use serde_json::Value as Json;
 use zeno_core::pane_type::Content;
 use zeno_lua::command::{Param, ParamType};
-use zeno_lua::declaration::Declaration;
+use zeno_lua::declaration::{Declaration, Event, Method};
 
 use crate::pane_types::{PaneType, TypeIdentity};
-use crate::pane_view::{Behavior, Code, JsonMap, Told, Update, ViewHandle};
+use crate::pane_view::{
+    Answer, Behavior, Call, CallEnd, Code, Emitted, JsonMap, Told, Update, ViewHandle,
+};
 use crate::rows::Row;
 
-/// Set in the environment of a debug build's daemon that is to know the type.
+/// Set in the environment of a debug build's daemon that is to know the types.
 const WANTED: &str = "ZENO_DAEMON_TEST_TYPES";
 
-/// `test.row`: one row that says its argument and how many times its code was started, which it
-/// keeps in a field. Made with the argument `broken`, it fails, and draws once it is resized.
-pub(crate) fn wanted() -> Option<PaneType> {
+pub(crate) fn wanted() -> Vec<PaneType> {
     if !cfg!(debug_assertions) || std::env::var_os(WANTED).is_none() {
-        return None;
+        return Vec::new();
     }
-    let text = Param {
-        name: "text".into(),
-        kind: ParamType::String,
+    vec![one_row(), counter()]
+}
+
+fn param(name: &str, kind: ParamType) -> Param {
+    Param {
+        name: name.into(),
+        kind,
         values: Vec::new(),
         required: true,
         default: None,
-        help: "What the row says".into(),
+        help: String::new(),
         repeatable: false,
         variadic: false,
-    };
-    Some(PaneType {
-        identity: TypeIdentity { name: "test.row".into(), source: "local".into() },
-        declaration: Declaration { args: vec![text], ..Declaration::plain(Content::Rows) },
-        code: Some(Arc::new(OneRow)),
-    })
+    }
 }
 
+fn test_type(name: &str, declaration: Declaration, run: Run) -> PaneType {
+    PaneType {
+        identity: TypeIdentity { name: name.into(), source: "local".into() },
+        declaration,
+        code: Some(Arc::new(OnAThread(run))),
+    }
+}
+
+/// What a type does with what it is told, on a thread of its own.
+type Run = fn(&Receiver<Told>, &ViewHandle);
+
 #[derive(Debug)]
-struct OneRow;
+struct OnAThread(Run);
 
 #[derive(Debug)]
 struct Running(Sender<Told>);
 
-impl Code for OneRow {
+impl Code for OnAThread {
     fn start(&self, pane: &str, view: ViewHandle) -> Result<Arc<dyn Behavior>, String> {
         let (told, hears) = channel();
+        let run = self.0;
         std::thread::Builder::new()
             .name(format!("type {pane}"))
             .spawn(move || run(&hears, &view))
@@ -63,7 +74,15 @@ impl Behavior for Running {
     }
 }
 
-fn run(hears: &Receiver<Told>, view: &ViewHandle) {
+/// `test.row`: one row that says its argument and how many times its code was started, which it
+/// keeps in a field. Made with the argument `broken`, it fails, and draws once it is resized.
+fn one_row() -> PaneType {
+    let args = vec![param("text", ParamType::String)];
+    let declaration = Declaration { args, ..Declaration::plain(Content::Rows) };
+    test_type("test.row", declaration, run_row)
+}
+
+fn run_row(hears: &Receiver<Told>, view: &ViewHandle) {
     let mut row = Update::default();
     for told in hears {
         match told {
@@ -79,6 +98,7 @@ fn run(hears: &Receiver<Told>, view: &ViewHandle) {
                 view.update(row.clone());
             }
             Told::Closing => return,
+            Told::Call { .. } | Told::CancelCall { .. } => {}
         }
     }
 }
@@ -93,4 +113,76 @@ fn drawn(args: &JsonMap, mut fields: JsonMap) -> Update {
         title: Some(text.to_string()),
         ..Update::default()
     }
+}
+
+/// `test.counter`: a shell whose methods change and tell of a count. `hold` does not end until
+/// `release` is called or it is canceled.
+fn counter() -> PaneType {
+    let method = |name: &str, args| Method { name: name.into(), args };
+    let by = Param { required: false, default: Some(1.into()), ..param("by", ParamType::Int) };
+    let count = || param("count", ParamType::Int);
+    let declaration = Declaration {
+        fields: vec![count()],
+        methods: vec![
+            method("add", vec![by]),
+            method("fail", vec![param("message", ParamType::String)]),
+            method("hold", Vec::new()),
+            method("release", Vec::new()),
+        ],
+        events: vec![Event { name: "added".into(), fields: vec![count()] }],
+        ..Declaration::plain(Content::Shell)
+    };
+    test_type("test.counter", declaration, run_counter)
+}
+
+fn run_counter(hears: &Receiver<Told>, view: &ViewHandle) {
+    let mut count = 0;
+    let mut holding = Vec::new();
+    for told in hears {
+        let update = match told {
+            Told::Open { fields, .. } => {
+                count = fields.get("count").and_then(Json::as_i64).unwrap_or(0);
+                Update { fields: Some(counted(count)), ..Update::default() }
+            }
+            Told::Call { id, call: Call { method, args, .. } } => match method.as_str() {
+                "add" => {
+                    count += args.get("by").and_then(Json::as_i64).unwrap_or(0);
+                    Update {
+                        fields: Some(counted(count)),
+                        events: vec![Emitted { name: "added".into(), value: counted(count) }],
+                        answers: vec![Answer { id, end: CallEnd::Done(count.into()) }],
+                        ..Update::default()
+                    }
+                }
+                "hold" => {
+                    holding.push(id);
+                    continue;
+                }
+                "release" => {
+                    let released = std::mem::take(&mut holding).into_iter().chain([id]);
+                    let end = |id| Answer { id, end: CallEnd::Done(count.into()) };
+                    Update { answers: released.map(end).collect(), ..Update::default() }
+                }
+                _ => {
+                    let why = args.get("message").and_then(Json::as_str).unwrap_or_default();
+                    refused(id, why)
+                }
+            },
+            Told::CancelCall { id } => {
+                holding.retain(|held| *held != id);
+                refused(id, "Canceled.")
+            }
+            Told::Resized(_) => continue,
+            Told::Closing => return,
+        };
+        view.update(update);
+    }
+}
+
+fn counted(count: i64) -> JsonMap {
+    JsonMap::from_iter([("count".to_string(), count.into())])
+}
+
+fn refused(id: u64, why: &str) -> Update {
+    Update { answers: vec![Answer { id, end: CallEnd::Refused(why.into()) }], ..Update::default() }
 }
