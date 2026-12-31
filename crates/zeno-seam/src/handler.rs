@@ -5693,7 +5693,7 @@ fn apply_config(path: &str, may_be_absent: bool) {
         || (may_be_absent && matches!(std::path::Path::new(path).try_exists(), Ok(false)))
     {
         let config = config::Config::default();
-        session::set_daemon_settings(daemon_settings(&config, ""), Vec::new());
+        session::set_daemon_settings(daemon_settings(&config, path), Vec::new());
         session::telemetry::configured(&config);
         // An empty SSH configuration still makes the local daemon own the workspace.
         session::attaching::follow_configured(&config);
@@ -6029,25 +6029,28 @@ fn keep_chord_sections_together(config: &mut config::Config) {
 /// SSH links apply on reload. Removing or changing an attached local daemon waits for a
 /// relaunch ([`session::attaching::follow_changed`]).
 ///
+/// With no file there, the settings are the defaults, and the plugins beside it are read all the
+/// same.
+///
 /// A refused file leaves the running configuration exactly as it was: the alternative is a window
 /// running half of a file somebody is still editing. A refused `[keymap]` or `[text]` alone keeps
 /// both blocks as they were running and applies the rest ([`keep_refused_sections`]).
 fn reload_config(asked: proto::ReloadConfig) -> Response {
     let (path, may_be_absent) = session::startup::config_path();
-    if path.is_empty()
-        || (may_be_absent && matches!(std::path::Path::new(&path).try_exists(), Ok(false)))
-    {
+    if path.is_empty() {
         log::info("config.reload.none", fields! {});
         return Response::ok();
     }
-
-    let Some(config) = read_config(&path, Reading::Reload) else {
+    let absent = may_be_absent && matches!(std::path::Path::new(&path).try_exists(), Ok(false));
+    let read =
+        if absent { Some(config::Config::default()) } else { read_config(&path, Reading::Reload) };
+    let Some(config) = read else {
         if asked.wait_for_plugins {
             return Response::failure(format!("could not read the configuration at {path}"));
         }
         return Response::ok();
     };
-    session::startup::set_config_path(&path, false);
+    session::startup::set_config_path(&path, absent);
 
     let settings = daemon_settings(&config, &path);
     let mut failures =
@@ -6111,6 +6114,7 @@ fn reload_config(asked: proto::ReloadConfig) -> Response {
         "config.reload.read",
         fields! {
             "path" => path,
+            "absent" => absent,
             "option_as_alt" => config.input.option_as_alt.as_str(),
             "text_bindings" => config.input.text.len().to_string(),
         },
