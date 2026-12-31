@@ -1370,8 +1370,8 @@ impl Doing {
             | Doing::Close { pane, bare_pane, .. }
             | Doing::Remove { pane, bare_pane, .. }
             | Doing::Reopen { pane, bare_pane, .. }
-            | Doing::Move { pane, bare_pane, .. }
-            | Doing::Resize { pane, bare_pane, .. } => {
+            | Doing::Move(MoveArgs { pane, bare_pane, .. })
+            | Doing::Resize(ResizeArgs { pane, bare_pane, .. }) => {
                 if let Some(bare) = bare_pane.take() {
                     *pane = Some(bare);
                 }
@@ -1436,99 +1436,299 @@ impl NewPlacement {
     }
 }
 
+// The verbs with the most options hold them in structs, because clap builds what every variant of
+// `Doing` holds in one stack frame, which outgrew a test thread's stack in a debug build. A doc
+// comment on one of these would be its verb's help.
+#[derive(Debug, clap::Args)]
+#[allow(clippy::struct_excessive_bools)]
+struct NewArgs {
+    #[command(flatten)]
+    placement: NewPlacement,
+
+    /// Where it starts, or the directory the split came from (home if that is gone)
+    #[arg(long, value_name = "DIR")]
+    cwd: Option<String>,
+
+    /// A shell line for its shell to run as it starts
+    #[arg(long, value_name = "CMD")]
+    run: Option<String>,
+
+    /// What to call it
+    #[arg(long, value_name = "NAME")]
+    name: Option<String>,
+
+    /// Move the window's keyboard to it
+    #[arg(long, conflicts_with = "hidden")]
+    focus: bool,
+
+    /// Raise nothing for the person about it: no notification, and nothing for the chord
+    /// to whatever is asking to go to. Its state still shows
+    #[arg(long)]
+    quiet: bool,
+
+    /// Omit this pane from the sidebar
+    #[arg(long)]
+    no_sidebar: bool,
+
+    /// Make it a helper of the pane this runs in: an agent you start for your own work,
+    /// listed under you, hidden in a tab your helpers share unless --shown, and quiet unless
+    /// --notify, since you are told when it needs somebody
+    #[arg(long, group = "helping", conflicts_with_all = ["floating", "tab"])]
+    helper: bool,
+
+    /// Make it a helper of this pane rather than the one this runs in, splitting from it
+    /// unless --pane says otherwise
+    #[arg(
+        long,
+        value_name = "REF",
+        value_parser = reference,
+        group = "helping",
+        conflicts_with_all = ["floating", "tab"]
+    )]
+    helper_of: Option<String>,
+
+    /// Split a helper beside the pane it came from, as any pane, instead of hiding it
+    #[arg(long, requires = "helping", conflicts_with = "hidden")]
+    shown: bool,
+
+    /// Let a helper notify the person as any pane does, instead of making it quiet
+    #[arg(long, requires = "helping", conflicts_with = "quiet")]
+    notify: bool,
+
+    /// A first prompt for the agent --run starts, typed into its prompt with Return once it
+    /// is idle at an empty prompt. The pane is printed at once, without waiting for it
+    #[arg(long, value_name = "TEXT", requires = "run", conflicts_with = "prompt_file")]
+    prompt: Option<String>,
+
+    /// --prompt, read from this file (or `-` for stdin) on this machine, less its trailing
+    /// newlines
+    #[arg(long, value_name = "PATH", requires = "run")]
+    prompt_file: Option<String>,
+
+    /// Where a floating pane floats: `tab` (default) or `window`
+    #[arg(long, value_name = "SCOPE", requires = "floating")]
+    scope: Option<String>,
+
+    /// Initial floating rectangle as fractions of the tab or window (X Y W H)
+    #[arg(
+        long,
+        num_args = 4,
+        allow_hyphen_values = true,
+        value_names = ["X_FRACTION", "Y_FRACTION", "WIDTH_FRACTION", "HEIGHT_FRACTION"],
+        requires = "floating"
+    )]
+    rect: Option<Vec<f32>>,
+
+    /// Create the floating pane minimized
+    #[arg(long, requires = "floating", conflicts_with = "focus")]
+    minimized: bool,
+
+    /// What type of pane to make, such as one a plugin provides, rather than a shell
+    #[arg(long = "type", value_name = "TYPE")]
+    pane_type: Option<String>,
+
+    /// What the type is made with, by the names it declares
+    #[arg(value_name = "NAME=VALUE")]
+    type_args: Vec<String>,
+}
+
+#[derive(Debug, clap::Args)]
+#[allow(clippy::struct_excessive_bools)]
+struct MoveArgs {
+    /// The pane to move, or the one this is running in
+    #[arg(long, value_name = "REF", value_parser = reference)]
+    pane: Option<String>,
+
+    /// The pane, as --pane names it
+    #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+    bare_pane: Option<String>,
+
+    /// Where to put it: beside this pane with a side, or else in the same tab the two swap
+    /// and in another it lands after this one
+    #[arg(long, value_name = "REF", value_parser = reference)]
+    onto: Option<String>,
+
+    /// Put it in this tab, which may be one holding panes on another machine
+    //
+    // The one destination that names no pane, so nothing says where in the tab it goes: it
+    // lands as a column at the right of the tab's tree, whatever machines that tree spans.
+    #[arg(long, value_name = "REF", value_parser = reference)]
+    tab: Option<String>,
+
+    /// Give it a tab of its own instead, made by the move
+    #[arg(long)]
+    new_tab: bool,
+
+    /// What to call that tab, with --new-tab
+    #[arg(long, conflicts_with = "onto", value_name = "NAME")]
+    name: Option<String>,
+
+    /// Put it left of the --onto pane, sharing that pane's space, in whichever tab it is in
+    #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
+    left: bool,
+    /// Put it right of the --onto pane
+    #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
+    right: bool,
+    /// Put it above the --onto pane
+    #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
+    up: bool,
+    /// Put it below the --onto pane
+    #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
+    down: bool,
+
+    /// Float the pane over a tab or window
+    #[arg(long, conflicts_with_all = ["onto", "new_tab", "tiled"])]
+    floating: bool,
+
+    /// Return a floating pane to tiles
+    #[arg(long, conflicts_with_all = ["floating", "scope", "rect", "minimized", "restore"])]
+    tiled: bool,
+
+    /// Where to float the pane: `tab` or `window`
+    #[arg(
+        long,
+        value_name = "SCOPE",
+        requires = "floating",
+        conflicts_with_all = ["onto", "new_tab", "tiled"]
+    )]
+    scope: Option<String>,
+
+    /// Floating rectangle as fractions of the tab or window (X Y W H)
+    #[arg(
+        long,
+        num_args = 4,
+        allow_hyphen_values = true,
+        value_names = ["X_FRACTION", "Y_FRACTION", "WIDTH_FRACTION", "HEIGHT_FRACTION"],
+        conflicts_with_all = ["onto", "new_tab", "left", "right", "up", "down", "tiled"]
+    )]
+    rect: Option<Vec<f32>>,
+
+    /// Minimize a floating pane
+    #[arg(
+        long,
+        conflicts_with_all = ["onto", "new_tab", "left", "right", "up", "down", "tiled", "restore"]
+    )]
+    minimized: bool,
+
+    /// Restore a minimized floating pane
+    #[arg(
+        long,
+        conflicts_with_all = ["onto", "new_tab", "left", "right", "up", "down", "tiled", "minimized"]
+    )]
+    restore: bool,
+}
+
+#[derive(Debug, clap::Args)]
+#[allow(clippy::struct_excessive_bools)]
+struct ResizeArgs {
+    /// Grow it leftwards
+    #[arg(long, group = "towards")]
+    left: bool,
+    /// Grow it rightwards
+    #[arg(long, group = "towards")]
+    right: bool,
+    /// Grow it upwards
+    #[arg(long, group = "towards")]
+    up: bool,
+    /// Grow it downwards
+    #[arg(long, group = "towards")]
+    down: bool,
+
+    /// Even out the panes around it instead, moving every divider that takes
+    #[arg(long, group = "towards")]
+    equalize: bool,
+
+    /// With --equalize: only the panes beside it
+    #[arg(long, group = "within")]
+    row: bool,
+
+    /// With --equalize: only the panes above and below it
+    #[arg(long, group = "within")]
+    column: bool,
+
+    /// The pane to grow, or the one this is running in
+    #[arg(long, value_name = "REF", value_parser = reference)]
+    pane: Option<String>,
+
+    /// The pane, as --pane names it
+    #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+    bare_pane: Option<String>,
+
+    /// How far, as a share of the region between 0 and 1. Omit for the window's own step
+    //
+    // Refused against `--equalize` rather than ignored beside it. An equalize's shares come
+    // out of how many panes hang off each divider, so a caller that named a fraction as well
+    // meant one of the two and would otherwise be told neither which.
+    #[arg(long, value_name = "FRACTION", conflicts_with = "equalize")]
+    by: Option<f32>,
+}
+
+#[derive(Debug, clap::Args)]
+#[allow(clippy::struct_excessive_bools)]
+struct SendArgs {
+    /// The pane to type into, for every argument to be text
+    #[arg(long, value_name = "REF", value_parser = reference, conflicts_with = "self_pane")]
+    pane: Option<String>,
+
+    /// Type into the pane this runs in (or, outside a pane, the one the keyboard is on), for
+    /// every argument to be text
+    #[arg(long = "self")]
+    self_pane: bool,
+
+    /// Press a key after the text, as a keystroke rather than pasted, so a dialog or menu
+    /// reads it: down, up, esc, tab, shift+tab, a digit or letter, ctrl+c. Give it once per
+    /// key
+    //
+    // Spelled as a keybinding in the config file is, by the same parser, so there is one
+    // vocabulary for keys and its refusal already lists the names. No comma-separated form,
+    // since a comma is itself a key.
+    #[arg(long = "key", value_name = "KEY")]
+    keys: Vec<String>,
+
+    /// Press Return last. Whether that submits is the harness's to decide
+    #[arg(long)]
+    enter: bool,
+
+    /// Exit non-zero unless the text shows on the pane more than it did before, or for keys
+    /// alone, unless the pane changed
+    #[arg(long)]
+    confirm: bool,
+
+    /// Type the text even when the agent's prompt already holds something, adding to it.
+    /// Without it, text sent into a prompt holding anything is refused, since the next
+    /// Return would submit both as one prompt
+    #[arg(long)]
+    append: bool,
+
+    /// Send even if a line is too long for the pane's canonical input buffer
+    #[arg(long)]
+    force: bool,
+
+    /// Send what this file holds instead, less its trailing newlines
+    //
+    // Beside the positional rather than instead of it, because the two costs are different
+    // callers' (kan a_2M9T8iOgk). Text with quotes in it has to survive every shell between
+    // the caller and this command, and a file crosses none of them - including the one
+    // `laptop run` opens, where stdin already carries the command itself.
+    #[arg(long, value_name = "PATH")]
+    file: Option<String>,
+
+    /// Hold the text until the pane's agent is idle at an empty prompt, then type it there
+    /// and press Return. Exits once the pane's daemon holds it, which gives it up after 30
+    /// minutes
+    #[arg(long, conflicts_with_all = ["keys", "append", "confirm"])]
+    when_idle: bool,
+
+    /// REF followed by the text (or `-` for stdin). With --pane or --self, only the text.
+    /// With --file, only REF, or nothing with --pane or --self
+    #[arg(value_name = "REF_AND_TEXT")]
+    args: Vec<String>,
+}
+
 #[derive(Debug, Subcommand)]
 enum Doing {
     /// Split a pane, and print the name of the one that appears
-    New {
-        #[command(flatten)]
-        placement: NewPlacement,
-
-        /// Where it starts, or the directory the split came from (home if that is gone)
-        #[arg(long, value_name = "DIR")]
-        cwd: Option<String>,
-
-        /// A shell line for its shell to run as it starts
-        #[arg(long, value_name = "CMD")]
-        run: Option<String>,
-
-        /// What to call it
-        #[arg(long, value_name = "NAME")]
-        name: Option<String>,
-
-        /// Move the window's keyboard to it
-        #[arg(long, conflicts_with = "hidden")]
-        focus: bool,
-
-        /// Raise nothing for the person about it: no notification, and nothing for the chord
-        /// to whatever is asking to go to. Its state still shows
-        #[arg(long)]
-        quiet: bool,
-
-        /// Omit this pane from the sidebar
-        #[arg(long)]
-        no_sidebar: bool,
-
-        /// Make it a helper of the pane this runs in: an agent you start for your own work,
-        /// listed under you, hidden in a tab your helpers share unless --shown, and quiet unless
-        /// --notify, since you are told when it needs somebody
-        #[arg(long, group = "helping", conflicts_with_all = ["floating", "tab"])]
-        helper: bool,
-
-        /// Make it a helper of this pane rather than the one this runs in, splitting from it
-        /// unless --pane says otherwise
-        #[arg(
-            long,
-            value_name = "REF",
-            value_parser = reference,
-            group = "helping",
-            conflicts_with_all = ["floating", "tab"]
-        )]
-        helper_of: Option<String>,
-
-        /// Split a helper beside the pane it came from, as any pane, instead of hiding it
-        #[arg(long, requires = "helping", conflicts_with = "hidden")]
-        shown: bool,
-
-        /// Let a helper notify the person as any pane does, instead of making it quiet
-        #[arg(long, requires = "helping", conflicts_with = "quiet")]
-        notify: bool,
-
-        /// A first prompt for the agent --run starts, typed into its prompt with Return once it
-        /// is idle at an empty prompt. The pane is printed at once, without waiting for it
-        #[arg(long, value_name = "TEXT", requires = "run", conflicts_with = "prompt_file")]
-        prompt: Option<String>,
-
-        /// --prompt, read from this file (or `-` for stdin) on this machine, less its trailing
-        /// newlines
-        #[arg(long, value_name = "PATH", requires = "run")]
-        prompt_file: Option<String>,
-
-        /// Where a floating pane floats: `tab` (default) or `window`
-        #[arg(long, value_name = "SCOPE", requires = "floating")]
-        scope: Option<String>,
-
-        /// Initial floating rectangle as fractions of the tab or window (X Y W H)
-        #[arg(
-            long,
-            num_args = 4,
-            allow_hyphen_values = true,
-            value_names = ["X_FRACTION", "Y_FRACTION", "WIDTH_FRACTION", "HEIGHT_FRACTION"],
-            requires = "floating"
-        )]
-        rect: Option<Vec<f32>>,
-
-        /// Create the floating pane minimized
-        #[arg(long, requires = "floating", conflicts_with = "focus")]
-        minimized: bool,
-
-        /// What type of pane to make, such as one a plugin provides, rather than a shell
-        #[arg(long = "type", value_name = "TYPE")]
-        pane_type: Option<String>,
-
-        /// What the type is made with, by the names it declares
-        #[arg(value_name = "NAME=VALUE")]
-        type_args: Vec<String>,
-    },
+    New(NewArgs),
 
     /// Float a pane over its tab or window, or change a floating pane's state, stacking, or bounds
     #[command(group = ArgGroup::new("float_action").args(["minimize", "restore", "raise", "lower", "bounds"]))]
@@ -1887,65 +2087,7 @@ enum Doing {
     // In a fixed order - the text, each key, then Return - because clap does not say how flags
     // and the text were interleaved, and nothing measured needed a key ahead of text. A caller
     // who does sends twice.
-    Send {
-        /// The pane to type into, for every argument to be text
-        #[arg(long, value_name = "REF", value_parser = reference, conflicts_with = "self_pane")]
-        pane: Option<String>,
-
-        /// Type into the pane this runs in (or, outside a pane, the one the keyboard is on), for
-        /// every argument to be text
-        #[arg(long = "self")]
-        self_pane: bool,
-
-        /// Press a key after the text, as a keystroke rather than pasted, so a dialog or menu
-        /// reads it: down, up, esc, tab, shift+tab, a digit or letter, ctrl+c. Give it once per
-        /// key
-        //
-        // Spelled as a keybinding in the config file is, by the same parser, so there is one
-        // vocabulary for keys and its refusal already lists the names. No comma-separated form,
-        // since a comma is itself a key.
-        #[arg(long = "key", value_name = "KEY")]
-        keys: Vec<String>,
-
-        /// Press Return last. Whether that submits is the harness's to decide
-        #[arg(long)]
-        enter: bool,
-
-        /// Exit non-zero unless the text shows on the pane more than it did before, or for keys
-        /// alone, unless the pane changed
-        #[arg(long)]
-        confirm: bool,
-
-        /// Type the text even when the agent's prompt already holds something, adding to it.
-        /// Without it, text sent into a prompt holding anything is refused, since the next
-        /// Return would submit both as one prompt
-        #[arg(long)]
-        append: bool,
-
-        /// Send even if a line is too long for the pane's canonical input buffer
-        #[arg(long)]
-        force: bool,
-
-        /// Send what this file holds instead, less its trailing newlines
-        //
-        // Beside the positional rather than instead of it, because the two costs are different
-        // callers' (kan a_2M9T8iOgk). Text with quotes in it has to survive every shell between
-        // the caller and this command, and a file crosses none of them - including the one
-        // `laptop run` opens, where stdin already carries the command itself.
-        #[arg(long, value_name = "PATH")]
-        file: Option<String>,
-
-        /// Hold the text until the pane's agent is idle at an empty prompt, then type it there
-        /// and press Return. Exits once the pane's daemon holds it, which gives it up after 30
-        /// minutes
-        #[arg(long, conflicts_with_all = ["keys", "append", "confirm"])]
-        when_idle: bool,
-
-        /// REF followed by the text (or `-` for stdin). With --pane or --self, only the text.
-        /// With --file, only REF, or nothing with --pane or --self
-        #[arg(value_name = "REF_AND_TEXT")]
-        args: Vec<String>,
-    },
+    Send(SendArgs),
 
     /// Wait until a pane's agent is in a state you name, or its context is so full, and print
     /// which pane got there
@@ -2166,89 +2308,7 @@ enum Doing {
             .multiple(true)
             .args(["onto", "tab", "new_tab", "floating", "tiled", "rect", "minimized", "restore"])
     )]
-    Move {
-        /// The pane to move, or the one this is running in
-        #[arg(long, value_name = "REF", value_parser = reference)]
-        pane: Option<String>,
-
-        /// The pane, as --pane names it
-        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
-        bare_pane: Option<String>,
-
-        /// Where to put it: beside this pane with a side, or else in the same tab the two swap
-        /// and in another it lands after this one
-        #[arg(long, value_name = "REF", value_parser = reference)]
-        onto: Option<String>,
-
-        /// Put it in this tab, which may be one holding panes on another machine
-        //
-        // The one destination that names no pane, so nothing says where in the tab it goes: it
-        // lands as a column at the right of the tab's tree, whatever machines that tree spans.
-        #[arg(long, value_name = "REF", value_parser = reference)]
-        tab: Option<String>,
-
-        /// Give it a tab of its own instead, made by the move
-        #[arg(long)]
-        new_tab: bool,
-
-        /// What to call that tab, with --new-tab
-        #[arg(long, conflicts_with = "onto", value_name = "NAME")]
-        name: Option<String>,
-
-        /// Put it left of the --onto pane, sharing that pane's space, in whichever tab it is in
-        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
-        left: bool,
-        /// Put it right of the --onto pane
-        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
-        right: bool,
-        /// Put it above the --onto pane
-        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
-        up: bool,
-        /// Put it below the --onto pane
-        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
-        down: bool,
-
-        /// Float the pane over a tab or window
-        #[arg(long, conflicts_with_all = ["onto", "new_tab", "tiled"])]
-        floating: bool,
-
-        /// Return a floating pane to tiles
-        #[arg(long, conflicts_with_all = ["floating", "scope", "rect", "minimized", "restore"])]
-        tiled: bool,
-
-        /// Where to float the pane: `tab` or `window`
-        #[arg(
-            long,
-            value_name = "SCOPE",
-            requires = "floating",
-            conflicts_with_all = ["onto", "new_tab", "tiled"]
-        )]
-        scope: Option<String>,
-
-        /// Floating rectangle as fractions of the tab or window (X Y W H)
-        #[arg(
-            long,
-            num_args = 4,
-            allow_hyphen_values = true,
-            value_names = ["X_FRACTION", "Y_FRACTION", "WIDTH_FRACTION", "HEIGHT_FRACTION"],
-            conflicts_with_all = ["onto", "new_tab", "left", "right", "up", "down", "tiled"]
-        )]
-        rect: Option<Vec<f32>>,
-
-        /// Minimize a floating pane
-        #[arg(
-            long,
-            conflicts_with_all = ["onto", "new_tab", "left", "right", "up", "down", "tiled", "restore"]
-        )]
-        minimized: bool,
-
-        /// Restore a minimized floating pane
-        #[arg(
-            long,
-            conflicts_with_all = ["onto", "new_tab", "left", "right", "up", "down", "tiled", "minimized"]
-        )]
-        restore: bool,
-    },
+    Move(MoveArgs),
 
     /// Move the divider beside a pane, or even the panes around it out
     //
@@ -2263,48 +2323,7 @@ enum Doing {
     // already uses for `--name`.
     #[command(group = ArgGroup::new("towards").required(true))]
     #[command(group = ArgGroup::new("within").conflicts_with_all(["left", "right", "up", "down"]))]
-    Resize {
-        /// Grow it leftwards
-        #[arg(long, group = "towards")]
-        left: bool,
-        /// Grow it rightwards
-        #[arg(long, group = "towards")]
-        right: bool,
-        /// Grow it upwards
-        #[arg(long, group = "towards")]
-        up: bool,
-        /// Grow it downwards
-        #[arg(long, group = "towards")]
-        down: bool,
-
-        /// Even out the panes around it instead, moving every divider that takes
-        #[arg(long, group = "towards")]
-        equalize: bool,
-
-        /// With --equalize: only the panes beside it
-        #[arg(long, group = "within")]
-        row: bool,
-
-        /// With --equalize: only the panes above and below it
-        #[arg(long, group = "within")]
-        column: bool,
-
-        /// The pane to grow, or the one this is running in
-        #[arg(long, value_name = "REF", value_parser = reference)]
-        pane: Option<String>,
-
-        /// The pane, as --pane names it
-        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
-        bare_pane: Option<String>,
-
-        /// How far, as a share of the region between 0 and 1. Omit for the window's own step
-        //
-        // Refused against `--equalize` rather than ignored beside it. An equalize's shares come
-        // out of how many panes hang off each divider, so a caller that named a fraction as well
-        // meant one of the two and would otherwise be told neither which.
-        #[arg(long, value_name = "FRACTION", conflicts_with = "equalize")]
-        by: Option<f32>,
-    },
+    Resize(ResizeArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -3342,7 +3361,7 @@ fn pane(
     here: Option<&Path>,
 ) -> Result<Asking, Failure> {
     Ok(match doing {
-        Doing::New {
+        Doing::New(NewArgs {
             placement,
             cwd,
             run,
@@ -3361,7 +3380,7 @@ fn pane(
             minimized,
             pane_type,
             type_args,
-        } => {
+        }) => {
             if pane_type.as_deref().is_some_and(str::is_empty) {
                 return Err(usage_missing(EMPTY_TYPE));
             }
@@ -3683,7 +3702,7 @@ fn pane(
             env: env.iter().cloned().collect(),
             ..RestartAgent::default()
         })),
-        Doing::Send {
+        Doing::Send(SendArgs {
             pane,
             self_pane,
             keys,
@@ -3694,7 +3713,7 @@ fn pane(
             file,
             when_idle,
             args,
-        } => {
+        }) => {
             check_sent_keys(keys).map_err(Failure::Refused)?;
             // None is the pane this runs in, which only --self asks for.
             let (target, text): (Option<String>, &[String]) =
@@ -3806,7 +3825,7 @@ fn pane(
             pane_id: pane.clone().unwrap_or_default(),
             ..RemoveFromTab::default()
         })),
-        Doing::Move {
+        Doing::Move(MoveArgs {
             pane,
             onto,
             tab,
@@ -3823,7 +3842,7 @@ fn pane(
             minimized,
             restore,
             ..
-        } => {
+        }) => {
             if *floating || *tiled || scope.is_some() || rect.is_some() || *minimized || *restore {
                 let floating_opt = if *floating {
                     Some(true)
@@ -3876,7 +3895,18 @@ fn pane(
                 ..ArrangePane::default()
             }))
         }
-        Doing::Resize { left, right, up, down, equalize, row, column, pane, by, .. } => {
+        Doing::Resize(ResizeArgs {
+            left,
+            right,
+            up,
+            down,
+            equalize,
+            row,
+            column,
+            pane,
+            by,
+            ..
+        }) => {
             let pane_id = pane_ref(pane.as_ref(), environment);
             if *equalize {
                 return Ok(send(request::Payload::EqualizePanes(EqualizePanes {
