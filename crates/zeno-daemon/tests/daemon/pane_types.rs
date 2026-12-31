@@ -2,6 +2,8 @@
 //! back by a reopen, a restart and another daemon. `test.row` draws its argument and how many
 //! times its code was started, which it keeps in a field.
 
+use std::time::Duration;
+
 use proto::Outcome;
 use proto::pane_request::{self, Create};
 
@@ -274,6 +276,35 @@ fn the_state_file_takes_the_new_format_only_while_a_type_needs_it() {
     until("the old format", || version(&daemon) == Some(1), ());
 }
 
+/// The same once the time to reopen its last pane of a type is over, with nothing else changing.
+#[test]
+fn the_state_file_leaves_the_new_format_when_a_closed_pane_can_no_longer_be_reopened() {
+    let daemon = Daemon::start_held_with(&[TYPES]);
+    let mut control = daemon.connect();
+    let saved = || -> Option<serde_json::Value> {
+        serde_json::from_slice(&std::fs::read(state_file(&daemon)).ok()?).ok()
+    };
+    let version = || saved()?["version"].as_u64();
+    // With no shell open, whose own changes would have the file written again.
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    crate::reopen::set_reopen_closed(&mut control, 10);
+    close(&mut control, "rows");
+    daemon.advance(Duration::from_secs(5));
+    until(
+        "the closed pane in the file",
+        || {
+            saved().is_some_and(|saved| {
+                saved["closed_panes"].as_array().is_some_and(|closed| closed.len() == 1)
+            })
+        },
+        (),
+    );
+    assert_eq!(version(), Some(11));
+
+    daemon.advance(Duration::from_mins(11));
+    until("the old format", || version() == Some(1), ());
+}
+
 #[test]
 fn another_daemon_taking_over_starts_the_type_with_what_it_saved() {
     let mut daemon = daemon_with(&[TYPES]);
@@ -328,6 +359,25 @@ fn a_daemon_from_before_types_is_not_handed_a_pane_it_cannot_hold() {
     close(&mut control, "rows");
     let replaced = daemon.replace(None);
     assert_eq!(replaced.outcome(), Outcome::Done, "with no such pane left: {replaced:?}");
+}
+
+/// Until the new daemon serves, the old one may take its panes back, and code that had run in both
+/// would have done whatever it does twice.
+#[test]
+fn a_daemon_that_dies_before_it_serves_has_started_no_type() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "exit-after-commit")]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+    let refused = daemon.replace(None);
+    assert_eq!(refused.outcome(), Outcome::Refused, "{refused:?}");
+    until_text(&mut control, "rows", "hello, opened 2");
+
+    let started = |pid| {
+        let logged = crate::plugins::logged_by(&daemon, pid);
+        logged.iter().filter(|record| record["event"] == "daemon.type.started").count()
+    };
+    assert_eq!((started(Some(daemon.pid().cast_signed())), started(None)), (2, 2));
 }
 
 #[test]

@@ -340,3 +340,55 @@ impl Held {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screen::Screen;
+
+    const GRID: Grid = Grid { cols: 20, rows: 2, width_px: 0, height_px: 0 };
+
+    /// Says it failed before its start has returned.
+    #[derive(Debug)]
+    struct FailsAtOnce;
+
+    #[derive(Debug)]
+    struct Deaf;
+
+    impl Code for FailsAtOnce {
+        fn start(&self, _pane: &str, view: ViewHandle) -> Result<Arc<dyn Behavior>, String> {
+            assert!(view.failed("Broken at once.".into()));
+            Ok(Arc::new(Deaf))
+        }
+    }
+
+    impl Behavior for Deaf {
+        fn tell(&self, _told: Told) {}
+    }
+
+    #[test]
+    fn what_code_says_before_its_start_returns_stays() {
+        let screen = Screen::for_tests(GRID);
+        let screen = Arc::new(PaneScreen::new(1, screen, GRID, None));
+        let identity = TypeIdentity { name: "test.early".into(), source: "local".into() };
+        let view = View::new(ViewOf {
+            pane: "p1".into(),
+            serial: 1,
+            saved: persist::PaneType {
+                identity,
+                args: JsonMap::new(),
+                fields: JsonMap::new(),
+                focus: None,
+            },
+            screen: Some(Arc::clone(&screen)),
+            persister: Persister::new("/nonexistent/state.json".into(), true),
+            reports: Reports::channel().0,
+        });
+        view.start(Ok(Some(Arc::new(FailsAtOnce))));
+
+        // A new size draws the pane again from what the view holds.
+        view.resize(&screen, Grid { cols: 30, ..GRID });
+        let shown = screen.screen();
+        assert_eq!(shown.rows(shown.oldest_row(), 2).lines, ["", "Broken at once."]);
+    }
+}

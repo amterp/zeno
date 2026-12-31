@@ -184,6 +184,25 @@ mod tests {
         assert_eq!(shown(&screen), ["a[2Jbc", "日本語", "last"]);
     }
 
+    /// A terminal joins them whatever their styles, so what they take is measured joined too.
+    #[test]
+    fn a_character_split_between_two_spans_is_drawn_whole_in_the_first_ones_style() {
+        let bold = Style { bold: true, ..Style::default() };
+        let row = |first: &str, second: &str| Row {
+            spans: vec![
+                Span { text: first.into(), style: bold },
+                Span { text: second.into(), style: Style::default() },
+            ],
+        };
+        assert_eq!(row("e", "\u{301}f").encoded(6), "\x1b[0;1me\u{301}\x1b[0mf");
+
+        let mut screen = Screen::for_tests(GRID);
+        let mut drawing = Drawing::default();
+        drawing.set_rows(vec![row("abcd\u{2764}", "\u{fe0f}x")]);
+        drawing.draw_locked(&mut screen, GRID);
+        assert_eq!(shown(&screen)[0], "abcd\u{2764}\u{fe0f}");
+    }
+
     #[test]
     fn a_notice_takes_the_bottom_row_and_gives_it_back() {
         let mut screen = Screen::for_tests(GRID);

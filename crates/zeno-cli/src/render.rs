@@ -2972,6 +2972,13 @@ mod tests {
     }
 
     #[test]
+    fn a_pane_of_rows_is_listed_as_rows_where_a_state_would_be() {
+        let kind = Some(zeno_proto::roster_pane::Kind::Rows(zeno_proto::Rows {}));
+        let pane = zeno_proto::RosterPane { pane_id: "p1".into(), kind, ..Default::default() };
+        assert_eq!(pane_state(Some(&pane), None), "rows");
+    }
+
+    #[test]
     fn a_pane_floating_over_the_window_is_listed_with_where_it_floats() {
         use zeno_proto::{FloatPlacement, RosterChanged, RosterPane, Window};
 

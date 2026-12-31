@@ -386,6 +386,11 @@ fn a_pane_is_made_from_a_type_and_its_arguments() {
         assert!(why.contains(saying), "{args:?}: {why}");
     }
     refused_with(&here.zeno(&["pane", "new", "text=a"]), 2);
+    refused_with(&here.zeno(&["pane", "new", "--type", "", "text=a"]), 2);
+
+    let wait = ["pane", "wait", "--pane", &made, "--until", "idle", "--timeout", "5"];
+    let why = refused_with(&here.zeno(&[&wait[..], &["--no-window"]].concat()), 1);
+    assert!(why.contains("no program runs in it"), "{why}");
 }
 
 /// With no window, how long an agent has been in its state is the daemon's to say, as the moment
@@ -2590,7 +2595,11 @@ fn floating_pane_verbs_work_with_the_app_absent() {
 
 /// A daemon keeping a workspace with `window-1` open in it, and no app.
 fn workstation() -> (Here, zeno_harness::Control) {
-    let here = Here::new(Daemon::start_built());
+    workstation_on(Daemon::start_built())
+}
+
+fn workstation_on(daemon: Daemon) -> (Here, zeno_harness::Control) {
+    let here = Here::new(daemon);
     let mut control = here.daemon.connect();
     expect(
         &mut control,
@@ -2769,6 +2778,35 @@ fn a_float_made_from_a_background_split_stays_with_that_split() {
         .find(|window| window.floating.iter().any(|entry| entry.pane_id == over))
         .map(|window| window.window_id);
     assert_eq!(window.as_deref(), Some("window-1"), "over the window holding the split");
+}
+
+/// A pane made from another takes that pane's directory, which a type that runs no program is
+/// refused when somebody names one.
+#[test]
+fn a_pane_of_a_type_floats_beside_the_pane_it_is_made_from() {
+    let types = [("ZENO_DAEMON_TEST_TYPES", "1")];
+    let (here, mut control) =
+        workstation_on(Daemon::start_with(zeno_harness::built_daemon(), &types));
+    let directory = here.home.join("work");
+    std::fs::create_dir_all(&directory).unwrap();
+    let from = ok(&here.zeno(&["tab", "new", "--focus", "--cwd", directory.to_str().unwrap()]));
+    let from = pane_called(&mut control, &from);
+
+    let mut floated = |given: &[&str], over: &[&str]| {
+        let new = [&["pane", "new", "--type"][..], given, &["--floating"], over].concat();
+        let made = here.command(&new).env("ZENO_PANE", &from.pane).output().unwrap();
+        pane_called(&mut control, &ok(&made))
+    };
+    for over in [
+        &["--rect", "0.125", "0.125", "0.5", "0.5"][..],
+        &["--scope", "window"],
+        &["--scope", "tab", "--minimized"],
+    ] {
+        let rows = floated(&["test.row", "text=a"], over);
+        assert_eq!((rows.r#type.unwrap().name.as_str(), &*rows.directory), ("test.row", ""));
+    }
+    let shell = floated(&["terminal"], &["--scope", "window"]);
+    assert_eq!(shell.directory, from.directory);
 }
 
 /// An SSH machine's daemon keeps no windows, only that its pane floats over one elsewhere.
