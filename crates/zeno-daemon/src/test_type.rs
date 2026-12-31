@@ -27,8 +27,9 @@ use crate::pane_view::{
 };
 use crate::session::Shared;
 
-/// Set in the environment of a debug build's daemon that is to know the types. Set to one of
-/// [`COPIES`], it also makes every shell that names no type one of that type.
+/// Set in the environment of a daemon that is to know the types: a debug build's, or one with the
+/// feature `test-types`. Set to one of [`COPIES`], it also makes every shell that names no type one
+/// of that type.
 const WANTED: &str = "ZENO_DAEMON_TEST_TYPES";
 
 const COPY: &str = "test.terminal";
@@ -65,7 +66,8 @@ pub(crate) fn unnamed() -> Option<&'static str> {
 }
 
 fn said() -> Option<std::ffi::OsString> {
-    if cfg!(debug_assertions) { std::env::var_os(WANTED) } else { None }
+    let has_them = cfg!(any(debug_assertions, feature = "test-types"));
+    has_them.then(|| std::env::var_os(WANTED)).flatten()
 }
 
 fn param(name: &str, kind: ParamType) -> Param {

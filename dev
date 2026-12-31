@@ -2345,8 +2345,9 @@ if latency:
     //
     // A keystroke through zeno-daemon, with the bare PTY measured in the same run so the
     // verdicts compare like with like (MIP-3 section 13). Release builds, because the bridge's
-    // hop is one of the things measured and a debug build would overstate it.
-    $`cargo build --release --bin zeno-bridge --bin zeno-daemon --bin zeno-latency`
+    // hop is one of the things measured and a debug build would overstate it. The daemon also has
+    // the pane types made for tests, one of which is the list that a key is timed in.
+    $`cargo build --release --bin zeno-bridge --bin zeno-daemon --bin zeno-latency --features zeno-daemon/test-types`
     stdout, stderr, code = $`target/release/zeno-latency --daemon target/release/zeno-daemon --bridge target/release/zeno-bridge` catch:
         print_err(red("Input-to-glyph could not be measured through zeno-daemon, so nothing was learned."))
         print_err(stdout.trim())
