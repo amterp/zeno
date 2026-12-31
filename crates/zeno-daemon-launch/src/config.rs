@@ -72,7 +72,6 @@ pub fn plugins_for_minor(
     let newer: Vec<&str> = [
         (proto::version::PLUGIN_SPAWN, zeno_core::config::MAX_SPAWNS_KEY),
         (proto::version::PLUGIN_THREADS, zeno_core::config::PLUGIN_THREADS_KEY),
-        (proto::version::PANE_TYPES, zeno_core::config::PANE_LISTS_KEY),
         (proto::version::PANE_LIMITS, zeno_core::config::PANE_LIMITS_KEY),
     ]
     .into_iter()
@@ -211,7 +210,7 @@ mod tests {
     #[test]
     fn settings_an_old_daemon_refuses_are_omitted_without_losing_the_others() {
         let settings = concat!(
-            r#"{"max_spawns":5,"pane_limits":{"max_panes":9},"pane_lists_mib":8,"#,
+            r#"{"max_spawns":5,"pane_limits":{"max_panes":9},"#,
             r#""plugins":{"fixture":{"enabled":true}},"threads":3}"#
         );
         let request = set_plugins(&PluginCode::default(), settings);

@@ -40,9 +40,7 @@ pub(crate) struct Pushed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     max_spawns: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    threads: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pane_lists_mib: Option<usize>,
+    threads: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     plugins: Tables,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -123,8 +121,8 @@ impl Pushed {
 
     /// How many plugins run at once, unless that is left to the daemon.
     pub(crate) fn threads(&self) -> Option<usize> {
-        let allowed = zeno_core::config::PLUGIN_THREADS;
-        self.threads.map(|threads| threads.clamp(*allowed.start(), *allowed.end()))
+        let held = self.threads.map(|n| held_to(n, &zeno_core::config::PLUGIN_THREADS));
+        held.and_then(|threads| usize::try_from(threads).ok())
     }
 
     /// The budgets every plugin runs under: the defaults, with what `[lua]` set in their place.
@@ -136,10 +134,6 @@ impl Pushed {
             loaded_card_bytes: self.overlay_limits().max_card_bytes,
             ..Limits::default()
         };
-        if let Some(mib) = self.pane_lists_mib {
-            let allowed = zeno_core::config::PANE_LISTS_MIB;
-            limits.pane_lists_bytes = mib.clamp(*allowed.start(), *allowed.end()) * 1024 * 1024;
-        }
         let lua = self.lua.unwrap_or_default();
         if let Some(mib) = lua.memory_mib {
             let bytes = mib.clamp(1, 1024).saturating_mul(1024 * 1024);
@@ -157,6 +151,9 @@ impl Pushed {
         }
         if let Some(kib) = panes.fields_kib {
             limits.pane_fields_bytes = bytes(kib, PaneLimits::FIELDS_KIB, 1024);
+        }
+        if let Some(mib) = panes.lists_mib {
+            limits.pane_lists_bytes = bytes(mib, PaneLimits::LISTS_MIB, 1024 * 1024);
         }
         limits
     }
@@ -531,7 +528,7 @@ mod tests {
         assert_eq!(limits.handler_instructions, 2_000_000);
         assert_eq!(limits.init_instructions, Limits::default().init_instructions);
         assert_eq!(Pushed::default().limits(), Limits::default());
-        let limits = Pushed::parse(r#"{ "pane_lists_mib": 8 }"#).unwrap().limits();
+        let limits = Pushed::parse(r#"{ "pane_limits": { "lists_mib": 8 } }"#).unwrap().limits();
         assert_eq!(limits.pane_lists_bytes, 8 * 1024 * 1024);
         let pushed = Pushed::parse(r#"{ "plugin_ui": { "max_card_bytes": 300 } }"#).unwrap();
         assert_eq!(pushed.limits().loaded_card_bytes, 300);

@@ -1582,10 +1582,7 @@ fn directory_path(path: &str) -> &str {
 pub const MAX_SPAWNS_KEY: &str = "max_spawns";
 /// How many plugins each daemon runs at once, in the config file and in what is pushed.
 pub const PLUGIN_THREADS_KEY: &str = "threads";
-pub const PLUGIN_THREADS: std::ops::RangeInclusive<usize> = 1..=64;
-/// What the lists of one pane may hold, in the config file and in what is pushed.
-pub const PANE_LISTS_KEY: &str = "pane_lists_mib";
-pub const PANE_LISTS_MIB: std::ops::RangeInclusive<usize> = 1..=1024;
+pub const PLUGIN_THREADS: std::ops::RangeInclusive<u64> = 1..=64;
 
 /// Where the pushed plugin settings carry the limits of panes whose type runs code.
 pub const PANE_LIMITS_KEY: &str = "pane_limits";
@@ -1600,6 +1597,9 @@ pub struct PaneLimits {
     /// What each pane's fields may take: `[plugins] pane_fields_kib`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fields_kib: Option<u64>,
+    /// What the lists of one pane may hold: `[plugins] pane_lists_mib`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lists_mib: Option<u64>,
     /// How many such panes a daemon makes: `[plugins] max_typed_panes`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_panes: Option<u64>,
@@ -1608,10 +1608,12 @@ pub struct PaneLimits {
 impl PaneLimits {
     pub const MEMORY_MIB: std::ops::RangeInclusive<u64> = 1..=1024;
     pub const FIELDS_KIB: std::ops::RangeInclusive<u64> = 1..=1024;
+    pub const LISTS_MIB: std::ops::RangeInclusive<u64> = 1..=1024;
     pub const MAX_PANES: std::ops::RangeInclusive<u64> = 0..=1000;
 }
 
 const PANE_FIELDS_KEY: &str = "pane_fields_kib";
+const PANE_LISTS_KEY: &str = "pane_lists_mib";
 const MAX_TYPED_PANES_KEY: &str = "max_typed_panes";
 
 /// The keys of `[plugins]` that are no plugin's.
@@ -1648,6 +1650,7 @@ fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
     let mut pane_limits = PaneLimits {
         memory_mib: None,
         fields_kib: plugins_number(root, PANE_FIELDS_KEY, &PaneLimits::FIELDS_KIB)?,
+        lists_mib: plugins_number(root, PANE_LISTS_KEY, &PaneLimits::LISTS_MIB)?,
         max_panes: plugins_number(root, MAX_TYPED_PANES_KEY, &PaneLimits::MAX_PANES)?,
     };
     if let Some(mut lua) = read_lua(root)? {
@@ -1685,23 +1688,8 @@ fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
         })?;
         placed.insert(MAX_SPAWNS_KEY.to_string(), serde_json::Value::from(cap));
     }
-    for (key, allowed) in [(PLUGIN_THREADS_KEY, PLUGIN_THREADS), (PANE_LISTS_KEY, PANE_LISTS_MIB)] {
-        let plugins = root.get("plugins").and_then(Value::as_table);
-        let Some(value) = plugins.and_then(|plugins| plugins.get(key)) else { continue };
-        if value.is_table() {
-            continue;
-        }
-        let number = value.as_integer().and_then(|value| usize::try_from(value).ok());
-        let number = number.filter(|number| allowed.contains(number)).ok_or_else(|| {
-            format!(
-                "`plugins.{key}` is {}, and has to be an integer from {} to {}. None of the file \
-                 was applied.",
-                described(value),
-                allowed.start(),
-                allowed.end(),
-            )
-        })?;
-        placed.insert(key.to_string(), serde_json::Value::from(number));
+    if let Some(threads) = plugins_number(root, PLUGIN_THREADS_KEY, &PLUGIN_THREADS)? {
+        placed.insert(PLUGIN_THREADS_KEY.to_string(), serde_json::Value::from(threads));
     }
     if let Some(tables) = plugin_tables(root, "the config file", true)? {
         placed.insert("plugins".to_string(), tables);
