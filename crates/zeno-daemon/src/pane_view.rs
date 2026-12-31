@@ -375,8 +375,8 @@ impl View {
         let mut held = self.held();
         if let Some(waiting) = &mut held.waiting {
             let room = waiting.len() < rows_input::MOST;
-            // The wheel turned a list that has moved on by the time the code runs.
-            if room && !matches!(event, Event::Wheel(_)) {
+            // These are of a place on the screen, which may show something else once the code runs.
+            if room && !matches!(event, Event::Wheel(_) | Event::Mouse(_)) {
                 waiting.push(Waiting { event, over: over.map(OnOver) });
             }
             return if room { Ok(()) } else { Err(Dropped::Behind) };
