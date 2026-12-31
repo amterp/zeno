@@ -156,8 +156,11 @@ impl MessageObserver {
             .groups()
             .into_iter()
             .map(|summary| {
-                let places = service.places(&summary.name);
-                (summary.name, GroupSeen { latest: summary.latest, places })
+                let places = service.read_through(&summary.name);
+                // A group kept on another machine has no entries here until the link brings them,
+                // and what a member here had read by then is not new.
+                let latest = places.values().copied().fold(summary.latest, u64::max);
+                (summary.name, GroupSeen { latest, places })
             })
             .collect();
         self.seeded = true;
@@ -201,7 +204,7 @@ impl MessageObserver {
                     self.feed.push(observation);
                 }
             }
-            let places = service.places(&summary.name);
+            let places = service.read_through(&summary.name);
             for (member, through) in &places {
                 if before.places.get(member) != Some(through) {
                     let mut observation = Observation::new(Kind::MsgRead, subject.clone(), now_ms)
@@ -211,7 +214,8 @@ impl MessageObserver {
                     self.feed.push(observation);
                 }
             }
-            groups.insert(summary.name, GroupSeen { latest: summary.latest, places });
+            let latest = summary.latest.max(before.latest);
+            groups.insert(summary.name, GroupSeen { latest, places });
         }
         self.groups = groups;
     }

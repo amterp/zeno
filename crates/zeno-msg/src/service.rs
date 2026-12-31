@@ -4990,12 +4990,21 @@ impl<S: Store> Messaging<S> {
         let Some(kept) = self.groups.get(group) else {
             return BTreeMap::new();
         };
-        // A replica held empty after a restart is behind its members' cursors until the refetch.
         let head = kept.head();
+        let read = self.read_through(group).into_iter();
+        read.map(|(name, through)| (name, through.min(head))).collect()
+    }
+
+    /// How far each member on this machine has read in `group`, which can be past every entry held
+    /// here: a replica is empty after a restart until its home sends the log again.
+    pub fn read_through(&self, group: &str) -> BTreeMap<String, u64> {
+        let Some(kept) = self.groups.get(group) else {
+            return BTreeMap::new();
+        };
         kept.members
             .iter()
             .filter(|name| split_machine(name).is_none())
-            .map(|name| (name.clone(), self.cursor(name, group).min(head)))
+            .map(|name| (name.clone(), self.cursor(name, group)))
             .collect()
     }
 

@@ -1249,6 +1249,11 @@ carries the entry where it carried `seq`, `from`, `to` and `body` flat, and `msg
 `member` and `place` where it said `by` and `through`. A plugin event carries its payload under
 `value` where it was spread over the event's own fields, so a payload may use any key.
 
+A daemon that takes over from another fetches each group kept on a linked machine again. It tells
+`msg.posted` only for the posts past the furthest one a member on this machine had read, so a
+plugin does not hear a group's whole log again, and still hears what was posted meanwhile. It
+tells `msg.read` only for what a member reads from then on.
+
 `opts` narrows a listener: `pane` (an id or callsign), `harness`, `group`, and `scope`. `scope =
 "local"`, the default, hears events about panes this daemon runs and groups it keeps. `scope =
 "all"` also hears them about panes and groups on linked machines, where today it hears no pane

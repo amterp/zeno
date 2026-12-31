@@ -1021,15 +1021,21 @@ fn a_replica_is_held_across_a_handoff_and_catches_up_on_relink() {
 }
 
 /// Replicas are not kept, so the link fetches a group's whole log again after a takeover. The
-/// members' places are kept, and a post one of them had read is not told as a new one.
+/// members' places are kept, and neither a post one of them had read nor that they read it is told
+/// as new.
 #[test]
 fn a_takeover_tells_the_plugins_only_the_posts_nobody_here_had_read() {
     const MANIFEST: &str = "name = \"hearing\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
     const INIT: &str = r#"
-local heard = {}
+local heard, read = {}, {}
 zeno.on("msg.posted", { scope = "all" }, function(ev)
   heard[#heard + 1] = ev.entry.post.body
   zeno.store:set("heard", heard)
+  zeno.store:set(ev.entry.post.body, ev.entry.number)
+end)
+zeno.on("msg.read", { scope = "all" }, function(ev)
+  if ev.member == "critic" then read[#read + 1] = ev.place end
+  zeno.store:set("read", read)
 end)
 "#;
     let hearing: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
@@ -1049,13 +1055,13 @@ end)
             let heard = saved["global"]["heard"].as_array();
             heard.and_then(|heard| heard.last()).is_some_and(|post| post == last)
         });
-        saved["global"]["heard"].clone()
+        saved["global"].clone()
     };
     for body in ["first", "second", "third"] {
         say(body);
         read_once_some_arrive(&mut far_control, &named("critic"));
     }
-    assert_eq!(heard(&far, "third"), serde_json::json!(["first", "second", "third"]));
+    assert_eq!(heard(&far, "third")["heard"], serde_json::json!(["first", "second", "third"]));
     cut(holding, &mut near_log, &mut far_log, 1);
     drop((far_control, far_log));
 
@@ -1067,7 +1073,11 @@ end)
     read_once_some_arrive(&mut far.connect(), &named("critic"));
     say("afterward");
 
-    assert_eq!(heard(&far, "afterward"), serde_json::json!(["meanwhile", "afterward"]));
+    let saved = heard(&far, "afterward");
+    assert_eq!(saved["heard"], serde_json::json!(["meanwhile", "afterward"]));
+    let read: Vec<u64> = serde_json::from_value(saved["read"].clone()).unwrap();
+    let third = saved["third"].as_u64().unwrap();
+    assert!(read.iter().all(|place| *place > third), "read before the takeover: {read:?}");
 }
 
 /// A link stays up while a daemon asks the program that would replace it for its version.
