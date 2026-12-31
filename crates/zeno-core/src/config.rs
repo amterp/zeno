@@ -1586,14 +1586,81 @@ pub const PLUGIN_THREADS: std::ops::RangeInclusive<usize> = 1..=64;
 /// What the lists of one pane may hold, in the config file and in what is pushed.
 pub const PANE_LISTS_KEY: &str = "pane_lists_mib";
 pub const PANE_LISTS_MIB: std::ops::RangeInclusive<usize> = 1..=1024;
+
+/// Where the pushed plugin settings carry the limits of panes whose type runs code.
+pub const PANE_LIMITS_KEY: &str = "pane_limits";
+
+/// The limits of panes whose type runs code, as the pushed plugin settings carry them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PaneLimits {
+    /// What each pane's Lua may hold: `[lua] pane_memory_mib`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_mib: Option<u64>,
+    /// What each pane's fields may take: `[plugins] pane_fields_kib`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fields_kib: Option<u64>,
+    /// How many such panes a daemon makes: `[plugins] max_typed_panes`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_panes: Option<u64>,
+}
+
+impl PaneLimits {
+    pub const MEMORY_MIB: std::ops::RangeInclusive<u64> = 1..=1024;
+    pub const FIELDS_KIB: std::ops::RangeInclusive<u64> = 1..=1024;
+    pub const MAX_PANES: std::ops::RangeInclusive<u64> = 0..=1000;
+}
+
+const PANE_FIELDS_KEY: &str = "pane_fields_kib";
+const MAX_TYPED_PANES_KEY: &str = "max_typed_panes";
+
+/// The keys of `[plugins]` that are no plugin's.
+const GLOBAL_PLUGIN_KEYS: [&str; 5] =
+    [MAX_SPAWNS_KEY, PLUGIN_THREADS_KEY, PANE_LISTS_KEY, PANE_FIELDS_KEY, MAX_TYPED_PANES_KEY];
+
+/// The number at `key` of `[plugins]`, when the file gives one.
+fn plugins_number(
+    root: &toml::Table,
+    key: &str,
+    range: &std::ops::RangeInclusive<u64>,
+) -> Result<Option<u64>, String> {
+    let plugins = root.get("plugins").and_then(Value::as_table);
+    let Some(value) = plugins.and_then(|plugins| plugins.get(key)).filter(|v| !v.is_table()) else {
+        return Ok(None);
+    };
+    let number = value.as_integer().and_then(|value| u64::try_from(value).ok());
+    number.filter(|number| range.contains(number)).map(Some).ok_or_else(|| {
+        format!(
+            "`plugins.{key}` is {}, and has to be an integer from {} to {}. None of the file was \
+             applied.",
+            described(value),
+            range.start(),
+            range.end(),
+        )
+    })
+}
 /// Where the pushed plugin settings carry `[plugin_ui]`.
 pub const PLUGIN_UI_KEY: &str = "plugin_ui";
 
 /// The plugin settings, spawn cap and threads as [`Panes::plugin_settings`] holds them.
 fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
     let mut placed = serde_json::Map::new();
-    if let Some(lua) = read_lua(root)? {
+    let mut pane_limits = PaneLimits {
+        memory_mib: None,
+        fields_kib: plugins_number(root, PANE_FIELDS_KEY, &PaneLimits::FIELDS_KIB)?,
+        max_panes: plugins_number(root, MAX_TYPED_PANES_KEY, &PaneLimits::MAX_PANES)?,
+    };
+    if let Some(mut lua) = read_lua(root)? {
+        // Beside the other limits of a pane, so that an older daemon can be sent `lua` without it.
+        let pane_memory = lua.as_object_mut().and_then(|lua| lua.remove(PANE_MEMORY_KEY));
+        pane_limits.memory_mib = pane_memory.as_ref().and_then(serde_json::Value::as_u64);
         placed.insert("lua".to_string(), lua);
+    }
+    if pane_limits != PaneLimits::default() {
+        placed.insert(
+            PANE_LIMITS_KEY.to_string(),
+            serde_json::to_value(pane_limits).map_err(|error| error.to_string())?,
+        );
     }
     // Each daemon enforces `[plugin_ui]` on what its plugins and clients publish, so it travels
     // with the plugin settings, which an app pushes again whenever they change.
@@ -1671,7 +1738,8 @@ fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
 }
 
 /// The keys `[lua]` may carry: the budgets every Lua plugin runs under.
-const LUA_KEYS: [&str; 2] = ["memory_mib", "handler_instructions"];
+const LUA_KEYS: [&str; 3] = ["memory_mib", PANE_MEMORY_KEY, "handler_instructions"];
+const PANE_MEMORY_KEY: &str = "pane_memory_mib";
 
 /// `[lua]`, as the JSON its daemon reads (`docs/lua-plugins.md`, section 13): each budget given,
 /// in its range. None when the file has no `[lua]`.
@@ -1690,6 +1758,7 @@ fn read_lua(root: &toml::Table) -> Result<Option<serde_json::Value>, String> {
     let mut lua = serde_json::Map::new();
     for (key, low, high, what) in [
         ("memory_mib", 1, 1024, "the memory each plugin's Lua may hold, in MiB"),
+        (PANE_MEMORY_KEY, 1, 1024, "the memory the Lua of each pane with a type may hold, in MiB"),
         (
             "handler_instructions",
             1_000_000,
@@ -1827,8 +1896,7 @@ fn plugin_tables(
     let Value::Table(tables) = value else { return Err(not_tables()) };
     let mut plugins = serde_json::Map::new();
     for (name, table) in tables {
-        let is_global =
-            [MAX_SPAWNS_KEY, PLUGIN_THREADS_KEY, PANE_LISTS_KEY].contains(&name.as_str());
+        let is_global = GLOBAL_PLUGIN_KEYS.contains(&name.as_str());
         if root && is_global && !table.is_table() {
             continue;
         }

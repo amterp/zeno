@@ -64,6 +64,8 @@ pub(crate) const TURNED_OFF: &str = "the plugin was turned off while this handle
 pub struct Limits {
     pub max_spawns: u32,
     pub memory_bytes: usize,
+    /// What each pane's Lua may hold.
+    pub pane_memory_bytes: usize,
     /// What the fields of one pane may take as JSON.
     pub pane_fields_bytes: usize,
     /// What the lists of one pane may hold outside Lua.
@@ -91,6 +93,7 @@ impl Default for Limits {
         Limits {
             max_spawns: crate::host::DEFAULT_MAX_SPAWNS,
             memory_bytes: 16 * 1024 * 1024,
+            pane_memory_bytes: 16 * 1024 * 1024,
             pane_fields_bytes: 64 * 1024,
             pane_lists_bytes: zeno_rows::Room::DEFAULT_BYTES,
             handler_instructions: 10_000_000,
@@ -943,6 +946,12 @@ impl Shared {
 
     pub(crate) fn id(&self) -> &PluginId {
         self.source.id()
+    }
+
+    /// What this state's Lua may hold.
+    pub(crate) fn most_memory_bytes(&self) -> usize {
+        let limits = self.env.limits();
+        if self.pane().is_some() { limits.pane_memory_bytes } else { limits.memory_bytes }
     }
 
     pub(crate) fn state_id(&self) -> StateId {
@@ -3086,7 +3095,7 @@ where
 
 /// Makes the plugin's state: the sandbox, the instruction hook, and `zeno`.
 pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
-    let lua = sandbox::new_state(shared.env.limits().memory_bytes)?;
+    let lua = sandbox::new_state(shared.most_memory_bytes())?;
     lua.set_app_data(Arc::clone(&shared.gate));
     lua.globals().set("os", sandbox::os_table(&lua, &shared.env.clock)?)?;
 
@@ -3121,7 +3130,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
             charged.state().budget.charge(steps, now, || caller_location(&context.try_upgrade()?));
         if spent { Err(BUDGET_EXHAUSTED.to_string()) } else { Ok(()) }
     });
-    crate::pattern::install(&lua, &charge, shared.env.limits().memory_bytes)?;
+    crate::pattern::install(&lua, &charge, shared.most_memory_bytes())?;
 
     let raw = raw_table(&lua, shared)?;
     if let Some(pane) = shared.pane() {
@@ -4358,14 +4367,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             ask_host(lua, &this, what, ask, |lua, this, shot| match shot {
                 // A picture this plugin's memory cannot hold would stop the plugin, where a reason
                 // lets it carry on.
-                Ok(shot)
-                    if !fits_in_memory(lua, this.env.limits().memory_bytes, shot.png.len()) =>
-                {
-                    Ok((
-                        Value::Nil,
-                        Value::String(lua.create_string(zeno_verbs::Reason::Cannot.as_str())?),
-                    ))
-                }
+                Ok(shot) if !fits_in_memory(lua, this.most_memory_bytes(), shot.png.len()) => Ok((
+                    Value::Nil,
+                    Value::String(lua.create_string(zeno_verbs::Reason::Cannot.as_str())?),
+                )),
                 Ok(shot) => {
                     let table = lua.create_table()?;
                     table.set("png", lua.create_string(&shot.png)?)?;
@@ -4429,14 +4434,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             Suspending::refuse_in_a_hover(this.state().suspending.as_ref(), what)?;
             let ask = move |host: &dyn Host| host.screenshot_window(&window);
             ask_host(lua, &this, what, ask, |lua, this, shot| match shot {
-                Ok(shot)
-                    if !fits_in_memory(lua, this.env.limits().memory_bytes, shot.png.len()) =>
-                {
-                    Ok((
-                        Value::Nil,
-                        Value::String(lua.create_string(zeno_verbs::Reason::Cannot.as_str())?),
-                    ))
-                }
+                Ok(shot) if !fits_in_memory(lua, this.most_memory_bytes(), shot.png.len()) => Ok((
+                    Value::Nil,
+                    Value::String(lua.create_string(zeno_verbs::Reason::Cannot.as_str())?),
+                )),
                 Ok(shot) => {
                     let table = lua.create_table()?;
                     table.set("png", lua.create_string(&shot.png)?)?;
@@ -4466,7 +4467,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     };
                     // Text past this plugin's memory would stop the plugin, where a reason lets it
                     // ask for fewer rows.
-                    if fits_in_memory(lua, this.env.limits().memory_bytes, bytes) {
+                    if fits_in_memory(lua, this.most_memory_bytes(), bytes) {
                         Ok(read)
                     } else {
                         Err(zeno_verbs::Reason::Cannot)
@@ -4949,8 +4950,6 @@ fn humanize(length: Duration) -> String {
     }
 }
 
-/// Whether `bytes` more fit under the plugin's memory limit, with room left for the call that
-/// receives them.
 /// What a read returns to Lua: the value, or nil and the reason. One that would not fit in the
 /// plugin's memory is `cannot`.
 fn read_json(
@@ -4958,9 +4957,8 @@ fn read_json(
     shared: &Shared,
     read: Result<Json, zeno_verbs::Reason>,
 ) -> mlua::Result<(Value, Value)> {
-    let limit_bytes = shared.env.limits().memory_bytes;
     let read = read.and_then(|value| {
-        let fits = fits_in_memory(lua, limit_bytes, lua_bytes(&value));
+        let fits = fits_in_memory(lua, shared.most_memory_bytes(), lua_bytes(&value));
         if fits { Ok(value) } else { Err(zeno_verbs::Reason::Cannot) }
     });
     match read {
@@ -4969,6 +4967,7 @@ fn read_json(
     }
 }
 
+/// Whether `bytes` more fit under the memory limit, with room left for the call that receives them.
 fn fits_in_memory(lua: &Lua, limit_bytes: usize, bytes: usize) -> bool {
     const LEFT_FOR_THE_CALLER_BYTES: usize = 256 * 1024;
     lua.used_memory().saturating_add(bytes).saturating_add(LEFT_FOR_THE_CALLER_BYTES) <= limit_bytes

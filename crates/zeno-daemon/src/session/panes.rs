@@ -529,6 +529,13 @@ impl Session {
             })?,
         };
         let args = known.read_args(&given, &PluginClock::new()).map_err(nothing_made)?;
+        if known.code.is_some() && self.panes_with_code() >= self.types.max_panes {
+            return Err(nothing_made(format!(
+                "this machine has {} panes whose type runs code, and `max_typed_panes` in \
+                 `[plugins]` allows no more",
+                self.panes_with_code()
+            )));
+        }
         if !matches!(known.declaration.content, Content::Shell | Content::Rows) {
             return Err(nothing_made(format!(
                 "a {name} is not made from its type: `zeno canvas open` opens one with what it \
@@ -811,6 +818,20 @@ impl Session {
             let record = live_record(pane);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
+    }
+
+    fn panes_with_code(&self) -> usize {
+        let has_code = |pane: &&Pane| {
+            let typed = pane.view.as_ref().zip(pane.record.content());
+            typed.is_some_and(|(view, content)| {
+                matches!(self.types.code_for(view.identity(), content), Ok(Some(_)))
+            })
+        };
+        self.panes.iter().filter(has_code).count()
+    }
+
+    pub(crate) fn set_max_typed_panes(&mut self, most: usize) {
+        self.types.max_panes = most;
     }
 
     /// Takes the types the plugins define now, gives the open panes their keys, and starts the

@@ -674,7 +674,8 @@ message SessionRequest {
     // tables by harness, and `directory` a list of each `[[directory]]`'s `path` and `plugins`.
     // The daemon resolves those three for each pane. Beside them, for the whole daemon: `lua`
     // is the `[lua]` table, `plugin_ui` the `[plugin_ui]` overlay settings, of which the daemon
-    // enforces the publication limits, and `max_spawns` the `plugins.max_spawns` cap. Empty for
+    // enforces the publication limits, `max_spawns` the `plugins.max_spawns` cap, and
+    // since 1.32 `pane_limits` those of panes whose type runs code. Empty for
     // none.
     string settings_json = 2;
     // Which app pushed it, for `zeno plugin status`: the last push wins.

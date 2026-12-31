@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::plugins::DEFAULT_MAX_TYPED_PANES;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use zeno_core::pane_type::Content;
@@ -75,6 +76,8 @@ pub(crate) struct Types {
     /// Whether the plugins have said which types they have. Until then a pane whose type is not
     /// known waits for it and says nothing.
     listed: bool,
+    /// How many panes with code may be made on this machine.
+    pub(crate) max_panes: usize,
 }
 
 /// What a pane's type gives it to run.
@@ -95,7 +98,13 @@ impl Types {
     pub(crate) fn builtin() -> Types {
         let known = [Content::Shell, Content::Web].into_iter().filter_map(PaneType::builtin);
         let own = known.chain(crate::test_type::wanted()).collect();
-        Types { own, of_plugins: Vec::new(), refused: BTreeMap::new(), listed: false }
+        Types {
+            own,
+            of_plugins: Vec::new(),
+            refused: BTreeMap::new(),
+            listed: false,
+            max_panes: DEFAULT_MAX_TYPED_PANES,
+        }
     }
 
     /// These types with `found` in place of those the plugins had before.
@@ -105,6 +114,7 @@ impl Types {
             of_plugins: Vec::new(),
             refused: BTreeMap::new(),
             listed: true,
+            max_panes: self.max_panes,
         };
         for PluginType { name, plugin, read, code, first_command, plugin_runs } in found {
             let identity = TypeIdentity { name, source: plugin.source };

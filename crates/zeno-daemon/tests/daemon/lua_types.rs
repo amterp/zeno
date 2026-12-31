@@ -262,3 +262,20 @@ fn the_run_of_a_type_is_the_first_command_of_its_shell() {
     assert_eq!(record(&snapshot, "p2").command.as_deref(), Some("echo came-to-$((5 * 5))"));
     assert!(!snapshot.panes.iter().any(|pane| pane.pane == "p4"));
 }
+
+#[test]
+fn a_machine_makes_only_so_many_panes_whose_type_runs_code() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let types = [("counter", counter("pressed")), ("plain", "return { content = 'shell' }".into())];
+    let types = || with_types(&[(types[0].0, &types[0].1), (types[1].0, &types[1].1)]);
+    let most = |most: u32| serde_json::json!({ "pane_limits": { "max_panes": most } });
+    pushed(&mut control, types(), &most(1));
+    make_of_type(&mut control, "p1", "user.counter");
+    let refused = control.ask(create_request(of_type("p2", "user.counter"))).answer;
+    assert_eq!(refused.outcome(), Outcome::Refused);
+    assert!(refused.reason.contains("`max_typed_panes`"), "{}", refused.reason);
+    make_of_type(&mut control, "p3", "user.plain");
+    pushed(&mut control, types(), &most(2));
+    make_of_type(&mut control, "p2", "user.counter");
+}

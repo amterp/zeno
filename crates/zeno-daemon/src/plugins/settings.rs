@@ -8,16 +8,25 @@
 //! said as `"none"`, which is how an optional setting is turned off (`Manifest::settle`).
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use zeno_core::compaction::Source;
+use zeno_core::config::PaneLimits;
 use zeno_daemon_proto as proto;
 use zeno_detect::{Agent, Manifests};
 use zeno_lua::Limits;
 use zeno_lua::host::{DEFAULT_MAX_SPAWNS, JsonMap, PanePlacement, Settings};
+
+/// How many panes whose type runs code a daemon makes, unless `[plugins] max_typed_panes` says.
+pub(crate) const DEFAULT_MAX_TYPED_PANES: usize = 100;
+
+fn held_to(given: u64, allowed: &RangeInclusive<u64>) -> u64 {
+    given.clamp(*allowed.start(), *allowed.end())
+}
 
 /// Plugin settings by plugin name.
 type Tables = BTreeMap<String, JsonMap>;
@@ -43,6 +52,9 @@ pub(crate) struct Pushed {
     /// `[lua]`: the budgets every plugin runs under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lua: Option<Lua>,
+    /// The limits of panes whose type runs code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pane_limits: Option<PaneLimits>,
     /// `[plugin_ui]`: what plugins and clients may publish as overlays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     plugin_ui: Option<zeno_core::overlay::Limits>,
@@ -136,7 +148,24 @@ impl Pushed {
         if let Some(instructions) = lua.handler_instructions {
             limits.handler_instructions = instructions.clamp(1_000_000, 1_000_000_000);
         }
+        let panes = self.pane_limits.unwrap_or_default();
+        let bytes = |given: u64, allowed: RangeInclusive<u64>, unit: u64| {
+            usize::try_from(held_to(given, &allowed) * unit).unwrap_or(usize::MAX)
+        };
+        if let Some(mib) = panes.memory_mib {
+            limits.pane_memory_bytes = bytes(mib, PaneLimits::MEMORY_MIB, 1024 * 1024);
+        }
+        if let Some(kib) = panes.fields_kib {
+            limits.pane_fields_bytes = bytes(kib, PaneLimits::FIELDS_KIB, 1024);
+        }
         limits
+    }
+
+    /// How many panes whose type runs code this daemon makes.
+    pub(crate) fn max_typed_panes(&self) -> usize {
+        let given = self.pane_limits.and_then(|limits| limits.max_panes);
+        let held = given.map(|most| held_to(most, &PaneLimits::MAX_PANES));
+        held.and_then(|most| usize::try_from(most).ok()).unwrap_or(DEFAULT_MAX_TYPED_PANES)
     }
 
     /// The overlay limits: the defaults, or what `[plugin_ui]` set, each held to the range the

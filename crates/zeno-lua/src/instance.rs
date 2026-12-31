@@ -1661,7 +1661,7 @@ impl Instance {
     }
 
     fn stop_for_memory(&mut self) {
-        let limit_bytes = self.env.limits().memory_bytes;
+        let limit_bytes = self.shared.most_memory_bytes();
         let limit_mib = limit_bytes / 1024 / 1024;
         if !self.stop_all_work(format!("it ran out of its {limit_mib} MiB of memory")) {
             return;

@@ -1852,7 +1852,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file's [lua] has a key called \"memory\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: memory_mib, handler_instructions."
+        "refused": "the config file's [lua] has a key called \"memory\", which Zeno does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: memory_mib, pane_memory_mib, handler_instructions."
       }
     },
     {

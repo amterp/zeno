@@ -47,8 +47,8 @@ use zeno_lua::host::{Kind, Observation, PluginId, PluginIdentity, Wanted};
 
 pub(crate) use observe::{MessageObserver, PaneObserver, message_posted, wants_pane_observation};
 pub(crate) use settings::{
-    COMPACTION, PaneAt as PluginSettingsPane, Placed as PlacedPluginSettings,
-    Pushed as PushedPluginSettings, settings_harness,
+    COMPACTION, DEFAULT_MAX_TYPED_PANES, PaneAt as PluginSettingsPane,
+    Placed as PlacedPluginSettings, Pushed as PushedPluginSettings, settings_harness,
 };
 pub(crate) use world::{mirrored as mirrored_pane, pane as plugin_pane};
 

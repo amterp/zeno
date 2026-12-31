@@ -1163,6 +1163,7 @@ off. Disabling the plugin stops these notices and leaves orphaned helpers open.
 ```toml
 [lua]
 memory_mib = 16                # the memory one plugin's Lua may hold, 1 to 1024; 16 if omitted
+pane_memory_mib = 16           # the same for the Lua of each pane whose type runs code
 handler_instructions = 10000000  # Lua instructions one handler may run, 1,000,000 to 1,000,000,000
 ```
 
@@ -1182,6 +1183,17 @@ few people need to change this. A change applies at once and loads no plugin aga
 `[plugins].pane_lists_mib` is how much memory the lists that a plugin's pane shows may take together,
 from 1 to 1024 MiB. The default is 64. Adding more to a list than fits is an error in the plugin, which
 names this setting, and leaves the list as it was. A change loads every plugin again.
+
+Two more keys of `[plugins]` limit the panes whose type a plugin defines (`zeno docs plugins`):
+
+```toml
+[plugins]
+pane_fields_kib = 64           # what the fields of one pane may take, 1 to 1024; 64 if omitted
+max_typed_panes = 100          # how many panes whose type runs code each daemon makes, 0 to 1000
+```
+
+A new pane past `max_typed_panes` is refused, and those that are there stay. A change to either, or to
+`pane_memory_mib`, loads every plugin again.
 
 The built-in `watch` plugin reads its settings at the root of `[plugins.watch]`.
 `zeno docs watch` describes the command. Set `enabled = false` in that table to disable it.

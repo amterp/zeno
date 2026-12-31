@@ -94,6 +94,9 @@ pub const PLUGIN_SPAWN: u32 = 23;
 /// The first minor that reads the global `threads` in pushed plugin settings.
 pub const PLUGIN_THREADS: u32 = 32;
 
+/// The first minor that reads the limits of typed panes in pushed plugin settings.
+pub const PANE_LIMITS: u32 = 32;
+
 /// The first minor whose workstation daemon publishes custom terminal link rules.
 pub const PLUGIN_LINK_RULES: u32 = 23;
 
