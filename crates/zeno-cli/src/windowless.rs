@@ -2203,7 +2203,7 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> zeno_proto::Wi
         panes: snapshot
             .panes
             .iter()
-            .filter(|pane| pane.is_terminal())
+            .filter(|pane| pane.is_terminal() || pane.asks.is_some())
             .map(|pane| pane_state(&machine, pane))
             .collect(),
         daemons: vec![zeno_proto::Machine {
