@@ -157,6 +157,14 @@ public final class ZenoWindow: NSObject {
   private lazy var pluginPrompts = PluginPrompts(
     window: window, willShow: { [weak self] in self?.omniBar.close() },
     openLink: { [weak self] in self?.open(cardLink: $0, daemon: $1) },
+    isOnScreen: { [weak self] pane in
+      guard let self else { return false }
+      // The omni bar is drawn in the same place, and somebody is typing in it.
+      return !omniBar.isShown && tabView.onScreen.contains(pane)
+    },
+    hasKeyboard: { [weak self] pane in
+      self.map { $0.keyboardKey == pane && $0.isFirstResponder(inside: pane) } ?? false
+    },
     refused: { [weak self] in self?.tell("Zeno couldn’t run the plugin action", $0) })
 
   /// The banners for messages to the human, drawn over the panes while this is the main window.
@@ -535,11 +543,7 @@ public final class ZenoWindow: NSObject {
   /// torn down - a surface belongs to its pane, and outlives every tab that shows it
   /// (`architecture.md`, a surface belongs to its pane).
   public func apply(_ contents: WindowContents) {
-    if contents.keyboard == nil, let previous = keyboardKey,
-      let view = surfaces.chrome(for: previous)?.content.view,
-      let responder = window.firstResponder as? NSView,
-      responder === view || responder.isDescendant(of: view)
-    {
+    if contents.keyboard == nil, let previous = keyboardKey, isFirstResponder(inside: previous) {
       window.makeFirstResponder(nil)
     }
     // Before the tab applies, so what is left over waits off screen with its bridge running,
@@ -575,6 +579,31 @@ public final class ZenoWindow: NSObject {
     empty.apply(showing: contents.tab != nil && (contents.tree != nil || contents.floating.isEmpty))
     applyTitle()
     overlays.setNeedsLayout()
+    pluginPrompts.placesChanged()
+    for case let other as ZenoWindow in Windows.all where other !== self {
+      pluginPrompts.takeOver(from: other.pluginPrompts, for: tabView.onScreen)
+    }
+  }
+
+  /// Whether what a pane draws has this window's keyboard, and not a bar or a field beside it.
+  private func isFirstResponder(inside pane: PaneKey) -> Bool {
+    guard let view = surfaces.chrome(for: pane)?.content.view,
+      let responder = window.firstResponder as? NSView
+    else { return false }
+    return responder.isDescendant(of: view)
+  }
+
+  func ask(_ prompt: Core.PluginPrompt, in pane: PaneKey) {
+    pluginPrompts.ask(prompt, in: pane)
+  }
+
+  func withdrawQuestion(daemonID: String, id: UInt64) {
+    pluginPrompts.withdraw(daemonID: daemonID, id: id)
+  }
+
+  func omniBarMoved() {
+    overlays.setNeedsLayout()
+    if !omniBar.isShown { pluginPrompts.placesChanged() }
   }
 
   private func makeContent(for pane: PaneTree.Leaf) -> any PaneContent {
@@ -1387,6 +1416,8 @@ extension ZenoWindow: CopyModeWindow {
     terminal.toggleCopyMode()
   }
 }
+
+extension ZenoWindow: PaneQuestionWindow {}
 
 extension ZenoWindow: CanvasWindow {
   func apply(pane: PaneKey, canvasRevision: UInt64, reset: Bool) {

@@ -4723,6 +4723,8 @@ message Event {
     TakeWindowScreenshot take_window_screenshot = 342;
     GiveInput give_input = 344;
     ScrollCanvasPage scroll_canvas_page = 346;
+    PaneQuestion pane_question = 348;
+    PaneQuestionWithdrawn pane_question_withdrawn = 349;
     CopiesChanged copies_changed = 410;
     PaneFilesResolved pane_files_resolved = 411;
     PaneFileFetched pane_file_fetched = 412;
@@ -4734,6 +4736,23 @@ message Event {
 }
 
 message PluginActionsChanged {}
+
+// The code of a pane's type asks the person, over the window this event names, which shows the
+// pane. Answered with AnswerPluginPrompt. A question that the window does not show for want of the
+// window is answered with window_closed.
+message PaneQuestion {
+  // On the daemon that the prompt names.
+  string pane_id = 1;
+  PluginPrompt prompt = 2;
+  // The pane is the Quick Terminal's, which is over no window.
+  bool in_quick_terminal = 3;
+}
+
+// The code no longer waits for the answer. For every window, since a tab may have moved.
+message PaneQuestionWithdrawn {
+  string daemon_id = 1;
+  uint64 id = 2;
+}
 
 // Move the window the event names to this frame: the workstation's daemon recorded a frame for
 // it that something other than this shell set, or the displays changed and the frame it holds

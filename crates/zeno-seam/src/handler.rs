@@ -28,7 +28,7 @@ use zeno_core::intent::{
     Parent, Side,
 };
 use zeno_core::intent::{CANCEL_TOO_LATE, CompactionGuards, ExpectedSession, nothing_to_cancel};
-use zeno_core::intent::{PluginActionStep, Refusal};
+use zeno_core::intent::{PluginActionStep, PluginPrompt, Refusal};
 use zeno_core::mirror::backend::{PaneId, TabId};
 use zeno_core::pane_text::{self, Scope, rows_of};
 use zeno_core::problems::Severity;
@@ -3986,9 +3986,6 @@ fn run_lua(window: WindowId, run: proto::RunLua) -> Response {
 /// A plugin's action that finished or asked the person, as the window is told it. Why, for one
 /// that failed.
 fn plugin_action_stepped(daemon: &DaemonId, step: PluginActionStep) -> Result<Response, String> {
-    use proto::plugin_prompt::Asks;
-    use zeno_core::plugin_prompt::PluginAsks;
-
     match step {
         PluginActionStep::Done(outcome) if outcome.exit == 0 => Ok(Response {
             payload: Some(response::Payload::Ok(proto::Ok {
@@ -4001,29 +3998,39 @@ fn plugin_action_stepped(daemon: &DaemonId, step: PluginActionStep) -> Result<Re
         }
         PluginActionStep::Done(outcome) => Err(outcome.stderr),
         PluginActionStep::Asks(prompt) => Ok(Response {
-            payload: Some(response::Payload::PluginPrompt(proto::PluginPrompt {
-                daemon_id: daemon.to_string(),
-                id: prompt.id,
-                plugin: prompt.plugin,
-                title: prompt.title,
-                asks: Some(match prompt.asks {
-                    PluginAsks::Pick(pick) => Asks::Pick(crate::omni_bar::pick_message(pick)),
-                    PluginAsks::Input { placeholder } => {
-                        Asks::Input(proto::PluginInput { placeholder })
-                    }
-                    PluginAsks::Confirm(confirm) => Asks::Confirm(proto::PluginConfirm {
-                        return_confirms: confirm.return_confirms(),
-                        body: confirm
-                            .markdown
-                            .map(|text| convert::markdown(&zeno_core::markdown::parse(&text)))
-                            .unwrap_or_default(),
-                        label: confirm.label,
-                        tone: session::overlays::tone_message(confirm.tone).into(),
-                        type_to_confirm: confirm.type_to_confirm.unwrap_or_default(),
-                    }),
-                }),
-            })),
+            payload: Some(response::Payload::PluginPrompt(plugin_prompt_message(daemon, prompt))),
         }),
+    }
+}
+
+/// A question as the window is told it.
+pub(crate) fn plugin_prompt_message(
+    daemon: &DaemonId,
+    prompt: PluginPrompt,
+) -> proto::PluginPrompt {
+    use proto::plugin_prompt::Asks;
+    use zeno_core::plugin_prompt::PluginAsks;
+
+    let asks = match prompt.asks {
+        PluginAsks::Pick(pick) => Asks::Pick(crate::omni_bar::pick_message(pick)),
+        PluginAsks::Input { placeholder } => Asks::Input(proto::PluginInput { placeholder }),
+        PluginAsks::Confirm(confirm) => Asks::Confirm(proto::PluginConfirm {
+            return_confirms: confirm.return_confirms(),
+            body: confirm
+                .markdown
+                .map(|text| convert::markdown(&zeno_core::markdown::parse(&text)))
+                .unwrap_or_default(),
+            label: confirm.label,
+            tone: session::overlays::tone_message(confirm.tone).into(),
+            type_to_confirm: confirm.type_to_confirm.unwrap_or_default(),
+        }),
+    };
+    proto::PluginPrompt {
+        daemon_id: daemon.to_string(),
+        id: prompt.id,
+        plugin: prompt.plugin,
+        title: prompt.title,
+        asks: Some(asks),
     }
 }
 

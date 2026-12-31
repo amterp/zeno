@@ -247,6 +247,9 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
 
   var holdsKeyboard: Bool { panel?.isKeyWindow ?? false }
 
+  /// What the field holds now, whether or not somebody is still typing in it.
+  var typedText: String { field.currentEditor()?.string ?? field.stringValue }
+
   /// Puts the keyboard in the field, if it is open and does not have it.
   func takeKeyboard() {
     guard isShown, let panel, !holdsKeyboard else { return }
@@ -255,7 +258,7 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
 
   func refresh(keepingSelection find: () -> Int?) {
     guard isShown else { return }
-    refresh(query: field.currentEditor()?.string ?? field.stringValue, selected: find)
+    refresh(query: typedText, selected: find)
   }
 
   private func refresh(query: String, selected: () -> Int?) {

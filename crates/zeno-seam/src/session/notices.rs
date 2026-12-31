@@ -112,6 +112,8 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         Notice::ScrollCanvas(asked) => return scroll_canvas(daemon, asked),
         Notice::TakeWindowScreenshot(asked) => return take_window_screenshot(daemon, asked),
         Notice::WindowAsked(asked) => return do_for_program(daemon, asked),
+        Notice::PaneQuestion(asked) => return super::pane_questions::asked(daemon, asked),
+        Notice::PaneQuestionWithdrawn(id) => return super::pane_questions::withdrawn(daemon, id),
         Notice::RemoteLog(time) => return watchdog::remote_log(daemon, time),
         Notice::RoundTrip(took) => return ssh_latency::measured(daemon, took),
         Notice::InputWritten { pane, sent_at_ns } => {

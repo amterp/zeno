@@ -38,7 +38,7 @@ final class OmniBar {
     self.picker = picker
     picker.onQuery = { [weak self] query in self?.search(query) ?? [] }
     picker.onPick = { [weak self] index in self?.pick(index) }
-    picker.onGeometryChanged = { [weak owner] in owner?.overlays.setNeedsLayout() }
+    picker.onGeometryChanged = { [weak owner] in owner?.omniBarMoved() }
   }
 
   var isShown: Bool { picker.isShown }

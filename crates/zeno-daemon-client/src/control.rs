@@ -20,12 +20,15 @@ use std::time::{Duration, Instant};
 use zeno_core::callsigns::CallsignSettings;
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
+use zeno_core::intent::PluginPrompt;
 use zeno_core::telemetry::TelemetrySettings;
 use zeno_daemon_proto::connection::{self, HandshakeError};
 use zeno_daemon_proto::{
     self as proto, ConnectionKind, Welcome, answer, control_message, pane_request,
     request::Service, session_request,
 };
+
+use crate::backend::prompt_from_wire;
 
 /// What the reader thread hands the caller, in the order the daemon sent it.
 #[derive(Debug, PartialEq)]
@@ -61,6 +64,11 @@ pub enum Delivered {
     /// A program asked for a URL canvas's page to move, or for a URL to be opened, on a
     /// connection that subscribed as running `core.` actions.
     WindowAsked(WindowAsked),
+    /// The code of a pane's type asks the person, on a connection that subscribed as running
+    /// `core.` actions.
+    PaneQuestion(PaneQuestionAsked),
+    /// That question's code no longer waits for the answer.
+    PaneQuestionWithdrawn(u64),
     CanvasEvent(proto::CanvasEvent),
     Overlays(Box<proto::OverlayStream>),
     OverlayFeedback(zeno_core::overlay::Notice),
@@ -221,6 +229,36 @@ impl WindowAsked {
     }
 }
 
+/// What the code of a pane's type asks the person. The window says whether it shows the pane, and
+/// then answers as it answers a plugin's question.
+#[derive(Debug, Clone)]
+pub struct PaneQuestionAsked {
+    pub ask: proto::PaneQuestion,
+    answer_on: Requests,
+}
+
+impl PaneQuestionAsked {
+    /// What is asked, or none for a kind of question this version cannot show.
+    pub fn prompt(&self) -> Option<PluginPrompt> {
+        self.ask.prompt.clone().and_then(prompt_from_wire)
+    }
+
+    /// Says whether a window here shows the pane. The daemon asks the next app when none does.
+    pub fn taken(self, shown: bool) {
+        let id = self.ask.prompt.map(|prompt| prompt.id).unwrap_or_default();
+        let taken = proto::PaneQuestionTaken { id, shown };
+        drop(
+            self.answer_on.send(session(session_request::Request::PaneQuestionTaken(taken)), false),
+        );
+    }
+}
+
+impl PartialEq for PaneQuestionAsked {
+    fn eq(&self, other: &PaneQuestionAsked) -> bool {
+        self.ask == other.ask
+    }
+}
+
 /// What a program asked of the window, when `message` is that.
 fn asked_of_the_window(
     message: control_message::Message,
@@ -244,14 +282,16 @@ fn asked_of_the_window(
         }
         Message::NavigateCanvas(ask) => window_asked(WindowAsk::NavigateCanvas(ask), answer_on),
         Message::OpenUrl(ask) => window_asked(WindowAsk::OpenUrl(ask), answer_on),
+        Message::PaneQuestion(ask) => {
+            Delivered::PaneQuestion(PaneQuestionAsked { ask, answer_on: on })
+        }
+        Message::PaneQuestionWithdrawn(gone) => Delivered::PaneQuestionWithdrawn(gone.id),
         Message::Answer(_)
         | Message::Event(_)
         | Message::LogLine(_)
         | Message::CanvasEvent(_)
         | Message::Overlays(_)
-        | Message::OverlayFeedback(_)
-        | Message::PaneQuestion(_)
-        | Message::PaneQuestionWithdrawn(_) => return None,
+        | Message::OverlayFeedback(_) => return None,
     })
 }
 

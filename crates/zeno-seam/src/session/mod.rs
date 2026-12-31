@@ -90,6 +90,7 @@ mod navigation;
 mod notices;
 mod other_installs;
 mod pane_io;
+mod pane_questions;
 
 pub(crate) use pane_io::{
     ImageDestination, OpenUrlContext, adjust_font_size, answer_plugin_prompt, attached_pane,

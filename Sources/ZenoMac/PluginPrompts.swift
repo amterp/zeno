@@ -10,8 +10,11 @@ import AppKit
 /// An action something other than the person started, as a canvas's page does, joins the same
 /// queue with `follow`, and is told how it ended in place of the person.
 ///
-/// A question ends when it is answered, when Escape dismisses it, when its window closes, or when
-/// its daemon's connection is lost. It outlasts losing the keyboard, so somebody can go and look up
+/// The code of a pane's type asks here too, with `ask`, at the window that shows the pane. Such a
+/// question waits until its pane is on screen, and takes the keyboard only from that pane.
+///
+/// A question ends when it is answered, when Escape dismisses it, when its window closes, when
+/// its daemon's connection is lost, or when the daemon withdraws a pane's. It outlasts losing the keyboard, so somebody can go and look up
 /// what it asks for. Text typed for a plugin that never got it stays up to be copied or discarded.
 @MainActor
 final class PluginPrompts {
@@ -21,6 +24,8 @@ final class PluginPrompts {
   private let willShow: () -> Void
   private let refused: (String) -> Void
   private let copy: (String) -> Void
+  private let isOnScreen: (PaneKey) -> Bool
+  private let hasKeyboard: (PaneKey) -> Bool
   /// Told how an action ended: `.done` or `.failed`, never a question.
   typealias Ended = @MainActor (Core.PluginActionStep) -> Void
 
@@ -28,6 +33,8 @@ final class PluginPrompts {
   private struct Question {
     let prompt: Core.PluginPrompt
     let ended: Ended?
+    /// The pane whose type asks, or nil for a question of an action.
+    var pane: PaneKey?
     /// What was typed in answer, once the plugin turned out not to have got it. The action has
     /// ended by then.
     var unsent: Unsent?
@@ -36,6 +43,7 @@ final class PluginPrompts {
   private struct Unsent {
     let text: String
     let reason: String
+    var takesKeyboard = true
   }
 
   private var shown: Question?
@@ -51,7 +59,8 @@ final class PluginPrompts {
 
   /// `willShow` is called as a question goes up, `openLink` with a link pressed in one and the
   /// daemon that asked it, `copy` with text the person copies out of a question, and `refused`
-  /// with why an action failed.
+  /// with why an action failed. `isOnScreen` and `hasKeyboard` are asked of the pane whose type
+  /// has a question.
   init(
     window: NSWindow, panel: PickerPanel = PickerPanel(), confirming: ConfirmPanel = ConfirmPanel(),
     willShow: @escaping () -> Void = {}, openLink: @escaping (URL, String) -> Void = { _, _ in },
@@ -59,6 +68,8 @@ final class PluginPrompts {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(text, forType: .string)
     },
+    isOnScreen: @escaping (PaneKey) -> Bool = { _ in true },
+    hasKeyboard: @escaping (PaneKey) -> Bool = { _ in true },
     refused: @escaping (String) -> Void
   ) {
     self.window = window
@@ -66,6 +77,8 @@ final class PluginPrompts {
     self.confirming = confirming
     self.willShow = willShow
     self.copy = copy
+    self.isOnScreen = isOnScreen
+    self.hasKeyboard = hasKeyboard
     self.refused = refused
     panel.closesOnLosingTheKeyboard = false
     panel.onQuery = { [weak self] query in self?.list(query) ?? [] }
@@ -98,6 +111,51 @@ final class PluginPrompts {
   /// receives the result and handles any refusal.
   func follow(_ step: Core.PluginActionStep, ended: Ended? = nil) {
     took(step, ended: ended)
+  }
+
+  /// Asks what the code of `pane`'s type wants to know. Nobody ran an action, so nobody is told
+  /// when the answer finds the question gone.
+  func ask(_ prompt: Core.PluginPrompt, in pane: PaneKey) {
+    let question = Question(prompt: prompt, ended: { _ in }, pane: pane)
+    if windowHasClosed { return send(.windowClosed, to: question) }
+    queued.append(question)
+    showNext()
+  }
+
+  /// Takes back a question whose code no longer waits for the answer.
+  func withdraw(daemonID: String, id: UInt64) {
+    let isWithdrawn = { (question: Question) in
+      question.pane != nil && question.unsent == nil
+        && question.prompt.daemonID == daemonID && question.prompt.id == id
+    }
+    queued.removeAll(where: isWithdrawn)
+    guard let asked = shown, isWithdrawn(asked) else { return }
+    let hadKeyboard = panel.holdsKeyboard || confirming.holdsKeyboard
+    let typed = panel.typedText
+    shown = nil
+    close(returningKeyboard: hadKeyboard)
+    if case .input = asked.prompt.asks, !typed.isEmpty {
+      let reason = "The pane stopped asking before you answered."
+      keep(Unsent(text: typed, reason: reason, takesKeyboard: hadKeyboard), of: asked)
+    } else {
+      showNext()
+    }
+  }
+
+  /// Shows a question that waited for its pane, when that is on screen now.
+  func placesChanged() {
+    showNext()
+  }
+
+  /// Takes over what waits at another window for panes that this one shows now, since a tab can
+  /// move between windows while its question waits.
+  func takeOver(from other: PluginPrompts, for panes: Set<PaneKey>) {
+    let isMoving = { (question: Question) in question.pane.map(panes.contains) ?? false }
+    let moving = other.queued.filter(isMoving)
+    guard !moving.isEmpty else { return }
+    other.queued.removeAll(where: isMoving)
+    queued += moving
+    showNext()
   }
 
   func recolor() {
@@ -166,14 +224,20 @@ final class PluginPrompts {
   }
 
   private func showNext() {
-    guard shown == nil, !queued.isEmpty, let window else { return }
-    let question = queued.removeFirst()
+    guard shown == nil, let window,
+      let next = queued.firstIndex(where: { question in
+        question.unsent != nil || question.pane.map(isOnScreen) ?? true
+      })
+    else { return }
+    let question = queued.remove(at: next)
     shown = question
     let prompt = question.prompt
     willShow()
     let heading = PickerPanel.Heading(title: prompt.title, source: prompt.plugin)
     // Somebody typing in another window by now keeps their keyboard.
-    let takingKeyboard = window.isKeyWindow
+    let mayTakeKeyboard =
+      question.unsent?.takesKeyboard ?? question.pane.map(hasKeyboard) ?? true
+    let takingKeyboard = window.isKeyWindow && mayTakeKeyboard
     if let unsent = question.unsent {
       confirming.show(
         Self.keeping(unsent), over: window, heading: heading, dismissLabel: "Discard",

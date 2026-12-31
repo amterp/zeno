@@ -30,8 +30,8 @@ use zeno_daemon_proto::version::PANE_KINDS;
 use zeno_daemon_proto::{self as proto, answer};
 
 use crate::control::{
-    CanvasScreenshotAsked, CanvasScrollAsked, Control, CoreActionAsked, Delivered, Pending,
-    Requests, WindowAsked, WindowScreenshotAsked,
+    CanvasScreenshotAsked, CanvasScrollAsked, Control, CoreActionAsked, Delivered,
+    PaneQuestionAsked, Pending, Requests, WindowAsked, WindowScreenshotAsked,
 };
 use crate::convert;
 use crate::input::Input;
@@ -97,6 +97,10 @@ pub enum Notice {
     /// A program asked the daemon to move a canvas's page or open a URL, delivered as
     /// [`Notice::RunCoreAction`] is.
     WindowAsked(WindowAsked),
+    /// The code of a pane's type asks the person, delivered as [`Notice::RunCoreAction`] is.
+    PaneQuestion(PaneQuestionAsked),
+    /// That question's code no longer waits for the answer. Never before the question itself.
+    PaneQuestionWithdrawn(u64),
     CanvasEvent {
         pane: PaneId,
         revision: u64,
@@ -991,6 +995,8 @@ fn delivery(
         Delivered::ScrollCanvas(asked) => notify(Notice::ScrollCanvas(asked)),
         Delivered::TakeWindowScreenshot(asked) => notify(Notice::TakeWindowScreenshot(asked)),
         Delivered::WindowAsked(asked) => notify(Notice::WindowAsked(asked)),
+        Delivered::PaneQuestion(asked) => notify(Notice::PaneQuestion(asked)),
+        Delivered::PaneQuestionWithdrawn(id) => notify(Notice::PaneQuestionWithdrawn(id)),
         Delivered::Overlays(stream) => {
             if let Some(overlays) = &overlays {
                 overlays(overlay_instance, *stream);

@@ -126,30 +126,9 @@ impl DaemonBackend {
                 }))
             }
             Some(answer::Detail::PluginPrompt(prompt)) => {
-                let asks = match prompt.asks {
-                    Some(plugin_prompt::Asks::Pick(pick)) => PluginAsks::Pick(pick_from_wire(pick)),
-                    Some(plugin_prompt::Asks::Input(input)) => {
-                        PluginAsks::Input { placeholder: input.placeholder }
-                    }
-                    Some(plugin_prompt::Asks::Confirm(confirm)) => PluginAsks::Confirm(Confirm {
-                        // A tone this version does not know still asks its question.
-                        tone: proto::overlay::tone_of(confirm.tone()).unwrap_or(Tone::Warning),
-                        markdown: confirm.markdown,
-                        label: confirm.label,
-                        type_to_confirm: confirm.type_to_confirm,
-                    }),
-                    None => {
-                        return Err(unreadable(
-                            "the action asked a question this version of Zeno cannot show",
-                        ));
-                    }
-                };
-                Ok(PluginActionStep::Asks(PluginPrompt {
-                    id: prompt.id,
-                    plugin: prompt.plugin,
-                    title: prompt.title,
-                    asks,
-                }))
+                let unshowable = "the action asked a question this version of Zeno cannot show";
+                let prompt = prompt_from_wire(prompt).ok_or_else(|| unreadable(unshowable))?;
+                Ok(PluginActionStep::Asks(prompt))
             }
             _ => Err(unreadable("the daemon did not send an action result")),
         }
@@ -1423,6 +1402,22 @@ impl InputSink for DaemonInput {
 }
 
 /// A daemon names the options alone when the pick says nothing more of them.
+/// None for a kind of question this version does not know.
+pub(crate) fn prompt_from_wire(prompt: proto::PluginPrompt) -> Option<PluginPrompt> {
+    let asks = match prompt.asks? {
+        plugin_prompt::Asks::Pick(pick) => PluginAsks::Pick(pick_from_wire(pick)),
+        plugin_prompt::Asks::Input(input) => PluginAsks::Input { placeholder: input.placeholder },
+        plugin_prompt::Asks::Confirm(confirm) => PluginAsks::Confirm(Confirm {
+            // A tone this version does not know still asks its question.
+            tone: proto::overlay::tone_of(confirm.tone()).unwrap_or(Tone::Warning),
+            markdown: confirm.markdown,
+            label: confirm.label,
+            type_to_confirm: confirm.type_to_confirm,
+        }),
+    };
+    Some(PluginPrompt { id: prompt.id, plugin: prompt.plugin, title: prompt.title, asks })
+}
+
 fn pick_from_wire(pick: proto::PluginPick) -> Pick {
     if pick.choices.is_empty() {
         return Pick { multiple: pick.multiple, ..Pick::one_of(pick.options) };

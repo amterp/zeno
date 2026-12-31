@@ -102,7 +102,7 @@ impl Machines {
         // No bridge runs here, and a pane waiting for one would raise a problem of its own.
         zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
         *PROBLEMS.lock().unwrap() = None;
-        let far = Daemon::start_built();
+        let far = Daemon::start_with(built_daemon(), &[("ZENO_DAEMON_TEST_TYPES", "1")]);
         make(&mut far.connect(), create("p1devenv00", in_new_tab("t1devenv00")));
         std::os::unix::fs::symlink(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../zeno-daemon/tests/fixtures/ssh-link"),
