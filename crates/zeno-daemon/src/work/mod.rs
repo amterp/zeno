@@ -72,6 +72,8 @@ pub(crate) struct Work {
     shared: Weak<Shared>,
     connections: Connections,
     limits: Arc<serve::Limits>,
+    /// What runs here until its call is over, for this machine's code or another's.
+    execs: exec::Execs,
     /// What runs here for other machines, and what this daemon has running on each.
     programs: programs::Programs,
     followed: spawn::Followed,
@@ -110,6 +112,7 @@ impl Work {
             shared,
             connections: Connections::default(),
             limits: Arc::default(),
+            execs: exec::Execs::default(),
             programs: programs::Programs::default(),
             followed: spawn::Followed::default(),
             lists: lists::Lists::default(),
@@ -241,15 +244,19 @@ impl Work {
         self.took_over.store(true, Ordering::Relaxed);
     }
 
-    /// Ends the programs that run here for other machines. [`programs_ended`] waits for that.
+    /// Ends the programs that run here and has no more start, once it is certain that this daemon
+    /// goes. [`programs_ended`] waits for that.
     ///
     /// [`programs_ended`]: Self::programs_ended
     pub(crate) fn end_programs(&self) {
+        self.execs.end();
         self.programs.end();
     }
 
     pub(crate) fn programs_ended(&self) {
+        let until = clock::machine_now() + PROGRAMS_END_WITHIN;
         self.programs.ended(PROGRAMS_END_WITHIN);
+        self.execs.ended(until.saturating_duration_since(clock::machine_now()));
     }
 
     pub(crate) fn unlinked(&self, machine: &str) {

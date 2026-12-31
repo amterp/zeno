@@ -52,6 +52,8 @@ pub(super) struct Programs {
 struct State {
     running: HashMap<Key, Arc<Running>>,
     askers: HashMap<Arc<str>, Asker>,
+    /// This daemon is going, so nothing more starts.
+    is_ending: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -67,6 +69,21 @@ struct Asker {
     instance: u64,
     /// The numbers of its programs that have ended, in this lifetime.
     over: BTreeSet<u64>,
+    /// Every number up to this one is over too, unless its program runs.
+    over_through: u64,
+}
+
+impl Asker {
+    fn is_over(&self, number: u64) -> bool {
+        number <= self.over_through || self.over.contains(&number)
+    }
+
+    fn end(&mut self, number: u64) {
+        self.over.insert(number);
+        if self.over.len() > OVER {
+            self.over_through = self.over.pop_first().unwrap_or_default();
+        }
+    }
 }
 
 /// What other threads have of a program.
@@ -124,11 +141,15 @@ impl Programs {
         }
     }
 
-    /// Has every program end.
+    /// Has every program end, and no other start.
     pub(super) fn end(&self) {
-        for running in self.lock().running.values() {
+        let mut state = self.lock();
+        state.is_ending = true;
+        for running in state.running.values() {
             running.tell(|mail| mail.unwanted = true);
         }
+        drop(state);
+        self.ended.notify_all();
     }
 
     /// Waits until no program is left, for up to `patience`.
@@ -138,9 +159,31 @@ impl Programs {
         drop(gone.unwrap_or_else(PoisonError::into_inner));
     }
 
+    /// Waits until the programs of the asker's earlier lifetimes are gone, which may hold a port or
+    /// a file that this one needs. Err when this one does not run and must not start.
+    fn admit(&self, key: &Key) -> Result<MutexGuard<'_, State>, IoFailure> {
+        let is_earlier = |other: &Key| other.asker == key.asker && other.instance != key.instance;
+        let waits = |state: &mut State| !state.is_ending && state.running.keys().any(is_earlier);
+        let state = self
+            .ended
+            .wait_timeout_while(self.lock(), PROGRAMS_END_WITHIN, waits)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+        if state.running.contains_key(key) {
+            return Ok(state);
+        }
+        let of = state.askers.get(&key.asker).filter(|of| of.instance == key.instance);
+        if state.is_ending || of.is_none_or(|of| of.is_over(key.number)) {
+            return Err(failure::cancelled());
+        }
+        if state.running.keys().filter(|other| other.asker == key.asker).count() >= MOST {
+            return Err(IoFailure::new("far_limit"));
+        }
+        Ok(state)
+    }
+
     /// Starts the program that `stream` asks for and keeps it until it is over, or gives the
-    /// stream to one that runs already. One asked for by a daemon that was replaced starts once
-    /// those of the daemon before it are gone, which may hold a port or a file that it needs.
+    /// stream to one that runs already.
     pub(super) fn serve(
         &self,
         shared: &Shared,
@@ -152,28 +195,12 @@ impl Programs {
         let key = Key { asker: Arc::clone(asker), instance, number: program.number };
         let refused = |stream, why| serve::answer(stream, &serve::failed(why));
         let (running, woken) = {
-            let earlier = |key: &Key| key.asker == *asker && key.instance != instance;
-            let mut state = self
-                .ended
-                .wait_timeout_while(self.lock(), PROGRAMS_END_WITHIN, |state| {
-                    state.running.keys().any(earlier)
-                })
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
+            let mut state = match self.admit(&key) {
+                Ok(state) => state,
+                Err(why) => return refused(stream, why),
+            };
             if let Some(running) = state.running.get(&key) {
                 return running.tell(|mail| mail.stream = Some((stream, program.taken_bytes)));
-            }
-            let is_over = state
-                .askers
-                .get(asker)
-                .is_none_or(|of| of.instance != instance || of.over.contains(&key.number));
-            if is_over {
-                drop(state);
-                return refused(stream, failure::cancelled());
-            }
-            if state.running.keys().filter(|key| key.asker == *asker).count() >= MOST {
-                drop(state);
-                return refused(stream, IoFailure::new("far_limit"));
             }
             let (wake, woken) = match woken_pair() {
                 Ok(pair) => pair,
@@ -197,10 +224,7 @@ impl Programs {
         state.running.remove(&key);
         // A later lifetime of the asker has numbers of its own.
         if let Some(of) = state.askers.get_mut(asker).filter(|of| of.instance == instance) {
-            of.over.insert(key.number);
-            if of.over.len() > OVER {
-                of.over.pop_first();
-            }
+            of.end(key.number);
         }
         drop(state);
         self.ended.notify_all();
@@ -452,4 +476,52 @@ impl Keeper {
 
 fn answer(answer: Answer) -> WorkAnswer {
     WorkAnswer { answer: Some(answer) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hello(instance: u64) -> WorkHello {
+        WorkHello { instance, ..WorkHello::default() }
+    }
+
+    fn key(instance: u64, number: u64) -> Key {
+        Key { asker: Arc::from("asker"), instance, number }
+    }
+
+    fn refusal(programs: &Programs, key: &Key) -> Option<&'static str> {
+        programs.admit(key).err().map(|why| why.reason)
+    }
+
+    /// The one that ended last had the lowest number, so its number is the first forgotten.
+    #[test]
+    fn a_program_that_ended_never_starts_again_however_many_ended_since() {
+        let programs = Programs::default();
+        programs.claimed(&Arc::from("asker"), &hello(1));
+        let last = OVER as u64 + 1;
+        for number in (2..=last).chain([1]) {
+            programs.lock().askers.get_mut("asker").unwrap().end(number);
+        }
+        for number in [1, 2, last] {
+            assert_eq!(refusal(&programs, &key(1, number)), Some("cancelled"), "{number}");
+        }
+        assert_eq!(refusal(&programs, &key(1, last + 1)), None);
+    }
+
+    #[test]
+    fn a_program_that_waits_for_its_turn_does_not_start_in_a_daemon_that_goes() {
+        let programs = Arc::new(Programs::default());
+        let (wake, _woken) = woken_pair().unwrap();
+        let earlier = Running { mail: Mutex::default(), wake };
+        programs.lock().running.insert(key(1, 1), Arc::new(earlier));
+        programs.claimed(&Arc::from("asker"), &hello(2));
+        let waiting = Arc::clone(&programs);
+        let waiter = std::thread::spawn(move || refusal(&waiting, &key(2, 1)));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!waiter.is_finished(), "it did not wait for the earlier program");
+        programs.end();
+        assert_eq!(waiter.join().unwrap(), Some("cancelled"));
+        assert_eq!(refusal(&programs, &key(2, 2)), Some("cancelled"));
+    }
 }

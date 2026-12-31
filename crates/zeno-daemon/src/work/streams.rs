@@ -742,6 +742,17 @@ impl Stream {
         self.forget(false)
     }
 
+    /// How the stream was lost with its connection, unless `is_last` holds for the last thing heard
+    /// on it, which may not have been taken yet.
+    pub(crate) fn cut_short(&self, is_last: impl Fn(&Heard) -> bool) -> Option<Closed> {
+        let cut_short = |held: &mut Held| {
+            let closed =
+                held.closed.clone().filter(|closed| !matches!(closed, Closed::Stopped { .. }));
+            closed.filter(|_| !held.heard.back().is_some_and(is_last))
+        };
+        self.held(cut_short).flatten()
+    }
+
     pub(crate) fn is_closed(&self) -> bool {
         self.held(|held| held.closed.is_some()).unwrap_or(true)
     }

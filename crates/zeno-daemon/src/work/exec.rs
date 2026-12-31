@@ -3,8 +3,10 @@
 //! It belongs to the call: it ends when nobody waits for it any more, and a lost connection is
 //! that too.
 
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::FileRef;
 use zeno_daemon_proto::work_answer::{Answer, ProgramResult, ProgramStarted};
 use zeno_daemon_proto::work_request::{Request, RunProgram};
@@ -52,16 +54,70 @@ impl Work {
     }
 }
 
+/// The programs that run here until their calls are over. They end with the daemon.
+#[derive(Debug, Default)]
+pub(super) struct Execs {
+    state: Mutex<Running>,
+    ended: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct Running {
+    count: usize,
+    is_ending: bool,
+}
+
+/// One of them, until it is dropped.
+struct Executing<'a>(&'a Execs);
+
+impl Execs {
+    fn lock(&self) -> MutexGuard<'_, Running> {
+        poison::lock(&self.state, "work.execs")
+    }
+
+    fn begin(&self) -> Option<Executing<'_>> {
+        let mut running = self.lock();
+        if running.is_ending {
+            return None;
+        }
+        running.count += 1;
+        Some(Executing(self))
+    }
+
+    fn is_ending(&self) -> bool {
+        self.lock().is_ending
+    }
+
+    pub(super) fn end(&self) {
+        self.lock().is_ending = true;
+    }
+
+    /// Waits until none is left, for up to `patience`.
+    pub(super) fn ended(&self, patience: Duration) {
+        let gone = self.ended.wait_timeout_while(self.lock(), patience, |state| state.count > 0);
+        drop(gone.unwrap_or_else(PoisonError::into_inner));
+    }
+}
+
+impl Drop for Executing<'_> {
+    fn drop(&mut self) {
+        self.0.lock().count -= 1;
+        self.0.ended.notify_all();
+    }
+}
+
 fn execute(
     shared: &Shared,
     request: Exec,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ExecResult, IoFailure> {
+    let execs = &shared.work.execs;
+    let _executing = execs.begin().ok_or_else(failure::cancelled)?;
     let matcher = request.pattern.as_deref().map(StdoutMatch::new).transpose()?;
     let environment = shared.plugins.login().environment();
     let started = clock::machine_now();
     let mut run = programs::Run { request, matcher, environment, started };
-    let mut result = programs::execute(&mut run, cancelled);
+    let mut result = programs::execute(&mut run, &|| cancelled() || execs.is_ending());
     result.failure = result.failure.map(failure::worded);
     Ok(result)
 }

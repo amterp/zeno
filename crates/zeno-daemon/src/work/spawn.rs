@@ -193,9 +193,12 @@ impl Follower {
         for stream in [OutputStream::Stdout, OutputStream::Stderr] {
             self.reports.close(stream);
         }
-        if !self.control.dropped.is_cancelled() {
-            self.reports.finished(exit);
+        if self.control.dropped.is_cancelled() {
+            return;
         }
+        let error = "The connection ended before it was known whether the program started.";
+        self.tell_start(Err(failure::said("unknown", error.to_string())));
+        self.reports.finished(exit);
     }
 
     /// Follows the program on every connection to `machine` until it ends.
@@ -224,7 +227,9 @@ impl Follower {
                 return self.failed(why);
             }
             while !self.control.stopped.is_cancelled() && tried_at.elapsed() < TRIES_EVERY {
-                self.control.bell.wait(Some(TRIES_EVERY.saturating_sub(tried_at.elapsed())));
+                let due = self.reports.deliver_ready();
+                let left = TRIES_EVERY.saturating_sub(tried_at.elapsed());
+                self.control.bell.wait(Some(due.map_or(left, |due| due.min(left))));
             }
         }
     }
@@ -287,23 +292,34 @@ impl Follower {
                             return came;
                         }
                     }
-                    Next::Closed(closed) => {
-                        self.lost_at.get_or_insert_with(clock::machine_now);
-                        let why = match closed {
-                            Closed::Lost { why, .. } => why,
-                            Closed::NotTaken => "the other daemon is being replaced".to_string(),
-                            Closed::Stopped { .. } => "the other daemon let go of it".to_string(),
-                        };
-                        let error = format!("The connection to {named} ended: {why}.");
-                        return Came::Lost(failure::unreachable(error));
-                    }
+                    Next::Closed(closed) => return self.lost(closed, named),
                     Next::TimedOut | Next::Cancelled => break,
                 }
+            }
+            // The other machine keeps the program only so long. What was not read is sent again.
+            let is_exit = |heard: &Heard| {
+                matches!(
+                    heard,
+                    Heard::Answer(WorkAnswer { answer: Some(Answer::ProgramExited(_)) })
+                )
+            };
+            if let Some(closed) = stream.cut_short(is_exit) {
+                return self.lost(closed, named);
             }
             let due = self.reports.deliver_ready();
             let stops_in = stops_by.map(|by: Instant| by.saturating_duration_since(now));
             self.control.bell.wait(due.into_iter().chain(stops_in).min());
         }
+    }
+
+    fn lost(&mut self, closed: Closed, named: &str) -> Came {
+        self.lost_at.get_or_insert_with(clock::machine_now);
+        let why = match closed {
+            Closed::Lost { why, .. } => why,
+            Closed::NotTaken => "the other daemon is being replaced".to_string(),
+            Closed::Stopped { .. } => "the other daemon let go of it".to_string(),
+        };
+        Came::Lost(failure::unreachable(format!("The connection to {named} ended: {why}.")))
     }
 
     fn heard(&mut self, heard: Heard, named: &str) -> Option<Came> {
