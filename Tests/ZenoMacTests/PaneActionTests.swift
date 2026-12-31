@@ -116,6 +116,27 @@ struct PaneActionTests {
   }
 
   @MainActor
+  @Test(
+    "the items that restart a pane's type are offered only where the type runs code",
+    arguments: [
+      #selector(ZenoWindow.restartPaneType(_:)), #selector(ZenoWindow.startPaneTypeOver(_:)),
+    ])
+  func theTypeItemsFollowTheKeyboardsPane(item: Selector) {
+    let core = seam(RecordingDispatcher())
+    let pane = PaneKey(daemon: "laptop", pane: "p1w3r07bsd")
+
+    #expect(!ZenoWindow.isAvailable(item), "no pane has the keyboard")
+    #expect(
+      !ZenoWindow.isAvailable(
+        item, keyboard: Roster.Pane(key: pane, label: "shell", onScreen: true)))
+    #expect(
+      ZenoWindow.isAvailable(
+        item,
+        keyboard: Roster.Pane(key: pane, label: "editor", onScreen: true, typeRestarts: true)))
+    #expect(core.requests.isEmpty, "validating a menu item asked the core something")
+  }
+
+  @MainActor
   @Test("Compact Agent from the menu bar names no pane, so it means the keyboard's")
   func compactMeansHere() async {
     let keyboard = PaneKey(daemon: "laptop", pane: "p1")

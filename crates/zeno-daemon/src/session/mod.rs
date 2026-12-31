@@ -1096,6 +1096,7 @@ impl Session {
             P::SetFloating(set) => self.set_floating(&set),
             P::Rename(rename) => self.rename_pane(rename),
             P::SetColor(set) => self.set_pane_color(&set),
+            P::RestartType(restart) => self.restart_type(&restart.pane, restart.start_over),
             P::Report(report) => self.report(report),
             P::Seen(seen) => self.seen(&seen.panes),
             P::Compact(compact) => self.compact(&compact),

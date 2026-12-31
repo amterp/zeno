@@ -307,6 +307,36 @@ pub(crate) fn new_pane(
     }
 }
 
+/// Starts the type of the pane `reference` names again, on whichever machine runs the pane.
+pub(crate) fn restart_type(
+    environment: &BTreeMap<String, String>,
+    reference: &str,
+    start_over: bool,
+) -> Result<Response, Trouble> {
+    if reference.is_empty() {
+        return Err(Trouble::Refused("name the pane whose type to restart".into()));
+    }
+    let (mut stream, welcome) =
+        daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket))?;
+    let serves = welcome.machine.and_then(|machine| machine.features).is_some_and(|features| {
+        features.requests.iter().any(|request| request == "pane.restart_type")
+    });
+    if !serves {
+        return Err(Trouble::Refused("this daemon cannot restart a pane's type".into()));
+    }
+    let pane = pane_id(&panes(&mut stream)?, reference)?;
+    let restart = api::RestartType { pane, start_over, guards: None };
+    let request = api::request::Request::Pane(api::PaneRequest {
+        request: Some(api::pane_request::Request::RestartType(restart)),
+    });
+    let reply = exchange(&mut stream, "pane-restart-type", request, true)?;
+    match reply.outcome() {
+        api::Outcome::Done | api::Outcome::AlreadySo => Ok(Response::ok()),
+        api::Outcome::Unknown => Err(Trouble::Unanswered(reply.reason)),
+        _ => Err(Trouble::Refused(reply.reason)),
+    }
+}
+
 /// Fills in what `request` takes from the pane it is made from: its machine, its directory, and
 /// its place, which the daemon works out from the pane's id.
 fn resolve_new_pane_context(

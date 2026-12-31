@@ -400,6 +400,7 @@ fn pane_service_name(request: Option<&pane_request::Request>) -> &'static str {
         Some(pane_request::Request::Quiet(_)) => "pane.quiet",
         Some(pane_request::Request::ParentClosed(_)) => "pane.parent_closed",
         Some(pane_request::Request::Restart(_)) => "pane.restart",
+        Some(pane_request::Request::RestartType(_)) => "pane.restart_type",
         Some(pane_request::Request::StoreImage(_)) => "pane.store_image",
         Some(pane_request::Request::Reopen(_)) => "pane.reopen",
         Some(pane_request::Request::Send(_)) => "pane.send",

@@ -197,6 +197,7 @@ message Request {
     ResolvePaneFiles resolve_pane_files = 410;
     FetchPaneFile fetch_pane_file = 411;
     CancelCopy cancel_copy = 412;
+    RestartType restart_type = 420;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -603,6 +604,15 @@ message RestartAgent {
 
   // When true, refuse without ending the agent if its prompt holds unsent text.
   bool refuse_with_draft = 4;
+}
+
+// Starts what a pane's type runs again, which leaves the pane's program running.
+message RestartType {
+  string daemon_id = 1;
+  // Empty means the pane the keyboard is on.
+  string pane_id = 2;
+  // Forget what the type saved first, so that it starts from its arguments.
+  bool start_over = 3;
 }
 
 // What a RestartAgent did.

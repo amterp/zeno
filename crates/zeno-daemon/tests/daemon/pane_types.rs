@@ -571,6 +571,93 @@ fn another_daemon_taking_over_a_shell_keeps_its_types_keys_and_program() {
     pane.until_heard(b"ab");
 }
 
+fn restart_type(control: &mut Control, name: &str, start_over: bool, outcome: Outcome) -> String {
+    let restart = pane_request::RestartType { pane: name.to_string(), start_over };
+    expect(control, pane(pane_request::Request::RestartType(restart)), outcome).answer.reason
+}
+
+#[test]
+fn a_restarted_type_keeps_what_it_saved_and_its_program() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    pane.take(FAIL);
+    pane.until_says("Failed on purpose.", true);
+
+    restart_type(&mut pane.control, "keys", false, Outcome::Done);
+    until_says(&mut pane.control, None);
+    pane.take(COUNT);
+    pane.until_says("pressed 2, opened 2", false);
+
+    restart_type(&mut pane.control, "keys", true, Outcome::Done);
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    pane.press('b', proto::KeyAction::Press);
+    pane.until_heard(b"b");
+}
+
+#[test]
+fn a_stuck_type_is_freed_by_a_restart() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    pane.take(HANG);
+    pane.press('b', proto::KeyAction::Press);
+    pane.until_heard(b"b");
+    restart_type(&mut pane.control, "keys", false, Outcome::Done);
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 2", false);
+}
+
+#[test]
+fn a_plugin_starts_a_type_over_from_its_first_arguments() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_drawn(&mut control, "rows", "hello, opened 1");
+    for (operation, start_over, shown) in
+        [("again", false, "hello, opened 2"), ("over", true, "hello, opened 1")]
+    {
+        let ended = crate::workspace::eval(
+            &mut control,
+            &format!(
+                "return {{ outcome = zeno.pane.restart_type('rows', {{ start_over = {start_over},
+                     operation = '{operation}', await = true }}).outcome }}"
+            ),
+        );
+        assert_eq!(ended["outcome"], "done", "{ended}");
+        until_text(&mut control, "rows", shown);
+    }
+}
+
+#[test]
+fn a_type_with_nothing_to_start_is_refused_and_forgets_nothing() {
+    let mut daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    make(&mut pane.control, create("plain", in_new_tab("t2")));
+    let why = restart_type(&mut pane.control, "plain", false, Outcome::Refused);
+    assert!(why.contains("nothing to restart"), "{why}");
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    stop(&mut daemon, &mut pane.control);
+
+    daemon.set_environment(TYPES.0, None);
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 2);
+    let why = restart_type(&mut control, "keys", true, Outcome::Refused);
+    assert!(why.contains("No plugin provides"), "{why}");
+    stop(&mut daemon, &mut control);
+
+    daemon.set_environment(TYPES.0, Some(TYPES.1));
+    daemon.restart();
+    pane.control = daemon.connect();
+    pane.input = Input::connect(daemon.socket_path());
+    until_restored(&mut pane.control, 2);
+    pane.take(COUNT);
+    pane.until_says("pressed 2, opened 2", false);
+}
+
 /// Hands the daemon over to one started with `environment`, as `env` takes it.
 fn taken_over_with(daemon: &mut Daemon, environment: &str) -> proto::Answer {
     let program = daemon.root().join("next-daemon");

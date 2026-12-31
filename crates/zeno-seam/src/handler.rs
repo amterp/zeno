@@ -912,6 +912,7 @@ fn route(
         request::Payload::PaneCompaction(set) => pane_thresholds(window, &set),
         request::Payload::SetPanePluginSettings(set) => set_pane_plugin_settings(window, set),
         request::Payload::RestartAgent(restart) => restart_agent(window, restart),
+        request::Payload::RestartType(restart) => restart_type(window, &restart),
         request::Payload::ReopenPane(reopen) => reopen_pane(window, &reopen),
         request::Payload::ReadClosedPanes(_) => read_closed_panes(window),
         request::Payload::SearchOmniBar(search) => crate::omni_bar::search(window, &search),
@@ -1440,6 +1441,20 @@ fn cancel_guards(intent: &BackendIntent) -> Option<&CompactionGuards> {
         }
         _ => None,
     }
+}
+
+/// Starts what a pane's type runs again. The keyboard stays where it is.
+fn restart_type(window: WindowId, restart: &proto::RestartType) -> Response {
+    let target = match target(window, &restart.daemon_id, &restart.pane_id) {
+        Ok(target) => target,
+        Err(refusal) => return *refusal,
+    };
+    let Some(pane) = target.pane.clone() else {
+        return nothing_to_act_on(window, &target.daemon);
+    };
+    let intent = BackendIntent::RestartType { pane, start_over: restart.start_over };
+    let outcome = session::submit(window, &target.daemon, &intent, Keyboard::StaysPut);
+    placed(outcome.map(|_| Response::ok()), &target)
 }
 
 /// Restarts the agent in a pane, in its session, and says what its daemon did. The keyboard
@@ -3708,6 +3723,13 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
             pane_id,
             ..proto::RestartAgent::default()
         }),
+        Action::RestartPaneType | Action::StartPaneTypeOver => {
+            request::Payload::RestartType(proto::RestartType {
+                daemon_id,
+                pane_id,
+                start_over: action == Action::StartPaneTypeOver,
+            })
+        }
         Action::MarkUnread => {
             request::Payload::MarkUnread(proto::MarkUnread { daemon_id, pane_id })
         }

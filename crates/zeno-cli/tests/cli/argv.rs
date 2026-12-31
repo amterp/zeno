@@ -728,6 +728,9 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         })),
         Asking::WorkspaceVerb { name, .. } => Some(json!(format!("workspace verb {name}"))),
         Asking::WorkspaceNewPane { .. } => Some(json!("workspace new pane")),
+        Asking::RestartPaneType { pane, start_over } => {
+            Some(json!({ "restart_pane_type": pane, "start_over": start_over }))
+        }
     }
 }
 

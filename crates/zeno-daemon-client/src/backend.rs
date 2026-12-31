@@ -775,6 +775,14 @@ impl BackendChannel for DaemonBackend {
                 };
                 Ok(Outcome { restarted, ..Outcome::default() })
             }
+            BackendIntent::RestartType { pane, start_over } => {
+                self.speaks_since(zeno_daemon_proto::version::PANE_TYPES, "restart a pane's type")?;
+                self.pane_request(pane_request::Request::RestartType(pane_request::RestartType {
+                    pane: pane.to_string(),
+                    start_over,
+                }))?;
+                done
+            }
             BackendIntent::ReopenPane { pane, tab, at } => {
                 self.speaks_since(
                     zeno_daemon_proto::version::REOPENS_PANES,

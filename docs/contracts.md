@@ -419,6 +419,7 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | hide | `zeno.pane.hide(pane, {...})` | `pane.set_hidden` | `zeno pane hide` | the pane is in a hidden tab of its own |
 | show | `zeno.pane.show(pane, {...})` | `pane.set_hidden` | `zeno pane show` | the tab that holds the pane is shown |
 | restart | `zeno.pane.restart(pane, {...})` | `pane.restart` | `zeno pane restart` | the agent was ended and the line that resumes its session typed |
+| restart_type | `zeno.pane.restart_type(pane, {...})` | `pane.restart_type` | `zeno pane restart-type` | what the pane's type runs was started again |
 | reopen | `zeno.pane.reopen(pane, {...})` | `pane.reopen` | `zeno pane reopen` | the closed pane is back, and has the keyboard when `focus` asked for that |
 | adopt | `zeno.pane.adopt(target, parent, {...})` | `pane.adopt` | `zeno pane adopt` | each helper's parent is the pane named |
 | canvas_open | `zeno.canvas.open{...}` | `pane.new_canvas` | `zeno canvas open` | the canvas pane was made, with its document on disk |
@@ -1941,6 +1942,7 @@ terminal text out of shell strings.
 | `pane.reopenable` | new | takes nothing and lists the closed panes a reopen can still bring back, here and on linked machines |
 | `pane.adopt` | new | the verb adopt. Takes `pane` or `helpers_of`, `parent`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered with the helpers that changed parent when it ends |
 | `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
+| `pane.restart_type` | new | the verb restart_type. Takes `pane`, `start_over`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |
 | `pane.close` | today | takes `operation`, `expect`, `unless`, `with_parent`, `after_turn` |

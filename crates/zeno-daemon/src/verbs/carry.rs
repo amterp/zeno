@@ -285,6 +285,7 @@ fn act(
         }
         Intent::Rename { .. }
         | Intent::Color { .. }
+        | Intent::RestartType { .. }
         | Intent::Quiet { .. }
         | Intent::Seen { .. }
         | Intent::Hidden { .. } => {
@@ -351,6 +352,9 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
             let set = pane_request::SetColor { pane: pane.clone(), color: color.clone() };
             (session.set_pane_color(&set), Reason::Invalid)
         }
+        Intent::RestartType { pane, start_over, .. } => {
+            (session.restart_type(pane, *start_over), Reason::Cannot)
+        }
         Intent::Quiet { pane, quiet, .. } => {
             let quiet = pane_request::Quiet { pane: pane.clone(), quiet: *quiet };
             (session.quiet(&quiet), Reason::Cannot)
@@ -379,10 +383,17 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
                     "verb" => intent.name(),
                     "pane" => intent.pane().unwrap_or_default(),
                     "reason" => refusal.as_str(),
-                    "why" => reply.reason,
+                    "why" => &reply.reason,
                 },
             );
-            Ending::refused(refusal)
+            let ending = Ending::refused(refusal);
+            // `cannot` alone would not tell a plugin that is off from a type with no code.
+            match intent {
+                Intent::RestartType { .. } => {
+                    ending.with(Detail::Explanation { message: reply.reason })
+                }
+                _ => ending,
+            }
         }
     }
 }

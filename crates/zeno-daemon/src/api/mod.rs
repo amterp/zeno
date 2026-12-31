@@ -85,6 +85,7 @@ const REQUESTS: &[&str] = &[
     "pane.reopen",
     "pane.reopenable",
     "pane.restart",
+    "pane.restart_type",
     "pane.screenshot_canvas",
     "pane.scroll_canvas",
     "pane.send",
@@ -559,6 +560,16 @@ fn pane_request(
                 pane: asked.pane.clone(),
                 color: asked.color.clone(),
                 guards,
+            });
+        }
+        Pane::RestartType(asked) => {
+            let guards = asked.guards.as_ref();
+            intents::set_on_pane(shared, caller, correlation, guards, |guards| {
+                Intent::RestartType {
+                    pane: asked.pane.clone(),
+                    start_over: asked.start_over,
+                    guards,
+                }
             });
         }
         Pane::SetQuiet(asked) => {

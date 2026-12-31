@@ -984,6 +984,8 @@ message PaneRequest {
     // NEEDS_WINDOW when no Zeno window is attached to draw the canvas, or UNKNOWN when the window
     // did not say.
     ScrollCanvas scroll_canvas = 26;
+    // "pane.restart_type", since 0.18: answered as "pane.rename" is.
+    RestartType restart_type = 40;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
@@ -1008,6 +1010,16 @@ message ColorPane {
   // A terminal hue (red, green, yellow, blue, magenta or cyan) or #rrggbb. Absent takes the
   // pane's color away. Anything else is refused INVALID.
   optional string color = 2;
+  Guards guards = 3;
+}
+
+// Starting what a pane's type runs again, as `zeno.pane.restart_type` does, since 0.18. The pane
+// keeps what it holds, and a shell its program. REFUSED, saying why, for a pane whose type has
+// nothing to start, or whose type no plugin provides.
+message RestartType {
+  string pane = 1;
+  // Forget what the type saved first, so that it starts from its arguments, as it first opened.
+  bool start_over = 2;
   Guards guards = 3;
 }
 

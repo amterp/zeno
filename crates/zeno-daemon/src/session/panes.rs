@@ -1563,6 +1563,26 @@ impl Session {
         Reply::done()
     }
 
+    /// Starts what the pane's type runs again, with what it saved or, to `start_over`, without.
+    pub(crate) fn restart_type(&mut self, pane: &str, start_over: bool) -> Reply {
+        let Some(index) = self.pane_index(pane) else {
+            return Reply::not_there(format!("no pane {pane} on this daemon"));
+        };
+        let held = &self.panes[index];
+        let Some((view, content)) = held.view.clone().zip(held.record.content()) else {
+            return Reply::refused(format!(
+                "nothing runs in {} for its type, so there is nothing to restart",
+                held.record.name_or_callsign().unwrap_or(pane)
+            ));
+        };
+        let code = self.types.code_for(view.identity(), content);
+        if start_over && code.is_ok() {
+            view.forget();
+        }
+        self.start_view(index);
+        code.map_or_else(Reply::refused, |_| Reply::done())
+    }
+
     pub(crate) fn set_pane_color(&mut self, set: &pane_request::SetColor) -> Reply {
         let Some(index) = self.pane_index(&set.pane) else {
             return Reply::not_there(format!("no pane {} on this daemon", set.pane));

@@ -1100,6 +1100,17 @@ public enum Core {
     ) { then(refusal($0)) }
   }
 
+  /// Starts what a pane's type runs again, by the name of one of `ContextMenuModel.typeActions`.
+  @MainActor
+  static func runTypeAction(
+    _ action: String, pane: PaneKey? = nil,
+    then: @escaping @MainActor @Sendable (String?) -> Void
+  ) {
+    runCoreAction(
+      action, title: MenuActions.byName[action]?.title ?? action, pane: pane,
+      movesKeyboard: false, then: then)
+  }
+
   @MainActor
   static func markUnread(
     pane: PaneKey? = nil, then: @escaping @MainActor @Sendable (String?) -> Void
@@ -3740,6 +3751,7 @@ public enum Core {
     case .runLua: return "run_lua"
     case .relayDaemonControl: return "relay_daemon_control"
     case .restartAgent: return "restart_agent"
+    case .restartType: return "restart_type"
     case .reopenPane: return "reopen_pane"
     case .readClosedPanes: return "read_closed_panes"
     case .searchOmniBar: return "search_omni_bar"

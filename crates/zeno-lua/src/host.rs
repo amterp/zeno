@@ -1139,6 +1139,14 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    /// Starts what the pane's type runs again.
+    RestartType {
+        pane: String,
+        /// Forget what the type saved first.
+        start_over: bool,
+        #[serde(flatten)]
+        guards: Guards,
+    },
     Quiet {
         pane: String,
         quiet: bool,
@@ -1516,6 +1524,7 @@ impl Intent {
             Intent::Forward { change, .. } => change.verb(),
             Intent::Rename { .. } => Verb::Rename,
             Intent::Color { .. } => Verb::Color,
+            Intent::RestartType { .. } => Verb::RestartType,
             Intent::Quiet { .. } => Verb::Quiet,
             Intent::Seen { seen: true, .. } => Verb::MarkSeen,
             Intent::Seen { seen: false, .. } => Verb::MarkUnread,
@@ -1558,6 +1567,7 @@ impl Intent {
             | Intent::Close { pane, .. }
             | Intent::Rename { pane, .. }
             | Intent::Color { pane, .. }
+            | Intent::RestartType { pane, .. }
             | Intent::Quiet { pane, .. }
             | Intent::Seen { pane, .. }
             | Intent::Hidden { pane, .. }
@@ -1590,6 +1600,7 @@ impl Intent {
             | Intent::Forward { guards, .. }
             | Intent::Rename { guards, .. }
             | Intent::Color { guards, .. }
+            | Intent::RestartType { guards, .. }
             | Intent::Quiet { guards, .. }
             | Intent::Seen { guards, .. }
             | Intent::Hidden { guards, .. }
@@ -1632,6 +1643,7 @@ impl Intent {
             | Intent::Close { pane, .. }
             | Intent::Rename { pane, .. }
             | Intent::Color { pane, .. }
+            | Intent::RestartType { pane, .. }
             | Intent::Quiet { pane, .. }
             | Intent::Seen { pane, .. }
             | Intent::Hidden { pane, .. }

@@ -526,6 +526,14 @@ ended. An agent that was ended but whose session could not be resumed is answere
 REFUSED would say nothing happened: the reason says what was done and gives the line that resumes
 the session.
 
+### pane.restart_type
+
+Since 0.18. Starts what a pane's type runs again, as `zeno pane restart-type` does. The pane keeps
+what it holds, and a shell its program. The type gets back the fields it saved, unless `start_over`
+is set, which forgets them first. It takes `guards` and an operation, and is answered when it ends,
+as `pane.rename` is: DONE, or REFUSED, saying why, for a pane whose type runs no code or is provided
+by no plugin.
+
 ### pane.new_canvas
 
 Since 0.6. Opens a Markdown, HTML, or image document in a canvas pane. Give it an operation id and

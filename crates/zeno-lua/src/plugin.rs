@@ -2174,6 +2174,11 @@ fn intent_from(
             color: opts.string("color")?,
             guards: opts.guards(now_ms)?,
         },
+        "restart_type" => Intent::RestartType {
+            pane: needs_pane(pane)?,
+            start_over: opts.said("start_over")?.unwrap_or_default(),
+            guards: opts.guards(now_ms)?,
+        },
         "quiet" => Intent::Quiet {
             pane: needs_pane(pane)?,
             quiet: opts

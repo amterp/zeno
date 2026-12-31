@@ -112,6 +112,7 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             | Pane::Type(_)
             | Pane::Rename(_)
             | Pane::Color(_)
+            | Pane::RestartType(_)
             | Pane::SetQuiet(_)
             | Pane::SetSeen(_)
             | Pane::SetHidden(_)

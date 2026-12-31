@@ -72,6 +72,7 @@ words! {
         Hide => "hide",
         Show => "show",
         Restart => "restart",
+        RestartType => "restart_type",
         New => "new",
         Reopen => "reopen",
         Adopt => "adopt",

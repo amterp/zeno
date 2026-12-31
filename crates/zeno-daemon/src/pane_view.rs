@@ -426,6 +426,16 @@ impl View {
         }
     }
 
+    /// Stops the running code and forgets what it saved, so that the next start is as the pane's
+    /// first was.
+    pub(crate) fn forget(&self) {
+        self.stop();
+        let mut held = self.held();
+        held.fields = JsonMap::new();
+        held.focus = None;
+        self.persister.changed();
+    }
+
     fn update(&self, run: u64, update: Update) -> bool {
         let Update { fields, focus, frame, title, events, answers, notice } = update;
         let Some(mut held) = self.held_by(run) else { return false };

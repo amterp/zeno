@@ -144,6 +144,13 @@ public enum MenuActions {
     // (`RestartQuestion`).
     "restart_agent": Described(
       title: "Restart Agent…", selector: #selector(ZenoWindow.restartAgent(_:)), group: .pane),
+    // No ellipsis on either: the pane's program keeps running.
+    "restart_pane_type": Described(
+      title: "Restart Pane Type", selector: #selector(ZenoWindow.restartPaneType(_:)),
+      group: .pane),
+    "start_pane_type_over": Described(
+      title: "Start Pane Type Over", selector: #selector(ZenoWindow.startPaneTypeOver(_:)),
+      group: .pane),
     "mark_unread": Described(
       title: "Mark as Unread", selector: #selector(ZenoWindow.markUnread(_:)), group: .pane),
     // No ellipsis: it asks nothing before doing it. The name a tab could be given belongs to

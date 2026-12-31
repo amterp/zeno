@@ -438,6 +438,22 @@ fn run_command<W: Write>(
                 errors,
             );
         }
+        args::Asking::RestartPaneType { pane, start_over } => {
+            if named.is_some() {
+                let trouble = Trouble::Refused(
+                    "pane restart-type asks the daemon. Use ZENO_DAEMON_SOCKET to select it."
+                        .into(),
+                );
+                return report(&trouble, json, errors);
+            }
+            let answer = workspace::restart_type(environment, &pane, start_over);
+            return finish(
+                answer.and_then(|response| answer_here(&response, json, environment)),
+                json,
+                out,
+                errors,
+            );
+        }
         args::Asking::WorkspaceNewPane { request, focus, from_pane, explicit_pane } => {
             if named.is_some() {
                 let trouble = Trouble::Refused(

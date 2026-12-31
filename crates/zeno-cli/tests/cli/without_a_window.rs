@@ -866,6 +866,8 @@ fn an_agent_is_restarted_by_the_daemon(here: &Here) {
     here.daemon.until_agent("p2", proto::AgentState::Idle);
     let refused = refused_with(&here.zeno(&["pane", "restart", "--pane", "p1"]), 1);
     assert!(refused.contains("nothing to resume"), "{refused}");
+    let refused = refused_with(&here.zeno(&["pane", "restart-type", "p1"]), 1);
+    assert!(refused.contains("nothing to restart"), "{refused}");
 }
 
 /// A pane is hidden, made quiet and shown again with no window, by the daemon holding it, which

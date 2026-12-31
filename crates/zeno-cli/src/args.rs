@@ -66,6 +66,10 @@ pub enum Asking {
         verb: Box<zeno_api::workspace_request::change::Request>,
         window: String,
     },
+    RestartPaneType {
+        pane: String,
+        start_over: bool,
+    },
     WorkspaceNewPane {
         request: Box<zeno_api::NewPane>,
         focus: bool,
@@ -1356,6 +1360,7 @@ impl Doing {
             | Doing::Tile { pane, bare_pane }
             | Doing::SetRect { pane, bare_pane, .. }
             | Doing::Restart { pane, bare_pane, .. }
+            | Doing::RestartType { pane, bare_pane, .. }
             | Doing::Clear { pane, bare_pane, .. }
             | Doing::Unread { pane, bare_pane }
             | Doing::Seen { pane, bare_pane }
@@ -1992,6 +1997,21 @@ enum Doing {
         /// A variable to set for the resumed agent, as NAME=value; give it more than once for more
         #[arg(long, value_name = "NAME=VALUE", value_parser = variable)]
         env: Vec<(String, String)>,
+    },
+
+    /// Start what a pane's type runs again, leaving the pane's program running
+    RestartType {
+        /// The pane whose type to restart, or the one this is running in
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+
+        /// The pane, as --pane names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+        bare_pane: Option<String>,
+
+        /// Forget what the type saved, so that it starts as the pane first opened
+        #[arg(long)]
+        start_over: bool,
     },
 
     /// Take a pane, or a pane's helpers, out of every window, its agent still running
@@ -3697,6 +3717,10 @@ fn pane(
             pane_id: pane_ref(pane.as_ref(), environment),
             ..MarkSeen::default()
         })),
+        Doing::RestartType { pane, start_over, .. } => Asking::RestartPaneType {
+            pane: pane_ref(pane.as_ref(), environment),
+            start_over: *start_over,
+        },
         Doing::Restart { pane, env, .. } => send(request::Payload::RestartAgent(RestartAgent {
             pane_id: pane_ref(pane.as_ref(), environment),
             env: env.iter().cloned().collect(),

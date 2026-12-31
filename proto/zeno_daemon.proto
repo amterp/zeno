@@ -821,11 +821,23 @@ message PaneRequest {
     EmitCanvas emit_canvas = 33;
     // Since 1.26. Answered with PaneMatches.
     Find find = 34;
+    // Since 1.32.
+    RestartType restart_type = 40;
   }
   // A pane's own compaction thresholds until 1.20, which made them its own settings of the
   // `compaction` plugin (`SetPluginSettings`).
   reserved 17;
   reserved "set_compaction";
+
+  // Starts what a pane's type runs again, with the fields it saved. What the pane holds stays: a
+  // shell keeps its program. REFUSED, saying why, for a pane whose type has nothing to start, and
+  // when no plugin provides the type, which leaves its fields as they were.
+  message RestartType {
+    string pane = 1;
+    // Forget the fields and the focus first, so that it starts from its arguments, as it first
+    // opened.
+    bool start_over = 2;
+  }
 
   // Sets or removes settings a plugin has for one pane alone, which beat every place in the
   // pushed settings (`SetPlugins.settings_json`) for as long as the pane lasts: across a restart,
@@ -6366,6 +6378,11 @@ message VerbTry {
     string pane = 1;
     bool hidden = 2;
   }
+  // Since 1.32. As PaneRequest.RestartType.
+  message RestartType {
+    string pane = 1;
+    bool start_over = 2;
+  }
   message Restart {
     string pane = 1;
     // Set for the agent the restart starts.
@@ -6508,6 +6525,8 @@ message VerbTry {
     MsgRequest.Pause pause = 44;
     // Since 1.28.
     MsgRequest.Resume resume = 45;
+    // Since 1.32.
+    RestartType restart_type = 50;
   }
 }
 

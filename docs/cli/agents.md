@@ -634,6 +634,25 @@ right-click menu, on the `restart_agent` action, which ships with no chord, and 
 button on the notice a stuck agent raises. The CLI does not ask, since an agent running it has
 already decided.
 
+## Restarting a pane's type
+
+    zeno pane restart-type --pane p1w3r0ab2n
+    zeno pane restart-type --pane p1w3r0ab2n --start-over
+
+This stops the code a pane's type runs and starts it again. It is the way out when that code has
+failed, which the pane's header says, or no longer answers its keys. The pane keeps what it holds:
+a shell's program, an agent included, goes on running and does not notice.
+
+The type gets back the fields it had saved. With `--start-over` those are forgotten first, so it
+starts from the arguments the pane was opened with.
+
+A pane whose type runs no code, such as an ordinary terminal, is refused. So is one whose type no
+plugin provides, and its saved fields are kept for when a plugin provides the type again.
+
+The verb asks the daemon, so it works with no window open. In the window, Restart Pane Type and
+Start Pane Type Over are in the Pane menu and in the right-click menus of the pane and its agent
+row, for a pane whose type runs code.
+
 ## Rearranging what you made
 
 Three `pane new --down` in a row give a column of four, which is rarely what somebody asking for a

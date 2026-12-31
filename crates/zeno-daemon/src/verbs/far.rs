@@ -854,6 +854,12 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
         Intent::Color { pane, color, .. } => {
             verb_try::Verb::Color(verb_try::Color { pane: pane.clone(), color: color.clone() })
         }
+        Intent::RestartType { pane, start_over, .. } => {
+            verb_try::Verb::RestartType(verb_try::RestartType {
+                pane: pane.clone(),
+                start_over: *start_over,
+            })
+        }
         Intent::Quiet { pane, quiet, .. } => {
             verb_try::Verb::Quiet(verb_try::Quiet { pane: pane.clone(), quiet: *quiet })
         }
@@ -1047,6 +1053,9 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         }
         verb_try::Verb::Color(color) => {
             Intent::Color { pane: color.pane, color: color.color, guards }
+        }
+        verb_try::Verb::RestartType(restart) => {
+            Intent::RestartType { pane: restart.pane, start_over: restart.start_over, guards }
         }
         verb_try::Verb::Quiet(quiet) => {
             Intent::Quiet { pane: quiet.pane, quiet: quiet.quiet, guards }

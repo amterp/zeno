@@ -1942,6 +1942,16 @@
       }
     },
     {
+      "name": "a pane's type is restarted by its daemon, over from the start when asked",
+      "why": "The type runs in the daemon, so no window has to be open to start it again.",
+      "given": {
+        "argv": ["pane", "restart-type", "p1w3r07bsd", "--start-over"]
+      },
+      "expect": {
+        "answers_here": { "restart_pane_type": "p1w3r07bsd", "start_over": true }
+      }
+    },
+    {
       "name": "a variable that is not NAME=value is refused before anything is sent",
       "why": "A restart ends the agent, so one given a variable it cannot set is refused before the agent is touched rather than restarted without it.",
       "given": {
