@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use prost::Message;
 
 use crate::handoff::HeldAtVersion;
+use crate::plugins::saved_when;
 use crate::pushed_plugins::configure_policies;
 use crate::support::*;
 use proto::msg_answer::{self, Answer};
@@ -1017,6 +1018,56 @@ fn a_replica_is_held_across_a_handoff_and_catches_up_on_relink() {
         let answer = daemon.replace(None);
         assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     });
+}
+
+/// Replicas are not kept, so the link fetches a group's whole log again after a takeover. The
+/// members' places are kept, and a post one of them had read is not told as a new one.
+#[test]
+fn a_takeover_tells_the_plugins_only_the_posts_nobody_here_had_read() {
+    const MANIFEST: &str = "name = \"hearing\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
+    const INIT: &str = r#"
+local heard = {}
+zeno.on("msg.posted", { scope = "all" }, function(ev)
+  heard[#heard + 1] = ev.entry.post.body
+  zeno.store:set("heard", heard)
+end)
+"#;
+    let hearing: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
+    let near = daemon();
+    let mut far =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("hearing", hearing)]);
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    let holding = link(&near, &far, &mut near_log, 1);
+    join(&mut near_control, &named("builder"), "builder", "review");
+    join(&mut far_control, &named("critic"), "critic", "review");
+    let mut say = |body: &str| {
+        expect(&mut near_control, post(&named("builder"), None, &[], body), proto::Outcome::Done);
+    };
+    let heard = |daemon: &Daemon, last: &str| {
+        let saved = saved_when(daemon, "hearing", "the plugin to hear the last post", |saved| {
+            let heard = saved["global"]["heard"].as_array();
+            heard.and_then(|heard| heard.last()).is_some_and(|post| post == last)
+        });
+        saved["global"]["heard"].clone()
+    };
+    for body in ["first", "second", "third"] {
+        say(body);
+        read_once_some_arrive(&mut far_control, &named("critic"));
+    }
+    assert_eq!(heard(&far, "third"), serde_json::json!(["first", "second", "third"]));
+    cut(holding, &mut near_log, &mut far_log, 1);
+    drop((far_control, far_log));
+
+    let answer = far.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    say("meanwhile");
+    join(&mut far.connect(), &named("scout"), "scout", "elsewhere");
+    let _holding = link(&near, &far, &mut near_log, 2);
+    read_once_some_arrive(&mut far.connect(), &named("critic"));
+    say("afterward");
+
+    assert_eq!(heard(&far, "afterward"), serde_json::json!(["meanwhile", "afterward"]));
 }
 
 /// A link stays up while a daemon asks the program that would replace it for its version.
@@ -3516,7 +3567,7 @@ end)
 
 /// What the near daemon's plugin last read of `zeno.holding()`, once `check` holds of it.
 fn near_holding(near: &Daemon, what: &str, check: impl Fn(&[String]) -> bool) -> Vec<String> {
-    let saved = crate::plugins::saved_when(near, "holdings", what, |saved| {
+    let saved = saved_when(near, "holdings", what, |saved| {
         let now: Vec<String> =
             serde_json::from_value(saved["global"]["now"].clone()).unwrap_or_default();
         saved["global"]["changes"].is_number() && check(&now)
