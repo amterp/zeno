@@ -397,21 +397,25 @@ const COUNT: &str = "cmd+j";
 const FAIL: &str = "cmd+shift+f";
 const HANG: &str = "cmd+shift+h";
 
-/// A pane of `test.shell` whose program writes every byte it is sent to a file.
-struct Listening {
-    control: Control,
+/// A pane of a type on a shell, whose program writes every byte it is sent to a file.
+pub(crate) struct Listening {
+    pub(crate) control: Control,
     input: Input,
     heard: std::path::PathBuf,
 }
 
 impl Listening {
     fn made(daemon: &Daemon, text: &str) -> Listening {
+        Listening::of_type(daemon, "test.shell", &serde_json::json!({ "text": text }))
+    }
+
+    pub(crate) fn of_type(daemon: &Daemon, r#type: &str, args: &serde_json::Value) -> Listening {
         let mut control = daemon.connect();
         let heard = daemon.root().join("heard");
         let command = format!("stty raw -echo; echo ready; exec cat > {}", heard.display());
         let made = Create {
-            r#type: Some("test.shell".to_string()),
-            args_json: serde_json::json!({ "text": text }).to_string(),
+            r#type: Some(r#type.to_string()),
+            args_json: args.to_string(),
             command: Some(command),
             ..create("keys", in_new_tab("t1"))
         };
@@ -420,11 +424,11 @@ impl Listening {
         Listening { control, input: Input::connect(daemon.socket_path()), heard }
     }
 
-    fn take(&mut self, chord: &str) {
+    pub(crate) fn take(&mut self, chord: &str) {
         self.input.send("keys", Event::TypeKey(input_event::TypeKey { chord: chord.to_string() }));
     }
 
-    fn press(&mut self, letter: char, action: proto::KeyAction) {
+    pub(crate) fn press(&mut self, letter: char, action: proto::KeyAction) {
         let key = input_event::Key {
             action: action.into(),
             text: letter.to_string(),
@@ -434,17 +438,17 @@ impl Listening {
         self.input.send("keys", Event::Key(key));
     }
 
-    fn until_heard(&self, bytes: &[u8]) {
+    pub(crate) fn until_heard(&self, bytes: &[u8]) {
         let heard = || bytes_in(&self.heard);
         until("the program to hear it", || heard() == bytes, || format!("{:?}", heard()));
     }
 
-    fn until_says(&mut self, text: &str, fault: bool) {
+    pub(crate) fn until_says(&mut self, text: &str, fault: bool) {
         until_says(&mut self.control, Some((text, fault)));
     }
 }
 
-fn until_says(control: &mut Control, expected: Option<(&str, bool)>) {
+pub(crate) fn until_says(control: &mut Control, expected: Option<(&str, bool)>) {
     let expected =
         expected.map(|(text, fault)| proto::TypeNotice { text: text.to_string(), fault });
     until(
@@ -454,7 +458,7 @@ fn until_says(control: &mut Control, expected: Option<(&str, bool)>) {
     );
 }
 
-fn keys_of(control: &mut Control) -> Vec<String> {
+pub(crate) fn keys_of(control: &mut Control) -> Vec<String> {
     record(&snapshot(control), "keys").type_keys.clone()
 }
 

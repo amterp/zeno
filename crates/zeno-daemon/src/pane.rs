@@ -1093,7 +1093,18 @@ impl PaneIo {
         grid: Option<Grid>,
         takeover: bool,
     ) -> Result<(), Refusal> {
-        self.attach_bridge(bridge, grid, takeover, |screen, grid| self.resize_program(screen, grid))
+        self.attach_bridge(bridge, grid, takeover, |screen, grid| {
+            self.resize_program(screen, grid);
+        })?;
+        self.tell_view_its_size();
+        Ok(())
+    }
+
+    /// Not under the pane's lock, which is taken after its view's.
+    fn tell_view_its_size(&self) {
+        if let Some(view) = self.view() {
+            view.resized(self.grid());
+        }
     }
 
     /// Refuses new input once the barrier is queued, so every accepted write drains before
@@ -1184,6 +1195,8 @@ impl PaneIo {
         }
         if grid != self.grid() {
             self.resize_program(&mut screen, grid);
+            drop(screen);
+            self.tell_view_its_size();
         }
     }
 
@@ -1277,6 +1290,7 @@ impl Pane {
     pub(crate) fn give_view(&mut self, view: Option<Arc<View>>) {
         if let (Some(view), PaneBody::Terminal(terminal)) = (&view, &self.body) {
             let _ = terminal.io.view.set(Arc::clone(view));
+            view.resized(terminal.io.grid());
         }
         self.view = view;
     }

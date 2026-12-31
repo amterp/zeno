@@ -5,6 +5,7 @@ use proto::pane_request::Create;
 use proto::session_request::PushedPlugin;
 use serde_json::Value;
 
+use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
 use crate::pushed_plugins::{file, init_lua, pushed};
 use crate::support::*;
@@ -61,4 +62,61 @@ fn a_type_in_a_plugin_makes_a_shell_of_that_type() {
     refused_until(&mut control, "user.gone", "no pane type");
     pushed(&mut control, vec![init_lua("nope(")], &Value::Null);
     refused_until(&mut control, "user.plain", "no pane type");
+}
+
+/// A type that counts how often its key was pressed, and calls its pane by that.
+fn counter(says: &str) -> String {
+    format!(
+        "return {{ content = 'shell', fields = {{ count = {{ type = 'int', default = 0 }} }},
+           title = function(view) return '{says} ' .. view.fields.count end,
+           keys = {{
+             ['cmd+j'] = function(view) view.fields.count = view.fields.count + 1 end,
+             ['cmd+k'] = function(view) view.fields.count = 0 error('Broken in the key.', 0) end,
+             ['cmd+l'] = function(view) view:fail('Not logged in.') end,
+           }} }}"
+    )
+}
+
+fn until_called(pane: &mut Listening, title: &str) {
+    let called = || record(&snapshot(&mut pane.control), "keys").title == title;
+    until(&format!("the pane to be called {title}"), called, ());
+}
+
+#[test]
+fn a_shell_runs_the_lua_of_its_type_and_outlives_its_mistakes() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("counter", &counter("pressed"))]), &Value::Null);
+    make_of_type(&mut control, "first", "user.counter");
+    let mut pane = Listening::of_type(&daemon, "user.counter", &serde_json::json!({}));
+    until_called(&mut pane, "pressed 0");
+    pane.take("cmd+j");
+    pane.take("cmd+j");
+    until_called(&mut pane, "pressed 2");
+
+    pane.take("cmd+k");
+    pane.until_says("Broken in the key.", false);
+    pane.take("cmd+l");
+    pane.until_says("Not logged in.", false);
+    pane.take("cmd+j");
+    until_says(&mut pane.control, None);
+    until_called(&mut pane, "pressed 3");
+
+    pushed(&mut control, with_types(&[("counter", "return {")]), &Value::Null);
+    let broken = || {
+        let notice = record(&snapshot(&mut pane.control), "keys").type_notice.clone();
+        notice.is_some_and(|said| said.fault && said.text.contains("panes/counter.lua:1:"))
+    };
+    until("the pane to say where its file is wrong", broken, ());
+    assert_eq!(keys_of(&mut pane.control), ["cmd+j", "cmd+k", "cmd+l"]);
+    pane.take("cmd+j");
+
+    pushed(&mut control, with_types(&[("counter", &counter("counted"))]), &Value::Null);
+    until_called(&mut pane, "counted 3");
+    until_says(&mut pane.control, None);
+    pane.take("cmd+j");
+    until_called(&mut pane, "counted 4");
+
+    pane.press('b', proto::KeyAction::Press);
+    pane.until_heard(b"b");
 }

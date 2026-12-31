@@ -22,7 +22,11 @@ use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_daemon_proto as proto;
 use zeno_lua::declaration::check_message;
-use zeno_rows::{Frame, Size};
+pub(crate) use zeno_lua::pane_code::{
+    Answer, Behavior, Call, CallEnd, Emitted, Sink, Told, Update,
+};
+use zeno_lua::pane_run::TypeCode;
+use zeno_rows::Size;
 
 use crate::effects::{Reported, Reports};
 use crate::pane_history::{Happened, History, Look};
@@ -42,99 +46,20 @@ pub(crate) trait Code: Debug + Send + Sync {
     fn start(&self, pane: &str, view: ViewHandle) -> Result<Arc<dyn Behavior>, String>;
 }
 
-/// The code running for one pane.
-pub(crate) trait Behavior: Debug + Send + Sync {
-    /// Queues what happened for the code to act on. Never waits, for the code or for anything
-    /// else: it is called with the session's lock held. Calls arrive in the order things happened.
-    fn tell(&self, told: Told);
-}
-
-/// What the code of a type is told.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Told {
-    /// First, at every start: the arguments the pane was made with and the fields as last saved,
-    /// which are empty in a new pane.
-    Open { args: JsonMap, fields: JsonMap, focus: Option<String>, size: Option<Size> },
-    /// The pane's grid has a new size, and its last rows are already laid out in it.
-    Resized(Size),
-    /// A key the type declares was pressed in the pane, or repeated. Spelled as declared, by a
-    /// declaration that a reload may have replaced since.
-    Key { chord: String },
-    /// A method of the type is to run, and its arguments have been checked. The code answers in
-    /// an [`Answer`] with this id.
-    Call { id: u64, call: Call },
-    /// Somebody asked for this call to be canceled. A caller that only stops waiting for its
-    /// answer does not ask. The call still needs an answer.
-    CancelCall { id: u64 },
-    /// Nothing the code sends from here on is used. The pane is closing, or this daemon is handing
-    /// it over.
-    Closing,
-}
-
-/// One call of a method of a pane's type.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Call {
-    pub(crate) method: String,
-    pub(crate) args: JsonMap,
-    /// The pane it was called from.
-    pub(crate) caller: Option<String>,
-    /// The panes whose methods led to this call, the first one first. When this method calls
-    /// another pane it passes them on with its own pane added, so that panes that would call each
-    /// other for ever are stopped.
-    pub(crate) through: Vec<String>,
-}
-
-/// What the code answers a call with.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Answer {
-    /// The id [`Told::Call`] gave it.
-    pub(crate) id: u64,
-    pub(crate) end: CallEnd,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum CallEnd {
-    /// The method returned this.
-    Done(Json),
-    /// The method says that nothing happened, and why.
-    Refused(String),
-    /// Part of what the method does may have happened, and why nobody knows.
-    Unknown(String),
+impl Code for TypeCode {
+    fn start(&self, pane: &str, view: ViewHandle) -> Result<Arc<dyn Behavior>, String> {
+        Ok(Arc::new(TypeCode::start(self, pane, Arc::new(view))))
+    }
 }
 
 /// Takes the end of one call, and the pane's revision then. It may be called with the locks of the
 /// session and the view held, so it only queues.
 pub(crate) type Answered = Box<dyn FnOnce(CallEnd, String) + Send>;
 
-/// Something that happened in the pane, for whoever waits for it.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Emitted {
-    pub(crate) name: String,
-    pub(crate) value: JsonMap,
-}
-
 impl From<Grid> for Size {
     fn from(grid: Grid) -> Size {
         Size { cols: grid.cols, rows: grid.rows }
     }
-}
-
-/// What the code changes in its pane, all of it at once. What is left out stays as it was.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Update {
-    /// Every field, replacing the ones there were.
-    pub(crate) fields: Option<JsonMap>,
-    /// The piece that has the keys.
-    pub(crate) focus: Option<String>,
-    /// Everything the pane shows. Ignored in a pane that holds no rows.
-    pub(crate) frame: Option<Frame>,
-    pub(crate) title: Option<String>,
-    /// What happened, in order. Whoever hears of one reads the fields as this update leaves them.
-    pub(crate) events: Vec<Emitted>,
-    /// The calls that ended. A caller likewise reads the fields as this update leaves them.
-    pub(crate) answers: Vec<Answer>,
-    /// What the type tells the person, until the next key.
-    pub(crate) notice: Option<String>,
 }
 
 /// How the code reaches its pane. It keeps neither the pane nor its view alive.
@@ -144,17 +69,12 @@ pub(crate) struct ViewHandle {
     run: u64,
 }
 
-impl ViewHandle {
-    /// Applies `update` whole. False when the pane has closed or the code was started again or
-    /// stopped since this handle was given to it, and nothing was applied.
-    pub(crate) fn update(&self, update: Update) -> bool {
+impl Sink for ViewHandle {
+    fn update(&self, update: Update) -> bool {
         self.view.upgrade().is_some_and(|view| view.update(self.run, update))
     }
 
-    /// Says in the pane that the code went wrong, until the code next gives rows, or in a pane that
-    /// holds none until it is started again. The rows and the fields stay as they were. False when
-    /// [`ViewHandle::update`] would be.
-    pub(crate) fn failed(&self, why: String) -> bool {
+    fn failed(&self, why: String) -> bool {
         self.view.upgrade().is_some_and(|view| view.failed(self.run, why))
     }
 }
@@ -179,6 +99,8 @@ struct Held {
     fields: JsonMap,
     focus: Option<String>,
     history: History,
+    /// The pane's grid, of a pane that is on one.
+    size: Option<Size>,
     drawing: Drawing,
     /// Why the type is broken.
     fault: Option<String>,
@@ -217,6 +139,7 @@ impl View {
     /// A view with no code running yet.
     pub(crate) fn new(of: ViewOf) -> Arc<View> {
         let persist::PaneType { identity, args, fields, focus } = of.saved;
+        let size = of.screen.as_ref().map(|screen| screen.grid().into());
         Arc::new(View {
             pane: of.pane,
             serial: of.serial,
@@ -229,6 +152,7 @@ impl View {
             held: Mutex::new(Held {
                 fields,
                 focus,
+                size,
                 history: History::new(),
                 drawing: Drawing::default(),
                 fault: None,
@@ -289,7 +213,7 @@ impl View {
                     args: self.args.clone(),
                     fields: held.fields.clone(),
                     focus: held.focus.clone(),
-                    size: self.screen.as_ref().map(|screen| screen.grid().into()),
+                    size: held.size,
                 });
                 held.code = Some(code);
                 log::info(
@@ -601,12 +525,23 @@ impl View {
     }
 }
 
+impl View {
+    /// Hears that the pane's own program is on a grid of another size.
+    pub(crate) fn resized(&self, grid: Grid) {
+        let mut held = self.held();
+        if held.size != Some(grid.into()) {
+            held.tell_resized(grid);
+        }
+    }
+}
+
 impl Held {
     fn said(&self) -> Option<String> {
         self.notice.clone().or_else(|| self.fault.clone())
     }
 
-    fn tell_resized(&self, grid: Grid) {
+    fn tell_resized(&mut self, grid: Grid) {
+        self.size = Some(grid.into());
         if let Some(code) = &self.code {
             code.tell(Told::Resized(grid.into()));
         }

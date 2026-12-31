@@ -222,6 +222,10 @@ on `web` has only step 1, and no `draw`.
 or new panes are sent. A table inside `scratch` that it changed in place and a process it started are not
 undone.
 
+**A type whose `open` fails stops at once**, and its pane says why until the code starts again. Its fields
+may be half set, and any other handler would save them so. A `changed` that fails counts against itself and
+not against the handler that set the field.
+
 ### 4.3 Work that waits
 
 **Only a load, a task or a method may wait.** Starting a load or a task returns at once, so a key that

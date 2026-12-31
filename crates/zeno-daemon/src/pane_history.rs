@@ -122,7 +122,7 @@ impl History {
 
     pub(crate) fn emitted(&mut self, event: Emitted) {
         let number = self.next();
-        let bytes = event.name.len() + event.size_bytes();
+        let bytes = event.name.len() + size_bytes(&event);
         self.events_bytes += bytes;
         self.events.push_back(Kept { number, event, bytes });
         while self.events.len() > EVENTS || self.events_bytes > EVENTS_BYTES {
@@ -176,10 +176,8 @@ impl History {
     }
 }
 
-impl Emitted {
-    fn size_bytes(&self) -> usize {
-        Json::Object(self.value.clone()).to_string().len()
-    }
+fn size_bytes(event: &Emitted) -> usize {
+    Json::Object(event.value.clone()).to_string().len()
 }
 
 #[cfg(test)]

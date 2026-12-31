@@ -13,7 +13,7 @@ use zeno_rows::{Frame, Row};
 
 use crate::pane_types::{PaneType, TypeIdentity};
 use crate::pane_view::{
-    Answer, Behavior, Call, CallEnd, Code, Emitted, JsonMap, Told, Update, ViewHandle,
+    Answer, Behavior, Call, CallEnd, Code, Emitted, JsonMap, Sink as _, Told, Update, ViewHandle,
 };
 
 /// Set in the environment of a debug build's daemon that is to know the types. Set to [`COPY`], it

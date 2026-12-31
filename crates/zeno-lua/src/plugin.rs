@@ -27,7 +27,7 @@ use crate::command::{ActionSpec, CommandSpec};
 use crate::convert::{
     json_to_lua, lua_to_json, lua_to_json_beside, map_to_lua, mark_array, readonly_source,
 };
-use crate::crew::{Crew, Lane, StateId};
+use crate::crew::{Crew, Lane, Seat, StateId};
 use crate::duration;
 use crate::filter::Seen;
 use crate::forward::ForwardChange;
@@ -42,6 +42,7 @@ use crate::host::{
 use crate::instance::{Outbox, Task, Work};
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
+use crate::pane_run::{self, PaneBreakers, PaneShared};
 use crate::plugin_process::{ProcessCallback, ProcessCallbackKind, SpawnHandlers};
 use crate::prompt::{Asking, Asks, MOST_WAITING};
 use crate::sandbox;
@@ -60,6 +61,8 @@ pub(crate) const TURNED_OFF: &str = "the plugin was turned off while this handle
 pub struct Limits {
     pub max_spawns: u32,
     pub memory_bytes: usize,
+    /// What the fields of one pane may take as JSON.
+    pub pane_fields_bytes: usize,
     pub handler_instructions: u64,
     pub init_instructions: u64,
     /// CPU time, measured, and a handler found past it is interrupted at the next hook.
@@ -83,6 +86,7 @@ impl Default for Limits {
         Limits {
             max_spawns: crate::host::DEFAULT_MAX_SPAWNS,
             memory_bytes: 16 * 1024 * 1024,
+            pane_fields_bytes: 64 * 1024,
             handler_instructions: 10_000_000,
             init_instructions: 50_000_000,
             handler_cpu: Duration::from_millis(250),
@@ -286,6 +290,12 @@ impl Env {
 
     pub(crate) fn next_state(&self) -> StateId {
         StateId(self.last_state.fetch_add(1, Ordering::Relaxed) + 1)
+    }
+
+    pub(crate) fn add(&self, id: StateId, seat: Seat) {
+        if let Some(crew) = self.crew.upgrade() {
+            crew.add(id, seat);
+        }
     }
 
     /// Has a state do `task`, unless the runtime is gone.
@@ -599,6 +609,7 @@ pub(crate) struct State {
     /// them runs once and a chain that keeps failing must still stop.
     pub(crate) after_breakers: HashMap<String, Breaker>,
     pub(crate) exec_breakers: HashMap<String, Breaker>,
+    pub(crate) pane_breakers: PaneBreakers,
     pub(crate) execs: HashMap<ExecId, Option<crate::plugin_io::ExecCallback>>,
     pub(crate) counters: crate::diagnostics::Counters,
     pub(crate) process_pane: Option<String>,
@@ -639,13 +650,21 @@ pub(crate) struct State {
     pub(crate) emitted: Vec<Observation>,
 }
 
+impl State {
+    /// The number of the timer made last.
+    pub(crate) fn last_ticker(&self) -> u64 {
+        self.next_ticker
+    }
+}
+
 /// What a Lua state runs of its plugin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
     /// Its `init.lua`, and what that registers.
     Plugin,
     /// The file of a pane type, once, to read what the type declares.
     Types,
+    /// A pane type in one pane.
+    Pane(Arc<PaneShared>),
 }
 
 /// What every state of one plugin is made with.
@@ -796,6 +815,7 @@ impl Shared {
             defaults_declared: false,
             after_breakers: HashMap::new(),
             exec_breakers: HashMap::new(),
+            pane_breakers: PaneBreakers::new(),
             execs: HashMap::new(),
             counters: crate::diagnostics::Counters::default(),
             process_pane: None,
@@ -880,6 +900,35 @@ impl Shared {
 
     pub(crate) fn state_id(&self) -> StateId {
         self.id
+    }
+
+    /// The pane this state runs a type in.
+    pub(crate) fn pane(&self) -> Option<&Arc<PaneShared>> {
+        match &self.role {
+            Role::Pane(pane) => Some(pane),
+            Role::Plugin | Role::Types => None,
+        }
+    }
+
+    /// Does what others would notice. A pane has it done once its handler is kept, so nothing can
+    /// be said of it yet.
+    pub(crate) fn send<T>(
+        self: &Arc<Self>,
+        act: impl FnOnce(&Arc<Shared>) -> T + Send + 'static,
+    ) -> mlua::Result<Option<T>> {
+        match self.pane() {
+            Some(pane) => {
+                pane.note(Box::new(move |shared| drop(act(shared)))).map_err(wrong)?;
+                Ok(None)
+            }
+            None => Ok(Some(act(self))),
+        }
+    }
+
+    /// The name the daemon knows an operation by. Each pane has names of its own, so that two
+    /// panes of a type may call theirs the same.
+    pub(crate) fn operation(&self, name: &str) -> String {
+        self.pane().map_or_else(|| name.to_string(), |pane| format!("{}/{name}", pane.pane))
     }
 
     /// Takes back what the plugin shows for as long as its `init.lua` runs: its cards and its
@@ -1197,6 +1246,14 @@ fn wrong(message: impl std::fmt::Display) -> mlua::Error {
 /// What a call returns when a cap refused it: `nil` and the reason.
 fn refused(lua: &Lua, refused: Refused) -> mlua::Result<MultiValue> {
     Ok(MultiValue::from_vec(vec![Value::Nil, Value::String(lua.create_string(refused.reason)?)]))
+}
+
+/// What a call returns that sent something, for what became of it.
+fn sent(lua: &Lua, sent: Option<Result<(), Refused>>) -> mlua::Result<MultiValue> {
+    match sent {
+        Some(Err(reason)) => refused(lua, reason),
+        Some(Ok(())) | None => Ok(done(Value::Boolean(true))),
+    }
 }
 
 fn done(value: Value) -> MultiValue {
@@ -2929,19 +2986,34 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     crate::pattern::install(&lua, &charge, shared.env.limits().memory_bytes)?;
 
     let raw = raw_table(&lua, shared)?;
-    if shared.role != Role::Plugin {
+    if let Some(pane) = shared.pane() {
+        pane_run::register_view(&lua, &raw, pane)?;
+    }
+    if !matches!(shared.role, Role::Plugin) {
         crate::pane_type::refuse_while_read(&lua, &raw, shared)?;
     }
     let prelude = lua.load(include_str!("prelude.lua")).set_name("=zeno").set_mode(ChunkMode::Text);
-    #[cfg(not(test))]
-    prelude.call::<()>(raw)?;
-    #[cfg(test)]
-    {
-        let (pane_methods, live) = prelude.call::<(Table, Table)>(raw)?;
+    let (pane_methods, live, given) = prelude.call::<(Table, Table, Table)>(&raw)?;
+    if cfg!(test) {
         lua.set_named_registry_value("reference.pane_methods", pane_methods)?;
         lua.set_named_registry_value("reference.live", live)?;
     }
+    if shared.pane().is_some() {
+        let view = lua.load(include_str!("pane_view.lua")).set_name("=zeno");
+        let parts = (raw, given.get::<Function>("readonly")?, given.get::<Function>("call")?);
+        let (view, scratch) = view.set_mode(ChunkMode::Text).call::<(Table, Table)>(parts)?;
+        lua.set_named_registry_value(VIEW, view)?;
+        lua.set_named_registry_value(SCRATCH, scratch)?;
+    }
     Ok(lua)
+}
+
+const VIEW: &str = "pane.view";
+const SCRATCH: &str = "pane.scratch";
+
+/// The `view` a pane's state gives its type's functions, and the table behind `view.scratch`.
+pub(crate) fn view_of(lua: &Lua) -> mlua::Result<(Table, Table)> {
+    Ok((lua.named_registry_value(VIEW)?, lua.named_registry_value(SCRATCH)?))
 }
 
 #[allow(clippy::too_many_lines)]
@@ -2994,6 +3066,77 @@ fn store(
     match shared.kept().set(pane, key, value, others_bytes) {
         Ok(()) => Ok(done(Value::Boolean(true))),
         Err(reason) => refused(lua, reason),
+    }
+}
+
+/// A call of a verb whose arguments have been read.
+struct CallOut {
+    intent: Intent,
+    call: operations::Call,
+    now_ms: u64,
+    /// The call as the plugin wrote it.
+    what: String,
+    operation: String,
+}
+
+impl CallOut {
+    /// Hands the call to the daemon, and says how the work stands and whether it was asked for
+    /// before.
+    fn submit(self, this: &Shared) -> Result<(Operation, bool), String> {
+        let CallOut { intent, call, now_ms, what, operation } = self;
+        let unnamed = call.unnamed;
+        // The runtime answers a repeat itself: only a name that is new, or whose last try
+        // allows another now, reaches the daemon (section 5.4).
+        let calling = {
+            this.state().counters.intents_called += 1;
+            this.kept().operations().calling(&operation, &call.work, now_ms)
+        };
+        let (left, repeat) = match calling {
+            Calling::Reused => {
+                this.state().counters.intents_refused += 1;
+                let refused = crate::host::Called::refused(zeno_verbs::Reason::OperationReused);
+                let mut apart = operations::Operations::default();
+                (apart.called(&operation, call, &refused, now_ms), false)
+            }
+            Calling::Remembered => {
+                let mut kept = this.kept();
+                kept.operations_mut().repeated_by(&operation, call.watch);
+                let Some(known) = kept.operations().get(&operation) else {
+                    return Err(format!("{what}: the operation was forgotten mid-call"));
+                };
+                (known.clone(), true)
+            }
+            Calling::Submit => {
+                let called = this.env.host().call(this.identity(), &operation, intent);
+                let mut fields = BTreeMap::from([
+                    ("intent".to_string(), call.work.verb.as_str().to_string()),
+                    ("operation".to_string(), operation.clone()),
+                ]);
+                if let Some(pane) = &call.pane {
+                    fields.insert("pane".to_string(), pane.clone());
+                }
+                if let Some(submission) = called.submission {
+                    fields.insert("submission".to_string(), submission.to_string());
+                }
+                if let Some(ending) = &called.ending {
+                    fields.insert("outcome".to_string(), ending.outcome.as_str().to_string());
+                }
+                this.log(LogLevel::Info, "plugin.intent", fields);
+                this.state().counters.intents_refused += u64::from(called.submission.is_none());
+                let mut kept = this.kept();
+                (kept.operations_mut().called(&operation, call, &called, now_ms), false)
+            }
+        };
+        // A remembered retry or an immediate refusal may have no ending event to arm it.
+        if calling != Calling::Reused
+            && !unnamed
+            && let Some(at_ms) = left.retry_at_ms.filter(|at_ms| *at_ms > now_ms)
+            && let Some(run) = &left.watch
+            && let Some(watch) = this.state().watches.get_mut(run.watch)
+        {
+            watch.retry_at(run.pane.clone(), at_ms);
+        }
+        Ok((left, repeat))
     }
 }
 
@@ -3867,66 +4010,21 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 unnamed,
                 watch: this.state().running_watch.clone(),
             };
-            // The runtime answers a repeat itself: only a name that is new, or whose last try
-            // allows another now, reaches the daemon (section 5.4).
-            let calling = {
-                this.state().counters.intents_called += 1;
-                this.kept().operations().calling(&operation, &call.work, now_ms)
+            let out =
+                CallOut { intent, call, now_ms, what, operation: this.operation(&operation) };
+            let Some(submitted) = this.send(move |this| out.submit(this))? else {
+                let intent = lua.create_table()?;
+                intent.set("operation", operation)?;
+                return Ok((intent, false, true));
             };
-            let (left, repeat) = match calling {
-                Calling::Reused => {
-                    this.state().counters.intents_refused += 1;
-                    let refused =
-                        crate::host::Called::refused(zeno_verbs::Reason::OperationReused);
-                    let mut apart = operations::Operations::default();
-                    (apart.called(&operation, call, &refused, now_ms), false)
-                }
-                Calling::Remembered => {
-                    let mut kept = this.kept();
-                    kept.operations_mut().repeated_by(&operation, call.watch);
-                    let Some(known) = kept.operations().get(&operation) else {
-                        return Err(wrong(format!("{what}: the operation was forgotten mid-call")));
-                    };
-                    (known.clone(), true)
-                }
-                Calling::Submit => {
-                    let called = this.env.host().call(this.identity(), &operation, intent);
-                    let mut fields = BTreeMap::from([
-                        ("intent".to_string(), call.work.verb.as_str().to_string()),
-                        ("operation".to_string(), operation.clone()),
-                    ]);
-                    if let Some(pane) = &call.pane {
-                        fields.insert("pane".to_string(), pane.clone());
-                    }
-                    if let Some(submission) = called.submission {
-                        fields.insert("submission".to_string(), submission.to_string());
-                    }
-                    if let Some(ending) = &called.ending {
-                        fields.insert("outcome".to_string(), ending.outcome.as_str().to_string());
-                    }
-                    this.log(LogLevel::Info, "plugin.intent", fields);
-                    this.state().counters.intents_refused +=
-                        u64::from(called.submission.is_none());
-                    let mut kept = this.kept();
-                    (kept.operations_mut().called(&operation, call, &called, now_ms), false)
-                }
-            };
-            // A remembered retry or an immediate refusal may have no ending event to arm it.
-            if calling != Calling::Reused
-                && !unnamed
-                && let Some(at_ms) = left.retry_at_ms.filter(|at_ms| *at_ms > now_ms)
-                && let Some(run) = &left.watch
-                && let Some(watch) = this.state().watches.get_mut(run.watch)
-            {
-                watch.retry_at(run.pane.clone(), at_ms);
-            }
+            let (left, repeat) = submitted.map_err(wrong)?;
             let awaited = left.submission.filter(|_| awaits && left.ending.is_none());
             if let Some(submission) = awaited
                 && let Some(suspending) = &mut this.state().suspending
             {
                 suspending.awaited = Some((operation.clone(), submission));
             }
-            Ok((intent_table(lua, &operation, &left, repeat)?, awaited.is_some()))
+            Ok((intent_table(lua, &operation, &left, repeat)?, awaited.is_some(), false))
         })?,
     )?;
 
@@ -3935,7 +4033,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "cancel_operation",
         located(lua, move |_, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
-            this.env.host().cancel(this.identity(), &operation);
+            let operation = this.operation(&operation);
+            this.send(move |this| this.env.host().cancel(this.identity(), &operation))?;
             Ok(())
         })?,
     )?;
@@ -3950,15 +4049,15 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             let name = name.to_str()?.to_string();
             let data_json = json_arg(what, &data)?.to_string();
-            let sent = if name.is_empty()
+            if name.is_empty()
                 || name.len() > zeno_core::canvas::MAX_EVENT_NAME_BYTES
                 || data_json.len() > zeno_core::canvas::MAX_EVENT_DATA_BYTES
             {
-                Err(zeno_verbs::Reason::Invalid)
-            } else {
-                this.env.host().emit_canvas(&pane, name, data_json)
-            };
-            done_or_reason(lua, sent)
+                return done_or_reason(lua, Err(zeno_verbs::Reason::Invalid));
+            }
+            let sent =
+                this.send(move |this| this.env.host().emit_canvas(&pane, name, data_json))?;
+            done_or_reason(lua, sent.unwrap_or(Ok(())))
         })?,
     )?;
 
@@ -3967,7 +4066,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         raw.set(
             format!("canvas_{}", step.as_str()),
             located(lua, move |lua, pane: String| {
-                done_or_reason(lua, this.env.host().navigate_canvas(&pane, step))
+                let sent = this.send(move |this| this.env.host().navigate_canvas(&pane, step))?;
+                done_or_reason(lua, sent.unwrap_or(Ok(())))
             })?,
         )?;
     }
@@ -3979,11 +4079,11 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let Value::String(url) = url else {
                 return Err(wrong("zeno.open_url: expected a URL string"));
             };
-            let opened = match url.to_str() {
-                Ok(url) => this.env.host().open_url(this.identity(), &url),
-                Err(_) => Err(zeno_verbs::Reason::Invalid),
+            let Ok(url) = url.to_str().map(|url| url.to_string()) else {
+                return done_or_reason(lua, Err(zeno_verbs::Reason::Invalid));
             };
-            done_or_reason(lua, opened)
+            let sent = this.send(move |this| this.env.host().open_url(this.identity(), &url))?;
+            done_or_reason(lua, sent.unwrap_or(Ok(())))
         })?,
     )?;
 
@@ -4211,6 +4311,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "forget_operation",
         located(lua, move |_, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
+            let operation = this.operation(&operation);
             this.env.host().forget(this.identity(), &operation);
             let mut kept = this.kept();
             if kept.operations().get(&operation).is_some() {
@@ -4224,7 +4325,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "intent",
         located(lua, move |lua, (what, operation): (String, Value)| {
-            let operation = operation_arg(&what, &operation)?;
+            let name = operation_arg(&what, &operation)?;
+            let operation = this.operation(&name);
             let remembered = this.kept().operations().get(&operation).cloned();
             let read = || this.env.host().read(this.identity(), &operation);
             let known = match remembered {
@@ -4243,7 +4345,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 None => read().map(Operation::from_bound),
             };
             match known {
-                Some(known) => Ok(Value::Table(intent_table(lua, &operation, &known, true)?)),
+                Some(known) => Ok(Value::Table(intent_table(lua, &name, &known, true)?)),
                 None => Ok(Value::Nil),
             }
         })?,
@@ -4427,34 +4529,31 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 if let Err(reason) = caps::check(&publication) {
                     return refused(lua, reason);
                 }
-                let before = {
-                    let others_bytes = this.state().others_bytes;
-                    let mut kept = this.kept();
-                    let before = kept.records().to_vec();
-                    let value = if durable { value } else { None };
-                    if let Err(reason) = kept.keep_record(
-                        &namespace,
-                        &key,
-                        pane.as_deref(),
-                        value,
-                        set_at_ms,
-                        others_bytes,
-                    ) {
-                        return refused(lua, reason);
-                    }
-                    before
-                };
-                match this.publish(publication) {
-                    Ok(()) => Ok(done(Value::Boolean(true))),
-                    Err(reason) => {
+                let published = this.send(move |this| {
+                    let before = {
+                        let others_bytes = this.state().others_bytes;
+                        let mut kept = this.kept();
+                        let before = kept.records().to_vec();
+                        let value = if durable { value } else { None };
+                        kept.keep_record(
+                            &namespace,
+                            &key,
+                            pane.as_deref(),
+                            value,
+                            set_at_ms,
+                            others_bytes,
+                        )?;
+                        before
+                    };
+                    this.publish(publication).inspect_err(|_| {
                         // A record the host refused is not one to publish again after a restart.
                         let mut kept = this.kept();
                         if kept.records() != before {
                             kept.restore_records(before);
                         }
-                        refused(lua, reason)
-                    }
-                }
+                    })
+                })?;
+                sent(lua, published)
             },
         )?,
     )?;
@@ -4476,11 +4575,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 Some(decoration)
             };
             let publication = Publication::Decoration { pane, key, decoration };
-            let published = caps::check(&publication).and_then(|()| this.publish(publication));
-            match published {
-                Ok(()) => Ok(done(Value::Boolean(true))),
-                Err(reason) => refused(lua, reason),
+            if let Err(reason) = caps::check(&publication) {
+                return refused(lua, reason);
             }
+            sent(lua, this.send(move |this| this.publish(publication))?)
         })?,
     )?;
 
@@ -4492,10 +4590,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
                 return Err(wrong(format!("{what}: a tag is one line of 1 to 64 bytes")));
             }
-            match this.publish(Publication::Tag { pane, name, on }) {
-                Ok(()) => Ok(done(Value::Boolean(true))),
-                Err(reason) => refused(lua, reason),
-            }
+            let tag = Publication::Tag { pane, name, on };
+            sent(lua, this.send(move |this| this.publish(tag))?)
         })?,
     )?;
 
@@ -4532,19 +4628,16 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     value: value.clone(),
                     at_ms,
                 };
-                let published = caps::check(&publication).and_then(|()| this.publish(publication));
-                match published {
-                    Ok(()) => {
-                        this.state().emitted.push(observation.plugin_event(
-                            this.id().as_str(),
-                            &namespace,
-                            &name,
-                            value,
-                        ));
-                        Ok(done(Value::Boolean(true)))
-                    }
-                    Err(reason) => refused(lua, reason),
+                if let Err(reason) = caps::check(&publication) {
+                    return refused(lua, reason);
                 }
+                let event = observation.plugin_event(this.id().as_str(), &namespace, &name, value);
+                let published = this.send(move |this| {
+                    this.publish(publication)?;
+                    this.state().emitted.push(event);
+                    Ok(())
+                })?;
+                sent(lua, published)
             },
         )?,
     )?;

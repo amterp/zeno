@@ -104,13 +104,13 @@ impl Types {
             refused: BTreeMap::new(),
             listed: true,
         };
-        for PluginType { name, plugin, read, plugin_runs } in found {
+        for PluginType { name, plugin, read, code, plugin_runs } in found {
             let identity = TypeIdentity { name, source: plugin.source };
             match read {
                 Ok(read) => types.of_plugins.push(PaneType {
                     identity,
                     declaration: read.declaration,
-                    code: None,
+                    code: code.map(|code| code as Arc<dyn Code>),
                     broken: None,
                 }),
                 Err(why) => {
@@ -283,6 +283,7 @@ mod tests {
             read: read
                 .map(|declaration| TypeRead { declaration, runs_code: true })
                 .map_err(str::to_string),
+            code: None,
             plugin_runs,
         }
     }

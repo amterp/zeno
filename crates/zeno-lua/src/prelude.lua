@@ -50,17 +50,18 @@ string.dump = nil
 print = raw.print
 require = raw.require
 
-local function readonly(value, what)
+-- `hint` says what to do instead.
+local function readonly(value, what, hint)
   if type_(value) ~= "table" then return value end
   return setmetatable_({}, {
     [readonly_source] = value,
-    __index = function(_, key) return readonly(value[key], what) end,
-    __newindex = function() error_(what .. " is read-only", 2) end,
+    __index = function(_, key) return readonly(value[key], what, hint) end,
+    __newindex = function() error_(what .. " is read-only" .. (hint or ""), 2) end,
     __len = function() return #value end,
     __pairs = function()
       return function(_, key)
         local following, held = next_(value, key)
-        return following, readonly(held, what)
+        return following, readonly(held, what, hint)
       end
     end,
     __metatable = false,
@@ -138,8 +139,17 @@ end
 -- Calls a verb. One called with `await` in flight suspends the handler here, and the runtime
 -- resumes it with the intent as it ended.
 local function call(name, pane, opts)
-  local intent, waits = raw.call(name, pane, opts)
+  local intent, waits, later = raw.call(name, pane, opts)
   if waits then return yield_() end
+  if later then
+    return setmetatable_(intent, {
+      __index = function(_, key)
+        error_("a call in a pane goes out once the handler has ended, so its `" .. tostring(key)
+          .. "` is not known here: listen for `intent.ended`", 2)
+      end,
+      __metatable = false,
+    })
+  end
   return intent
 end
 
@@ -823,4 +833,5 @@ ui = {
   end,
 }
 
-return pane_methods, live
+-- The last one is what `pane_view.lua` is built with.
+return pane_methods, live, { readonly = readonly, call = call }

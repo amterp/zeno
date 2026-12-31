@@ -640,6 +640,43 @@ with it, and the keys are the shell's again.
 
 Only `content = "shell"` is taken so far. A type that asks for `rows` or `web` is refused by that name.
 
+#### What a type does in its pane
+
+**Each pane whose type has code or fields has a Lua state of its own**, made when the pane opens and ended when
+it closes, when its plugin is loaded again, and when the type's file changes. Two panes of one type share the
+plugin's store and nothing else. `view` is the first argument of every function of the type:
+
+| | |
+|---|---|
+| `view.fields` | What the pane saves, by the names and types that `fields` declares. Reading or setting another name raises. A value read from it is read-only, so a list is assigned whole. Setting nil puts the default back. |
+| `view.scratch` | A table for anything that can be made again. |
+| `view.focus` | The id of the piece that has the keys. |
+| `view.pane`, `view.size` | The pane's id, and its `cols` and `rows`. |
+| `view:emit(name, value)` | Sends one of the type's `events`, whose value is checked against what it declares. |
+| `view:close()` | Closes the pane. |
+| `view:fail(message)` | Ends the handler and tells the person why, until the next key. It is not a fault of the type. |
+
+`open(view, args)` runs first. The fields hold what the pane saved, or their defaults in a new pane. A saved value
+that no longer fits its field goes back to the default, and `plugin.pane.fields_dropped` in the log names it. A
+function in `keys` runs when its key is pressed. After any of them `changed[field](view)` runs for each field
+that has a new value, but not for what `open` set, and again for what `changed` itself set, up to eight times.
+Then `title(view)` gives the pane's title. It may read and not change anything.
+
+**A handler and all that follows from it are kept or undone together.** What it sends goes out only once it has
+ended well: its events, `zeno.emit`, records, tags, decorations, and every verb. If any of it raises, the
+fields, the focus and the entries of `scratch` go back to what they were, and nothing is sent. The plugin's store,
+the log, and a table inside `scratch` that was changed in place are not undone.
+
+So a verb called in a pane returns only its `operation`. The daemon has not seen the call yet, so reading
+`submission` or `outcome` raises and says so. An operation's name belongs to the pane: two panes of a type may
+use the same one.
+
+**A failure is said in the pane.** One in a key's function shows until the next key. If `open` fails, by
+`view:fail` too, the type stops at once, because its fields may be half set. A function that keeps failing is turned
+off by the circuit breaker (section 7.3) and the others run on. `changed` and `title` have breakers of their own.
+Both stay on screen until the code starts again. The budgets of section 7.2 hold for each pane by itself, and a
+pane's fields may take 64 KiB as JSON.
+
 ## HTML canvas events
 
 Lua API 0.8 adds `zeno.canvas.emit(pane, event, data)` to update an open HTML page. Pass a pane

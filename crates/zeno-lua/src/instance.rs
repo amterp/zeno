@@ -27,6 +27,8 @@ use crate::host::{
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
+use crate::pane_code::Told;
+use crate::pane_run::{self, PaneRun};
 use crate::pane_type::TypeRead;
 use crate::plugin::{
     self, Env, HandlerWorld, Newest, Phase, PluginParts, Role, Settled, Shared, Suspending,
@@ -211,6 +213,8 @@ pub(crate) enum Task {
     Resume,
     /// Has the runtime end this ephemeral plugin, once the work before this is done.
     End,
+    /// Something happened to the pane this state runs a type in.
+    Pane(Told),
 }
 
 /// A run of an action, a command, a link preview or a script, which its instance tells the end
@@ -362,7 +366,7 @@ impl Parked {
 
 /// Which of a plugin's handlers a call is, to find its breaker and to name it in the log.
 #[derive(Clone)]
-enum Handler {
+pub(crate) enum Handler {
     Listener(usize, Option<Arc<zeno_api::Pane>>, Option<String>),
     Watch(usize),
     Ticker {
@@ -382,10 +386,54 @@ enum Handler {
     LinkLoader(usize),
     /// A chunk run once by [`Runtime::start_eval`].
     Eval,
+    /// A function of a pane's type, named as its file names it.
+    Pane {
+        label: String,
+        at: String,
+    },
+}
+
+/// Why a step of a handler did not go through.
+pub(crate) enum Fault {
+    /// The handler said that it could not do its work, with `view:fail`.
+    Meant(String),
+    Raised {
+        /// Which limit it passed, or `error`.
+        limit: &'static str,
+        error: String,
+        raised: Option<mlua::Error>,
+    },
+    /// The state does no more work, and whoever has to know has been told.
+    Over(String),
+}
+
+impl Fault {
+    pub(crate) fn raised(error: mlua::Error) -> Fault {
+        Fault::Raised { limit: "error", error: describe(&error), raised: Some(error) }
+    }
+
+    pub(crate) fn wrong(error: String) -> Fault {
+        Fault::Raised { limit: "error", error, raised: None }
+    }
+
+    /// What to tell the person of it.
+    pub(crate) fn said(&self) -> Option<String> {
+        match self {
+            Fault::Meant(said) => Some(said.clone()),
+            Fault::Raised { error, .. } => Some(error.clone()),
+            Fault::Over(_) => None,
+        }
+    }
+
+    fn into_text(self) -> String {
+        match self {
+            Fault::Meant(text) | Fault::Over(text) | Fault::Raised { error: text, .. } => text,
+        }
+    }
 }
 
 impl Handler {
-    fn breaker<'a>(&self, state: &'a mut plugin::State) -> Option<&'a mut Breaker> {
+    pub(crate) fn breaker<'a>(&self, state: &'a mut plugin::State) -> Option<&'a mut Breaker> {
         Some(match self {
             Self::Listener(i, ..) => &mut state.listeners.get_mut(*i)?.breaker,
             Self::Watch(i) => &mut state.watches.get_mut(*i)?.breaker,
@@ -397,6 +445,7 @@ impl Handler {
             Self::Process { kind, at, .. } => {
                 state.process_breakers.entry((*kind, at.clone())).or_default()
             }
+            Self::Pane { label, .. } => state.pane_breakers.entry(label.clone()).or_default(),
             // Run once, so there is nothing to stop running.
             Self::Eval => return None,
         })
@@ -424,7 +473,7 @@ impl Handler {
                 let loader = state.link_loaders.get(*i)?;
                 (format!("link rule \"{}\" preview", loader.rule), loader.at.clone())
             }
-            Self::Ticker { label, at } => (label.clone(), at.clone()),
+            Self::Ticker { label, at } | Self::Pane { label, at } => (label.clone(), at.clone()),
             Self::Exec { at } => ("zeno.exec on_exit".to_owned(), at.clone()),
             Self::Process { kind, at, .. } => (kind.label().to_owned(), at.clone()),
             Self::Eval => return None,
@@ -453,6 +502,14 @@ impl Handler {
             Self::Ticker { .. } => "a timer",
             Self::Exec { .. } => "an exec callback",
             Self::Process { .. } => "a process callback",
+            Self::Pane { .. } => "a function of the pane's type",
+        }
+    }
+
+    pub(crate) fn label(&self) -> Option<&str> {
+        match self {
+            Self::Ticker { label, .. } | Self::Pane { label, .. } => Some(label),
+            _ => None,
         }
     }
 
@@ -591,9 +648,11 @@ pub(crate) struct LoadFailed {
 }
 
 pub struct Instance {
-    env: Arc<Env>,
-    lua: Lua,
-    shared: Arc<Shared>,
+    pub(crate) env: Arc<Env>,
+    pub(crate) lua: Lua,
+    pub(crate) shared: Arc<Shared>,
+    /// The type at work, in a state that runs one in a pane.
+    pub(crate) pane: Option<PaneRun>,
     /// Durable timers whose handler has failed and is being tried again.
     firing: HashMap<String, Firing>,
     /// Durable timers that are due and cannot be delivered yet: their pane is closed, or the
@@ -631,6 +690,7 @@ impl Instance {
             env: Arc::clone(&shared.env),
             lua,
             shared,
+            pane: None,
             firing: HashMap::new(),
             waiting: HashMap::new(),
             parked: Vec::new(),
@@ -642,6 +702,11 @@ impl Instance {
             linked_batch: None,
             local_fact_reports: Vec::new(),
         }
+    }
+
+    /// The state of one pane, whose type's file has run in `lua`.
+    pub(crate) fn of_pane(lua: Lua, shared: Arc<Shared>, run: PaneRun) -> Instance {
+        Instance { pane: Some(run), ..Instance::new(lua, shared) }
     }
 
     /// Makes the state and runs its `init.lua`.
@@ -756,7 +821,7 @@ impl Instance {
     /// Does one piece of work, with the newest settings.
     pub fn perform(&mut self, work: Work) {
         if self.is_over() {
-            return;
+            return self.end_pane();
         }
         self.emitted = 0;
         self.chain = 0;
@@ -807,6 +872,15 @@ impl Instance {
             }
             Task::Resume => self.resume(),
             Task::End => self.env.outbox.put(Outgoing::End { state: self.shared.state_id() }),
+            Task::Pane(told) => self.pane_told(told),
+        }
+    }
+
+    /// Ends what a pane's code left running, once the pane has no use for it. A plugin's is ended
+    /// by the runtime.
+    fn end_pane(&mut self) {
+        if self.pane.is_some() {
+            self.cancel_io("cancelled");
         }
     }
 
@@ -839,7 +913,7 @@ impl Instance {
     pub fn panicked(&mut self) {
         // Not a panic: the state ended its work by unwinding, and another stands in its place.
         if self.shared.gate.is_left_behind() {
-            return;
+            return self.end_pane();
         }
         self.env.interrupts().ran(self.shared.born());
         if self.stop_all_work("Zeno failed while running it".to_string()) {
@@ -854,11 +928,10 @@ impl Instance {
                     ("check", "a bug in Zeno: the panic is logged just before this. The plugin is stopped until it is reloaded".to_string()),
                 ]),
             );
-            self.env.outbox.put(Outgoing::Stopped {
-                state: self.shared.state_id(),
-                what: "it stopped".to_string(),
-                detail: "Zeno failed while running it, which is a bug in Zeno.".to_string(),
-            });
+            self.say_stopped(
+                "it stopped".to_string(),
+                "Zeno failed while running it, which is a bug in Zeno.".to_string(),
+            );
         }
         self.env.outbox.put(Outgoing::LostRuns { state: self.shared.state_id() });
     }
@@ -1258,7 +1331,7 @@ impl Instance {
     }
 
     /// Leaves what a handler emitted for the other plugins.
-    fn emit(&mut self, events: Vec<Observation>) {
+    pub(crate) fn emit(&mut self, events: Vec<Observation>) {
         for observation in events {
             if self.chain >= LONGEST_CHAIN || self.emitted >= EVENTS_PER_WORK {
                 self.rate_limited(
@@ -1509,7 +1582,7 @@ impl Instance {
         }
     }
 
-    fn mark_dirty(&self) {
+    pub(crate) fn mark_dirty(&self) {
         let mut kept = self.shared.kept();
         if kept.dirty_since.is_none() && kept.is_dirty() {
             kept.dirty_since = Some(self.env.clock.monotonic());
@@ -1525,7 +1598,7 @@ impl Instance {
     }
 
     /// Takes back all the plugin does because of `why`. False when it had stopped already.
-    fn stop_all_work(&mut self, why: String) -> bool {
+    pub(crate) fn stop_all_work(&mut self, why: String) -> bool {
         self.cancel_io("cancelled");
         {
             let mut state = self.shared.state();
@@ -1546,7 +1619,9 @@ impl Instance {
             }
             state.emitted.clear();
         }
-        self.shared.withdraw();
+        if matches!(self.shared.role, Role::Plugin) {
+            self.shared.withdraw();
+        }
         for run in self.unpark_intents() {
             self.finished(run, Ran::failed(1, GONE_WHILE_WAITING));
         }
@@ -1575,11 +1650,23 @@ impl Instance {
                 ),
             ]),
         );
-        self.env.outbox.put(Outgoing::Stopped {
-            state: self.shared.state_id(),
-            what: "it ran out of memory".to_string(),
-            detail: format!("It used all {limit_mib} MiB of memory a plugin may."),
-        });
+        self.say_stopped(
+            "it ran out of memory".to_string(),
+            format!("It used all {limit_mib} MiB of memory a plugin may."),
+        );
+    }
+
+    /// Tells the person that some or all of the state's work has stopped: in its pane, or through
+    /// the runtime.
+    fn say_stopped(&self, what: String, detail: String) {
+        match self.shared.pane() {
+            Some(pane) => drop(pane.sink.failed(detail)),
+            None => self.env.outbox.put(Outgoing::Stopped {
+                state: self.shared.state_id(),
+                what,
+                detail,
+            }),
+        }
     }
 
     /// Runs one handler under its budget, and settles what it left: its breaker, its store,
@@ -1631,10 +1718,19 @@ impl Instance {
         suspending: Option<Suspending>,
         step: impl FnOnce() -> mlua::Result<MultiValue>,
     ) -> Result<MultiValue, String> {
+        self.run_step(handler, suspending, step).map_err(Fault::into_text)
+    }
+
+    pub(crate) fn run_step(
+        &mut self,
+        handler: &Handler,
+        suspending: Option<Suspending>,
+        step: impl FnOnce() -> mlua::Result<MultiValue>,
+    ) -> Result<MultiValue, Fault> {
         let shared = Arc::clone(&self.shared);
         let interrupts = self.env.interrupts();
         if shared.is_interrupted() {
-            return Err(plugin::TURNED_OFF.to_string());
+            return Err(Fault::Over(plugin::TURNED_OFF.to_string()));
         }
         let withheld = suspending.as_ref().and_then(|run| run.withholds_error);
         self.begin_handler(handler, suspending);
@@ -1667,7 +1763,10 @@ impl Instance {
         self.emit(emitted);
         // Turned off, not broken: the handler is not charged a failure.
         if shared.is_interrupted() {
-            return Err(plugin::TURNED_OFF.to_string());
+            return Err(Fault::Over(plugin::TURNED_OFF.to_string()));
+        }
+        if let Some(said) = result.as_ref().err().and_then(pane_run::meant) {
+            return Err(Fault::Meant(said));
         }
 
         let lua_error = result.as_ref().err().filter(|_| withheld.is_none());
@@ -1677,7 +1776,7 @@ impl Instance {
             state.counters.error(self.env.clock.now_ms(), &label, "not enough memory", lua_error);
             drop(state);
             self.stop_for_memory();
-            return Err("not enough memory".to_string());
+            return Err(Fault::Over("not enough memory".to_string()));
         }
         let limits = self.env.limits();
         let late = cpu > limits.handler_cpu;
@@ -1696,8 +1795,14 @@ impl Instance {
             (Ok(_), false) => None,
         });
         // A preview's step that ends well may only be waiting, or may have returned a bad card.
-        // Its breaker hears of a success once the run has ended.
-        if failure.is_some() || !matches!(handler, Handler::LinkLoader(_)) {
+        // Its breaker hears of a success once the run has ended, and a pane's once all that
+        // followed from the handler has.
+        let settles_later = match handler {
+            Handler::Pane { .. } => true,
+            Handler::LinkLoader(_) => failure.is_none(),
+            _ => false,
+        };
+        if !settles_later {
             self.settle_breaker(handler, failure.as_ref(), lua_error, now);
         }
 
@@ -1710,9 +1815,13 @@ impl Instance {
         self.mark_dirty();
 
         match (failure, result) {
-            (Some((_, error)), _) => Err(error),
-            (None, Err(error)) => Err(describe(&error)),
-            (None, Ok(_)) if schedule_lost => Err("could not save the schedule".to_string()),
+            (Some((limit, error)), result) => {
+                Err(Fault::Raised { limit, error, raised: result.err() })
+            }
+            (None, Err(error)) => Err(Fault::raised(error)),
+            (None, Ok(_)) if schedule_lost => {
+                Err(Fault::wrong("could not save the schedule".to_string()))
+            }
             (None, Ok(values)) => Ok(values),
         }
     }
@@ -1748,7 +1857,7 @@ impl Instance {
         }
     }
 
-    fn settle_breaker(
+    pub(crate) fn settle_breaker(
         &mut self,
         handler: &Handler,
         failure: Option<&(&str, String)>,
@@ -1803,7 +1912,9 @@ impl Instance {
             self.env.log(LogLevel::Warn, event, common(extra));
         }
         if newly_disabled {
-            self.env.host().retire_overlays(&self.shared.overlay_owner);
+            if self.pane.is_none() {
+                self.env.host().retire_overlays(&self.shared.overlay_owner);
+            }
             self.env.log(
                 LogLevel::Error,
                 "plugin.handler.disabled",
@@ -1813,13 +1924,10 @@ impl Instance {
                     ("check", "the handler is off until the plugin is reloaded; fix the error it names first".to_string()),
                 ]),
             );
-            self.env.outbox.put(Outgoing::Stopped {
-                state: self.shared.state_id(),
-                what: format!("{} stopped", handler.kind()),
-                detail: format!(
-                    "`{label}` at `{at}` failed {failures} times. Last error: `{error}`."
-                ),
-            });
+            self.say_stopped(
+                format!("{} stopped", handler.kind()),
+                format!("`{label}` at `{at}` failed {failures} times. Last error: `{error}`."),
+            );
         }
     }
 
@@ -1859,6 +1967,10 @@ impl Instance {
         }
         if let Some(at_ms) = state.watches.iter().filter_map(Watch::next_due_at_ms).min() {
             consider(At::Wall(at_ms), Due::Watches);
+        }
+        // The plugin's own state runs what `zeno.schedule` keeps.
+        if self.pane.is_some() {
+            return;
         }
         for timer in kept.timers() {
             let generation = state.generations.get(&timer.key).copied();

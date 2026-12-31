@@ -13,6 +13,7 @@ mlua.workspace = true
 zeno-api.workspace = true
 zeno-core.workspace = true
 zeno-msg.workspace = true
+zeno-rows.workspace = true
 zeno-verbs.workspace = true
 prost.workspace = true
 prost-reflect.workspace = true

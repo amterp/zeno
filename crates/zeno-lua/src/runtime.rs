@@ -31,6 +31,7 @@ use crate::instance::{
     Task, TypesRead, Work, save_now,
 };
 use crate::loader::{Layer, PluginSource};
+use crate::pane_run::TypeCode;
 use crate::pane_type::{self, TypeRead};
 use crate::plugin::{self, Captured, Env, Interrupts, Limits, Settled, Shared};
 use crate::prompt::Prompt;
@@ -486,13 +487,15 @@ const PAUSE_WITHIN: Duration = Duration::from_secs(5);
 const STOP_WITHIN: Duration = Duration::from_secs(2);
 
 /// A pane type that a file in a plugin's `panes/` defines.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct PluginType {
     /// The plugin's name and the type's: `files.browser`.
     pub name: String,
     pub plugin: PluginIdentity,
     /// What it says about itself, or why no pane can run it.
     pub read: Result<TypeRead, String>,
+    /// What runs in each of its panes. The same one until its plugin is loaded again.
+    pub code: Option<Arc<TypeCode>>,
     /// Whether the plugin runs, so that a type which cannot be read has a mistake in its own file.
     pub plugin_runs: bool,
 }
@@ -531,6 +534,8 @@ struct Slot {
     loaded: Option<Loaded>,
     /// What its pane types say about themselves. None until they have been read.
     types: Option<TypesRead>,
+    /// The code of those that have some.
+    codes: BTreeMap<String, Arc<TypeCode>>,
     link_rule_problem: Option<String>,
 }
 
@@ -542,6 +547,17 @@ impl Slot {
     fn keeps_under(&self, plugin: &PluginIdentity) -> bool {
         self.loaded.as_ref().is_some_and(|loaded| loaded.shared.kept_as == *plugin)
     }
+}
+
+/// What runs in the panes of those of `types` that have code.
+fn codes_of(plugin: Option<&Loaded>, types: &TypesRead) -> BTreeMap<String, Arc<TypeCode>> {
+    let Some(Loaded { shared, .. }) = plugin else { return BTreeMap::new() };
+    let runs = types.iter().filter_map(|(name, read)| {
+        let read = read.as_ref().ok().filter(|read| read.runs_code)?;
+        let code = TypeCode::new(shared, name, read.declaration.clone());
+        Some((name.clone(), Arc::new(code)))
+    });
+    runs.collect()
 }
 
 /// Told the plugin about to load, and none once its load is over.
@@ -1559,6 +1575,7 @@ impl Runtime {
                         slot.loaded.as_ref().is_some_and(|loaded| loaded.id == state)
                     };
                     if let Some(slot) = self.slots.iter_mut().find(holds) {
+                        slot.codes = codes_of(slot.loaded.as_ref(), &types);
                         slot.types = Some(types);
                         self.types_revision += 1;
                     }
@@ -1621,6 +1638,7 @@ impl Runtime {
                 types.push(PluginType {
                     name: format!("{plugin}.{name}"),
                     plugin: slot.source.identity(),
+                    code: slot.codes.get(name).filter(|_| read.is_ok()).cloned(),
                     read,
                     plugin_runs: matches!(slot.report.outcome, LoadOutcome::Loaded { .. }),
                 });
@@ -1712,6 +1730,7 @@ impl Runtime {
     fn make_way(&mut self, index: usize) {
         let Some(Loaded { id, shared }) = self.slots[index].loaded.take() else { return };
         self.slots[index].types = None;
+        self.slots[index].codes.clear();
         self.types_moved(&shared.source);
         let Taken { instance, mut events } = self.crew.take(id, TAKE_WITHIN);
         if let Some(mut instance) = instance {
@@ -1851,7 +1870,7 @@ impl Runtime {
             outcome,
             shadows,
         };
-        Slot { source, report, loaded, types: None, link_rule_problem }
+        Slot { source, report, loaded, types: None, codes: BTreeMap::new(), link_rule_problem }
     }
 
     fn log_loaded(&self, source: &PluginSource, counts: &LoadOutcome, started: Duration) {

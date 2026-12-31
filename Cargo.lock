@@ -1544,6 +1544,7 @@ dependencies = [
  "zeno-api",
  "zeno-core",
  "zeno-msg",
+ "zeno-rows",
  "zeno-verbs",
 ]
 
