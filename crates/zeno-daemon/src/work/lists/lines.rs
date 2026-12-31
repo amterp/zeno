@@ -357,6 +357,7 @@ fn shown(line: &[u8], cut: bool) -> String {
 mod tests {
     use std::io::Write;
     use std::path::Path;
+    use std::time::SystemTime;
 
     use super::*;
     use crate::work::lists::Scratch;
@@ -497,6 +498,22 @@ mod tests {
         assert_eq!(all(&lines), plain("one\ntwo"));
     }
 
+    /// Two writes can have one time where a file system counts no finer than a few milliseconds.
+    #[test]
+    fn lines_written_over_at_the_time_of_the_last_look_are_read_again() {
+        let scratch = Scratch::new("same-time");
+        let path = scratch.0.join("log");
+        fs::write(&path, "one\ntwo\n").unwrap();
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        let mut lines = opened(&path);
+        assert_eq!(lines.look().unwrap(), Now::Same);
+        fs::write(&path, "two\none\n").unwrap();
+        File::open(&path).unwrap().set_modified(modified).unwrap();
+        assert_eq!(lines.look().unwrap(), Now::Again { other: true });
+        read_on(&mut lines);
+        assert_eq!(all(&lines), plain("two\none\n"));
+    }
+
     #[test]
     fn lines_that_are_others_now_are_told_from_those_that_are_not() {
         let scratch = Scratch::new("others");
@@ -505,6 +522,7 @@ mod tests {
         let mut lines = opened(&path);
         let mark = lines.mark();
         fs::write(&path, "one\ntwo\n").unwrap();
+        File::open(&path).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
         assert_eq!(lines.look().unwrap(), Now::Again { other: false }, "written again");
         read_on(&mut lines);
         assert!(lines.has_lines_of(&mark));
