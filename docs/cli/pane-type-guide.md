@@ -44,8 +44,9 @@ return {
 
 - `content = "shell"` says that the pane holds a shell, like any terminal.
 - `args` is what the pane is made with. This one has a default, so it can be left out.
-- `title` gives the pane's title, which is shown beside its name. Every function of a type gets `view`, which stands for the one pane
-  that it runs in.
+- `title` says what to call the pane. It is shown beside the pane's callsign, the word such as `otter`
+  that Zeno gives every pane. A name that you give the pane is shown in its place.
+- Every function of a type gets `view`, which stands for the one pane that it runs in.
 
 Check the plugin, and open a pane:
 
@@ -58,10 +59,10 @@ Their shells go on running.
 ## 3. Remember something
 
 `view.fields` holds what the pane remembers. Zeno saves it, so it is there again after a restart, a
-reload and a reopen. Each field is declared with a type, and with a default unless it is `optional`.
+reload and a reopen.
 
-A field must have a value once `open` has ended. `open` is the function that runs first, each time the
-code starts.
+`open` is the function that runs first, each time the code starts. Once it has ended, each field must
+have a value: its `default`, or one that `open` set. A field with `optional = true` may go without.
 
 ```lua
 -- panes/tests.lua
@@ -142,13 +143,15 @@ return {
 }
 ```
 
-- `zeno.exec` runs a program and waits for it. `cwd` is the directory it runs in, here the one the shell
-  is in. A program is ended after 30 seconds unless `timeout_ms` says longer, and five minutes is the most.
+- `zeno.exec` runs a program and waits for it. `cwd` is the directory it runs in. `view.pane` is the
+  pane's id, and `zeno.pane` looks a pane up by its id, so this is the directory the shell is in. A program
+  is ended after 30 seconds unless `timeout_ms` says longer, and five minutes is the most.
 - `view:task("tests", ...)` runs one task of that name at a time. Pressing the key twice runs the tests
   twice, one after the other. `view:load` is the other kind: a new load drops the one before, which is
   right for showing something and wrong for doing something.
 - `view:emit` announces one of the type's `events`.
-- **If a function fails, everything it did is undone**, and the pane says what went wrong.
+- **If a function fails, what it did is undone**, and the pane says what went wrong. One that waits, as at
+  `zeno.exec`, keeps what it did before the wait.
 
 ## 5. Use it from outside
 
@@ -200,6 +203,6 @@ end)
 
 - **The type is not there.** `zeno plugin status desk` says whether the plugin loaded, and names the
   file and line of a mistake. While a file is broken, open panes keep their shells.
-- **A key does nothing.** Zeno's own shortcuts and those in your `config.toml` go first.
-  `zeno pane describe otter` marks a key that they hide.
+- **A key does nothing.** Zeno's own shortcuts and those in your `config.toml` go first, so a key that one
+  of them uses never reaches the type. Choose another key.
 - **To see what a type is doing**, call `zeno.log.info("something")` in it and read `zeno plugin logs desk`.
