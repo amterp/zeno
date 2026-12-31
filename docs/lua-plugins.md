@@ -2219,9 +2219,9 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    built-in plugins in its daemon's data, of the installed packages' and of the local ones, and
    refuses the file for one nobody declares, as it does an unknown key; the daemon checks a
    pane's own value against the plugin it loaded. It pushes the packages' plugins, `init.lua` with
-   the other `.lua` files beside it, the `plugins/` beside `config.toml` and the settings when it
-   reads the file, and `ConfigWatcher` watches them. `[lua]` replaces the budgets of section 7.2,
-   and a change to it loads every plugin again. A daemon older than `version::PLUGINS` is sent
+   the other `.lua` files and the `panes/` beside it, the `plugins/` beside `config.toml` and the
+   settings when it reads the file, and `ConfigWatcher` watches them. `[lua]` replaces the budgets
+   of section 7.2, and a change to it loads every plugin again. A daemon older than `version::PLUGINS` is sent
    nothing, and `zeno window` and `zeno reload` say so. `zeno plugin status` names who
    pushed what runs. `--no-scripts` and `ZENO_NO_SCRIPTS=1` turn off every plugin that is not
    built in, as `disable --all-user` does.

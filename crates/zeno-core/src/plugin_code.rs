@@ -1,7 +1,7 @@
 //! The Lua plugins an app pushes to every daemon it follows (`docs/lua-plugins.md`, section
 //! 10.2): each plugin an installed package holds, each plugin directory in the `plugins/` beside
-//! `config.toml`, and the `init.lua` beside it, which is the `user` plugin. A daemon reads no file
-//! of the app's machine, so the app reads them and sends their bytes.
+//! `config.toml`, and the `init.lua` and `panes/` beside it, which are the `user` plugin. A daemon
+//! reads no file of the app's machine, so the app reads them and sends their bytes.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -45,7 +45,7 @@ pub enum Source {
     Package,
     /// A directory in the `plugins/` beside `config.toml`.
     Local,
-    /// The `init.lua` beside `config.toml`.
+    /// The `init.lua` and the `panes/` beside `config.toml`.
     User,
 }
 
@@ -83,27 +83,52 @@ impl PluginCode {
                 code.read_plugin(&plugin, Source::Local, None);
             }
         }
+        code.read_user(directory);
+        code
+    }
+
+    /// The `user` plugin: the `init.lua` in `directory` with the `.lua` files beside it, and the
+    /// `panes/` there, which needs no `init.lua`.
+    fn read_user(&mut self, directory: &Path) {
         let init = directory.join("init.lua");
+        let mut files = BTreeMap::new();
         match std::fs::read(&init) {
             Ok(bytes) => {
-                let mut files = BTreeMap::from([("init.lua".to_string(), bytes)]);
-                code.read_beside_init(directory, &mut files);
-                code.plugins.push(Plugin {
-                    source: Source::User,
-                    name: "user".to_string(),
-                    package: None,
-                    repository: None,
-                    replaces: Vec::new(),
-                    files,
-                });
+                files.insert("init.lua".to_string(), bytes);
+                self.read_beside_init(directory, &mut files);
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => code.unread.push(format!(
-                "{} could not be read, so no user plugin is pushed: {error}",
-                init.display()
+            Err(error) => {
+                self.unread.push(format!(
+                    "{} could not be read, so no user plugin is pushed: {error}",
+                    init.display()
+                ));
+                return;
+            }
+        }
+        let panes = directory.join("panes");
+        let mut types = BTreeMap::new();
+        match read_tree(directory, &panes, &mut types) {
+            Ok(()) => files.append(&mut types),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => self.unread.push(format!(
+                "{} could not be read, so none of your own pane types are pushed: {error}",
+                panes.display()
             )),
         }
-        code
+        if files.is_empty() {
+            return;
+        }
+        // A daemon refuses a plugin with no `init.lua`.
+        files.entry("init.lua".to_string()).or_default();
+        self.plugins.push(Plugin {
+            source: Source::User,
+            name: "user".to_string(),
+            package: None,
+            repository: None,
+            replaces: Vec::new(),
+            files,
+        });
     }
 
     /// The other `.lua` files beside `init.lua`, which it can `require` by name. Only those
@@ -343,6 +368,41 @@ mod tests {
             code.plugins.iter().map(|plugin| plugin.repository.as_deref()).collect();
         assert_eq!(origins, [Some("src#paint"), Some("src#pkgs/widgets")]);
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn the_panes_beside_the_config_are_the_users_with_and_without_an_init_lua() {
+        let directory =
+            std::env::temp_dir().join(format!("zeno-code-panes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(directory.join("panes")).unwrap();
+        let read = || {
+            let code = PluginCode::read(&directory, None);
+            assert_eq!(code.unread, Vec::<String>::new());
+            code.plugins
+        };
+        assert!(read().is_empty(), "an empty panes/ holds no type");
+
+        std::fs::write(directory.join("panes/notes.lua"), "return {}\n").unwrap();
+        std::fs::write(directory.join("panes/.notes.lua.swp"), "x").unwrap();
+        std::fs::write(directory.join("helpers.lua"), "return {}\n").unwrap();
+        let sent = |plugins: Vec<Plugin>| {
+            let [user] = plugins.as_slice() else { panic!("{plugins:?}") };
+            assert_eq!((user.name.as_str(), user.source), ("user", Source::User));
+            user.files.clone()
+        };
+        let alone = sent(read());
+        assert_eq!(alone.keys().collect::<Vec<_>>(), ["init.lua", "panes/notes.lua"]);
+        assert!(alone["init.lua"].is_empty());
+
+        std::fs::write(directory.join("init.lua"), "-- mine\n").unwrap();
+        let beside = sent(read());
+        assert_eq!(
+            beside.keys().collect::<Vec<_>>(),
+            ["helpers.lua", "init.lua", "panes/notes.lua"]
+        );
+        assert_eq!(beside["init.lua"], b"-- mine\n");
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
