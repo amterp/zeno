@@ -19,6 +19,11 @@ use crate::workspace::{configure, put};
 /// The copy's name, which the tests of a plugin may not find anywhere but in its types.
 const COPY: &str = "mine";
 
+enum Code {
+    Started,
+    WentOn,
+}
+
 /// A daemon where the plugin under test runs as `plugin`.
 struct Provided {
     daemon: Daemon,
@@ -114,38 +119,47 @@ impl Provided {
         found.unwrap()
     }
 
-    /// Takes the daemon and its panes through everything that starts a type's code again, and
-    /// calls `check` after each. It returns what the state file has to hold, and how often, before
-    /// the daemon may be killed.
-    fn survives(&mut self, pane: &str, mut check: impl FnMut(&Provided, &str) -> (String, usize)) {
-        check(self, "it opened");
-        let reload = session(S::EnablePlugin(EnablePlugin { name: self.plugin.clone() }));
-        expect(&mut self.daemon.connect(), reload, Outcome::Done);
-        let (needle, times) = check(self, "a reload");
+    /// Takes the daemon and its panes through everything that starts a type's code again, and a
+    /// refused handoff, through which the code goes on. It calls `check` after each, saying which of
+    /// the two `pane`'s code has to have done. `check` returns what the state file has to hold, and
+    /// how often, before the daemon may be killed.
+    fn survives(
+        &mut self,
+        pane: &str,
+        mut check: impl FnMut(&Provided, &str, Code) -> (String, usize),
+    ) {
+        check(self, "it opened", Code::Started);
+        // Turning on a plugin that runs does nothing.
+        let off = DisablePlugin { name: self.plugin.clone(), all_user: false };
+        let on = EnablePlugin { name: self.plugin.clone() };
+        for request in [S::DisablePlugin(off), S::EnablePlugin(on)] {
+            expect(&mut self.daemon.connect(), session(request), Outcome::Done);
+        }
+        let (needle, times) = check(self, "its plugin was turned off and on", Code::Started);
 
         let state = state_file(&self.daemon);
         let saved = || written(&state).matches(&needle).count() >= times;
         until(&format!("{needle} to be saved {times} times"), saved, || written(&state));
         self.daemon.kill();
         self.daemon.restart();
-        check(self, "the daemon was killed");
+        check(self, "the daemon was killed", Code::Started);
 
         close(&mut self.daemon.connect(), pane);
         reopened(&mut self.daemon.connect(), pane, "t2");
-        check(self, "a reopen");
+        check(self, "a reopen", Code::Started);
 
         let mut control = self.daemon.connect();
         stop(&mut self.daemon, &mut control);
         self.daemon.restart();
-        check(self, "a restart");
+        check(self, "a restart", Code::Started);
 
         let over = self.daemon.replace(None);
         assert_eq!(over.outcome(), Outcome::Done, "{over:?}");
-        check(self, "a handoff");
+        check(self, "a handoff", Code::Started);
 
         let refused = taken_over_with(&mut self.daemon, &format!("{FAULT}=accept-1.31"));
         assert_eq!(refused.outcome(), Outcome::Refused, "{refused:?}");
-        check(self, "a daemon without types refused");
+        check(self, "a daemon without types refused", Code::WentOn);
     }
 }
 
@@ -170,7 +184,9 @@ const PAIR: &[(&str, &str)] = &[
              count = { type = 'int', default = 0 },
              follower = { type = 'pane', optional = true },
            },
-           title = function(view) return 'leads ' .. view.fields.count end,
+           title = function(view)
+             return 'leads ' .. view.fields.count .. ', ' .. (view.scratch.presses or 0) .. ' new'
+           end,
            changed = {
              count = function(view)
                zeno.pane.call_latest(view.fields.follower, 'show', { count = view.fields.count })
@@ -180,7 +196,10 @@ const PAIR: &[(&str, &str)] = &[
              ['cmd+o'] = function(view)
                view.fields.follower = view:open_pane{ type = zeno.plugin.name .. '.follower' }
              end,
-             ['cmd+j'] = function(view) view.fields.count = view.fields.count + 1 end,
+             ['cmd+j'] = function(view)
+               view.scratch.presses = (view.scratch.presses or 0) + 1
+               view.fields.count = view.fields.count + 1
+             end,
            },
          }",
     ),
@@ -204,17 +223,22 @@ const PAIR: &[(&str, &str)] = &[
 fn a_pane_and_the_one_that_it_drives_survive_in_a_shipped_plugin_and_in_a_copy() {
     shipped_and_copied("pair", PAIR, |mut provided| {
         provided.open("leader", "leader");
-        provided.until_titled("leader", "leads 0");
+        provided.until_titled("leader", "leads 0, 0 new");
         provided.press("leader", "cmd+o");
         let follower = provided.opened("follower");
         let mut count = 0;
-        provided.survives("leader", |provided, after| {
+        let mut new = 0;
+        provided.survives("leader", |provided, after, code| {
             println!("after {after}");
-            provided.until_titled("leader", &format!("leads {count}"));
+            if matches!(code, Code::Started) {
+                new = 0;
+            }
+            provided.until_titled("leader", &format!("leads {count}, {new} new"));
             provided.until_titled(&follower, &format!("follows {count}"));
             count += 1;
+            new += 1;
             provided.press("leader", "cmd+j");
-            provided.until_titled("leader", &format!("leads {count}"));
+            provided.until_titled("leader", &format!("leads {count}, {new} new"));
             provided.until_titled(&follower, &format!("follows {count}"));
             (format!("\"count\": {count}"), 2)
         });
