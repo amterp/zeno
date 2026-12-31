@@ -18,6 +18,7 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use prost::Message;
 use zeno::proto::{
@@ -129,13 +130,13 @@ fn a_helper_closed_with_a_parent_on_another_machine_names_it() {
         other => panic!("the window answered {other:?}"),
     };
     assert_eq!(shown.get("p1devenv00"), Some(&parent), "{shown:?}");
-    laptop.advance(std::time::Duration::from_secs(30));
+    laptop.advance(Duration::from_secs(30));
     until(
         "the helper to come to rest",
         || snapshot(&mut laptop.connect()).panes.iter().all(|pane| pane.rest.is_some()),
         (),
     );
-    laptop.advance(std::time::Duration::from_secs(20));
+    laptop.advance(Duration::from_secs(20));
     until(
         "the helper to close with its parent",
         || closed().iter().any(|pane| pane.pane_id == "helper"),
@@ -208,6 +209,168 @@ fn reopening_a_closed_tabs_only_pane_puts_the_tab_back_in_place() {
         || tab_panes() == vec![vec!["p-first"], vec!["p-middle"], vec!["p-last"]],
         || format!("{:?}", tab_panes()),
     );
+}
+
+type Stops = fn(&event::Payload) -> bool;
+
+/// Which event a daemon's notices stop at, if any. A follower changes what the window knows as an
+/// event arrives, and the window acts on it on the notice thread, so a thread stopped here leaves
+/// the window behind what it knows.
+static STOPS_AT: Mutex<Option<Stops>> = Mutex::new(None);
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+fn stops_at(payload: &event::Payload) -> bool {
+    STOPS_AT.lock().expect("nothing panics holding this").is_some_and(|stops| stops(payload))
+}
+
+extern "C" fn stop_notices(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which
+    // is the contract in include/zeno.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    let Some(payload) = event.payload else { return };
+    let on_notices =
+        std::thread::current().name().is_some_and(|name| name.starts_with("zeno-notice-"));
+    if !on_notices || !stops_at(&payload) {
+        return;
+    }
+    STOPPED.store(true, Ordering::Relaxed);
+    let until = Instant::now() + zeno_harness::PATIENCE;
+    while stops_at(&payload) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Lets the notices go on when dropped, so that a failed test does not leave them stopped.
+struct Notices;
+
+impl Notices {
+    fn stop_at(stops: Stops) -> Notices {
+        STOPPED.store(false, Ordering::Relaxed);
+        *STOPS_AT.lock().expect("nothing panics holding this") = Some(stops);
+        Notices
+    }
+
+    fn wait_until_stopped() {
+        until("the notices to stop", || STOPPED.load(Ordering::Relaxed), String::new);
+    }
+}
+
+impl Drop for Notices {
+    fn drop(&mut self) {
+        *STOPS_AT.lock().expect("nothing panics holding this") = None;
+    }
+}
+
+fn panes_by_tab() -> Vec<Vec<String>> {
+    match answer(request::Payload::ReadWindow(ReadWindow::default())).payload {
+        Some(response::Payload::Window(window)) => window
+            .roster
+            .unwrap_or_default()
+            .tabs
+            .into_iter()
+            .map(|tab| tab.panes.into_iter().map(|pane| pane.pane_id).collect())
+            .collect(),
+        other => panic!("read window answered {other:?}"),
+    }
+}
+
+fn is_closed(pane: &str) -> bool {
+    match answer(request::Payload::ReadClosedPanes(ReadClosedPanes {})).payload {
+        Some(response::Payload::ClosedPanes(list)) => {
+            list.panes.iter().any(|closed| closed.pane_id == pane)
+        }
+        other => panic!("closed pane list answered {other:?}"),
+    }
+}
+
+/// How far the window has got with a close when its pane is reopened.
+#[derive(Clone, Copy, PartialEq)]
+enum Behind {
+    /// It knows of the close, and has not taken the tab out.
+    Untouched,
+    /// It has taken the tab out, and has not come to the pane.
+    Removed,
+    /// Something else had it take the tab out before it came to the tab's own notice.
+    RemovedByAnother,
+}
+
+/// Closes `first` of four tabs, has the window reopen `asked` while it is `behind`, and checks
+/// that `first` comes back in front.
+fn first_tab_reopens_in_front(behind: Behind, asked: &str) {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    for name in ["old", "first", "middle", "last"] {
+        make(&mut control, create(name, in_new_tab(&format!("t-{name}"))));
+    }
+    super::surface_input::open_on(&daemon, "");
+    until("the window's tabs", || panes_by_tab().len() == 4, || format!("{:?}", panes_by_tab()));
+    expect(&mut control, close_request("old"), Outcome::Done);
+    until("the old tab to close", || panes_by_tab().len() == 3 && is_closed("old"), String::new);
+
+    // The window comes to what is done after a close only once it has done with the close.
+    zeno::ffi::zeno_set_event_callback(Some(stop_notices));
+    let copied = Notices::stop_at(|event| matches!(event, event::Payload::ClipboardWrite(_)));
+    daemon.type_into("last", r"printf '\033]52;c;Y29waWVk\007'");
+    Notices::wait_until_stopped();
+    let notices = if behind == Behind::Removed {
+        drop(copied);
+        Notices::stop_at(
+            |event| matches!(event, event::Payload::RosterChanged(roster) if roster.tabs.len() == 2),
+        )
+    } else {
+        copied
+    };
+    expect(&mut control, close_request("first"), Outcome::Done);
+    until("the close to be known", || is_closed("first"), String::new);
+    Notices::wait_until_stopped();
+    if behind == Behind::RemovedByAnother {
+        // A window takes in all its machine holds before it answers a split.
+        let split = SplitPane { pane_id: "last".into(), side: "down".into(), ..Default::default() };
+        assert_ok(&answer(request::Payload::SplitPane(split)));
+    }
+
+    std::thread::scope(|scope| {
+        // Answered only once the window can publish, which notices stopped at a roster prevent.
+        let reopening = scope.spawn(|| {
+            answer(request::Payload::ReopenPane(ReopenPane {
+                pane: asked.into(),
+                take_focus: false,
+            }))
+        });
+        until("a pane to be reopened", || !is_closed("first") || !is_closed("old"), String::new);
+        drop(notices);
+        match reopening.join().expect("the reopen answers").payload {
+            Some(response::Payload::Reopened(reopened)) => assert_eq!(reopened.pane_id, "first"),
+            other => panic!("the reopen answered {other:?}"),
+        }
+    });
+    until(
+        "the reopened tab to come back in front",
+        || panes_by_tab().first().is_some_and(|tab| tab == &["first"]),
+        || format!("{:?}", panes_by_tab()),
+    );
+}
+
+#[test]
+fn a_tab_reopened_before_the_window_takes_it_out_goes_back_in_its_place() {
+    first_tab_reopens_in_front(Behind::Untouched, "first");
+}
+
+#[test]
+fn a_tab_reopened_before_the_window_comes_to_its_pane_goes_back_in_its_place() {
+    first_tab_reopens_in_front(Behind::Removed, "first");
+}
+
+#[test]
+fn a_tab_another_change_took_out_goes_back_in_its_place() {
+    first_tab_reopens_in_front(Behind::RemovedByAnother, "first");
+}
+
+#[test]
+fn a_reopen_naming_no_pane_takes_one_the_window_has_yet_to_come_to() {
+    first_tab_reopens_in_front(Behind::Removed, "");
 }
 
 #[test]
