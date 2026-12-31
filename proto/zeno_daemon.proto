@@ -6117,6 +6117,10 @@ message VerbTry {
     optional string beside = 17;
     // Since 1.28. The share of the split the existing pane keeps, as a whole percentage.
     optional uint32 ratio_percent = 18;
+    // Since 1.32. The pane's type and what it is made with, as in PaneRequest.Create.
+    optional string type = 19;
+    // Since 1.32.
+    string args_json = 20;
   }
   // A canvas document as a verb carries one, in the verbs' own words.
   message Document {

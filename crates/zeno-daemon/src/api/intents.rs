@@ -689,7 +689,8 @@ pub(super) fn new_pane(
         beside: asked.beside.clone(),
         ratio_percent: asked.ratio.map(ratio_percent),
     };
-    let intent = Ok(Intent::New {
+    let typed = zeno_lua::host::NewPaneType::read(asked.r#type.clone(), &asked.args_json);
+    let intent = typed.map(|typed| Intent::New {
         machine: said(&asked.machine),
         run: said(&asked.run),
         directory: said(&asked.directory),
@@ -699,6 +700,7 @@ pub(super) fn new_pane(
         hidden: asked.hidden,
         quiet: asked.quiet,
         show_in_sidebar: asked.show_in_sidebar,
+        typed,
         placement: Some(placement),
         guards: Guards::default(),
     });

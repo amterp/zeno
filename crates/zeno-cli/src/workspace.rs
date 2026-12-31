@@ -277,6 +277,9 @@ pub(crate) fn new_pane(
     {
         return Err(Trouble::Refused("this daemon cannot exclude a pane from the sidebar".into()));
     }
+    if request.r#type.is_some() && !options.iter().any(|opt| opt == "pane.new.type") {
+        return Err(Trouble::Refused("this daemon cannot make a pane of a type".into()));
+    }
     let needed = [
         (request.tab.is_some(), "pane.new.tab"),
         (request.window.is_some(), "pane.new.window"),

@@ -1159,6 +1159,8 @@ pub enum Intent {
         quiet: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         show_in_sidebar: Option<bool>,
+        #[serde(flatten)]
+        typed: NewPaneType,
         /// Optional workspace placement: tab, window, split, or floating placement.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placement: Option<NewPlacement>,
@@ -1209,6 +1211,34 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+}
+
+/// The type a pane is made with, and its arguments by name. No name is a shell.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NewPaneType {
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "JsonMap::is_empty")]
+    pub args: JsonMap,
+}
+
+impl NewPaneType {
+    /// Reads the arguments as a request carries them: a JSON object, or empty for none.
+    pub fn read(name: Option<String>, args_json: &str) -> Result<NewPaneType, String> {
+        let args = match args_json {
+            "" => JsonMap::new(),
+            json => serde_json::from_str(json).map_err(|error| {
+                format!("the type's arguments are not a JSON object: {error}; nothing was made")
+            })?,
+        };
+        Ok(NewPaneType { name, args })
+    }
+
+    /// The arguments as a request carries them.
+    pub fn args_json(&self) -> String {
+        if self.args.is_empty() { String::new() } else { Json::from(self.args.clone()).to_string() }
+    }
 }
 
 /// Workspace placement options for `zeno.pane.new`.

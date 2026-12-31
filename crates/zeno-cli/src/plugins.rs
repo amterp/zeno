@@ -1026,7 +1026,7 @@ fn run_action_task(
     out: &mut impl Write,
     errors: &mut impl Write,
 ) -> i32 {
-    let args_json = match parse_action_args(arguments) {
+    let args_json = match values_by_name(arguments).map_err(Trouble::Refused) {
         Ok(json) => json,
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
@@ -1133,15 +1133,16 @@ fn core_action_output(payload: Option<zeno_proto::response::Payload>) -> String 
     }
 }
 
-fn parse_action_args(arguments: &[String]) -> Result<String, Trouble> {
+/// `NAME=VALUE` words as a JSON object of strings, which the daemon reads as what is declared.
+pub(crate) fn values_by_name(arguments: &[String]) -> Result<String, String> {
     let mut args = serde_json::Map::new();
     for argument in arguments {
-        let (name, value) =
-            argument.split_once('=').filter(|(name, _)| !name.is_empty()).ok_or_else(|| {
-                Trouble::Refused(format!("an action argument needs NAME=VALUE: {argument}"))
-            })?;
+        let (name, value) = argument
+            .split_once('=')
+            .filter(|(name, _)| !name.is_empty())
+            .ok_or_else(|| format!("an argument needs NAME=VALUE: {argument}"))?;
         if args.insert(name.to_string(), Value::String(value.to_string())).is_some() {
-            return Err(Trouble::Refused(format!("action argument {name} was given twice")));
+            return Err(format!("argument {name} was given twice"));
         }
     }
     Ok(Value::Object(args).to_string())

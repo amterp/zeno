@@ -87,6 +87,48 @@ fn what_a_type_cannot_be_made_with_is_refused_and_makes_nothing() {
 }
 
 #[test]
+fn the_api_and_lua_make_a_pane_of_a_type() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    let asked = |operation: &str, args: &str| api::NewPane {
+        operation: operation.into(),
+        name: operation.into(),
+        r#type: Some("test.row".into()),
+        args_json: args.into(),
+        ..Default::default()
+    };
+    let mut client = daemon.api();
+    let made = client.ask(new_pane(asked("made", r#"{"text":"from the API"}"#)));
+    assert_eq!(made.outcome(), api::Outcome::Done, "{:?}", made.answer);
+    let Some(api::answer::Detail::Made(made)) = made.answer.detail else { panic!("{made:?}") };
+    until_text(&mut control, &made.pane, "from the API, opened 1");
+
+    let hello = r#"{"text":"hello"}"#;
+    let env = [("LEVEL".to_string(), "3".to_string())].into();
+    for (wrong, saying) in [
+        (asked("bare", ""), "needs `text`"),
+        (asked("listed", "[]"), "not a JSON object"),
+        (api::NewPane { env, ..asked("env", hello) }, "no environment"),
+        (api::NewPane { r#type: Some("no.such".into()), ..asked("gone", hello) }, "no.such"),
+        (api::NewPane { r#type: None, ..asked("shell", hello) }, "it takes none"),
+    ] {
+        let refused = client.ask(new_pane(wrong));
+        assert_eq!(refused.outcome(), api::Outcome::Refused, "{saying}");
+        assert!(refused.answer.reason.contains(saying), "{saying}: {}", refused.answer.reason);
+    }
+
+    let made = crate::workspace::eval(
+        &mut control,
+        "local r = zeno.pane.new({ type = 'test.row', args = { text = 'from Lua' },
+                                   operation = 'lua', await = true })
+         return { outcome = r.outcome, pane = r.pane }",
+    );
+    assert_eq!(made["outcome"], "done", "{made}");
+    until_text(&mut control, made["pane"].as_str().unwrap(), "from Lua, opened 1");
+    assert_eq!(snapshot(&mut control).panes.len(), 2);
+}
+
+#[test]
 fn a_test_type_is_not_there_unless_asked_for() {
     let daemon = daemon();
     let mut control = daemon.connect();

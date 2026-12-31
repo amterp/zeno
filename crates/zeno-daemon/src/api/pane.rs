@@ -429,6 +429,8 @@ fn composed(asked: &api::NewPane) -> making::NewPane {
         name: said(&asked.name),
         env: asked.env.clone(),
         parent,
+        pane_type: asked.r#type.clone(),
+        args_json: asked.args_json.clone(),
         ..making::NewPane::default()
     }
 }

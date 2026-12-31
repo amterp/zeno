@@ -366,6 +366,28 @@ fn pane_and_canvas_commands_can_exclude_their_panes_from_the_sidebar() {
     }
 }
 
+#[test]
+fn a_pane_is_made_from_a_type_and_its_arguments() {
+    let types = [("ZENO_DAEMON_TEST_TYPES", "1")];
+    let here = Here::new(Daemon::start_with(zeno_harness::built_daemon(), &types));
+    let made = made_id(&here, &["--type", "test.row", "text=a = b"]);
+    let held = snapshot(&mut here.daemon.connect());
+    let pane = held.panes.iter().find(|pane| pane.pane == made).unwrap();
+    assert_eq!(pane.r#type.as_ref().unwrap().name, "test.row");
+
+    for (args, saying) in [
+        (&["--type", "test.row", "text"][..], "NAME=VALUE"),
+        (&["--type", "test.row", "text=a", "text=b"][..], "given twice"),
+        (&["--type", "test.row"][..], "needs `text`"),
+        (&["--type", "no.such"][..], "no.such"),
+        (&["--type", "test.row", "text=a", "--run", "top"][..], "no command"),
+    ] {
+        let why = refused_with(&here.zeno(&[&["pane", "new"][..], args].concat()), 1);
+        assert!(why.contains(saying), "{args:?}: {why}");
+    }
+    refused_with(&here.zeno(&["pane", "new", "text=a"]), 2);
+}
+
 /// With no window, how long an agent has been in its state is the daemon's to say, as the moment
 /// it saw the agent enter it: the same number a window gives, rather than none.
 fn the_daemon_says_since_when(here: &Here, p2: &Value, text: &str) {

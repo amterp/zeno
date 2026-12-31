@@ -1096,6 +1096,12 @@ message NewPane {
   // Since 0.15. The share of the split the existing pane keeps, above 0 and below 1. Unset is
   // half. Needs `split`.
   optional float ratio = 19;
+  // Since 0.18. The pane's type, by name. Unset is `terminal`, a shell. A type that draws rows
+  // runs no program, so it takes no `run`, `directory`, `env` or `helper_of`.
+  optional string type = 20;
+  // Since 0.18. What the type is made with: a JSON object keyed by argument name, held to the
+  // arguments the type declares before anything is made. Empty means none.
+  string args_json = 21;
 }
 
 // Makes a canvas in a visible tab of its own or beside a pane on this daemon.

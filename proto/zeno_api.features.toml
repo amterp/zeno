@@ -415,3 +415,13 @@ entry = "pane.close.after_turn"
 field = "zeno.api.WorkspaceRequest.Change.window_forget"
 minor = 17
 entry = "workspace.change.window_forget"
+
+[[options]]
+field = "zeno.api.NewPane.type"
+minor = 18
+entry = "pane.new.type"
+
+[[options]]
+field = "zeno.api.NewPane.args_json"
+minor = 18
+entry = "pane.new.args_json"

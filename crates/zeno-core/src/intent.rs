@@ -197,6 +197,13 @@ pub struct NewPane {
     pub body: NewPaneBody,
 }
 
+/// A pane's type by name, and a JSON object of the arguments it is made with. Its daemon checks both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewPaneType {
+    pub name: String,
+    pub args_json: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewPaneBody {
     Terminal {
@@ -205,6 +212,8 @@ pub enum NewPaneBody {
         parent: Option<Parent>,
         /// A first prompt for the agent `run` starts, typed once it is idle at an empty prompt.
         prompt: Option<String>,
+        /// None is a shell.
+        typed: Option<Box<NewPaneType>>,
     },
     Canvas {
         document: CanvasDocument,
@@ -215,7 +224,7 @@ pub enum NewPaneBody {
 
 impl Default for NewPaneBody {
     fn default() -> Self {
-        Self::Terminal { cwd: None, run: None, parent: None, prompt: None }
+        Self::Terminal { cwd: None, run: None, parent: None, prompt: None, typed: None }
     }
 }
 
@@ -545,11 +554,12 @@ impl BackendIntent {
                     ),
                 };
                 let body = match &new.body {
-                    NewPaneBody::Terminal { cwd, run, parent, prompt } => format!(
-                        "cwd: {cwd:?}, run: {}, parent: {}, prompt: {}",
+                    NewPaneBody::Terminal { cwd, run, parent, prompt, typed } => format!(
+                        "cwd: {cwd:?}, run: {}, parent: {}, prompt: {}, type: {:?}",
                         counted(run.as_ref()),
                         made_by(parent.as_ref()),
                         counted(prompt.as_ref()),
+                        typed.as_ref().map(|typed| &typed.name),
                     ),
                     NewPaneBody::Canvas { document, opened_by } => {
                         format!("document: {document:?}, opened_by: {opened_by:?}")

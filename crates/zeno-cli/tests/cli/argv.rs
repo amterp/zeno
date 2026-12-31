@@ -759,7 +759,8 @@ fn a_word_a_pane_verb_cannot_take_is_refused_naming_pane() {
         }
     };
     let new = refusal(&["pane", "new", "otter"]);
-    assert!(new.contains("--pane <REF>"), "{new}");
+    assert!(new.contains("unexpected argument 'otter' found"), "{new}");
+    assert!(new.contains("--pane <REF>") && new.contains("Usage: zeno pane new"), "{new}");
     let close = refusal(&["pane", "close", "otter", "llama"]);
     assert!(!close.contains("name the pane with"), "{close}");
 }

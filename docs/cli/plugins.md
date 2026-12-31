@@ -454,7 +454,7 @@ pane as a record, an id or a callsign:
 
 | Call | Does | Its own options |
 |---|---|---|
-| `zeno.pane.new{...}` | Makes a pane, as `zeno pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `show_in_sidebar`, `machine`, `tab`, `window`, `split`, `beside`, `ratio`, `floating`, `scope`, `rect`, `minimized` |
+| `zeno.pane.new{...}` | Makes a pane, as `zeno pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `show_in_sidebar`, `machine`, `tab`, `window`, `split`, `beside`, `ratio`, `floating`, `scope`, `rect`, `minimized`, `type`, `args` |
 | `zeno.pane.move(pane, {...})` | Moves a pane across tabs or windows, onto another pane, or into a tab of its own, floats it over a tab or window, minimizes or restores it, or tiles it back. | `tab`, `window`, `split`, `onto`, `new_tab`, `name`, `floating`, `scope`, `rect`, `minimized` |
 | `zeno.pane.resize(pane, {...})` | Moves a tiled pane's divider, or evens out its tab, row or column, as `zeno pane resize` does. | `direction`, `by`, `equalize` |
 | `zeno.pane.set_rect(pane, rect, {...})` | Moves and resizes a floating pane in fractional `{ x, y, w, h }` coordinates. | |

@@ -24,7 +24,8 @@ use zeno_core::input::{
     check_sent_keys, composition_outcome,
 };
 use zeno_core::intent::{
-    BackendIntent, Branch, Directory, NewPane, NewPaneBody, Outcome, PanePlacement, Parent, Side,
+    BackendIntent, Branch, Directory, NewPane, NewPaneBody, NewPaneType, Outcome, PanePlacement,
+    Parent, Side,
 };
 use zeno_core::intent::{CANCEL_TOO_LATE, CompactionGuards, ExpectedSession, nothing_to_cancel};
 use zeno_core::intent::{PluginActionStep, Refusal};
@@ -2621,6 +2622,7 @@ fn new_terminal(cwd: &str, run: &str, name: &str, quiet: bool, parent: Option<Pa
             run: (!run.is_empty()).then(|| run.to_string()),
             parent,
             prompt: None,
+            typed: None,
         },
     }
 }
@@ -4232,8 +4234,11 @@ fn split_pane(
     };
     let mut new = new_terminal(&split.cwd, &split.run, &split.name, split.quiet, parent);
     new.show_in_sidebar = split.show_in_sidebar;
-    if let NewPaneBody::Terminal { prompt, .. } = &mut new.body {
+    if let NewPaneBody::Terminal { prompt, typed, .. } = &mut new.body {
         *prompt = (!split.prompt.is_empty()).then(|| split.prompt.clone());
+        *typed = (!split.r#type.is_empty()).then(|| {
+            Box::new(NewPaneType { name: split.r#type.clone(), args_json: split.args_json.clone() })
+        });
     }
     if split.new_tab {
         let (daemon, pane) = if split.new_pane_daemon_id.is_empty() {

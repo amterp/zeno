@@ -390,7 +390,16 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
 /// reserved that runs on a thread of its own.
 fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Intent) -> Carried {
     let Intent::New {
-        run, directory, env, name, helper_of, hidden, quiet, show_in_sidebar, ..
+        run,
+        directory,
+        env,
+        name,
+        helper_of,
+        hidden,
+        quiet,
+        show_in_sidebar,
+        typed,
+        ..
     } = intent
     else {
         return Carried::Ended(Ending::refused(Reason::Invalid));
@@ -418,6 +427,8 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
         name: name.clone(),
         parent: helper_of.clone(),
         env: env.clone().into_iter().collect(),
+        pane_type: typed.name.clone(),
+        args_json: typed.args_json(),
         ..making::NewPane::default()
     };
     let mut drawn = Minter::new(Mint::Drawn);

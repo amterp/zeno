@@ -33,8 +33,9 @@ use crate::group_change::GroupChange;
 use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock,
     Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
-    JsonMap, Kind, Observation, Pane, PanePlacement, PaneRead, PluginId, PluginIdentity, ProcessId,
-    Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World, caps, pane_facts,
+    JsonMap, Kind, NewPaneType, Observation, Pane, PanePlacement, PaneRead, PluginId,
+    PluginIdentity, ProcessId, Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World,
+    caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
@@ -1364,6 +1365,23 @@ impl Opts {
     }
 
     /// A table of strings by name, such as the variables of an environment.
+    fn pane_type(&mut self) -> mlua::Result<NewPaneType> {
+        let name = self.string("type")?;
+        let args = match self.take("args") {
+            None => JsonMap::new(),
+            Some(Json::Object(args)) => args,
+            // An empty Lua table reads as an empty list.
+            Some(Json::Array(empty)) if empty.is_empty() => JsonMap::new(),
+            Some(other) => {
+                return Err(wrong(format!(
+                    "{}: `args` must be a table of the type's arguments by name, and is {other}",
+                    self.what
+                )));
+            }
+        };
+        Ok(NewPaneType { name, args })
+    }
+
     fn strings_by_name(&mut self, key: &str) -> mlua::Result<BTreeMap<String, String>> {
         let not_a_table =
             |what: &str| wrong(format!("{what}: `{key}` must be a table of strings by name"));
@@ -1615,6 +1633,7 @@ fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
         hidden: opts.flag("hidden")?,
         quiet: opts.said("quiet")?,
         show_in_sidebar: opts.said("show_in_sidebar")?,
+        typed: opts.pane_type()?,
         placement: (!placement.is_empty()).then_some(placement),
         guards: opts.guards(now_ms)?,
     })

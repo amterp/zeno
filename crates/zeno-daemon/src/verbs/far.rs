@@ -876,6 +876,7 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
             hidden,
             quiet,
             show_in_sidebar,
+            typed,
             placement,
             ..
         } => {
@@ -899,6 +900,8 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
                 machine: p.and_then(|_| machine.clone()),
                 beside: p.and_then(|p| p.beside.clone()),
                 ratio_percent: p.and_then(|p| p.ratio_percent).map(u32::from),
+                r#type: typed.name.clone(),
+                args_json: typed.args_json(),
             })
         }
         Intent::Reopen { pane, machine, focus, .. } => verb_try::Verb::Reopen(verb_try::Reopen {
@@ -1056,7 +1059,7 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         }
         // The daemon that hears an unplaced try is the machine it was asked of; a placed try
         // crosses to the workstation and carries its target machine with it.
-        verb_try::Verb::New(new) => new_intent_in(new, guards),
+        verb_try::Verb::New(new) => new_intent_in(new, guards)?,
         verb_try::Verb::Reopen(reopen) => Intent::Reopen {
             pane: reopen.pane,
             machine: reopen.machine,
@@ -1127,7 +1130,8 @@ fn group_intent(asked: Asked, guards: Guards) -> Option<Intent> {
     Some(Intent::Group { group, change, program: None, guards })
 }
 
-fn new_intent_in(new: verb_try::New, guards: Guards) -> Intent {
+fn new_intent_in(new: verb_try::New, guards: Guards) -> Option<Intent> {
+    let typed = zeno_lua::host::NewPaneType::read(new.r#type, &new.args_json).ok()?;
     let placement = zeno_lua::host::NewPlacement {
         tab: new.tab,
         window: new.window,
@@ -1141,7 +1145,7 @@ fn new_intent_in(new: verb_try::New, guards: Guards) -> Intent {
         ratio_percent: new.ratio_percent.map(|ratio| u8::try_from(ratio).unwrap_or(0)),
     };
     let placed = !placement.is_empty();
-    Intent::New {
+    Some(Intent::New {
         machine: placed.then_some(new.machine).flatten(),
         run: new.run,
         directory: new.directory,
@@ -1151,9 +1155,10 @@ fn new_intent_in(new: verb_try::New, guards: Guards) -> Intent {
         hidden: new.hidden,
         quiet: new.quiet,
         show_in_sidebar: new.show_in_sidebar,
+        typed,
         placement: placed.then_some(placement),
         guards,
-    }
+    })
 }
 
 const SESSION: &str = "session";
@@ -1308,7 +1313,7 @@ fn expect_in(said: proto::Expect) -> Option<Expect> {
 
 #[cfg(test)]
 mod tests {
-    use zeno_lua::host::{PluginId, PluginIdentity};
+    use zeno_lua::host::{NewPaneType, PluginId, PluginIdentity};
     use zeno_verbs::asked;
 
     use crate::verbs::{State, now_ms};
@@ -1427,6 +1432,7 @@ mod tests {
 
         // The machine is who the try is sent to, and is not said again inside it.
         let new = |machine: Option<&str>| Intent::New {
+            typed: NewPaneType::read(Some("files.browser".into()), r#"{"root":"/"}"#).unwrap(),
             show_in_sidebar: None,
             machine: machine.map(str::to_string),
             run: Some("echo 'a b'".into()),

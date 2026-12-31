@@ -16,6 +16,7 @@ use zeno_core::fields;
 use zeno_core::names::{Mint, Minter};
 use zeno_core::pane_type::Content;
 use zeno_core::telemetry::event::PaneEvent;
+use zeno_daemon_client::environment::{BROWSER, WINDOW_SOCKET};
 use zeno_daemon_proto::{self as proto, compaction as thresholds};
 use zeno_verbs::Expect;
 
@@ -68,6 +69,9 @@ pub(super) struct ClosingBy {
     by: String,
     linked_author: Option<String>,
 }
+
+/// The variables a window gives every pane it makes, whatever the pane runs.
+const SET_BY_A_WINDOW: [&str; 2] = [WINDOW_SOCKET, BROWSER];
 
 /// A create that has been checked, with its names reserved, and whose process has yet to start.
 #[derive(Debug)]
@@ -478,6 +482,7 @@ impl Session {
                 ("command", create.command.is_some()),
                 ("first prompt", create.prompt.is_some()),
                 ("parent", create.parent.is_some()),
+                ("environment", create.env.keys().any(|name| !SET_BY_A_WINDOW.contains(&&**name))),
             ]
             .into_iter()
             .find_map(|(what, given)| given.then_some(what))

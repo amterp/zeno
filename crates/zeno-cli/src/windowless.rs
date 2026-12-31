@@ -1537,6 +1537,13 @@ fn make_pane(
     }
     let create = pane_service(daemon_proto::pane_request::Request::Create(create));
     let answer = match (split.hidden, split.quiet) {
+        // The newest of these, so a daemon that knows types knows every other field too.
+        _ if !split.r#type.is_empty() => asked_of_one_since(
+            socket,
+            create,
+            daemon_proto::version::PANE_TYPES,
+            "make a pane of a type",
+        ),
         _ if split.show_in_sidebar == Some(false) => asked_of_one_since(
             socket,
             create,
@@ -1601,7 +1608,8 @@ fn pane_asked(
         parent: said(&split.parent),
         env: window.into_iter().collect(),
         prompt: said(&split.prompt),
-        ..making::NewPane::default()
+        pane_type: said(&split.r#type),
+        args_json: split.args_json.clone(),
     }
 }
 

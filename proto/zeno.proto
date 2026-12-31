@@ -1994,6 +1994,13 @@ message SplitPane {
   string relative_cwd = 45;
   // Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 46;
+
+  // The new pane's type, by name, or empty for a shell. The daemon knows the types and refuses a
+  // name or an argument it does not.
+  string type = 47;
+
+  // What the type is made with: a JSON object keyed by argument name. Empty means none.
+  string args_json = 48;
 }
 
 enum CanvasKind {
