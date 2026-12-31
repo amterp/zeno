@@ -163,6 +163,7 @@ fn exec_of(
         timeout,
         max_output_bytes: DEFAULT_EXEC_OUTPUT_BYTES,
         concurrency,
+        state_concurrency: None,
     };
     let mut callback = None;
     for pair in opts.pairs::<Value, Value>() {

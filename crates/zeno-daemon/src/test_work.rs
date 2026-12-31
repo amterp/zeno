@@ -264,6 +264,7 @@ fn exec(asked: &Json) -> Exec {
             .and_then(|most| usize::try_from(most).ok())
             .unwrap_or(1 << 20),
         concurrency: 1,
+        state_concurrency: None,
     }
 }
 

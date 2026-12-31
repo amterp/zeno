@@ -362,6 +362,7 @@ mod tests {
             timeout: Duration::from_secs(1),
             max_output_bytes: 2,
             concurrency: 1,
+            state_concurrency: None,
         };
         host.expect_exec(delay, result.clone());
         host.expect_exec(delay, result.clone());

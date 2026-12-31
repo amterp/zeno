@@ -8,6 +8,8 @@ use crate::crew::StateId;
 
 pub const EXEC_WORKERS: usize = 8;
 pub const DEFAULT_EXEC_CONCURRENCY: usize = 8;
+/// How many programs of one pane run at once, so that a stuck pane leaves its plugin's others room.
+pub const PANE_EXEC_CONCURRENCY: usize = 2;
 pub const DEFAULT_EXEC_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_EXEC_TIMEOUT: Duration = Duration::from_mins(5);
 pub const MAX_EXEC_STDIN_BYTES: usize = 1024 * 1024;
@@ -35,6 +37,10 @@ impl ProgramId {
     /// A new program of `state`. No two in one process have the same number.
     pub fn next(state: StateId) -> ProgramId {
         ProgramId { state, number: LAST_PROGRAM.fetch_add(1, Ordering::Relaxed) + 1 }
+    }
+
+    pub fn is_of_the_state_of(self, other: ProgramId) -> bool {
+        self.state == other.state
     }
 }
 
@@ -180,7 +186,10 @@ pub struct Exec {
     pub pattern: Option<String>,
     pub timeout: Duration,
     pub max_output_bytes: usize,
+    /// How many programs of its plugin may run at once.
     pub concurrency: usize,
+    /// How many programs of the Lua state that starts it may run at once, where that is fewer.
+    pub state_concurrency: Option<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

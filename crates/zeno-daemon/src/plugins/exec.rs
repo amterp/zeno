@@ -45,6 +45,12 @@ struct Running {
     cancelled: Arc<AtomicBool>,
 }
 
+impl Running {
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+}
+
 struct Job {
     id: ExecId,
     run: programs::Run,
@@ -147,17 +153,27 @@ impl State {
     /// Whether a program of `plugin`, which may run `concurrency` at once, may start now.
     fn has_room(&self, plugin: &PluginIdentity, concurrency: usize) -> bool {
         let own = || self.running.values().filter(|job| &job.plugin == plugin);
-        let not_cancelled = own().filter(|job| !job.cancelled.load(Ordering::Acquire)).count();
         let kept = if own().next().is_some() { KEPT_FOR_IDLE } else { 0 };
-        self.running.len() + kept < self.workers && not_cancelled < concurrency
+        self.running.len() + kept < self.workers
+            && own().filter(|job| !job.is_cancelled()).count() < concurrency
+    }
+
+    /// Whether the Lua state that asked for `job` may run it beside those it has running.
+    fn its_state_has_room(&self, job: &Job) -> bool {
+        job.run.request.state_concurrency.is_none_or(|most| {
+            let running = self
+                .running
+                .iter()
+                .filter(|(id, running)| id.is_of_the_state_of(job.id) && !running.is_cancelled());
+            running.count() < most
+        })
     }
 
     /// Starts the program that has waited longest among those with room.
     fn start(&mut self) -> Option<(PluginIdentity, Job)> {
-        let at = self
-            .waiting
-            .iter()
-            .position(|(plugin, job)| self.has_room(plugin, job.run.request.concurrency))?;
+        let at = self.waiting.iter().position(|(plugin, job)| {
+            self.has_room(plugin, job.run.request.concurrency) && self.its_state_has_room(job)
+        })?;
         let (plugin, job) = self.waiting.remove(at)?;
         let running = Running { plugin: plugin.clone(), cancelled: Arc::clone(&job.cancelled) };
         self.running.insert(job.id, running);
@@ -242,8 +258,10 @@ impl Drop for Pool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kill::testing;
     use std::time::Duration;
-    use zeno_lua::host::PluginId;
+    use zeno_lua::crew::StateId;
+    use zeno_lua::host::{PANE_EXEC_CONCURRENCY, PluginId, ProgramId};
     use zeno_lua::testing::program;
 
     fn job(number: u64) -> Job {
@@ -257,6 +275,7 @@ mod tests {
                 timeout: Duration::from_secs(1),
                 max_output_bytes: 64,
                 concurrency: 2,
+                state_concurrency: None,
             },
             matcher: None,
             environment: Arc::default(),
@@ -313,6 +332,27 @@ mod tests {
         );
         state.running.remove(&program(1));
         assert_eq!([(); 2].map(|()| started(&mut state)), [Some(program(2)), None]);
+    }
+
+    #[test]
+    fn a_pane_runs_two_programs_at_once_and_leaves_its_plugins_other_panes_room() {
+        let mut state = State { workers: 8, ..State::default() };
+        let (first, second) = (StateId::for_test(1), StateId::for_test(2));
+        let ids = [first, first, first, second].map(ProgramId::next);
+        for id in ids {
+            let mut of_a_pane = job(0);
+            of_a_pane.id = id;
+            of_a_pane.run.request.concurrency = 8;
+            of_a_pane.run.request.state_concurrency = Some(PANE_EXEC_CONCURRENCY);
+            state.add(&named("browser"), of_a_pane).unwrap();
+        }
+        let started = |state: &mut State| state.start().map(|(_, job)| job.id);
+        assert_eq!(
+            [(); 4].map(|()| started(&mut state)),
+            [Some(ids[0]), Some(ids[1]), Some(ids[3]), None]
+        );
+        state.cancel(&ids[..1]);
+        assert_eq!(started(&mut state), Some(ids[2]));
     }
 
     #[test]

@@ -84,6 +84,7 @@ pub(super) fn serve(
         timeout: Duration::from_millis(asked.timeout_ms).min(MAX_EXEC_TIMEOUT),
         max_output_bytes: max_output_bytes.min(MAX_EXEC_OUTPUT_BYTES),
         concurrency: DEFAULT_EXEC_CONCURRENCY,
+        state_concurrency: None,
     };
     if request.argv.is_empty() {
         return Err(failure::said("io_error", "It named no program.".to_string()));
