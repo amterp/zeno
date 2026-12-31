@@ -235,6 +235,13 @@ impl PaneShared {
         held.started_program = false;
     }
 
+    /// The panes whose methods lead to a call this pane makes now, the first one first.
+    pub(crate) fn leads_through(&self) -> Vec<String> {
+        let held = self.held();
+        let Some((_, call)) = &held.call else { return Vec::new() };
+        call.through.iter().chain([&self.pane]).cloned().collect()
+    }
+
     pub(crate) fn call_id(&self) -> Option<u64> {
         self.held().call.as_ref().map(|(id, _)| *id)
     }

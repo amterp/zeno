@@ -337,8 +337,8 @@ impl Host for DaemonHost {
 
     fn call_latest(&self, call: zeno_lua::host::LatestCall) -> Result<(), zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
-        let zeno_lua::host::LatestCall { pane, method, args, through } = call;
-        let call = crate::pane_view::Call { method, args, caller: None, through };
+        let zeno_lua::host::LatestCall { pane, method, args, caller, through } = call;
+        let call = crate::pane_view::Call { method, args, caller, through };
         crate::verbs::calling::latest(&shared, &pane, call)
     }
 

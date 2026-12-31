@@ -4241,6 +4241,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let now_ms = this.env.clock.now_ms();
             let mut intent = intent_from(&name, pane, &mut opts, now_ms)?;
             opts.done()?;
+            if let (Intent::Call { caller, through, .. }, Some(own)) = (&mut intent, this.pane()) {
+                *caller = Some(own.pane.clone());
+                *through = own.leads_through();
+            }
             if operation.as_deref() == Some("") {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
@@ -4504,7 +4508,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |lua, (pane, method, args): (String, String, Value)| {
             let what = "zeno.pane.call_latest";
             let args = method_args(what, Some(json_arg(what, &args)?))?;
-            let call = crate::host::LatestCall { pane, method, args, through: Vec::new() };
+            let own = this.pane();
+            let caller = own.map(|own| own.pane.clone());
+            let through = own.map(|own| own.leads_through()).unwrap_or_default();
+            let call = crate::host::LatestCall { pane, method, args, caller, through };
             let sent = this.send(move |this| this.env.host().call_latest(call))?;
             done_or_reason(lua, sent.unwrap_or(Ok(())))
         })?,

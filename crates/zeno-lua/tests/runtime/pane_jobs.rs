@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use serde_json::json;
-use zeno_lua::host::{ExecResult, IoFailure, Json};
+use zeno_lua::host::{ExecResult, Intent, IoFailure, Json};
 use zeno_lua::pane_code::{Behavior, Call, CallEnd, Told};
 use zeno_verbs::{Ending, Reason};
 
@@ -52,11 +52,15 @@ impl Typed {
     }
 
     fn call(&self, id: u64, method: &str, args: Json) {
+        self.call_through(id, method, args, &[]);
+    }
+
+    fn call_through(&self, id: u64, method: &str, args: Json, through: &[&str]) {
         let call = Call {
             method: method.to_string(),
             args: object(args),
             caller: Some("p1caller".to_string()),
-            through: Vec::new(),
+            through: through.iter().map(ToString::to_string).collect(),
         };
         self.code.tell(Told::Call { id, call });
     }
@@ -218,6 +222,36 @@ fn a_load_waits_for_files_one_at_a_time_and_for_a_verb() {
     typed.bench.finish(1, Ending::refused(Reason::Cannot));
     let (log, notice) = (typed.log(), typed.shown().notice.clone());
     assert!(log.ends_with(";shut refused;"), "{log}, and said {notice:?}");
+}
+
+/// A pane refuses a call that a method of its own led to, so each call has to say which did.
+#[test]
+fn a_call_says_which_pane_makes_it_and_whose_methods_led_to_it() {
+    let mut typed = typed(
+        "methods = { pass = { run = function()
+             zeno.pane.call_latest('id-other', 'show')
+             zeno.pane.call('id-other', 'show')
+           end } },
+         keys = { ['cmd+j'] = function()
+             zeno.pane.call_latest('id-other', 'show')
+             zeno.pane.call('id-other', 'show')
+           end }",
+    );
+    typed.bench.pane("other");
+    typed.call_through(1, "pass", json!({}), &["p3first"]);
+    typed.key("cmd+j");
+    let own = typed.pane.id.clone();
+    let recorded = typed.bench.host.recorded();
+    let calls = recorded.submissions.iter().map(|sent| match &sent.intent {
+        Intent::Call { caller, through, .. } => (caller.clone(), through.clone()),
+        other => panic!("{other:?}"),
+    });
+    let from_method = (Some(own.clone()), vec!["p3first".to_string(), own.clone()]);
+    let expected = [from_method, (Some(own), Vec::new())];
+    assert_eq!(calls.collect::<Vec<_>>(), expected);
+    let latest = recorded.latest_calls.iter();
+    let latest = latest.map(|call| (call.caller.clone(), call.through.clone()));
+    assert_eq!(latest.collect::<Vec<_>>(), expected);
 }
 
 #[test]

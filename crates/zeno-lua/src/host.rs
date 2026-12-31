@@ -1602,8 +1602,11 @@ pub struct LatestCall {
     pub pane: String,
     pub method: String,
     pub args: JsonMap,
+    /// The pane it is called from.
+    #[serde(skip)]
+    pub caller: Option<String>,
     /// The panes whose methods led to this call, the first one first.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip)]
     pub through: Vec<String>,
 }
 
