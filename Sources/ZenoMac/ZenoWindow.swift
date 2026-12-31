@@ -1076,12 +1076,7 @@ public final class ZenoWindow: NSObject {
     }
     terminal.pane = key
     terminal.onLinkMatchChanged = { [weak self] in self?.overlays.refresh() }
-    terminal.onFilesDropped = { [weak self] paths in
-      guard let failure = Core.dropFiles(paths, on: key) else { return }
-      Beep.play()
-      failure.show(
-        title: "Dropped files were not pasted", in: self?.window, loggedAs: "file_drop.refused")
-    }
+    terminal.takeFiles(for: key, alertsOver: { [weak self] in self?.window })
     TerminalBridge.start(
       terminal, on: machine, pane: pane, renderer: renderer, executable: executable)
   }

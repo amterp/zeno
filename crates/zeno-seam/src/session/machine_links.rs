@@ -388,7 +388,7 @@ pub(super) fn get(
 
 /// The SSH link to `daemon`'s machine as the coordinator holds it now: its master, and where
 /// the daemon's socket is over there.
-pub(super) fn link_of(daemon: &DaemonId) -> Result<proto::MachineLinkInfo, String> {
+pub(crate) fn link_of(daemon: &DaemonId) -> Result<proto::MachineLinkInfo, String> {
     let (coordinator, expected) = {
         let current = poison::lock(&CURRENT, "machine link configuration");
         let plan = current.plan.as_ref().ok_or("there is no SSH coordinator")?;

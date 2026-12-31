@@ -152,12 +152,7 @@ public final class QuickTerminalController: NSObject {
         request, prompts: questions(over: panel), open: { self.open($0, from: key) },
         refused: { Self.tell("The link could not be opened", $0, on: panel) })
     }
-    terminal.onFilesDropped = { [weak self] paths in
-      guard let failure = Core.dropFiles(paths, on: key) else { return }
-      Beep.play()
-      failure.show(
-        title: "Dropped files were not pasted", in: self?.panel, loggedAs: "file_drop.refused")
-    }
+    terminal.takeFiles(for: key, alertsOver: { [weak self] in self?.panel })
     terminal.onMenu = { [weak self, weak terminal] in
       guard let self, let terminal else { return nil }
       let menu = NSMenu()

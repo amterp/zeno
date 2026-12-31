@@ -1,7 +1,7 @@
 id = "remote-file-drops"
 question = "What does dropping files from the Finder on a pane do, and where do the files go on an SSH machine?"
 tags = ["ssh", "files", "input", "panes"]
-paths = ["crates/zeno-seam/src/file_drop.rs", "crates/zeno-core/src/input/dropped.rs", "crates/zeno-daemon/src/drops.rs", "crates/zeno-daemon/src/copies.rs", "Sources/ZenoMac/SurfaceView.swift", "docs/cli/ssh.md"]
+paths = ["crates/zeno-seam/src/file_drop.rs", "crates/zeno-seam/src/pane_file.rs", "crates/zeno-core/src/input/dropped.rs", "crates/zeno-daemon/src/drops.rs", "crates/zeno-daemon/src/copies.rs", "Sources/ZenoMac/FileDrag.swift", "Sources/ZenoMac/SurfaceView.swift", "docs/cli/ssh.md"]
 
 [[revisions]]
 id = "f57f0hf2"
@@ -113,3 +113,55 @@ change = "Drops go through the copy service: tar over a second SSH connection in
   date = 2026-12-30
   quote = "this all seems pretty reasonable. I approve it."
   note = "Asked to approve the pane types design, which lists this among the recorded decisions it changes."
+
+[[revisions]]
+id = "n4wz5vh1"
+base = "4ib1gx7q"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A drop on a terminal pane pastes escaped paths where it landed, as in Ghostty. The files come from
+the Finder or from another pane, by a cmd-drag of a file:// hyperlink (OSC 8) that names one. A
+file on another machine than the pane's is copied to the pane's first, and the path of the copy is
+typed after the transfer succeeds. The coordinator's copy service (ssh-file-copy) puts each file or
+folder in daemon.drops/drop-<drawn id>/<original name> beside the pane's daemon socket. Each item
+has a fresh 0700 wrapper. The 0700 drops root must be a real directory owned by the user, and the
+parent cannot be writable by other users outside the user's group. The items of one drop share a 1
+GiB cap on regular-file contents. A folder can contain files, directories and symlinks, which stay
+links, and the folders in it keep their permissions. A socket, pipe or device inside it refuses the
+drop.
+
+A link's host is matched with what each attached machine calls itself. No host, or localhost, means
+the pane's own machine, and a host no attached machine has is refused by name. A link pressed inside
+the selection drags every file whose link is selected. A drag only ever copies. Dropped on the
+Finder, a file is copied into the folder from any machine, under a numbered name when its own is
+taken.
+
+Typing waits behind the copy. Escape or Ctrl+C cancels it. Only the window can initiate a drop: the
+command socket refuses one, and a pane takes Zeno's own drag type from this app alone. The daemon
+sweeps private, owned drop directories older than seven days at startup and hourly. The sweep
+accepts regular files, directories, and symlinks owned by the daemon's user, and removes symlinks as
+links. A tree containing other entries is left in place.
+'''
+why = '''
+A private wrapper preserves names without a collision and keeps partial transfers away from
+the pane. SFTP over the panes' connection made typing wait behind the copy, dropped symlinks without
+an error, and took 11 times as long as tar on many small files. The aggregate cap bounds the file
+contents in both single-file and recursive drops. The seven-day retention matches the image paste
+cache.
+
+A hyperlink names a file exactly, where text on the screen would have to be guessed at. Cmd is held
+because a plain drag selects text. Guessing a machine for an unknown host could hand over a
+different file with the same path. The picture beside the pointer shows the file's real name and
+machine, since a program can print one name and link to another file.
+'''
+change = "Files can also be dropped from a pane of any attached machine, by cmd-dragging the file:// link that names them, and dragged to the Finder."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "this all seems pretty reasonable. I approve it."
+  note = "Asked to approve the pane types design, whose section 13 describes dragging files out of a pane."

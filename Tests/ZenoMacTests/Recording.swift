@@ -12,6 +12,25 @@ import ZenoRenderer
 
 /// Records what a view asked of the thing rendering it, and answers with a fixed selection.
 ///
+/// What a selection of `cells` holds in a grid of `rows`, a cell to each code point.
+func selectionText(of rows: [String], columns: Int, cells: ClosedRange<Int>, asBlock: Bool)
+  -> String
+{
+  let (left, right) = (cells.lowerBound % columns, cells.upperBound % columns)
+  var lines = ((cells.lowerBound / columns)...(cells.upperBound / columns)).map { line in
+    var held = String.UnicodeScalarView()
+    for (column, scalar) in rows[line].unicodeScalars.enumerated()
+    where cells.contains(line * columns + column) && (!asBlock || left <= column && column <= right)
+    {
+      held.append(scalar)
+    }
+    while held.last == " " { held.removeLast() }
+    return String(held)
+  }
+  while lines.last == "" { lines.removeLast() }
+  return lines.joined(separator: "\n")
+}
+
 /// Here rather than in one suite because a real `Surface` wants a GPU, a window and a
 /// libghostty runtime, so every suite about what the shell decides needs one of these - and
 /// two copies would drift the moment `PaneSurface` grows a method.
@@ -21,6 +40,7 @@ final class RecordingSurface: PaneSurface {
   /// Every button pressed or released, by AppKit's number for it.
   var buttons: [(number: Int, pressed: Bool)] = []
   var selectedText: String?
+  var selectedCells: ClosedRange<Int>?
   var onProcessExited: (@MainActor (Bool) -> Void)?
   /// Every offset asked for, in order, so a test can tell "sized once" from "sized twice".
   var fontSizeOffsets: [Int32] = []
@@ -56,6 +76,16 @@ final class RecordingSurface: PaneSurface {
   /// The grid as copy mode and a link card's checks read it. Nil is a surface with no grid.
   var gridInfo: CopyGridInfo?
   func copyGridInfo() -> CopyGridInfo? { gridInfo }
+  /// The text of each row on screen, a cell to each code point.
+  var rows: [String] = []
+  func readRowCells(historyRow: UInt64, maxCols: Int) -> (codepoints: [UInt32], flags: [UInt8]) {
+    let cells = rows[Int(historyRow)].unicodeScalars.prefix(maxCols).map(\.value)
+    return (cells, cells.map { _ in 0 })
+  }
+
+  func text(ofCells cells: ClosedRange<Int>, asBlock: Bool) -> String? {
+    selectionText(of: rows, columns: Int(gridInfo?.cols ?? 0), cells: cells, asBlock: asBlock)
+  }
 
   init(selection: String? = nil) { selectedText = selection }
 
@@ -439,4 +469,34 @@ func windowShowing(keyboard: PaneKey, tab: String = "tab-1", hidden: [String] = 
     ]
   }
   return .window(window)
+}
+
+/// Something dragged over a view, as AppKit describes it to the view.
+@MainActor
+final class FakeDrop: NSObject, @preconcurrency NSDraggingInfo {
+  let draggingPasteboard: NSPasteboard
+  let draggingSource: Any?
+  let draggingLocation: NSPoint
+  init(pasteboard: NSPasteboard, from source: NSView? = nil, at location: NSPoint = .zero) {
+    draggingPasteboard = pasteboard
+    draggingSource = source
+    draggingLocation = location
+  }
+  var draggingDestinationWindow: NSWindow? { nil }
+  var draggingSourceOperationMask: NSDragOperation { .copy }
+  var draggedImageLocation: NSPoint { .zero }
+  var draggedImage: NSImage? { nil }
+  var draggingSequenceNumber: Int { 0 }
+  var draggingFormation: NSDraggingFormation = .default
+  var animatesToDestination: Bool = false
+  var numberOfValidItemsForDrop: Int = 1
+  var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+  func slideDraggedImage(to screenPoint: NSPoint) {}
+  override func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? { nil }
+  func enumerateDraggingItems(
+    options enumOpts: NSDraggingItemEnumerationOptions, for view: NSView?,
+    classes classArray: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+  ) {}
+  func resetSpringLoading() {}
 }

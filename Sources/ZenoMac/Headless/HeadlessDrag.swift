@@ -14,6 +14,7 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
   /// and does not have it.
   private weak var target: (any NSDraggingDestination)?
   private var operation: NSDragOperation = []
+  private var promises: [NSFilePromiseProvider] = []
 
   static func begin(_ items: [NSDraggingItem], source: NSDraggingSource) -> NSDraggingSession {
     let pasteboard = NSPasteboard(name: .drag)
@@ -21,6 +22,7 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
     pasteboard.writeObjects(items.compactMap { $0.item as? NSPasteboardWriting })
     let session = HeadlessDraggingSession(pasteboard, items: items)
     let drag = HeadlessDrag(session, from: source)
+    drag.promises = items.compactMap { $0.item as? NSFilePromiseProvider }
     current = drag
     source.draggingSession?(session, willBeginAt: HeadlessScreen.shared.pointer)
     return session
@@ -58,9 +60,42 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
         target.concludeDragOperation?(self)
       }
       target.draggingEnded?(self)
+    } else if let folder = Self.finder, !promises.isEmpty {
+      dropped = .copy
+      for promise in promises { Self.keep(promise, in: folder) }
     }
     source?.draggingSession?(
       session, endedAt: HeadlessScreen.shared.pointer, operation: dropped)
+  }
+
+  /// The folder that stands in for a Finder window: files promised by a drag that ends outside
+  /// every window are put there.
+  private static var finder: URL? {
+    let folder = zenoHome()?.appendingPathComponent("dropped-outside", isDirectory: true)
+    guard let folder,
+      (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true))
+        != nil
+    else { return nil }
+    return folder
+  }
+
+  /// Has a promise kept as AppKit does after a drop: its name is asked for, then the file, on the
+  /// delegate's queue and under a coordinated write.
+  private static func keep(_ promise: NSFilePromiseProvider, in folder: URL) {
+    guard let delegate = promise.delegate else { return }
+    let name = delegate.filePromiseProvider(promise, fileNameForType: promise.fileType)
+    let file = folder.appendingPathComponent(name)
+    nonisolated(unsafe) let writing = (promise: promise, delegate: delegate)
+    (delegate.operationQueue?(for: promise) ?? .main).addOperation {
+      var refused: NSError?
+      NSFileCoordinator().coordinate(writingItemAt: file, options: [], error: &refused) { file in
+        writing.delegate.filePromiseProvider(writing.promise, writePromiseTo: file) { error in
+          Core.info(
+            "headless.promise_kept",
+            ["file": file.path, "error": error.map { $0.localizedDescription } ?? ""])
+        }
+      }
+    }
   }
 
   /// The innermost view under a point that takes what is dragged.

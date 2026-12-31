@@ -144,6 +144,24 @@ window's bottom left corner while the list is hidden. The row has the file's nam
 far the copy is, and a button that cancels it. It says `stalled` when nothing has moved for a while.
 Quitting Zeno asks first when it would end a copy.
 
+## Drag files out of a pane
+
+Hold Cmd and drag a `file://` hyperlink (OSC 8), such as `ls --hyperlink` prints, to take its file
+out of the pane. Dropped on another pane, it is treated as a file from the Finder is: its path is
+typed, after a copy to that pane's machine if it is on another one. Dropped on a Finder window or
+the desktop, it is copied there from any machine, and a name that is taken gets a number. A drag
+copies and never moves. Without Cmd a drag still selects text, and Cmd-click still opens the link.
+
+Pressing on a link that is part of the selection drags every file whose link is selected and on
+screen. A press on a link outside the selection drags that file alone.
+
+A link names the host it was printed on. Zeno compares that with what each attached machine calls
+itself, and refuses a link to any other host by its name. It also refuses a name that fits two of
+them equally well, unless one is the pane's own machine and has exactly that name, and a name that
+fits only in part while another machine does not answer. A link with no host, or `localhost`, is on
+the pane's own machine. Beside the pointer is the file's real name and its machine, since a program
+can show one name and link to another file.
+
 ## Trust boundary
 
 An attached SSH machine is fully trusted. `zeno pane send` from a remote pane reaches shells on

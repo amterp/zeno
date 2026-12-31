@@ -28,6 +28,7 @@ mod holding;
 mod image_paste;
 mod launch_job;
 mod omni_bar;
+mod pane_file;
 mod presence;
 mod session;
 pub mod testing;

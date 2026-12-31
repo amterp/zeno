@@ -47,8 +47,9 @@ public enum Copies {
   ///
   /// A quit asked for by signal is not asked about: whoever sent it may not be at the screen.
   public static func mayQuit() -> Bool {
+    FilePromises.withdraw()
     guard !TerminationSignal.arrived, !quitAgreed,
-      let question = quitQuestion(running, asked: drops)
+      let question = quitQuestion(running, asked: drops + FileFetches.count)
     else { return true }
     let alert = NSAlert()
     alert.messageText = question

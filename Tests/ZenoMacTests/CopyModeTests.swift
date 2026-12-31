@@ -151,31 +151,6 @@ private final class CopyModeTestDispatcher: Dispatcher, @unchecked Sendable {
 }
 
 @MainActor
-private final class FakeFileDropInfo: NSObject, @preconcurrency NSDraggingInfo {
-  let draggingPasteboard: NSPasteboard
-  init(pasteboard: NSPasteboard) { self.draggingPasteboard = pasteboard }
-  var draggingDestinationWindow: NSWindow? { nil }
-  var draggingSourceOperationMask: NSDragOperation { .copy }
-  var draggingLocation: NSPoint { .zero }
-  var draggedImageLocation: NSPoint { .zero }
-  var draggedImage: NSImage? { nil }
-  var draggingSource: Any? { nil }
-  var draggingSequenceNumber: Int { 0 }
-  var draggingFormation: NSDraggingFormation = .default
-  var animatesToDestination: Bool = false
-  var numberOfValidItemsForDrop: Int = 1
-  var springLoadingHighlight: NSSpringLoadingHighlight { .none }
-  func slideDraggedImage(to screenPoint: NSPoint) {}
-  override func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? { nil }
-  func enumerateDraggingItems(
-    options enumOpts: NSDraggingItemEnumerationOptions, for view: NSView?,
-    classes classArray: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any],
-    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
-  ) {}
-  func resetSpringLoading() {}
-}
-
-@MainActor
 private func makePane(
   surface: CopyFakeSurface, pane: PaneKey = PaneKey(daemon: "local", pane: "p-copy"),
   floating: Bool = false
@@ -353,7 +328,7 @@ struct CopyModeTests {
     let dragBoard = NSPasteboard(name: NSPasteboard.Name("drag-\(UUID().uuidString)"))
     dragBoard.clearContents()
     dragBoard.writeObjects([URL(fileURLWithPath: "/tmp/sample.txt") as NSURL])
-    let accepted = view.performDragOperation(FakeFileDropInfo(pasteboard: dragBoard))
+    let accepted = view.performDragOperation(FakeDrop(pasteboard: dragBoard))
     #expect(accepted)
     #expect(!view.isCopyModeActive)
     #expect(dropped == [["/tmp/sample.txt"]])

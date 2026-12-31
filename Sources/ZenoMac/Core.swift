@@ -735,6 +735,40 @@ public enum Core {
     return nil
   }
 
+  /// Files dragged out of a pane onto this one, from any machine a window shows.
+  static func dropFiles(_ files: [PaneFile], on pane: PaneKey) -> PaneActionFailure? {
+    var request = Zeno_Request()
+    request.dropFiles.daemonID = pane.daemon
+    request.dropFiles.paneID = pane.pane
+    request.dropFiles.files = files.map(\.message)
+    if case .failure(let failure) = send(request) { return PaneActionFailure(failure.reason) }
+    return nil
+  }
+
+  /// Asks which files `file://` links in a pane name. `FileLinks` is told.
+  static func resolvePaneFiles(_ urls: [String], in pane: PaneKey, id: UInt64)
+    -> PaneActionFailure?
+  {
+    var request = Zeno_Request()
+    request.resolvePaneFiles.requestID = id
+    request.resolvePaneFiles.daemonID = pane.daemon
+    request.resolvePaneFiles.urls = urls
+    if case .failure(let failure) = send(request) { return PaneActionFailure(failure.reason) }
+    return nil
+  }
+
+  /// Copies a pane's file into a directory on this Mac. `FileFetches` is told.
+  static func fetchPaneFile(_ file: PaneFile, id: UInt64, into directory: URL)
+    -> PaneActionFailure?
+  {
+    var request = Zeno_Request()
+    request.fetchPaneFile.fetchID = id
+    request.fetchPaneFile.file = file.message
+    request.fetchPaneFile.directory = directory.path
+    if case .failure(let failure) = send(request) { return PaneActionFailure(failure.reason) }
+    return nil
+  }
+
   static func cancelCopy(id: String) {
     var request = Zeno_Request()
     request.cancelCopy.id = id
@@ -3706,6 +3740,8 @@ public enum Core {
     case .openPanePort: return "open_pane_port"
     case .openPaneLink: return "open_pane_link"
     case .dropFiles: return "drop_files"
+    case .resolvePaneFiles: return "resolve_pane_files"
+    case .fetchPaneFile: return "fetch_pane_file"
     case .cancelCopy: return "cancel_copy"
     case .readImagePasteTarget: return "read_image_paste_target"
     case .prepareImagePaste: return "prepare_image_paste"
@@ -3927,6 +3963,10 @@ public enum Core {
             "on_screen": String(roster.panes.filter(\.onScreen).count),
           ]
         ) { $1 })
+    case .paneFilesResolved(let resolved):
+      FileLinks.apply(resolved)
+    case .paneFileFetched(let fetched):
+      FileFetches.apply(fetched)
     case .copiesChanged(let changed):
       Copies.apply(
         changed.copies.map {

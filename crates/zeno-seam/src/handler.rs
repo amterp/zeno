@@ -266,10 +266,12 @@ fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Optio
         request::Payload::DropFiles(_)
             | request::Payload::OpenPaneLink(_)
             | request::Payload::CancelCopy(_)
+            | request::Payload::ResolvePaneFiles(_)
+            | request::Payload::FetchPaneFile(_)
     ) {
         return Some(Response::failure(
-            "dropping files, clicking links and canceling a copy are the person's to do, in the \
-             window itself",
+            "dragging and dropping files, clicking links and canceling a copy are the person's \
+             to do, in the window itself",
         ));
     }
     if matches!(payload, request::Payload::ActionUsed(_)) {
@@ -662,6 +664,8 @@ fn route(
         request::Payload::OpenPaneLink(open) => open_pane_link(window, open),
         request::Payload::DropFiles(drop) => crate::file_drop::drop_files(window, &drop),
         request::Payload::CancelCopy(asked) => crate::copies::cancel(asked),
+        request::Payload::ResolvePaneFiles(asked) => crate::pane_file::resolve(window, asked),
+        request::Payload::FetchPaneFile(asked) => crate::pane_file::fetch(window, asked),
         request::Payload::SendToPane(send) => send_to_pane(window, &send),
         request::Payload::ReadDaemons(_) => read_daemons(),
         request::Payload::WatchPanes(_) => watch_without_a_socket(),

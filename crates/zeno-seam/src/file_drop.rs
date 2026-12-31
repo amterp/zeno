@@ -1,5 +1,5 @@
-//! Files dropped on a terminal pane from the Finder. Their escaped paths are pasted into it, and
-//! for a pane on an SSH machine they are copied there first.
+//! Files dropped on a terminal pane, from the Finder or dragged out of a pane. Their escaped paths
+//! are pasted into it, and a file on another machine than the pane's is copied there first.
 //!
 //! A copy goes to `daemon.drops/drop-<random>/<file name>` over there, `daemon.sock` being the
 //! daemon's socket (`install::drops_directory`), beside the cache image paste keeps
@@ -25,6 +25,7 @@ use zeno_daemon_proto as daemon_proto;
 
 use crate::copies;
 use crate::ffi;
+use crate::pane_file;
 use crate::proto::{self, Event, Response, event};
 use crate::session::machine_links::NotCopied;
 use crate::session::{self, WindowId};
@@ -40,9 +41,15 @@ pub(crate) fn drop_files(window: WindowId, dropped: &proto::DropFiles) -> Respon
         return Response::failure(format!("a dropped file's path is not absolute: {path:?}"));
     }
     let key = destination.key.clone();
-    let files = dropped.paths.clone();
-    if !destination.remote {
-        let text = match dropped_paths(&files) {
+    let machine = if destination.remote { key.daemon.to_string() } else { String::new() };
+    let from_finder = dropped
+        .paths
+        .iter()
+        .map(|path| proto::PaneFile { path: path.clone(), ..proto::PaneFile::default() });
+    let files: Vec<proto::PaneFile> = from_finder.chain(dropped.files.iter().cloned()).collect();
+    if files.iter().all(|file| file.machine == machine) {
+        let paths: Vec<String> = files.into_iter().map(|file| file.path).collect();
+        let text = match dropped_paths(&paths) {
             Ok(text) => text,
             Err(why) => return Response::failure(why),
         };
@@ -81,8 +88,8 @@ pub(crate) fn drop_files(window: WindowId, dropped: &proto::DropFiles) -> Respon
     let input = destination.input.clone();
     let worker_key = key.clone();
     let to = daemon_proto::CopyPlace {
-        expected_daemon_socket: Some(destination.socket.clone()),
-        machine: key.daemon.to_string(),
+        expected_daemon_socket: destination.remote.then(|| destination.socket.clone()),
+        machine,
         path: String::new(),
     };
     let spawned = std::thread::Builder::new().name("file drop".into()).spawn(move || {
@@ -125,22 +132,20 @@ pub(crate) fn drop_files(window: WindowId, dropped: &proto::DropFiles) -> Respon
     Response::ok()
 }
 
-/// Copies each file to a private folder on `to`'s machine, and hands back where each is there.
+/// Copies each file that is not on `to`'s machine to a private folder there, and hands back where
+/// every one is on it.
 ///
-/// Only over the link the pane was reached through: a reload that points the machine's name at
-/// another one in the meantime must not send that machine the person's files.
+/// Only over the links the pane and the files were reached through: a reload that points a
+/// machine's name at another one in the meantime must not send that machine the person's files.
 fn copy_to(
     to: daemon_proto::CopyPlace,
-    files: &[String],
+    files: &[proto::PaneFile],
     cancellation: &Arc<ImageCancellation>,
 ) -> Result<Vec<String>, ImagePasteError> {
-    let sources = files
-        .iter()
-        .map(|path| daemon_proto::CopyPlace {
-            path: path.clone(),
-            ..daemon_proto::CopyPlace::default()
-        })
-        .collect();
+    let is_there = |file: &proto::PaneFile| file.machine == to.machine;
+    let sources = files.iter().filter(|file| !is_there(file)).map(pane_file::place).collect();
+    let there: Vec<Option<String>> =
+        files.iter().map(|file| is_there(file).then(|| file.path.clone())).collect();
     let asked = daemon_proto::RunCopy {
         id: Minter::new(Mint::Drawn).pane().to_string(),
         sources,
@@ -154,10 +159,12 @@ fn copy_to(
     if cancellation.is_canceled() {
         return Err(ImagePasteError::Canceled);
     }
-    copied.map_err(|why| match why {
+    let copied = copied.map_err(|why| match why {
         NotCopied::Canceled => ImagePasteError::Canceled,
         NotCopied::Failed(why) => format!("could not copy the files: {why}").into(),
-    })
+    })?;
+    let mut copied = copied.into_iter();
+    Ok(there.into_iter().filter_map(|path| path.or_else(|| copied.next())).collect())
 }
 
 fn changed(window: &str, key: &PaneKey, copying: bool, error: String) {
