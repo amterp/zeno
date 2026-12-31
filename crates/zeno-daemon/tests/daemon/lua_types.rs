@@ -10,6 +10,7 @@ use zeno_harness::requests::machine_link;
 
 use crate::api_linked::{LogsOnFailure, identity};
 use crate::machine_links::{Ssh, set};
+use crate::pane_calls::call;
 use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
 use crate::pushed_plugins::{file, init_lua, pushed};
@@ -174,6 +175,36 @@ fn a_type_opens_a_pane_beside_its_own_and_knows_its_id_at_once() {
     let made = record(&snapshot, &id).r#type.clone().map(|named| named.name);
     assert_eq!(made.as_deref(), Some("user.opener"));
     assert_eq!(tab_shape(&mut control, "t1"), format!("[keys/{id} 0.25]"));
+}
+
+/// Each waits for the other's method to end, so the second call back is refused.
+#[test]
+fn two_panes_whose_methods_call_each_other_are_stopped() {
+    let text = "return { content = 'shell',
+        fields = { said = { type = 'string', default = 'nothing' } },
+        title = function(view) return view.fields.said end,
+        methods = {
+          begin = { args = { other = 'string' }, run = function(view, args)
+            local called = zeno.pane.call(args.other, 'back', { to = view.pane },
+              { await = true })
+            view.fields.said = called.outcome .. ' ' .. called.result.said
+          end },
+          back = { args = { to = 'string' }, run = function(view, args)
+            local called = zeno.pane.call(args.to, 'begin', { other = view.pane },
+              { await = true })
+            return { said = called.outcome .. ' ' .. called.reason .. ' from ' .. view.caller }
+          end },
+        } }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("caller", text)]), &Value::Null);
+    make_of_type(&mut control, "p1", "user.caller");
+    make_of_type(&mut control, "p2", "user.caller");
+    let args = serde_json::json!({ "other": "p2" });
+    let asked = call("p1", "begin", &args, "begin", 0);
+    daemon.api().ask(on_pane(asked));
+    let mut stopped = || record(&snapshot(&mut control), "p1").title.clone();
+    until("the call back to be refused", || stopped() == "done refused call_loop from p1", ());
 }
 
 /// A type works in a directory of whichever machine it is on: it writes and reads a file there,
