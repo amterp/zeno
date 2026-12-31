@@ -422,7 +422,7 @@ fn legible(text: String, for_a_terminal: bool) -> String {
 fn items(page: api::PaneItems) -> String {
     let next = page.from + page.items.len() as u64;
     let left = (page.matching + 1).saturating_sub(next);
-    let items = page.items.into_iter().map(|item| printable(&Value::from(item).to_string()));
+    let items = page.items.into_iter().map(|item| json_line(&Value::from(item)));
     let more = (left > 0).then(|| format!("{left} more follow. Read on with --from {next}."));
     let loading = page.loading.then(|| "The list is still loading.".to_string());
     items.chain(more).chain(loading).collect::<Vec<_>>().join("\n")
@@ -438,13 +438,27 @@ fn fields(held: Option<api::Value>, one: bool) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
+/// JSON on one line that a terminal can show: with the control characters escaped that JSON lets
+/// through as they are.
+fn json_line(value: &Value) -> String {
+    let mut line = String::new();
+    for character in value.to_string().chars() {
+        if character.is_control() {
+            let _ = write!(line, "\\u{:04x}", u32::from(character));
+        } else {
+            line.push(character);
+        }
+    }
+    line
+}
+
 /// A value on one line: a text as it is where that is one line, and JSON otherwise.
 fn shown(value: &Value) -> String {
     match value {
         Value::String(text) if !text.is_empty() && !text.chars().any(char::is_control) => {
             text.clone()
         }
-        value => printable(&value.to_string()),
+        value => json_line(value),
     }
 }
 
@@ -457,7 +471,7 @@ fn happened(news: &api::PaneNews) -> String {
         What::Field(field) => format!("{}  field  {}", news.revision, printable(field)),
         What::Event(event) => {
             let value = event.value.clone().map_or(Value::Null, Value::from);
-            let value = printable(&value.to_string());
+            let value = json_line(&value);
             format!("{}  event  {}  {value}", news.revision, printable(&event.name))
         }
     }
