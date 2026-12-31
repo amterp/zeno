@@ -9,6 +9,7 @@ use proto::session_request::{ListPlugins, PluginFile, PushedPlugin, Request as S
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::plugin_isolation::HeldFile;
 use crate::plugins::{logged_by, saved_when, state_directory, state_files};
 use crate::support::*;
 
@@ -542,15 +543,11 @@ fn stops_a_busy_plugin(stop: impl FnOnce(&mut Control) -> proto::Plugins) -> pro
 
 /// A daemon with a built-in plugin, which no push stops, that keeps the plugins' thread busy once
 /// a pane is opened and until it is [`disabled`].
-fn with_a_built_in_busy_plugin() -> Daemon {
+fn busy_with_a_built_in_plugin() -> Daemon {
     let init = format!("zeno.on('pane.opened', function()\n{BUSY}\nend)");
     let files: &[(&str, &str)] =
         &[("plugin.toml", "name = \"busy\"\napi = \"0.3\"\n"), ("init.lua", &init)];
-    Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("busy", files)])
-}
-
-fn busy_with_a_built_in_plugin() -> Daemon {
-    let daemon = with_a_built_in_busy_plugin();
+    let daemon = Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("busy", files)]);
     make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
     until_at_work(&daemon);
     daemon
@@ -663,21 +660,21 @@ fn a_push_is_written_while_the_plugins_thread_is_busy() {
 /// A push leaves alone a plugin it holds the same code for: it loses no timer it had to run.
 #[test]
 fn a_push_does_not_stop_a_plugin_it_leaves_the_same() {
-    /// Due behind the busy plugin's timers, since a built-in plugin hears of a pane first.
+    /// Its timers come due while it reads, and wait for it.
     const WAITING: &str = r#"
 zeno.on("pane.opened", function()
   for _ = 1, 10 do zeno.after("2ms", function() print("ran") end) end
-  print("waiting")
+  zeno.fs.read("~/disk")
 end)
 "#;
-    let daemon = with_a_built_in_busy_plugin();
+    let daemon = daemon();
+    let disk = HeldFile::new(&daemon, "disk");
     let mut control = daemon.connect();
     pushed(&mut control, vec![init_lua(WAITING)], &Value::Null);
     let current = code_directory(&daemon).join("current");
     let first_name = std::fs::read_to_string(&current).unwrap();
     make(&mut control, create("p1", in_new_tab("t1")));
-    until_at_work(&daemon);
-    assert_eq!(printed(&daemon, "waiting"), 1, "the pushed plugin set no timers");
+    disk.until_read();
 
     let again = control.send(set_plugins(vec![init_lua(WAITING), my_compaction()], &my_setting()));
     until_some("the push to be written", || {
@@ -691,8 +688,7 @@ end)
         std::fs::read_to_string(&current).ok().filter(|name| *name == first_name)
     });
     assert_eq!(printed(&daemon, "ran"), 0, "a timer ran before the push");
-    assert_still_at_work(&daemon, "the busy plugin was done before the push");
-    disabled(&mut daemon.connect(), "busy");
+    disk.release();
     let answer = answer_to(&mut control, again);
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     until_some("every timer to run", || (printed(&daemon, "ran") == 10).then_some(()));

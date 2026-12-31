@@ -65,6 +65,7 @@ mod pane_types;
 mod panes;
 mod persistence;
 mod person_elsewhere;
+mod plugin_isolation;
 mod plugin_messages;
 mod plugin_pane_io;
 mod plugins;

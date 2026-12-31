@@ -5,6 +5,7 @@ use std::sync::Arc;
 use zeno_harness::{PATIENCE, Relay, VerbFrame, VerbPump};
 
 use crate::linked::{cut, join, link_at, msg, named};
+use crate::plugin_isolation::HeldFile;
 use crate::plugins::{logged_by, saved_when};
 use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
@@ -23,18 +24,8 @@ zeno.on("msg.posted", function(ev)
       options = { "Yes", "No" }, data = { limit = 3 } }
   elseif verb == "ping" then
     zeno.store:set("pong", (zeno.store:get("pong") or 0) + 1)
-  elseif verb == "burn" then
-    for k = 1, 400 do
-      zeno.after("50ms", function()
-        if k == 1 then zeno.log.info("burning", {}) end
-        local sum = 0
-        for i = 1, 100000 do sum = sum + i end
-        if k == 400 then
-          zeno.store:set("burned", sum)
-          zeno.log.info("burned", {})
-        end
-      end)
-    end
+  elseif verb == "read" then
+    zeno.fs.read("~/disk")
   end
 end)
 zeno.on("msg.answered", function(ev)
@@ -268,14 +259,7 @@ fn a_stale_linked_banner_answers_list_does_not_erase_a_newer_mark() {
 fn a_carried_answer_for_a_plugin_turned_off_for_the_pane_does_not_run() {
     let pump = VerbPump::new();
     let Linked {
-        near,
-        far: _far,
-        mut near_control,
-        mut far_control,
-        mut near_log,
-        holding: _h,
-        relay: _r,
-        ..
+        near, far: _far, mut near_control, mut far_control, holding: _h, relay: _r, ..
     } = setup(&pump);
     make(&mut near_control, create("p1", in_new_tab("t-near")));
 
@@ -289,10 +273,11 @@ fn a_carried_answer_for_a_plugin_turned_off_for_the_pane_does_not_run() {
         (pump.held(VerbFrame::BannerAnswered) == 1).then_some(())
     });
 
-    // Keep the plugins worker thread busy so ToWorker::BannerAnswers lands ahead of
-    // ToWorker::Wake with settings_stale == true.
-    tell(&mut near_control, "burn");
-    near_log.logged_until(r#""event":"plugin.carrier.burning""#, PATIENCE);
+    // Keep the plugin at work so that the answer waits for it, ahead of the settings that turn it
+    // off for the pane.
+    let disk = HeldFile::new(&near, "disk");
+    tell(&mut near_control, "read");
+    disk.until_read();
     let queued = answers_queued(&near);
     pump.release(VerbFrame::BannerAnswered);
     until_more_answers_queued(&near, queued);
@@ -306,10 +291,10 @@ fn a_carried_answer_for_a_plugin_turned_off_for_the_pane_does_not_run() {
     ));
     expect(&mut near_control, disable, proto::Outcome::Done);
 
-    near_log.logged_until(r#""event":"plugin.carrier.burned""#, PATIENCE);
-    // Sync through the worker so BannerAnswers has been processed and flushed to the store.
+    disk.release();
+    // Queued behind the answer, so the plugin is past it once this shows.
     tell(&mut near_control, "ping");
-    let saved = saved_when(&near, "carrier", "pong after burn", |saved| {
+    let saved = saved_when(&near, "carrier", "pong after the read", |saved| {
         saved["global"]["pong"].as_u64().unwrap_or(0) >= 1
     });
     let heard: Vec<String> =

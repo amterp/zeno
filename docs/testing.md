@@ -67,7 +67,8 @@ Zeno's principles, adapted to that evidence:
   not wait. A restarted daemon also answers before it has brought back its panes, and a stopping one after it has
   closed them: `ZENO_DAEMON_RESTORE_HOLD` and `ZENO_DAEMON_STOP_HOLD` each name a file that keeps it there.
   `ZENO_DAEMON_RING_HOLD` names one that stops the thread that wakes agents once it has pressed Return for a wake
-  left in a prompt, before it types another.
+  left in a prompt, before it types another. A file a plugin reads with `zeno.fs.read` is held while a file of that
+  name with `.hold` added exists, as a disk that does not answer would hold it.
 
   The request builders the daemon's tests read with, such as `make`, `beside` and `until_text`, are in
   `zeno_harness::requests`, so that other packages' tests share them. A window's test points the seam at its daemon

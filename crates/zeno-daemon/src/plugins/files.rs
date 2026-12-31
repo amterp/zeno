@@ -6,6 +6,8 @@ use std::time::UNIX_EPOCH;
 
 use zeno_lua::host::{FileStat, IoFailure, MAX_FILE_BYTES, WriteFile, expand_home};
 
+use crate::test_hold;
+
 fn checked_path(path: &str, home: &str) -> Result<PathBuf, IoFailure> {
     if path.is_empty() || path.contains('\0') {
         return Err(IoFailure::new("invalid_path"));
@@ -26,10 +28,11 @@ pub(super) fn read(path: &str, home: &str, max_bytes: usize) -> Result<Vec<u8>, 
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
-        .open(path)
+        .open(&path)
         .map_err(IoFailure::from)?;
     let metadata = file.metadata().map_err(IoFailure::from)?;
     regular(&metadata)?;
+    test_hold::mark_and_wait(&path.with_added_extension("hold"));
     let max_bytes = max_bytes.min(MAX_FILE_BYTES);
     let size_bytes = usize::try_from(metadata.len())
         .ok()

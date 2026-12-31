@@ -2232,7 +2232,7 @@ end)
 zeno.action("unlisted", { menus = {} }, function() end)
 "#;
 
-fn run_action(
+pub(crate) fn run_action(
     action: &str,
     pane: Option<&str>,
     caller_pane: Option<&str>,
@@ -2247,7 +2247,7 @@ fn run_action(
     })
 }
 
-fn said_json(asked: &ApiAsked) -> Value {
+pub(crate) fn said_json(asked: &ApiAsked) -> Value {
     let Some(api::answer::Detail::PluginActionOutcome(outcome)) = &asked.answer.detail else {
         panic!("no outcome: {:?}", asked.answer);
     };
