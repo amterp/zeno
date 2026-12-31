@@ -834,6 +834,87 @@ fn a_program_that_is_to_lose_no_line_waits_for_the_code_that_takes_them() {
     }
 }
 
+/// The code takes nothing while the connection is lost, and the program is still found in time.
+#[test]
+fn a_loss_is_noticed_while_the_code_takes_no_lines() {
+    const LINES: usize = 3000;
+    let patience = [patience("2500")];
+    let mut machines = Machines::start_with(&patience, &patience);
+    let directory = machines.ssh.far.root().to_path_buf();
+    let wrote = machines.file("wrote");
+    let script = sh(&format!(
+        "i=0; while [ $i -lt {LINES} ]; do echo $i; i=$((i+1)); done; echo $$ > {}; sleep 6; exit 7",
+        wrote.display()
+    ));
+    let slow = and(and(script, "max_batch_bytes", 2048), "takes_after_ms", 4500);
+    let far = machines.far_machine.clone();
+    let id = machines.near.send("spawn", &far, &directory, &and(slow, "keeps_all", true));
+    assert!(runs(&wrote));
+    machines.cut_off();
+    machines.middle.judge(|_, _| Fate::Passes);
+    let _logs = LogsOnFailure(&[&machines.ssh.near, &machines.ssh.far]);
+    let (lines, exit) = story(&mut machines.near, id);
+    assert_eq!((&exit["code"], &exit["reason"]), (&json!(7), &Json::Null), "{exit}");
+    assert!(lines.iter().cloned().eq((0..LINES).map(|line| format!("Stdout: {line}"))));
+}
+
+#[test]
+fn code_that_waits_for_a_start_hears_when_nobody_can_say_whether_there_was_one() {
+    let mut machines = Machines::start();
+    let directory = machines.ssh.far.root().to_path_buf();
+    let pid = machines.file("pid");
+    let mut connections = 0;
+    machines.middle.judge(move |to_far, frame| {
+        connections += i32::from(to_far && matches!(frame, Frame::Hello(_)));
+        let is_start = !to_far && connections == 1 && matches!(frame, Frame::Answer(_));
+        if is_start { Fate::Vanishes } else { Fate::Passes }
+    });
+    let far = machines.far_machine.clone();
+    let more = sh(&format!("echo $$ > {}; exec sleep 60", pid.display()));
+    machines.near.send("spawn", &far, &directory, &more);
+    assert!(runs(&pid));
+    machines.replace_far();
+    let _logs = LogsOnFailure(&[&machines.ssh.near, &machines.ssh.far]);
+    let told = machines.near.answer();
+    assert_eq!(reason(&told["started"]), "unknown", "{told}");
+    let exit = told.get("exit").cloned().unwrap_or_else(|| machines.near.answer()["exit"].clone());
+    assert_eq!(exit["reason"], "handoff", "{told}");
+}
+
+/// Also one that does not end when it is asked to.
+#[test]
+fn no_program_run_for_a_call_outlives_the_daemon_that_runs_it() {
+    for is_replaced in [true, false] {
+        let mut machines = Machines::start();
+        let directory = machines.ssh.far.root().to_path_buf();
+        let pids = ["here", "there"].map(|name| machines.file(name));
+        let owners = [machines.near_machine.clone(), machines.far_machine.clone()];
+        for (machine, pid) in owners.iter().zip(&pids) {
+            let script =
+                format!("trap '' TERM; echo $$ > {}; while :; do sleep 0.1; done", pid.display());
+            machines.near.send("exec", machine, &directory, &sh(&script));
+            assert!(runs(pid));
+        }
+        let ssh = &mut machines.ssh;
+        if is_replaced {
+            for daemon in [&mut ssh.near, &mut ssh.far] {
+                let answer = daemon.replace(None);
+                assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+            }
+            for pid in &pids {
+                gone(pid);
+            }
+            continue;
+        }
+        for (daemon, pid) in [&mut ssh.far, &mut ssh.near].into_iter().zip(pids.iter().rev()) {
+            // SAFETY: it signals the daemon that this test started and still holds.
+            unsafe { libc::kill(daemon.pid().cast_signed(), libc::SIGTERM) };
+            daemon.wait_for_exit();
+            assert!(!runs(pid), "{} outlived its daemon", pid.display());
+        }
+    }
+}
+
 const REFUSED: (&str, &str) = ("ZENO_DAEMON_HANDOFF_FAULT", "refuse");
 
 /// Work that has begun at the far daemon and has not ended.
