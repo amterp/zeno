@@ -457,7 +457,7 @@ impl Session {
             })?,
         };
         let args = known.read_args(&given, &PluginClock::new()).map_err(nothing_made)?;
-        if !matches!(known.content, Content::Shell | Content::Rows) {
+        if !matches!(known.declaration.content, Content::Shell | Content::Rows) {
             return Err(nothing_made(format!(
                 "a {name} is not made from its type: `zeno canvas open` opens one with what it \
                  shows"
@@ -470,7 +470,7 @@ impl Session {
             fields: serde_json::Map::new(),
             focus: None,
         });
-        Ok((typed, known.content))
+        Ok((typed, known.declaration.content))
     }
 
     fn prepare(&mut self, create: pane_request::Create) -> Result<Starting, Reply> {

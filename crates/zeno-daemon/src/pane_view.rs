@@ -182,6 +182,13 @@ impl View {
             Err(why) => Err(why),
         };
         let mut held = self.held();
+        if held.run != run {
+            // Stopped or started again while this start was still under way.
+            if let Ok(code) = started {
+                code.tell(Told::Closing);
+            }
+            return;
+        }
         match started {
             Ok(code) => {
                 held.drawing.set_notice(None);

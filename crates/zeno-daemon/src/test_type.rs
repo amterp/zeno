@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use serde_json::Value as Json;
 use zeno_core::pane_type::Content;
 use zeno_lua::command::{Param, ParamType};
+use zeno_lua::declaration::Declaration;
 
 use crate::pane_types::{PaneType, TypeIdentity};
 use crate::pane_view::{Behavior, Code, JsonMap, Told, Update, ViewHandle};
@@ -34,8 +35,7 @@ pub(crate) fn wanted() -> Option<PaneType> {
     };
     Some(PaneType {
         identity: TypeIdentity { name: "test.row".into(), source: "local".into() },
-        content: Content::Rows,
-        args: vec![text],
+        declaration: Declaration { args: vec![text], ..Declaration::plain(Content::Rows) },
         code: Some(Arc::new(OneRow)),
     })
 }

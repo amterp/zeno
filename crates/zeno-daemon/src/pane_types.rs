@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use zeno_core::pane_type::Content;
 use zeno_daemon_proto as proto;
-use zeno_lua::command::{Param, read_params};
+use zeno_lua::command::read_params;
+use zeno_lua::declaration::Declaration;
 use zeno_lua::host::Clock;
 
 use crate::pane_view::Code;
@@ -34,8 +35,7 @@ impl TypeIdentity {
 #[derive(Debug, Clone)]
 pub(crate) struct PaneType {
     pub(crate) identity: TypeIdentity,
-    pub(crate) content: Content,
-    pub(crate) args: Vec<Param>,
+    pub(crate) declaration: Declaration,
     pub(crate) code: Option<Arc<dyn Code>>,
 }
 
@@ -43,12 +43,12 @@ impl PaneType {
     fn builtin(content: Content) -> Option<PaneType> {
         let proto::PaneType { name, source } = proto::PaneType::builtin(content)?;
         let identity = TypeIdentity { name, source };
-        Some(PaneType { identity, content, args: Vec::new(), code: None })
+        Some(PaneType { identity, declaration: Declaration::plain(content), code: None })
     }
 
     /// The arguments a pane of this type is made with, from what a caller gave.
     pub(crate) fn read_args(&self, given: &JsonMap, clock: &dyn Clock) -> Result<JsonMap, String> {
-        read_params(&self.identity.name, &self.args, given, clock)
+        read_params(&self.identity.name, &self.declaration.args, given, clock)
     }
 }
 
@@ -94,10 +94,10 @@ impl Types {
                 identity.source
             ));
         }
-        if known.content != content {
+        if known.declaration.content != content {
             return Err(format!(
                 "The pane type {name} now holds {}, and this pane holds {}.",
-                known.content.as_str(),
+                known.declaration.content.as_str(),
                 content.as_str()
             ));
         }
@@ -114,8 +114,7 @@ mod tests {
         let mut types = Types::builtin();
         types.known.push(PaneType {
             identity,
-            content: Content::Rows,
-            args: Vec::new(),
+            declaration: Declaration::plain(Content::Rows),
             code: None,
         });
         types
@@ -126,8 +125,9 @@ mod tests {
         let types = Types::builtin();
         for (name, content) in [("terminal", Content::Shell), ("canvas", Content::Web)] {
             let known = types.find(name).expect(name);
-            assert_eq!((known.content, known.identity.source.as_str()), (content, "builtin"));
-            assert!(known.code.is_none() && known.args.is_empty());
+            assert_eq!(known.identity.source, "builtin");
+            assert_eq!(known.declaration, Declaration::plain(content));
+            assert!(known.code.is_none());
         }
         assert!(types.find("conversation").is_none(), "nobody can make one by its type");
     }

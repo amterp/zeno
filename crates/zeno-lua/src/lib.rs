@@ -5,6 +5,7 @@ mod canvas_document;
 pub mod check;
 pub mod command;
 mod convert;
+pub mod declaration;
 mod diagnostics;
 pub mod duration;
 mod exec_check;
