@@ -2,6 +2,7 @@
 
 use zeno_core::pane_type::Content;
 use zeno_lua::command::ParamType;
+use zeno_lua::host::Intent;
 use zeno_lua::loader::{Layer, PluginSource};
 use zeno_lua::pane_type::TypeRead;
 use zeno_lua::runtime::{FirstCommand, PluginType};
@@ -227,4 +228,21 @@ fn run_is_a_line_or_a_function_of_the_arguments_that_returns_one() {
     }
     assert!(refused("return { content = 'shell', run = 3 }").contains("`run` is a line"));
     assert!(refused("return { content = 'shell', run = ' ' }").contains("not empty"));
+}
+
+#[test]
+fn a_plugin_names_a_type_of_its_own_with_a_dot() {
+    let mut bench = Bench::running(
+        "zeno.on('pane.opened', function()
+           zeno.pane.new{ operation = 'own', type = '.viewer' }
+           zeno.pane.new{ operation = 'other', type = 'files.viewer' }
+         end)",
+    );
+    bench.pane("otter");
+    let recorded = bench.host.recorded();
+    let named = recorded.submissions.iter().map(|sent| match &sent.intent {
+        Intent::New { typed, .. } => typed.name.as_deref(),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(named.collect::<Vec<_>>(), [Some("subject.viewer"), Some("files.viewer")]);
 }

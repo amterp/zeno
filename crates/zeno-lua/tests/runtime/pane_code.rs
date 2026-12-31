@@ -650,7 +650,7 @@ fn a_type_knows_the_id_of_a_pane_it_opens_before_the_pane_is_there() {
            },
            keys = {
              ['cmd+j'] = function(view)
-               view.fields.viewer = view:open_pane{ type = 'shells.shell', args = { at = 'x' } }
+               view.fields.viewer = view:open_pane{ type = '.shell', args = { at = 'x' } }
                view.fields.seen = tostring(zeno.pane(view.fields.viewer).opening)
                zeno.pane.call_latest(view.fields.viewer, 'show', { line = 1 })
              end,

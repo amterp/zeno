@@ -121,6 +121,14 @@ pub(crate) fn files(source: &PluginSource) -> impl Iterator<Item = (&str, &str)>
     })
 }
 
+/// The whole name of a type that `plugin` calls `name`: `.viewer` is its own type `viewer`.
+pub(crate) fn whole_name(plugin: &PluginId, name: &str) -> String {
+    match name.strip_prefix('.') {
+        Some(own) => format!("{plugin}.{own}"),
+        None => name.to_string(),
+    }
+}
+
 /// Reads every pane type of the plugin that `plugin` runs, each in a state of its own, so that one
 /// file cannot spoil another.
 pub(crate) fn read_all(plugin: &Shared, id: StateId) -> BTreeMap<String, Result<TypeRead, String>> {

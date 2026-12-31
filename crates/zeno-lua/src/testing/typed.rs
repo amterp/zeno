@@ -15,6 +15,7 @@ use crate::command::read_params;
 use crate::host::{Json, JsonMap};
 use crate::pane_code::{Behavior, Call, CallEnd, Sink, Told, Update};
 use crate::pane_run::{PaneCode, TypeCode};
+use crate::pane_type::whole_name;
 use crate::runtime::{FirstCommand, PluginType};
 
 /// The size of a pane that a test opens without one.
@@ -148,6 +149,7 @@ impl Harness {
         mut given: JsonMap,
     ) -> Result<FixturePane, String> {
         let wrong = |why: String| format!("t.open_type: {why}");
+        let name = &*whole_name(self.source.id(), name);
         let named = |what: &str, given: Option<Json>| match given {
             None => Ok(JsonMap::new()),
             Some(Json::Object(fields)) => Ok(fields),

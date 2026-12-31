@@ -57,7 +57,7 @@ return {
         view.fields.root, view.fields.filter = file, ""
       else
         if not zeno.pane(view.fields.viewer) then
-          view.fields.viewer = view:open_pane { type = "files.viewer", args = { file = file }, split = "right" }
+          view.fields.viewer = view:open_pane { type = ".viewer", args = { file = file }, split = "right" }
         end
         view:emit("opened", { file = file })
       end

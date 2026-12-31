@@ -621,7 +621,8 @@ shares nothing with the next.
 Since Lua API 0.14, a file in a plugin's `panes/` defines a type of pane (`docs/pane-types.md`, section 4).
 `files/panes/viewer.lua` is the type `files.viewer`. Files in directories below `panes/` define nothing and
 are there to be required. A person's own types go in the `panes/` beside `config.toml` and are named
-`user.<file>`. A plugin with a type needs no `init.lua`.
+`user.<file>`. In `zeno.pane.new`, `view:open_pane` and `t.open_type` a dot in front stands for the plugin that asks:
+`type = ".viewer"` is `files.viewer` in the plugin `files`. A plugin with a type needs no `init.lua`.
 
 **The file returns one table and does nothing else.** It runs in a Lua state of its own, where `init.lua` does
 not run, under the budgets of a load. It may `require` the plugin's other files, read `zeno.config`, and log.

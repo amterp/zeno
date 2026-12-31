@@ -4251,6 +4251,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let now_ms = this.env.clock.now_ms();
             let mut intent = intent_from(&name, pane, &mut opts, now_ms)?;
             opts.done()?;
+            if let Intent::New { typed: NewPaneType { name: Some(name), .. }, .. } = &mut intent {
+                *name = pane_type::whole_name(this.id(), name);
+            }
             if let (Intent::Call { caller, through, .. }, Some(own)) = (&mut intent, this.pane()) {
                 *caller = Some(own.pane.clone());
                 *through = own.leads_through();

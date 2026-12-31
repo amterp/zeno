@@ -284,7 +284,7 @@ rest queue. In a plugin's `init.lua` they work as they do today.
 | On `view` | |
 |---|---|
 | `view:emit(name, value)` | Sends one of the type's events. |
-| `view:open_pane{ type, args, split }` | Opens a pane beside this one. The id is made here, so it is returned at once. `zeno.pane(id)` says `opening` until the pane is there, and is nil if it could not be made. |
+| `view:open_pane{ type, args, split }` | Opens a pane beside this one, such as one of type `".viewer"`. The id is made here, so it is returned at once. `zeno.pane(id)` says `opening` until the pane is there, and is nil if it could not be made. |
 | `view:act("files.down")` | Runs a list's command, as a key would. |
 | `view:close()` | Closes the pane. |
 | `view.focus` | The id of the list or input that has the keys. It can be set, and is saved. When that piece is no longer drawn, the first list gets the keys. |
@@ -292,6 +292,11 @@ rest queue. In a plugin's `init.lua` they work as they do today.
 
 Setting any other field on `view` is an error. In the spike the type's own functions shared a table
 with these, so `self:open("viewer")` called the type's own `open` and reset the pane with no error.
+
+**A plugin names a type of its own with a dot in front**: `type = ".viewer"` in the plugin `files` is
+`files.viewer`. A file then works unchanged in a plugin of another name and in a person's `panes/`. This
+holds in Lua only, where Zeno knows whose code asks. A saved pane, the command line and the API have the
+whole name.
 
 **A pane that drives another keeps its id in a field of type `pane`.** An id survives a restart and a
 reopen, so the browser still drives its viewer afterwards. `zeno.pane(id)` is nil once it has closed. It

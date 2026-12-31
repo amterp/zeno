@@ -190,7 +190,7 @@ fn ending_detail(
 
 #[derive(Debug)]
 pub struct Harness {
-    source: PluginSource,
+    pub(super) source: PluginSource,
     pub(super) runtime: Runtime,
     pub(super) clock: Arc<FakeClock>,
     store: MemoryStore,
