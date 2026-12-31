@@ -425,6 +425,12 @@ impl Listening {
         Listening { control, input: Input::connect(daemon.socket_path()), heard }
     }
 
+    /// Speaks to the daemon that serves now.
+    pub(crate) fn reconnect(&mut self, daemon: &Daemon) {
+        self.control = daemon.connect();
+        self.input = Input::connect(daemon.socket_path());
+    }
+
     pub(crate) fn take(&mut self, chord: &str) {
         self.input.send("keys", Event::TypeKey(input_event::TypeKey { chord: chord.to_string() }));
     }
@@ -607,8 +613,7 @@ fn another_daemon_taking_over_a_shell_keeps_its_types_keys_and_program() {
 
     let replaced = daemon.replace(None);
     assert_eq!(replaced.outcome(), Outcome::Done, "{replaced:?}");
-    pane.control = daemon.connect();
-    pane.input = Input::connect(daemon.socket_path());
+    pane.reconnect(&daemon);
     until_says(&mut pane.control, None);
     assert_eq!(keys_of(&mut pane.control), [COUNT, FAIL, HANG]);
     pane.take(COUNT);
@@ -638,8 +643,7 @@ fn a_types_key_pressed_during_a_handoff_is_told_once() {
         let answer = daemon.finish_replacing(replacing);
         assert_eq!(answer.outcome(), outcome, "{faults}: {}", answer.reason);
 
-        pane.control = daemon.connect();
-        pane.input = Input::connect(daemon.socket_path());
+        pane.reconnect(&daemon);
         pane.until_says("pressed 1, opened 2", false);
         pane.take(COUNT);
         pane.until_says("pressed 2, opened 2", false);
@@ -786,8 +790,7 @@ fn a_type_with_nothing_to_start_is_refused_and_forgets_nothing() {
 
     daemon.set_environment(TYPES.0, Some(TYPES.1));
     daemon.restart();
-    pane.control = daemon.connect();
-    pane.input = Input::connect(daemon.socket_path());
+    pane.reconnect(&daemon);
     until_restored(&mut pane.control, 2);
     pane.take(COUNT);
     pane.until_says("pressed 2, opened 2", false);

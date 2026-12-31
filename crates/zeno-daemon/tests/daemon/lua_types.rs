@@ -14,7 +14,9 @@ use crate::pane_calls::call;
 use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
 use crate::plugin_isolation::HeldFile;
-use crate::pushed_plugins::{answer_to, file, init_lua, pushed, set_plugins};
+use crate::pushed_plugins::{
+    answer_to, before_it_reads_the_code, file, init_lua, pushed, set_plugins,
+};
 use crate::support::*;
 use crate::workspace::{put, workstation};
 
@@ -150,6 +152,31 @@ fn a_types_key_pressed_while_its_plugin_loads_again_is_told_once() {
     until_called(&mut pane, "counted 1");
     pane.take("cmd+j");
     until_called(&mut pane, "counted 2");
+}
+
+/// The daemon that took over has not read the plugins yet when the key comes.
+#[test]
+fn a_types_key_pressed_after_a_handoff_waits_for_the_plugins() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("counter", &counter("pressed"))]), &Value::Null);
+    make_of_type(&mut control, "first", "user.counter");
+    let mut pane = Listening::of_type(&daemon, "user.counter", &serde_json::json!({}));
+    until_called(&mut pane, "pressed 0");
+
+    let hold = before_it_reads_the_code(&mut daemon, |daemon| {
+        let replaced = daemon.replace(None);
+        assert_eq!(replaced.outcome(), Outcome::Done, "{replaced:?}");
+    });
+    pane.reconnect(&daemon);
+    pane.take("cmd+j");
+    pane.press('a', proto::KeyAction::Press);
+    pane.until_heard(b"a");
+    assert_eq!(record(&snapshot(&mut pane.control), "keys").title, "pressed 0");
+    std::fs::remove_file(&hold).unwrap();
+    until_called(&mut pane, "pressed 1");
+    pane.take("cmd+j");
+    until_called(&mut pane, "pressed 2");
 }
 
 /// It has the source of a type that Zeno's own code is, and is not one.
