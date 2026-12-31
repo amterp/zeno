@@ -580,9 +580,6 @@ public final class ZenoWindow: NSObject {
     applyTitle()
     overlays.setNeedsLayout()
     pluginPrompts.placesChanged()
-    for case let other as ZenoWindow in Windows.all where other !== self {
-      pluginPrompts.takeOver(from: other.pluginPrompts, for: tabView.onScreen)
-    }
   }
 
   /// Whether what a pane draws has this window's keyboard, and not a bar or a field beside it.
@@ -802,6 +799,10 @@ public final class ZenoWindow: NSObject {
   public func apply(_ roster: Roster) {
     self.roster = roster
     dropQuestionAboutNothing()
+    let panes = Set(roster.panes.map(\.key))
+    for case let other as ZenoWindow in Windows.all where other !== self {
+      pluginPrompts.takeOver(from: other.pluginPrompts, for: panes)
+    }
     surfaces.apply(roster)
     sidebar.helpersOpen = Set(
       (roster.panes + roster.hiddenPanes).filter(\.helpersOpen).map(\.key))

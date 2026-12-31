@@ -147,7 +147,7 @@ final class PluginPrompts {
     showNext()
   }
 
-  /// Takes over what waits at another window for panes that this one shows now, since a tab can
+  /// Takes over what waits at another window for panes that this one holds now, since a tab can
   /// move between windows while its question waits.
   func takeOver(from other: PluginPrompts, for panes: Set<PaneKey>) {
     let isMoving = { (question: Question) in question.pane.map(panes.contains) ?? false }
