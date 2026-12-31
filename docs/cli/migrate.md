@@ -13,6 +13,26 @@ The guide starts at 0.40.0. For earlier releases, read their notes at
 
 ## Unreleased
 
+### A plugin hears no `pane.closed` when the daemon stops
+
+**What changed:** a daemon that is stopping no longer sends its plugins `pane.closed` for the panes
+it runs. Its next run brings those panes back, so they were never gone. `pane.closed` still comes
+for a pane that somebody closes or whose program ends.
+
+**Who is affected:** plugins and `init.lua` files that listen for `pane.closed` to save something or
+to tidy up, and relied on it also running as the daemon stopped.
+
+**What to do:** save in `zeno.store` when the value changes, instead of when the pane closes.
+
+    -- before
+    zeno.on("pane.closed", function(event) zeno.store:set(event.pane, notes[event.pane]) end)
+
+    -- after
+    local function note(pane, text)
+      notes[pane] = text
+      zeno.store:set(pane, text)
+    end
+
 ## 0.40.0
 
 ### Fifteen harnesses are no longer recognized

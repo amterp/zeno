@@ -343,6 +343,7 @@ impl Shared {
                     api: Arc::clone(&api),
                     api_panes: BTreeMap::new(),
                     api_pane_closes: VecDeque::new(),
+                    back_next_run: Vec::new(),
                     tab_peers: Vec::new(),
                     cause: None,
                     pane_operations: Operations::from_saved(pane_operations),
@@ -553,6 +554,8 @@ pub(crate) struct Session {
     /// against (`api::panes::news`).
     api_panes: BTreeMap<String, zeno_api::Pane>,
     api_pane_closes: VecDeque<zeno_api::PaneClosed>,
+    /// The panes this daemon closed by stopping, which its next run brings back.
+    back_next_run: Vec<zeno_api::ReopenablePane>,
     tab_peers: Vec<Weak<crate::messages::peer::Link>>,
     /// The API request being carried out under this lock, whose events carry its correlation id
     /// to the connection that sent it.

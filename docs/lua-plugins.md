@@ -395,7 +395,9 @@ session and can guard an intent.
 `pane.closed` carries the last published pane record under `last`. The event gives `reason`
 as `exited` or `requested`, and `by` when the closer is known. A linked daemon speaking API
 0.14 or later sends those fields and includes its most recent 256 closes when the link catches
-up. The fields are absent when the owner supplied no close record.
+up. The fields are absent when the owner supplied no close record. A daemon that stops sends no
+`pane.closed` for the panes it runs, since its next run brings them back. Until it has gone,
+`zeno.pane.lifecycle(id)` answers `closed` for them.
 
 `pane.forgotten` means the pane cannot be reopened. Listen with `scope = "all"` to include
 linked panes. The feed also delivers this event if a refreshed snapshot shows that the owner
