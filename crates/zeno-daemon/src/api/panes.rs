@@ -23,7 +23,10 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         state: state.into(),
         state_source: state_source.into(),
         display_state: display
-            .map_or_else(|| display_state(state), |report| program_display_state(report.state()))
+            .map_or_else(
+                || display_state(self::state(record.told_state())),
+                |report| program_display_state(report.state()),
+            )
             .into(),
         display_state_source: display
             .map_or(state_source, |report| self::state_source(report.reported_by()))
@@ -139,6 +142,11 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
             compact_focus: can.compact_focus,
             clear: can.clear,
             r#type: can.r#type,
+        }),
+        asks: record.asks.as_ref().map(|asks| api::PaneAsks {
+            r#type: asks.r#type.clone(),
+            title: asks.title.clone(),
+            since_ms: asks.since_ms,
         }),
     }
 }
@@ -349,6 +357,22 @@ mod tests {
         let undated = proto::Pane { state_since_ms: None, name: None, ..record() };
         let undated = super::pane(&undated, false, &source());
         assert_eq!((undated.state_since_ms, undated.name.as_deref()), (None, None));
+    }
+
+    #[test]
+    fn a_question_of_the_type_is_shown_blocked_and_leaves_the_agents_state() {
+        let asks = Some(proto::PaneAsks {
+            r#type: "files.browser".to_string(),
+            title: "Delete it?".to_string(),
+            since_ms: 5,
+        });
+        let pane = pane(&proto::Pane { asks, ..record() }, false, &source());
+        assert_eq!(pane.state(), api::PaneState::Waiting);
+        assert_eq!(pane.display_state(), api::DisplayState::Blocked);
+        assert_eq!(
+            pane.asks.map(|asks| (asks.title, asks.since_ms)),
+            Some(("Delete it?".into(), 5))
+        );
     }
 
     #[test]

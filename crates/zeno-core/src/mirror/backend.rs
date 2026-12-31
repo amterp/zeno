@@ -130,6 +130,9 @@ pub struct Pane {
     pub adapter: Adapter,
     /// The pane's program has stopped reading its input, as its daemon measured it.
     pub unread_input: Option<UnreadInput>,
+    /// What the code of the pane's type asks the person, while a window has the question. It is
+    /// shown over the agent's state, which it leaves alone.
+    pub asks: Option<PaneAsks>,
     /// Whether the person is told nothing about this pane: no banner, and no ask. Its state
     /// still shows. The daemon's fact, so every window agrees and it survives a restart.
     pub quiet: bool,
@@ -409,6 +412,22 @@ pub struct UnreadInput {
     /// The program holding the terminal, as its daemon names it.
     pub program: String,
     pub pid: i32,
+}
+
+/// A question of a pane's type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaneAsks {
+    pub type_name: String,
+    pub title: String,
+    /// When a window took it, in milliseconds since the Unix epoch, by the daemon's clock.
+    pub since_ms: u64,
+}
+
+impl PaneAsks {
+    /// Why the pane reads blocked, wherever that is told.
+    pub fn said(&self) -> String {
+        format!("{} asks: {}", self.type_name, self.title)
+    }
 }
 
 /// Whether a pane's agent reports itself, as its daemon judged it.

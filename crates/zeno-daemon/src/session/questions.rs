@@ -17,7 +17,7 @@ use zeno_lua::prompt::Prompt;
 use super::events::live_record;
 use super::{Payload, Reply, Session};
 use crate::control::Outbox;
-use crate::{plugins, settle};
+use crate::{clock, plugins, settle};
 
 /// Every question that waits for an app or for the person, the oldest first.
 #[derive(Debug, Default)]
@@ -30,8 +30,8 @@ struct Question {
     prompt: proto::PluginPrompt,
     /// The app that was sent it last.
     app: Outbox,
-    /// Whether that app has said that it shows the pane.
-    is_shown: bool,
+    /// When that app said that it shows the pane.
+    shown_since_ms: Option<u64>,
     /// The connections of the apps that do not.
     tried: Vec<u64>,
     answered: PaneAnswered,
@@ -43,7 +43,7 @@ impl std::fmt::Debug for Question {
             .field("pane", &self.pane)
             .field("id", &self.prompt.id)
             .field("app", &self.app.id)
-            .field("is_shown", &self.is_shown)
+            .field("shown_since_ms", &self.shown_since_ms)
             .field("tried", &self.tried)
             .finish_non_exhaustive()
     }
@@ -77,7 +77,8 @@ impl PaneQuestions {
             }
             if send(app, question.clone()) {
                 let app = app.clone();
-                self.open.push(Question { pane, prompt, app, is_shown: false, tried, answered });
+                let shown_since_ms = None;
+                self.open.push(Question { pane, prompt, app, shown_since_ms, tried, answered });
                 return;
             }
             tried.push(app.id);
@@ -103,7 +104,7 @@ impl PaneQuestions {
             return Err(format!("question {id} was not sent to this connection"));
         }
         if is_shown {
-            self.open[index].is_shown = true;
+            self.open[index].shown_since_ms.get_or_insert_with(clock::now_ms);
             return Ok(());
         }
         self.offer_to_the_next(index, apps);
@@ -135,7 +136,7 @@ impl PaneQuestions {
     /// Ends what `connection`, which has closed, was showing, and offers the rest to `apps`.
     fn app_left(&mut self, connection: u64, apps: &[Outbox]) {
         while let Some(index) = self.open.iter().position(|open| open.app.id == connection) {
-            if self.open[index].is_shown {
+            if self.open[index].shown_since_ms.is_some() {
                 tell(self.open.remove(index).answered, PaneAnswer::Nothing);
             } else {
                 self.offer_to_the_next(index, apps);
@@ -154,10 +155,12 @@ impl PaneQuestions {
         }
     }
 
-    /// The title of the oldest question of `pane` that a window has.
-    fn asked_of(&self, pane: &str) -> Option<&str> {
-        let shown = self.open.iter().find(|question| question.is_shown && question.pane == pane)?;
-        Some(&shown.prompt.title)
+    /// The title of the oldest question of `pane` that a window has, and since when.
+    fn asked_of(&self, pane: &str) -> Option<(&str, u64)> {
+        self.open
+            .iter()
+            .filter(|question| question.pane == pane)
+            .find_map(|question| Some((question.prompt.title.as_str(), question.shown_since_ms?)))
     }
 }
 
@@ -262,10 +265,11 @@ impl Session {
     fn show_what_panes_ask(&mut self) {
         let mut changed = Vec::new();
         for pane in &mut self.panes {
-            let title = self.questions.asked_of(&pane.record.pane);
-            let asks = title.map(|title| proto::PaneAsks {
+            let asked = self.questions.asked_of(&pane.record.pane);
+            let asks = asked.map(|(title, since_ms)| proto::PaneAsks {
                 r#type: pane.record.r#type.as_ref().map_or_else(String::new, |of| of.name.clone()),
                 title: title.to_string(),
+                since_ms,
             });
             if pane.record.asks != asks {
                 pane.record.asks = asks;

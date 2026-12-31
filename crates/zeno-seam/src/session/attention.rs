@@ -116,27 +116,30 @@ pub(super) fn group_message(group: MessageGroup) -> GroupMessage {
 }
 
 impl Session {
-    /// What one daemon's mirror says a pane's agent is doing.
+    /// What one daemon's mirror says a pane asks attention for: what its agent is doing, or
+    /// blocked while its type asks the person.
     ///
     /// Scoped to the daemon the key names rather than searched, like every other lookup here.
     fn agent_state(&self, pane: &PaneKey) -> Option<AgentState> {
         let mirror = poison::lock(&self.backends.get(&pane.daemon)?.mirror, "mirror");
         let record = mirror.pane(&pane.pane)?;
-        record.has_terminal().then(|| record.state())
+        Some(if record.asks.is_some() { AgentState::Blocked } else { record.state() })
     }
 
-    /// When its daemon says the pane's agent entered the state it is in.
+    /// When its daemon says the pane entered the state [`Session::agent_state`] reads.
     fn state_since(&self, pane: &PaneKey) -> Option<u64> {
         let mirror = poison::lock(&self.backends.get(&pane.daemon)?.mirror, "mirror");
-        mirror.pane(&pane.pane)?.state_since_ms
+        let record = mirror.pane(&pane.pane)?;
+        record.asks.as_ref().map(|asks| asks.since_ms).or(record.state_since_ms)
     }
 
-    /// One pane's agent as this window paints it, if its daemon holds the pane.
-    fn agent(&self, key: &PaneKey) -> Option<PaneAgent> {
+    /// One pane's agent as this window paints it, if its daemon holds the pane. A pane with no
+    /// terminal has a state only while its type asks, or when that `has_changed`.
+    fn agent(&self, key: &PaneKey, has_changed: bool) -> Option<PaneAgent> {
         let mirror = poison::lock(&self.backends.get(&key.daemon)?.mirror, "mirror");
         mirror
             .pane(&key.pane)
-            .filter(|pane| pane.has_terminal())
+            .filter(|pane| has_changed || pane.has_terminal() || pane.asks.is_some())
             .map(|pane| self.presented(key, pane, mirror.progress(&pane.id)))
     }
 
@@ -315,10 +318,14 @@ impl Session {
         pane: &zeno_core::mirror::Pane,
         progress: Option<Progress>,
     ) -> PaneAgent {
-        let activity = pane.presented_state();
-        let state = self.attention.presented(key, activity);
-        let since_ms = pane
-            .state_since_ms
+        let reachable = !self.unreachable_since.contains_key(&key.daemon);
+        let agents_own = self.attention.presented(key, pane.presented_state());
+        let asks = pane.asks.as_ref().filter(|_| reachable);
+        let activity = if asks.is_some() { AgentState::Blocked } else { pane.presented_state() };
+        let state = if asks.is_some() { AgentState::Blocked } else { agents_own };
+        let since_ms = asks
+            .map(|asks| asks.since_ms)
+            .or(pane.state_since_ms)
             .map(|since| i64::try_from(since).unwrap_or(i64::MAX))
             .or_else(|| self.state_since.get(key).copied())
             .unwrap_or_default();
@@ -352,7 +359,10 @@ impl Session {
             last_state,
             since_ms,
             state_source: if state == AgentState::Unreachable { "link" } else { pane.state_source },
-            program_status: pane.program_status.clone(),
+            program_status: zeno_core::mirror::ProgramStatuses {
+                display_id: pane.program_status.display_id.clone().filter(|_| asks.is_none()),
+                ..pane.program_status.clone()
+            },
             decorations: pane.decorations.clone(),
             reported: pane.reported,
             unreadable: pane.unreadable,
@@ -366,6 +376,7 @@ impl Session {
             progress,
             rang: self.attention.has_rung(key),
             adapter: pane.adapter,
+            asks: asks.map(|asks| Box::new(PaneAsks { asks: asks.clone(), agents_own })),
             unread_input: pane
                 .unread_input
                 .clone()
@@ -392,7 +403,7 @@ impl Session {
         let mut agents = Vec::new();
         for (id, backend) in &self.backends {
             let mirror = poison::lock(&backend.mirror, "mirror");
-            for pane in mirror.panes().filter(|pane| pane.has_terminal()) {
+            for pane in mirror.panes().filter(|pane| pane.has_terminal() || pane.asks.is_some()) {
                 agents.push(self.presented(
                     &PaneKey::new(id, &pane.id),
                     pane,
@@ -639,6 +650,8 @@ pub(crate) struct PaneAgent {
     /// What the pane's program has left unread, while it has stopped reading. Boxed because it
     /// is rare, and this travels by value to every watch.
     pub unread_input: Option<Box<zeno_core::mirror::UnreadInput>>,
+    /// What the pane's type asks the person, which is why it reads blocked.
+    pub asks: Option<Box<PaneAsks>>,
     /// The session the pane's agent reported, boxed for the same reason: most panes have none.
     pub session: Option<Box<AgentSession>>,
     /// What its daemon holds to type at the agent's next idle, empty prompt.
@@ -656,6 +669,13 @@ pub(crate) struct PaneAgent {
     /// When the pane last accepted input, in ms since Unix epoch by its daemon's clock.
     pub last_input_at_ms: Option<u64>,
     pub context_generation: u64,
+}
+
+/// A question of a pane's type, and the state the pane would read without it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PaneAsks {
+    pub asks: zeno_core::mirror::PaneAsks,
+    pub agents_own: AgentState,
 }
 
 /// The session a pane's agent runs, as it reported it, and how its daemon resumes it.
@@ -789,7 +809,7 @@ pub(super) fn attended(daemon: &DaemonId, change: &Change) -> Option<(PaneKey, A
             }
             session.observe(&key).map(|attend| (key, attend))
         }
-        Change::FinishedUnseen { pane, .. } => {
+        Change::FinishedUnseen { pane, .. } | Change::PaneAsks(pane) => {
             let key = PaneKey::new(daemon, pane);
             let mut session = poison::lock(&SESSION, "session");
             session.observe(&key).map(|attend| (key, attend))
@@ -1061,10 +1081,19 @@ pub(crate) fn describe_pane(pane: &PaneKey) -> Option<(String, String)> {
 
 /// Tells the shell what to paint for one pane's agent.
 pub(super) fn announce_state(pane: &PaneKey) {
+    tell_state(pane, false);
+}
+
+/// [`announce_state`], for a pane whose type asks the person or has stopped.
+pub(super) fn announce_question(pane: &PaneKey) {
+    tell_state(pane, true);
+}
+
+fn tell_state(pane: &PaneKey, asks_changed: bool) {
     // Resolved before emitting, and with the lock let go in between. Emitting reaches the
     // shell, the shell reacts by dispatching, and a dispatch arriving while this held the
     // session would deadlock against it on the same thread.
-    let Some(agent) = presented(pane) else { return };
+    let Some(agent) = presented(pane, asks_changed) else { return };
     conversation::member_moved(pane);
     ffi::emit(&Event::new(event::Payload::PaneStateChanged(convert::pane_state(&agent))));
     watch::publish(&Seen::State(Box::new(agent)));
@@ -1079,9 +1108,9 @@ pub(super) fn announce_state(pane: &PaneKey) {
 ///
 /// Then `done` is laid over it: a finish the daemon holds that this window has not yet
 /// reported seen (`attention`).
-fn presented(pane: &PaneKey) -> Option<PaneAgent> {
+fn presented(pane: &PaneKey, asks_changed: bool) -> Option<PaneAgent> {
     let session = poison::lock(&SESSION, "session");
-    session.agent(pane)
+    session.agent(pane, asks_changed)
 }
 
 /// Reports the person at the desk to every daemon on this machine now, rather than at the next

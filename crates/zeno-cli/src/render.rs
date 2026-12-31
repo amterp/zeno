@@ -547,6 +547,7 @@ fn pane_state<'a>(
 ) -> &'a str {
     match pane {
         _ if agent.is_some_and(|agent| agent.state == "unreachable") => "unreachable",
+        _ if agent.is_some_and(|agent| agent.asks.is_some()) => "blocked",
         Some(pane) if pane.conversation().is_some() => "conversation",
         Some(pane) if pane.canvas().is_some() => "canvas",
         Some(pane) if matches!(pane.kind, Some(zeno_proto::roster_pane::Kind::Rows(_))) => "rows",
@@ -586,6 +587,9 @@ fn pane_state_answer(agent: &zeno_proto::PaneStateChanged, json: bool) -> String
         if let Some(covered) = &agent.prompt_covered_by {
             value["prompt_covered_by"] = covered.clone().into();
         }
+        if agent.asks.is_some() {
+            value["asks"] = asks_json(agent);
+        }
         // Left out rather than empty: an empty string is not something to call a pane.
         if !agent.label.is_empty() {
             value["label"] = agent.label.clone().into();
@@ -599,8 +603,21 @@ fn pane_state_answer(agent: &zeno_proto::PaneStateChanged, json: bool) -> String
             .as_ref()
             .map(|description| format!("  (prompt covered by {description})"))
             .unwrap_or_default();
-        format!("{}  {state}{covered}  {}", agent.pane_id, agent.label).trim_end().to_string()
+        let asks = asks_words(agent).map(|words| format!("  ({words})")).unwrap_or_default();
+        format!("{}  {state}{asks}{covered}  {}", agent.pane_id, agent.label).trim_end().to_string()
     }
+}
+
+/// Why a pane whose type asks the person reads blocked.
+fn asks_words(agent: &zeno_proto::PaneStateChanged) -> Option<String> {
+    agent.asks.as_ref().map(|asks| format!("{} asks: {}", asks.r#type, asks.title))
+}
+
+fn asks_json(agent: &zeno_proto::PaneStateChanged) -> Value {
+    agent.asks.as_ref().map_or(
+        Value::Null,
+        |asks| json!({ "type": asks.r#type, "title": asks.title, "agent_state": asks.agent_state }),
+    )
 }
 
 /// What this machine's daemon holds, answered in a window's place when no window did.
@@ -1810,7 +1827,11 @@ fn agent_notes(agent: &zeno_proto::PaneStateChanged) -> Vec<String> {
     {
         notes.push(format!("(detector: {})", agent.state));
     }
-    // First, since it says why the state is what it is. On any pane, agent or not: a shell's
+    // First, since it says why the state is what it is.
+    if let Some(words) = asks_words(agent) {
+        notes.push(format!("({words})"));
+    }
+    // Next, since it says why too. On any pane, agent or not: a shell's
     // program that stopped reading is just as unable to take what is sent to it.
     if let Some(unread) = &agent.unread_input {
         notes.push(format!("({} has not read {} of input)", unread.program, bytes(unread.bytes)));
@@ -1841,7 +1862,8 @@ fn agent_notes(agent: &zeno_proto::PaneStateChanged) -> Vec<String> {
     };
     if let Some(queued) = queued {
         let subagents = agent.facts.as_ref().map_or(0, |facts| facts.subagents);
-        let waits = AgentState::from_backend(&agent.state).line_waits_for(subagents);
+        let agents_own = agent.asks.as_ref().map_or(&agent.state, |asks| &asks.agent_state);
+        let waits = AgentState::from_backend(agents_own).line_waits_for(subagents);
         notes.push(format!("({queued} queued, waiting for {waits})"));
     }
     if agent.episodes.as_ref().is_some_and(|episodes| episodes.closes_after_turn) {
@@ -2279,6 +2301,7 @@ fn with_agent(mut row: Value, agent: Option<&zeno_proto::PaneStateChanged>) -> V
         "unreadable": agent.is_some_and(|agent| agent.unreadable),
         "prompt_covered_by": agent.and_then(|agent| agent.prompt_covered_by.as_deref()),
         "wake_held": agent.and_then(|agent| agent.wake_held.as_deref()),
+        "asks": agent.map_or(Value::Null, asks_json),
         "facts": agent.and_then(|agent| agent.facts.as_deref()).map_or(Value::Null, facts_json),
         "progress": agent.and_then(|agent| agent.progress.as_ref()).map_or(Value::Null, |progress| {
             json!({ "state": progress.state, "percent": progress.percent })
@@ -2324,6 +2347,7 @@ fn with_agent(mut row: Value, agent: Option<&zeno_proto::PaneStateChanged>) -> V
                 "subtitle",
                 "prompt_covered_by",
                 "wake_held",
+                "asks",
                 "rest",
                 "block",
                 "wait",
@@ -4770,6 +4794,33 @@ mod tests {
                 agent_notes(&plain)
             );
         }
+    }
+
+    #[test]
+    fn a_question_of_the_panes_type_says_why_the_pane_is_blocked() {
+        let asking = zeno_proto::PaneStateChanged {
+            pane_id: "p1".to_string(),
+            state: "blocked".to_string(),
+            compaction: "queued".to_string(),
+            asks: Some(Box::new(zeno_proto::PaneAsks {
+                r#type: "files.browser".to_string(),
+                title: "Delete notes.md?".to_string(),
+                agent_state: "working".to_string(),
+            })),
+            ..Default::default()
+        };
+        let rows = zeno_proto::RosterPane {
+            kind: Some(zeno_proto::roster_pane::Kind::Rows(zeno_proto::Rows {})),
+            ..Default::default()
+        };
+        assert_eq!(pane_state(Some(&rows), Some(&asking)), "blocked");
+        let notes = agent_notes(&asking);
+        assert_eq!(notes[0], "(files.browser asks: Delete notes.md?)");
+        assert!(notes[1].contains("its turn to end"), "the agent's own state decides: {notes:?}");
+        assert!(super::pane_state_answer(&asking, false).contains(&notes[0]));
+        let json: serde_json::Value =
+            serde_json::from_str(&super::pane_state_answer(&asking, true)).unwrap();
+        assert_eq!(json["asks"]["agent_state"], "working");
     }
 
     #[test]

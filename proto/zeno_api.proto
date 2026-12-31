@@ -2268,7 +2268,8 @@ message Pane {
   optional uint64 last_input_at_ms = 23;
   // Since 0.8. What determined state. OSC reports do not change state.
   StateSource state_source = 24;
-  // Since 0.8. The pane's program status overlay, or state when there is no overlay.
+  // Since 0.8. `DISPLAY_STATE_BLOCKED` while the pane has `asks`, since 0.18. Otherwise the
+  // pane's program status overlay, or state when there is no overlay.
   // Use state for automation that needs the agent's own condition.
   DisplayState display_state = 25;
   StateSource display_state_source = 26;
@@ -2334,6 +2335,18 @@ message Pane {
   optional bool show_in_sidebar = 46;
   // Since 0.17. What plugins marked it with, for a filter to match. Never drawn.
   repeated PaneTag tags = 47;
+  // Since 0.18. What the code of the pane's type asks the person, while a window has the question.
+  // `state` stays the agent's own.
+  PaneAsks asks = 52;
+}
+
+// Since 0.18.
+message PaneAsks {
+  // The name of the pane's type.
+  string type = 1;
+  string title = 2;
+  // When a window took the question, in milliseconds since the Unix epoch.
+  uint64 since_ms = 3;
 }
 
 // Since 0.18.

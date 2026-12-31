@@ -74,6 +74,25 @@ t.case("a block settles and is told once per dialog including one that ignores a
   parent_notice(pane)
 end)
 
+t.case("a question of the helper's type is told once, beside what its agent needs", function()
+  local pane, parent = helper()
+  local asked_at_ms = t.now_ms()
+  local asks = { type = "files.browser", title = "Delete notes.md?", since_ms = asked_at_ms }
+  t.update_pane(pane, { asks = asks })
+  t.advance("10s")
+  local told = t.expect_intent{ intent = "post", pane = pane, to = { parent.id } }
+  assert(told.body:find("files.browser asks: Delete notes.md?", 1, true), told.body)
+  t.finish(told, "done")
+  t.advance("1h")
+  t.expect_no_intent()
+
+  block(pane)
+  t.advance("10s")
+  parent_notice(pane)
+  t.update_pane(pane, { asks = t.null })
+  t.expect_no_intent()
+end)
+
 t.case("a helper handed to another parent tells it a need its old parent was told", function()
   local pane, old = helper()
   local new = t.pane{ id = "heron", callsign = "heron", owned = true, in_reach = true }

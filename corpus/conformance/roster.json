@@ -3883,6 +3883,57 @@
         ],
         "tabs": ["w1:t1 on=local place=1 label=\"t1\" given-name=\"t1\" on-screen"]
       }
+    },
+    {
+      "name": "what a pane's type asks the person is the second line of its row",
+      "why": "The pane reads blocked while the question is open, and nothing on the pane's screen says why. A pane with no agent asks as well.",
+      "given": {
+        "worlds": {
+          "laptop": {
+            "tabs": [
+              {
+                "id": "w1:t1",
+                "label": "t1",
+                "root": "w1:p1"
+              }
+            ],
+            "panes": [
+              {
+                "id": "w1:p1",
+                "cwd": "/Users/a/src/zeno",
+                "asks": {
+                  "type": "files.browser",
+                  "title": "Delete notes.md?",
+                  "sinceMs": 5
+                }
+              }
+            ]
+          }
+        },
+        "daemons": [
+          {
+            "id": "local",
+            "world": "laptop"
+          }
+        ],
+        "regions": [
+          {
+            "daemon": "local",
+            "tab": "w1:t1"
+          }
+        ]
+      },
+      "expect": {
+        "machines": [
+          "local connected 1 panes"
+        ],
+        "panes": [
+          "local/w1:p1 place=1 tab=w1:t1 label=\"zeno\" subtitle=\"files.browser asks: Delete notes.md?\" off-screen"
+        ],
+        "tabs": [
+          "w1:t1 on=local place=1 label=\"t1\" given-name=\"t1\" on-screen"
+        ]
+      }
     }
   ]
 }

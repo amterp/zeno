@@ -1334,8 +1334,14 @@ fn detected_harness(pane: &Pane) -> Option<String> {
 /// `label` is what the row's first line ended up saying, passed in rather than composed again:
 /// this runs once per pane on every roster, which is once per title change across the window.
 ///
+/// A question of the pane's type comes before any of that, agent or not: it is why the pane reads
+/// blocked.
+///
 /// Public on the same terms as [`pane_label`], and for the same caller.
 pub fn pane_subtitle(pane: &Pane, label: &str) -> Option<String> {
+    if let Some(asks) = &pane.asks {
+        return Some(asks.said());
+    }
     let agent = pane.agent.as_deref().filter(|agent| !agent.is_empty())?;
     let title = pane.title.as_deref().map(str::trim).filter(|title| !title.is_empty())?;
 

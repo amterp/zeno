@@ -20,10 +20,10 @@ use crate::support::*;
 /// A test reads this long only to see that nothing comes.
 const NOTHING_CAME: Duration = Duration::from_millis(300);
 
-type Told = (api::Outcome, serde_json::Value);
+pub(crate) type Told = (api::Outcome, serde_json::Value);
 
 /// The code of `pane` asking on behalf of a program, which waits on a thread of its own.
-fn asking(daemon: &Daemon, pane: &str, kind: &str, title: &str) -> JoinHandle<Told> {
+pub(crate) fn asking(daemon: &Daemon, pane: &str, kind: &str, title: &str) -> JoinHandle<Told> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let operation = format!("ask-{}", NEXT.fetch_add(1, Ordering::Relaxed));
     let mut program = daemon.api();
@@ -34,7 +34,7 @@ fn asking(daemon: &Daemon, pane: &str, kind: &str, title: &str) -> JoinHandle<To
     })
 }
 
-fn said(program: JoinHandle<Told>) -> serde_json::Value {
+pub(crate) fn said(program: JoinHandle<Told>) -> serde_json::Value {
     let (outcome, said) = program.join().unwrap();
     assert_eq!(outcome, api::Outcome::Done, "{said}");
     said
@@ -65,7 +65,7 @@ fn take(app: &mut Control, id: u64, shown: bool) -> proto::Outcome {
 }
 
 /// The next question sent to `app`, which it says it shows.
-fn shown(app: &mut Control) -> proto::PluginPrompt {
+pub(crate) fn shown(app: &mut Control) -> proto::PluginPrompt {
     let prompt = offered(app).prompt.unwrap();
     assert_eq!(take(app, prompt.id, true), proto::Outcome::Done);
     prompt

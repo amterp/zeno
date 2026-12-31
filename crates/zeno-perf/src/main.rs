@@ -583,6 +583,7 @@ fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
         wake_held: None,
         adapter: zeno_core::mirror::Adapter::Reporting,
         unread_input: None,
+        asks: None,
         quiet: false,
         session: None,
         resume: None,

@@ -40,6 +40,12 @@ local function note(pane, need, now_ms, called)
         .. "or bring it forward with `zeno pane show --pane %s` and ask the person. "
         .. "Zeno says this once each time it blocks.",
       named, held, at, at, at)
+  elseif kind == "asks" then
+    return string.format(
+      "%s has a question open for the person: %s asks: %s. It has been open for %s. "
+        .. "Only the person can answer it, in the window that shows the pane. "
+        .. "`zeno pane show --pane %s` brings it forward. Zeno says this once for each question.",
+      named, pane.asks.type, pane.asks.title, held, at)
   elseif kind == "crashed" then
     local crash = pane.crash
     local how = crash.signal ~= ""
@@ -218,9 +224,16 @@ local function need(pane, now_ms)
   end
 end
 
-local function watch_helper(pane, now_ms)
-  local cfg, needs = pane:config(), need(pane, now_ms)
-  if not needs then return end
+-- What the code of the helper's type asks the person. Its agent's own needs stand beside it.
+local function question(pane)
+  local asks = pane.asks
+  if not asks then return end
+  return { kind = "asks", episode = asks.since_ms, guard = {},
+           since_ms = asks.since_ms, from_ms = asks.since_ms }
+end
+
+local function tell(pane, needs, now_ms)
+  local cfg = pane:config()
   local wait_ms = zeno.duration_ms(cfg[needs.after or "settle"])
   local parent = zeno.pane(pane.parent)
 
@@ -261,6 +274,12 @@ local function watch_helper(pane, now_ms)
       }
     end
   end
+end
+
+local function watch_helper(pane, now_ms)
+  local asks, needs = question(pane), need(pane, now_ms)
+  if needs then tell(pane, needs, now_ms) end
+  if asks then tell(pane, asks, now_ms) end
 end
 
 -- When an orphan may close: once it has been at rest, as an orphan, for its settle time.

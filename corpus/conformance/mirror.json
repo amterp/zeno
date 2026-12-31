@@ -2961,6 +2961,72 @@
         "restoring": false,
         "changes": []
       }
+    },
+    {
+      "name": "a question of a pane's type leaves the state of the agent in it alone",
+      "why": "The daemon puts the question on the pane's record while a window has it. Whatever acts on the agent goes by the agent's own state, so no change of state is reported, only that the pane asks and then that it does not.",
+      "given": {
+        "snapshot": {
+          "tabs": [
+            {
+              "id": "t1",
+              "root": "p1"
+            }
+          ],
+          "panes": [
+            {
+              "id": "p1",
+              "agentState": "working",
+              "cwd": "/src",
+              "agent": "codex"
+            }
+          ]
+        },
+        "events": [
+          {
+            "kind": "paneChanged",
+            "id": "p1",
+            "agentState": "working",
+            "cwd": "/src",
+            "agent": "codex",
+            "asks": {
+              "type": "files.browser",
+              "title": "Delete notes.md?",
+              "sinceMs": 5
+            }
+          },
+          {
+            "kind": "paneChanged",
+            "id": "p1",
+            "agentState": "working",
+            "cwd": "/src",
+            "agent": "codex"
+          }
+        ]
+      },
+      "expect": {
+        "panes": [
+          "p1"
+        ],
+        "tabs": [
+          "t1"
+        ],
+        "paneTabs": {
+          "p1": "t1"
+        },
+        "agentStates": {
+          "p1": "working"
+        },
+        "layouts": {
+          "t1": "p1"
+        },
+        "health": "connected",
+        "restoring": false,
+        "changes": [
+          "paneAsks:p1",
+          "paneAsks:p1"
+        ]
+      }
     }
   ]
 }

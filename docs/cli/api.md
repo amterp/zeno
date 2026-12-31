@@ -726,6 +726,8 @@ Since 0.8, a pane includes `state_source` alongside its agent state. To draw a p
 `display_program_status_id` in `program_status`. An empty id selects the root record. Records carry
 the pane's program-reported state, message, title, app, progress and provenance. An OSC error record
 has state `STATE_ERROR`. If the pane displays that record, `display_state` is `DISPLAY_STATE_ERROR`.
+While the code of a pane's type asks the person something, `asks` says what, and `display_state` is
+`DISPLAY_STATE_BLOCKED` whatever the agent does.
 Use `state` to follow agent detection and `state_since_ms` to time that state. A program record
 carries its own `since_ms`.
 

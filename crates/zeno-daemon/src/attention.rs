@@ -31,11 +31,15 @@ const NOTHING_DUE: Duration = Duration::from_mins(1);
 
 /// What `record`'s pane asks of the human now, given whether its parent can hear it.
 pub(crate) fn asking(record: &proto::Pane, parent: ParentHearing) -> Option<proto::Asking> {
-    let state = AgentState::of_pane(
-        detected(record.agent_state()),
-        record.harness.is_some(),
-        record.unread_input.is_some(),
-    );
+    let state = if record.asks.is_some() {
+        AgentState::Blocked
+    } else {
+        AgentState::of_pane(
+            detected(record.agent_state()),
+            record.harness.is_some(),
+            record.unread_input.is_some(),
+        )
+    };
     let ask = match Alert::asked_by(state)? {
         Alert::Blocked => proto::Ask::Blocked,
         Alert::Stuck => proto::Ask::Stuck,

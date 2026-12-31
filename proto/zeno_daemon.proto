@@ -4600,6 +4600,8 @@ message PaneAsks {
   // The name of the pane's type.
   string type = 1;
   string title = 2;
+  // When a window took the question, in milliseconds since the Unix epoch.
+  uint64 since_ms = 3;
 }
 
 // Since 1.32.

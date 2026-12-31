@@ -22,11 +22,11 @@ use crate::{ffi, watchdog};
 
 use super::{
     Keyboard, SESSION, Window, announce_asking, announce_attention, announce_groups,
-    announce_state, app_gone, ask_for_bridges_again, attended, cancel_all_images,
-    cancel_closed_images, catch_up_tab_color, catch_up_tab_colors, catch_up_tab_names,
-    catch_up_tab_trees, clear_problem, clipboard_writes_allowed, conversation, health,
-    human_noticed, now_ms, partners, publish, raise_problem, reconcile, release_closed_forwards,
-    report_again, requiet_every_helper, requiet_helpers_of, restore_late,
+    announce_question, announce_state, app_gone, ask_for_bridges_again, attended,
+    cancel_all_images, cancel_closed_images, catch_up_tab_color, catch_up_tab_colors,
+    catch_up_tab_names, catch_up_tab_trees, clear_problem, clipboard_writes_allowed, conversation,
+    health, human_noticed, now_ms, partners, publish, raise_problem, reconcile,
+    release_closed_forwards, report_again, requiet_every_helper, requiet_helpers_of, restore_late,
     settle_what_every_window_shows, show_what_each_window_was_asked_for, ssh_latency, submit,
     unconfirmed_panes, workspace_sync,
 };
@@ -596,7 +596,12 @@ fn report(daemon: &DaemonId, change: &Change) {
     announce_daemon_metadata(daemon, change);
 
     if let Some(pane) = change.announces_agent_state() {
-        announce_state(&PaneKey::new(daemon, pane));
+        let key = PaneKey::new(daemon, pane);
+        if matches!(change, Change::PaneAsks(_)) {
+            announce_question(&key);
+        } else {
+            announce_state(&key);
+        }
     }
     // A bell never asks for anybody. It marks the pane, and only the first one nobody has
     // heard changes the mark, so only that one is announced: a shell holding Tab rings for

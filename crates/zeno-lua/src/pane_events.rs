@@ -130,7 +130,7 @@ pub fn changed(before: &api::Pane, after: &api::Pane, owned: bool, at_ms: u64) -
     if any(&["parent", "orphan"]) {
         events.push(about(Kind::PaneParent));
     }
-    if any(&["state", "state_source", "in_reach", "rest", "block", "wait", "crash"]) {
+    if any(&["state", "state_source", "in_reach", "rest", "block", "wait", "crash", "asks"]) {
         events.push(
             from_to(Kind::PaneState, "state")
                 .with("from_source", old["state_source"].clone())
@@ -189,9 +189,8 @@ mod tests {
                 "unread_input" => Some(Kind::PaneUnreadInput),
                 "turn" | "work" => Some(Kind::PaneTurn),
                 "parent" | "orphan" => Some(Kind::PaneParent),
-                "state" | "state_source" | "in_reach" | "rest" | "block" | "wait" | "crash" => {
-                    Some(Kind::PaneState)
-                }
+                "state" | "state_source" | "in_reach" | "rest" | "block" | "wait" | "crash"
+                | "asks" => Some(Kind::PaneState),
                 _ => None,
             };
             let kinds: Vec<_> = events.iter().map(|event| event.kind).collect();

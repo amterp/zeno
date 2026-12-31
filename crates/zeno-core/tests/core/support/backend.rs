@@ -260,6 +260,11 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
             program: text(unread, "program"),
             pid: 0,
         }),
+        asks: given.get("asks").map(|asks| zeno_core::mirror::PaneAsks {
+            type_name: text(asks, "type"),
+            title: text(asks, "title"),
+            since_ms: asks.get("sinceMs").and_then(Value::as_u64).unwrap_or_default(),
+        }),
         quiet: given.get("quiet").and_then(Value::as_bool).unwrap_or_default(),
         session: optional(given, "session"),
         resume: given.get("resume").map(|resume| zeno_core::mirror::Resume {

@@ -57,9 +57,10 @@ pub(crate) use attention::{
     most_urgent_asking, report_presence_now, set_notifications, window_focused,
 };
 use attention::{
-    announce_asking, announce_attention, announce_groups, announce_state, attended, group_message,
-    health, human_noticed, read_what_is_looked_at, report_again, requiet_every_helper,
-    requiet_helpers_of, tell_focus, tell_window_each_health, tell_window_each_state,
+    announce_asking, announce_attention, announce_groups, announce_question, announce_state,
+    attended, group_message, health, human_noticed, read_what_is_looked_at, report_again,
+    requiet_every_helper, requiet_helpers_of, tell_focus, tell_window_each_health,
+    tell_window_each_state,
 };
 mod bridges;
 pub(crate) mod canvas_bridge;

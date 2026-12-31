@@ -156,6 +156,9 @@ impl Mirror {
                             unseen: pane.finished_unseen,
                         });
                     }
+                    if before.asks != pane.asks {
+                        changes.push(Change::PaneAsks(id.clone()));
+                    }
                     changes.extend(label_change(before, pane));
                     if before.color != pane.color {
                         changes.push(Change::PaneRecolored);
@@ -436,6 +439,9 @@ impl Mirror {
         }
         if before.finished_unseen != pane.finished_unseen {
             changes.push(Change::FinishedUnseen { pane: id.clone(), unseen: pane.finished_unseen });
+        }
+        if before.asks != pane.asks {
+            changes.push(Change::PaneAsks(id.clone()));
         }
         changes.extend(label_change(before, &pane));
         if before.color != pane.color {

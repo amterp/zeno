@@ -527,6 +527,7 @@ check_panes = function(watch, part, ev)
         if not pane.harness and pane.display_state and pane.display_state ~= "unspecified" then
           state = pane.display_state
         end
+        if pane.asks then state = "blocked" end
         local wanted = part.details.wanted
         ready = ready and (wanted[state] or state == "done" and wanted.idle)
       end

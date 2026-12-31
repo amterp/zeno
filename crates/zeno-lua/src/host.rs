@@ -876,7 +876,7 @@ kinds!(
     PaneClosed => "pane.closed" ["reason", "by", "last"] "A pane closed. Last holds its final record. A linked close may have no reason or closer.",
     PaneForgotten => "pane.forgotten" [] "A closed pane can no longer be reopened.",
     PaneChanged => "pane.changed" ["changed"] "A top-level pane field changed. Title and last_input_at_ms are quiet.",
-    PaneState => "pane.state" ["from", "to", "from_source", "source"] "State, state source, reachability, rest, block or wait changed.",
+    PaneState => "pane.state" ["from", "to", "from_source", "source"] "State, state source, reachability, rest, block, wait or the question its type asks changed.",
     PaneFacts => "pane.facts" ["changed"] "An agent's facts changed. Changed lists the fact names.",
     PaneSession => "pane.session" ["from", "to", "change"] "Session, context generation or self-compaction changed. From and to are session IDs.",
     PaneHarness => "pane.harness" ["from", "to"] "Harness or capabilities changed.",

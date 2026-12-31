@@ -38,9 +38,12 @@ impl ProgramStatus {
 }
 
 impl Pane {
-    /// The terminal record that provides the state shown alongside agent detection.
-    ///
+    /// The terminal record that provides the state shown alongside agent detection. None while the
+    /// pane's type asks the person, which is shown over any of them.
     pub fn display_program_status(&self) -> Option<&ProgramStatus> {
+        if self.asks.is_some() {
+            return None;
+        }
         zeno_core::mirror::ProgramStatuses::select(
             &self.program_status,
             self.harness.is_some(),
@@ -126,6 +129,13 @@ impl Pane {
             PaneState::Idle | PaneState::Unknown if self.finished_unseen => PaneState::Done,
             state => state,
         }
+    }
+
+    /// What to tell a person or another agent of the pane: [`Pane::shown_state`], with blocked over
+    /// it while the pane's type asks the person. Whatever acts on the agent goes by the state
+    /// under this one.
+    pub fn told_state(&self) -> PaneState {
+        if self.asks.is_some() { PaneState::Blocked } else { self.shown_state() }
     }
 }
 
@@ -231,6 +241,16 @@ mod tests {
         ] {
             assert_ne!(busy.shown_state(), PaneState::Done, "{busy:?}");
         }
+    }
+
+    #[test]
+    fn a_question_of_the_type_is_told_and_leaves_the_agents_own_state() {
+        let mut asking = pane(AgentState::Working);
+        asking.asks = Some(crate::PaneAsks::default());
+        asking.program_status = vec![status("sync", program_status::State::Working, 1)];
+        assert_eq!(asking.told_state(), PaneState::Blocked);
+        assert_eq!(asking.shown_state(), PaneState::Working);
+        assert_eq!(asking.display_program_status(), None);
     }
 
     fn status(id: &str, state: program_status::State, since_ms: u64) -> ProgramStatus {

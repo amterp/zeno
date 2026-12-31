@@ -955,7 +955,7 @@ fn queued_at_prompt(
             let record = held.panes.iter().find(|record| record.pane == pane);
             let note = record.and_then(|record| {
                 let subagents = record.facts.as_ref().map_or(0, |facts| facts.subagents);
-                state_of(record).queued_note(subagents)
+                word_for(record.shown_state()).queued_note(subagents)
             });
             note.map_or_else(|| changed(answer), Response::noted)
         }
@@ -2010,9 +2010,13 @@ impl Dial for Dialed {
 // What the daemon holds, as a window would describe it
 
 /// The word a window paints for a pane, from the daemon's record alone
-/// ([`daemon_proto::Pane::shown_state`]). With no window, nobody has shown a finished pane.
+/// ([`daemon_proto::Pane::told_state`]). With no window, nobody has shown a finished pane.
 pub fn state_of(pane: &daemon_proto::Pane) -> AgentState {
-    match pane.shown_state() {
+    word_for(pane.told_state())
+}
+
+fn word_for(state: daemon_proto::PaneState) -> AgentState {
+    match state {
         daemon_proto::PaneState::Unknown => AgentState::Unknown,
         daemon_proto::PaneState::Working => AgentState::Working,
         daemon_proto::PaneState::Blocked => AgentState::Blocked,
@@ -2022,6 +2026,11 @@ pub fn state_of(pane: &daemon_proto::Pane) -> AgentState {
         daemon_proto::PaneState::Done => AgentState::Done,
         daemon_proto::PaneState::Crashed => AgentState::Crashed,
     }
+}
+
+fn since_ms_of(pane: &daemon_proto::Pane) -> i64 {
+    let since_ms = pane.asks.as_ref().map(|asks| asks.since_ms).or(pane.state_since_ms);
+    since_ms.map_or(0, |since| i64::try_from(since).unwrap_or(i64::MAX))
 }
 
 fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> zeno_proto::PaneStateChanged {
@@ -2071,9 +2080,14 @@ fn pane_state(daemon_id: &str, pane: &daemon_proto::Pane) -> zeno_proto::PaneSta
         // Read from the daemon itself, so it answered.
         last_state: String::new(),
         // Zero, which reads as no time, while the daemon did not see the state begin.
-        state_since_ms: pane
-            .state_since_ms
-            .map_or(0, |since| i64::try_from(since).unwrap_or(i64::MAX)),
+        state_since_ms: since_ms_of(pane),
+        asks: pane.asks.as_ref().map(|asks| {
+            Box::new(zeno_proto::PaneAsks {
+                r#type: asks.r#type.clone(),
+                title: asks.title.clone(),
+                agent_state: word_for(pane.shown_state()).as_str().to_string(),
+            })
+        }),
         label: label_of(pane),
         reported: pane.state_reported,
         unreadable: pane.screen_unreadable,
@@ -2582,7 +2596,7 @@ pub struct Watching {
     layout: bool,
     /// What was last said about each pane, so a record that changed in some other way is not
     /// said again.
-    sent: BTreeMap<String, (String, i64, Option<String>)>,
+    sent: BTreeMap<String, Said>,
     ready: std::collections::VecDeque<Response>,
     ended: bool,
 }
@@ -2681,7 +2695,11 @@ fn no_state(pane: &daemon_proto::Pane) -> Option<String> {
     Some(PaneType::no_state(type_name, why, address))
 }
 
-fn watch_key(pane: &daemon_proto::Pane) -> (String, i64, Option<String>) {
+/// The state, since when, what covers the prompt, and what the pane's type asks.
+type Said = (String, i64, Option<String>, Option<String>);
+
+fn watch_key(pane: &daemon_proto::Pane) -> Said {
+    let asks = pane.asks.as_ref().map(|asks| asks.title.clone());
     if pane.harness.is_none()
         && let Some(program) = pane.display_program_status()
     {
@@ -2689,10 +2707,11 @@ fn watch_key(pane: &daemon_proto::Pane) -> (String, i64, Option<String>) {
             program.state().as_str().to_string(),
             i64::try_from(program.since_ms).unwrap_or(i64::MAX),
             pane.prompt_covered_by.clone(),
+            asks,
         );
     }
-    let since_ms = pane.state_since_ms.map_or(0, |since| i64::try_from(since).unwrap_or(i64::MAX));
-    (state_of(pane).as_str().to_string(), since_ms, pane.prompt_covered_by.clone())
+    let state = state_of(pane).as_str().to_string();
+    (state, since_ms_of(pane), pane.prompt_covered_by.clone(), asks)
 }
 
 impl Watching {
@@ -2757,7 +2776,10 @@ impl Watching {
     }
 
     fn watches(&self, pane: &daemon_proto::Pane) -> bool {
-        pane.is_terminal() && self.panes.as_ref().is_none_or(|panes| panes.contains(&pane.pane))
+        // One with no terminal has a state only while its type asks, and is heard once more after.
+        let has_state =
+            pane.is_terminal() || pane.asks.is_some() || self.sent.contains_key(&pane.pane);
+        has_state && self.panes.as_ref().is_none_or(|panes| panes.contains(&pane.pane))
     }
 
     fn arrived(&self, pane: &daemon_proto::Pane) -> bool {

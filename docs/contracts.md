@@ -110,7 +110,7 @@ daemon showing it says only what it can still stand behind:
 
 - `state` is `unreachable`, `state_source` is `link`, `last_state` holds the state last heard,
   `state_since_ms` is when the link was lost, and the display fields follow that state.
-- `in_reach` is false, `rest`, `block`, `wait` and `unread_input` are absent and `pending` is empty,
+- `in_reach` is false, `rest`, `block`, `wait`, `asks` and `unread_input` are absent and `pending` is empty,
   since each of them claims something about now.
 - Everything else is as last heard.
 
@@ -174,6 +174,7 @@ handoff, number included.
 | `block` | the terminal's dialog | while a dialog blocks the pane | yes | `pane.state` |
 | `wait` | the agent's declared wait, or a screen rule | while it waits, and after a wait ran out until the next turn | yes | `pane.state` |
 | `crash` | the exit status of the agent's command, reported by the pane's run script or its shell's integration, when it is nonzero, is not 130, and Zeno's restart did not end the agent | from the agent leaving until an agent starts in the pane or somebody types into it. `state` is `crashed` exactly while it has this | yes, with the session's resume, which no restart of the daemon runs | `pane.state` |
+| `asks` | the question of the pane's type that a window has taken, the oldest of them: the type, the question's title and when a window took it. `state` stays the agent's own, and `display_state` is `blocked` | until it is answered or taken back | no | `pane.state` |
 | `unread_input` | the pane's input queue | while its program reads nothing. A pane with an agent is `stuck` exactly while it has this; a pane with no agent can have it and is never `stuck` | no | `pane.unread_input` |
 | `orphan` | learning that the parent closed, from its own record, the parent's daemon, or the app | until the pane closes or its parent is reopened | yes | `pane.parent` |
 | `compacting_itself` | the harness's report that its agent began compacting, or an agent-reported fact named `compacting` | from that report until the context generation next changes | no | `pane.session` |
@@ -1221,7 +1222,7 @@ on its own.
 | `pane.closed` | a pane closes | `reason`: `exited` or `requested`; `by` when the closer said who; `last`, the pane's record as it closed |
 | `pane.forgotten` | a closed pane can no longer be reopened | |
 | `pane.changed` | any field of a pane's record changes, except `title` and `last_input_at_ms` | `changed`: the names of the top-level fields that changed |
-| `pane.state` | `state`, `state_source`, `in_reach`, `rest`, `block` or `wait` changes | `from`, `to`, `from_source`, `source` |
+| `pane.state` | `state`, `state_source`, `in_reach`, `rest`, `block`, `wait`, `crash` or `asks` changes | `from`, `to`, `from_source`, `source` |
 | `pane.facts` | a fact changes | `changed`: the facts' names |
 | `pane.session` | `session`, `context_generation` or `compacting_itself` changes | `from` and `to`, the session ids, equal when the session stayed; `change`: `new`, `cleared` or `compacted`, absent when only `compacting_itself` changed |
 | `pane.harness` | `harness` or `can` changes | `from`, `to` |

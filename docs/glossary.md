@@ -10,7 +10,8 @@ One name per concept; docs and code use these terms. Alphabetical.
   agent whose program the daemon measured has stopped reading its input (`unread_input` on the pane's record); `crashed`: a pane whose agent ended with a
   signal or a nonzero exit status Zeno did not cause (`crash` on the pane's record), until an agent starts there or
   somebody types into it; and `unreachable`: a pane whose
-  daemon the window cannot reach, which keeps what it read before as `last_state`. A wait for `reading` is met by any
+  daemon the window cannot reach, which keeps what it read before as `last_state`. A pane is also shown `blocked` while
+  its type asks the person something (`asks` on the pane's record), which leaves its agent's own state alone. A wait for `reading` is met by any
   state but `stuck`: a pane whose program reads its input, as a stuck one does again once it recovers.
 - **backend** - the daemon system that owns sessions: `zeno-daemon`, Zeno's own since it replaced herdr (MIP-3,
   Fencil: `own-daemon-replacing-herdr`).

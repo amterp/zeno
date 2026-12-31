@@ -13,8 +13,8 @@ use zeno_core::link_rules::{
     LinkRule, PluginLayer, PluginLinkFailure, PluginLinkRule, PluginLinkRules,
 };
 use zeno_core::mirror::backend::{
-    Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneId, PaneKind, PluginAction, PluginPaneUse,
-    Progress, ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
+    Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneAsks, PaneId, PaneKind, PluginAction,
+    PluginPaneUse, Progress, ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
 };
 use zeno_core::mirror::{BackendEvent, Restored, Snapshot};
 use zeno_core::pane_type::{PaneType, TypeFacts, TypeNotice};
@@ -359,6 +359,11 @@ pub fn pane(mut record: proto::Pane) -> Pane {
             since_ms: unread.since_ms,
             program: unread.program,
             pid: unread.pid,
+        }),
+        asks: record.asks.map(|asks| PaneAsks {
+            type_name: asks.r#type,
+            title: asks.title,
+            since_ms: asks.since_ms,
         }),
         quiet: record.quiet,
         quick_terminal: record.quick_terminal,

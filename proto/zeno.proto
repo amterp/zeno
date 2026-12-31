@@ -5843,6 +5843,17 @@ message PaneStateChanged {
   repeated PaneDecoration decorations = 26;
   uint64 context_generation = 27;
   PaneEpisodes episodes = 28;
+  // What the code of the pane's type asks the person, while a window has the question. `state` is
+  // then `blocked` and `state_since_ms` is when a window took it.
+  PaneAsks asks = 29;
+}
+
+message PaneAsks {
+  // The name of the pane's type.
+  string type = 1;
+  string title = 2;
+  // What `state` would be without the question: what the pane's agent is doing.
+  string agent_state = 3;
 }
 
 message PaneEpisodes {
