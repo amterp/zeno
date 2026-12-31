@@ -302,3 +302,19 @@ fn a_load_that_reaches_no_machine_says_so() {
     };
     until("the pane to say which machine is away", says, ());
 }
+
+#[test]
+fn a_type_in_a_built_in_plugin_runs_its_code() {
+    let manifest = "name = \"shipped\"\nversion = \"1.0.0\"\napi = \"0.14\"\n";
+    let files = [("plugin.toml", manifest), ("panes/counter.lua", &counter("pressed"))];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("shipped", &files)]);
+    let mut control = daemon.connect();
+    make_of_type(&mut control, "first", "shipped.counter");
+    let snapshot = snapshot(&mut control);
+    let named = record(&snapshot, "first").r#type.clone().unwrap();
+    assert_eq!((named.name.as_str(), named.source.as_str()), ("shipped.counter", "builtin"));
+    let mut pane = Listening::of_type(&daemon, "shipped.counter", &serde_json::json!({}));
+    pane.take("cmd+j");
+    until_called(&mut pane, "pressed 1");
+}
