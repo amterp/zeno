@@ -157,8 +157,9 @@ impl PluginSource {
         source.checked()
     }
 
-    /// Reads what a person pointed at: a plugin's directory, a directory holding an `init.lua`
-    /// and no `plugin.toml`, or an `init.lua` itself. The last two are the `user` plugin.
+    /// Reads what a person pointed at: a plugin's directory, a directory holding an `init.lua` or
+    /// a `panes/` and no `plugin.toml`, or an `init.lua` itself. The last two are the `user`
+    /// plugin.
     pub fn from_path(path: &Path) -> Result<PluginSource, LoadError> {
         if path.is_dir() && path.join("plugin.toml").exists() {
             let mut source = PluginSource::from_dir(path, Layer::Local)?;
@@ -173,9 +174,9 @@ impl PluginSource {
             return Ok(source);
         }
         let init = if path.is_dir() { path.join("init.lua") } else { path.to_path_buf() };
-        if path.is_dir() && !init.is_file() {
+        if path.is_dir() && !init.is_file() && !path.join("panes").is_dir() {
             return Err(LoadError(format!(
-                "{} holds neither a plugin.toml nor an init.lua, so it is no plugin",
+                "{} holds no plugin.toml, no init.lua and no panes/, so it is no plugin",
                 path.display()
             )));
         }
@@ -231,9 +232,10 @@ impl PluginSource {
 }
 
 /// The `user` plugin made from the `init.lua` at `init`, as the app pushes it: that file and the
-/// `.lua` files beside it, which it can `require` by name. Then the `tests/*.lua` beside it, for
-/// `zeno plugin test`. Nothing deeper, since `init.lua` usually sits in Zeno's home, whose
-/// other directories hold no code of the user plugin's.
+/// `.lua` files beside it, which it can `require` by name, and the `panes/` beside it, which needs
+/// no `init.lua`. Then the `tests/*.lua` beside it, for `zeno plugin test`. Nothing else, since
+/// `init.lua` usually sits in Zeno's home, whose other directories hold no code of the user
+/// plugin's.
 fn read_user_files(init: &Path) -> Result<BTreeMap<String, String>, LoadError> {
     let directory = init.parent().filter(|parent| !parent.as_os_str().is_empty());
     let directory = directory.unwrap_or(Path::new("."));
@@ -245,7 +247,11 @@ fn read_user_files(init: &Path) -> Result<BTreeMap<String, String>, LoadError> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         found => found.map_err(|error| unreadable(&directory.join("tests"), &error))?,
     };
-    let paths = std::iter::once(("init.lua".to_string(), init.to_path_buf()))
+    let has_types = directory.join("panes").is_dir();
+    let needs_init = !has_types || init.is_file();
+    let paths = needs_init
+        .then(|| ("init.lua".to_string(), init.to_path_buf()))
+        .into_iter()
         .chain(beside.map(|path| named("", path)))
         .chain(tests.into_iter().map(|path| named("tests/", path)));
     let mut files = BTreeMap::new();
@@ -254,6 +260,11 @@ fn read_user_files(init: &Path) -> Result<BTreeMap<String, String>, LoadError> {
         let text = read_lua(&path, files.len(), &mut total)?;
         files.insert(name, text);
     }
+    if has_types {
+        let root = directory.canonicalize().map_err(|error| unreadable(directory, &error))?;
+        collect(&root, &root.join("panes"), 1, &mut files, &mut total)?;
+    }
+    files.entry("init.lua".to_string()).or_default();
     Ok(files)
 }
 
@@ -462,6 +473,8 @@ mod tests {
             ("tests/deeper/b.lua", "-- not a test"),
             ("plugins/x/init.lua", "-- another plugin's"),
             ("notes/y.lua", "-- notes"),
+            ("panes/shell.lua", "return { content = 'shell' }"),
+            ("panes/lib/names.lua", "return {}"),
         ] {
             std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
             std::fs::write(home.join(path), text).unwrap();
@@ -471,13 +484,23 @@ mod tests {
             assert_eq!(source.layer, Layer::User);
             assert_eq!(
                 source.files.keys().collect::<Vec<_>>(),
-                ["helpers.lua", "init.lua", "tests/a.lua"],
+                [
+                    "helpers.lua",
+                    "init.lua",
+                    "panes/lib/names.lua",
+                    "panes/shell.lua",
+                    "tests/a.lua"
+                ],
                 "{}",
                 path.display()
             );
         }
+        std::fs::remove_file(home.join("init.lua")).unwrap();
+        let source = PluginSource::from_path(&home).unwrap();
+        assert_eq!(source.files["init.lua"], "", "types need no init.lua");
+        assert!(source.files.contains_key("panes/shell.lua"));
         let refused = PluginSource::from_path(&home.join("notes")).unwrap_err().0;
-        assert!(refused.contains("neither a plugin.toml nor an init.lua"), "{refused}");
+        assert!(refused.contains("so it is no plugin"), "{refused}");
         std::fs::remove_dir_all(&home).unwrap();
     }
 

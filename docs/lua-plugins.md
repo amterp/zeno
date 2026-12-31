@@ -490,6 +490,7 @@ compaction/
   plugin.toml      what it is, read without running any code
   init.lua         runs once at load; registers listeners, timers, actions, commands
   lib/*.lua        optional; reached with require("lib.name")
+  panes/*.lua      optional; each defines a pane type (section 5.4)
   tests/*.lua      optional; run by `zeno plugin test`
 ```
 
@@ -614,6 +615,30 @@ timeout of 30 seconds unless `--timeout` gives another, 300 seconds at most. At 
 when the caller's connection closes, the daemon ends the chunk and the process it waits on. It
 runs as a plugin of its own that no list shows and that is gone when the chunk ends, so one run
 shares nothing with the next.
+
+### 5.4 Pane types
+
+Since Lua API 0.14, a file in a plugin's `panes/` defines a type of pane (`docs/pane-types.md`, section 4).
+`files/panes/viewer.lua` is the type `files.viewer`. Files in directories below `panes/` define nothing and
+are there to be required. A person's own types go in the `panes/` beside `config.toml` and are named
+`user.<file>`. They need no `init.lua`.
+
+**The file returns one table and does nothing else.** It runs in a Lua state of its own, where `init.lua` does
+not run, under the budgets of a load. It may `require` the plugin's other files, read `zeno.config`, and log.
+Anything else it asks of Zeno raises, because the file runs once to read what the type declares and
+again for every pane.
+
+**Types are read after their plugin has loaded**, on the threads that run the plugins. A type can therefore be
+missing for a moment after a push, and `zeno pane new --type` then says that the plugins are still loading.
+A pane that a restart brought back waits for its type and says nothing meanwhile.
+
+A mistake in one file stops that type alone. The log has it as `plugin.pane_type.refused` with the file and
+the line, `zeno plugin status` lists it among the recent errors, and a pane of that type says it. Until
+the file is right again, open panes keep what they hold and the keys that the type last declared, so those
+keys do not fall through to the shell. When the plugin is off, does not load or is gone, its types go
+with it, and the keys are the shell's again.
+
+Only `content = "shell"` is taken so far. A type that asks for `rows` or `web` is refused by that name.
 
 ## HTML canvas events
 
@@ -1642,8 +1667,9 @@ its exit. A PID with no fixture is already gone.
 directories named, in their place.
 
 Both commands take the user plugin too, as `~/.zeno/init.lua` or the directory holding it, and
-read it as the app pushes it (section 10.2): `init.lua` and the `.lua` files directly beside it.
-Its tests are the `tests/*.lua` beside it, and nothing else in Zeno's home is read.
+read it as the app pushes it (section 10.2): `init.lua`, the `.lua` files directly beside it, and
+`panes/`. A directory with a `panes/` needs no `init.lua`. Its tests are the `tests/*.lua` beside it,
+and nothing else in Zeno's home is read.
 
 ```lua
 local t = require("zeno.test")
@@ -1931,6 +1957,7 @@ or, for `--watch`, `LuaWatched`.
 | `~/.zeno/daemon/<install>.plugins/code/` | Pushed plugins and `manifest.json` (section 10.2). |
 | `~/.zeno/plugins/<name>/` | A person's own plugins, on the machine the app runs on. |
 | `~/.zeno/init.lua` | The `user` plugin. |
+| `~/.zeno/panes/*.lua` | The `user` plugin's pane types (section 5.4). |
 | `~/.zeno/state/plugin-commands.json` | The CLI's cache of command specs (section 14.2). |
 
 ## 18. The run log
@@ -1944,6 +1971,7 @@ other warnings do.
 | `plugin.load_failed` | error | `error`, `at` (file and line) |
 | `plugin.not_loaded` | warn | `reason` (`needs_api`, `shadowed`, `disabled`, `store_newer`) |
 | `plugin.unloaded` | info | `why` |
+| `plugin.pane_type.refused` | warn | `type`, `error` |
 | `plugin.handler.error` | warn | `handler`, `kind`, `error`, `at`, `failures` |
 | `plugin.handler.timeout` | warn | `handler`, `limit` (`instructions` or `wall`), `failures` |
 | `plugin.handler.disabled` | error | `handler`, `failures`, `last_error` |
