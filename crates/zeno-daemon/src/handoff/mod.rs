@@ -938,6 +938,7 @@ pub(crate) fn take_over(
     MachineLinks::start(&shared);
     #[cfg(debug_assertions)]
     crate::test_clock::serves(&shared);
+    crate::test_work::start(&shared);
     shared.socket.accepting.release();
     crate::daemon_log::lifecycle(
         "daemon.handoff.serving",

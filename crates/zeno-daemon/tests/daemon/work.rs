@@ -3,12 +3,12 @@
 //! the connection such work uses.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use prost::Message;
@@ -785,4 +785,177 @@ fn a_program_waits_while_its_output_is_not_taken() {
         }
     }
     assert_eq!((lines, &exit["code"]), (1000, &json!(0)));
+}
+
+const REFUSED: (&str, &str) = ("ZENO_DAEMON_HANDOFF_FAULT", "refuse");
+
+/// Work that has begun at the far daemon and has not ended.
+struct UnderWay {
+    read: u64,
+    write: u64,
+    exec: u64,
+    spawn: u64,
+    pids: [PathBuf; 2],
+    log: PathBuf,
+}
+
+impl UnderWay {
+    /// Leaves an exec, a program that runs `script` after it wrote its process id, and a read and a
+    /// write whose answers are lost, for as long as this connection lasts.
+    fn begin(machines: &mut Machines, script: &str) -> UnderWay {
+        let far = machines.far_machine.clone();
+        let directory = machines.ssh.far.root().to_path_buf();
+        let pids = ["exec-pid", "spawn-pid"].map(|name| machines.file(name));
+        let near = &mut machines.near;
+        let [exec, spawn] = [("exec", &pids[0], "exec sleep 60"), ("spawn", &pids[1], script)].map(
+            |(call, pid, script)| {
+                let script = sh(&format!("echo $$ > {}; {script}", pid.display()));
+                near.send(call, &far, &directory, &script)
+            },
+        );
+        assert!(pids.iter().all(|pid| runs(pid)));
+
+        let (lost, losses) = mpsc::channel();
+        let mut connected_again = false;
+        machines.middle.judge(move |to_far, frame| {
+            connected_again |= matches!(frame, Frame::Hello(_));
+            if to_far || connected_again {
+                return Fate::Passes;
+            }
+            match frame {
+                Frame::Answer(answer)
+                    if matches!(answer.answer, Some(proto::work_answer::Answer::Done(_))) =>
+                {
+                    lost.send(()).unwrap();
+                    Fate::Vanishes
+                }
+                // It follows an answer, and would say that there is none.
+                Frame::Close(_) => Fate::Vanishes,
+                _ => Fate::Passes,
+            }
+        });
+        let (file, log) = (machines.file("file"), machines.file("log"));
+        fs::write(&file, "content").unwrap();
+        let near = &mut machines.near;
+        let read = near.send("read", &far, &file, &json!({}));
+        let once = json!({ "content": "once\n", "append": true });
+        let write = near.send("write", &far, &log, &once);
+        for _ in 0..2 {
+            losses.recv_timeout(PATIENCE).expect("an answer to lose");
+        }
+        UnderWay { read, write, exec, spawn, pids, log }
+    }
+
+    /// Takes the answers of all of it, checks those that say nothing of the program, and gives the
+    /// program's lines and its exit.
+    fn ends(&self, near: &mut Door) -> (Vec<String>, Json) {
+        let (mut lines, mut exit) = (Vec::new(), None);
+        let mut left = 3;
+        while left > 0 || exit.is_none() {
+            let told = near.answer();
+            if told["id"] == self.spawn {
+                let new = told["lines"].as_array().into_iter().flatten();
+                lines.extend(new.map(|line| line.as_str().unwrap().to_string()));
+                exit = told.get("exit").cloned();
+                continue;
+            }
+            left -= 1;
+            if told["id"] == self.read {
+                assert_eq!(told["done"], "content", "a read is asked for again");
+            } else {
+                assert!(told["id"] == self.write || told["id"] == self.exec);
+                assert_eq!(reason(&told), "unknown");
+            }
+        }
+        assert_eq!(fs::read_to_string(&self.log).unwrap(), "once\n");
+        gone(&self.pids[0]);
+        (lines, exit.unwrap())
+    }
+}
+
+#[test]
+fn a_program_hears_that_its_machines_daemon_was_replaced_or_restarted() {
+    for expected in ["handoff", "restarted"] {
+        let mut machines = Machines::start();
+        let under_way = UnderWay::begin(&mut machines, "echo up; exec sleep 60");
+        if expected == "handoff" {
+            let answer = machines.ssh.far.replace(None);
+            assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+        } else {
+            let far = &mut machines.ssh.far;
+            // SAFETY: it signals the daemon that this test started and still holds.
+            unsafe { libc::kill(far.pid().cast_signed(), libc::SIGTERM) };
+            far.wait_for_exit();
+            far.restart();
+        }
+        let _logs = LogsOnFailure(&[&machines.ssh.near, &machines.ssh.far]);
+        let (lines, exit) = under_way.ends(&mut machines.near);
+        assert_eq!(lines, ["Stdout: up"]);
+        assert_eq!(exit["reason"], expected, "{exit}");
+        gone(&under_way.pids[1]);
+
+        let far = machines.far_machine.clone();
+        let directory = machines.ssh.far.root().to_path_buf();
+        let again = machines.near.send("spawn", &far, &directory, &sh("echo again"));
+        assert_eq!(story(&mut machines.near, again).0, ["Stdout: again"]);
+    }
+}
+
+/// The code of the daemon that hands over hears nothing of it, and what the new daemon's code
+/// starts finds nothing of the old program left.
+#[test]
+fn a_daemon_that_hands_over_tells_its_code_of_no_loss_and_leaves_no_program_behind() {
+    let mut machines = Machines::start();
+    let held = machines.file("held");
+    let holds = format!(
+        "mkdir {held} || exit 9; trap 'sleep 0.5; rmdir {held}; exit' TERM; echo up; \
+         while :; do sleep 0.05; done",
+        held = held.display()
+    );
+    let under_way = UnderWay::begin(&mut machines, &holds);
+    let answer = machines.ssh.near.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    let _logs = LogsOnFailure(&[&machines.ssh.near, &machines.ssh.far]);
+    let mut told = String::new();
+    machines.near.answers.read_to_string(&mut told).unwrap();
+    for told in told.lines().map(|line| serde_json::from_str::<Json>(line).unwrap()) {
+        assert_eq!(told["id"], under_way.spawn, "{told}");
+        assert!(told.get("exit").is_none(), "{told}");
+    }
+    gone(&under_way.pids[0]);
+    assert!(runs(&under_way.pids[1]), "the new daemon has not said yet what it wants");
+
+    let mut near = Door::of(&machines.ssh.near);
+    let directory = machines.ssh.far.root().to_path_buf();
+    let takes = sh(&format!("mkdir {} || exit 9; echo took it", held.display()));
+    let id = until_some("the new daemon to be linked", || {
+        let id = near.send("spawn", &machines.far_machine, &directory, &takes);
+        let told = near.answer();
+        (told["started"] == Json::Null).then_some(id)
+    });
+    let (_, exit) = story(&mut near, id);
+    assert_eq!(exit["code"], 0, "the old program was still there");
+}
+
+/// A handoff that fails is a lost connection to the other daemon, and to the one that tried it
+/// nothing at all, but for what cannot be asked twice.
+#[test]
+fn a_program_goes_on_through_a_handoff_that_fails_on_either_side() {
+    for near_fails in [true, false] {
+        let mut machines = if near_fails {
+            Machines::start_with(&[REFUSED], &[])
+        } else {
+            Machines::start_with(&[], &[REFUSED])
+        };
+        let script = "i=0; while [ $i -lt 60 ]; do echo $i; i=$((i+1)); sleep 0.1; done; exit 7";
+        let under_way = UnderWay::begin(&mut machines, script);
+        let ssh = &mut machines.ssh;
+        let daemon = if near_fails { &mut ssh.near } else { &mut ssh.far };
+        let answer = daemon.replace(None);
+        assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
+        let _logs = LogsOnFailure(&[&machines.ssh.near, &machines.ssh.far]);
+        let (lines, exit) = under_way.ends(&mut machines.near);
+        assert_eq!(lines, (0..60).map(|i| format!("Stdout: {i}")).collect::<Vec<_>>());
+        assert_eq!((&exit["code"], &exit["reason"]), (&json!(7), &Json::Null), "{exit}");
+    }
 }

@@ -27,7 +27,7 @@ use zeno_lua::host::{IoFailure, OutputStream};
 
 use super::output;
 use super::streams::{Cancel, Closed, Heard, Listener, Next, Stream};
-use super::{failure, serve};
+use super::{PROGRAMS_END_WITHIN, failure, serve};
 use crate::clock;
 use crate::programs::{self, Group, POLL_INTERVAL, fd_of, nonblocking, wait_pipes};
 use crate::session::Shared;
@@ -65,7 +65,7 @@ struct Key {
 #[derive(Debug, Default)]
 struct Asker {
     instance: u64,
-    /// The numbers of its programs that have ended.
+    /// The numbers of its programs that have ended, in this lifetime.
     over: BTreeSet<u64>,
 }
 
@@ -94,17 +94,6 @@ impl Running {
     }
 }
 
-impl State {
-    /// The asker as it is in the lifetime `instance`.
-    fn asker(&mut self, asker: &Arc<str>, instance: u64) -> &mut Asker {
-        let of = self.askers.entry(Arc::clone(asker)).or_default();
-        if of.instance != instance {
-            *of = Asker { instance, ..Asker::default() };
-        }
-        of
-    }
-}
-
 impl Programs {
     fn lock(&self) -> MutexGuard<'_, State> {
         poison::lock(&self.state, "work.programs")
@@ -125,7 +114,10 @@ impl Programs {
             })
             .map(|(_, running)| Arc::clone(running))
             .collect();
-        state.asker(asker, theirs.instance);
+        let of = state.askers.entry(Arc::clone(asker)).or_default();
+        if of.instance != theirs.instance {
+            *of = Asker { instance: theirs.instance, ..Asker::default() };
+        }
         drop(state);
         for running in unwanted {
             running.tell(|mail| mail.unwanted = true);
@@ -147,7 +139,8 @@ impl Programs {
     }
 
     /// Starts the program that `stream` asks for and keeps it until it is over, or gives the
-    /// stream to one that runs already.
+    /// stream to one that runs already. One asked for by a daemon that was replaced starts once
+    /// those of the daemon before it are gone, which may hold a port or a file that it needs.
     pub(super) fn serve(
         &self,
         shared: &Shared,
@@ -159,11 +152,22 @@ impl Programs {
         let key = Key { asker: Arc::clone(asker), instance, number: program.number };
         let refused = |stream, why| serve::answer(stream, &serve::failed(why));
         let (running, woken) = {
-            let mut state = self.lock();
+            let earlier = |key: &Key| key.asker == *asker && key.instance != instance;
+            let mut state = self
+                .ended
+                .wait_timeout_while(self.lock(), PROGRAMS_END_WITHIN, |state| {
+                    state.running.keys().any(earlier)
+                })
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
             if let Some(running) = state.running.get(&key) {
                 return running.tell(|mail| mail.stream = Some((stream, program.taken_bytes)));
             }
-            if state.asker(asker, instance).over.contains(&key.number) {
+            let is_over = state
+                .askers
+                .get(asker)
+                .is_none_or(|of| of.instance != instance || of.over.contains(&key.number));
+            if is_over {
                 drop(state);
                 return refused(stream, failure::cancelled());
             }

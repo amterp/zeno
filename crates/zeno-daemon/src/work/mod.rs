@@ -47,7 +47,7 @@ const REPEATS_WITHIN: Duration = Duration::from_secs(10);
 const REPEATS_EVERY: Duration = Duration::from_millis(100);
 /// How long after a program's own time limit its result is waited for.
 const RESULT_WITHIN: Duration = Duration::from_secs(10);
-/// How long the programs that run here for other machines may take to end with this daemon.
+/// How long the programs that run here for a daemon may take to end once they are told to.
 const PROGRAMS_END_WITHIN: Duration = Duration::from_secs(4);
 /// How many ended runs are remembered, so that code still on its way into a call is refused.
 const ENDED_RUNS: usize = 4096;

@@ -668,11 +668,15 @@ it then calls `view:fail`. An agent that is told `refused` would ask again and p
 - **A list keeps its rows and says "devenv is not connected".** It loads again when the machine is back. The
   pane's fields, selection included, stay as they were.
 - **A program started there belongs to one run of the pane's code.** When the link returns, the asking
-  daemon names what it still wants, and the far one ends the rest. A handoff of the pane's daemon then
-  leaves no old server beside the new one. A program that nobody claims for 60 s ends too.
+  daemon names what it still wants, and the far one ends the rest. After a handoff of the pane's daemon,
+  a new program starts there once those of the old daemon are gone, so an old server does not hold the port
+  of the new one. A program that nobody claims for 60 s ends too.
 - **When the far daemon hands over or restarts, `on_exit` is called with that reason**, so the type
   can start its program again.
-- A daemon that hands over stops its panes' code before it closes its links.
+- **No code hears of a loss that its own daemon's handoff caused.** The daemon holds every answer back from
+  the moment it closes its links. If the handoff succeeds, that code ends with the daemon. If it fails, the
+  daemon asks again for what was cut off and then gives the answers. A write or a `zeno.exec` that had begun
+  and was not done within a second is `unknown`, since it may have happened.
 
 **A pane opens on the machine its files are on**, unless the caller names one. That is still the better
 place: it needs no link to work, and it goes on while the Mac sleeps. Zeno sends plugins to every machine
