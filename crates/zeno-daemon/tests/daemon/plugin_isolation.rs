@@ -87,3 +87,26 @@ fn a_plugin_stuck_in_a_file_read_holds_up_no_other_plugins_actions_or_timers() {
     let first = ticks().expect("a count");
     until_some("the other plugin's timer to run again", || (ticks()? > first).then_some(()));
 }
+
+#[test]
+fn a_plugin_loaded_again_while_stuck_hears_what_its_old_code_had_not() {
+    let (daemon, _disk) = beside_a_stuck_plugin();
+    let mut control = daemon.connect();
+    make(&mut control, create("work", in_new_tab("t2")));
+    saved_when(&daemon, "bystander", "the other plugin to hear of the pane", |saved| {
+        saved["global"]["opened:work"].is_number()
+    });
+    // A plugin that does not listen for `config.changed` loads again with its new settings.
+    let turn_off = pane(proto::pane_request::Request::SetPluginSettings(
+        proto::pane_request::SetPluginSettings {
+            pane: "stick".to_string(),
+            plugin: "stuck".to_string(),
+            set_json: [("enabled".to_string(), "false".to_string())].into_iter().collect(),
+            unset: Vec::new(),
+        },
+    ));
+    expect(&mut control, turn_off, proto::Outcome::Done);
+    saved_when(&daemon, "stuck", "the new code to hear of the pane", |saved| {
+        saved["global"]["opened:work"] == true
+    });
+}

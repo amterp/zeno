@@ -80,6 +80,9 @@ fixed preview, or `null` when there is no preview.
 A named stop without `--daemon` asks all attached daemons. If one stops the plugin, daemons
 that did not have it are omitted from the output.
 
+A plugin that is still working through events when its status is asked for has up to 2 seconds to catch
+up, and its row then says how it stood when it last finished one.
+
 Use `zeno plugin status --sort cpu` to see the busiest plugin first on each daemon. Sort keys
 are `cpu` for total CPU time, `errors` for total handler errors, and `memory` for peak Lua memory.
 Each sorts largest first and applies to text and JSON.

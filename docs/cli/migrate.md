@@ -13,6 +13,27 @@ The guide starts at 0.40.0. For earlier releases, read their notes at
 
 ## Unreleased
 
+### Two plugins may hear the same event in either order
+
+**What changed:** a daemon runs its plugins side by side, each on its own. Before, they ran one after
+another, in a fixed order. One plugin still hears its own events in the order they happened.
+
+**Who is affected:** plugins that count on another plugin having handled an event first.
+
+**What to do:** have the first plugin send an event of its own when it is done, and listen for that.
+
+    -- before, in the plugin `second`: `first` had always handled the event by now
+    zeno.on("pane.opened", function(event) use_what_first_did(event.pane) end)
+
+    -- after, in the plugin `first`
+    zeno.on("pane.opened", function(event)
+      prepare(event.pane)
+      zeno.emit("pane", "prepared", { pane = event.pane })
+    end)
+
+    -- after, in the plugin `second`
+    zeno.on("plugin.first.pane.prepared", function(event) use_what_first_did(event.value.pane) end)
+
 ### A pane says its `type` and `content`, not its `kind`
 
 **What changed:** `kind` is gone from `zeno window --json`, from Lua's pane records and filters, and

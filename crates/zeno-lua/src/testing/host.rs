@@ -832,7 +832,12 @@ impl Host for RecordingHost {
         recorded.carry_out(change);
     }
 
-    fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused> {
+    fn publish(
+        &self,
+        plugin: &PluginId,
+        publication: Publication,
+        _cause: Option<&crate::host::Cause>,
+    ) -> Result<(), Refused> {
         self.publish_with_rate(plugin, publication, true)
     }
 

@@ -2246,9 +2246,10 @@ is written against: the Lua API, the API for programs, `zeno events --json`, and
   (Fencil: `harness-directory-sync`).
 - **A Lua plugin tells Zeno what to do across panes.** Standard Lua 5.4 runs inside each pane's owning daemon
   (sandboxed via `mlua` with memory and instruction budgets), so plugins survive the app quitting or another machine
-  disconnecting. Listeners default to local-owned subjects (`scope = "local"`) with opt-in `scope = "all"` on linked
-  daemons. Zeno's own agent automations (compaction first, then helpers, stall notices, and messaging behaviors)
-  use the same primitives as user plugins. The daemon ships five built-in plugins in its data
+  disconnecting. A pool of threads runs the plugins, each in a Lua state of its own, so one that is slow or stuck holds
+  up no other (`lua-plugins.md`, section 4.3). Listeners default to local-owned subjects (`scope = "local"`) with opt-in
+  `scope = "all"` on linked daemons. Zeno's own agent automations (compaction first, then helpers, stall notices, and
+  messaging behaviors) use the same primitives as user plugins. The daemon ships five built-in plugins in its data
   directory: `compaction`, `conversation`, `helpers`, `models`, and `stalls`.
   Rust keeps per-byte work, readiness-gated typing (the doorbell), delivery guarantees, attribution and durability.
   Lua decides when to compact or notify an agent and when to close a helper that has come to rest. For

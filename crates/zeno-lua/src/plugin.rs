@@ -4,7 +4,7 @@
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasher;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
@@ -32,8 +32,8 @@ use crate::filter::Seen;
 use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
 use crate::host::{
-    Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock,
-    Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
+    Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Cause,
+    Clock, Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
     JsonMap, Kind, NewPaneType, Observation, Pane, PanePlacement, PaneRead, PluginId,
     PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Side, Subject, Tone,
     TurnBy, World, caps, pane_facts,
@@ -126,26 +126,50 @@ pub(crate) struct Env {
     interrupts: Mutex<Arc<Interrupts>>,
 }
 
-/// Plugins another thread turned off while this runtime's thread may be running one of their
-/// handlers. The instruction hook stops a running handler of one at its next hook, and the
-/// runtime runs no more of its handlers, so a disable or a push takes effect while a handler
-/// runs rather than once the queue in front of it is done.
+/// Plugins another thread turned off while one of their handlers may be running. The instruction
+/// hook stops a running handler of one at its next hook, and no more of its handlers run, so a
+/// disable or a push takes effect while a handler runs rather than once the queue in front of it
+/// is done.
+///
+/// Each mark stops only the Lua states made before it. The code a push brings runs while the code
+/// it replaces is stopped.
 #[derive(Debug, Default)]
 pub struct Interrupts {
-    plugins: Mutex<std::collections::HashSet<PluginId>>,
-    /// How many pushes that are not yet loaded replace each plugin or take it away.
-    replaced: Mutex<HashMap<PluginId, usize>>,
-    /// Every plugin that is not built in, as `disable --all-user` turns off.
-    not_built_in: AtomicUsize,
-    held: AtomicBool,
-    /// The plugin whose handler runs now, to say what keeps the plugins busy.
-    running: Mutex<Option<PluginId>>,
+    /// How many Lua states were ever made, which numbers them.
+    states: AtomicU64,
+    marks: Mutex<Marks>,
+    loading: AtomicBool,
+    /// The plugins whose handlers run now by the number of their state, to say what keeps them
+    /// busy.
+    running: Mutex<BTreeMap<u64, PluginId>>,
     /// Set while a handoff waits for the plugins to stop: due timers wait, between one handler
     /// and the next, so the thread answers it.
     yielding: AtomicBool,
 }
 
+/// Each mark is how many states had been made when it was set.
+#[derive(Debug, Default)]
+struct Marks {
+    plugins: HashMap<PluginId, u64>,
+    /// One for each push not yet loaded that replaces the plugin or takes it away.
+    replaced: HashMap<PluginId, Vec<u64>>,
+    /// One for each `disable --all-user` not yet carried out.
+    not_built_in: Vec<u64>,
+}
+
 impl Interrupts {
+    fn marks(&self) -> MutexGuard<'_, Marks> {
+        poison::lock(&self.marks, "plugin.interrupts")
+    }
+
+    pub(crate) fn number_state(&self) -> u64 {
+        self.states.fetch_add(1, Ordering::SeqCst)
+    }
+
+    fn states(&self) -> u64 {
+        self.states.load(Ordering::SeqCst)
+    }
+
     pub fn ask_to_yield(&self, yielding: bool) {
         self.yielding.store(yielding, Ordering::SeqCst);
     }
@@ -156,37 +180,47 @@ impl Interrupts {
 
     /// What the plugins are busy with, when it is a load or a handler, in words for a log.
     pub fn busy(&self) -> Option<String> {
-        if let Some(plugin) = poison::lock(&self.running, "plugin.interrupts").as_ref() {
+        if let Some(plugin) = poison::lock(&self.running, "plugin.interrupts").values().next() {
             return Some(format!("a handler of the plugin `{plugin}` was running"));
         }
-        self.held.load(Ordering::SeqCst).then(|| "plugins were being loaded".to_string())
+        self.loading.load(Ordering::SeqCst).then(|| "plugins were being loaded".to_string())
     }
 
-    pub(crate) fn set_running(&self, plugin: Option<&PluginId>) {
-        *poison::lock(&self.running, "plugin.interrupts") = plugin.cloned();
+    pub fn set_loading(&self, loading: bool) {
+        self.loading.store(loading, Ordering::SeqCst);
+    }
+
+    pub(crate) fn runs(&self, state: u64, plugin: &PluginId) {
+        poison::lock(&self.running, "plugin.interrupts").insert(state, plugin.clone());
+    }
+
+    pub(crate) fn ran(&self, state: u64) {
+        poison::lock(&self.running, "plugin.interrupts").remove(&state);
     }
 
     /// Stops `plugin`'s handlers until [`Interrupts::release`].
     pub fn stop(&self, plugin: &PluginId) {
-        poison::lock(&self.plugins, "plugin.interrupts").insert(plugin.clone());
+        self.marks().plugins.insert(plugin.clone(), self.states());
     }
 
     pub fn release(&self, plugin: &PluginId) {
-        poison::lock(&self.plugins, "plugin.interrupts").remove(plugin);
+        self.marks().plugins.remove(plugin);
     }
 
     /// Stops the handlers of `plugin` unless the copy that runs is built in, which no push
     /// replaces, until as many [`Interrupts::release_replaced`] calls.
     pub fn stop_replaced(&self, plugin: &PluginId) {
-        *poison::lock(&self.replaced, "plugin.interrupts").entry(plugin.clone()).or_default() += 1;
+        self.marks().replaced.entry(plugin.clone()).or_default().push(self.states());
     }
 
     pub fn release_replaced(&self, plugin: &PluginId) {
-        let mut replaced = poison::lock(&self.replaced, "plugin.interrupts");
-        if let Some(pushes) = replaced.get_mut(plugin) {
-            *pushes -= 1;
-            if *pushes == 0 {
-                replaced.remove(plugin);
+        let mut marks = self.marks();
+        if let Some(pushes) = marks.replaced.get_mut(plugin) {
+            pushes.pop();
+            // The pushes left replace what this one loaded too.
+            pushes.fill(self.states());
+            if pushes.is_empty() {
+                marks.replaced.remove(plugin);
             }
         }
     }
@@ -194,29 +228,23 @@ impl Interrupts {
     /// Stops the handlers of every plugin that is not built in, until as many
     /// [`Interrupts::release_not_built_in`] calls.
     pub fn stop_not_built_in(&self) {
-        self.not_built_in.fetch_add(1, Ordering::SeqCst);
+        self.marks().not_built_in.push(self.states());
     }
 
     pub fn release_not_built_in(&self) {
-        let _ = self
-            .not_built_in
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |held| held.checked_sub(1));
+        let mut marks = self.marks();
+        marks.not_built_in.pop();
+        marks.not_built_in.fill(self.states());
     }
 
-    /// Stops nothing while `held`: what runs while plugins are being loaded or configured is the
-    /// code a push brings, not the code it stops, and a load or a handler stopped then is lost.
-    pub fn hold(&self, held: bool) {
-        self.held.store(held, Ordering::SeqCst);
-    }
-
-    pub(crate) fn stops(&self, plugin: &PluginId, layer: crate::loader::Layer) -> bool {
-        if self.held.load(Ordering::SeqCst) {
-            return false;
-        }
+    /// Whether the state numbered `state`, which runs `plugin` from `layer`, is stopped.
+    pub(crate) fn stops(&self, plugin: &PluginId, layer: crate::loader::Layer, state: u64) -> bool {
+        let marks = self.marks();
+        let stops = |mark: &u64| state < *mark;
         (layer != crate::loader::Layer::Builtin
-            && (self.not_built_in.load(Ordering::SeqCst) > 0
-                || poison::lock(&self.replaced, "plugin.interrupts").contains_key(plugin)))
-            || poison::lock(&self.plugins, "plugin.interrupts").contains(plugin)
+            && (marks.not_built_in.iter().any(stops)
+                || marks.replaced.get(plugin).is_some_and(|pushes| pushes.iter().any(stops))))
+            || marks.plugins.get(plugin).is_some_and(stops)
     }
 }
 
@@ -542,6 +570,8 @@ pub(crate) struct State {
     pub(crate) execs: HashMap<ExecId, Option<crate::plugin_io::ExecCallback>>,
     pub(crate) counters: crate::diagnostics::Counters,
     pub(crate) process_pane: Option<String>,
+    /// The request that started the run whose step runs now.
+    pub(crate) cause: Option<Cause>,
     pub(crate) process_breakers: HashMap<(ProcessCallbackKind, String), Breaker>,
     pub(crate) spawns: HashMap<ProcessId, SpawnHandlers>,
     pub(crate) handed_off_spawns: Vec<ProcessCallback>,
@@ -579,6 +609,8 @@ pub(crate) struct State {
 
 pub(crate) struct Shared {
     pub(crate) env: Arc<Env>,
+    /// The state's number among all that were ever made, by [`Interrupts`].
+    born: u64,
     pub(crate) source: PluginSource,
     workstation: bool,
     pub(crate) reads_own_holdings: AtomicBool,
@@ -660,6 +692,7 @@ impl Shared {
             execs: HashMap::new(),
             counters: crate::diagnostics::Counters::default(),
             process_pane: None,
+            cause: None,
             process_breakers: HashMap::new(),
             spawns: HashMap::new(),
             handed_off_spawns: Vec::new(),
@@ -696,8 +729,10 @@ impl Shared {
             },
             epoch: OVERLAY_EPOCH.fetch_add(1, Ordering::Relaxed),
         };
+        let born = env.interrupts().number_state();
         Shared {
             env,
+            born,
             source,
             workstation,
             reads_own_holdings: AtomicBool::new(false),
@@ -762,6 +797,21 @@ impl Shared {
 
     pub(crate) fn store(&self) -> &SharedStore {
         &self.store
+    }
+
+    pub(crate) fn publish(&self, publication: Publication) -> Result<(), Refused> {
+        let cause = self.state().cause.clone();
+        self.env.host().publish(self.id(), publication, cause.as_ref())
+    }
+
+    /// Whether another thread stopped what this state runs: its plugin was turned off or
+    /// replaced meanwhile.
+    pub(crate) fn is_interrupted(&self) -> bool {
+        self.env.interrupts().stops(self.id(), self.source.layer, self.born)
+    }
+
+    pub(crate) fn born(&self) -> u64 {
+        self.born
     }
 
     pub(crate) fn is_stopped(&self) -> bool {
@@ -2677,7 +2727,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
             if spent {
                 return Err(mlua::Error::runtime(BUDGET_EXHAUSTED));
             }
-            if hooked.env.interrupts().stops(hooked.id(), hooked.source.layer) {
+            if hooked.is_interrupted() {
                 return Err(mlua::Error::runtime(TURNED_OFF));
             }
             Ok(VmState::Continue)
@@ -4198,7 +4248,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     }
                     before
                 };
-                match this.env.host().publish(this.id(), publication) {
+                match this.publish(publication) {
                     Ok(()) => Ok(done(Value::Boolean(true))),
                     Err(reason) => {
                         // A record the host refused is not one to publish again after a restart.
@@ -4230,8 +4280,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 Some(decoration)
             };
             let publication = Publication::Decoration { pane, key, decoration };
-            let published = caps::check(&publication)
-                .and_then(|()| this.env.host().publish(this.id(), publication));
+            let published = caps::check(&publication).and_then(|()| this.publish(publication));
             match published {
                 Ok(()) => Ok(done(Value::Boolean(true))),
                 Err(reason) => refused(lua, reason),
@@ -4247,7 +4296,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
                 return Err(wrong(format!("{what}: a tag is one line of 1 to 64 bytes")));
             }
-            match this.env.host().publish(this.id(), Publication::Tag { pane, name, on }) {
+            match this.publish(Publication::Tag { pane, name, on }) {
                 Ok(()) => Ok(done(Value::Boolean(true))),
                 Err(reason) => refused(lua, reason),
             }
@@ -4287,8 +4336,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     value: value.clone(),
                     at_ms,
                 };
-                let published = caps::check(&publication)
-                    .and_then(|()| this.env.host().publish(this.id(), publication));
+                let published = caps::check(&publication).and_then(|()| this.publish(publication));
                 match published {
                     Ok(()) => {
                         this.state().emitted.push(observation.plugin_event(
@@ -4369,12 +4417,19 @@ mod tests {
     fn each_push_keeps_what_it_replaces_stopped_until_it_is_loaded() {
         use crate::loader::Layer;
         let (interrupts, plugin) = (Interrupts::default(), PluginId::new("subject").unwrap());
+        let old = interrupts.number_state();
         interrupts.stop_replaced(&plugin);
         interrupts.stop_replaced(&plugin);
-        assert!(!interrupts.stops(&plugin, Layer::Builtin));
+        assert!(!interrupts.stops(&plugin, Layer::Builtin, old));
+        assert!(interrupts.stops(&plugin, Layer::Local, old));
+
+        let first_push = interrupts.number_state();
+        assert!(!interrupts.stops(&plugin, Layer::Local, first_push), "it is being loaded");
         interrupts.release_replaced(&plugin);
-        assert!(interrupts.stops(&plugin, Layer::Local));
+        assert!(interrupts.stops(&plugin, Layer::Local, first_push), "the second replaces it");
+
+        let second_push = interrupts.number_state();
         interrupts.release_replaced(&plugin);
-        assert!(!interrupts.stops(&plugin, Layer::Local));
+        assert!(!interrupts.stops(&plugin, Layer::Local, second_push));
     }
 }

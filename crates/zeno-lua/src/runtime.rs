@@ -18,11 +18,11 @@ use zeno_msg::GroupDefaults;
 use crate::breaker::Breaker;
 use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::lua_to_json;
-use crate::crew::{Crew, Inline, Lane, StateId};
+use crate::crew::{Crew, Inline, Lane, StateId, Taken};
 pub use crate::diagnostics::RecentError;
 use crate::diagnostics::just_changed_threshold;
 use crate::host::{
-    BannerAnswer, Clock, ExecId, ExecResult, Host, Json, JsonMap, Kind, Observation, Pane,
+    BannerAnswer, Cause, Clock, ExecId, ExecResult, Host, Json, JsonMap, Kind, Observation, Pane,
     PanePlacement, PidExit, PluginId, PluginIdentity, PluginStore, ProcessEvent, ProcessId,
     Settings, Subject, Wanted,
 };
@@ -359,6 +359,8 @@ pub struct Call {
     pub cwd: Option<String>,
     pub command_pane: Option<String>,
     pub json: bool,
+    /// The request that asked for the run, which what it publishes at once is told as from.
+    pub cause: Option<Cause>,
 }
 
 impl Call {
@@ -376,6 +378,7 @@ impl Call {
             cwd: None,
             command_pane: None,
             json: false,
+            cause: None,
         }
     }
 }
@@ -565,6 +568,8 @@ pub struct Runtime {
     held: VecDeque<Held>,
     /// What a plugin held when it was unloaded and its save failed, for its next load.
     unsaved: HashMap<PluginIdentity, Stored>,
+    /// What plugins that are to load again had not heard yet.
+    unheard: HashMap<PluginId, Vec<Work>>,
     /// Heirs that could not yet take what is kept under their name alone, as on a read-only
     /// disk. Each runs on that state and saves it there until a later load takes it, so what it
     /// does meanwhile is what it takes, and the older state there never wins over it.
@@ -656,6 +661,18 @@ impl Runtime {
         store: Box<dyn PluginStore>,
         limits: Limits,
     ) -> Runtime {
+        Runtime::with_crew(host, clock, store, limits, Box::new(Inline::default()))
+    }
+
+    /// A runtime whose plugins `crew` runs. One with threads finishes what it is given later:
+    /// a run then answers [`Ran::Waits`], and [`Runtime::tend`] is called as the crew says.
+    pub fn with_crew(
+        host: Box<dyn Host>,
+        clock: Arc<dyn Clock>,
+        store: Box<dyn PluginStore>,
+        limits: Limits,
+        crew: Box<dyn Crew>,
+    ) -> Runtime {
         // Here, or the first handler to look at a pane is charged for it and can be reported as slow.
         zeno_api::json::load_schema();
         let started_ms = clock.now_ms();
@@ -664,7 +681,7 @@ impl Runtime {
             workstation: true,
             loaded_as_workstation: true,
             env: Arc::new(Env::new(host, store, clock, limits)),
-            crew: Box::new(Inline::default()),
+            crew,
             slots: Vec::new(),
             last_state: 0,
             last_run: 0,
@@ -682,6 +699,7 @@ impl Runtime {
             quiesced: false,
             held: VecDeque::new(),
             unsaved: HashMap::new(),
+            unheard: HashMap::new(),
             taking: HashSet::new(),
             turned_off: BTreeSet::new(),
             user_off: false,
@@ -775,7 +793,7 @@ impl Runtime {
     fn place_new(&mut self, sources: &[PluginSource], settings: &Settings, load_all: bool) {
         if load_all {
             for index in 0..self.slots.len() {
-                self.unload(index);
+                self.make_way(index);
             }
         }
         // One that failed is tried again: what made it fail may be what changed.
@@ -895,7 +913,7 @@ impl Runtime {
         let place_of = |slot: &Slot| chosen.iter().position(|(source, _)| *source == slot.source);
         for index in 0..self.slots.len() {
             if place_of(&self.slots[index]).is_none() {
-                self.unload(index);
+                self.make_way(index);
             }
         }
         self.slots.retain(|slot| place_of(slot).is_some());
@@ -911,6 +929,7 @@ impl Runtime {
                 self.slots.push(slot);
             }
         }
+        self.unheard.clear();
         self.slots.sort_by_key(place_of);
         self.catch_up();
     }
@@ -1007,7 +1026,7 @@ impl Runtime {
             shared.collect_prints();
             let begin =
                 Begin::Eval { source: eval.source.clone(), chunk_name: eval.chunk_name.clone() };
-            self.begin_run(state, begin, &eval.call, false)
+            self.begin_run(state, begin, &eval.call, false, true)
         } else {
             Ran::failed(1, "The plugin the script runs as did not load.")
         };
@@ -1135,7 +1154,7 @@ impl Runtime {
     }
 
     fn load_again(&mut self, index: usize) {
-        self.unload(index);
+        self.make_way(index);
         let (source, shadows) =
             (self.slots[index].source.clone(), self.slots[index].report.shadows);
         self.slots[index] = self.load_one(source, shadows);
@@ -1271,7 +1290,7 @@ impl Runtime {
             for index in 0..self.slots.len() {
                 let slot = &self.slots[index];
                 if slot.keeps_under(&by_name) || (slot.loaded.is_some() && slot.is(heir)) {
-                    self.unload(index);
+                    self.make_way(index);
                     self.place_again = true;
                 }
             }
@@ -1388,6 +1407,13 @@ impl Runtime {
     /// Takes new settings. Plugins with config listeners, watches or subprocess callbacks
     /// take valid settings in place.
     pub fn configure(&mut self, settings: &Settings) {
+        self.put_in_force(settings, || {});
+    }
+
+    /// As [`Runtime::configure`], and calls `in_force` once no plugin begins anything more under
+    /// the settings before. That is soon, however long those that load again take.
+    pub fn put_in_force(&mut self, settings: &Settings, in_force: impl FnOnce()) {
+        let mut to_load_again = Vec::new();
         let before = std::mem::replace(&mut self.settings, settings.clone());
         for index in 0..self.slots.len() {
             let id = self.slots[index].source.id().clone();
@@ -1418,11 +1444,18 @@ impl Runtime {
                     loaded.shared.give_settings(settled);
                 }
                 _ => {
-                    self.load_again(index);
-                    if let Some(id) = self.slots[index].loaded.as_ref().map(|loaded| loaded.id) {
-                        self.post(id, Lane::Event, Task::CancelTurnedOff);
+                    if let Some(loaded) = &self.slots[index].loaded {
+                        self.crew.hold(loaded.id);
                     }
+                    to_load_again.push(index);
                 }
+            }
+        }
+        in_force();
+        for index in to_load_again {
+            self.load_again(index);
+            if let Some(id) = self.slots[index].loaded.as_ref().map(|loaded| loaded.id) {
+                self.post(id, Lane::Event, Task::CancelTurnedOff);
             }
         }
         self.catch_up();
@@ -1491,6 +1524,18 @@ impl Runtime {
                         self.note_stopped(&source, &what, detail, String::new(), None);
                     }
                 }
+                Outgoing::LostRuns { state } => {
+                    let lost: Vec<u64> = self
+                        .runs
+                        .iter()
+                        .filter(|(_, kept)| kept.state == state)
+                        .map(|(run, _)| *run)
+                        .collect();
+                    for run in lost {
+                        self.run_finished(run, Ran::failed(1, GONE_WHILE_WAITING));
+                    }
+                }
+                Outgoing::Lost { state, dropped } => self.resync_one(state, dropped),
                 Outgoing::End { state } => {
                     let holds = |slot: &&Slot| slot.loaded.as_ref().is_some_and(|l| l.id == state);
                     if let Some(id) = self.slots.iter().find(holds).map(|s| s.source.id().clone()) {
@@ -1498,6 +1543,40 @@ impl Runtime {
                     }
                 }
             }
+        }
+    }
+
+    /// Has one plugin that missed events judge everything again.
+    fn resync_one(&mut self, state: StateId, dropped: u64) {
+        let holds = |slot: &&Slot| slot.loaded.as_ref().is_some_and(|l| l.id == state);
+        let Some(identity) = self.slots.iter().find(holds).map(|slot| slot.source.identity())
+        else {
+            return;
+        };
+        self.env.log(
+            LogLevel::Warn,
+            "plugin.events.dropped",
+            fields([
+                ("plugin", identity.name.to_string()),
+                ("dropped", dropped.to_string()),
+                ("impact", "the plugin judges every pane and group again from how they stand, rather than from what changed".to_string()),
+                ("check", "what kept the plugin from its queue: a handler that waits on a slow disk or a window, or that takes long".to_string()),
+            ]),
+        );
+        let observation = Observation::new(Kind::Resync, Subject::None, self.env.clock.now_ms())
+            .with("dropped", dropped)
+            .only_for(&identity);
+        let observations = Arc::from([observation]);
+        self.post(state, Lane::Event, Task::Batch { observations, linked: None });
+    }
+
+    /// Gives `token` to the plugin `id` behind what waits for it, to be dropped once the plugin
+    /// has done that. Dropped at once when no such plugin runs.
+    pub fn pass(&mut self, id: &PluginId, token: impl Send + 'static) {
+        let of = |slot: &&Slot| slot.source.id() == id;
+        let state = self.slots.iter().rev().find(of).and_then(|slot| slot.loaded.as_ref());
+        if let Some(state) = state.map(|loaded| loaded.id) {
+            self.post(state, Lane::Event, Task::Passed(Box::new(token)));
         }
     }
 
@@ -1537,10 +1616,19 @@ impl Runtime {
     /// Drops a plugin's state, saving its store first. A store that cannot be saved is kept
     /// for the plugin's next load, so a reload during a full disk loses nothing.
     fn unload(&mut self, index: usize) {
+        self.make_way(index);
+        self.unheard.remove(self.slots[index].source.id());
+    }
+
+    /// Unloads a plugin that is to load again, which then hears what this copy had not.
+    fn make_way(&mut self, index: usize) {
         let Some(Loaded { id, shared }) = self.slots[index].loaded.take() else { return };
-        if let Some(mut instance) = self.crew.take(id, TAKE_WITHIN) {
+        let Taken { instance, mut events } = self.crew.take(id, TAKE_WITHIN);
+        if let Some(mut instance) = instance {
             instance.cancel_io("cancelled");
         }
+        events.retain(Work::is_for_any_state);
+        self.unheard.insert(shared.id().clone(), events);
         self.asked.retain(|_, asked| asked.state != id);
         self.env.host().retire_overlays(&shared.overlay_owner);
         self.env.host().remove_plugin_records(shared.id());
@@ -1572,6 +1660,7 @@ impl Runtime {
     fn load_one(&mut self, source: PluginSource, shadows: Option<Layer>) -> Slot {
         let id = source.id().clone();
         let layer = source.layer;
+        let unheard = self.unheard.remove(&id).unwrap_or_default();
         let started = self.env.clock.monotonic();
         if let Some(mark) = self.loading_mark.as_mut() {
             mark(Some(&id));
@@ -1629,6 +1718,9 @@ impl Runtime {
                 drop(state);
                 self.env.host().begin_overlays(&loaded.shared.overlay_owner);
                 self.told_stopped.remove(&id);
+                for work in unheard {
+                    self.crew.post(loaded.id, Lane::Event, work);
+                }
                 (counts, Some(loaded))
             }
             Err(LoadOutcome::NotLoaded(reason)) => {
@@ -2054,9 +2146,19 @@ impl Runtime {
     /// Stops running handlers and timers until `resume`. What arrives meanwhile is kept, and
     /// timers that come due fire at `resume`.
     pub fn quiesce(&mut self) {
-        self.crew.pause(PAUSE_WITHIN);
-        self.tend();
+        let deadline = std::time::Instant::now() + PAUSE_WITHIN;
+        // What one plugin does may give another more to do, which it does here too.
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let busy = self.crew.pause(left);
+            if self.env.outbox.is_empty() || !busy.is_empty() {
+                break;
+            }
+            self.tend();
+            self.crew.resume();
+        }
         self.quiesced = true;
+        self.tend();
         self.crew.each_at_rest(&mut |_, instance| instance.quiesce());
         self.tend();
         for (run, _) in std::mem::take(&mut self.runs) {
@@ -2137,6 +2239,24 @@ impl Runtime {
             let lane = if started { Lane::Call } else { Lane::Event };
             self.post(state, lane, Task::Process(event));
             self.tend();
+        }
+    }
+
+    /// Has the plugin that started the process `id` take what the host holds of it.
+    pub fn process_ready(&mut self, id: ProcessId) {
+        let found = (!self.quiesced).then(|| {
+            self.running().find_map(|loaded| {
+                let awaited = loaded.shared.state().spawns.get(&id)?.start_handle.is_some();
+                Some((loaded.id, if awaited { Lane::Call } else { Lane::Event }))
+            })
+        });
+        match found.flatten() {
+            Some((state, lane)) => {
+                self.post(state, lane, Task::ProcessReady(id));
+                self.tend();
+            }
+            // Asked for all the same, or the host would keep it.
+            None => drop(self.env.host().process_events(id)),
         }
     }
 
@@ -2332,11 +2452,12 @@ impl Runtime {
     /// Runs an action for a caller that cannot show the person a question, so asking one raises
     /// in its handler.
     pub fn run_action(&mut self, action: &str, call: &Call) -> Outcome {
-        let ran = self.begin_action(action, call, false);
+        let ran = self.begin_action(action, call, false, false);
         self.settled(ran, "The action asked a caller that cannot be asked.")
     }
 
-    /// How a run went for a caller that can neither wait nor be asked.
+    /// How a run went for a caller that can neither wait nor be asked. Only a crew that runs work
+    /// as it is given has finished it.
     fn settled(&mut self, ran: Ran, asked: &str) -> Outcome {
         match ran {
             Ran::Done(outcome) => outcome,
@@ -2354,18 +2475,30 @@ impl Runtime {
     }
 
     /// Has a state run `begin`, and answers how that went as far as it got.
-    fn begin_run(&mut self, state: StateId, begin: Begin, call: &Call, may_ask: bool) -> Ran {
+    fn begin_run(
+        &mut self,
+        state: StateId,
+        begin: Begin,
+        call: &Call,
+        may_ask: bool,
+        can_wait: bool,
+    ) -> Ran {
         let run = self.next_run();
-        let start = Start { run, begin, call: call.clone(), may_ask };
-        self.follow(run, state, Task::Start(Box::new(start)))
+        let lane = if call.caller.is_gesture() || matches!(begin, Begin::Preview { .. }) {
+            Lane::Input
+        } else {
+            Lane::Call
+        };
+        let start = Start { run, begin, call: call.clone(), may_ask, can_wait };
+        self.follow(run, state, lane, Task::Start(Box::new(start)))
     }
 
     /// Gives a state a step of a run, and answers how the run went on: at once from a crew that
     /// runs work as it is given, and otherwise that it waits, for [`Runtime::take_finished`] to
     /// tell the rest.
-    fn follow(&mut self, run: u64, state: StateId, step: Task) -> Ran {
+    fn follow(&mut self, run: u64, state: StateId, lane: Lane, step: Task) -> Ran {
         self.runs.insert(run, Run { state, waits_on_process: false });
-        self.post(state, Lane::Call, step);
+        self.post(state, lane, step);
         self.tend();
         let at = self.finished.iter().position(|(finished, _)| *finished == run);
         at.map_or(Ran::Waits(run), |at| self.finished.remove(at).1)
@@ -2401,7 +2534,7 @@ impl Runtime {
                 ),
             );
         }
-        self.begin_run(state, Begin::Preview { at, rule: rule.to_string() }, call, false)
+        self.begin_run(state, Begin::Preview { at, rule: rule.to_string() }, call, false, true)
     }
 
     /// Ends a preview that waited past its caller's limit, and cancels the subprocess it waits
@@ -2427,16 +2560,16 @@ impl Runtime {
     /// question and answers with [`Runtime::answer_prompt`]. Only a call that is `interactive`
     /// is asked anything.
     pub fn start_action(&mut self, action: &str, call: &Call) -> Ran {
-        self.begin_action(action, call, call.interactive)
+        self.begin_action(action, call, call.interactive, true)
     }
 
     /// Runs an action until it finishes or waits on an intent, for a caller with no window to
     /// show a question at, so asking one raises in its handler.
     pub fn start_action_without_window(&mut self, action: &str, call: &Call) -> Ran {
-        self.begin_action(action, call, false)
+        self.begin_action(action, call, false, true)
     }
 
-    fn begin_action(&mut self, action: &str, call: &Call, may_ask: bool) -> Ran {
+    fn begin_action(&mut self, action: &str, call: &Call, may_ask: bool, can_wait: bool) -> Ran {
         if self.quiesced {
             return Ran::failed(75, HANDING_OVER);
         }
@@ -2503,7 +2636,13 @@ impl Runtime {
             }
             Err(error) => return Ran::failed(2, error),
         };
-        self.begin_run(state, Begin::Action { at, name: action.to_string(), args }, call, may_ask)
+        self.begin_run(
+            state,
+            Begin::Action { at, name: action.to_string(), args },
+            call,
+            may_ask,
+            can_wait,
+        )
     }
 
     /// The prompts handlers are suspended on, oldest first.
@@ -2515,19 +2654,24 @@ impl Runtime {
     /// dismissed it. A prompt that is gone, because its plugin was reloaded since, answers as a
     /// failed action.
     pub fn answer_prompt(&mut self, id: u64, reply: Option<PluginReply>) -> Ran {
-        self.resume_prompt(id, reply, true)
+        self.resume_prompt(id, reply, true, true)
     }
 
     /// Resumes the handler suspended on prompt `id` with no answer, when nobody is left to show
     /// another question to: asking again raises in it, as asking does wherever no window can
     /// show a question. Dismissing each in turn would never end for a handler that asks until
-    /// it is answered.
-    pub fn abandon_prompt(&mut self, id: u64) -> Outcome {
-        let ran = self.resume_prompt(id, None, false);
-        self.settled(ran, "The action asked with nobody left to answer.")
+    /// it is answered. A handler that would wait on an intent then fails instead.
+    pub fn abandon_prompt(&mut self, id: u64) -> Ran {
+        self.resume_prompt(id, None, false, false)
     }
 
-    fn resume_prompt(&mut self, id: u64, reply: Option<PluginReply>, may_ask: bool) -> Ran {
+    fn resume_prompt(
+        &mut self,
+        id: u64,
+        reply: Option<PluginReply>,
+        may_ask: bool,
+        can_wait: bool,
+    ) -> Ran {
         if self.quiesced {
             return Ran::failed(75, HANDING_OVER);
         }
@@ -2540,7 +2684,8 @@ impl Runtime {
         if !self.running().any(|loaded| loaded.id == state) {
             return Ran::failed(1, "The plugin that asked has stopped.");
         }
-        self.follow(run, state, Task::Answer { prompt: id, run, reply, may_ask })
+        let step = Task::Answer { prompt: id, run, reply, may_ask, can_wait };
+        self.follow(run, state, Lane::Input, step)
     }
 
     /// Whether a running plugin waits on prompt `id`: one that stopped or reloaded does not.
@@ -2552,14 +2697,14 @@ impl Runtime {
 
     /// Runs a command for a caller that cannot wait on an intent with it.
     pub fn run_command(&mut self, argv: &[String], call: &Call) -> Outcome {
-        let ran = self.start_command(argv, call);
+        let ran = self.begin_command(argv, call, false).unwrap_or_else(Ran::Done);
         self.settled(ran, "The command asked a caller that cannot be asked.")
     }
 
     /// Runs a command until it finishes or waits on an intent, for a caller that reads how it
     /// went on from [`Runtime::take_finished`].
     pub fn start_command(&mut self, argv: &[String], call: &Call) -> Ran {
-        self.begin_command(argv, call).unwrap_or_else(Ran::Done)
+        self.begin_command(argv, call, true).unwrap_or_else(Ran::Done)
     }
 
     /// What `zeno <name>` answers when no running plugin has the command.
@@ -2584,7 +2729,12 @@ impl Runtime {
         }
     }
 
-    fn begin_command(&mut self, argv: &[String], call: &Call) -> Result<Ran, Outcome> {
+    fn begin_command(
+        &mut self,
+        argv: &[String],
+        call: &Call,
+        can_wait: bool,
+    ) -> Result<Ran, Outcome> {
         if self.quiesced {
             return Err(Outcome::failed(75, HANDING_OVER));
         }
@@ -2636,7 +2786,7 @@ impl Runtime {
         let json = json || call.json;
         let name = name.clone();
         let begin = Begin::Command { at, path, name, flags, json, args: positional };
-        Ok(self.begin_run(state, begin, call, false))
+        Ok(self.begin_run(state, begin, call, false, can_wait))
     }
 
     pub fn source_in_layer(&self, id: &PluginId, layer: Layer) -> Option<&PluginSource> {

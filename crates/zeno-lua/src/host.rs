@@ -165,9 +165,15 @@ pub trait Host: Send + Sync {
     fn ask_linked_banner_answers(&self) {}
     /// Queues a record, an event, a decoration or a tag and returns at once. Returns the cap it broke,
     /// if it broke one.
-    fn publish(&self, plugin: &PluginId, publication: Publication) -> Result<(), Refused>;
+    /// `cause` is the request that started the run which publishes, where one did.
+    fn publish(
+        &self,
+        plugin: &PluginId,
+        publication: Publication,
+        cause: Option<&Cause>,
+    ) -> Result<(), Refused>;
     fn restore_record(&self, plugin: &PluginId, record: Publication) -> Result<(), Refused> {
-        self.publish(plugin, record)
+        self.publish(plugin, record, None)
     }
     fn remove_plugin_records(&self, _plugin: &PluginId) {}
     fn set_plugin_order(&self, _plugins: &[PluginId]) {}
@@ -193,6 +199,12 @@ pub trait Host: Send + Sync {
 
     fn stop_spawn(&self, _id: ProcessId, _reason: &'static str) {}
 
+    /// What a process has produced since this was last asked. The host reads no more of a process
+    /// than fits until its plugin has asked again.
+    fn process_events(&self, _id: ProcessId) -> Vec<ProcessEvent> {
+        Vec::new()
+    }
+
     fn watch_pid(&self, _id: ProcessId, _request: PidWatch) -> Result<PidInfo, IoFailure> {
         Err(IoFailure::new("watch_unavailable"))
     }
@@ -215,6 +227,13 @@ pub trait Host: Send + Sync {
     fn stat_file(&self, _path: &str) -> Result<Option<FileStat>, IoFailure> {
         Err(IoFailure::new("fs_unavailable"))
     }
+}
+
+/// A request of the public API: on which connection, and its correlation id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cause {
+    pub connection: u64,
+    pub correlation: String,
 }
 
 pub trait Clock: Send + Sync {

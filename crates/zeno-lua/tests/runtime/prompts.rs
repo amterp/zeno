@@ -147,11 +147,11 @@ zeno.action('insist', {{ title = 'Insist', interactive = true }}, function()
 end)"
     ));
     let prompt = asked(bench.runtime.start_action("subject.color", &at_window()));
-    let outcome = bench.runtime.abandon_prompt(prompt.id);
+    let outcome = done(bench.runtime.abandon_prompt(prompt.id));
     assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "picked nil"));
 
     let prompt = asked(bench.runtime.start_action("subject.insist", &at_window()));
-    let outcome = bench.runtime.abandon_prompt(prompt.id);
+    let outcome = done(bench.runtime.abandon_prompt(prompt.id));
     assert_eq!(outcome.exit, 1);
     assert!(outcome.stderr.contains("only an action run from a window"), "{outcome:?}");
     assert!(bench.runtime.prompts().is_empty());

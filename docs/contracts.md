@@ -1204,6 +1204,10 @@ a group has `group`. An event's own fields never reuse those four names. Nothing
 event: `owned`, `session`, `context` and `rev` are gone, and a handler reads the pane with
 `zeno.pane(ev.pane)`.
 
+A plugin hears events in the order they happened, and its listeners for one event run in the order it
+registered them. Two plugins that hear the same event may act on it in either order, since each runs
+on its own.
+
 | Kind | Sent when | Fields |
 |---|---|---|
 | `pane.opened` | a pane appears, or a closed one is reopened | |

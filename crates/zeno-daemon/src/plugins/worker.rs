@@ -24,6 +24,7 @@ use zeno_lua::runtime::{Ephemeral, Health, LoadOutcome, PluginStatus, Stopped};
 use zeno_lua::{Limits, Runtime};
 
 use super::host::{DaemonHost, PluginClock};
+use super::pool::{self, Pool};
 use super::pushed::{Code, Push, Rejected};
 use super::store::FilePluginStore;
 use super::usage::Used;
@@ -89,6 +90,8 @@ pub(crate) enum ToWorker {
     },
     SpawnReady(ProcessId),
     PidExited(ProcessId, PidExit),
+    /// A plugin has done what waited for it when the question with this number was asked.
+    CaughtUp(u64),
     /// Answers to banners plugins here raised in groups `home`, another machine, keeps. `all`
     /// says these are every answer `home` holds for this machine's plugins.
     BannerAnswers {
@@ -117,6 +120,7 @@ impl std::fmt::Debug for ToWorker {
             ToWorker::ExecFinished { .. } => "ExecFinished",
             ToWorker::SpawnReady(_) => "SpawnReady",
             ToWorker::PidExited(..) => "PidExited",
+            ToWorker::CaughtUp(_) => "CaughtUp",
             ToWorker::BannerAnswers { .. } => "BannerAnswers",
             ToWorker::CarryBannerAnswer(_) => "CarryBannerAnswer",
             ToWorker::ConnectionClosed(_) => "ConnectionClosed",
@@ -151,6 +155,26 @@ struct Unreadable {
 impl Unreadable {
     fn is(&self, plugin: &PluginId) -> bool {
         self.named.as_ref() == Some(plugin) || self.directory == plugin.as_str()
+    }
+}
+
+/// How long an answer about one plugin waits for it to catch up. Past that it tells what the
+/// plugin was last known to be.
+const CATCHING_UP: Duration = Duration::from_secs(2);
+
+/// Who asked how a plugin stands.
+struct AskedStatus {
+    name: String,
+    reply: Sender<Reply>,
+    until: Instant,
+}
+
+/// Tells the worker, once it is dropped, that a plugin has caught up.
+struct CaughtUp(u64, WorkerSender);
+
+impl Drop for CaughtUp {
+    fn drop(&mut self) {
+        let _ = self.1.send(ToWorker::CaughtUp(self.0));
     }
 }
 
@@ -192,9 +216,14 @@ enum Phase {
 
 struct Worker {
     runtime: Runtime,
+    /// None where a test runs the plugins on its own thread.
+    pool: Option<pool::Handle>,
     exec: Option<Arc<super::exec::Pool>>,
     spawns: Option<Arc<super::spawn::Spawns>>,
-    cause: Arc<std::sync::Mutex<Option<crate::api::Cause>>>,
+    sender: WorkerSender,
+    /// Who asked how a plugin stands and waits for it to catch up, by the question's number.
+    asked_status: BTreeMap<u64, AskedStatus>,
+    last_status: u64,
     /// This machine's home directory.
     home: String,
     action_revision: u64,
@@ -323,6 +352,31 @@ fn recover_store(state: &Path, carried: Vec<(PluginIdentity, Vec<u8>)>) -> FileP
     store
 }
 
+fn pool_for(clock: Arc<PluginClock>, sender: WorkerSender, feed: Arc<Feed>) -> Pool {
+    let wake = move || drop(sender.send(ToWorker::Wake));
+    let may_start = move || feed.settings_are_in_force();
+    Pool::new(pool::default_places(), None, clock, wake, may_start)
+}
+
+fn runtime_of(
+    host: DaemonHost,
+    clock: Arc<PluginClock>,
+    store: &FilePluginStore,
+    pool: Pool,
+) -> Runtime {
+    let mut runtime = Runtime::with_crew(
+        Box::new(host),
+        clock,
+        Box::new(store.clone()),
+        Limits::default(),
+        Box::new(pool),
+    );
+    runtime.claim_builtin_commands(super::BUILTIN_COMMANDS.iter().map(|(command, plugin)| {
+        (command.to_string(), PluginId::new(plugin).expect("a built-in plugin's name"))
+    }));
+    runtime
+}
+
 pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let Starting {
         shared,
@@ -340,7 +394,6 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     } = starting;
     let store = recover_store(&state, carried);
     let clock = Arc::new(PluginClock::new());
-    let cause = Arc::new(std::sync::Mutex::new(None));
     let exec = Arc::new(super::exec::Pool::start(&sender));
     let spawns = Arc::new(super::spawn::Spawns::new(&sender));
     let pid_watches = super::pid::PidWatches::new(&sender)
@@ -365,20 +418,20 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         verbs,
         clock: clock.clone(),
         copy: super::shared_copy::SharedCopy::default(),
-        cause: Arc::clone(&cause),
     };
-    let mut runtime =
-        Runtime::new(Box::new(host), clock, Box::new(store.clone()), Limits::default());
-    runtime.claim_builtin_commands(super::BUILTIN_COMMANDS.iter().map(|(command, plugin)| {
-        (command.to_string(), PluginId::new(plugin).expect("a built-in plugin's name"))
-    }));
+    let pool = pool_for(clock.clone(), sender.clone(), Arc::clone(&feed));
+    let pool_handle = pool.handle();
+    let mut runtime = runtime_of(host, clock, &store, pool);
     runtime.use_interrupts(Arc::clone(&interrupts));
     mark_loading(&mut runtime, &state.with_file_name(LOADING));
     let mut worker = Worker {
         runtime,
+        pool: Some(pool_handle),
         exec: Some(exec),
         spawns: Some(spawns),
-        cause,
+        sender,
+        asked_status: BTreeMap::new(),
+        last_status: 0,
         home,
         action_revision: 0,
         group_defaults_revision: 0,
@@ -631,10 +684,15 @@ impl Worker {
     /// Reads every plugin's settings again if the session said they may have changed, which
     /// tells each plugin whose settings did `config.changed`.
     fn reconfigure(&mut self) {
-        if self.feed.take_settings_stale() {
-            let settings = self.settings();
-            self.runtime.configure(&settings);
-        }
+        let Some(change) = self.feed.take_settings_change() else { return };
+        let settings = self.settings();
+        let (feed, pool) = (&self.feed, &self.pool);
+        self.runtime.put_in_force(&settings, || {
+            feed.put_in_force(change);
+            if let Some(pool) = pool {
+                pool.look_again();
+            }
+        });
     }
 
     /// Tells the session and the messaging service which kinds to build, and has them take what
@@ -749,7 +807,8 @@ impl Worker {
         };
         let next = [self.runtime.run_timers(), overlay_deadline].into_iter().flatten().min();
         self.answer_waiting();
-        self.end_overdue_runs(next)
+        let next = self.end_overdue_runs(next);
+        self.answer_overdue_status(next)
     }
 
     fn retry_unwritten(&self) {
@@ -878,7 +937,12 @@ impl Worker {
             }
         }
         for (run, ran) in self.runtime.take_finished() {
-            let Some(asker) = self.waiting.remove(&run) else { continue };
+            let Some(asker) = self.waiting.remove(&run) else {
+                if let zeno_lua::runtime::Ran::Asks(prompt) = ran {
+                    self.abandon_prompt(prompt.id);
+                }
+                continue;
+            };
             let question = match &ran {
                 zeno_lua::runtime::Ran::Asks(prompt) => Some(prompt.id),
                 _ => None,
@@ -980,6 +1044,11 @@ impl Worker {
             }
             ToWorker::SpawnReady(id) => self.spawn_ready(id),
             ToWorker::PidExited(id, exit) => self.pid_exited(id, exit),
+            ToWorker::CaughtUp(asked) => {
+                if let Some(asked) = self.asked_status.remove(&asked) {
+                    let _ = asked.reply.send(self.status(&asked.name));
+                }
+            }
             ToWorker::Completed(done) => match self.phase {
                 Phase::Serving => self.runtime.deliver(done),
                 Phase::Quiesced => self.held.push(done),
@@ -1010,14 +1079,10 @@ impl Worker {
     }
 
     fn spawn_ready(&mut self, id: ProcessId) {
-        let Some(spawns) = &self.spawns else { return };
-        let events = spawns.take(id);
         if self.phase == Phase::Serving {
             self.reconfigure();
-            for event in events {
-                self.runtime.process_event(event);
-            }
         }
+        self.runtime.process_ready(id);
     }
 
     fn pid_exited(&mut self, id: ProcessId, exit: PidExit) {
@@ -1036,9 +1101,9 @@ impl Worker {
         loads: bool,
         answer: impl FnOnce(&mut Worker) -> Option<Reply>,
     ) {
-        self.interrupts.hold(loads);
+        self.interrupts.set_loading(loads);
         let answer = answer(self);
-        self.interrupts.hold(false);
+        self.interrupts.set_loading(false);
         interrupting.release(&self.interrupts);
         self.publish(loads);
         self.tell_telemetry();
@@ -1142,7 +1207,7 @@ impl Worker {
         }
         let used = self.prompts.remove(&id).and_then(|(_, used)| used);
         let ran = if window_closed {
-            zeno_lua::runtime::Ran::Done(self.runtime.abandon_prompt(id))
+            self.runtime.abandon_prompt(id)
         } else {
             self.runtime.answer_prompt(id, said)
         };
@@ -1168,17 +1233,16 @@ impl Worker {
     ) -> Option<Reply> {
         match asked {
             Asked::RunAction(asked) => {
-                let call = match asked.call() {
+                let mut call = match asked.call() {
                     Ok(call) => call,
                     Err(reply) => return Some(reply),
                 };
                 let used = Used::action(&self.runtime, &asked.action, asked.caller);
-                *poison::lock(&self.cause, "daemon.plugin.action_cause") = asked.cause;
+                call.cause = asked.cause;
                 let ran = match asked.connection {
                     Some(_) => self.runtime.start_action(&asked.action, &call),
                     None => self.runtime.start_action_without_window(&asked.action, &call),
                 };
-                *poison::lock(&self.cause, "daemon.plugin.action_cause") = None;
                 let connection = asked.connection;
                 self.ran(
                     ran,
@@ -1195,13 +1259,12 @@ impl Worker {
                 self.answer_prompt(id, said, window_closed, connection, reply, waits_exec)
             }
             Asked::RunCommand(asked) => {
-                let call = asked.call();
+                let mut call = asked.call();
                 let used = Used::command(&self.runtime, &asked, |pane| {
                     self.shared.upgrade().is_some_and(|shared| shared.lock().runs(pane))
                 });
-                *poison::lock(&self.cause, "daemon.plugin.command_cause") = asked.cause;
+                call.cause = asked.cause;
                 let ran = self.runtime.start_command(&asked.argv, &call);
-                *poison::lock(&self.cause, "daemon.plugin.command_cause") = None;
                 self.ran(
                     ran,
                     Asker {
@@ -1243,8 +1306,54 @@ impl Worker {
                     },
                 )
             }
+            Asked::Status(name) => self.ask_status(name, reply),
             other => Some(self.answer_now(other)),
         }
+    }
+
+    /// Answers how a plugin stands once it has caught up: everything queued before the question is
+    /// handled before it is answered, so a status read after an observation was queued says what
+    /// that observation did.
+    fn ask_status(&mut self, name: String, reply: &Sender<Reply>) -> Option<Reply> {
+        let id = PluginId::new(&name).ok().filter(|_| self.phase == Phase::Serving);
+        let Some(id) = id else { return Some(self.status(&name)) };
+        self.drain();
+        self.last_status += 1;
+        let until = clock::machine_now() + CATCHING_UP;
+        let asked = AskedStatus { name, reply: reply.clone(), until };
+        self.asked_status.insert(self.last_status, asked);
+        self.runtime.pass(&id, CaughtUp(self.last_status, self.sender.clone()));
+        None
+    }
+
+    fn status(&self, name: &str) -> Reply {
+        match self.reports().into_iter().rev().find(|report| report.name == name) {
+            Some(report) => Reply {
+                detail: Some(Box::new(proto::answer::Detail::PluginStatus(report))),
+                ..Reply::done()
+            },
+            None => no_plugin(name),
+        }
+    }
+
+    /// Answers how each plugin stands that has not caught up in time, and says how long until
+    /// the next would be, or `next` when that is sooner.
+    fn answer_overdue_status(&mut self, next: Option<Duration>) -> Option<Duration> {
+        let now = clock::machine_now();
+        let overdue: Vec<u64> = self
+            .asked_status
+            .iter()
+            .filter(|(_, asked)| asked.until <= now)
+            .map(|(number, _)| *number)
+            .collect();
+        for number in overdue {
+            if let Some(asked) = self.asked_status.remove(&number) {
+                let _ = asked.reply.send(self.status(&asked.name));
+            }
+        }
+        let soonest = self.asked_status.values().map(|asked| asked.until).min();
+        let soonest = soonest.map(|until| until.saturating_duration_since(now));
+        next.into_iter().chain(soonest).min()
     }
 
     /// Answers a request that runs no action and no command.
@@ -1284,21 +1393,7 @@ impl Worker {
                 ..Reply::done()
             },
 
-            Asked::Status(name) => {
-                // Everything queued before the question is handled before it is answered, so a
-                // status read after an observation was queued says what that observation did.
-                if self.phase == Phase::Serving {
-                    self.drain();
-                }
-                let reports = self.reports();
-                match reports.into_iter().rev().find(|report| report.name == name) {
-                    Some(report) => Reply {
-                        detail: Some(Box::new(proto::answer::Detail::PluginStatus(report))),
-                        ..Reply::done()
-                    },
-                    None => no_plugin(&name),
-                }
-            }
+            Asked::Status(name) => self.status(&name),
             Asked::Show(name) => match named(&name) {
                 Ok(id) => self.show(&id),
                 Err(refused) => refused,
@@ -2038,6 +2133,7 @@ mod tests {
             &self,
             _: &PluginId,
             _: zeno_lua::host::Publication,
+            _: Option<&zeno_lua::host::Cause>,
         ) -> Result<(), zeno_lua::host::Refused> {
             Ok(())
         }
@@ -2113,7 +2209,6 @@ end)
 
         let feed = Arc::new(Feed::new());
         let clock = Arc::new(PluginClock::new());
-        let cause = Arc::new(std::sync::Mutex::new(None));
         let runtime =
             Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
         let mut worker = Worker {
@@ -2121,7 +2216,10 @@ end)
             exec: None,
             spawns: None,
             runtime,
-            cause,
+            pool: None,
+            sender: WorkerSender::channel().0,
+            asked_status: BTreeMap::new(),
+            last_status: 0,
             action_revision: 0,
             group_defaults_revision: 0,
             feed: Arc::clone(&feed),
@@ -2196,7 +2294,6 @@ zeno.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watch"
         let id = built_in("batching");
         let feed = Arc::new(Feed::new());
         let clock = Arc::new(PluginClock::new());
-        let cause = Arc::new(std::sync::Mutex::new(None));
         let runtime =
             Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
         let mut worker = Worker {
@@ -2204,7 +2301,10 @@ zeno.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watch"
             exec: None,
             spawns: None,
             runtime,
-            cause,
+            pool: None,
+            sender: WorkerSender::channel().0,
+            asked_status: BTreeMap::new(),
+            last_status: 0,
             action_revision: 0,
             group_defaults_revision: 0,
             feed: Arc::clone(&feed),

@@ -98,13 +98,16 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
             let lines = lines.map(|function| callback(function, ProcessCallbackKind::Lines));
             let exit = exit.map(|function| callback(function, ProcessCallbackKind::SpawnExit));
 
+            // Before the process starts: it can end before the call that starts it returns.
+            let start_handle = waits.then(|| handle.clone());
+            let handlers = SpawnHandlers { pane, lines, exit, start_handle };
+            shared.state().spawns.insert(id, handlers);
             if let Err(failure) = shared.env.host().spawn(shared.identity(), id, request) {
+                shared.state().spawns.remove(&id);
                 return Ok((None, Some(failure_table(lua, &failure)?), false));
             }
             {
                 let mut state = shared.state();
-                let start_handle = waits.then(|| handle.clone());
-                state.spawns.insert(id, SpawnHandlers { pane, lines, exit, start_handle });
                 state.spawn_total = state.spawn_total.saturating_add(1);
                 if let Some(suspending) = state.suspending.as_mut().filter(|_| waits) {
                     suspending.spawn = Some(id);
@@ -120,7 +123,7 @@ fn handle(lua: &Lua, stop: impl Fn() + Send + 'static) -> mlua::Result<Table> {
     let handle = lua.create_table_with_capacity(0, 1)?;
     handle.raw_set(
         "stop",
-        lua.create_function(move |_, ()| {
+        located(lua, move |_, ()| {
             stop();
             Ok(())
         })?,
@@ -140,22 +143,25 @@ pub(crate) fn register_proc(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
             let handle = handle(lua, move || owner.stop_watching_pid(id))?;
             let info = lua.create_table_with_capacity(0, 2)?;
             info.raw_set("pid", watch.pid)?;
-            let result = shared.env.host().watch_pid(id, watch);
-            let observed = match result {
-                Ok(observed) => observed,
-                Err(failure) => return Ok((None, failure_table(lua, &failure)?)),
-            };
-            if let Err(error) = info.raw_set("start_time_ns", observed.start_time_ns) {
-                shared.env.host().stop_watching_pid(id);
-                return Err(error);
-            }
             let callback = ProcessCallback {
                 function,
                 at: caller(lua),
                 kind: ProcessCallbackKind::PidExit,
                 pane: shared.state().process_pane.clone(),
             };
+            // Before the watch begins: the process may be gone already.
             shared.state().pid_watches.insert(id, callback);
+            let observed = match shared.env.host().watch_pid(id, watch) {
+                Ok(observed) => observed,
+                Err(failure) => {
+                    shared.state().pid_watches.remove(&id);
+                    return Ok((None, failure_table(lua, &failure)?));
+                }
+            };
+            if let Err(error) = info.raw_set("start_time_ns", observed.start_time_ns) {
+                shared.stop_watching_pid(id);
+                return Err(error);
+            }
             Ok((Some(handle), info))
         })?,
     )?;

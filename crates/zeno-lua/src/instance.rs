@@ -64,6 +64,79 @@ pub(crate) const GONE_WHILE_WAITING: &str =
 /// run which waits, on the person or on a process, lets others go meanwhile.
 pub struct Work(pub(crate) Task);
 
+impl Work {
+    /// Runs the timer or save that is due first, if one still is.
+    #[must_use]
+    pub fn due() -> Work {
+        Work(Task::Due)
+    }
+
+    /// Whether the state can do without this once [`Instance::lost`] told it so: news of the
+    /// workspace, and nothing addressed to it alone.
+    #[must_use]
+    pub fn may_drop(&self) -> bool {
+        match &self.0 {
+            Task::Emitted { .. } => true,
+            Task::Batch { observations, .. } => {
+                observations.iter().all(|observation| observation.to.is_none())
+            }
+            _ => false,
+        }
+    }
+}
+
+/// When a state next has something to run by the clock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dues {
+    monotonic: Option<Duration>,
+    wall_ms: Option<u64>,
+}
+
+impl Dues {
+    fn note(&mut self, at: At) {
+        match at {
+            At::Monotonic(at) => {
+                self.monotonic = Some(self.monotonic.map_or(at, |soonest| soonest.min(at)));
+            }
+            At::Wall(at_ms) => {
+                self.wall_ms = Some(self.wall_ms.map_or(at_ms, |soonest| soonest.min(at_ms)));
+            }
+        }
+    }
+
+    /// How long until then in nanoseconds, below zero once it is overdue.
+    #[must_use]
+    pub fn wait_ns(self, monotonic: Duration, now_ms: u64) -> Option<i128> {
+        let on_monotonic = self.monotonic.map(|at| At::Monotonic(at).wait_ns(monotonic, now_ms));
+        let on_wall = self.wall_ms.map(|at_ms| At::Wall(at_ms).wait_ns(monotonic, now_ms));
+        on_monotonic.into_iter().chain(on_wall).min()
+    }
+}
+
+/// A time by one of the two clocks timers run on.
+#[derive(Clone, Copy)]
+enum At {
+    Monotonic(Duration),
+    Wall(u64),
+}
+
+impl At {
+    fn wait_ns(self, monotonic: Duration, now_ms: u64) -> i128 {
+        match self {
+            At::Monotonic(at) => signed(at.as_nanos()) - signed(monotonic.as_nanos()),
+            At::Wall(at_ms) => (i128::from(at_ms) - i128::from(now_ms)) * 1_000_000,
+        }
+    }
+}
+
+impl Work {
+    /// Whether it is about the workspace rather than about what one state holds, such as a
+    /// handler that waits, so that the state its plugin loads next can do it.
+    pub(crate) fn is_for_any_state(&self) -> bool {
+        matches!(self.0, Task::Batch { .. } | Task::Emitted { .. } | Task::Answers { .. })
+    }
+}
+
 impl std::fmt::Debug for Work {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("Work").finish_non_exhaustive()
@@ -99,6 +172,12 @@ pub(crate) enum Task {
     Overlay(zeno_core::overlay::Notice),
     ExecFinished(ExecId, ExecResult),
     Process(ProcessEvent),
+    /// A process has produced something for the host to be asked for.
+    ProcessReady(ProcessId),
+    /// A timer or a save has come due.
+    Due,
+    /// Dropped once the work before it is done, or when the state is let go of.
+    Passed(Box<dyn std::any::Any + Send>),
     Start(Box<Start>),
     /// The person's reply to a prompt, or none when nobody answers it.
     Answer {
@@ -106,6 +185,7 @@ pub(crate) enum Task {
         run: u64,
         reply: Option<PluginReply>,
         may_ask: bool,
+        can_wait: bool,
     },
     /// Ends a run nobody waits for any more.
     Drop {
@@ -129,6 +209,9 @@ pub(crate) struct Start {
     pub(crate) begin: Begin,
     pub(crate) call: Call,
     pub(crate) may_ask: bool,
+    /// Whether the caller hears the end of a run that waits on an intent or a process. The run
+    /// ends as failed where it would wait if not.
+    pub(crate) can_wait: bool,
 }
 
 /// What a run runs. A handler is named by its place among those registered: taking its Lua
@@ -165,6 +248,15 @@ pub(crate) enum Outgoing {
         what: String,
         detail: String,
     },
+    /// Runs of the state ended with nobody to say how.
+    LostRuns {
+        state: StateId,
+    },
+    /// Events for the state were dropped because it was too far behind.
+    Lost {
+        state: StateId,
+        dropped: u64,
+    },
     End {
         state: StateId,
     },
@@ -177,6 +269,10 @@ pub(crate) struct Outbox(Mutex<VecDeque<Outgoing>>);
 impl Outbox {
     pub(crate) fn put(&self, outgoing: Outgoing) {
         poison::lock(&self.0, "plugin.outbox").push_back(outgoing);
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        poison::lock(&self.0, "plugin.outbox").is_empty()
     }
 
     pub(crate) fn take(&self) -> Option<Outgoing> {
@@ -205,6 +301,7 @@ struct Running {
     run: u64,
     /// Whether a window is there to show the person a question the handler asks.
     may_ask: bool,
+    can_wait: bool,
     /// The CPU time every step so far took together.
     cpu: Duration,
 }
@@ -632,9 +729,16 @@ impl Instance {
             Task::Overlay(notice) => self.overlay_notice(notice),
             Task::ExecFinished(id, result) => self.exec_finished(id, &result),
             Task::Process(event) => self.process_event(event),
+            Task::ProcessReady(id) => {
+                for event in self.env.host().process_events(id) {
+                    self.process_event(event);
+                }
+            }
+            Task::Due => self.run_due(),
+            Task::Passed(token) => drop(token),
             Task::Start(start) => self.start(*start),
-            Task::Answer { prompt, run, reply, may_ask } => {
-                self.answer(prompt, run, reply, may_ask);
+            Task::Answer { prompt, run, reply, may_ask, can_wait } => {
+                self.answer(prompt, run, reply, may_ask, can_wait);
             }
             Task::Drop { run } => drop(self.unpark(run)),
             Task::GiveUp { run, why } => {
@@ -646,6 +750,49 @@ impl Instance {
             Task::Resume => self.resume(),
             Task::End => self.env.outbox.put(Outgoing::End { state: self.id }),
         }
+    }
+
+    /// When the state next has something to run by the clock.
+    #[must_use]
+    pub fn dues(&self) -> Dues {
+        let mut dues = Dues::default();
+        self.each_due(|at, _| dues.note(at));
+        dues
+    }
+
+    /// Whether what the instances made for others waits for the runtime to carry it on.
+    #[must_use]
+    pub fn left_something(&self) -> bool {
+        !self.env.outbox.is_empty()
+    }
+
+    /// Has the runtime tell the plugin that `dropped` events never reached it.
+    pub fn lost(&self, dropped: u64) {
+        self.env.outbox.put(Outgoing::Lost { state: self.id, dropped });
+    }
+
+    /// Stops the plugin after a panic while it ran, which leaves its state in no known order.
+    pub fn panicked(&mut self) {
+        self.env.interrupts().ran(self.shared.born());
+        if self.stop_all_work("Zeno failed while running it".to_string()) {
+            let source = &self.shared.source;
+            self.env.log(
+                LogLevel::Error,
+                "plugin.panicked",
+                fields([
+                    ("plugin", source.id().to_string()),
+                    ("source", source.layer.as_str().to_string()),
+                    ("impact", impact_of(source)),
+                    ("check", "a bug in Zeno: the panic is logged just before this. The plugin is stopped until it is reloaded".to_string()),
+                ]),
+            );
+            self.env.outbox.put(Outgoing::Stopped {
+                state: self.id,
+                what: "it stopped".to_string(),
+                detail: "Zeno failed while running it, which is a bug in Zeno.".to_string(),
+            });
+        }
+        self.env.outbox.put(Outgoing::LostRuns { state: self.id });
     }
 
     fn take_newest_settings(&mut self) {
@@ -1293,16 +1440,15 @@ impl Instance {
         }
     }
 
-    fn stop_for_memory(&mut self) {
+    /// Takes back all the plugin does because of `why`. False when it had stopped already.
+    fn stop_all_work(&mut self, why: String) -> bool {
         self.cancel_io("cancelled");
-        let limit_bytes = self.env.limits().memory_bytes;
-        let limit_mib = limit_bytes / 1024 / 1024;
         {
             let mut state = self.shared.state();
             if state.stopped.is_some() {
-                return;
+                return false;
             }
-            state.stopped = Some(format!("it ran out of its {limit_mib} MiB of memory"));
+            state.stopped = Some(why);
             state.listeners.clear();
             state.watches.clear();
             state.tickers.clear();
@@ -1320,6 +1466,15 @@ impl Instance {
         self.env.host().remove_plugin_records(self.shared.id());
         for run in self.unpark_intents() {
             self.finished(run, Ran::failed(1, GONE_WHILE_WAITING));
+        }
+        true
+    }
+
+    fn stop_for_memory(&mut self) {
+        let limit_bytes = self.env.limits().memory_bytes;
+        let limit_mib = limit_bytes / 1024 / 1024;
+        if !self.stop_all_work(format!("it ran out of its {limit_mib} MiB of memory")) {
+            return;
         }
         let source = &self.shared.source;
         self.env.log(
@@ -1395,16 +1550,16 @@ impl Instance {
     ) -> Result<MultiValue, String> {
         let shared = Arc::clone(&self.shared);
         let interrupts = self.env.interrupts();
-        if interrupts.stops(shared.id(), shared.source.layer) {
+        if shared.is_interrupted() {
             return Err(plugin::TURNED_OFF.to_string());
         }
         let withheld = suspending.as_ref().and_then(|run| run.withholds_error);
         self.begin_handler(handler, suspending);
-        interrupts.set_running(Some(shared.id()));
+        interrupts.runs(shared.born(), shared.id());
         let started_cpu = self.env.clock.thread_cpu();
         let result = step();
         let cpu = self.env.clock.thread_cpu().saturating_sub(started_cpu);
-        interrupts.set_running(None);
+        interrupts.ran(shared.born());
         let now = self.env.clock.monotonic();
 
         self.note_handler_step(handler, cpu);
@@ -1412,6 +1567,7 @@ impl Instance {
             let mut state = shared.state();
             state.phase = Phase::Idle;
             state.process_pane = None;
+            state.cause = None;
             (
                 state.budget.failure(|| handler.budget_subject(&state)),
                 std::mem::take(&mut state.out_of_memory),
@@ -1425,7 +1581,7 @@ impl Instance {
         }
         self.emit(emitted);
         // Turned off, not broken: the handler is not charged a failure.
-        if interrupts.stops(shared.id(), shared.source.layer) {
+        if shared.is_interrupted() {
             return Err(plugin::TURNED_OFF.to_string());
         }
 
@@ -1591,29 +1747,33 @@ impl Instance {
     }
 
     fn next_due(&self) -> Option<(i128, Due)> {
-        let mono = self.env.clock.monotonic();
+        let monotonic = self.env.clock.monotonic();
         let now_ms = self.env.clock.now_ms();
         let mut next: Option<(i128, Due)> = None;
-        let mut consider = |wait_ns: i128, due: Due| {
+        self.each_due(|at, due| {
+            let wait_ns = at.wait_ns(monotonic, now_ms);
             if next.as_ref().is_none_or(|(soonest, _)| wait_ns < *soonest) {
                 next = Some((wait_ns, due));
             }
-        };
-        let until = |at: Duration| signed(at.as_nanos()) - signed(mono.as_nanos());
-        let until_ms = |at_ms: u64| (i128::from(at_ms) - i128::from(now_ms)) * 1_000_000;
+        });
+        next
+    }
+
+    /// Names everything the state has to run by the clock, with when.
+    fn each_due(&self, mut consider: impl FnMut(At, Due)) {
         let state = self.shared.state();
         let kept = self.shared.kept();
         if let Some(since) = kept.dirty_since {
-            consider(until(since + SAVE_AFTER), Due::Save);
+            consider(At::Monotonic(since + SAVE_AFTER), Due::Save);
         }
         if state.stopped.is_some() {
-            return next;
+            return;
         }
         for ticker in &state.tickers {
-            consider(until(ticker.due), Due::Ticker(ticker.id));
+            consider(At::Monotonic(ticker.due), Due::Ticker(ticker.id));
         }
         if let Some(at_ms) = state.watches.iter().filter_map(Watch::next_due_at_ms).min() {
-            consider(until_ms(at_ms), Due::Watches);
+            consider(At::Wall(at_ms), Due::Watches);
         }
         for timer in kept.timers() {
             let generation = state.generations.get(&timer.key).copied();
@@ -1626,9 +1786,8 @@ impl Instance {
                 .filter(|firing| firing.generation == generation)
                 .and_then(|firing| firing.retry_at_ms)
                 .unwrap_or(timer.at_ms);
-            consider(until_ms(at_ms), Due::Durable(timer.key.clone()));
+            consider(At::Wall(at_ms), Due::Durable(timer.key.clone()));
         }
-        next
     }
 
     /// Runs the soonest of the plugin's timers and saves, if it is due.
@@ -2050,7 +2209,7 @@ impl Instance {
 
     /// Starts a handler in a thread of its own, so that it can be suspended.
     fn start(&mut self, start: Start) {
-        let Start { run, begin, call, may_ask } = start;
+        let Start { run, begin, call, may_ask, can_wait } = start;
         let started = self.env.clock.monotonic();
         let (handler, name, func, args, command) = match self.handler_of(begin) {
             Ok(found) => found,
@@ -2070,6 +2229,7 @@ impl Instance {
                     started,
                     run,
                     may_ask,
+                    can_wait,
                     cpu: Duration::ZERO,
                 };
                 self.step(running, context, may_ask);
@@ -2112,15 +2272,23 @@ impl Instance {
     }
 
     /// Resumes the handler suspended on `prompt` with the person's reply.
-    fn answer(&mut self, prompt: u64, run: u64, reply: Option<PluginReply>, may_ask: bool) {
+    fn answer(
+        &mut self,
+        prompt: u64,
+        run: u64,
+        reply: Option<PluginReply>,
+        may_ask: bool,
+        can_wait: bool,
+    ) {
         let at = self
             .parked
             .iter()
             .position(|parked| parked.prompt().is_some_and(|asked| asked.id == prompt));
         let Some(at) = at else { return self.finished(run, Ran::failed(1, GONE_WHILE_WAITING)) };
-        let Parked { waits: Waits::Prompt(prompt), running } = self.parked.remove(at) else {
+        let Parked { waits: Waits::Prompt(prompt), mut running } = self.parked.remove(at) else {
             return;
         };
+        running.can_wait = can_wait;
         let answer = prompt.asks.accepts(reply);
         self.step(running, answer, may_ask);
         self.settle();
@@ -2144,6 +2312,8 @@ impl Instance {
             spawn: None,
         };
         running.may_ask = may_ask;
+        // What a run does after it waited is no longer the answer to the request.
+        self.shared.state().cause = running.call.cause.take();
         let thread = running.thread.clone();
         let before = self.env.clock.thread_cpu();
         let result = self
@@ -2179,6 +2349,14 @@ impl Instance {
                     call_cpu.as_millis()
                 ),
             ),
+            (Ok(_), Some(Waits::Intent { .. } | Waits::Exec(_) | Waits::Spawn(_)))
+                if !running.can_wait =>
+            {
+                if let Some(id) = spawn {
+                    self.shared.stop_spawn(id, "cancelled");
+                }
+                Outcome::failed(1, "The handler waited on an intent for a caller that cannot wait.")
+            }
             (Ok(_), Some(waits)) => {
                 let run = running.run;
                 match &waits {

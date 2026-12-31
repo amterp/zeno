@@ -28,9 +28,11 @@ pub trait Crew: Send {
     /// Has a state do `work`, now or later. Work for a state the crew does not have is dropped.
     fn post(&mut self, id: StateId, lane: Lane, work: Work);
 
-    /// Gives a state back, with the work it has not begun dropped. None when what it runs has not
-    /// ended `within` that time, and then the crew lets go of it: it is never given more work.
-    fn take(&mut self, id: StateId, within: Duration) -> Option<Instance>;
+    /// Has a state begin nothing more until it is taken.
+    fn hold(&mut self, _id: StateId) {}
+
+    /// Takes a state off the crew. It begins nothing more from this call on.
+    fn take(&mut self, id: StateId, within: Duration) -> Taken;
 
     /// How long until [`Crew::run_due`] has something to run, as [`Instance::next_due_ns`] says
     /// it. None from a crew that runs timers by itself.
@@ -47,6 +49,15 @@ pub trait Crew: Send {
     fn each_at_rest(&mut self, visit: &mut dyn FnMut(StateId, &mut Instance));
 
     fn resume(&mut self);
+}
+
+/// What [`Crew::take`] gives back.
+#[derive(Debug, Default)]
+pub struct Taken {
+    /// None when what the state runs has not ended in the time given. The crew has let go of it.
+    pub instance: Option<Instance>,
+    /// The [`Lane::Event`] work it had not begun, oldest first.
+    pub events: Vec<Work>,
 }
 
 /// Runs everything at once on the thread that asks, so that what a caller handed over is done
@@ -73,9 +84,9 @@ impl Crew for Inline {
         }
     }
 
-    fn take(&mut self, id: StateId, _within: Duration) -> Option<Instance> {
-        let at = self.0.iter().position(|(each, _)| *each == id)?;
-        Some(self.0.remove(at).1)
+    fn take(&mut self, id: StateId, _within: Duration) -> Taken {
+        let at = self.0.iter().position(|(each, _)| *each == id);
+        Taken { instance: at.map(|at| self.0.remove(at).1), events: Vec::new() }
     }
 
     fn next_due_ns(&self) -> Option<i128> {
