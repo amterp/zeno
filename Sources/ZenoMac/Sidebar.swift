@@ -825,7 +825,7 @@ public enum SidebarModel {
     func foldedPane(_ pane: Roster.Pane) -> FoldedPane {
       FoldedPane(
         key: pane.key, name: name(pane),
-        state: pane.holdsAgent ? (agents[pane.key] ?? "unknown").displayState : "")
+        state: statedAgent(of: pane, agents[pane.key] ?? "unknown")?.displayState ?? "")
     }
     func appendHidden(_ pane: Roster.Pane, tab: String) {
       rows.append(
@@ -845,11 +845,11 @@ public enum SidebarModel {
         let agent = agents[helper.pane.key] ?? "unknown"
         return HelperPill(
           key: helper.pane.key, name: name(helper.pane),
-          state: helper.pane.holdsAgent ? agent.displayState : "",
+          state: statedAgent(of: helper.pane, agent)?.displayState ?? "",
           stateLine: secondLine(
             of: helper.pane, title: pageTitles[helper.pane.key], agent: agent, now: now),
           hasAgent: helper.pane.holdsAgent && (!helper.pane.agent.isEmpty || agent.unreadable),
-          timed: helper.pane.holdsAgent && showsTime(of: agent),
+          timed: statedAgent(of: helper.pane, agent).map(showsTime(of:)) ?? false,
           directory: helper.pane.directory, home: helper.pane.home,
           madeBy: madeBy)
       }
@@ -984,19 +984,20 @@ public enum SidebarModel {
     hidden: Bool = false, depth: Int = 0, member: Bool = false, pageTitle: String? = nil
   ) -> Row {
     let group = pane.conversationBody
+    let stated = statedAgent(of: pane, agent)
     let caption = group.map { $0.group == pane.besideCallsign ? "" : $0.group }
     var row = Row(
       kind: .pane(tabPress: presses.tab, press: presses.pane), daemon: pane.key.daemon, tab: tab,
       pane: pane.key, label: pane.label,
       subtitle: caption ?? subtitle(pane.subtitle, agent: agent),
-      givenName: pane.givenName, state: pane.holdsAgent ? agent.displayState : "",
-      agent: pane.holdsAgent ? agent : nil, onScreen: onScreen,
+      givenName: pane.givenName, state: stated?.displayState ?? "",
+      agent: stated, onScreen: onScreen,
       hasKeyboard: hasKeyboard, machine: machine,
       isSecondPress: isSecondPress, quiet: pane.quiet, hidden: hidden, callsign: pane.callsign,
       besideCallsign: pane.besideCallsign, depth: depth, member: member,
       directory: pane.directory, directoryName: directoryName(pane.directory, home: pane.home),
       home: pane.home,
-      tier: Tier(state: pane.holdsAgent ? agent.displayState : ""),
+      tier: Tier(state: stated?.displayState ?? ""),
       stateLine: secondLine(of: pane, title: pageTitle, agent: agent, now: now),
       hasAgent: pane.holdsAgent && (!pane.agent.isEmpty || agent.unreadable))
     row.title = pane.subtitle
@@ -1006,13 +1007,19 @@ public enum SidebarModel {
     return row
   }
 
+  /// `agent` where the row has a state to draw: a pane with no program in it has one only while its
+  /// type asks the person.
+  private static func statedAgent(of pane: Roster.Pane, _ agent: PaneAgent) -> PaneAgent? {
+    pane.holdsAgent || agent.stateUnderQuestion != nil ? agent : nil
+  }
+
   /// What a pane's second line says before its directory: its agent's state, that it is a canvas
   /// and of what, or the title its type gives a pane of rows, unless somebody named the pane. A
   /// conversation's first line has already named it.
   private static func secondLine(
     of pane: Roster.Pane, title page: String?, agent: PaneAgent, now: Date
   ) -> String {
-    if pane.holdsAgent {
+    if statedAgent(of: pane, agent) != nil {
       return stateLine(for: agent, hasAgent: !pane.agent.isEmpty || agent.unreadable, now: now)
     }
     if pane.isRows { return pane.givenName.isEmpty ? pane.besideCallsign : "" }
@@ -1336,7 +1343,7 @@ public enum SidebarModel {
       // What follows is what the agent said before, and has to read as that.
       state = "its machine cannot be reached"
       if !agent.lastState.isEmpty { state += "; it was \(agent.lastState) when last heard from" }
-    } else if agent.reported {
+    } else if agent.reported, agent.stateUnderQuestion == nil {
       state += ", as the agent reports"
     }
     if row.hasAgent || agent.state != "unknown" {

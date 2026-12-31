@@ -124,6 +124,26 @@ struct SidebarTests {
     #expect(detected.map(SidebarModel.accessories(of:)) == [])
   }
 
+  @Test("a pane of rows shows a state only while its type asks the person")
+  func rowsPaneAsks() throws {
+    let rowsPane = pane("local", "w1:p1", callsign: "otter", isRows: true)
+    var changed = Zeno_PaneStateChanged()
+    changed.state = "blocked"
+    changed.asks.type = "files.browser"
+    changed.asks.title = "Delete notes.md?"
+    changed.asks.agentState = "unknown"
+    func row(_ agent: PaneAgent) throws -> SidebarModel.Row {
+      let rows = SidebarModel.rows(
+        roster: roster([tab("local", panes: [rowsPane])]), agents: [rowsPane.key: agent])
+      return try #require(rows.first { $0.isPane })
+    }
+    let asking = try row(PaneAgent(changed))
+    #expect(asking.state == "blocked")
+    #expect(asking.stateLine == "Blocked")
+    #expect(SidebarModel.Tier(state: asking.state) == .asks)
+    #expect(try row(PaneAgent(state: "unknown")).state == "")
+  }
+
   @Test("a shell's command shows as the row's state, with no mark saying a program wrote it")
   func commandRowIsNotMarked() throws {
     let terminal = pane("local", "w1:p1", callsign: "otter")
@@ -270,12 +290,14 @@ struct SidebarTests {
   private func pane(
     _ daemon: String, _ id: String, place: Int = 1, tabPress: Int = 0, press: Int? = nil,
     label: String? = nil, subtitle: String = "", givenName: String = "", onScreen: Bool = false,
-    callsign: String = "", directory: String = "", home: String = "", color: String = ""
+    callsign: String = "", directory: String = "", home: String = "", isRows: Bool = false,
+    color: String = ""
   ) -> Roster.Pane {
     Roster.Pane(
       key: PaneKey(daemon: daemon, pane: id), place: place, tabPress: tabPress,
       press: press ?? place, label: label ?? id, subtitle: subtitle, givenName: givenName,
-      onScreen: onScreen, callsign: callsign, directory: directory, home: home, color: color)
+      onScreen: onScreen, callsign: callsign, directory: directory, home: home, isRows: isRows,
+      color: color)
   }
 
   /// One tab, numbered as the core would have numbered it.
