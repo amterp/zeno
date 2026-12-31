@@ -364,3 +364,43 @@ fn a_pane_that_closes_as_a_handler_is_kept_ends_its_programs() {
     typed.bench.advance(Duration::from_secs(1));
     assert_eq!(typed.bench.host.next_exec(), None, "its program is stopped");
 }
+
+#[test]
+fn a_method_that_fails_after_starting_a_program_may_have_done_something() {
+    for (starts, fails) in [
+        ("zeno.exec({ 'git' }, { on_exit = function() end })", "error('boom', 0)"),
+        ("zeno.spawn({ 'tail' })", "error('boom', 0)"),
+        ("zeno.exec({ 'git' }, { on_exit = function() end })", "view:fail('boom')"),
+    ] {
+        let typed =
+            typed(&format!("methods = {{ it = {{ run = function(view) {starts} {fails} end }} }}"));
+        typed.bench.host.expect_spawn(Vec::new());
+        typed.call(1, "it", json!({}));
+        let ends = typed.ends();
+        assert_eq!(ends, [(1, CallEnd::Unknown("boom".to_string()))], "{starts} {fails}");
+    }
+    let typed = typed("methods = { it = { run = function(view) error('boom', 0) end } }");
+    typed.call(1, "it", json!({}));
+    assert_eq!(typed.ends(), [(1, CallEnd::Refused("boom".to_string()))]);
+}
+
+#[test]
+fn a_full_pane_may_still_replace_a_load() {
+    let typed = typed(
+        "keys = {
+           ['cmd+j'] = function(view)
+             for i = 1, 100 do view:task('all', function() run('git') end) end
+           end,
+           ['cmd+k'] = function(view) view:load('one', function() note(view, 'more') end) end,
+           ['cmd+l'] = function(view)
+             view:cancel('all')
+             view:load('one', function() note(view, 'instead') end)
+           end,
+         }",
+    );
+    assert_eq!(typed.key("cmd+j"), None);
+    let full = typed.key("cmd+k").expect("there is no room");
+    assert!(full.contains("100 loads and tasks already"), "{full}");
+    assert_eq!(typed.key("cmd+l"), None);
+    assert_eq!(typed.log(), "instead;");
+}
