@@ -330,7 +330,12 @@ fn resolve_new_pane_context(
     {
         request.machine.clone_from(&source.daemon);
     }
-    if request.directory.is_empty() && std::path::Path::new(&pane.directory).is_absolute() {
+    // For a pane of a type the daemon works it out, since a type may run no program and so take no
+    // directory.
+    if request.r#type.is_none()
+        && request.directory.is_empty()
+        && std::path::Path::new(&pane.directory).is_absolute()
+    {
         request.directory.clone_from(&pane.directory);
     }
     if request.tab.is_none() && request.window.is_none() {

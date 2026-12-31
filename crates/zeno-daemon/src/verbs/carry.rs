@@ -462,7 +462,7 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
         move || {
             let Some(mut starting) = poison::lock(&slot, "verb new").take() else { return };
             let started = starting.start();
-            let ran = started.is_ok();
+            let ran = matches!(started, Ok(Some(_)));
             let mut session = shared.lock();
             let reply = session.started(starting, started);
             session.state_changed();

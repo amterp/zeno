@@ -1176,6 +1176,22 @@ pub(super) fn new_pane(
     new_tiled_pane(shared, state, &owner, work)
 }
 
+/// The pane that a pane of a named type takes its directory from when nobody named one: the one its
+/// placement names, if `owner` holds it.
+fn directory_source(shared: &Shared, owner: &Owner, work: &NewPaneWork) -> Option<String> {
+    if work.typed.name.is_none() || work.directory.is_some() {
+        return None;
+    }
+    let pane = work.placement.tab.as_ref()?;
+    let held = if owner.link.is_none() {
+        shared.lock().runs(pane)
+    } else {
+        let holding = shared.api.linked.holding(pane);
+        holding.is_some_and(|reaching| reaching.peer.name == owner.id.as_str())
+    };
+    held.then(|| pane.clone())
+}
+
 /// Makes the pane `work` describes on `owner` and returns its callsign. `expected` is the tab as
 /// the placement was worked out from.
 fn create(
@@ -1213,7 +1229,7 @@ fn create(
         TabPartRequest {
             request: Some(Request::Create(Box::new(create))),
             expected,
-            create_from_pane: None,
+            create_from_pane: directory_source(shared, owner, work),
         },
         true,
     )?;

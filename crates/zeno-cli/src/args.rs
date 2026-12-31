@@ -3362,6 +3362,9 @@ fn pane(
             pane_type,
             type_args,
         } => {
+            if pane_type.as_deref().is_some_and(str::is_empty) {
+                return Err(usage_missing(EMPTY_TYPE));
+            }
             let args_json = match type_args.as_slice() {
                 [] => String::new(),
                 [word, ..] if pane_type.is_none() => return Err(unexpected_word_after_new(word)),
@@ -4274,6 +4277,9 @@ fn usage_color(value: &str) -> Result<String, Failure> {
 /// Why a prompt held for an agent is refused before anything is asked: one with nothing in it.
 const EMPTY_PROMPT: &str = "the prompt is empty, so there is nothing to type once the agent is \
                             idle, and nothing was asked for";
+
+const EMPTY_TYPE: &str = "--type is empty: name the type of pane to make, or leave it out for a \
+                          shell";
 
 fn usage_conflict(why: &str) -> Failure {
     Failure::Usage(Box::new(Cli::command().error(clap::error::ErrorKind::ArgumentConflict, why)))

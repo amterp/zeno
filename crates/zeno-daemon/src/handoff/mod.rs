@@ -911,7 +911,6 @@ pub(crate) fn take_over(
         let mut session = shared.lock();
         session.drop_resumes_left(clock::now());
         session.release_readers();
-        session.start_views();
     }
     shared.point_link();
     crate::serve(&shared, signals, stopping)?;
@@ -929,8 +928,9 @@ pub(crate) fn take_over(
     shared.start_doorbell();
     shared.telemetry.start();
     // Here too: until Serving the daemon handing over may resume, and the plugins' files are
-    // still its own.
+    // still its own, as is running the code of the panes' types.
     shared.plugins.start(Arc::downgrade(&shared), crate::plugins::Started::Handoff, plugin_states);
+    shared.lock().start_views();
     shared.schedules.start(Arc::downgrade(&shared));
     crate::session::workspace::start(&shared);
     MachineLinks::start(&shared);

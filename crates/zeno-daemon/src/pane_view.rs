@@ -174,7 +174,12 @@ impl View {
     /// there is none to run, or it does not start, the pane says why.
     pub(crate) fn start(self: &Arc<Self>, code: Result<Option<Arc<dyn Code>>, String>) {
         self.stop();
-        let run = self.held().run;
+        let run = {
+            let mut held = self.held();
+            // Before the code can say anything, which may be before its start returns.
+            held.drawing.set_notice(None);
+            held.run
+        };
         let handle = ViewHandle { view: Arc::downgrade(self), run };
         let started = match code {
             Ok(None) => return,
@@ -191,7 +196,6 @@ impl View {
         }
         match started {
             Ok(code) => {
-                held.drawing.set_notice(None);
                 code.tell(Told::Open {
                     args: self.args.clone(),
                     fields: held.fields.clone(),
@@ -309,9 +313,10 @@ impl View {
         let mut held = self.held();
         let mut resized = None;
         let attached = screen.attach_bridge(bridge, grid, takeover, |locked, grid| {
-            screen.resize_locked(locked, grid, || Ok(()));
-            held.drawing.redraw_locked(locked, grid);
-            resized = Some(grid);
+            if screen.resize_locked(locked, grid, || Ok(())) {
+                held.drawing.redraw_locked(locked, grid);
+                resized = Some(grid);
+            }
         });
         if let Some(grid) = resized {
             held.tell_resized(grid);
@@ -326,7 +331,9 @@ impl View {
         }
         {
             let mut locked = screen.screen();
-            screen.resize_locked(&mut locked, grid, || Ok(()));
+            if !screen.resize_locked(&mut locked, grid, || Ok(())) {
+                return;
+            }
             held.drawing.redraw_locked(&mut locked, grid);
         }
         held.tell_resized(grid);

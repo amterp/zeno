@@ -51,23 +51,43 @@ impl Row {
     /// The row as terminal output, cut to `cols` cells. Control characters are dropped, so text
     /// from anywhere, such as a file's name, stays on its row and changes nothing else.
     fn encoded(&self, cols: u16) -> String {
-        let mut left = cols;
-        let mut encoded = String::new();
+        let mut text = String::new();
+        // Each style, and where in `text` it stops.
+        let mut styles = Vec::new();
         for span in &self.spans {
-            let text: String = span.text.chars().filter(|c| !c.is_control()).collect();
-            encoded.push_str(match (span.style.bold, span.style.dim) {
-                (false, false) => "\x1b[0m",
-                (true, false) => "\x1b[0;1m",
-                (false, true) => "\x1b[0;2m",
-                (true, true) => "\x1b[0;1;2m",
-            });
-            for (cluster, width) in zeno_vt::clusters(&text) {
-                let Some(after) = left.checked_sub(width.into()) else { return encoded };
-                left = after;
-                encoded.push_str(cluster);
+            text.extend(span.text.chars().filter(|c| !c.is_control()));
+            styles.push((text.len(), span.style));
+        }
+        let mut styles = styles.into_iter().peekable();
+        let (mut at, mut left) = (0, cols);
+        let mut current = None;
+        let mut encoded = String::new();
+        for (cluster, width) in zeno_vt::clusters(&text) {
+            // A cluster of no width would join the last cell of a full row.
+            let fits = left.checked_sub(width.into()).filter(|_| left > 0);
+            let Some(after) = fits else { break };
+            left = after;
+            while styles.next_if(|(stop, _)| *stop <= at).is_some() {}
+            let style = styles.peek().map(|(_, style)| *style);
+            if style != current {
+                encoded.push_str(style.unwrap_or_default().sequence());
+                current = style;
             }
+            encoded.push_str(cluster);
+            at += cluster.len();
         }
         encoded
+    }
+}
+
+impl Style {
+    fn sequence(self) -> &'static str {
+        match (self.bold, self.dim) {
+            (false, false) => "\x1b[0m",
+            (true, false) => "\x1b[0;1m",
+            (false, true) => "\x1b[0;2m",
+            (true, true) => "\x1b[0;1;2m",
+        }
     }
 }
 

@@ -206,7 +206,7 @@ impl PaneScreen {
         screen: &mut Screen,
         grid: Grid,
         tell_program: impl FnOnce() -> std::io::Result<()>,
-    ) {
+    ) -> bool {
         let resized = tell_program()
             .map_err(|error| error.to_string())
             .and_then(|()| screen.resize(grid).map_err(|error| error.to_string()));
@@ -219,6 +219,7 @@ impl PaneScreen {
                 if let Some(persister) = &self.persister {
                     persister.changed();
                 }
+                true
             }
             Err(error) => {
                 log::warn(
@@ -230,6 +231,7 @@ impl PaneScreen {
                                      until the next resize",
                     },
                 );
+                false
             }
         }
     }

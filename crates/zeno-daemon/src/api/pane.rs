@@ -94,7 +94,7 @@ fn made(
     // Outside the lock, as a control connection starts a pane: starting waits for the process
     // to change directory and exec.
     let started = starting.start();
-    let ran = started.is_ok();
+    let ran = matches!(started, Ok(Some(_)));
     if ran && cfg!(debug_assertions) && std::env::var_os(HOLD_STARTED_PANE).is_some() {
         test_hold::mark_and_wait(&shared.socket.path.with_extension("api-started.hold"));
     }

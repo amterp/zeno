@@ -733,7 +733,7 @@ fn local_part(shared: &Shared, mut ask: TabPartRequest) -> TabPartReply {
         Err(reply) => return session_workspace::tab_part_reply(reply),
     };
     let started = starting.start();
-    let ran = started.is_ok();
+    let ran = matches!(started, Ok(Some(_)));
     let mut session = shared.lock();
     let reply = session.started(starting, started);
     session.state_changed();

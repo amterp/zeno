@@ -2651,6 +2651,13 @@ pub fn follow(
                     "pane {name} is a conversation and has no terminal"
                 )));
             }
+            if matches!(pane.kind, Some(daemon_proto::pane::Kind::Rows(_))) {
+                let name = pane.callsign.as_deref().or(pane.name.as_deref()).unwrap_or(named);
+                return Err(Trouble::Refused(format!(
+                    "pane {name} holds rows and no program runs in it, so it has no state to wait \
+                     for"
+                )));
+            }
             if !pane.is_terminal() {
                 let name = pane.callsign.as_deref().or(pane.name.as_deref()).unwrap_or(named);
                 return Err(Trouble::Refused(format!("pane {name} has an unknown kind")));

@@ -549,6 +549,7 @@ fn pane_state<'a>(
         _ if agent.is_some_and(|agent| agent.state == "unreachable") => "unreachable",
         Some(pane) if pane.conversation().is_some() => "conversation",
         Some(pane) if pane.canvas().is_some() => "canvas",
+        Some(pane) if matches!(pane.kind, Some(zeno_proto::roster_pane::Kind::Rows(_))) => "rows",
         Some(pane) if pane.kind.is_none() => "unknown",
         _ => agent.map_or("unknown", display_state),
     }
