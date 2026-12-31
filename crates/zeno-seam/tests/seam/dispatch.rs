@@ -222,6 +222,49 @@ fn a_persons_plugins_run_without_a_config_file() {
 }
 
 #[test]
+fn deleting_a_refused_first_config_file_takes_its_problem_away() {
+    use std::sync::Mutex;
+
+    use zeno::proto::{Event, event};
+
+    static CONFIG_PROBLEM: Mutex<Option<String>> = Mutex::new(None);
+
+    extern "C" fn record_problem(bytes: *const u8, len: usize) {
+        // SAFETY: The event buffer is valid for the duration of this callback.
+        let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+        if let Some(event::Payload::ProblemsChanged(changed)) =
+            Event::decode(bytes).unwrap().payload
+        {
+            *CONFIG_PROBLEM.lock().unwrap() = changed
+                .problems
+                .into_iter()
+                .find(|problem| problem.key == "config")
+                .map(|problem| problem.detail);
+        }
+    }
+
+    let _turn = zeno::testing::fresh_session();
+    zeno::ffi::zeno_set_event_callback(Some(record_problem));
+    let config = zeno_harness::scratch_home("refused-first-config").join("config.toml");
+    assert!(is_ok(&answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        config_may_be_absent: true,
+        ..Startup::default()
+    })))));
+    let reload = || {
+        answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())))
+    };
+
+    std::fs::write(&config, "[keymap\n").unwrap();
+    assert!(is_ok(&reload()));
+    assert!(CONFIG_PROBLEM.lock().unwrap().is_some(), "the window reports the refusal");
+
+    std::fs::remove_file(&config).unwrap();
+    assert!(is_ok(&reload()));
+    assert_eq!(*CONFIG_PROBLEM.lock().unwrap(), None);
+}
+
+#[test]
 fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
     use std::sync::Mutex;
 
