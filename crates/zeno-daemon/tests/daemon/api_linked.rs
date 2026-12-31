@@ -94,7 +94,7 @@ impl Drop for LogsOnFailure<'_> {
 
 /// Waits until `client` hears that `machine` reads `state`, printing the logs of `daemons` if it
 /// never does. A state `client`'s subscription already held when it was made is never heard.
-fn until_machine(
+pub(crate) fn until_machine(
     daemons: &[&Daemon],
     client: &mut Api,
     machine: &str,

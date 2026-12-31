@@ -4,6 +4,7 @@
 use api::event::Event;
 use api::pane_type_event::What;
 
+use crate::api_linked::until_machine;
 use crate::pane_types::{TYPES, row};
 use crate::plugins::saved_when;
 use crate::support::*;
@@ -39,6 +40,9 @@ fn a_changed_field_is_told_of_on_this_daemon_and_on_a_linked_one() {
     let mut client = near.api();
     client.subscribe(&[api::Topic::Panes]);
     let _link = crate::linked::link(&near, &far, &mut following(&near), 1);
+    // What a pane tells of before this is in the snapshot and is not told again.
+    let far_machine = crate::api_linked::identity(&far);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
 
     make(&mut near.connect(), row("here", in_new_tab("t1"), "hello"));
     let (source, here) = told(&mut client, "here");
@@ -48,7 +52,7 @@ fn a_changed_field_is_told_of_on_this_daemon_and_on_a_linked_one() {
     make(&mut far.connect(), row("there", in_new_tab("t1"), "hello"));
     let (source, there) = told(&mut client, "there");
     assert_eq!(there.what, Some(What::Field("opens".into())));
-    assert_eq!(source.unwrap().daemon, crate::api_linked::identity(&far));
+    assert_eq!(source.unwrap().daemon, far_machine);
 
     let saved = saved_when(&near, "hears", "the plugin to hear of both", |saved| {
         ["here", "there"].iter().all(|pane| !saved["global"][pane].is_null())
