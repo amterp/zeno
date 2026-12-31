@@ -483,6 +483,21 @@ mod tests {
     }
 
     #[test]
+    fn an_item_with_a_control_character_is_still_json() {
+        let item = json!({ "name": "a\u{1b}\u{7f}\u{9b}2J" });
+        let page = api::PaneItems {
+            items: vec![of(&item).unwrap()],
+            from: 1,
+            matching: 1,
+            total: 1,
+            ..Default::default()
+        };
+        let line = items(page);
+        assert!(!line.contains(char::is_control), "{line:?}");
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), item);
+    }
+
+    #[test]
     fn no_control_character_of_a_type_reaches_the_terminal() {
         let acts = "a\u{1b}[2J\u{9b}2J\u{7f}";
         let told = |what| api::PaneNews {

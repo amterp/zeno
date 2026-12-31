@@ -112,6 +112,17 @@ fn a_text_longer_than_its_pane_scrolls_under_its_prompt_to_show_the_cursor() {
 }
 
 #[test]
+fn a_click_on_the_prompt_of_a_scrolled_text_is_at_its_start() {
+    let row = Row { spans: vec![Span::plain("> "), Span::plain("abcdefgh")], ..Row::default() };
+    let part = Part { id: Some("box".into()), ..Part::from(row) };
+    let cursor = Cursor { part: 0, in_foot: false, at_byte: 10, prompt_bytes: 2 };
+    let frame = Frame { parts: vec![part], cursor: Some(cursor) };
+    let at = |col| frame.under((0, col), size(6, 1), one_cell_each).unwrap().at_byte;
+    assert_eq!([at(0), at(1)], [Some(0), Some(1)]);
+    assert_eq!([at(2), at(4)], [Some(7), Some(9)], "the f and the h");
+}
+
+#[test]
 fn a_cell_is_of_the_piece_and_the_item_or_letter_drawn_there() {
     let input = Row { spans: vec![Span::plain("> "), Span::plain("abcd")], ..Row::default() };
     let input = Part { id: Some("box".into()), ..Part::from(input) };

@@ -359,6 +359,19 @@ mod tests {
     }
 
     #[test]
+    fn a_new_size_leaves_the_rows_of_an_earlier_daemon_until_there_are_newer_ones() {
+        let mut screen = Screen::for_tests(GRID);
+        assert!(screen.output(b"kept").is_empty());
+        let mut drawing = Drawing::default();
+        drawing.redraw_locked(&mut screen, GRID);
+        assert_eq!(shown(&screen)[0], "kept");
+        drawing.set_frame(framed([Row::plain("new")]));
+        drawing.draw_locked(&mut screen, GRID);
+        drawing.redraw_locked(&mut screen, GRID);
+        assert_eq!(shown(&screen)[0], "new");
+    }
+
+    #[test]
     fn a_notice_takes_the_bottom_row_and_gives_it_back() {
         let mut screen = Screen::for_tests(GRID);
         let mut drawing = Drawing::default();

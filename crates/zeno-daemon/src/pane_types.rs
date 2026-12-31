@@ -269,18 +269,16 @@ mod tests {
     use super::*;
 
     fn types() -> Types {
-        let identity = TypeIdentity { name: "files.browser".into(), source: "local".into() };
-        let mut types = Types { listed: true, ..Types::builtin() };
-        types.of_plugins.push(PaneType {
-            identity,
-            declaration: Declaration {
-                keys: vec!["cmd+j".into()],
-                ..Declaration::plain(Content::Rows)
-            },
+        let with_a_key = |name: &str, content| PaneType {
+            identity: TypeIdentity { name: name.into(), source: "local".into() },
+            declaration: Declaration { keys: vec!["cmd+j".into()], ..Declaration::plain(content) },
             code: None,
             first_command: None,
             broken: None,
-        });
+        };
+        let mut types = Types { listed: true, ..Types::builtin() };
+        types.of_plugins.push(with_a_key("files.browser", Content::Rows));
+        types.of_plugins.push(with_a_key("notes.pad", Content::Shell));
         types
     }
 
@@ -344,7 +342,11 @@ mod tests {
         assert!(why(&identity("files.browser", "local"), Content::Shell).contains("holds rows"));
 
         let keys = |identity: &TypeIdentity, content| types.keys_for(identity, content).unwrap();
-        assert_eq!(keys(&identity("files.browser", "local"), Content::Rows), ["cmd+j"]);
+        assert!(
+            keys(&identity("files.browser", "local"), Content::Rows).is_empty(),
+            "every key goes to its rows, and a text there may take one that the type declares"
+        );
+        assert_eq!(keys(&identity("notes.pad", "local"), Content::Shell), ["cmd+j"]);
         assert!(keys(&identity("files.gone", "local"), Content::Rows).is_empty());
         assert!(keys(&identity("files.browser", "package:a/b"), Content::Rows).is_empty());
         assert!(keys(&identity("files.browser", "local"), Content::Shell).is_empty());

@@ -284,7 +284,8 @@ fn a_key_that_fails_leaves_the_others_working() {
     let mut list = Listed::made(&daemon);
     list.press(Key::KeyF, "f");
     list.until("Failed on purpose.");
-    list.press(Key::KeyJ, "j");
+    list.send("", &["j"], false, Outcome::Done);
+    list.until_gone("Failed on purpose.");
     list.until_selected(2);
 }
 
@@ -299,8 +300,11 @@ fn a_broken_type_keeps_its_rows_and_takes_only_the_keys_that_start_it_again() {
     let screen = screen_text(&mut list.control, "list");
     assert!(screen.ends_with("Enter restarts, r starts over"), "{screen}");
     assert!(screen.contains("item 1\n"), "{screen}");
-    let refused = list.send("", &["j"], false, Outcome::Refused);
-    assert!(refused.contains("is broken") && refused.contains("restart-type"), "{refused}");
+    // An agent's `r` is meant for the type, and would clear its fields.
+    for keys in [&["j"][..], &["r"], &["enter", "j"]] {
+        let refused = list.send("", keys, false, Outcome::Refused);
+        assert!(refused.contains("is broken") && refused.contains("restart-type"), "{refused}");
+    }
 
     list.press(Key::KeyJ, "j");
     list.press(Key::Enter, "");
