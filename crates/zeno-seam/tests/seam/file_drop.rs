@@ -2,20 +2,25 @@
 //! window types the escaped paths into the pane they landed on, and leaves a link to this
 //! machine's own loopback for the shell to open as it is. Copying to an SSH machine and
 //! forwarding its ports need a real one, and are `./dev --ssh`'s. Files dragged out of a pane are
-//! found here when they are on this machine.
+//! found here when they are on this machine. A copy that an SSH machine makes within itself needs
+//! only its daemon.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use prost::Message;
 use zeno::proto::{
     CancelCopy, DropFiles, Event, FetchPaneFile, FocusPane, OpenPaneLink, PaneFilesResolved,
-    Request, ResolvePaneFiles, Response, event, request, response,
+    Request, ResolvePaneFiles, Response, RunningCopy, event, request, response,
 };
 use zeno::testing::assert_ok;
-use zeno_harness::{Daemon, until, until_some};
+use zeno_daemon_proto as daemon_proto;
+use zeno_harness::requests::session;
+use zeno_harness::{Daemon, HeldCopies, until, until_some};
 
 use super::image_paste::capture;
+use super::ssh_latency::Machines;
 use super::surface_input::{answer, open_on};
+use super::windows::{EVENTS, forget_events, note as note_all};
 
 fn drop_on(pane: &str, paths: &[&str]) -> Response {
     answer(request::Payload::DropFiles(DropFiles {
@@ -158,6 +163,52 @@ fn what_only_a_person_may_do_with_files_and_links_is_refused_over_the_socket() {
         );
     }
     assert_eq!(std::fs::read(&landed).unwrap(), b"", "nothing was typed into the pane");
+}
+
+/// The copies the shell was last told of.
+fn copies_shown() -> Option<Vec<RunningCopy>> {
+    let events = EVENTS.lock().unwrap_or_else(PoisonError::into_inner);
+    events.iter().rev().find_map(|event| match &event.payload {
+        Some(event::Payload::CopiesChanged(changed)) => Some(changed.copies.clone()),
+        _ => None,
+    })
+}
+
+/// It is shown and canceled as any other copy is, though this machine's daemon has no part in it.
+#[test]
+fn a_copy_within_an_ssh_machine_is_shown_with_that_machine_and_can_be_canceled() {
+    let _turn = zeno::testing::fresh_session();
+    let held = HeldCopies::begin("held-seam-copies");
+    let machines = Machines::start_with("", &[("PATH", &held.path())]);
+    forget_events();
+    zeno::ffi::zeno_set_event_callback(Some(note_all));
+    let from = machines.far().root().join("large.bin");
+    let to = machines.far().root().join("to");
+    std::fs::write(&from, "contents").unwrap();
+    std::fs::create_dir(&to).unwrap();
+    let place = |path: &std::path::Path| daemon_proto::CopyPlace {
+        path: path.to_str().unwrap().into(),
+        ..daemon_proto::CopyPlace::default()
+    };
+    let mut asking = machines.far().connect();
+    asking.send(session(daemon_proto::session_request::Request::RunCopy(daemon_proto::RunCopy {
+        id: "within".into(),
+        sources: vec![place(&from)],
+        target: Some(daemon_proto::run_copy::Target::Into(place(&to))),
+    })));
+
+    let shown = until_some("the copy to be shown", || copies_shown().filter(|all| !all.is_empty()));
+    let [copy] = shown.as_slice() else { panic!("{shown:?}") };
+    assert_eq!((copy.title.as_str(), copy.machine.as_str()), ("large.bin", "devenv"));
+    assert!(!copy.ends_with_app, "quitting the app ends no copy that it did not ask for");
+    assert_ok(&answer(request::Payload::CancelCopy(CancelCopy { id: copy.id.clone() })));
+    until(
+        "the copy to be gone",
+        || copies_shown().is_some_and(|copies| copies.is_empty()),
+        || format!("{:?}", copies_shown()),
+    );
+    assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0, "a canceled copy leaves nothing");
+    zeno::ffi::zeno_set_event_callback(None);
 }
 
 static FOUND: Mutex<Vec<PaneFilesResolved>> = Mutex::new(Vec::new());

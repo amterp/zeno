@@ -851,6 +851,11 @@ impl Control {
         self.ask(session(session_request::Request::ReportPresence(report)))
     }
 
+    /// Ends a copy that this daemon runs, whoever asked for it.
+    pub fn cancel_copy(&self, id: String) -> Pending {
+        self.ask(session(session_request::Request::CancelCopy(proto::CancelCopy { id })))
+    }
+
     /// Says which of the daemon's panes the app's windows show.
     pub fn panes_on_screen(&self, panes: Vec<String>) -> Pending {
         let shown = proto::PanesOnScreen { panes };

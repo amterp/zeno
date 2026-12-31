@@ -120,7 +120,9 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             return watchdog::input_written(&PaneKey::new(daemon, &pane), sent_at_ns);
         }
         Notice::ProcessesReplaced { .. } => cancel_all_images(daemon),
-        Notice::CopiesChanged(copies) => return crate::copies::changed(&copies),
+        Notice::CopiesChanged(copies) => {
+            return crate::copies::changed(daemon, super::is_remote(daemon), copies);
+        }
         Notice::Bootstrapped { changes, unreadable } => {
             announce_bootstrap(daemon, changes, unreadable);
             super::daemon_overlays::connected(daemon);
@@ -194,9 +196,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             }
         }
         Notice::Stale { detail } => {
-            if !super::is_remote(daemon) {
-                crate::copies::changed(&[]);
-            }
+            crate::copies::changed(daemon, super::is_remote(daemon), Vec::new());
             announce_stale(daemon, detail);
         }
         Notice::Reconnected => {

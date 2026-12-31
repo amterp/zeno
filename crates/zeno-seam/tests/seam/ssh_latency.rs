@@ -99,10 +99,17 @@ pub(crate) struct Machines {
 impl Machines {
     /// A window showing both machines, with `limits` at the top of its config.
     pub(crate) fn start(limits: &str) -> Machines {
+        Machines::start_with(limits, &[])
+    }
+
+    /// [`Machines::start`], with more in the far daemon's environment.
+    pub(crate) fn start_with(limits: &str, far_environment: &[(&str, &str)]) -> Machines {
         // No bridge runs here, and a pane waiting for one would raise a problem of its own.
         zeno::testing::set_typeable_deadline(std::time::Duration::ZERO);
         *PROBLEMS.lock().unwrap() = None;
-        let far = Daemon::start_with(built_daemon(), &[("ZENO_DAEMON_TEST_TYPES", "1")]);
+        let mut far_environment = far_environment.to_vec();
+        far_environment.push(("ZENO_DAEMON_TEST_TYPES", "1"));
+        let far = Daemon::start_with(built_daemon(), &far_environment);
         make(&mut far.connect(), create("p1devenv00", in_new_tab("t1devenv00")));
         std::os::unix::fs::symlink(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../zeno-daemon/tests/fixtures/ssh-link"),

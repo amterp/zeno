@@ -139,8 +139,8 @@ An SSH drop copies at most 1 GiB of file contents across all items, over the con
 refuses the whole drop. What you type during the copy arrives after the paths. Escape or Ctrl+C
 cancels the copy. The remote daemon deletes drops older than seven days.
 
-Every copy between machines that lasts over a second shows at the foot of the agent list, or in the
-window's bottom left corner while the list is hidden. The row has the file's name, the machine, how
+Every copy that lasts over a second shows at the foot of the agent list, or in the window's bottom left
+corner while the list is hidden: those between machines, and those a pane's code makes within one. The row has the file's name, the machine, how
 far the copy is, and a button that cancels it. It says `stalled` when nothing has moved for a while.
 Quitting Zeno asks first when it would end a copy.
 

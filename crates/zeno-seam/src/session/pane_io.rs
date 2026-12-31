@@ -1316,6 +1316,24 @@ fn answered_here(port: u16) -> bool {
         .any(|address| TcpStream::connect_timeout(address, PATIENCE).is_ok())
 }
 
+/// Has an SSH machine's daemon end a copy that it runs.
+pub(crate) fn cancel_copy_on(daemon: &DaemonId, id: String) -> Result<(), String> {
+    let connection = {
+        let session = poison::lock(&SESSION, "session");
+        session.backends.get(daemon).map(|backend| backend.follower.connection())
+    };
+    let control = connection.as_ref().and_then(|connection| connection.control());
+    let patience = connection.as_ref().map(|connection| connection.patience()).unwrap_or_default();
+    let control = control.ok_or_else(|| format!("{daemon} is not connected"))?;
+    let answer =
+        control.cancel_copy(id).wait(patience).map_err(|_| format!("{daemon} did not answer"))?;
+    match answer.outcome() {
+        // A copy that is gone has ended by itself.
+        zeno_daemon_proto::Outcome::Done | zeno_daemon_proto::Outcome::NotThere => Ok(()),
+        _ => Err(answer.reason),
+    }
+}
+
 /// Whether `daemon` runs on an SSH machine.
 pub(crate) fn is_remote(daemon: &DaemonId) -> bool {
     poison::lock(&SESSION, "session").remote(daemon)
