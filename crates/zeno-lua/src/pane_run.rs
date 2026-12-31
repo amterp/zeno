@@ -89,9 +89,9 @@ impl std::fmt::Debug for PaneCode {
 impl Behavior for PaneCode {
     fn tell(&self, told: Told) {
         let lane = match &told {
-            Told::Open { .. } | Told::Key { .. } => Lane::Input,
+            Told::Open { .. } | Told::Key { .. } | Told::Input(_) | Told::Focused => Lane::Input,
             Told::Call { .. } | Told::CancelCall { .. } => Lane::Call,
-            Told::Resized(_) => Lane::Event,
+            Told::Resized(_) | Told::SourceChanged => Lane::Event,
             Told::Closing => {
                 // At once, whatever the state is doing and whatever waits before this.
                 self.shared.gate.leave_behind();
@@ -500,7 +500,12 @@ impl Instance {
                 pane.sink.update(Update { answers, ..Update::default() });
             }
             Told::Key { chord } if stopped.is_none() => self.pane_key(&chord),
-            Told::Key { .. } | Told::CancelCall { .. } | Told::Closing => {}
+            Told::Input(queued) => queued.ignored(),
+            Told::Key { .. }
+            | Told::Focused
+            | Told::SourceChanged
+            | Told::CancelCall { .. }
+            | Told::Closing => {}
         }
     }
 

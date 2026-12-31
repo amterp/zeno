@@ -1,6 +1,8 @@
 use serde_json::json;
+use zeno_core::input::Chord;
 
 use super::*;
+use crate::layout::{LaidRow, one_cell_each};
 use crate::memory::{ListOf, MemoryList};
 
 const SIZE: Size = Size { cols: 20, rows: 4 };
@@ -30,19 +32,24 @@ fn selecting(id: &str, source: &Arc<MemoryList>) -> List {
 
 /// A board with these pieces, settled.
 fn board(pieces: Vec<Piece>, fields: &mut JsonMap) -> Board {
-    let mut board = Board::new(SIZE);
+    let mut board = Board::new(SIZE, one_cell_each);
     board.set_pieces(pieces).unwrap();
     board.settle(fields);
     board
 }
 
-fn press(board: &mut Board, chord: &str, fields: &mut JsonMap) -> Outcome {
-    let press = KeyPress { chord: chord.into(), text: None };
-    board.input(RowsInput::Key(press), &|_| Bound::No, fields).unwrap()
+fn key(chord: &str) -> RowsInput {
+    RowsInput::Key(Chord::parse(chord).unwrap().pressed())
 }
 
-/// Each row's text, with `>` before the selected one.
-fn screen(board: &Board, fields: &JsonMap) -> Vec<String> {
+fn press(board: &mut Board, chord: &str, fields: &mut JsonMap) -> Outcome {
+    let outcome = board.input(key(chord), &Bindings::default(), fields).unwrap();
+    board.settle(fields);
+    outcome
+}
+
+/// A frame with a row for each item that shows its text.
+fn drawn(board: &mut Board, fields: &JsonMap) -> Frame {
     let wanted = board.wanted();
     let made = wanted.iter().map(|wanted| match &wanted.item {
         Item::Given { value, .. } => {
@@ -51,12 +58,14 @@ fn screen(board: &Board, fields: &JsonMap) -> Vec<String> {
         other => panic!("{other:?} is not in a list in memory"),
     });
     let made = made.collect();
-    let frame = board.frame(fields, wanted, made);
-    let text = |row: &FrameRow| {
-        let spans = row.row.spans.iter().map(|span| span.text.as_str());
-        format!("{}{}", if row.selected { ">" } else { "" }, spans.collect::<String>())
-    };
-    frame.rows.iter().map(text).collect()
+    board.frame(fields, wanted, made)
+}
+
+/// Each row's text, with `>` before the selected one.
+fn screen(board: &mut Board, fields: &JsonMap) -> Vec<String> {
+    let laid = drawn(board, fields).laid_out(SIZE, one_cell_each);
+    let text = |row: &LaidRow| format!("{}{}", if row.selected { ">" } else { "" }, row.text());
+    laid.rows.iter().map(text).collect()
 }
 
 #[test]
@@ -68,12 +77,12 @@ fn a_list_and_its_field_follow_each_other() {
         assert_eq!(press(&mut board, chord, &mut fields), Outcome::Done);
     }
     assert_eq!(fields["selected"], 5);
-    assert_eq!(screen(&board, &fields), ["line 2", "line 3", "line 4", ">line 5"]);
+    assert_eq!(screen(&mut board, &fields), ["line 2", "line 3", "line 4", ">line 5"]);
     press(&mut board, "k", &mut fields);
-    assert_eq!(screen(&board, &fields), ["line 2", "line 3", ">line 4", "line 5"]);
+    assert_eq!(screen(&mut board, &fields), ["line 2", "line 3", ">line 4", "line 5"]);
     press(&mut board, "ctrl+d", &mut fields);
     assert_eq!(fields["selected"], 6);
-    press(&mut board, "G", &mut fields);
+    press(&mut board, "shift+g", &mut fields);
     press(&mut board, "down", &mut fields);
     assert_eq!(fields["selected"], 9);
     press(&mut board, "g", &mut fields);
@@ -81,14 +90,14 @@ fn a_list_and_its_field_follow_each_other() {
 
     fields.insert("selected".into(), json!(8));
     board.settle(&mut fields);
-    assert_eq!(screen(&board, &fields), ["line 5", "line 6", "line 7", ">line 8"]);
+    assert_eq!(screen(&mut board, &fields), ["line 5", "line 6", "line 7", ">line 8"]);
 }
 
 #[test]
 fn an_item_far_outside_what_was_read_is_reached() {
     let mut fields = map(json!({ "selected": 5000 }));
     let mut board = board(vec![Piece::List(selecting("text", &lines(9000)))], &mut fields);
-    assert_eq!(screen(&board, &fields)[3], ">line 5000");
+    assert_eq!(screen(&mut board, &fields)[3], ">line 5000");
     for _ in 0..100 {
         press(&mut board, "pageup", &mut fields);
     }
@@ -130,7 +139,7 @@ fn a_list_that_is_still_loading_leaves_its_field_alone() {
     let mut fields = map(json!({ "selected": "b" }));
     let mut board = board(vec![Piece::List(selecting("files", &files))], &mut fields);
     assert_eq!(fields["selected"], "b");
-    assert_eq!(screen(&board, &fields), ["Loading", "", "", ""]);
+    assert_eq!(screen(&mut board, &fields), ["Loading", "", "", ""]);
     press(&mut board, "down", &mut fields);
     assert_eq!(fields["selected"], "b");
 }
@@ -151,7 +160,7 @@ fn a_list_that_follows_stays_at_its_end_until_it_is_moved_up() {
     log.append(vec![map(json!({ "text": "line 8" }))]).unwrap();
     board.settle(&mut fields);
     assert_eq!(fields["selected"], 6);
-    press(&mut board, "G", &mut fields);
+    press(&mut board, "shift+g", &mut fields);
     assert_eq!((&fields["selected"], &fields["following"]), (&json!(8), &json!(true)));
 }
 
@@ -164,10 +173,10 @@ fn the_selected_item_stays_on_its_row_while_older_ones_go() {
     let mut fields = map(json!({ "selected": 6 }));
     let mut board = board(vec![Piece::List(selecting("log", &log))], &mut fields);
     press(&mut board, "k", &mut fields);
-    let before = screen(&board, &fields);
+    let before = screen(&mut board, &fields);
     log.append(vec![line(9), line(10)]).unwrap();
     board.settle(&mut fields);
-    assert_eq!(screen(&board, &fields), before);
+    assert_eq!(screen(&mut board, &fields), before);
 }
 
 #[test]
@@ -176,10 +185,10 @@ fn a_list_that_selects_nothing_scrolls_and_stops_with_its_last_item_at_the_botto
     let source: Arc<dyn ListSource> = lines(9);
     let list = List { top: Some("top".into()), ..List::new("text", source) };
     let mut board = board(vec![Piece::List(list)], &mut fields);
-    assert_eq!(screen(&board, &fields), ["line 3", "line 4", "line 5", "line 6"]);
+    assert_eq!(screen(&mut board, &fields), ["line 3", "line 4", "line 5", "line 6"]);
     press(&mut board, "down", &mut fields);
     assert_eq!(fields["top"], 4);
-    press(&mut board, "G", &mut fields);
+    press(&mut board, "shift+g", &mut fields);
     assert_eq!(fields["top"], 6);
 }
 
@@ -189,7 +198,7 @@ fn a_list_with_no_fields_at_all_still_scrolls() {
     let source: Arc<dyn ListSource> = lines(9);
     let mut board = board(vec![Piece::List(List::new("text", source))], &mut fields);
     press(&mut board, "down", &mut fields);
-    assert_eq!(screen(&board, &fields)[0], "line 2");
+    assert_eq!(screen(&mut board, &fields)[0], "line 2");
     assert!(fields.is_empty());
 }
 
@@ -208,7 +217,7 @@ fn a_list_can_keep_the_first_row_on_screen_in_a_field_too() {
 fn another_source_is_another_list() {
     let mut fields = JsonMap::new();
     let mut board = board(vec![Piece::List(selecting("files", &lines(9)))], &mut fields);
-    press(&mut board, "G", &mut fields);
+    press(&mut board, "shift+g", &mut fields);
     let other = paths(&["a", "b", "c"]);
     board.set_pieces(vec![Piece::List(selecting("files", &other))]).unwrap();
     board.settle(&mut fields);
@@ -226,11 +235,11 @@ fn lists_share_the_rows_that_are_left_and_tab_passes_the_keys() {
         Piece::List(List { height: Some(1), ..List::new("two", source) }),
     ];
     let mut board = board(pieces, &mut fields);
-    assert_eq!(screen(&board, &fields), ["Files", ">line 1", "line 2", "line 1"]);
+    assert_eq!(screen(&mut board, &fields), ["Files", ">line 1", "line 2", "line 1"]);
     assert_eq!(board.focus(), Some("one"));
     press(&mut board, "tab", &mut fields);
     press(&mut board, "down", &mut fields);
-    assert_eq!(screen(&board, &fields), ["Files", ">line 1", "line 2", "line 2"]);
+    assert_eq!(screen(&mut board, &fields), ["Files", ">line 1", "line 2", "line 2"]);
     board.command("one.down", &mut fields).unwrap();
     assert_eq!(fields["selected"], 2);
     let why = board.command("three.down", &mut fields).unwrap_err();
@@ -238,43 +247,164 @@ fn lists_share_the_rows_that_are_left_and_tab_passes_the_keys() {
     assert!(board.command("fly", &mut fields).unwrap_err().contains("no command `fly`, only down"));
 }
 
+fn typing(id: &str, field: &str) -> Piece {
+    let prompt = vec![Span::plain("> ")];
+    Piece::Input(Input { id: id.into(), field: field.into(), prompt })
+}
+
 #[test]
 fn an_input_with_the_keys_takes_text_and_leaves_the_other_keys() {
-    let input = Input { id: "box".into(), field: "text".into(), prompt: vec![Span::plain("> ")] };
     let mut fields = JsonMap::new();
-    let mut board = board(vec![Piece::Input(input)], &mut fields);
-    let mut give = |input| board.input(input, &|_| Bound::Function, &mut fields).unwrap();
-    let key = |chord: &str, text: Option<&str>| {
-        RowsInput::Key(KeyPress { chord: chord.into(), text: text.map(str::to_string) })
-    };
-    assert_eq!(give(key("h", Some("h"))), Outcome::Done);
+    let mut board = board(vec![typing("box", "text")], &mut fields);
+    let keys = ["h", "ctrl+s"].map(|chord| (chord.to_string(), Bound::Function));
+    let (bindings, _) = Bindings::read(keys);
+    let mut give = |input| board.input(input, &bindings, &mut fields).unwrap();
+    assert_eq!(give(key("h")), Outcome::Done, "the type's own `h` is a letter here");
     give(RowsInput::Text("é".into()));
     give(RowsInput::Paste("one\r\ntwo\t!".into()));
-    give(key("backspace", None));
+    give(key("backspace"));
     let submitted = Outcome::Submit { id: "box".into(), text: "héone two".into() };
-    assert_eq!(give(key("enter", None)), submitted);
-    assert_eq!(give(key("ctrl+s", None)), Outcome::Run { chord: "ctrl+s".into() });
-    let frame = board.frame(&fields, Vec::new(), Vec::new());
-    assert_eq!(frame.cursor, Some(Cursor { row: 0, at_byte: "> héone two".len() }));
+    assert_eq!(give(key("enter")), submitted);
+    assert_eq!(give(key("esc")), Outcome::Cancel { id: "box".into() });
+    assert_eq!(give(key("ctrl+s")), Outcome::Run { chord: "ctrl+s".into() });
+    assert!(board.takes_text());
+    assert_eq!(screen(&mut board, &fields)[0], "> héone two");
+}
+
+#[test]
+fn the_cursor_moves_in_an_input_and_a_click_puts_it_there() {
+    let mut fields = map(json!({ "text": "one two" }));
+    let mut board = board(vec![typing("box", "text")], &mut fields);
+    let col = |board: &mut Board, fields: &JsonMap| {
+        drawn(board, fields).laid_out(SIZE, one_cell_each).cursor.unwrap().1
+    };
+    assert_eq!(col(&mut board, &fields), 9);
+    press(&mut board, "alt+left", &mut fields);
+    assert_eq!(col(&mut board, &fields), 6);
+    press(&mut board, "x", &mut fields);
+    press(&mut board, "ctrl+w", &mut fields);
+    assert_eq!(fields["text"], "one two", "back over the word begun with x");
+    press(&mut board, "ctrl+k", &mut fields);
+    assert_eq!(fields["text"], "one ");
+    let under = drawn(&mut board, &fields).under((0, 3), SIZE, one_cell_each).unwrap();
+    board.input(RowsInput::Click(under), &Bindings::default(), &mut fields).unwrap();
+    press(&mut board, "delete", &mut fields);
+    assert_eq!(fields["text"], "oe ");
+    fields.insert("text".into(), json!("set by the type"));
+    assert_eq!(col(&mut board, &fields), 17);
+}
+
+#[test]
+fn a_slash_edits_the_filter_of_the_list_that_has_the_keys() {
+    let mut fields = map(json!({ "filter": "" }));
+    let list = List { filter: Some("filter".into()), ..selecting("text", &lines(30)) };
+    let mut board = board(vec![Piece::List(list)], &mut fields);
+    assert!(!board.takes_text());
+    press(&mut board, "/", &mut fields);
+    assert!(board.takes_text());
+    press(&mut board, "2", &mut fields);
+    assert_eq!(screen(&mut board, &fields), [">line 2", "line 12", "line 20", "/2"]);
+    let cursor = drawn(&mut board, &fields).laid_out(SIZE, one_cell_each).cursor;
+    assert_eq!(cursor, Some((3, 2)));
+    press(&mut board, "down", &mut fields);
+    assert_eq!(fields["selected"], 12);
+
+    press(&mut board, "enter", &mut fields);
+    assert!(!board.takes_text());
+    press(&mut board, "j", &mut fields);
+    assert_eq!((&fields["selected"], &fields["filter"]), (&json!(20), &json!("2")));
+    assert_eq!(screen(&mut board, &fields)[3], "/2");
+    assert_eq!(press(&mut board, "esc", &mut fields), Outcome::Done);
+    assert_eq!((&fields["selected"], &fields["filter"]), (&json!(20), &json!("")));
+    assert_eq!(press(&mut board, "esc", &mut fields), Outcome::Ignored);
+
+    press(&mut board, "/", &mut fields);
+    press(&mut board, "7", &mut fields);
+    press(&mut board, "esc", &mut fields);
+    assert_eq!((board.takes_text(), &fields["filter"]), (false, &json!("")));
+}
+
+#[test]
+fn a_slash_goes_to_the_input_that_shows_the_filter() {
+    let mut fields = map(json!({ "filter": "" }));
+    let list = List { filter: Some("filter".into()), ..selecting("text", &lines(30)) };
+    let mut board = board(vec![typing("search", "filter"), Piece::List(list)], &mut fields);
+    assert_eq!(board.focus(), Some("text"));
+    press(&mut board, "/", &mut fields);
+    assert_eq!(board.focus(), Some("search"));
+    press(&mut board, "7", &mut fields);
+    assert_eq!(screen(&mut board, &fields), ["> 7", ">line 7", "line 17", "line 27"]);
+}
+
+#[test]
+fn a_click_selects_an_item_and_gives_its_list_the_keys() {
+    let mut fields = map(json!({ "following": true }));
+    let list =
+        List { follow: Some("following".into()), height: Some(2), ..selecting("log", &lines(9)) };
+    let source: Arc<dyn ListSource> = lines(9);
+    let pieces = vec![Piece::List(List::new("other", source)), Piece::List(list)];
+    let mut board = board(pieces, &mut fields);
+    assert_eq!(screen(&mut board, &fields), ["line 1", "line 2", "line 8", ">line 9"]);
+    let under = drawn(&mut board, &fields).under((2, 0), SIZE, one_cell_each).unwrap();
+    board.input(RowsInput::Click(under), &Bindings::default(), &mut fields).unwrap();
+    board.settle(&mut fields);
+    assert_eq!(board.focus(), Some("log"));
+    assert_eq!((&fields["selected"], &fields["following"]), (&json!(8), &json!(false)));
+}
+
+#[test]
+fn the_wheel_scrolls_and_takes_the_selection_along_only_at_the_edge() {
+    let mut fields = map(json!({ "selected": 3 }));
+    let mut board = board(vec![Piece::List(selecting("text", &lines(9)))], &mut fields);
+    let mut wheel = |rows| {
+        let input = RowsInput::Wheel { piece: "text".into(), rows };
+        board.input(input, &Bindings::default(), &mut fields).unwrap();
+        screen(&mut board, &fields)
+    };
+    assert_eq!(wheel(2), [">line 3", "line 4", "line 5", "line 6"]);
+    assert_eq!(wheel(1), [">line 4", "line 5", "line 6", "line 7"]);
+    assert_eq!(wheel(50), [">line 6", "line 7", "line 8", "line 9"]);
+    assert_eq!(wheel(-5), ["line 1", "line 2", "line 3", ">line 4"]);
+}
+
+#[test]
+fn the_selected_row_of_a_list_that_wraps_is_whole() {
+    let long = "a row of thirty cells, no less";
+    let list = MemoryList::new(ListOf { text: Some("text".into()), ..ListOf::default() });
+    list.set((0..9).map(|_| map(json!({ "text": long }))).collect()).unwrap();
+    let mut fields = JsonMap::new();
+    let list = List { wrap: true, ..selecting("text", &Arc::new(list)) };
+    let mut board = board(vec![Piece::List(list.clone())], &mut fields);
+    let selected = |board: &mut Board, fields: &JsonMap| -> Vec<bool> {
+        screen(board, fields).iter().map(|row| row.starts_with('>')).collect()
+    };
+    assert_eq!(selected(&mut board, &fields), [true, true, false, false]);
+    press(&mut board, "j", &mut fields);
+    press(&mut board, "j", &mut fields);
+    assert_eq!(selected(&mut board, &fields), [false, false, true, true]);
+    press(&mut board, "k", &mut fields);
+    assert_eq!(selected(&mut board, &fields), [true, true, false, false], "it does not scroll");
+
+    let columns: Arc<[crate::piece::Column]> = vec![crate::piece::Column::default()].into();
+    let why = board.set_pieces(vec![Piece::List(List { columns, ..list })]).unwrap_err();
+    assert!(why.contains("`columns`"), "{why}");
 }
 
 #[test]
 fn a_types_own_key_goes_before_the_ones_every_list_has() {
     let mut fields = JsonMap::new();
     let mut board = board(vec![Piece::List(selecting("text", &lines(9)))], &mut fields);
-    let bound = |chord: &str| match chord {
-        "j" => Bound::Function,
-        "x" => Bound::Command("bottom".into()),
-        "y" => Bound::Command("flip".into()),
-        _ => Bound::No,
-    };
-    let mut give = |chord: &str| {
-        let press = KeyPress { chord: chord.into(), text: None };
-        board.input(RowsInput::Key(press), &bound, &mut fields)
-    };
+    let bound = [
+        ("j", Bound::Function),
+        ("x", Bound::Command("bottom".into())),
+        ("y", Bound::Command("flip".into())),
+    ];
+    let (bindings, _) = Bindings::read(bound.map(|(chord, does)| (chord.to_string(), does)));
+    let mut give = |chord: &str| board.input(key(chord), &bindings, &mut fields);
     assert_eq!(give("j"), Ok(Outcome::Run { chord: "j".into() }));
     assert_eq!(give("x"), Ok(Outcome::Done));
     assert_eq!(give("q"), Ok(Outcome::Ignored));
+    assert_eq!(give("cmd+down"), Ok(Outcome::Ignored));
     assert!(give("y").is_err());
     assert_eq!(fields["selected"], 9);
 }
@@ -284,15 +414,15 @@ fn a_copy_put_back_undoes_a_step() {
     let mut fields = JsonMap::new();
     let mut board = board(vec![Piece::List(selecting("text", &lines(9)))], &mut fields);
     let before = (board.clone(), fields.clone());
-    press(&mut board, "G", &mut fields);
+    press(&mut board, "shift+g", &mut fields);
     (board, fields) = before;
     board.settle(&mut fields);
-    assert_eq!(screen(&board, &fields), [">line 1", "line 2", "line 3", "line 4"]);
+    assert_eq!(screen(&mut board, &fields), [">line 1", "line 2", "line 3", "line 4"]);
 }
 
 #[test]
 fn pieces_that_could_not_be_told_apart_are_refused() {
-    let mut board = Board::new(SIZE);
+    let mut board = Board::new(SIZE, one_cell_each);
     let list = |id: &str| Piece::List(selecting(id, &lines(1)));
     let why = board.set_pieces(vec![list("a"), list("a")]).unwrap_err();
     assert_eq!(why, "two pieces have the id `a`");

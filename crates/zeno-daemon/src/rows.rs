@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
-use zeno_rows::{Color, Cursor, Frame, FrameRow, NamedColor, Row, Span, Style};
+use zeno_rows::{Color, Frame, Laid, LaidRow, NamedColor, Placed, Row, Size, Style};
 
 use crate::pane_screen::PaneScreen;
 use crate::pty::Grid;
@@ -29,60 +29,24 @@ const SELECTED: Style = Style {
     dim: false,
 };
 
-/// A row as terminal output, cut to `cols` cells. The part on its right keeps to the right edge,
-/// and what is on the left is cut before it.
-fn encoded(row: &FrameRow, cols: u16) -> String {
+/// A row as terminal output.
+fn encoded(row: &LaidRow) -> String {
     let base = if row.selected { SELECTED } else { Style::default() };
     // Erased before it is written: erasing after a full row would take its last cell. It erases
     // in the color of the highlight, which reaches the edge without spaces for a copy to pick up.
     let mut encoded = format!("{}\x1b[2K", sequence(base));
-    let Row { spans, right, .. } = &row.row;
-    let (right, right_cols) = cut(right, base, cols);
-    let gap = u16::from(right_cols > 0);
-    let (left, _) = cut(spans, base, cols.saturating_sub(right_cols + gap));
-    encoded.push_str(&left);
-    if right_cols > 0 {
-        let _ = write!(encoded, "\x1b[{}G{right}", cols - right_cols + 1);
-    }
-    encoded
-}
-
-/// The spans as terminal output of at most `cols` cells, and how many it takes. Control
-/// characters are dropped, so text from anywhere, such as a file's name, stays on its row and
-/// changes nothing else.
-fn cut(spans: &[Span], base: Style, cols: u16) -> (String, u16) {
-    let mut text = String::new();
-    // Each style, and where in `text` it stops.
-    let mut styles = Vec::new();
-    for span in spans {
-        text.extend(printed(&span.text));
+    let mut at = 0;
+    for Placed { col, cols, span } in &row.spans {
+        if *col != at {
+            let _ = write!(encoded, "\x1b[{}G", col + 1);
+        }
         let Style { fg, bg, bold, dim } = span.style;
         let style = Style { fg: fg.or(base.fg), bg: bg.or(base.bg), bold, dim };
-        styles.push((text.len(), style));
+        encoded.push_str(&sequence(style));
+        encoded.push_str(&span.text);
+        at = col + cols;
     }
-    let mut styles = styles.into_iter().peekable();
-    let (mut at, mut left) = (0, cols);
-    let mut current = None;
-    let mut encoded = String::new();
-    for (cluster, width) in zeno_vt::clusters(&text) {
-        // A cluster of no width would join the last cell of a full row.
-        let fits = left.checked_sub(width.into()).filter(|_| left > 0);
-        let Some(after) = fits else { break };
-        left = after;
-        while styles.next_if(|(stop, _)| *stop <= at).is_some() {}
-        let style = styles.peek().map(|(_, style)| *style);
-        if style != current {
-            encoded.push_str(&sequence(style.unwrap_or(base)));
-            current = style;
-        }
-        encoded.push_str(cluster);
-        at += cluster.len();
-    }
-    (encoded, cols - left)
-}
-
-fn printed(text: &str) -> impl Iterator<Item = char> {
-    text.chars().filter(|c| !c.is_control())
+    encoded
 }
 
 /// Sets this style and no other.
@@ -112,22 +76,6 @@ fn sequence(style: Style) -> String {
     sequence
 }
 
-/// Where the terminal's cursor goes, as a row and a column from 1, or None when it is hidden or
-/// its row is not on the screen.
-fn placed(frame: &Frame, grid: Grid) -> Option<(usize, u16)> {
-    let Cursor { row, at_byte } = frame.cursor.filter(|cursor| cursor.row < grid.rows.into())?;
-    let mut before = String::new();
-    let mut left = at_byte;
-    for span in &frame.rows.get(row)?.row.spans {
-        let text = span.text.get(..left).unwrap_or(&span.text);
-        before.extend(printed(text));
-        left -= text.len();
-    }
-    let cols = zeno_vt::clusters(&before).into_iter().map(|(_, width)| u16::from(width));
-    let col = cols.fold(1, u16::saturating_add);
-    Some((row + 1, col.min(grid.cols)))
-}
-
 /// What a pane that holds rows shows, and what of it is on the screen.
 #[derive(Debug, Default)]
 pub(crate) struct Drawing {
@@ -136,8 +84,8 @@ pub(crate) struct Drawing {
     notice: Option<String>,
     /// Each screen row as it was last sent. Empty when nothing is known to be on the screen.
     shown: Vec<String>,
-    /// Where the cursor was last put, when it shows.
-    cursor: Option<(usize, u16)>,
+    /// The row and the column where the cursor was last put, from 0, when it shows.
+    cursor: Option<(u16, u16)>,
     begun: bool,
 }
 
@@ -183,15 +131,14 @@ impl Drawing {
 
     /// The terminal output that puts the frame on the screen, which is empty when it is there.
     fn output(&mut self, grid: Grid) -> String {
-        let height = usize::from(grid.rows);
-        let blank = encoded(&FrameRow::default(), grid.cols);
-        let rows = self.frame.rows.iter().take(height);
-        let mut wanted: Vec<String> = rows.map(|row| encoded(row, grid.cols)).collect();
-        wanted.resize(height, blank);
-        if let (Some(notice), Some(bottom)) = (&self.notice, wanted.last_mut()) {
-            *bottom = encoded(&Row::dim(notice.as_str()).into(), grid.cols);
+        let size = Size { cols: grid.cols, rows: grid.rows };
+        let Laid { mut rows, mut cursor } = self.frame.laid_out(size, zeno_vt::clusters);
+        if let (Some(notice), Some(bottom)) = (&self.notice, rows.last_mut()) {
+            let notice = Frame::from(vec![Row::dim(notice.as_str())]);
+            *bottom = notice.laid_out(size, zeno_vt::clusters).rows.swap_remove(0);
+            cursor = cursor.filter(|(row, _)| row + 1 < grid.rows);
         }
-        let cursor = placed(&self.frame, grid);
+        let wanted: Vec<String> = rows.iter().map(encoded).collect();
 
         let mut output = String::new();
         for (index, row) in wanted.iter().enumerate() {
@@ -206,7 +153,7 @@ impl Drawing {
         output.push_str("\x1b[0m");
         match cursor {
             Some((row, col)) => {
-                let _ = write!(output, "\x1b[{row};{col}H\x1b[?25h");
+                let _ = write!(output, "\x1b[{};{}H\x1b[?25h", row + 1, col + 1);
             }
             None if self.cursor.is_some() => output.push_str("\x1b[?25l"),
             None => {}
@@ -220,6 +167,8 @@ impl Drawing {
 
 #[cfg(test)]
 mod tests {
+    use zeno_rows::{Cursor, Span};
+
     use super::*;
 
     const GRID: Grid = Grid { cols: 6, rows: 3, width_px: 0, height_px: 0 };
@@ -265,8 +214,10 @@ mod tests {
             spans: vec![Span { style: bold, ..Span::plain(first) }, Span::plain(second)],
             ..Row::default()
         };
-        let (encoded, cols) = cut(&row("e", "\u{301}f").spans, Style::default(), 6);
-        assert_eq!((encoded.as_str(), cols), ("\x1b[0;1me\u{301}\x1b[0mf", 2));
+        let mut drawing = Drawing::default();
+        drawing.set_frame(framed([row("e", "\u{301}f")]));
+        let output = drawing.output(GRID);
+        assert!(output.contains("\x1b[0;1me\u{301}\x1b[0mf"), "{output:?}");
 
         let mut screen = Screen::for_tests(GRID);
         let mut drawing = Drawing::default();
@@ -292,7 +243,7 @@ mod tests {
     fn a_row_keeps_its_right_side_and_is_highlighted_without_spaces() {
         let row = Row { right: vec![Span::plain("9")], ..Row::plain("abcdef") };
         let mut frame = framed([row.clone(), Row { spans: Vec::new(), ..row }]);
-        frame.rows[0].selected = true;
+        frame.parts[0].rows[0].selected = true;
         let mut screen = Screen::for_tests(GRID);
         let mut drawing = Drawing::default();
         drawing.set_frame(frame);
@@ -322,7 +273,8 @@ mod tests {
         let mut frame = framed([Row::plain("one"), Row::plain("\t日x")]);
         drawing.set_frame(frame.clone());
         assert!(!drawing.output(GRID).contains("\x1b[?25h"));
-        frame.cursor = Some(Cursor { row: 1, at_byte: "\t日".len() });
+        let at_byte = "日".len();
+        frame.cursor = Some(Cursor { part: 1, in_foot: false, at_byte, prompt_bytes: 0 });
         drawing.set_frame(frame.clone());
         assert_eq!(drawing.output(GRID), "\x1b[?2026h\x1b[0m\x1b[2;3H\x1b[?25h\x1b[?2026l");
         assert_eq!(drawing.output(GRID), "");

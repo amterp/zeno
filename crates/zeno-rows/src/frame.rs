@@ -1,7 +1,10 @@
-//! What a pane of rows shows.
+//! What a pane of rows shows, before it is cut to the pane's size ([`Frame::laid_out`]).
 
+use std::sync::Arc;
+
+use crate::piece::Column;
 use crate::row::Row;
-use crate::source::Key;
+use crate::source::{Key, ListSource};
 
 /// A pane's grid, in cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,13 +13,43 @@ pub struct Size {
     pub rows: u16,
 }
 
-/// Every row of a pane from the top, each as long as it wants to be. Whoever draws them cuts them
-/// to the pane, so a pane that changes its size can show them again at once.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// Every part of a pane from the top. It holds enough to be laid out at another size at once,
+/// before the type has drawn for that size.
+#[derive(Debug, Clone, Default)]
 pub struct Frame {
-    pub rows: Vec<FrameRow>,
-    /// Where text goes in, while an input has the keys.
+    pub parts: Vec<Part>,
+    /// Where text goes in, while something takes it.
     pub cursor: Option<Cursor>,
+}
+
+/// What one piece shows.
+#[derive(Debug, Clone, Default)]
+pub struct Part {
+    /// The id of the piece, when it can have the keys.
+    pub id: Option<String>,
+    pub height: Height,
+    pub rows: Vec<FrameRow>,
+    /// Set for a list.
+    pub listed: Option<Listed>,
+    /// The last rows of the part, which show however many others there are.
+    pub foot: Vec<Row>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Height {
+    #[default]
+    One,
+    Rows(u16),
+    /// What the others leave, shared by all that say so.
+    Share,
+}
+
+/// How a list's rows are laid out, and where they come from.
+#[derive(Debug, Clone)]
+pub struct Listed {
+    pub source: Arc<dyn ListSource>,
+    pub wrap: bool,
+    pub columns: Arc<[Column]>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -24,16 +57,20 @@ pub struct FrameRow {
     pub row: Row,
     /// The row is of its list's selected item, and is highlighted across the pane.
     pub selected: bool,
-    /// The list it is of, and the item.
-    pub item: Option<(String, Key)>,
+    /// The item it is of.
+    pub item: Option<Key>,
 }
 
+/// A place in the text of a row, which is the first of its part or the last of its foot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cursor {
-    /// Which of the frame's rows, from 0.
-    pub row: usize,
+    /// Which of the frame's parts, from 0.
+    pub part: usize,
+    pub in_foot: bool,
     /// How many bytes of the text of that row's spans come before it.
     pub at_byte: usize,
+    /// How many of those stay when the text is too long for the pane and scrolls under them.
+    pub prompt_bytes: usize,
 }
 
 impl From<Row> for FrameRow {
@@ -42,8 +79,39 @@ impl From<Row> for FrameRow {
     }
 }
 
+impl From<Row> for Part {
+    fn from(row: Row) -> Part {
+        Part { rows: vec![row.into()], ..Part::default() }
+    }
+}
+
 impl From<Vec<Row>> for Frame {
     fn from(rows: Vec<Row>) -> Frame {
-        Frame { rows: rows.into_iter().map(FrameRow::from).collect(), cursor: None }
+        Frame { parts: rows.into_iter().map(Part::from).collect(), cursor: None }
     }
+}
+
+/// How many of a pane's rows each of these gets. The ones at the bottom get none when there is no
+/// room.
+pub(crate) fn shared_out(heights: impl Iterator<Item = Height> + Clone, rows: u16) -> Vec<usize> {
+    let fixed = |height| match height {
+        Height::One => Some(1),
+        Height::Rows(rows) => Some(usize::from(rows)),
+        Height::Share => None,
+    };
+    let mut left = usize::from(rows);
+    let taken: usize = heights.clone().filter_map(fixed).sum();
+    let sharing = heights.clone().filter(|height| *height == Height::Share).count();
+    let to_share = left.saturating_sub(taken);
+    let mut shared = 0;
+    let given = heights.map(|height| {
+        let wants = fixed(height).unwrap_or_else(|| {
+            shared += 1;
+            to_share / sharing + usize::from(shared <= to_share % sharing)
+        });
+        let gets = wants.min(left);
+        left -= gets;
+        gets
+    });
+    given.collect()
 }

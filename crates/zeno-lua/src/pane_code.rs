@@ -3,9 +3,11 @@
 //! The daemon tells the code what happened and never waits for it. The code answers when it likes,
 //! from its own thread, with what the pane should now hold.
 
-use std::fmt::Debug;
+use std::fmt::{self, Debug};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use zeno_rows::{Frame, Size};
+use zeno_core::diagnostics::poison;
+use zeno_rows::{Frame, RowsInput, Size};
 
 use crate::host::{Json, JsonMap};
 
@@ -38,6 +40,12 @@ pub enum Told {
     /// A key the type declares was pressed in the pane, or repeated. Spelled as declared, by a
     /// declaration that a reload may have replaced since.
     Key { chord: String },
+    /// What a person or a program did in a pane that holds rows, for its [`zeno_rows::Board`].
+    Input(Queued),
+    /// The pane has the keyboard, so its lists read again what may have changed.
+    Focused,
+    /// A list's source has other items to show.
+    SourceChanged,
     /// A method of the type is to run, and its arguments have been checked. The code answers in
     /// an [`Answer`] with this id.
     Call { id: u64, call: Call },
@@ -47,6 +55,93 @@ pub enum Told {
     /// Nothing the code sends from here on is used. The pane is closing, or this daemon is handing
     /// it over.
     Closing,
+}
+
+/// One input in the queue of a pane that holds rows. It has left the queue once the last copy is
+/// dropped, which is when the code has done what it asks.
+#[derive(Debug, Clone)]
+pub struct Queued {
+    input: RowsInput,
+    sent: Arc<Sent>,
+}
+
+/// What became of the inputs that were sent together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// The code came to them all.
+    Done,
+    /// Nothing took their text, so the ones after it were not done either.
+    NoText,
+    /// The code was stopped before it came to the first.
+    Unread,
+}
+
+struct Sent {
+    ended: Mutex<Ended>,
+    over: Box<dyn Fn(Ended) + Send + Sync>,
+}
+
+impl Queued {
+    /// The inputs of one person's key or one program's request, in order. `over` hears once what
+    /// became of them, when the last has left the queue. It runs on the code's thread or wherever
+    /// that one is dropped, so it holds up nothing and takes no lock.
+    pub fn together(
+        inputs: Vec<RowsInput>,
+        over: impl Fn(Ended) + Send + Sync + 'static,
+    ) -> Vec<Queued> {
+        let sent = Arc::new(Sent { ended: Mutex::new(Ended::Unread), over: Box::new(over) });
+        let queued = |input| Queued { input, sent: Arc::clone(&sent) };
+        inputs.into_iter().map(queued).collect()
+    }
+
+    /// What to do now. None when nothing took the text it was sent with, since a Return after a
+    /// word that went nowhere would act on something else.
+    pub fn input(&self) -> Option<&RowsInput> {
+        let mut ended = self.sent.ended();
+        if *ended == Ended::Unread {
+            *ended = Ended::Done;
+        }
+        (*ended == Ended::Done).then_some(&self.input)
+    }
+
+    /// Nothing in the pane took the input, and it changed nothing.
+    pub fn ignored(&self) {
+        if matches!(self.input, RowsInput::Text(_) | RowsInput::Paste(_)) {
+            *self.sent.ended() = Ended::NoText;
+        }
+    }
+}
+
+impl From<RowsInput> for Queued {
+    fn from(input: RowsInput) -> Queued {
+        let sent = Sent { ended: Mutex::new(Ended::Unread), over: Box::new(|_| ()) };
+        Queued { input, sent: Arc::new(sent) }
+    }
+}
+
+impl PartialEq for Queued {
+    fn eq(&self, other: &Queued) -> bool {
+        self.input == other.input
+    }
+}
+
+impl Sent {
+    fn ended(&self) -> MutexGuard<'_, Ended> {
+        poison::lock(&self.ended, "lua.pane.queued")
+    }
+}
+
+impl Drop for Sent {
+    fn drop(&mut self) {
+        let ended = *self.ended();
+        (self.over)(ended);
+    }
+}
+
+impl Debug for Sent {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Sent").field("ended", &*self.ended()).finish_non_exhaustive()
+    }
 }
 
 /// One call of a method of a pane's type.
@@ -103,4 +198,38 @@ pub struct Update {
     pub answers: Vec<Answer>,
     /// What the type tells the person, until the next key.
     pub notice: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+
+    use super::*;
+
+    #[test]
+    fn what_was_sent_with_a_text_that_nothing_took_is_not_done_either() {
+        let (over, heard) = channel();
+        let send = || {
+            let over = over.clone();
+            let inputs = [RowsInput::Paste("word".into()), RowsInput::Text("\r".into())];
+            let mut sent = Queued::together(inputs.into(), move |ended| over.send(ended).unwrap());
+            (sent.remove(0), sent.remove(0))
+        };
+        let (text, after) = send();
+        assert!(text.input().is_some());
+        text.ignored();
+        drop(text);
+        assert_eq!(after.input(), None);
+        assert_eq!(heard.try_recv().ok(), None, "one is still in the queue");
+        drop(after);
+        assert_eq!(heard.try_recv(), Ok(Ended::NoText));
+
+        let (text, after) = send();
+        assert!(text.input().is_some() && after.input().is_some());
+        drop((text, after));
+        assert_eq!(heard.try_recv(), Ok(Ended::Done));
+
+        drop(send());
+        assert_eq!(heard.try_recv(), Ok(Ended::Unread));
+    }
 }

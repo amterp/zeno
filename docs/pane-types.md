@@ -330,18 +330,20 @@ handler sets the field.
 | Option | The field |
 |---|---|
 | `selected` | The key of the selected item, or nil when there is none. Without this option the list scrolls and selects nothing. |
-| `filter` | The text that `/` edits. Rust searches the item's name or `text`. |
+| `filter` | The text that `/` edits. Rust searches the item's name or `text`. The list's last row shows the filter while it is edited or hides items, unless an input is bound to the same field. |
 | `top` | The key of the first item on screen. |
 | `follow` | A `bool`. While it is true the list stays at its end. Moving up makes it false, and going to the bottom makes it true. |
 
 - **While its source loads, a list leaves `selected` alone**, so a restart keeps the selection.
 - **If the item is not there once it has loaded**, because it was deleted or the filter hides it, the
   list selects the item that took its place, and sets the field.
-- `height` is a number of rows. Lists without one share what is left. `wrap = true` wraps long rows.
+- `height` is a number of rows. Lists without one share what is left. `wrap = true` wraps long rows,
+  which a list with `columns` cannot do.
 - **`columns` lines up the rows**, one span to a column:
   `{ { width = 6 }, { min = 20 }, { width = 12, drop = 1 } }`. A column has a `width` in cells or shares
   what is left. When one that shares would get less than its `min`, the columns with `drop` go, 1 first.
-  `align = "right"` and `cut = "start"`, for paths, do what they say.
+  `align = "right"` puts the text at the column's right edge. Text too long for its column loses its
+  end, or with `cut = "start"`, for paths, its beginning, and shows `…` there.
 - **No two items of a list have one key.** `:set` and `:append` refuse them, since a field could not say
   which of the two is selected.
 - `source:get(key)` returns an item, and `source:items(from, count)` some of those the filter leaves, so
@@ -510,14 +512,19 @@ reaching the type. `zeno plugin check` warns when the default keymap hides one o
 ### 9.1 In a pane that holds rows
 
 **Every list answers to the same keys, with nothing written:** arrows, `j`, `k`, `g`, `G`, ⌃D, ⌃U, page
-up and down, and `/` to filter. Tab moves between lists and inputs. A type's own binding for a key
-replaces that. In `keys`, a value is a function, a command such as `"down"` for the list that has the
-keys, or one such as `"files.down"` for a list by name. The commands are `down`, `up`, `top`, `bottom`,
-`page_down`, `page_up`, `half_page_down` and `half_page_up`, and ⌃D and ⌃U are the last two. The wheel
-goes to the list under the pointer, and a click gives a list the keys.
+up and down, and `/` to filter. Return leaves the filter as it is and gives the keys back to the list,
+and Esc clears it. Tab moves between lists and inputs. A type's own binding for a key replaces that. In
+`keys`, a value is a function, a command such as `"down"` for the list that has the keys, or one such as
+`"files.down"` for a list by name. The commands are `down`, `up`, `top`, `bottom`, `page_down`,
+`page_up`, `half_page_down` and `half_page_up`, and ⌃D and ⌃U are the last two. The wheel scrolls the
+list under the pointer, which keeps its selection while that is on screen. A click gives a list the keys
+and selects the item, and in an input it moves the cursor.
 
 **An input that has the keys takes text, the editing keys, Return and Esc.** A letter bound in `keys`
-then types itself. Every other key, Tab and ⌃ chords among them, goes to `keys` as usual.
+then types itself. Every other key, Tab and ⌃ chords among them, goes to `keys` as usual. The editing
+keys are those of a Mac's text fields: the arrows, Home and End, and Delete, with ⌥ for a word and ⌘ for
+the whole line. The ⌃ chords that a shell's line has, such as ⌃A, ⌃E, ⌃W and ⌃U, work where `keys` binds
+nothing to them.
 
 Text from an input method arrives as text once it is composed. The spike did not test this.
 

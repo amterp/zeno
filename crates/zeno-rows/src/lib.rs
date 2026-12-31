@@ -11,19 +11,24 @@
 //! 3. [`Board::settle`] moves each list to the item its field names, or sets the field. When that
 //!    changed a field, this starts again at 2.
 //! 4. The type makes a row for each item in [`Board::wanted`], and [`Board::frame`] puts them
-//!    together for the daemon to show.
+//!    together for the daemon to show. [`Frame::laid_out`] fits them to the pane.
 
+mod bindings;
 mod board;
 mod frame;
+mod layout;
 mod memory;
 mod piece;
 mod row;
 mod source;
+mod text;
 
-pub use board::{Board, Bound, KeyPress, Outcome, RowsInput, Wanted};
-pub use frame::{Cursor, Frame, FrameRow, Size};
+pub use bindings::{Bindings, Bound};
+pub use board::{Board, Outcome, RowsInput, Wanted};
+pub use frame::{Cursor, Frame, FrameRow, Height, Listed, Part, Size};
+pub use layout::{Clusters, Laid, LaidRow, Placed, Under, one_cell_each};
 pub use memory::{Kept, ListOf, MemoryList};
-pub use piece::{Input, List, Piece};
+pub use piece::{Align, Column, Cut, Input, List, Piece};
 pub use row::{Color, NamedColor, Row, Span, Style};
 pub use source::{Asked, At, From, Item, Key, ListSource, Page, Paged, Shown, State, Ticket};
 

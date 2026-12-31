@@ -4,12 +4,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value as Json;
+use zeno_core::input::KeyEvent;
 
 use crate::JsonMap;
-use crate::frame::{Cursor, Frame, FrameRow, Size};
+use crate::bindings::{self, Bindings, Bound, Edit};
+use crate::frame::{Cursor, Frame, FrameRow, Listed, Part, Size, shared_out};
+use crate::layout::{Clusters, Under, first_shown, printed_bytes};
 use crate::piece::{Input, List, Piece};
 use crate::row::{Row, Span};
 use crate::source::{Asked, From, Item, Key, ListSource, Shown, State};
+use crate::text::Caret;
 
 /// What a pane of rows holds between two handlers. Copying it is cheap, and putting a copy back
 /// undoes everything but what the type's own lists hold (`MemoryList::kept`).
@@ -18,8 +22,13 @@ pub struct Board {
     pieces: Arc<Vec<Piece>>,
     /// By the id of the list.
     places: BTreeMap<String, Place>,
+    /// By the id of the input, or of the list whose filter it is in.
+    carets: BTreeMap<String, Caret>,
     focus: Option<String>,
+    /// The keys go to the filter of the list that has them.
+    filtering: bool,
     size: Size,
+    clusters: Clusters,
 }
 
 /// Where one list is.
@@ -37,6 +46,8 @@ struct Place {
     seen: Option<Key>,
     /// `top` as the list last left it, when the list has `selected` too.
     seen_top: Option<Key>,
+    /// The list shows its filter in a row of its own.
+    shows_filter: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,28 +59,18 @@ enum Target {
 /// What a person does in a pane of rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RowsInput {
-    Key(KeyPress),
+    /// A key that was pressed, or repeats.
+    Key(KeyEvent),
     /// Text that no single key gave, such as what an input method composed.
     Text(String),
     Paste(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeyPress {
-    /// As a keymap writes it: `j`, `ctrl+d`.
-    pub chord: String,
-    /// What the key types into an input, if anything.
-    pub text: Option<String>,
-}
-
-/// What the type says of a key.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Bound {
-    No,
-    /// It runs a function of the type.
-    Function,
-    /// It stands for a command, as [`Board::command`] takes it.
-    Command(String),
+    /// A click on what [`Frame::under`] says is there.
+    Click(Under),
+    /// The wheel turned over a piece by so many rows, up when they are negative.
+    Wheel {
+        piece: String,
+        rows: isize,
+    },
 }
 
 /// What is left to do after an input.
@@ -96,20 +97,18 @@ pub struct Wanted {
     pub selected: bool,
 }
 
-/// What a list does for a command, and the keys that do so when the type says nothing.
-const COMMANDS: [(Move, &str, &[&str]); 8] = [
-    (Move::By(1), "down", &["down", "j"]),
-    (Move::By(-1), "up", &["up", "k"]),
-    (Move::Top, "top", &["g", "home"]),
-    (Move::Bottom, "bottom", &["G", "shift+g", "end"]),
-    (Move::Pages(2), "page_down", &["pagedown"]),
-    (Move::Pages(-2), "page_up", &["pageup"]),
-    (Move::Pages(1), "half_page_down", &["ctrl+d"]),
-    (Move::Pages(-1), "half_page_up", &["ctrl+u"]),
-];
+/// What a key that every list has does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Step {
+    Move(Move),
+    /// To the next piece that takes keys, or the one before.
+    PassKeys(isize),
+    Filter,
+    ClearFilter,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Move {
+pub(crate) enum Move {
     By(isize),
     /// So many halves of what the list shows.
     Pages(isize),
@@ -117,9 +116,31 @@ enum Move {
     Bottom,
 }
 
+impl Move {
+    /// Each with its command, and the keys that do it when the type says nothing.
+    pub(crate) const ALL: [(Move, &str, &[&str]); 8] = [
+        (Move::By(1), "down", &["down", "j"]),
+        (Move::By(-1), "up", &["up", "k"]),
+        (Move::Top, "top", &["g", "home"]),
+        (Move::Bottom, "bottom", &["G", "end"]),
+        (Move::Pages(2), "page_down", &["pagedown"]),
+        (Move::Pages(-2), "page_up", &["pageup"]),
+        (Move::Pages(1), "half_page_down", &["ctrl+d"]),
+        (Move::Pages(-1), "half_page_up", &["ctrl+u"]),
+    ];
+}
+
 impl Board {
-    pub fn new(size: Size) -> Board {
-        Board { pieces: Arc::default(), places: BTreeMap::new(), focus: None, size }
+    pub fn new(size: Size, clusters: Clusters) -> Board {
+        Board {
+            pieces: Arc::default(),
+            places: BTreeMap::new(),
+            carets: BTreeMap::new(),
+            focus: None,
+            filtering: false,
+            size,
+            clusters,
+        }
     }
 
     /// The pane has a new size. [`Board::settle`] fits the lists to it.
@@ -136,8 +157,29 @@ impl Board {
         if !self.pieces.iter().any(|piece| piece.id() == Some(id)) {
             return Err(format!("there is no list or input `{id}`"));
         }
-        self.focus = Some(id.to_string());
+        self.give_keys(id);
         Ok(())
+    }
+
+    fn give_keys(&mut self, id: &str) {
+        if self.focus.as_deref() != Some(id) {
+            self.focus = Some(id.to_string());
+            self.filtering = false;
+        }
+    }
+
+    /// Whether what a person types goes into a text: an input's, or the filter of a list.
+    pub fn takes_text(&self) -> bool {
+        self.editor().is_some()
+    }
+
+    /// Has every list read again what its items were made from.
+    pub fn reload(&self) {
+        for piece in self.pieces.iter() {
+            if let Piece::List(list) = piece {
+                list.source.reload();
+            }
+        }
     }
 
     /// Takes what the type drew. A list that was there before keeps its place, and the piece with
@@ -152,12 +194,17 @@ impl Board {
                 return Err(format!("two pieces have the id `{id}`"));
             }
         }
+        if let Some(list) = pieces.iter().find_map(Piece::wraps_columns) {
+            return Err(format!("the list `{list}` has `columns`, whose rows do not `wrap`"));
+        }
         if !self.focus.as_deref().is_some_and(|focus| ids.contains(&focus)) {
             let list = pieces.iter().find(|piece| matches!(piece, Piece::List(_)));
             let first = list.and_then(Piece::id).or(ids.first().copied());
             self.focus = first.map(str::to_string);
+            self.filtering = false;
         }
         self.places.retain(|id, _| ids.contains(&id.as_str()));
+        self.carets.retain(|id, _| ids.contains(&id.as_str()));
         self.pieces = Arc::new(pieces);
         Ok(())
     }
@@ -169,9 +216,28 @@ impl Board {
         let pieces = Arc::clone(&self.pieces);
         for (piece, height) in pieces.iter().zip(self.heights()) {
             if let Piece::List(list) = piece {
-                self.places.entry(list.id.clone()).or_default().settle(list, height, fields);
+                let shows_filter = self.shows_filter(list, fields);
+                let place = self.places.entry(list.id.clone()).or_default();
+                place.shows_filter = shows_filter;
+                place.settle(list, height, fields);
             }
         }
+    }
+
+    /// Whether a list has a row for its filter: while it is edited and while it hides items. Not
+    /// when an input of the type's shows it already.
+    fn shows_filter(&self, list: &List, fields: &JsonMap) -> bool {
+        let Some(field) = &list.filter else { return false };
+        let edited = self.filtering && self.focus.as_ref() == Some(&list.id);
+        (edited || !text_in(fields, field).is_empty()) && self.input_for(field).is_none()
+    }
+
+    /// The input of the type's that edits `field`.
+    fn input_for(&self, field: &str) -> Option<&Input> {
+        self.pieces.iter().find_map(|piece| match piece {
+            Piece::Input(input) if input.field == field => Some(input),
+            _ => None,
+        })
     }
 
     /// Runs a command: `down` for the list that has the keys, `files.down` for a list by its id.
@@ -180,8 +246,8 @@ impl Board {
             Some((id, verb)) => (Some(id), verb),
             None => (None, command),
         };
-        let Some((step, ..)) = COMMANDS.iter().find(|(_, name, _)| *name == verb) else {
-            let known = COMMANDS.map(|(_, name, _)| name).join(", ");
+        let Some((step, ..)) = Move::ALL.iter().find(|(_, name, _)| *name == verb) else {
+            let known = Move::ALL.map(|(_, name, _)| name).join(", ");
             return Err(format!("a list has no command `{verb}`, only {known}"));
         };
         self.go(id, *step, fields)
@@ -210,48 +276,169 @@ impl Board {
         Ok(())
     }
 
-    /// Does what an input does here, and says what the type's code has to do. `bound` says what
-    /// the type binds a chord to, and goes before the keys that every list has. An error is one
-    /// of the type: it bound a key to a command that does not exist.
+    /// Scrolls the list `id`. What it has selected stays, while that is on screen.
+    fn wheel(&mut self, id: &str, rows: isize, fields: &mut JsonMap) -> Outcome {
+        let pieces = Arc::clone(&self.pieces);
+        let list = pieces.iter().zip(self.heights()).find_map(|(piece, height)| match piece {
+            Piece::List(list) if list.id == id => Some((list, height)),
+            _ => None,
+        });
+        let Some((list, height)) = list else { return Outcome::Ignored };
+        let place = self.places.entry(list.id.clone()).or_default();
+        place.scroll_by(list, rows, height, fields);
+        place.settle(list, height, fields);
+        Outcome::Done
+    }
+
+    fn click(&mut self, under: &Under, fields: &mut JsonMap) -> Outcome {
+        let pieces = Arc::clone(&self.pieces);
+        let clicked = pieces.iter().find(|piece| piece.id() == Some(&under.piece));
+        match clicked {
+            None | Some(Piece::Line(_)) => return Outcome::Ignored,
+            Some(Piece::Input(input)) => {
+                let at_byte = under.at_byte.unwrap_or(usize::MAX);
+                let at_byte = at_byte.saturating_sub(printed_bytes(&input.prompt));
+                let caret = self.carets.entry(input.id.clone()).or_default();
+                caret.put(text_in(fields, &input.field), at_byte, self.clusters);
+            }
+            Some(Piece::List(list)) => {
+                if let (Some(field), Some(key)) = (&list.selected, &under.item) {
+                    list.unfollow(fields);
+                    keep_key(fields, field, Some(key));
+                }
+            }
+        }
+        self.give_keys(&under.piece);
+        Outcome::Done
+    }
+
+    /// Does what an input does here, and says what the type's code has to do. What the type binds a
+    /// key to goes before the keys that every list has. An error is one of the type: it bound a key
+    /// to a command that does not exist.
     pub fn input(
         &mut self,
         input: RowsInput,
-        bound: &dyn Fn(&str) -> Bound,
+        bindings: &Bindings,
         fields: &mut JsonMap,
     ) -> Result<Outcome, String> {
-        let press = match input {
-            RowsInput::Key(press) => press,
-            RowsInput::Text(text) | RowsInput::Paste(text) => {
-                let Some(input) = self.focused_input() else { return Ok(Outcome::Ignored) };
-                input.insert(&text, fields);
-                return Ok(Outcome::Done);
-            }
-        };
-        if let Some(outcome) = self.focused_input().and_then(|input| input.press(&press, fields)) {
-            return Ok(outcome);
+        match input {
+            RowsInput::Key(key) => self.key(&key, bindings, fields),
+            RowsInput::Text(text) | RowsInput::Paste(text) => Ok(match self.editor() {
+                Some(input) => self.insert(&input, &text, fields),
+                None => Outcome::Ignored,
+            }),
+            RowsInput::Click(under) => Ok(self.click(&under, fields)),
+            RowsInput::Wheel { piece, rows } => Ok(self.wheel(&piece, rows, fields)),
         }
-        let step = match bound(&press.chord) {
-            Bound::Function => return Ok(Outcome::Run { chord: press.chord }),
-            Bound::Command(command) => {
-                self.command(&command, fields)?;
-                return Ok(Outcome::Done);
-            }
-            Bound::No => match press.chord.as_str() {
-                "tab" => return Ok(self.pass_keys(1)),
-                "shift+tab" => return Ok(self.pass_keys(-1)),
-                chord => COMMANDS.iter().find(|(_, _, chords)| chords.contains(&chord)),
-            },
-        };
-        let moved = step.is_some_and(|(step, ..)| self.go(None, *step, fields).is_ok());
-        Ok(if moved { Outcome::Done } else { Outcome::Ignored })
     }
 
-    fn focused_input(&self) -> Option<&Input> {
-        let focus = self.focus.as_deref()?;
-        self.pieces.iter().find_map(|piece| match piece {
-            Piece::Input(input) if input.id == focus => Some(input),
-            _ => None,
+    fn key(
+        &mut self,
+        key: &KeyEvent,
+        bindings: &Bindings,
+        fields: &mut JsonMap,
+    ) -> Result<Outcome, String> {
+        let editor = self.editor();
+        if let Some(input) = &editor {
+            if let Some(text) = bindings::typed(key) {
+                return Ok(self.insert(input, text, fields));
+            }
+            if let Some(edit) = bindings::of_inputs(key) {
+                return Ok(self.edit(input, edit, fields));
+            }
+        }
+        match bindings.find(key) {
+            Some((chord, Bound::Function)) => {
+                return Ok(Outcome::Run { chord: chord.to_string() });
+            }
+            Some((_, Bound::Command(command))) => {
+                self.command(command, fields)?;
+                return Ok(Outcome::Done);
+            }
+            None => {}
+        }
+        if let Some((input, edit)) = editor.zip(bindings::of_inputs_unbound(key)) {
+            return Ok(self.edit(&input, edit, fields));
+        }
+        Ok(match bindings::of_lists(key) {
+            Some(Step::Move(step)) if self.go(None, step, fields).is_ok() => Outcome::Done,
+            Some(Step::PassKeys(by)) => self.pass_keys(by),
+            Some(Step::Filter) => self.start_filter(),
+            Some(Step::ClearFilter) => self.clear_filter(fields),
+            Some(Step::Move(_)) | None => Outcome::Ignored,
         })
+    }
+
+    /// What text goes into: the input that has the keys, or the filter of the list that does.
+    fn editor(&self) -> Option<Input> {
+        let list = match self.focused()? {
+            Piece::Input(input) => return Some(input.clone()),
+            Piece::List(list) if self.filtering => list,
+            Piece::List(_) | Piece::Line(_) => return None,
+        };
+        Some(filter_input(list, list.filter.as_ref()?))
+    }
+
+    fn focused(&self) -> Option<&Piece> {
+        let focus = self.focus.as_deref()?;
+        self.pieces.iter().find(|piece| piece.id() == Some(focus))
+    }
+
+    fn insert(&mut self, input: &Input, text: &str, fields: &mut JsonMap) -> Outcome {
+        let caret = self.carets.entry(input.id.clone()).or_default();
+        let text = caret.insert(text_in(fields, &input.field), text);
+        fields.insert(input.field.clone(), text.into());
+        Outcome::Done
+    }
+
+    fn edit(&mut self, input: &Input, edit: Edit, fields: &mut JsonMap) -> Outcome {
+        let text = text_in(fields, &input.field);
+        match edit {
+            Edit::Submit if self.filtering => self.filtering = false,
+            Edit::Submit => {
+                return Outcome::Submit { id: input.id.clone(), text: text.to_string() };
+            }
+            Edit::Cancel if self.filtering => {
+                self.filtering = false;
+                fields.insert(input.field.clone(), "".into());
+            }
+            Edit::Cancel => return Outcome::Cancel { id: input.id.clone() },
+            Edit::Go(to) => {
+                let caret = self.carets.entry(input.id.clone()).or_default();
+                caret.go(text, to, self.clusters);
+            }
+            Edit::Delete(to) => {
+                let caret = self.carets.entry(input.id.clone()).or_default();
+                let left = caret.delete(text, to, self.clusters);
+                if left == text {
+                    return Outcome::Ignored;
+                }
+                fields.insert(input.field.clone(), left.into());
+            }
+        }
+        Outcome::Done
+    }
+
+    /// Gives the keys to the filter of the list that has them.
+    fn start_filter(&mut self) -> Outcome {
+        let Some(Piece::List(list)) = self.focused() else { return Outcome::Ignored };
+        let Some(field) = &list.filter else { return Outcome::Ignored };
+        match self.input_for(field).map(|input| input.id.clone()) {
+            Some(input) => self.give_keys(&input),
+            None => self.filtering = true,
+        }
+        Outcome::Done
+    }
+
+    fn clear_filter(&self, fields: &mut JsonMap) -> Outcome {
+        let Some(Piece::List(List { filter: Some(field), .. })) = self.focused() else {
+            return Outcome::Ignored;
+        };
+        if text_in(fields, field).is_empty() {
+            return Outcome::Ignored;
+        }
+        fields.insert(field.clone(), "".into());
+        Outcome::Done
     }
 
     /// Gives the keys to the next piece that can have them, round and round.
@@ -264,7 +451,8 @@ impl Board {
         if next == at {
             return Outcome::Ignored;
         }
-        self.focus = Some(ids[next].to_string());
+        let next = ids[next].to_string();
+        self.give_keys(&next);
         Outcome::Done
     }
 
@@ -275,7 +463,7 @@ impl Board {
             let Piece::List(list) = piece else { continue };
             let Some(place) = self.places.get(&list.id) else { continue };
             let shown = list.source.shown();
-            wanted.extend(place.on_screen(&shown, height).iter().map(|item| Wanted {
+            wanted.extend(place.on_screen(list, &shown, height).iter().map(|item| Wanted {
                 list: list.id.clone(),
                 selected: list.selected.is_some() && place.seen.as_ref() == Some(&item.key()),
                 item: item.clone(),
@@ -285,76 +473,104 @@ impl Board {
     }
 
     /// Puts the pane together. `made` has a row for each of `wanted`, in its order.
-    pub fn frame(&self, fields: &JsonMap, wanted: Vec<Wanted>, made: Vec<Row>) -> Frame {
+    pub fn frame(&mut self, fields: &JsonMap, wanted: Vec<Wanted>, made: Vec<Row>) -> Frame {
         let mut frame = Frame::default();
         let mut made = wanted.into_iter().zip(made).peekable();
-        for (piece, height) in self.pieces.iter().zip(self.heights()) {
-            match piece {
-                Piece::Line(_) | Piece::Input(_) if height == 0 => {}
-                Piece::Line(row) => frame.rows.push(row.clone().into()),
+        let pieces = Arc::clone(&self.pieces);
+        for (piece, height) in pieces.iter().zip(self.heights()) {
+            let part = match piece {
+                Piece::Line(row) => row.clone().into(),
                 Piece::Input(input) => {
-                    let row = input.row(fields);
                     if self.focus.as_ref() == Some(&input.id) {
-                        let at_byte = row.spans.iter().map(|span| span.text.len()).sum();
-                        frame.cursor = Some(Cursor { row: frame.rows.len(), at_byte });
+                        frame.cursor = Some(self.cursor(frame.parts.len(), input, fields));
                     }
-                    frame.rows.push(row.into());
+                    Part { id: Some(input.id.clone()), ..Part::from(input.row(fields)) }
                 }
                 Piece::List(list) => {
                     let mut rows = Vec::with_capacity(height);
                     while let Some((wanted, row)) = made.next_if(|(item, _)| item.list == list.id) {
-                        let item = Some((wanted.list, wanted.item.key()));
+                        let item = Some(wanted.item.key());
                         rows.push(FrameRow { row, selected: wanted.selected, item });
                     }
-                    if let Some(said) = said_in(list, rows.is_empty()) {
-                        rows.push(Row::dim(said).into());
+                    let place = self.places.get_mut(&list.id);
+                    if let Some(place) = place.filter(|_| list.wrap) {
+                        let height = place.rows_for_items(list, height);
+                        place.top +=
+                            first_shown(&rows, true, height, self.size.cols, self.clusters);
                     }
-                    rows.resize(height, FrameRow::default());
-                    frame.rows.append(&mut rows);
+                    let part = self.list_part(list, rows, fields);
+                    if self.filtering && self.focus == part.id && !part.foot.is_empty() {
+                        let input = filter_input(list, list.filter.as_deref().unwrap_or_default());
+                        let cursor = self.cursor(frame.parts.len(), &input, fields);
+                        frame.cursor = Some(Cursor { in_foot: true, ..cursor });
+                    }
+                    part
                 }
-            }
+            };
+            frame.parts.push(part);
         }
         frame
     }
 
-    /// How many rows each piece has. The ones at the bottom have none when there is no room.
-    fn heights(&self) -> Vec<usize> {
-        let fixed = |piece: &Piece| match piece {
-            Piece::Line(_) | Piece::Input(_) => Some(1),
-            Piece::List(list) => list.height.map(usize::from),
+    fn list_part(&self, list: &List, mut rows: Vec<FrameRow>, fields: &JsonMap) -> Part {
+        let mut foot = Vec::new();
+        match said_in(list) {
+            Some(said) if rows.is_empty() => rows.push(Row::dim(said).into()),
+            Some(said) if list.is_cut_off() => foot.push(Row::dim(said)),
+            Some(_) | None => {}
+        }
+        if self.places.get(&list.id).is_some_and(|place| place.shows_filter)
+            && let Some(field) = &list.filter
+        {
+            foot.push(filter_input(list, field).row(fields));
+        }
+        let listed = Listed {
+            source: Arc::clone(&list.source),
+            wrap: list.wrap,
+            columns: Arc::clone(&list.columns),
         };
-        let mut left = usize::from(self.size.rows);
-        let taken: usize = self.pieces.iter().filter_map(fixed).sum();
-        let sharing = self.pieces.iter().filter(|piece| fixed(piece).is_none()).count();
-        let to_share = left.saturating_sub(taken);
-        let mut shared = 0;
-        let heights = self.pieces.iter().map(|piece| {
-            let wants = fixed(piece).unwrap_or_else(|| {
-                shared += 1;
-                to_share / sharing + usize::from(shared <= to_share % sharing)
-            });
-            let gets = wants.min(left);
-            left -= gets;
-            gets
-        });
-        heights.collect()
+        let height = Piece::List(list.clone()).height();
+        Part { id: Some(list.id.clone()), height, rows, listed: Some(listed), foot }
+    }
+
+    /// Where the cursor is in the row of an input.
+    fn cursor(&self, part: usize, input: &Input, fields: &JsonMap) -> Cursor {
+        let text = text_in(fields, &input.field);
+        let at = self.carets.get(&input.id).map_or(text.len(), |caret| caret.at_byte(text));
+        let prompt_bytes = printed_bytes(&input.prompt);
+        let at_byte = prompt_bytes + printed_bytes(&[Span::plain(&text[..at])]);
+        Cursor { part, in_foot: false, at_byte, prompt_bytes }
+    }
+
+    /// How many rows each piece has.
+    fn heights(&self) -> Vec<usize> {
+        shared_out(self.pieces.iter().map(Piece::height), self.size.rows)
     }
 }
 
-/// What a list says for itself, on a row after its items.
-fn said_in(list: &List, no_items: bool) -> Option<String> {
+fn text_in<'a>(fields: &'a JsonMap, field: &str) -> &'a str {
+    fields.get(field).and_then(Json::as_str).unwrap_or_default()
+}
+
+/// The filter of a list, as an input of its own.
+fn filter_input(list: &List, field: &str) -> Input {
+    Input { id: list.id.clone(), field: field.to_string(), prompt: vec![Span::plain("/")] }
+}
+
+/// What a list says for itself, in place of its items or below them.
+fn said_in(list: &List) -> Option<String> {
     match &list.source.shown().state {
         State::NotConnected(machine) => Some(format!("{machine} is not connected")),
         State::Failed(why) => Some(why.clone()),
-        State::Loading if no_items => Some("Loading".to_string()),
-        State::Ready if no_items => list.empty.clone(),
-        State::Loading | State::Ready => None,
+        State::Loading => Some("Loading".to_string()),
+        State::Ready => list.empty.clone(),
     }
 }
 
 impl Place {
     /// Moves the list, once its source has the item it moves to.
     fn go(&mut self, list: &List, step: Move, height: usize, fields: &mut JsonMap) {
+        let height = self.rows_for_items(list, height);
         let matching = list.source.shown().page.matching;
         let furthest = list.furthest(matching, height);
         let at = match self.moving {
@@ -370,18 +586,45 @@ impl Place {
             Move::Top => Target::Index(0),
             Move::Bottom => Target::End,
         };
-        if let Some(follow) = &list.follow {
-            let followed = fields.get(follow) == Some(&Json::Bool(true));
-            let follows = step == Move::Bottom || followed && target == Target::Index(furthest);
-            fields.insert(follow.clone(), follows.into());
+        if step == Move::Bottom {
+            if let Some(follow) = &list.follow {
+                fields.insert(follow.clone(), true.into());
+            }
+        } else if target != Target::Index(furthest) {
+            list.unfollow(fields);
         }
         self.moving = Some(target);
     }
 
+    fn scroll_by(&mut self, list: &List, rows: isize, height: usize, fields: &mut JsonMap) {
+        if list.selected.is_none() {
+            return self.go(list, Move::By(rows), height, fields);
+        }
+        let height = self.rows_for_items(list, height).max(1);
+        let matching = list.source.shown().page.matching;
+        self.top = self.top.saturating_add_signed(rows).min(matching.saturating_sub(height));
+        let furthest = matching.saturating_sub(1);
+        let was = self.at.unwrap_or(0);
+        let at = was.clamp(self.top, self.top + height - 1).min(furthest);
+        if at != furthest {
+            list.unfollow(fields);
+        }
+        if at != was {
+            self.moving = Some(Target::Index(at));
+        }
+    }
+
+    /// How many of a list's rows are left for its items by what is below them.
+    fn rows_for_items(&self, list: &List, height: usize) -> usize {
+        height.saturating_sub(usize::from(self.shows_filter) + usize::from(list.is_cut_off()))
+    }
+
     fn settle(&mut self, list: &List, height: usize, fields: &mut JsonMap) {
         if !self.source.as_ref().is_some_and(|source| Arc::ptr_eq(source, &list.source)) {
-            *self = Place { source: Some(Arc::clone(&list.source)), ..Place::default() };
+            let source = Some(Arc::clone(&list.source));
+            *self = Place { source, shows_filter: self.shows_filter, ..Place::default() };
         }
+        let height = self.rows_for_items(list, height);
         let field = list.selected.as_ref().or(list.top.as_ref());
         let key = field.and_then(|field| fields.get(field)).and_then(Key::from_json);
         let same = self.seen == key;
@@ -465,12 +708,10 @@ impl Place {
         self.top = self.top.clamp(highest, index).min(matching.saturating_sub(height));
     }
 
-    fn on_screen<'a>(&self, shown: &'a Shown, height: usize) -> &'a [Item] {
-        // A machine that is away leaves its items, and the row below them says so.
-        let height = match shown.state {
-            State::NotConnected(_) | State::Failed(_) => height.saturating_sub(1),
-            State::Loading | State::Ready => height,
-        };
+    /// The items that show, and as many again where they may take more than a row each and the
+    /// first may have to make room for the selected one.
+    fn on_screen<'a>(&self, list: &List, shown: &'a Shown, height: usize) -> &'a [Item] {
+        let height = self.rows_for_items(list, height) * if list.wrap { 2 } else { 1 };
         let items = &shown.page.items;
         let from = self.top.saturating_sub(shown.page.from);
         let from = if from < items.len() { from } else { 0 };
@@ -499,45 +740,26 @@ impl List {
         let on_last = if self.selected.is_some() { 1 } else { height.max(1) };
         matching.saturating_sub(on_last)
     }
+
+    /// Whether the last items there were show with a reason why there are no newer ones.
+    fn is_cut_off(&self) -> bool {
+        let shown = self.source.shown();
+        let is_cut_off = matches!(shown.state, State::NotConnected(_) | State::Failed(_));
+        is_cut_off && !shown.page.items.is_empty()
+    }
+
+    /// The list is no longer held at its end.
+    fn unfollow(&self, fields: &mut JsonMap) {
+        if let Some(follow) = &self.follow {
+            fields.insert(follow.clone(), false.into());
+        }
+    }
 }
 
 impl Input {
-    fn text<'a>(&self, fields: &'a JsonMap) -> &'a str {
-        fields.get(&self.field).and_then(Json::as_str).unwrap_or_default()
-    }
-
-    fn insert(&self, text: &str, fields: &mut JsonMap) {
-        let text = text.replace("\r\n", " ").replace(['\r', '\n'], " ");
-        let text: String = text.chars().filter(|c| !c.is_control()).collect();
-        let text = format!("{}{text}", self.text(fields));
-        fields.insert(self.field.clone(), text.into());
-    }
-
-    /// None for a key that an input leaves to the pane.
-    fn press(&self, press: &KeyPress, fields: &mut JsonMap) -> Option<Outcome> {
-        match press.chord.as_str() {
-            "enter" => {
-                Some(Outcome::Submit { id: self.id.clone(), text: self.text(fields).to_string() })
-            }
-            "esc" => Some(Outcome::Cancel { id: self.id.clone() }),
-            "backspace" => {
-                let mut text = self.text(fields).to_string();
-                if text.pop().is_none() {
-                    return Some(Outcome::Ignored);
-                }
-                fields.insert(self.field.clone(), text.into());
-                Some(Outcome::Done)
-            }
-            _ => {
-                self.insert(press.text.as_deref()?, fields);
-                Some(Outcome::Done)
-            }
-        }
-    }
-
     fn row(&self, fields: &JsonMap) -> Row {
         let mut spans = self.prompt.clone();
-        spans.push(Span::plain(self.text(fields)));
+        spans.push(Span::plain(text_in(fields, &self.field)));
         Row { spans, ..Row::default() }
     }
 }

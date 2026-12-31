@@ -113,7 +113,12 @@ fn run_row(hears: &Receiver<Told>, view: &ViewHandle) {
                 view.update(row.clone());
             }
             Told::Closing => return,
-            Told::Key { .. } | Told::Call { .. } | Told::CancelCall { .. } => {}
+            Told::Input(queued) => queued.ignored(),
+            Told::Key { .. }
+            | Told::Focused
+            | Told::SourceChanged
+            | Told::Call { .. }
+            | Told::CancelCall { .. } => {}
         }
     }
 }
@@ -208,7 +213,11 @@ fn run_counter(hears: &Receiver<Told>, view: &ViewHandle) {
                 holding.retain(|held| *held != id);
                 refused(id, "Canceled.")
             }
-            Told::Key { .. } | Told::Resized(_) => continue,
+            Told::Key { .. }
+            | Told::Input(_)
+            | Told::Focused
+            | Told::SourceChanged
+            | Told::Resized(_) => continue,
             Told::Closing => return,
         };
         view.update(update);
@@ -267,7 +276,13 @@ fn take_keys(hears: &Receiver<Told>, view: &ViewHandle) {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }
             }
-            Told::Key { .. } | Told::Resized(_) | Told::Call { .. } | Told::CancelCall { .. } => {}
+            Told::Key { .. }
+            | Told::Input(_)
+            | Told::Focused
+            | Told::SourceChanged
+            | Told::Resized(_)
+            | Told::Call { .. }
+            | Told::CancelCall { .. } => {}
             Told::Closing => return,
         }
     }
