@@ -282,6 +282,38 @@ const PANE_METHODS: &[Item] = items![
     V02 "emit" "(namespace, name, [value])" "Send a typed event about this pane.";
 ];
 
+/// What the file of a pane type returns.
+const PANE_TYPE: &[Item] = items![
+    V14 "content" "string" "What the pane holds. Only `shell` is taken so far. Required.";
+    V14 "title" "function(view)" "Returns the pane's title. It may read `view` and change nothing.";
+    V14 "args" "table" "What the pane is made with, by name: a type's name, or a table that declares it as a command's parameter is declared.";
+    V14 "run" "string or function(args)" "The first command of the pane's shell. A command the caller gives replaces it, and neither runs again when a pane is brought back.";
+    V14 "fields" "table" "What the pane saves, by name and declared as `args` are, with a `default`, or `optional = true`.";
+    V14 "open" "function(view, args)" "Runs first, when the pane opens and each time its code starts again.";
+    V14 "changed" "table of function(view)" "By a field's name, what runs after any function of the type gave it a new value. Not for what `open` set.";
+    V14 "methods" "table" "What others may call, by name: `{ args, run = function(view, args) }`. `run` may wait, and returns plain data of at most 64 KiB.";
+    V14 "events" "table" "What the pane sends with `view:emit`, by name, each with the fields of its value.";
+    V14 "keys" "table of function(view)" "By chord, what runs when it is pressed in the pane.";
+];
+
+/// `view`, the first argument of a pane type's functions.
+const VIEW: &[Item] = items![
+    V14 "view.fields" "" "What the pane saves. A value read from it is read-only, so assign a list whole. Nil puts the default back.";
+    V14 "view.scratch" "" "A table for what can be made again. Not saved.";
+    V14 "view.focus" "" "The id of the piece that has the keys. It can be set.";
+    V14 "view.pane" "" "The pane's id.";
+    V14 "view.size" "" "The pane's `cols` and `rows`, or nil before a window has drawn it.";
+    V14 "view.caller" "" "In a method, the id of the pane it was called from, or nil when that was no pane. Nil elsewhere.";
+    V14 "view:emit" "(name, value)" "Send one of the type's events once the handler has ended well.";
+    V14 "view:open_pane" "([opts])" "Open a pane beside this one. Takes what `zeno.pane.new` does except `operation`. Returns the new pane's id at once.";
+    V14 "view:close" "()" "Close the pane.";
+    V14 "view:load" "(name, fn)" "Start work that may wait and return at once. Drops the one of this name that is running, and ends what it waited for.";
+    V14 "view:task" "(name, fn)" "Start work that may wait and return at once. It waits its turn behind the others of its name.";
+    V14 "view:cancel" "(name)" "Drop a load or the tasks of this name.";
+    V14 "view:fail" "(message, [{ nothing_happened }])" "End the handler, undo it and tell the person why, or a method's caller. Not a fault of the type. `nothing_happened = true` says that a method did nothing even though a program or a write it waited for has an unknown end.";
+    V14 "view:act" "(command)" "Move a list of the pane. Raises in a pane that holds none.";
+];
+
 struct Verb {
     call: &'static str,
     options: &'static [Item],
@@ -845,6 +877,8 @@ pub fn render() -> String {
     table(&mut out, "Functions and live values", FUNCTIONS, "");
     table(&mut out, "Test functions", TEST_FUNCTIONS, "");
     table(&mut out, "Pane methods (Lua)", PANE_METHODS, "pane:");
+    fields_table(&mut out, "Pane type", PANE_TYPE);
+    table(&mut out, "In a pane type's functions", VIEW, "");
     fields_table(&mut out, "Common intent options", GUARDS);
     for verb in VERBS {
         if verb.options.is_empty() {
@@ -948,6 +982,20 @@ mod tests {
         let methods = names(&lua.named_registry_value("reference.pane_methods").unwrap(), "");
         assert_eq!(methods, PANE_METHODS.iter().map(|row| row.name.to_owned()).collect());
         assert_eq!(testing, TEST_FUNCTIONS.iter().map(|row| row.name.to_owned()).collect());
+    }
+
+    #[test]
+    fn a_pane_type_and_its_view_match_the_reference() {
+        let described: Vec<_> = PANE_TYPE.iter().map(|row| row.name).collect();
+        assert_eq!(described, crate::pane_type::TAKES);
+        let registered: BTreeSet<_> = include_str!("pane_view.lua")
+            .lines()
+            .filter_map(|line| line.strip_prefix("function methods:")?.split_once('('))
+            .map(|(name, _)| name)
+            .collect();
+        assert!(!registered.is_empty());
+        let methods = VIEW.iter().filter_map(|row| row.name.strip_prefix("view:")).collect();
+        assert_eq!(registered, methods);
     }
 
     fn table_fields(reference: &str, record: &str) -> BTreeSet<String> {

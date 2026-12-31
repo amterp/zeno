@@ -272,7 +272,7 @@ rest queue. In a plugin's `init.lua` they work as they do today.
 | `view:act("files.down")` | Runs a list's command, as a key would. |
 | `view:close()` | Closes the pane. |
 | `view.focus` | The id of the list or input that has the keys. It can be set, and is saved. When that piece is no longer drawn, the first list gets the keys. |
-| `view.pane`, `view.size`, `view.caller` | This pane's id, its columns and rows, and who called the method. |
+| `view.pane`, `view.size`, `view.caller` | This pane's id, its columns and rows, and the id of the pane that called the method. |
 
 Setting any other field on `view` is an error. In the spike the type's own functions shared a table
 with these, so `self:open("viewer")` called the type's own `open` and reset the pane with no error.

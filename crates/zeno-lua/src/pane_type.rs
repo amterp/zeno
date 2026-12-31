@@ -23,7 +23,7 @@ use crate::plugin::{self, HandlerWorld, Phase, Role, Shared, located};
 use crate::runtime::describe;
 
 /// What a type's table may hold.
-const TAKES: [&str; 10] =
+pub(crate) const TAKES: [&str; 10] =
     ["content", "title", "args", "run", "fields", "open", "changed", "methods", "events", "keys"];
 
 /// What Lua may ask of Zeno while a type's file runs. The file runs again for each pane and once

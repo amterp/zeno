@@ -656,7 +656,7 @@ plugin's store and nothing else. `view` is the first argument of every function 
 | `view:open_pane{ type, args, split }` | Opens a pane beside this one and returns its id at once. It takes what `zeno.pane.new` does, except `operation`, and splits to the right unless told otherwise. Until the pane is there `zeno.pane(id)` has only `pane` and `opening = true`, and it is nil when the pane could not be made. |
 | `view:close()` | Closes the pane. |
 | `view:load(name, fn)`, `view:task(name, fn)` | Starts work that may wait, and returns at once. `view:cancel(name)` drops it. |
-| `view.caller` | In a method, who called it: `kind` is `pane`, `plugin` or `client`, with its `pane` or `name`. Nil elsewhere. |
+| `view.caller` | In a method, the id of the pane it was called from, or nil when that was no pane. Nil elsewhere. |
 | `view:fail(message)` | Ends the handler and tells the person why, until the next key. In a method it tells the caller. It is not a fault of the type. |
 
 `open(view, args)` runs first. The fields hold what the pane saved, or their defaults in a new pane. A saved value
