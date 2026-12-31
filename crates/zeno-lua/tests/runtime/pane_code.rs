@@ -92,7 +92,11 @@ impl Typed {
 
     pub(crate) fn in_bench(mut bench: Bench, text: &str, args: Json, saved: Json) -> Typed {
         bench.load(&[source(&[("init.lua", ""), ("panes/it.lua", text)])]);
-        let pane = bench.pane("shell");
+        bench.host.recorded().world.machine.daemon = "local".to_string();
+        let directory = "/work".to_string();
+        let shell =
+            FixturePane { callsign: "shell".to_string(), directory, ..FixturePane::default() };
+        let pane = bench.pane_like(shell);
         let (code, shown) = start(&bench, &pane, args, saved);
         Typed { bench, pane, code, shown }
     }
@@ -538,7 +542,7 @@ fn a_type_that_loops_for_ever_is_interrupted() {
 #[test]
 fn a_type_without_memory_left_stops_in_its_pane() {
     let typed = Typed::within(
-        Limits { memory_bytes: 4 * 1024 * 1024, ..Limits::default() },
+        Limits { pane_memory_bytes: 4 * 1024 * 1024, ..Limits::default() },
         "return { content = 'shell', fields = { a = { type = 'int', default = 0 } },
            keys = { ['cmd+j'] = function(view)
              local held = {}

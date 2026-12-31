@@ -279,3 +279,26 @@ fn a_machine_makes_only_so_many_panes_whose_type_runs_code() {
     pushed(&mut control, types(), &most(2));
     make_of_type(&mut control, "p2", "user.counter");
 }
+
+#[test]
+fn a_load_that_reaches_no_machine_says_so() {
+    let text = "return { content = 'shell', keys = { ['cmd+j'] = function(view)
+        view:load('git', function()
+          local ran = zeno.exec({ 'git', 'status' },
+            { cwd = { daemon = 'gone', machine = 'devenv', path = '/' } })
+          if ran.reason ~= 'unreachable' then error('it was ' .. tostring(ran.reason)) end
+          view:fail('git: ' .. ran.error)
+        end)
+    end } }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("far", text)]), &Value::Null);
+    make_of_type(&mut control, "first", "user.far");
+    let mut pane = Listening::of_type(&daemon, "user.far", &serde_json::json!({}));
+    pane.take("cmd+j");
+    let says = || {
+        let notice = record(&snapshot(&mut pane.control), "keys").type_notice.clone();
+        notice.is_some_and(|said| said.text.starts_with("git: ") && said.text.contains("devenv"))
+    };
+    until("the pane to say which machine is away", says, ());
+}
