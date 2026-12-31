@@ -101,7 +101,7 @@ fn a_finish_nobody_saw_asks_again_once_a_question_over_it_ends() {
     attention.observed(&pane, AgentState::Idle, true, None);
     attention.observed(&pane, AgentState::Blocked, true, Some(1));
     let ended = attention.observed(&pane, AgentState::Idle, true, None);
-    assert_eq!(ended.attend, None, "its banner was shown when it finished");
+    assert_eq!(ended.attend, Some(Attend::Withdrawn), "the question's banner goes, with none new");
     assert_eq!(attention.asking(), vec![(Asker::Pane(pane), Alert::Done)]);
 }
 
