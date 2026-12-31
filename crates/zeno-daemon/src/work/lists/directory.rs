@@ -47,8 +47,12 @@ impl Directory {
     }
 
     /// Reads the names again when they may have changed, and says whether they did. A name that is
-    /// not UTF-8 is left out: its file could not be named to any other call.
-    pub(super) fn look(&mut self, most_bytes: usize) -> Result<bool, IoFailure> {
+    /// not UTF-8 is left out: its file could not be named to any other call. `hold` is told how much
+    /// the names take while they are read, and ends that when it fails.
+    pub(super) fn look(
+        &mut self,
+        mut hold: impl FnMut(usize) -> Result<(), IoFailure>,
+    ) -> Result<bool, IoFailure> {
         let modified = fs::metadata(&self.path).and_then(|found| found.modified()).ok();
         if modified.is_some() && modified == self.modified {
             return Ok(false);
@@ -61,11 +65,10 @@ impl Directory {
             let kind = entry.file_type().map_err(IoFailure::from)?;
             // What a link leads to is what opening it gives.
             let is_directory = kind.is_dir() || (kind.is_symlink() && entry.path().is_dir());
-            entries.push(Entry::new(&name, is_directory));
-            names_bytes += name.len() * 2;
-            if index_bytes(entries.len(), names_bytes) > most_bytes {
-                return Err(super::too_many());
-            }
+            let entry = Entry::new(&name, is_directory);
+            names_bytes += entry.name.len() + entry.lowercase.len();
+            entries.push(entry);
+            hold(index_bytes(entries.len(), names_bytes))?;
         }
         entries.sort_unstable();
         let is_settled = |time: &SystemTime| {
@@ -147,7 +150,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
-    use crate::work::lists::{MOST_INDEX_BYTES, Scratch};
+    use crate::work::lists::Scratch;
 
     #[test]
     fn directories_come_first_and_then_names_in_whatever_case() {
@@ -162,8 +165,8 @@ mod tests {
         symlink(root.join("zoo"), root.join("middle")).unwrap();
         symlink(root.join("nowhere"), root.join("broken")).unwrap();
         let mut directory = Directory::new(root.clone());
-        assert!(directory.look(MOST_INDEX_BYTES).unwrap());
-        assert!(!directory.look(MOST_INDEX_BYTES).unwrap(), "nothing changed");
+        assert!(directory.look(|_| Ok(())).unwrap());
+        assert!(!directory.look(|_| Ok(())).unwrap(), "nothing changed");
 
         let items = directory.items(&(0..directory.total()).collect::<Vec<_>>());
         let shown: Vec<_> =
@@ -188,7 +191,7 @@ mod tests {
         assert_eq!(directory.position(&path("b.txt"), false), (4, true));
         assert_eq!(directory.position("/elsewhere/b.txt", false), (4, false));
         fs::remove_file(root.join("b.txt")).unwrap();
-        assert!(directory.look(MOST_INDEX_BYTES).unwrap());
+        assert!(directory.look(|_| Ok(())).unwrap());
         assert_eq!(directory.position(&path("b.txt"), false), (4, false), "where it was");
         assert_eq!(directory.position(&path("later"), true), (1, false));
         assert_eq!(directory.position(&path("z"), false), (6, false), "after the last");
@@ -202,9 +205,10 @@ mod tests {
         }
         let mut directory = Directory::new(scratch.0.clone());
         let nine_bytes = index_bytes(9, 9 * 2);
-        assert_eq!(directory.look(nine_bytes).unwrap_err().reason, "too_large");
+        let hold = |bytes| if bytes > nine_bytes { Err(IoFailure::new("full")) } else { Ok(()) };
+        assert_eq!(directory.look(hold).unwrap_err().reason, "full");
         assert_eq!(directory.total(), 0);
-        assert!(directory.look(nine_bytes * 2).unwrap());
+        assert!(directory.look(|_| Ok(())).unwrap());
     }
 
     /// macOS refuses to make such a file.
@@ -218,7 +222,7 @@ mod tests {
         fs::write(scratch.0.join(OsStr::from_bytes(b"\xff")), "one").unwrap();
         fs::write(scratch.0.join("\u{fffd}"), "other").unwrap();
         let mut directory = Directory::new(scratch.0.clone());
-        assert!(directory.look(MOST_INDEX_BYTES).unwrap());
+        assert!(directory.look(|_| Ok(())).unwrap());
         assert_eq!(directory.total(), 1);
         assert_eq!(directory.items(&[0])[0].size_bytes, Some(5));
     }

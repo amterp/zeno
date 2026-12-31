@@ -101,15 +101,17 @@ impl Lists {
 }
 
 impl Share<'_> {
-    /// Says how much this list remembers now. Err when that is more than its asker may have.
+    /// Says how much this list remembers now. Err when that is more than its asker may have, and
+    /// then the list has to forget it.
     fn hold(&mut self, index_bytes: usize) -> Result<(), IoFailure> {
         let mut askers = poison::lock(&self.lists.askers, "work.lists");
         let load = askers.entry(Arc::clone(self.asker)).or_default();
-        load.index_bytes = load.index_bytes - self.index_bytes + index_bytes;
-        self.index_bytes = index_bytes;
-        if load.index_bytes > MOST_INDEX_BYTES {
+        let all_bytes = load.index_bytes - self.index_bytes + index_bytes;
+        if all_bytes > MOST_INDEX_BYTES {
             return Err(too_many());
         }
+        load.index_bytes = all_bytes;
+        self.index_bytes = index_bytes;
         Ok(())
     }
 }
@@ -158,6 +160,8 @@ struct Keeper<'a> {
     reads: VecDeque<WorkListAsk>,
     /// What the screen shows may be another page than the one sent last.
     is_changed: bool,
+    /// A page beside the screen was sent last.
+    is_screens_turn: bool,
     sent: Option<(ListShown, Vec<u8>)>,
     sent_at: Instant,
     sent_bytes: u64,
@@ -185,6 +189,7 @@ impl<'a> Keeper<'a> {
             is_filtered: false,
             reads: VecDeque::new(),
             is_changed: false,
+            is_screens_turn: false,
             sent: None,
             sent_at: clock::machine_now(),
             sent_bytes: 0,
@@ -213,6 +218,8 @@ impl<'a> Keeper<'a> {
         }
         if self.screen.as_ref().is_none_or(|screen| screen.filter != ask.filter) {
             self.filter_again();
+            // The filter may be what failed.
+            self.is_to_look |= self.failed.is_some();
             // That can only have made it less.
             let _ = self.hold(0);
         }
@@ -284,7 +291,9 @@ impl<'a> Keeper<'a> {
     fn look(&mut self) -> Result<(), IoFailure> {
         match &mut self.source {
             Source::Directory(directory) => {
-                if directory.look(MOST_INDEX_BYTES)? {
+                let held_bytes = self.share.index_bytes;
+                let hold = |index_bytes: usize| self.share.hold(index_bytes.max(held_bytes));
+                if directory.look(hold)? {
                     self.filter_again();
                 }
                 self.is_loaded = true;
@@ -318,25 +327,47 @@ impl<'a> Keeper<'a> {
     /// Sends what there is to say, once the other end has taken all that was said before.
     fn tell(&mut self) {
         while self.stream.taken_bytes() == self.sent_bytes {
-            let is_settled = self.is_loaded || self.failed.is_some();
-            if is_settled && let Some(ask) = self.reads.pop_front() {
-                let (shown, items) = self.shown(&ask, true);
-                self.send(shown, &items);
-                continue;
-            }
-            let Some(screen) = self.screen.clone().filter(|_| self.is_changed) else { return };
-            let is_ready = is_settled && (self.is_filtered || screen.filter.is_empty())
-                || self.failed.is_some();
-            if !is_ready && self.sent_at.elapsed() < TELLS_EVERY {
+            // Neither keeps the other waiting, however often it is asked for.
+            let is_screens_turn = std::mem::take(&mut self.is_screens_turn);
+            let has_told =
+                is_screens_turn && self.tell_screen() || self.tell_page() || self.tell_screen();
+            if !has_told {
                 return;
             }
-            self.is_changed = false;
-            let now = self.shown(&screen, is_ready);
-            if self.sent.as_ref() != Some(&now) {
-                self.send(now.0.clone(), &now.1);
-                self.sent = Some(now);
-            }
         }
+    }
+
+    fn is_settled(&self) -> bool {
+        self.is_loaded || self.failed.is_some()
+    }
+
+    /// Answers the oldest ask beside the screen. False when there is none to answer yet.
+    fn tell_page(&mut self) -> bool {
+        if !self.is_settled() {
+            return false;
+        }
+        let Some(ask) = self.reads.pop_front() else { return false };
+        let (shown, items) = self.shown(&ask, true);
+        self.send(shown, &items);
+        self.is_screens_turn = true;
+        true
+    }
+
+    /// Answers the screen. False when it has nothing new to show yet.
+    fn tell_screen(&mut self) -> bool {
+        let Some(screen) = self.screen.clone().filter(|_| self.is_changed) else { return false };
+        let is_ready = self.failed.is_some()
+            || self.is_loaded && (self.is_filtered || screen.filter.is_empty());
+        if !is_ready && self.sent_at.elapsed() < TELLS_EVERY {
+            return false;
+        }
+        self.is_changed = false;
+        let now = self.shown(&screen, is_ready);
+        if self.sent.as_ref() != Some(&now) {
+            self.send(now.0.clone(), &now.1);
+            self.sent = Some(now);
+        }
+        true
     }
 
     fn send(&mut self, shown: ListShown, items: &[u8]) {
@@ -650,7 +681,7 @@ mod tests {
         let scratch = Scratch::new("turns");
         let path = scratch.0.join("log");
         fs::write(&path, "one\ntwo\n").unwrap();
-        OpenOptions::new().write(true).open(&path).unwrap().set_len(1 << 30).unwrap();
+        OpenOptions::new().write(true).open(&path).unwrap().set_len(1 << 26).unwrap();
         let list = Listed::open(&path, 0);
         list.ask(1, "", false);
         let pages = 2..=5;
