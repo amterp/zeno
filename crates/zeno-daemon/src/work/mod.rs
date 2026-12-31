@@ -374,9 +374,12 @@ struct Answering<T> {
 
 impl<T: Send + 'static> Answering<T> {
     fn with(self, result: Result<T, IoFailure>) {
-        drop(self.held);
-        let done = self.done;
-        self.answers.give(self.cancel, move || done(result.map_err(failure::worded)));
+        let Answering { held, cancel, answers, done } = self;
+        answers.give(cancel, move || {
+            // Until here the end of its run still cancels it.
+            drop(held);
+            done(result.map_err(failure::worded));
+        });
     }
 }
 
@@ -537,7 +540,7 @@ impl Asked {
             Some(stream) => match self.over(&stream, until, cancel) {
                 Ok(Ok(answered)) => return Ok(answered),
                 Ok(Err(why)) => return miss(After::Nothing, why),
-                Err(next) => (next, stream.may_have_run()),
+                Err(next) => (next, stream.give_up()),
             },
             None => (Next::Closed(Closed::NotTaken), false),
         };
@@ -661,11 +664,14 @@ impl Answers {
     fn start() -> Arc<Answers> {
         let answers = Arc::new(Answers::default());
         let giving = Arc::clone(&answers);
-        let _ = std::thread::Builder::new().name("work-answers".into()).spawn(move || {
-            loop {
-                giving.give_next();
-            }
-        });
+        std::thread::Builder::new()
+            .name("work-answers".into())
+            .spawn(move || {
+                loop {
+                    giving.give_next();
+                }
+            })
+            .expect("a daemon without this thread would do work and never say so");
         answers
     }
 

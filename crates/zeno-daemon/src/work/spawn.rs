@@ -256,7 +256,7 @@ impl Follower {
         stream.tell(self.control.bell.ringer());
         stream.end();
         let came = self.hear(&stream, named);
-        if matches!(came, Came::Lost(_)) && stream.may_have_run() {
+        if matches!(came, Came::Lost(_)) && stream.give_up() {
             self.may_run_in = Some(theirs.instance);
         }
         came

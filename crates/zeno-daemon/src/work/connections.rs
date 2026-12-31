@@ -239,7 +239,10 @@ impl Connections {
         {
             let mut state = self.lock();
             if state.paused {
-                return Err("this daemon is leaving".to_string());
+                drop(state);
+                let why = "this daemon is leaving";
+                connection.leave(why, Duration::ZERO);
+                return Err(why.to_string());
             }
             if let Some(machine) = machine {
                 let slot = Slot::Up(connection.clone());

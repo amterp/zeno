@@ -110,11 +110,10 @@ struct Held {
     /// What has arrived and earned no credit yet.
     unread_bytes: usize,
     closed: Option<Closed>,
+    sent: Sent,
     out: VecDeque<Frame>,
     out_bytes: usize,
     window_bytes: usize,
-    /// The end of our request was given to the socket, so the other end may have acted on it.
-    committed: bool,
     /// How much of what was sent the other end has taken.
     taken_bytes: u64,
     /// The work goes on when the connection does not, so neither end waits for it to finish.
@@ -122,6 +121,16 @@ struct Held {
     listener: Option<Listener>,
     /// Nobody here holds the stream, and it goes once `out` is written.
     leaving: bool,
+}
+
+/// How much of what opens a stream was given to the socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sent {
+    Nothing,
+    /// The other end knows of the stream.
+    Open,
+    /// The other end may have acted on the request.
+    WholeRequest,
 }
 
 #[derive(Debug)]
@@ -254,8 +263,9 @@ impl Connection {
         }
         let id = state.next;
         state.next += 2;
-        state.streams.insert(id, Held::new());
-        state.first.push_back(WorkFrame { stream: id, frame: Some(Frame::Open(request)) });
+        let mut held = Held::new(Sent::Nothing);
+        held.out.push_back(Frame::Open(request));
+        state.streams.insert(id, held);
         drop(state);
         self.inner.to_write.notify_one();
         Some(Stream { id, inner: Arc::clone(&self.inner) })
@@ -277,6 +287,7 @@ impl Connection {
     /// Opens and takes no more streams. What is under way goes on.
     pub(crate) fn say_goodbye(&self) {
         self.inner.lock().say_goodbye();
+        self.inner.changed.notify_all();
         self.inner.to_write.notify_one();
     }
 
@@ -285,11 +296,12 @@ impl Connection {
     pub(crate) fn leave(&self, why: &str, patience: Duration) {
         let mut state = self.inner.lock();
         state.say_goodbye();
+        self.inner.changed.notify_all();
         self.inner.to_write.notify_one();
         let begun = |(id, held): (&u64, &Held)| {
             held.closed.is_none()
                 && !held.outlives_connection
-                && (held.committed || !self.inner.is_ours(*id))
+                && (held.sent == Sent::WholeRequest || !self.inner.is_ours(*id))
         };
         let (state, _) = self
             .inner
@@ -321,7 +333,7 @@ impl Inner {
         state.ended = Some(why.to_string());
         for held in state.streams.values_mut() {
             held.out.clear();
-            let never_ran = !held.committed;
+            let never_ran = held.sent != Sent::WholeRequest;
             held.closed.get_or_insert_with(|| Closed::Lost { never_ran, why: why.to_string() });
         }
         state.streams.retain(|_, held| !held.leaving);
@@ -338,6 +350,9 @@ impl Inner {
     fn write(&self, mut socket: UnixStream) {
         while let Some(frame) = self.next_frame() {
             if let Err(error) = connection::send(&mut socket, &frame) {
+                if let Some(Frame::End(_)) = frame.frame {
+                    self.lock().did_not_commit(frame.stream);
+                }
                 self.end(&format!("the connection could not be written to: {error}"));
                 return;
             }
@@ -410,7 +425,7 @@ impl Inner {
                 if theirs >= MAX_STREAMS {
                     state.close(id, true);
                 } else {
-                    state.streams.insert(id, Held::new());
+                    state.streams.insert(id, Held::new(Sent::Open));
                     drop(state);
                     serve(Stream { id, inner: Arc::clone(self) }, request);
                     state = self.lock();
@@ -489,7 +504,11 @@ impl State {
             return Some(frame);
         }
         let connection_window_bytes = self.window_bytes;
-        let ready = |(_, held): &(&u64, &Held)| match held.out.front() {
+        // The other end takes streams in the order of their numbers.
+        let opens_next =
+            self.streams.iter().find(|(_, held)| held.sent == Sent::Nothing).map(|(id, _)| *id);
+        let ready = |(id, held): &(&u64, &Held)| match held.out.front() {
+            Some(Frame::Open(_)) => opens_next == Some(**id),
             Some(Frame::Data(_)) => held.window_bytes.min(connection_window_bytes) > 0,
             Some(_) => true,
             None => false,
@@ -509,7 +528,8 @@ impl State {
                 held.window_bytes -= data.len();
                 self.window_bytes -= data.len();
             }
-            Frame::End(_) => held.committed = true,
+            Frame::Open(_) => held.sent = Sent::Open,
+            Frame::End(_) => held.sent = Sent::WholeRequest,
             _ => {}
         }
         if held.leaving && held.out.is_empty() {
@@ -539,9 +559,20 @@ impl State {
         self.used_at = clock::machine_now();
     }
 
+    /// The end of the request on stream `id` was never whole on the connection.
+    fn did_not_commit(&mut self, id: u64) {
+        if let Some(held) = self.streams.get_mut(&id) {
+            held.sent = Sent::Open;
+        }
+    }
+
     fn say_goodbye(&mut self) {
         if !self.leaving {
             self.leaving = true;
+            for held in self.streams.values_mut().filter(|held| held.sent == Sent::Nothing) {
+                held.out.clear();
+                held.closed.get_or_insert(Closed::NotTaken);
+            }
             let goodbye = Frame::Goodbye(WorkGoodbye { taken_through: self.taken_through });
             self.first.push_back(WorkFrame { stream: 0, frame: Some(goodbye) });
         }
@@ -549,20 +580,30 @@ impl State {
 }
 
 impl Held {
-    fn new() -> Held {
+    fn new(sent: Sent) -> Held {
         Held {
             heard: VecDeque::new(),
             unread_bytes: 0,
             closed: None,
+            sent,
             out: VecDeque::new(),
             out_bytes: 0,
             window_bytes: STREAM_WINDOW_BYTES,
-            committed: false,
             taken_bytes: 0,
             outlives_connection: false,
             listener: None,
             leaving: false,
         }
+    }
+
+    /// Whether the other end may have begun what was asked of it.
+    fn may_have_run(&self) -> bool {
+        let ruled_out = match &self.closed {
+            None => false,
+            Some(Closed::NotTaken) => true,
+            Some(Closed::Stopped { never_ran } | Closed::Lost { never_ran, .. }) => *never_ran,
+        };
+        self.sent == Sent::WholeRequest && !ruled_out
     }
 }
 
@@ -695,14 +736,10 @@ impl Stream {
         }
     }
 
-    /// Whether the other end may have begun what was asked of it.
-    pub(crate) fn may_have_run(&self) -> bool {
-        let ruled_out = |closed: &Closed| match closed {
-            Closed::NotTaken => true,
-            Closed::Stopped { never_ran } | Closed::Lost { never_ran, .. } => *never_ran,
-        };
-        let may = |held: &mut Held| held.committed && !held.closed.as_ref().is_some_and(ruled_out);
-        self.held(may).unwrap_or_default()
+    /// Has both ends forget the stream, and says whether the other end may have begun what was
+    /// asked of it. When it says no, the other end never will.
+    pub(crate) fn give_up(self) -> bool {
+        self.forget(false)
     }
 
     pub(crate) fn is_closed(&self) -> bool {
@@ -711,15 +748,17 @@ impl Stream {
 
     /// Closes the stream once everything given to it has been written.
     pub(crate) fn finish(self) {
-        self.push(Frame::Close(WorkClose { never_ran: false }));
         let mut state = self.inner.lock();
-        if let Some(held) = state.streams.get_mut(&self.id) {
-            if held.out.is_empty() {
-                state.forget(self.id);
-            } else {
+        match state.streams.get_mut(&self.id) {
+            Some(held) if held.closed.is_none() => {
+                held.out.push_back(Frame::Close(WorkClose { never_ran: false }));
                 held.leaving = true;
             }
+            _ => state.forget(self.id),
         }
+        drop(state);
+        self.inner.changed.notify_all();
+        self.inner.to_write.notify_one();
     }
 
     /// Closes the stream, saying that its request was not begun.
@@ -727,21 +766,23 @@ impl Stream {
         self.forget(true);
     }
 
-    fn forget(&self, never_ran: bool) {
+    /// Whether the other end may have begun is found under the same lock as the end of the request
+    /// is taken back, so that it cannot leave in between.
+    fn forget(&self, never_ran: bool) -> bool {
         let mut state = self.inner.lock();
-        let open = state.streams.get(&self.id).map(|held| (held.leaving, held.closed.is_some()));
-        match open {
-            None | Some((true, _)) => return,
-            Some((false, closed)) => {
-                state.forget(self.id);
-                if !closed {
-                    state.close(self.id, never_ran);
-                }
-            }
+        let Some(held) = state.streams.get(&self.id).filter(|held| !held.leaving) else {
+            return false;
+        };
+        let may_have_run = held.may_have_run();
+        let says_so = held.sent != Sent::Nothing && held.closed.is_none();
+        state.forget(self.id);
+        if says_so {
+            state.close(self.id, never_ran);
         }
         drop(state);
         self.inner.changed.notify_all();
         self.inner.to_write.notify_one();
+        may_have_run
     }
 }
 
@@ -841,7 +882,7 @@ pub(super) mod tests {
             asked.send(&long(), Some(soon()), &Cancel::default()).unwrap();
             asked.end();
             assert!(heard(&asked).unwrap() == long(), "what came back is not what was sent");
-            assert!(asked.may_have_run());
+            assert!(asked.give_up());
             doing.join().unwrap();
         }
     }
@@ -899,9 +940,9 @@ pub(super) mod tests {
 
         far.connection.leave("the test ended it", Duration::ZERO);
         assert!(matches!(closed(&partial), Closed::Lost { never_ran: true, .. }));
-        assert!(!partial.may_have_run());
+        assert!(!partial.give_up());
         assert!(matches!(closed(&whole), Closed::Lost { never_ran: false, .. }));
-        assert!(whole.may_have_run());
+        assert!(whole.give_up());
         assert!(near.connection.open(WorkRequest::default()).is_none());
     }
 
@@ -972,6 +1013,13 @@ pub(super) mod tests {
         WorkRequest { request: Some(Request::RunProgram(program)) }
     }
 
+    /// Waits until the connection is busy writing the request on `stream`.
+    fn is_being_sent(stream: &Stream) {
+        while stream.held(|held| held.sent) == Some(Sent::Nothing) {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     /// The streams and the kinds of the frames that arrive at `far`, until one is an end.
     fn frames_until_an_end(far: &mut UnixStream) -> Vec<(u64, &'static str)> {
         let mut frames = Vec::new();
@@ -1006,6 +1054,21 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_request_given_up_before_its_end_was_sent_never_runs() {
+        let (near, mut far) = UnixStream::pair().unwrap();
+        let near = end(near, terms(true, LONG_BYTES));
+        let begun = near.connection.open(WorkRequest::default()).unwrap();
+        connection::receive::<WorkFrame>(&mut far).unwrap().expect("the request");
+        let sending = near.connection.open(long_request()).unwrap();
+        is_being_sent(&sending);
+        begun.end();
+        sending.end();
+        assert!(!begun.give_up());
+        assert_eq!(frames_until_an_end(&mut far), [(3, "open"), (1, "close"), (3, "end")]);
+        assert!(sending.give_up());
+    }
+
+    #[test]
     fn an_end_that_could_not_be_written_was_not_heard() {
         let (near, mut far) = UnixStream::pair().unwrap();
         // Nothing is read here, so that the failed write is what ends the connection.
@@ -1015,7 +1078,7 @@ pub(super) mod tests {
         drop(far);
         asked.end();
         assert!(matches!(closed(&asked), Closed::Lost { .. }));
-        assert!(!asked.may_have_run());
+        assert!(!asked.give_up());
     }
 
     #[test]
