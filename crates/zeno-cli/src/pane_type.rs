@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::io::{self, IsTerminal as _};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -134,7 +135,7 @@ pub(crate) fn run(
             Ok(if json {
                 message_json("zeno.api.PaneFields", &held).to_string()
             } else {
-                fields(held.fields, one)
+                legible(fields(held.fields, one), io::stdout().is_terminal())
             })
         }
         Task::Call { pane: named, method, args, operation } => {
@@ -170,7 +171,8 @@ pub(crate) fn run(
             Ok(if json {
                 message_json("zeno.api.Returned", &returned).to_string()
             } else {
-                alone(returned.result.map_or(Value::Null, Value::from))
+                let result = alone(returned.result.map_or(Value::Null, Value::from));
+                legible(result, io::stdout().is_terminal())
             })
         }
         Task::NextEvent { pane, name, after, timeout_ms } => {
@@ -370,6 +372,16 @@ fn alone(value: Value) -> String {
     }
 }
 
+/// The text as it is for a script, and with its control characters escaped for a terminal, which
+/// would act on them. A file's name can hold any.
+fn legible(text: String, for_a_terminal: bool) -> String {
+    if !for_a_terminal {
+        return text;
+    }
+    let line = |line: &str| line.split('\t').map(printable).collect::<Vec<_>>().join("\t");
+    text.split('\n').map(line).collect::<Vec<_>>().join("\n")
+}
+
 /// The value alone when one field was asked for, else a line for each.
 fn fields(held: Option<api::Value>, one: bool) -> String {
     let Some(Value::Object(held)) = held.map(Value::from) else { return String::new() };
@@ -386,7 +398,7 @@ fn shown(value: &Value) -> String {
         Value::String(text) if !text.is_empty() && !text.chars().any(char::is_control) => {
             text.clone()
         }
-        value => value.to_string(),
+        value => printable(&value.to_string()),
     }
 }
 
@@ -399,6 +411,7 @@ fn happened(news: &api::PaneNews) -> String {
         What::Field(field) => format!("{}  field  {}", news.revision, printable(field)),
         What::Event(event) => {
             let value = event.value.clone().map_or(Value::Null, Value::from);
+            let value = printable(&value.to_string());
             format!("{}  event  {}  {value}", news.revision, printable(&event.name))
         }
     }
@@ -440,6 +453,8 @@ mod tests {
             let kept = said.chars().filter(|kept| *kept != '\n').any(char::is_control);
             assert!(!kept, "{said:?}");
         }
+        assert_eq!(legible(format!("a\n\t{acts}"), true), "a\n\ta\\u{1b}[2J\\u{9b}2J\\u{7f}");
+        assert_eq!(legible(acts.into(), false), acts, "a script gets it as it is");
     }
 
     #[test]

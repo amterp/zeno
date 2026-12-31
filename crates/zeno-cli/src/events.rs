@@ -17,6 +17,7 @@ use zeno_api as api;
 use zeno_api::connection::{self, HandshakeError};
 use zeno_api::json::message_json;
 
+use crate::plugins::printable;
 use crate::{Trouble, daemon};
 
 /// Bounded wait for handshake and the initial subscribe snapshot so a wedged daemon fails fast.
@@ -564,8 +565,8 @@ fn event_text(event: &api::Event) -> Option<String> {
         api::event::Event::PaneTypeEvent(told) => {
             use api::pane_type_event::What;
             let what = match told.what.as_ref()? {
-                What::Event(event) => format!("event  {}", event.name),
-                What::Field(field) => format!("field  {field}"),
+                What::Event(event) => format!("event  {}", printable(&event.name)),
+                What::Field(field) => format!("field  {}", printable(field)),
             };
             Some(format!("{}  pane_type_event  {}  {what}", event.number, told.pane))
         }
