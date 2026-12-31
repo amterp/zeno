@@ -191,13 +191,17 @@ impl Types {
         known.broken.clone().map_or_else(|| Ok(known.code.clone()), Err)
     }
 
-    /// The chords a pane takes for its type: none when its code cannot run for want of its type.
+    /// The chords that the app keeps from a pane's program for its type. None where the type draws
+    /// rows, which get every key, and none when its code cannot run for want of its type.
     /// Code that fails keeps them, so that a broken type's key is not typed into the shell. Nothing
     /// while the plugins have not said yet which types they have.
     fn keys_for(&self, identity: &TypeIdentity, content: Content) -> Option<Vec<String>> {
         let is_unread = |unread: &Unread| unread.running_source.as_ref() == Some(&identity.source);
         match self.provides(identity, content) {
-            Ok(known) => known.map(|known| known.declaration.keys.clone()),
+            Ok(known) => known.map(|known| match content {
+                Content::Rows => Vec::new(),
+                _ => known.declaration.keys.clone(),
+            }),
             // A daemon that took the pane over never read the type, and the last one did.
             Err(_) if self.refused.get(&identity.name).is_some_and(is_unread) => None,
             Err(_) => Some(Vec::new()),

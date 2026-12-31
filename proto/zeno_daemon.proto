@@ -4588,8 +4588,9 @@ message Pane {
   // daemon before types, whose panes have the built-in type of what they hold.
   PaneType type = 66;
   // Since 1.32. The chords the pane's type takes before its shell does, as a keymap writes them.
-  // The client compares each key with them and sends a match as `InputEvent.type_key`. Empty when
-  // no plugin provides the type the pane was made with.
+  // The client compares each key with them and sends a match as `InputEvent.type_key`. Empty for a
+  // pane that holds rows, whose type gets every key, and when no plugin provides the type the pane
+  // was made with.
   repeated string type_keys = 67;
   // Since 1.32. What the pane's type says in the pane's header. Absent for a pane of rows, which
   // shows it in its bottom row.
