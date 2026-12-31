@@ -10,9 +10,9 @@ use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_lua::host::{IoFailure, PidExit, PidInfo, PidWatch, ProcessId, WatchingPid};
 
-use super::exec::wait_pipes;
 use super::{ToWorker, WorkerSender};
 use crate::clock;
+use crate::programs::wait_pipes;
 
 mod os;
 

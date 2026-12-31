@@ -54,6 +54,7 @@ mod priority;
 mod process;
 mod program_resume;
 mod program_status;
+mod programs;
 mod pty;
 mod ready_line;
 mod replace;

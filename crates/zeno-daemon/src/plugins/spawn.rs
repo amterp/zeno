@@ -16,9 +16,9 @@ use zeno_lua::host::{
 };
 use zeno_lua::spawn_output::SpawnOutput;
 
-use super::exec::{self, Environment, Group, POLL_INTERVAL, fd_of, nonblocking, wait_pipes};
 use super::{ToWorker, WorkerSender};
 use crate::clock;
+use crate::programs::{self, Environment, Group, POLL_INTERVAL, fd_of, nonblocking, wait_pipes};
 
 pub(super) struct Spawns {
     state: Mutex<State>,
@@ -79,7 +79,7 @@ impl Spawns {
         plugin: &PluginIdentity,
         id: ProcessId,
         request: Spawn,
-        login: Arc<exec::Login>,
+        login: Arc<programs::Login>,
     ) -> Result<(), IoFailure> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
         let (active, stopping) = state.jobs.values().filter(|job| &job.plugin == plugin).fold(
@@ -185,13 +185,13 @@ impl Reader {
         let pipe =
             |stream| if request.streams.includes(stream) { Stdio::piped() } else { Stdio::null() };
         let mut command =
-            exec::command(&request.argv, request.cwd.as_deref(), &request.env, environment);
+            programs::command(&request.argv, request.cwd.as_deref(), &request.env, environment);
         command
             .stdin(Stdio::null())
             .stdout(pipe(OutputStream::Stdout))
             .stderr(pipe(OutputStream::Stderr));
         let child = command.spawn().map_err(|error| {
-            exec::launch_error(
+            programs::launch_error(
                 &error,
                 &request.argv,
                 request.cwd.as_deref(),

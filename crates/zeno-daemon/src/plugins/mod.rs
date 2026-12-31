@@ -680,7 +680,7 @@ impl Plugins {
             );
             return Err(format!("the pushed plugins could not be written: {error}"));
         }
-        let environment = exec::login_environment();
+        let environment = crate::programs::login_environment();
         let push = Arc::new(push);
         let interrupting = Interrupting::Replaced(code.run(Arc::clone(&push)));
         interrupting.stop(&self.interrupts);
