@@ -86,6 +86,11 @@ impl TypeCode {
         };
         let shared = Arc::new(self.plugin.beside(id, Role::Pane(Arc::new(pane))));
         let made = Arc::clone(&shared);
+        if self.plugin.gate.is_left_behind() {
+            // The plugin is loading again, and the pane is given the new code once it is read.
+            shared.gate.leave_behind();
+            return PaneCode { shared };
+        }
         env.add_pane(&shared);
         env.add(id, Seat::ToMake(Box::new(move || make(&made))));
         PaneCode { shared }

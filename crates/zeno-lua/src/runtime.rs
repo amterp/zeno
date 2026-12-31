@@ -31,6 +31,7 @@ use crate::instance::{
     Task, TypesRead, Work, save_now,
 };
 use crate::loader::{Layer, PluginSource};
+use crate::pane_code::Told;
 use crate::pane_run::TypeCode;
 use crate::pane_type::{self, TypeRead};
 use crate::plugin::{self, Captured, Env, Interrupts, Limits, Settled, Shared};
@@ -1789,6 +1790,7 @@ impl Runtime {
         } else {
             self.leave_behind(&shared);
         }
+        self.retire_panes(&shared);
         events.retain(Work::is_for_any_state);
         self.unheard.insert(shared.id().clone(), events);
         self.asked.retain(|_, asked| asked.state != id);
@@ -1804,6 +1806,18 @@ impl Runtime {
         }
         if shared.kept().is_dirty() && !save_now(&shared) {
             self.unsaved.insert(shared.kept_as.clone(), shared.kept().stored().clone());
+        }
+    }
+
+    /// Ends the code that runs in panes for a plugin that is making way. The session starts theirs
+    /// again once the types of what comes next are read, and until then no old code may run on the
+    /// old store.
+    fn retire_panes(&self, plugin: &Shared) {
+        plugin.gate.leave_behind();
+        let of_it = |pane: &Arc<Shared>| pane.identity() == plugin.identity();
+        for pane in self.env.panes().into_iter().filter(of_it) {
+            pane.gate.leave_behind();
+            self.post(pane.state_id(), Lane::Input, Task::Pane(Told::Closing));
         }
     }
 

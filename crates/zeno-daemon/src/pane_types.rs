@@ -71,13 +71,20 @@ pub(crate) struct Types {
     /// Those that are there with no plugin.
     own: Vec<PaneType>,
     of_plugins: Vec<PaneType>,
-    /// Why there is no type of a name that a plugin has a file for.
-    refused: BTreeMap<String, String>,
+    /// The types that a plugin has a file for and that were never read.
+    refused: BTreeMap<String, Unread>,
     /// Whether the plugins have said which types they have. Until then a pane whose type is not
     /// known waits for it and says nothing.
     listed: bool,
     /// How many panes with code may be made on this machine.
     pub(crate) max_panes: usize,
+}
+
+#[derive(Debug)]
+struct Unread {
+    why: String,
+    /// Whose file it is, while that plugin runs.
+    running_source: Option<String>,
 }
 
 /// What a pane's type gives it to run.
@@ -128,15 +135,17 @@ impl Types {
                 }),
                 Err(why) => {
                     let last = self.find(&identity.name).filter(|last| last.identity == identity);
-                    match last.filter(|_| plugin_runs) {
-                        Some(last) => types.of_plugins.push(PaneType {
+                    if let Some(last) = last.filter(|_| plugin_runs) {
+                        types.of_plugins.push(PaneType {
                             identity,
                             declaration: last.declaration.clone(),
                             code: None,
                             first_command: None,
                             broken: Some(why),
-                        }),
-                        None => drop(types.refused.insert(identity.name, why)),
+                        });
+                    } else {
+                        let running_source = plugin_runs.then_some(identity.source);
+                        types.refused.insert(identity.name, Unread { why, running_source });
                     }
                 }
             }
@@ -149,7 +158,7 @@ impl Types {
         if let Some(known) = self.find(name) {
             return known.broken.clone();
         }
-        let refused = self.refused.get(name).cloned();
+        let refused = self.refused.get(name).map(|unread| unread.why.clone());
         refused.or_else(|| {
             (!self.listed && name.contains('.'))
                 .then(|| "The plugins are still loading. Try again in a moment.".to_string())
@@ -186,8 +195,11 @@ impl Types {
     /// Code that fails keeps them, so that a broken type's key is not typed into the shell. Nothing
     /// while the plugins have not said yet which types they have.
     fn keys_for(&self, identity: &TypeIdentity, content: Content) -> Option<Vec<String>> {
+        let is_unread = |unread: &Unread| unread.running_source.as_ref() == Some(&identity.source);
         match self.provides(identity, content) {
             Ok(known) => known.map(|known| known.declaration.keys.clone()),
+            // A daemon that took the pane over never read the type, and the last one did.
+            Err(_) if self.refused.get(&identity.name).is_some_and(is_unread) => None,
             Err(_) => Some(Vec::new()),
         }
     }
@@ -206,7 +218,10 @@ impl Types {
             return false;
         };
         let identity = TypeIdentity { name: named.name, source: named.source };
-        let Some(keys) = self.keys_for(&identity, content) else { return false };
+        if self.awaits(&identity) {
+            return false;
+        }
+        let keys = self.keys_for(&identity, content).unwrap_or_else(|| record.type_keys.clone());
         let restarts = matches!(self.code_for(&identity, content), Ok(Some(_)));
         let changed = record.type_keys != keys || record.type_restarts != restarts;
         record.type_keys = keys;
@@ -223,7 +238,7 @@ impl Types {
         let name = &identity.name;
         let Some(known) = self.find(name) else {
             return match self.refused.get(name) {
-                Some(why) => Err(why.clone()),
+                Some(unread) => Err(unread.why.clone()),
                 None if self.listed => Err(format!("No plugin provides the pane type {name}.")),
                 None => Ok(None),
             };
@@ -280,6 +295,24 @@ mod tests {
         assert_eq!(keys(&broken(true), "local"), None);
         assert_eq!(keys(&broken(true), "package:a/b"), Some(Vec::new()), "another plugin's");
         assert_eq!(keys(&broken(false), "local"), Some(Vec::new()), "it is turned off");
+    }
+
+    #[test]
+    fn a_pane_whose_type_cannot_be_read_keeps_its_keys_and_has_no_code_to_restart() {
+        let handed_over = proto::Pane {
+            kind: Some(proto::pane::Kind::Terminal(proto::Terminal::default())),
+            r#type: Some(proto::PaneType { name: "files.browser".into(), source: "local".into() }),
+            type_keys: vec!["cmd+j".into()],
+            type_restarts: true,
+            ..proto::Pane::default()
+        };
+        let mut record = handed_over.clone();
+        assert!(!Types::builtin().describe(&mut record), "the plugins are still loading");
+        assert_eq!(record, handed_over);
+
+        let broken = vec![found("files.browser", Err("typo"), true)];
+        assert!(Types::builtin().with_plugins(broken).describe(&mut record));
+        assert_eq!(record, proto::Pane { type_restarts: false, ..handed_over });
     }
 
     #[test]
