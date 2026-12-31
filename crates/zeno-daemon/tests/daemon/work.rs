@@ -432,6 +432,59 @@ fn a_write_whose_answer_is_lost_is_unknown_and_never_repeated() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "once\n");
 }
 
+/// Nothing can stop a write on a disk that does not answer, so it goes on after its asker has had
+/// enough.
+#[test]
+fn a_write_that_timed_out_there_never_replaces_a_newer_one() {
+    let mut machines = Machines::start_with(&[patience("3000")], &[]);
+    let machine = machines.far_machine.clone();
+    newer_write_stays(&mut machines, &machine, |near, older| {
+        let answer = near.answer();
+        assert_eq!((answer["id"].as_u64(), reason(&answer)), (Some(older), "timeout"));
+    });
+}
+
+#[test]
+fn a_write_that_was_dropped_here_never_replaces_a_newer_one() {
+    let mut machines = Machines::start();
+    let machine = machines.near_machine.clone();
+    newer_write_stays(&mut machines, &machine, |near, older| {
+        near.say(&json!({ "call": "drop", "id": older }));
+    });
+}
+
+/// Holds up a write until nobody waits for it any more, and has another begin before it goes on.
+fn newer_write_stays(
+    machines: &mut Machines,
+    machine: &str,
+    until_unwanted: impl FnOnce(&mut Door, u64),
+) {
+    let path = machines.file("file");
+    let (hold, held) = (path.with_added_extension("hold"), path.with_added_extension("held"));
+    let near = &mut machines.near;
+    fs::write(&hold, "").unwrap();
+    let older = near.send("write", machine, &path, &json!({ "content": "older" }));
+    until_some("the older write to be held", || held.exists().then_some(()));
+    until_unwanted(near, older);
+
+    let newer = near.send("write", machine, &path, &json!({ "content": "newer" }));
+    // A newer write that does not wait for the older one has the time to finish first.
+    let until = Instant::now() + Duration::from_millis(300);
+    while !path.exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    fs::remove_file(&held).unwrap();
+    let answer = near.answer();
+    assert_eq!(answer["id"], newer);
+    written(&answer);
+    until_some("both writes to end", || {
+        let mut files = fs::read_dir(path.parent().unwrap()).unwrap().flatten();
+        let is_part = |name: &str| name.starts_with(".zeno-write-");
+        (!files.any(|file| file.file_name().to_str().is_some_and(is_part))).then_some(())
+    });
+    assert_eq!(fs::read_to_string(&path).unwrap(), "newer");
+}
+
 #[test]
 fn a_read_whose_answer_is_lost_is_asked_for_again() {
     let mut machines = Machines::start();

@@ -41,6 +41,18 @@ pub(crate) fn mark_and_wait(hold: &Path) {
     wait_for_removal(hold);
 }
 
+/// Holds only the first to come here, if the test requested it by creating the file: it renames the
+/// file to the ending `held` and waits until that is removed.
+pub(crate) fn hold_first(hold: &Path) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let held = hold.with_extension("held");
+    if std::fs::rename(hold, &held).is_ok() {
+        wait_for_removal(&held);
+    }
+}
+
 fn wait_for_removal(hold: &Path) {
     let until = clock::machine_now() + PATIENCE;
     while hold.exists() && clock::machine_now() < until {
