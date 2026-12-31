@@ -1791,6 +1791,8 @@ impl Runtime {
             self.leave_behind(&shared);
         }
         self.retire_panes(&shared);
+        // A save that a pane has begun lands before the store is read for what comes next.
+        drop(shared.store().saving());
         events.retain(Work::is_for_any_state);
         self.unheard.insert(shared.id().clone(), events);
         self.asked.retain(|_, asked| asked.state != id);

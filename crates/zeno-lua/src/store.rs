@@ -171,13 +171,21 @@ pub(crate) struct SharedStore {
     /// Held for as long as one state changes the plugin's own keys, so that nobody writes between
     /// what `store:update` reads and what it writes. Readers do not wait for it.
     writing: Mutex<()>,
+    /// Held from the moment a record is kept until the host has taken or refused it, so that no
+    /// other state takes a record that may be refused for the one to go back to.
+    publishing: Mutex<()>,
     /// Held while the store is written to disk, so that an older copy never lands on a newer one.
     saving: Mutex<()>,
 }
 
 impl SharedStore {
     pub(crate) fn new(kept: Kept) -> SharedStore {
-        SharedStore { kept: Mutex::new(kept), writing: Mutex::new(()), saving: Mutex::new(()) }
+        SharedStore {
+            kept: Mutex::new(kept),
+            writing: Mutex::new(()),
+            publishing: Mutex::new(()),
+            saving: Mutex::new(()),
+        }
     }
 
     pub(crate) fn kept(&self) -> MutexGuard<'_, Kept> {
@@ -186,6 +194,10 @@ impl SharedStore {
 
     pub(crate) fn writing(&self) -> MutexGuard<'_, ()> {
         poison::lock(&self.writing, "plugin.store.writing")
+    }
+
+    pub(crate) fn publishing(&self) -> MutexGuard<'_, ()> {
+        poison::lock(&self.publishing, "plugin.store.publishing")
     }
 
     pub(crate) fn saving(&self) -> MutexGuard<'_, ()> {

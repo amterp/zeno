@@ -4829,6 +4829,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     return refused(lua, reason);
                 }
                 let published = this.send(move |this| {
+                    let _publishing = this.store().publishing();
                     let (before, after) = {
                         let others_bytes = this.state().others_bytes;
                         let mut kept = this.kept();

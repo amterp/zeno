@@ -328,6 +328,7 @@ fn unknown_failure(failure: &IoFailure) -> Option<String> {
 impl Instance {
     /// Begins and drops loads and tasks as a handler that was kept wants it.
     pub(crate) fn change_jobs(&mut self, changes: Vec<JobChange>, may_ask: bool) {
+        self.end_canceled_calls();
         for change in changes {
             match change {
                 JobChange::Cancel(name) => self.drop_named(&name),
@@ -468,6 +469,28 @@ impl Instance {
         self.answer_call(Answer { id, end: CallEnd::Unknown(CANCELED.to_string()) });
     }
 
+    /// Ends the methods that were canceled and still wait, before anything goes on that could
+    /// start what they wait for. Word of a cancel comes behind what already stands in line.
+    fn end_canceled_calls(&mut self) {
+        let Some(run) = &self.pane else { return };
+        let mut ended = Vec::new();
+        {
+            let mut waits = run.shared.waits();
+            for job in run.jobs.held.values() {
+                let JobKind::Call(id) = job.kind else { continue };
+                if waits.canceled.contains(&id) {
+                    ended.push(id);
+                    if let Some(Wait::Answer(wait)) = job.wait {
+                        waits.files.retain(|(each, _)| *each != wait);
+                    }
+                }
+            }
+        }
+        for id in ended {
+            self.cancel_call(id);
+        }
+    }
+
     fn answer_call(&self, answer: Answer) {
         if let Some(run) = &self.pane {
             run.shared.sink.update(Update { answers: vec![answer], ..Update::default() });
@@ -558,17 +581,12 @@ impl Instance {
         unknown: Option<String>,
         given: impl FnOnce(&Lua) -> mlua::Result<MultiValue>,
     ) -> bool {
+        self.end_canceled_calls();
         let Some(run) = &mut self.pane else { return false };
         let Some(id) = run.jobs.waits_on(wanted) else { return false };
         let Some(mut job) = run.jobs.held.remove(&id) else { return false };
         job.wait = None;
         job.unknown = unknown.or(job.unknown);
-        if let JobKind::Call(call) = job.kind
-            && run.shared.waits().canceled.contains(&call)
-        {
-            self.job_failed(&job, Fault::Over(CANCELED.to_string()));
-            return true;
-        }
         let given = given(&self.lua);
         self.step_job(id, job, given);
         true
