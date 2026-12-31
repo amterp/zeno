@@ -154,7 +154,7 @@ public final class ZenoWindow: NSObject {
   /// that closing it and opening it again returns to the needle it was last used with.
   private var findBar: FindBar?
   lazy var omniBar = OmniBar(owner: self)
-  private lazy var pluginPrompts = PluginPrompts(
+  lazy var pluginPrompts = PluginPrompts(
     window: window, willShow: { [weak self] in self?.omniBar.close() },
     openLink: { [weak self] in self?.open(cardLink: $0, daemon: $1) },
     isOnScreen: { [weak self] pane in

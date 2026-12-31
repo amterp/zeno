@@ -92,6 +92,19 @@ fn a_blocked_pane_marked_unread_still_asks_as_blocked() {
     assert_eq!(attention.asking(), vec![(Asker::Pane(pane), Alert::Blocked)]);
 }
 
+/// The code of a pane's type can ask over an agent that finished unseen, which its daemon goes on
+/// calling finished. Nobody has seen the finish when the question ends.
+#[test]
+fn a_finish_nobody_saw_asks_again_once_a_question_over_it_ends() {
+    let mut attention = Attention::new();
+    let pane = PaneKey::new(&DaemonId::new("local"), &PaneId::new("p1"));
+    attention.observed(&pane, AgentState::Idle, true, None);
+    attention.observed(&pane, AgentState::Blocked, true, Some(1));
+    let ended = attention.observed(&pane, AgentState::Idle, true, None);
+    assert_eq!(ended.attend, None, "its banner was shown when it finished");
+    assert_eq!(attention.asking(), vec![(Asker::Pane(pane), Alert::Done)]);
+}
+
 /// A pane marked unread while somebody looks at it reads `done` and asks without a banner, and
 /// stays so until it has been out of sight and is looked at again.
 #[test]

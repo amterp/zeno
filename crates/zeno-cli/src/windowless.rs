@@ -2918,6 +2918,27 @@ mod tests {
         pane
     }
 
+    #[test]
+    fn a_pane_of_rows_is_listed_with_what_it_asks() {
+        let asking = daemon_proto::Pane {
+            pane: "p1".to_string(),
+            kind: Some(daemon_proto::pane::Kind::Rows(daemon_proto::Rows::default())),
+            title: "notes".to_string(),
+            asks: Some(daemon_proto::PaneAsks {
+                r#type: "files.browser".to_string(),
+                title: "Delete notes.md?".to_string(),
+                since_ms: 1,
+            }),
+            ..Default::default()
+        };
+        let quiet = daemon_proto::Pane { pane: "p2".to_string(), asks: None, ..asking.clone() };
+        let snapshot = daemon_proto::Snapshot { panes: vec![asking, quiet], ..Default::default() };
+        let window = window_of(&snapshot, Path::new("/tmp/daemon.sock"));
+        let [listed] = &window.panes[..] else { panic!("{:?}", window.panes) };
+        assert_eq!((listed.pane_id.as_str(), listed.state.as_str()), ("p1", "blocked"));
+        assert_eq!(listed.asks.as_ref().unwrap().title, "Delete notes.md?");
+    }
+
     /// A pane is made with no window only on this machine: a window knows which machine its
     /// `--daemon` names, and nothing here does.
     #[test]

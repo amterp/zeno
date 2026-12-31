@@ -635,6 +635,42 @@ struct PaneQuestionTests {
     #expect(to.title == "Waiting")
   }
 
+  @Test("one that waits goes with its tab to a window that keeps the tab in the back", .ownsTheSeam)
+  func followsItsTabBehind() throws {
+    _ = NSApplication.shared
+    let recording = seam(RecordingDispatcher())
+    defer { withExtendedLifetime(recording) {} }
+    let renderer = try sharedRenderer(installAsCurrent: false)
+    let windows = ["window-from", "window-to"].map { name in
+      let zeno = ZenoWindow(renderer: renderer, executable: "/unused")
+      zeno.opened(as: name)
+      return zeno
+    }
+    defer {
+      for zeno in windows {
+        Windows.remove(zeno)
+        zeno.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        zeno.window.delegate = nil
+        zeno.window.close()
+      }
+    }
+    let prompt = try #require(
+      Core.PluginPrompt(
+        .with {
+          $0.daemonID = files.daemon
+          $0.id = 1
+          $0.title = "Waiting"
+          $0.input = .init()
+        }))
+    windows[0].ask(prompt, in: files)
+    #expect(windows[0].pluginPrompts.waiting.count == 1)
+    let pane = Roster.Pane(key: files, label: "files", onScreen: false)
+    let tab = Roster.Tab(id: "t1", place: 1, label: "work", onScreen: false, panes: [pane])
+    windows[1].apply(Roster(tabs: [tab], machines: [], numbering: .panes))
+    #expect(windows[0].pluginPrompts.waiting.isEmpty)
+    #expect(windows[1].pluginPrompts.waiting.map(\.title) == ["Waiting"])
+  }
+
   @Test("its window closing ends it, whether it was shown, waiting or still on its way")
   func windowCloses() async throws {
     let asking = Asking([:])
