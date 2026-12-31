@@ -19,11 +19,12 @@
 //! working.
 //!
 //! [`TrafficConnection`] is a second connection to the same machine, for files and command output,
-//! so that no key waits behind them.
+//! so that no key waits behind them. [`copy`] moves files and folders between machines.
 //!
 //! [`Reverse`] is the connection's other direction: a socket on this machine made to answer at a
 //! path over there, which is how a program on the far machine reaches the window that drew it.
 
+pub mod copy;
 mod latency;
 mod remote;
 mod route;
