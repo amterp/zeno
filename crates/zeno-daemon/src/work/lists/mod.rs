@@ -473,3 +473,125 @@ impl Drop for Scratch {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{self, OpenOptions};
+    use std::thread;
+
+    use zeno_daemon_proto::WorkFailure;
+
+    use super::*;
+    use crate::work::streams::tests::{End, ends, open, soon};
+
+    /// A list of a file's lines, as its asker has it.
+    struct Listed {
+        lists: Arc<Lists>,
+        asker: Arc<str>,
+        stream: Stream,
+        _ends: (End, End),
+    }
+
+    impl Listed {
+        /// `others_bytes` is what the asker's other lists remember.
+        fn open(path: &std::path::Path, others_bytes: usize) -> Listed {
+            let (lists, asker) = (Arc::new(Lists::default()), Arc::from("asker"));
+            let others = Load { lists: 1, index_bytes: others_bytes };
+            lists.askers.lock().unwrap().insert(Arc::clone(&asker), others);
+            let ends = ends(PAGE_BYTES);
+            let (stream, taken) = open(&ends.0, &ends.1);
+            let (keeps, for_whom) = (Arc::clone(&lists), Arc::clone(&asker));
+            let path = path.to_str().unwrap().to_string();
+            let list = OpenList { path, lines: true, ..OpenList::default() };
+            thread::spawn(move || keeps.serve(&for_whom, list, taken));
+            Listed { lists, asker, stream, _ends: ends }
+        }
+
+        fn ask(&self, number: u64, filter: &str, beside_screen: bool) {
+            let filter = filter.to_string();
+            let ask =
+                WorkListAsk { number, filter, count: 5, beside_screen, ..WorkListAsk::default() };
+            self.stream.ask(ask);
+        }
+
+        /// The next answer, and how many items came with it.
+        fn answer(&self) -> (ListShown, usize) {
+            let mut items = Vec::new();
+            loop {
+                match self.stream.next(Some(soon()), &Cancel::default()) {
+                    Next::Heard(Heard::Data(data)) => items.extend(data),
+                    Next::Heard(Heard::Answer(WorkAnswer {
+                        answer: Some(Answer::ListShown(shown)),
+                    })) => {
+                        let items = WorkList::decode(items.as_slice()).unwrap().items;
+                        return (*shown, items.len());
+                    }
+                    other => panic!("the list said something else: {other:?}"),
+                }
+            }
+        }
+
+        fn ready(&self, number: u64) -> ListShown {
+            loop {
+                let (shown, _) = self.answer();
+                if shown.number == number && shown.ready {
+                    return shown;
+                }
+            }
+        }
+
+        fn index_bytes(&self) -> usize {
+            self.lists.askers.lock().unwrap()[&self.asker].index_bytes
+        }
+    }
+
+    fn thousand_lines(scratch: &Scratch) -> PathBuf {
+        let path = scratch.0.join("log");
+        fs::write(&path, "line 1\n".repeat(1000)).unwrap();
+        path
+    }
+
+    #[test]
+    fn nothing_holds_a_filter_until_it_was_looked_for() {
+        let scratch = Scratch::new("loading");
+        let path = scratch.0.join("log");
+        fs::write(&path, "one\ntwo\n").unwrap();
+        OpenOptions::new().write(true).open(&path).unwrap().set_len(1 << 30).unwrap();
+        let list = Listed::open(&path, 0);
+        list.ask(1, "absent", false);
+        let (shown, items) = list.answer();
+        assert!(!shown.ready, "the file was read before the list said anything");
+        assert_eq!((shown.total, shown.matching, items), (3, 0, 0));
+    }
+
+    #[test]
+    fn a_filter_that_is_cleared_counts_no_more() {
+        let scratch = Scratch::new("cleared");
+        let list = Listed::open(&thousand_lines(&scratch), 0);
+        list.ask(1, "", false);
+        list.ready(1);
+        let without_bytes = list.index_bytes();
+        list.ask(2, "1", false);
+        assert_eq!(list.ready(2).matching, 1000);
+        assert!(list.index_bytes() > without_bytes);
+        list.ask(3, "", false);
+        list.ready(3);
+        assert_eq!(list.index_bytes(), without_bytes);
+    }
+
+    /// The filter of a page beside the screen counts while the page is made.
+    #[test]
+    fn a_page_that_would_take_too_much_fails_alone() {
+        let scratch = Scratch::new("too-much");
+        let list = Listed::open(&thousand_lines(&scratch), MOST_INDEX_BYTES - 200);
+        list.ask(1, "", false);
+        list.ready(1);
+        let before_bytes = list.index_bytes();
+        list.ask(2, "1", true);
+        let reason = |shown: ListShown| shown.failure.map(|WorkFailure { reason, .. }| reason);
+        assert_eq!(reason(list.ready(2)).as_deref(), Some("too_large"));
+        assert_eq!(list.index_bytes(), before_bytes);
+        list.ask(3, "", true);
+        assert_eq!(list.ready(3).matching, 1000);
+    }
+}

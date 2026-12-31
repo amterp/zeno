@@ -215,7 +215,10 @@ impl Machines {
     }
 
     /// [`Machines::start_with`], without waiting until each daemon has read the other's panes.
-    fn connect(near_environment: &[(&str, &str)], far_environment: &[(&str, &str)]) -> Machines {
+    pub(crate) fn connect(
+        near_environment: &[(&str, &str)],
+        far_environment: &[(&str, &str)],
+    ) -> Machines {
         let mut near_environment = near_environment.to_vec();
         near_environment.push(DOOR);
         let mut far_environment = far_environment.to_vec();

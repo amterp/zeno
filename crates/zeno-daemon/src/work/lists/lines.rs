@@ -482,6 +482,17 @@ mod tests {
     }
 
     #[test]
+    fn a_line_that_grew_is_shown_as_it_was_when_the_file_was_read() {
+        let scratch = Scratch::new("grew");
+        let path = scratch.0.join("log");
+        fs::write(&path, "one\ntwo").unwrap();
+        let lines = opened(&path);
+        let mut log = OpenOptions::new().append(true).open(&path).unwrap();
+        log.write_all(b" and more\n").unwrap();
+        assert_eq!(all(&lines), plain("one\ntwo"));
+    }
+
+    #[test]
     fn lines_that_are_others_now_are_told_from_those_that_are_not() {
         let scratch = Scratch::new("others");
         let path = scratch.0.join("log");

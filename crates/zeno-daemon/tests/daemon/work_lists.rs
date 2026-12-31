@@ -4,12 +4,13 @@ use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 
 use serde_json::{Value as Json, json};
+use zeno_daemon_proto::work_answer::Answer;
 use zeno_daemon_proto::work_frame::Frame;
-use zeno_harness::until_some;
+use zeno_harness::{PATIENCE, until_some};
 
 use crate::api_linked::LogsOnFailure;
 use crate::work::{Door, Fate, Machines};
@@ -226,6 +227,84 @@ fn a_page_beside_the_screen_leaves_the_screen_alone() {
     assert_eq!(each(&answer, "number"), [280, 290, 300]);
     let shown = near.items(list, json!({ "count": 3, "filter": "line 2" }));
     assert_eq!(each(&shown, "number"), [2, 20, 21]);
+}
+
+/// A file that takes a while to read, of which the first line is `the first`.
+fn long_file(path: &Path) {
+    fs::write(path, "the first\n").unwrap();
+    OpenOptions::new().write(true).open(path).unwrap().set_len(256 << 20).unwrap();
+}
+
+/// Pages beside the screen are answered before it, those that nobody waits for any more too.
+#[test]
+fn a_page_let_go_of_while_a_file_is_read_leaves_the_screen_its_answer() {
+    let mut machines = Machines::start();
+    let log = machines.file("log");
+    long_file(&log);
+    let (asks, asked) = mpsc::channel();
+    machines.middle.judge(move |to_far, frame| {
+        if to_far && matches!(frame, Frame::ListAsk(ask) if ask.beside_screen) {
+            asks.send(()).unwrap();
+        }
+        Fate::Passes
+    });
+    let far = machines.far_machine.clone();
+    let near = &mut machines.near;
+    let list = near.list(&far, &log, &lines());
+    near.tell("list_ask", list, json!({ "count": 1 }));
+    near.shows(list, |shown| shown["state"] == "loading" && shown["count"] == 1);
+    let page = near.send("list_page", &far, &log, &json!({ "list": list, "count": 1 }));
+    asked.recv_timeout(PATIENCE).expect("the page to be asked for");
+    near.tell("drop", page, json!({}));
+    let shown = near.shows(list, |shown| shown["state"] == "ready");
+    assert_eq!((each(&shown, "text"), &shown["total"]), (vec![&json!("the first")], &json!(2)));
+}
+
+/// However many pages the code asks for, few of them wait at the other machine.
+#[test]
+fn pages_beside_the_screen_wait_on_this_machine() {
+    let mut machines = Machines::start();
+    let log = machines.file("log");
+    long_file(&log);
+    let most = Arc::new(AtomicUsize::new(0));
+    let (seen, mut asked) = (Arc::clone(&most), 0_usize);
+    machines.middle.judge(move |to_far, frame| {
+        match frame {
+            Frame::ListAsk(ask) if to_far && ask.beside_screen => asked += 1,
+            Frame::Answer(answer) if matches!(answer.answer, Some(Answer::ListShown(_))) => {
+                asked = asked.saturating_sub(1);
+            }
+            _ => {}
+        }
+        seen.fetch_max(asked, Ordering::Relaxed);
+        Fate::Passes
+    });
+    let far = machines.far_machine.clone();
+    let near = &mut machines.near;
+    let list = near.list(&far, &log, &lines());
+    let more = json!({ "list": list, "count": 1 });
+    let mut pages: Vec<_> = (0..20).map(|_| near.send("list_page", &far, &log, &more)).collect();
+    while !pages.is_empty() {
+        let answer = near.answer();
+        pages.retain(|page| answer["id"] != *page);
+    }
+    let most = most.load(Ordering::Relaxed);
+    assert!((1..=4).contains(&most), "{most} were at the other machine at one time");
+}
+
+#[test]
+fn a_list_told_to_read_again_where_it_cannot_still_answers_its_pages() {
+    let mut machines = Machines::connect(&[("ZENO_DAEMON_PEERS_SPEAK", "1.31")], &[]);
+    let directory = machines.file("listed");
+    fs::create_dir(&directory).unwrap();
+    let far = machines.far_machine.clone();
+    let near = &mut machines.near;
+    let list = near.list(&far, &directory, &json!({ "machine": "devenv" }));
+    let too_old = "The Zeno on devenv is too old to share its files and programs.";
+    near.shows(list, |shown| shown["state"] == "failed" && shown["why"] == too_old);
+    near.tell("list_reload", list, json!({}));
+    let page = near.send("list_page", &far, &directory, &json!({ "list": list, "count": 1 }));
+    assert_eq!(near.shows(page, |_| true)["why"], too_old);
 }
 
 /// Lists that nobody has any more make room for others, however they were let go of.

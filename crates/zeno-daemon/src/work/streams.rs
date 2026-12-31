@@ -1064,6 +1064,37 @@ pub(super) mod tests {
         assert_eq!(frames_until_an_end(&mut far), [(1, "open"), (9, "open"), (9, "end")]);
     }
 
+    /// Code that types a filter asks faster than a slow link carries.
+    #[test]
+    fn of_the_asks_that_wait_only_the_last_is_kept_at_both_ends() {
+        let ask = |number| WorkListAsk { number, reload: number == 2, ..WorkListAsk::default() };
+        let (near, mut far) = UnixStream::pair().unwrap();
+        let near = end(near, terms(true, LONG_BYTES));
+        let list = near.connection.open(WorkRequest::default()).unwrap();
+        connection::receive::<WorkFrame>(&mut far).unwrap().expect("the request");
+        let sending = near.connection.open(long_request()).unwrap();
+        is_being_sent(&sending);
+        for number in 1..=9 {
+            list.ask(ask(number));
+        }
+        list.end();
+        assert_eq!(frames_until_an_end(&mut far), [(3, "open"), (1, "ask"), (1, "end")]);
+
+        let asks = (1..=9).map(|number| Frame::ListAsk(ask(number)));
+        for frame in asks.chain([Frame::End(WorkEnd {})]) {
+            connection::send(&mut far, &WorkFrame { stream: 1, frame: Some(frame) }).unwrap();
+        }
+        let has_all = |held: &mut Held| matches!(held.heard.back(), Some(Heard::End));
+        while list.held(has_all) != Some(true) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let Next::Heard(Heard::ListAsk(heard)) = list.next(Some(soon()), &Cancel::default()) else {
+            panic!("no ask was heard");
+        };
+        assert_eq!((heard.number, heard.reload), (9, true));
+        assert!(matches!(list.next(Some(soon()), &Cancel::default()), Next::Heard(Heard::End)));
+    }
+
     #[test]
     fn a_request_given_up_before_its_end_was_sent_never_runs() {
         let (near, mut far) = UnixStream::pair().unwrap();
