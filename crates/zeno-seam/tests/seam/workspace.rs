@@ -1182,6 +1182,16 @@ fn forget_events() {
     EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
 }
 
+/// Whether a daemon has connected since [`forget_events`], which is said once a window has taken
+/// in all the daemon holds.
+fn reconnected() -> bool {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    events.iter().any(|event| {
+        matches!(&event.payload, Some(event::Payload::BackendHealth(health))
+            if health.state == "connected")
+    })
+}
+
 pub(crate) fn last_view(window: &str) -> Option<zeno::proto::ViewChanged> {
     let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     events.iter().rev().find_map(|event| match &event.payload {
@@ -2269,8 +2279,11 @@ fn reordered_tabs_keep_their_order_when(the_daemon_goes_and_returns: impl FnOnce
     );
 
     drop(control);
+    forget_events();
     the_daemon_goes_and_returns(&mut daemon);
 
+    // A window goes on listing a daemon's tabs while it is away.
+    until("the window to follow the daemon again", reconnected, String::new);
     until("the window to list its tabs again", || listed("window-1").len() == 3, String::new);
     let settled = quiet(&mut daemon.connect());
     assert_eq!(listed("window-1"), reordered, "the window's order");
@@ -2283,6 +2296,7 @@ fn reordered_tabs_keep_their_order_when_the_daemon_restarts() {
         let stop = session(session_request::Request::Stop(session_request::Stop {}));
         assert_eq!(daemon.connect().ask(stop).outcome(), daemon_proto::Outcome::Done);
         daemon.wait_for_exit();
+        until("the window to lose its tabs", || listed("window-1").is_empty(), String::new);
         daemon.restart();
     });
 }
