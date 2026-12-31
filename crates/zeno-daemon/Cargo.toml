@@ -23,6 +23,7 @@ zeno-descriptors.workspace = true
 zeno-detect.workspace = true
 zeno-lua.workspace = true
 zeno-msg.workspace = true
+zeno-rows.workspace = true
 zeno-ssh.workspace = true
 zeno-verbs.workspace = true
 zeno-frame.workspace = true

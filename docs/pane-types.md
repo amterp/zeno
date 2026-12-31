@@ -337,12 +337,16 @@ handler sets the field.
   `{ { width = 6 }, { min = 20 }, { width = 12, drop = 1 } }`. A column has a `width` in cells or shares
   what is left. When one that shares would get less than its `min`, the columns with `drop` go, 1 first.
   `align = "right"` and `cut = "start"`, for paths, do what they say.
+- **No two items of a list have one key.** `:set` and `:append` refuse them, since a field could not say
+  which of the two is selected.
 - `source:get(key)` returns an item, and `source:items(from, count)` some of those the filter leaves, so
   a type needs no copy of its own.
 
 ### 5.2 How it reaches the screen
 
-The daemon turns rows into terminal output, and the app receives the same bytes as from any terminal.
+`crates/zeno-rows` keeps a pane's lists and inputs and puts its rows together. It is a value that the
+type's code owns, so a handler that fails is undone by putting back a copy. The daemon turns those rows into
+terminal output, and the app receives the same bytes as from any terminal.
 
 - It sends only the rows that differ from those on screen, inside synchronized-output marks, so a
   frame appears at once.
@@ -503,8 +507,9 @@ reaching the type. `zeno plugin check` warns when the default keymap hides one o
 **Every list answers to the same keys, with nothing written:** arrows, `j`, `k`, `g`, `G`, ⌃D, ⌃U, page
 up and down, and `/` to filter. Tab moves between lists and inputs. A type's own binding for a key
 replaces that. In `keys`, a value is a function, a command such as `"down"` for the list that has the
-keys, or one such as `"files.down"` for a list by name. The wheel goes to the list under the pointer,
-and a click gives a list the keys.
+keys, or one such as `"files.down"` for a list by name. The commands are `down`, `up`, `top`, `bottom`,
+`page_down`, `page_up`, `half_page_down` and `half_page_up`, and ⌃D and ⌃U are the last two. The wheel
+goes to the list under the pointer, and a click gives a list the keys.
 
 **An input that has the keys takes text, the editing keys, Return and Esc.** A letter bound in `keys`
 then types itself. Every other key, Tab and ⌃ chords among them, goes to `keys` as usual.

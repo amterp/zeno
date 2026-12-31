@@ -9,12 +9,12 @@ use serde_json::Value as Json;
 use zeno_core::pane_type::Content;
 use zeno_lua::command::{Param, ParamType};
 use zeno_lua::declaration::{Declaration, Event, Method};
+use zeno_rows::{Frame, Row};
 
 use crate::pane_types::{PaneType, TypeIdentity};
 use crate::pane_view::{
     Answer, Behavior, Call, CallEnd, Code, Emitted, JsonMap, Told, Update, ViewHandle,
 };
-use crate::rows::Row;
 
 /// Set in the environment of a debug build's daemon that is to know the types.
 const WANTED: &str = "ZENO_DAEMON_TEST_TYPES";
@@ -109,7 +109,7 @@ fn drawn(args: &JsonMap, mut fields: JsonMap) -> Update {
     fields.insert("opens".into(), opens.into());
     Update {
         fields: Some(fields),
-        rows: Some(vec![Row::plain(format!("{text}, opened {opens}"))]),
+        frame: Some(Frame::from(vec![Row::plain(format!("{text}, opened {opens}"))])),
         title: Some(text.to_string()),
         ..Update::default()
     }

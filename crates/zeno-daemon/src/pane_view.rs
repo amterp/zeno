@@ -20,13 +20,14 @@ use serde_json::Value as Json;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_lua::declaration::check_message;
+use zeno_rows::{Frame, Size};
 
 use crate::effects::{Reported, Reports};
 use crate::pane_screen::PaneScreen;
 use crate::pane_types::TypeIdentity;
 use crate::persist::{self, Persister};
 use crate::pty::Grid;
-use crate::rows::{Drawing, Row};
+use crate::rows::Drawing;
 use crate::stream::{Bridge, Refusal};
 
 pub(crate) type JsonMap = serde_json::Map<String, Json>;
@@ -106,13 +107,6 @@ pub(crate) struct Emitted {
     pub(crate) value: JsonMap,
 }
 
-/// A pane's grid, in cells.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Size {
-    pub(crate) cols: u16,
-    pub(crate) rows: u16,
-}
-
 impl From<Grid> for Size {
     fn from(grid: Grid) -> Size {
         Size { cols: grid.cols, rows: grid.rows }
@@ -126,8 +120,8 @@ pub(crate) struct Update {
     pub(crate) fields: Option<JsonMap>,
     /// The piece that has the keys.
     pub(crate) focus: Option<String>,
-    /// Every row, from the top. Ignored in a pane that holds no rows.
-    pub(crate) rows: Option<Vec<Row>>,
+    /// Everything the pane shows. Ignored in a pane that holds no rows.
+    pub(crate) frame: Option<Frame>,
     pub(crate) title: Option<String>,
     /// What happened, in order. Whoever hears of one reads the fields as this update leaves them.
     pub(crate) events: Vec<Emitted>,
@@ -377,7 +371,7 @@ impl View {
     }
 
     fn update(&self, run: u64, update: Update) -> bool {
-        let Update { fields, focus, rows, title, events, answers } = update;
+        let Update { fields, focus, frame, title, events, answers } = update;
         let Some(mut held) = self.held_by(run) else { return false };
         let mut changed = false;
         if let Some(fields) = fields.filter(|fields| *fields != held.fields) {
@@ -388,8 +382,8 @@ impl View {
             held.focus = focus;
             changed = true;
         }
-        if let (Some(rows), Some(screen)) = (rows, &self.screen) {
-            held.drawing.set_rows(rows);
+        if let (Some(frame), Some(screen)) = (frame, &self.screen) {
+            held.drawing.set_frame(frame);
             held.drawing.set_notice(None);
             held.drawing.draw(screen);
         }

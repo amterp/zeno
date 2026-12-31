@@ -1416,6 +1416,7 @@ dependencies = [
  "zeno-harness",
  "zeno-lua",
  "zeno-msg",
+ "zeno-rows",
  "zeno-ssh",
  "zeno-verbs",
  "zeno-vt",
@@ -1579,6 +1580,14 @@ dependencies = [
  "protox",
  "zeno-core",
  "zeno-frame",
+]
+
+[[package]]
+name = "zeno-rows"
+version = "0.40.2"
+dependencies = [
+ "serde_json",
+ "zeno-core",
 ]
 
 [[package]]
