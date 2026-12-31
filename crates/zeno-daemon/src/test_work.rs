@@ -10,16 +10,18 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
 use serde_json::{Value as Json, json};
-use zeno_core::file_ref::FileRef;
+use zeno_core::file_ref::{FileKind, FileRef};
 use zeno_lua::host::{Exec, ExecResult, IoFailure, Spawn, SpawnExit, SpawnStreams, WriteFile};
+use zeno_rows::{Asked, From, Item, Key, ListSource, Page, State};
 
 use crate::programs::Reported;
 use crate::session::Shared;
-use crate::work::{Program, Run, Ticket};
+use crate::work::{ListOf, Program, Run, Ticket};
 
 /// Set in the environment of a debug build's daemon that is to listen beside its own socket, at
 /// that path with the ending `work`. A line written there is one call as JSON, and each line read
-/// one answer. A program that was spawned has a line for each time it had something to tell.
+/// one answer. A program that was spawned has a line for each time it had something to tell, and a
+/// list one for each time it shows something else.
 const WANTED: &str = "ZENO_DAEMON_TEST_WORK";
 /// How long a call on another machine may take, how long the result of a program there is waited
 /// for, and how long a program is kept for an asker that is away, in milliseconds.
@@ -51,14 +53,33 @@ fn serve(client: &UnixStream, shared: &Arc<Shared>) {
     let answers = Arc::new(Mutex::new(client.try_clone().expect("the test's socket")));
     let mut tickets = HashMap::new();
     let mut programs: HashMap<u64, Arc<Program>> = HashMap::new();
+    let mut lists: HashMap<u64, Arc<dyn ListSource>> = HashMap::new();
+    let mut pages = HashMap::new();
     for line in BufReader::new(client).lines().map_while(Result::ok) {
         let asked: Json = serde_json::from_str(&line).expect("a call as JSON");
         let id = asked["id"].as_u64().unwrap_or_default();
         match asked["call"].as_str() {
-            Some("drop") => drop((tickets.remove(&id), programs.remove(&id))),
+            Some("drop") => {
+                drop((tickets.remove(&id), programs.remove(&id)));
+                drop((lists.remove(&id), pages.remove(&id)));
+            }
             Some("stop") => programs.get(&id).into_iter().for_each(|program| program.stop()),
             Some("spawn") => {
                 programs.extend(spawn(shared, id, &asked, &answers).map(|program| (id, program)));
+            }
+            Some("open_list") => {
+                lists.extend(open_list(shared, id, &asked, &answers).map(|list| (id, list)));
+            }
+            Some("list_ask") => lists[&id].ask(items_asked(&asked)),
+            Some("list_reload") => lists[&id].reload(),
+            Some("list_page") => {
+                let answers = Arc::clone(&answers);
+                let done = move |page: Result<Page, String>| {
+                    let page = page.map_or_else(|why| json!({ "why": why }), |page| paged(&page));
+                    say(&answers, id, page);
+                };
+                let list = asked["list"].as_u64().unwrap_or_default();
+                pages.insert(id, lists[&list].page(items_asked(&asked), Box::new(done)));
             }
             Some("end_run") => shared.work.end_run(&run(&asked)),
             _ => {
@@ -140,6 +161,74 @@ fn spawn(
         }
     });
     Some(program)
+}
+
+fn open_list(
+    shared: &Arc<Shared>,
+    id: u64,
+    asked: &Json,
+    answers: &Arc<Mutex<UnixStream>>,
+) -> Option<Arc<dyn ListSource>> {
+    let is_lines = asked["lines"].as_bool().unwrap_or_default();
+    let of = if is_lines { ListOf::Lines } else { ListOf::Entries };
+    let (woken, wakes) = mpsc::channel();
+    let wake = Box::new(move || {
+        let _ = woken.send(());
+    });
+    let list = match shared.work.open_list(&run(asked), &file(asked), of, wake) {
+        Ok(list) => list,
+        Err(why) => {
+            say(answers, id, failed(&why));
+            return None;
+        }
+    };
+    let (seeing, answers) = (Arc::downgrade(&list), Arc::clone(answers));
+    std::thread::spawn(move || {
+        while let Ok(()) = wakes.recv()
+            && let Some(list) = seeing.upgrade()
+        {
+            let shown = list.shown();
+            let mut answer = paged(&shown.page);
+            let (state, why) = match &shown.state {
+                State::Loading => ("loading", None),
+                State::Ready => ("ready", None),
+                State::NotConnected(machine) => ("not_connected", Some(machine)),
+                State::Failed(why) => ("failed", Some(why)),
+            };
+            (answer["state"], answer["why"]) = (state.into(), json!(why));
+            answer["filter"] = shown.asked.filter.as_str().into();
+            answer["count"] = shown.asked.count.into();
+            answer["generation"] = shown.generation.into();
+            say(&answers, id, answer);
+        }
+    });
+    Some(list)
+}
+
+fn items_asked(asked: &Json) -> Asked {
+    let size = |name: &str| asked[name].as_u64().and_then(|size| usize::try_from(size).ok());
+    let from = if asked["end"] == true {
+        From::End
+    } else if let Some(line) = asked["line"].as_i64() {
+        From::Around(Key::Number(line))
+    } else if let Some(path) = asked["entry"].as_str() {
+        let kind = Some(FileKind::File);
+        From::Around(Key::File(FileRef { path: path.into(), kind, ..FileRef::default() }))
+    } else {
+        From::Index(size("index").unwrap_or_default())
+    };
+    let filter = asked["filter"].as_str().unwrap_or_default().to_string();
+    Asked { filter, from, count: size("count").unwrap_or(10) }
+}
+
+fn paged(page: &Page) -> Json {
+    json!({
+        "total": page.total,
+        "matching": page.matching,
+        "from": page.from,
+        "items": page.items.iter().map(Item::to_json).collect::<Vec<_>>(),
+        "at": page.at.map(|at| (at.index, at.exact)),
+    })
 }
 
 fn told(reported: Reported) -> Json {

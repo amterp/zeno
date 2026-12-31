@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use zeno_core::diagnostics::poison;
 use zeno_daemon_proto::work_frame::Frame;
 use zeno_daemon_proto::{
-    WorkAnswer, WorkClose, WorkEnd, WorkFrame, WorkGoodbye, WorkRequest, connection,
+    WorkAnswer, WorkClose, WorkEnd, WorkFrame, WorkGoodbye, WorkListAsk, WorkRequest, connection,
 };
 
 use crate::clock;
@@ -129,6 +129,7 @@ pub(crate) enum Heard {
     Data(Vec<u8>),
     End,
     Answer(WorkAnswer),
+    ListAsk(WorkListAsk),
 }
 
 /// Why nothing more comes from a stream.
@@ -440,6 +441,7 @@ impl Inner {
             }
             Frame::End(WorkEnd {}) => state.hear(id, Heard::End),
             Frame::Answer(answer) => state.hear(id, Heard::Answer(answer)),
+            Frame::ListAsk(ask) => state.hear(id, Heard::ListAsk(ask)),
             Frame::Close(WorkClose { never_ran }) => {
                 if let Some(held) = state.streams.get_mut(&id) {
                     held.out.clear();
@@ -622,6 +624,10 @@ impl Stream {
 
     pub(crate) fn answer(&self, answer: WorkAnswer) {
         self.push(Frame::Answer(answer));
+    }
+
+    pub(crate) fn ask(&self, ask: WorkListAsk) {
+        self.push(Frame::ListAsk(ask));
     }
 
     fn push(&self, frame: Frame) {

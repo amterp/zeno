@@ -216,6 +216,7 @@ fn main() {
     config.boxed(".zeno.daemon.TabPartRequest.request.create");
     config.boxed(".zeno.daemon.PeerReply.reply.canvas_read");
     config.boxed(".zeno.daemon.VerbEnded.detail.forwarded");
+    config.boxed(".zeno.daemon.WorkAnswer.answer.list_shown");
     // A window's overlay stream queues changes, and an upsert carries a whole card.
     config.boxed(".zeno.daemon.OverlayStream.change.upsert");
     config.enum_attribute(

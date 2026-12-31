@@ -26,15 +26,18 @@ use crate::clock;
 use crate::plugins::files;
 use crate::session::Shared;
 
+mod bell;
 mod connections;
 mod exec;
 mod failure;
+mod lists;
 mod output;
 mod programs;
 mod serve;
 mod spawn;
 mod streams;
 
+pub(crate) use lists::ListOf;
 pub(crate) use spawn::Program;
 
 use connections::Connections;
@@ -72,6 +75,7 @@ pub(crate) struct Work {
     /// What runs here for other machines, and what this daemon has running on each.
     programs: programs::Programs,
     followed: spawn::Followed,
+    lists: lists::Lists,
     /// Whether this daemon took over from an older one.
     took_over: AtomicBool,
     runs: Arc<Mutex<Runs>>,
@@ -108,6 +112,7 @@ impl Work {
             limits: Arc::default(),
             programs: programs::Programs::default(),
             followed: spawn::Followed::default(),
+            lists: lists::Lists::default(),
             took_over: AtomicBool::new(false),
             runs: Arc::default(),
             answers: Answers::start(),
@@ -306,22 +311,18 @@ impl Work {
             let file = file.clone();
             move |answering: Answering<T>| {
                 let cancel = Arc::clone(&answering.cancel);
-                let result =
-                    shared.upgrade().ok_or_else(failure::cancelled).and_then(
-                        |shared| match resolve(&shared, &file)? {
-                            Machine::This => {
-                                let content = &asked.content;
-                                here(&Here { shared: &shared, content, cancel: &cancel })
-                            }
-                            Machine::Linked(name) => {
-                                let (content, answer) = asked.of(&shared, &name, &cancel)?;
-                                read(content, answer).ok_or_else(|| {
-                                    let error = format!("{name} gave an answer that does not fit.");
-                                    failure::said("io_error", error)
-                                })
-                            }
-                        },
-                    );
+                let result = shared.upgrade().ok_or_else(failure::cancelled).and_then(|shared| {
+                    let machine = resolve(&shared, &file)?;
+                    if machine.is_this() {
+                        let content = &asked.content;
+                        return here(&Here { shared: &shared, content, cancel: &cancel });
+                    }
+                    let (content, answer) = asked.of(&shared, &machine.link, &cancel)?;
+                    read(content, answer).ok_or_else(|| {
+                        let error = format!("{} gave an answer that does not fit.", machine.name);
+                        failure::said("io_error", error)
+                    })
+                });
                 answering.with(result);
             }
         };
@@ -404,28 +405,42 @@ pub(crate) fn accept(stream: UnixStream, shared: &Arc<Shared>) {
     shared.work.connections.accept(shared, stream);
 }
 
-enum Machine {
-    This,
-    /// Another, by what its link is called.
-    Linked(String),
+/// The machine a file is on.
+struct Machine {
+    /// What the link to it is called. Empty for this one.
+    link: String,
+    /// The identity of its daemon.
+    daemon: String,
+    name: String,
+}
+
+impl Machine {
+    fn is_this(&self) -> bool {
+        self.link.is_empty()
+    }
 }
 
 /// The machine a file is on: the one with that identity, or else the one with that name.
 fn resolve(shared: &Shared, file: &FileRef) -> Result<Machine, IoFailure> {
     let this = shared.api.machine();
-    if this.source.is_some_and(|source| source.daemon == file.daemon) {
-        return Ok(Machine::This);
+    let source = this.source.unwrap_or_default();
+    let here =
+        || Machine { link: String::new(), daemon: source.daemon.clone(), name: this.name.clone() };
+    if source.daemon == file.daemon {
+        return Ok(here());
     }
     let linked = &shared.api.linked;
     if let Some(found) = linked.machine(&file.daemon).or_else(|| linked.named(&file.machine)) {
-        return Ok(Machine::Linked(found.peer.name));
+        let daemon = found.machine.source.map_or_else(|| file.daemon.clone(), |of| of.daemon);
+        return Ok(Machine { link: found.peer.name.clone(), daemon, name: found.peer.name });
     }
     // A daemon too old to share its panes is linked, and not among the machines above.
     if shared.peers.minor_of(&file.machine).is_some() {
-        return Ok(Machine::Linked(file.machine.clone()));
+        let (link, name) = (file.machine.clone(), file.machine.clone());
+        return Ok(Machine { link, daemon: file.daemon.clone(), name });
     }
     if !file.machine.is_empty() && file.machine == this.name {
-        return Ok(Machine::This);
+        return Ok(here());
     }
     let named = if file.machine.is_empty() { "The file's machine" } else { &file.machine };
     Err(failure::unreachable(format!("{named} is not connected.")))

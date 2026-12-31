@@ -6,7 +6,7 @@
 //! daemon is not the one that ran the program, or has not been back for as long as it keeps one.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use zeno_core::diagnostics::poison;
@@ -16,10 +16,11 @@ use zeno_daemon_proto::work_request::{Request, SpawnProgram};
 use zeno_daemon_proto::{WorkAnswer, WorkRequest};
 use zeno_lua::host::{IoFailure, OutputStream, Spawn, SpawnExit};
 
+use super::bell::Bell;
 use super::output::Pieces;
 use super::programs::unclaimed_after;
-use super::streams::{Cancel, Closed, Heard, Listener, Next, Stream};
-use super::{Held, Machine, REPEATS_WITHIN, Run, Work, call_within, failure, resolve};
+use super::streams::{Cancel, Closed, Heard, Next, Stream};
+use super::{Held, REPEATS_WITHIN, Run, Work, call_within, failure, resolve};
 use crate::clock;
 use crate::programs::{Reported, Reports};
 use crate::session::Shared;
@@ -105,35 +106,6 @@ struct Control {
     bell: Arc<Bell>,
 }
 
-/// Wakes the thread that follows a program.
-#[derive(Debug, Default)]
-struct Bell {
-    rung: Mutex<bool>,
-    rings: Condvar,
-}
-
-impl Bell {
-    fn ring(&self) {
-        *poison::lock(&self.rung, "work.bell") = true;
-        self.rings.notify_all();
-    }
-
-    /// Waits until it has been rung since the last wait.
-    fn wait(&self, most: Option<Duration>) {
-        let rung = poison::lock(&self.rung, "work.bell");
-        let mut rung = match most {
-            Some(most) => {
-                let waited = self.rings.wait_timeout_while(rung, most, |rung| !*rung);
-                waited.unwrap_or_else(PoisonError::into_inner).0
-            }
-            None => {
-                self.rings.wait_while(rung, |rung| !*rung).unwrap_or_else(PoisonError::into_inner)
-            }
-        };
-        *rung = false;
-    }
-}
-
 impl Work {
     /// Starts a program in `directory`, on its machine, as `zeno.spawn` does. `wake` is called
     /// when there is something to [`take`](Program::take), once until it is taken, on a thread
@@ -151,10 +123,7 @@ impl Work {
     ) -> Result<Program, IoFailure> {
         let reports = Arc::new(Reports::new(spawn, wake)?);
         let bell = Arc::new(Bell::default());
-        let ringing = || {
-            let bell = Arc::clone(&bell);
-            Arc::new(Cancel::telling(Listener::new(move || bell.ring())))
-        };
+        let ringing = || Arc::new(Cancel::telling(bell.ringer()));
         let control = Arc::new(Control { stopped: ringing(), dropped: ringing(), bell });
         let held = self
             .hold(run, [&control.stopped, &control.dropped].map(Arc::clone))
@@ -210,10 +179,7 @@ impl Follower {
         let exit = match self.shared.upgrade() {
             Some(shared) => match resolve(&shared, &self.directory) {
                 Ok(machine) => {
-                    let machine = match machine {
-                        Machine::This => String::new(),
-                        Machine::Linked(name) => name,
-                    };
+                    let machine = machine.link;
                     let followed = &shared.work.followed;
                     self.asked.number = followed.add(&machine);
                     let exit = self.exit_on(&shared, &machine);
@@ -287,8 +253,7 @@ impl Follower {
             return Came::Lost(failure::unreachable(error));
         };
         stream.outlives_connection();
-        let bell = Arc::clone(&self.control.bell);
-        stream.tell(Listener::new(move || bell.ring()));
+        stream.tell(self.control.bell.ringer());
         stream.end();
         let came = self.hear(&stream, named);
         if matches!(came, Came::Lost(_)) && stream.may_have_run() {
@@ -365,7 +330,7 @@ impl Follower {
                 }
                 _ => None,
             },
-            Heard::End | Heard::Answer(_) => None,
+            Heard::End | Heard::Answer(_) | Heard::ListAsk(_) => None,
         }
     }
 

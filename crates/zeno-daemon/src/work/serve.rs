@@ -8,7 +8,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 
 use zeno_core::diagnostics::poison;
 use zeno_daemon_proto::work_answer::{self, FileStatus, Found};
-use zeno_daemon_proto::work_request::{Request, SpawnProgram};
+use zeno_daemon_proto::work_request::Request;
 use zeno_daemon_proto::{WorkAnswer, WorkDone, WorkHello, WorkRequest};
 use zeno_lua::host::{
     EXEC_WORKERS, FileStat, IoFailure, MAX_EXEC_STDIN_BYTES, MAX_FILE_BYTES, WriteFile,
@@ -73,7 +73,17 @@ impl Desk {
     pub(super) fn serve(&self, stream: Stream, request: WorkRequest) {
         let Some(shared) = self.shared.upgrade() else { return stream.refuse() };
         let kind = match request.request {
-            Some(Request::SpawnProgram(asked)) => return self.spawn(shared, stream, asked),
+            Some(Request::SpawnProgram(asked)) => {
+                let instance = self.instance;
+                return self.keep("work-program", stream, move |asker, stream| {
+                    shared.work.programs.serve(&shared, asker, instance, &asked, stream);
+                });
+            }
+            Some(Request::OpenList(asked)) => {
+                return self.keep("work-list", stream, move |asker, stream| {
+                    shared.work.lists.serve(asker, asked, stream);
+                });
+            }
             Some(Request::RunProgram(_)) => Kind::Program,
             _ => Kind::File,
         };
@@ -89,13 +99,19 @@ impl Desk {
         }
     }
 
-    fn spawn(&self, shared: Arc<Shared>, stream: Stream, program: SpawnProgram) {
+    /// Does what goes on until its asker has had enough, so no connection waits for it to finish.
+    fn keep(
+        &self,
+        name: &str,
+        stream: Stream,
+        serve: impl FnOnce(&Arc<str>, Stream) + Send + 'static,
+    ) {
         stream.outlives_connection();
-        let (asker, instance) = (Arc::clone(&self.asker), self.instance);
-        let thread = std::thread::Builder::new().name("work-program".into());
+        let asker = Arc::clone(&self.asker);
+        let thread = std::thread::Builder::new().name(name.into());
         let started = super::start(thread, stream, move |stream| {
             if let Ok(Some(_)) = request_of(&stream, 0) {
-                shared.work.programs.serve(&shared, &asker, instance, &program, stream);
+                serve(&asker, stream);
             }
         });
         if let Err((stream, _)) = started {
@@ -182,8 +198,8 @@ fn done(request: Option<Request>, content: &[u8]) -> (Vec<u8>, WorkAnswer) {
                 work_answer::Answer::FileStatus(FileStatus { found: found.as_ref().map(to_wire) });
             (nothing(), WorkAnswer { answer: Some(status) })
         }),
-        // Those of programs were taken out before.
-        Some(Request::RunProgram(_) | Request::SpawnProgram(_)) | None => {
+        // The first three were taken out before.
+        Some(Request::RunProgram(_) | Request::SpawnProgram(_) | Request::OpenList(_)) | None => {
             let error = "This Zeno is too old to do that.".to_string();
             Err(failure::said("io_error", error))
         }

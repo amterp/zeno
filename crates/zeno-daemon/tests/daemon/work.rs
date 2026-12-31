@@ -31,7 +31,7 @@ fn patience(milliseconds: &str) -> (&str, &str) {
 
 /// What becomes of a frame on its way to the far daemon, or back.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Fate {
+pub(crate) enum Fate {
     Passes,
     /// It is lost, and both daemons lose the connection.
     Cut,
@@ -43,7 +43,7 @@ type Rule = Box<dyn FnMut(bool, &Frame) -> Fate + Send>;
 
 /// Passes everything on, but for frames of WORK connections that a rule says otherwise of.
 #[derive(Default)]
-struct Middle {
+pub(crate) struct Middle {
     rule: Mutex<Option<Rule>>,
     /// How many WORK connections were made.
     connections: Mutex<usize>,
@@ -52,7 +52,7 @@ struct Middle {
 impl Middle {
     /// Has `rule` judge each frame from now on. It is told whether the frame goes to the far
     /// daemon.
-    fn judge(&self, rule: impl FnMut(bool, &Frame) -> Fate + Send + 'static) {
+    pub(crate) fn judge(&self, rule: impl FnMut(bool, &Frame) -> Fate + Send + 'static) {
         *self.rule.lock().unwrap() = Some(Box::new(rule));
     }
 
@@ -128,7 +128,7 @@ impl Pump for Shared {
 }
 
 /// A daemon's test door for work.
-struct Door {
+pub(crate) struct Door {
     calls: UnixStream,
     answers: BufReader<UnixStream>,
     last: u64,
@@ -143,7 +143,7 @@ impl Door {
         Door { calls, answers, last: 0 }
     }
 
-    fn send(&mut self, call: &str, machine: &str, path: &Path, more: &Json) -> u64 {
+    pub(crate) fn send(&mut self, call: &str, machine: &str, path: &Path, more: &Json) -> u64 {
         self.last += 1;
         let mut asked = json!({
             "id": self.last, "call": call, "daemon": machine, "path": path, "run": 1,
@@ -155,11 +155,11 @@ impl Door {
         self.last
     }
 
-    fn say(&mut self, call: &Json) {
+    pub(crate) fn say(&mut self, call: &Json) {
         writeln!(self.calls, "{call}").unwrap();
     }
 
-    fn answer(&mut self) -> Json {
+    pub(crate) fn answer(&mut self) -> Json {
         let mut line = String::new();
         self.answers.read_line(&mut line).expect("an answer from the test's socket for work");
         serde_json::from_str(&line).expect("an answer as JSON")
@@ -179,18 +179,18 @@ fn reason(answer: &Json) -> &str {
 }
 
 /// Two linked daemons.
-struct Machines {
-    ssh: Ssh,
-    middle: Arc<Middle>,
+pub(crate) struct Machines {
+    pub(crate) ssh: Ssh,
+    pub(crate) middle: Arc<Middle>,
     _relay: Relay,
     _control: Control,
-    near: Door,
-    near_machine: String,
-    far_machine: String,
+    pub(crate) near: Door,
+    pub(crate) near_machine: String,
+    pub(crate) far_machine: String,
 }
 
 impl Machines {
-    fn start() -> Machines {
+    pub(crate) fn start() -> Machines {
         Machines::start_with(&[], &[])
     }
 
@@ -254,8 +254,23 @@ impl Machines {
         while self.near.answer()["id"] != crossing {}
     }
 
-    fn file(&self, name: &str) -> PathBuf {
+    pub(crate) fn file(&self, name: &str) -> PathBuf {
         self.ssh.far.root().join(name)
+    }
+
+    /// Has a new daemon take over from the far one.
+    pub(crate) fn replace_far(&mut self) {
+        let answer = self.ssh.far.replace(None);
+        assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    }
+
+    /// Ends the far daemon and starts another in its place.
+    pub(crate) fn restart_far(&mut self) {
+        let far = &mut self.ssh.far;
+        // SAFETY: it signals the daemon that this test started and still holds.
+        unsafe { libc::kill(far.pid().cast_signed(), libc::SIGTERM) };
+        far.wait_for_exit();
+        far.restart();
     }
 
     fn logins_for_work(&self) -> usize {
@@ -911,14 +926,9 @@ fn a_program_hears_that_its_machines_daemon_was_replaced_or_restarted() {
         let mut machines = Machines::start();
         let under_way = UnderWay::begin(&mut machines, "echo up; exec sleep 60");
         if expected == "handoff" {
-            let answer = machines.ssh.far.replace(None);
-            assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+            machines.replace_far();
         } else {
-            let far = &mut machines.ssh.far;
-            // SAFETY: it signals the daemon that this test started and still holds.
-            unsafe { libc::kill(far.pid().cast_signed(), libc::SIGTERM) };
-            far.wait_for_exit();
-            far.restart();
+            machines.restart_far();
         }
         let _logs = LogsOnFailure(&[&machines.ssh.near, &machines.ssh.far]);
         let (lines, exit) = under_way.ends(&mut machines.near);

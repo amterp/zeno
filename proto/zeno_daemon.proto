@@ -121,6 +121,8 @@ message WorkFrame {
     WorkAnswer answer = 7;
     WorkClose close = 8;
     WorkGoodbye goodbye = 9;
+    // From the one that opened the stream, for an OpenList.
+    WorkListAsk list_ask = 10;
   }
 }
 
@@ -160,6 +162,7 @@ message WorkRequest {
     StatFile stat_file = 3;
     RunProgram run_program = 4;
     SpawnProgram spawn_program = 5;
+    OpenList open_list = 6;
   }
 
   // Answered with the content as data, then `done`.
@@ -218,6 +221,19 @@ message WorkRequest {
     // How much of the output, as sent, reached the asker on earlier connections.
     uint64 taken_bytes = 7;
   }
+
+  // Keeps a list of a directory's entries or of a file's lines until the stream is closed. What is
+  // wanted of it comes as WorkListAsk after the end of the request. Each ask is answered with a
+  // WorkList as data, then `list_shown`. One for the screen is answered again when what it shows
+  // changes, until there is a newer one, and one that a newer one overtook may get no answer.
+  message OpenList {
+    string path = 1;
+    // The lines of a file. Otherwise the entries of a directory.
+    bool lines = 2;
+    // What ListShown said last on an earlier connection.
+    uint64 generation = 3;
+    bytes mark = 4;
+  }
 }
 
 message WorkAnswer {
@@ -228,6 +244,7 @@ message WorkAnswer {
     ProgramStarted program_started = 4;
     ProgramResult program_result = 5;
     ProgramExited program_exited = 6;
+    ListShown list_shown = 7;
   }
 
   message FileStatus {
@@ -267,6 +284,70 @@ message WorkAnswer {
     // empty.
     string reason = 3;
     string error = 4;
+  }
+
+  message ListShown {
+    // The number of the ask.
+    uint64 number = 1;
+    // Everything was read. Until then the counts are what there is so far.
+    bool ready = 2;
+    // How many items there are, and how many hold the filter.
+    uint64 total = 3;
+    uint64 matching = 4;
+    // The position of the first item sent, among those that hold the filter.
+    uint64 from = 5;
+    // Where the item is that `around` named, or would be.
+    optional uint64 at = 6;
+    bool at_is_exact = 7;
+    // Changes when the numbers of the lines stop meaning what they did.
+    uint64 generation = 8;
+    // For the daemon that sent it: which file the lines are of.
+    bytes mark = 9;
+    // Why there are none.
+    optional WorkFailure failure = 10;
+  }
+}
+
+message WorkListAsk {
+  // Each ask has a higher one than those before it. 0 asks for nothing but what `reload` says.
+  uint64 number = 1;
+  // Text that the items are to hold, in whatever case.
+  string filter = 2;
+  uint32 count = 3;
+  // Which items, by position among those that hold the filter.
+  oneof from {
+    uint64 index = 4;
+    // Those on both sides of it, or of where it would be.
+    Key around = 5;
+    // The last ones.
+    bool end = 6;
+  }
+  // It is answered once, and the screen goes on showing what it did.
+  bool beside_screen = 7;
+  // The file is looked at again.
+  bool reload = 8;
+
+  message Key {
+    int64 line = 1;
+    string path = 2;
+    bool is_directory = 3;
+  }
+}
+
+message WorkList {
+  repeated Item items = 1;
+
+  message Item {
+    // An entry's name, or a line.
+    string text = 1;
+    // An entry's: `file`, `directory`, `symlink` for one that leads nowhere, or `other`.
+    string kind = 2;
+    optional uint64 size_bytes = 3;
+    optional uint64 modified_at_ms = 4;
+    // A line's, from 1.
+    int64 number = 5;
+    // The line is longer than `text`.
+    bool cut = 6;
   }
 }
 

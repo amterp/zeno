@@ -8,7 +8,7 @@ use zeno_lua::host::{FileStat, IoFailure, MAX_FILE_BYTES, WriteFile, expand_home
 
 use crate::test_hold;
 
-fn checked_path(path: &str, home: &str) -> Result<PathBuf, IoFailure> {
+pub(crate) fn checked_path(path: &str, home: &str) -> Result<PathBuf, IoFailure> {
     if path.is_empty() || path.contains('\0') {
         return Err(IoFailure::new("invalid_path"));
     }

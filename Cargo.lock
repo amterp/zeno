@@ -1400,6 +1400,7 @@ dependencies = [
  "mimalloc",
  "prost",
  "prost-reflect",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
