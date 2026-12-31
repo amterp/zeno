@@ -844,6 +844,16 @@ impl Session {
         self.types.max_panes = most;
     }
 
+    /// Has the keys of these panes' types wait until [`Session::set_plugin_types`] starts their code
+    /// again.
+    pub(crate) fn pause_types_of(&self, panes: &[String]) {
+        for pane in self.panes.iter().filter(|pane| panes.contains(&pane.record.pane)) {
+            if let Some(view) = &pane.view {
+                view.pause_running();
+            }
+        }
+    }
+
     /// Takes the types the plugins define now, gives the open panes their keys, and starts the
     /// code of each one whose type came, changed or went.
     pub(crate) fn set_plugin_types(&mut self, found: Vec<PluginType>) {
@@ -859,7 +869,7 @@ impl Session {
                 continue;
             };
             let code_of = |types: &Types| types.code_for(view.identity(), content);
-            let waited = before.awaits(view.identity());
+            let waited = before.awaits(view.identity()) || view.is_paused();
             if !waited && is_same_code(&code_of(&before), &code_of(&self.types)) {
                 self.describe_type(index);
             } else {

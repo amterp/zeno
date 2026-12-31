@@ -108,6 +108,9 @@ pub trait Host: Send + Sync {
     fn pane_items(&self, _asked: zeno_api::ListPaneItems) -> Result<Json, Reason> {
         Err(Reason::NoPane)
     }
+    /// Has what is pressed in these panes, whose code makes way for what their plugin loads next,
+    /// wait for the code that is started then.
+    fn pause_panes(&self, _panes: &[String]) {}
     /// Runs a method in a pane that follows another, and tells nobody how it ended. A newer call for
     /// the pane replaces one that has not begun. The reason is why it was dropped at once.
     fn call_latest(&self, _call: LatestCall) -> Result<(), Reason> {

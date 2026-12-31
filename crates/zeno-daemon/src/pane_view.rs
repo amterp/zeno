@@ -589,9 +589,21 @@ impl View {
     /// Stops the running code, as [`View::stop`] does, for a start that is to follow. The type's
     /// keys wait for it.
     pub(crate) fn pause(&self) {
+        self.held().pause();
+    }
+
+    /// Pauses only code that runs: nothing is sure to start what is stopped or did not start.
+    pub(crate) fn pause_running(&self) {
         let mut held = self.held();
-        held.stop();
-        held.waiting.get_or_insert_default();
+        if held.code.is_some() {
+            held.pause();
+        }
+    }
+
+    /// Whether the type's keys wait for code that has still to start.
+    pub(crate) fn is_paused(&self) -> bool {
+        let held = self.held();
+        held.code.is_none() && held.waiting.is_some()
     }
 
     /// Runs a method of the type, and gives its id. `answered` gets its end, whatever becomes of
@@ -853,6 +865,11 @@ impl Held {
             ..Row::dim(said)
         });
         self.drawing.set_notice(said);
+    }
+
+    fn pause(&mut self) {
+        self.stop();
+        self.waiting.get_or_insert_default();
     }
 
     fn stop(&mut self) {

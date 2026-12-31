@@ -1817,8 +1817,13 @@ impl Runtime {
     /// again once the types of what comes next are read, and until then no old code may run on the
     /// old store.
     fn retire_panes(&self, plugin: &Shared) {
-        plugin.gate.leave_behind();
         let of_it = |pane: &Arc<Shared>| pane.identity() == plugin.identity();
+        let panes: Vec<_> = self.env.panes().into_iter().filter(of_it).collect();
+        let ids = panes.iter().filter_map(|state| Some(state.pane()?.pane.clone()));
+        // Before their code stops, or a key pressed in between would reach nobody.
+        self.env.host().pause_panes(&ids.collect::<Vec<_>>());
+        plugin.gate.leave_behind();
+        // Read again: a pane may have started its code meanwhile.
         for pane in self.env.panes().into_iter().filter(of_it) {
             pane.gate.leave_behind();
             self.post(pane.state_id(), Lane::Input, Task::Pane(Told::Closing));

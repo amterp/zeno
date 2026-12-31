@@ -335,6 +335,15 @@ impl Host for DaemonHost {
         }
     }
 
+    fn pause_panes(&self, panes: &[String]) {
+        if panes.is_empty() {
+            return;
+        }
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().pause_types_of(panes);
+        }
+    }
+
     fn call_latest(&self, call: zeno_lua::host::LatestCall) -> Result<(), zeno_verbs::Reason> {
         let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
         let zeno_lua::host::LatestCall { pane, method, args, caller, through } = call;
