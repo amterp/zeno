@@ -1374,7 +1374,10 @@ impl OnGrid {
     pub(crate) fn settle(&self, settled: &Settled) {
         match self {
             OnGrid::Program(io) => io.settle(settled),
-            OnGrid::Rows { screen, .. } => drop(screen.settle_screen(settled)),
+            OnGrid::Rows { screen, view } => {
+                let _ = screen.settle_screen(settled);
+                view.theme_changed(screen);
+            }
         }
     }
 }

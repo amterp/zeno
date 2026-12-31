@@ -369,6 +369,9 @@ terminal output, and the app receives the same bytes as from any terminal.
 - It takes character widths from libghostty, so that the two cannot disagree.
 - It colors a highlighted row by erasing with a background color. Padding with spaces put 40 spaces
   into every copied line.
+- The highlight is the theme's background with 16% of its text color mixed in, and the text keeps its
+  own colors. Black on the theme's white would leave some colored text unreadable in every theme
+  that Zeno ships.
 - On a resize it lays the last pieces out at the new size at once, and then the type draws again.
 - It puts the terminal's cursor in the input that has the keys, which is where macOS places an input
   method's window.

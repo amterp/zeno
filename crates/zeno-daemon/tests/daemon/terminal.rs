@@ -19,7 +19,7 @@ fn running(name: &str, tab: &str, command: String) -> proto::pane_request::Creat
     }
 }
 
-fn set_palette(background: u32, scheme: proto::ColorScheme) -> proto::request::Service {
+pub(crate) fn set_palette(background: u32, scheme: proto::ColorScheme) -> proto::request::Service {
     session(session_request::Request::SetPalette(proto::SetPalette {
         palette: Some(proto::Palette {
             entries: Vec::new(),

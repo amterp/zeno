@@ -13,6 +13,7 @@ use zeno_rows::{
     Color, Frame, Laid, LaidRow, ListSource, NamedColor, Part, Placed, Row, Size, Span, Style,
     Under,
 };
+use zeno_vt::Rgb;
 
 use crate::pane_screen::PaneScreen;
 use crate::pty::Grid;
@@ -26,7 +27,8 @@ const BEGIN: &str = "\x1b[?1049h\x1b[?7l\x1b[?2027h\x1b[?25l";
 /// Around a frame, so that a surface shows all of it at once (mode 2026).
 const FRAME: (&str, &str) = ("\x1b[?2026h", "\x1b[?2026l");
 
-/// The highlight of a list's selected item, where its spans have no color of their own.
+/// The highlight of a list's selected item in a terminal nobody has given a theme, where the item's
+/// spans have no color of their own. [`Screen::highlight`] is the background in any other.
 const SELECTED: Style = Style {
     fg: Some(Color::Theme { named: NamedColor::Black, bright: false }),
     bg: Some(Color::Theme { named: NamedColor::White, bright: false }),
@@ -38,9 +40,10 @@ const SELECTED: Style = Style {
 /// it has ended.
 const LINK_BYTES: usize = 2000;
 
-/// A row as terminal output, from the daemon whose identity is `daemon`.
-fn encoded(row: &LaidRow, daemon: &str) -> String {
-    let base = if row.selected { SELECTED } else { Style::default() };
+/// A row as terminal output, from the daemon whose identity is `daemon`. `selected` is the style of
+/// a highlighted one.
+fn encoded(row: &LaidRow, daemon: &str, selected: Style) -> String {
+    let base = if row.selected { selected } else { Style::default() };
     // Erased before it is written: erasing after a full row would take its last cell. It erases
     // in the color of the highlight, which reaches the edge without spaces for a copy to pick up.
     let mut encoded = format!("{}\x1b[2K", sequence(base));
@@ -138,6 +141,8 @@ pub(crate) struct Drawing {
     shown: Vec<String>,
     /// The row and the column where the cursor was last put, from 0, when it shows.
     cursor: Option<(u16, u16)>,
+    /// The background of a selected item, in a terminal that has a theme.
+    highlight: Option<Rgb>,
     begun: bool,
 }
 
@@ -213,6 +218,14 @@ impl Drawing {
         self.draw_locked(&mut screen, pane.grid());
     }
 
+    /// Sends the rows whose colors come from the theme, once the terminal has another one.
+    pub(crate) fn theme_changed(&mut self, pane: &PaneScreen) {
+        // Before the first draw the terminal may show the rows of an earlier daemon, which stay.
+        if self.begun {
+            self.draw(pane);
+        }
+    }
+
     /// Lays the rows out again at a size the terminal has just taken, whatever it then shows.
     pub(crate) fn redraw_locked(&mut self, screen: &mut Screen, grid: Grid) {
         self.shown.clear();
@@ -220,6 +233,7 @@ impl Drawing {
     }
 
     fn draw_locked(&mut self, screen: &mut Screen, grid: Grid) {
+        self.highlight = screen.highlight();
         let output = self.output(grid);
         if output.is_empty() {
             return;
@@ -238,6 +252,14 @@ impl Drawing {
         }
     }
 
+    /// The style of a selected item's rows.
+    fn selected(&self) -> Style {
+        self.highlight.map_or(SELECTED, |Rgb { r, g, b }| Style {
+            bg: Some(Color::Rgb(r, g, b)),
+            ..Style::default()
+        })
+    }
+
     /// The terminal output that puts the frame on the screen, which is empty when it is there.
     fn output(&mut self, grid: Grid) -> String {
         let size = Size::from(grid);
@@ -246,7 +268,9 @@ impl Drawing {
         let above = rows.len() - notice.len();
         rows.splice(above.., notice);
         cursor = cursor.filter(|(row, _)| usize::from(*row) < above);
-        let wanted: Vec<String> = rows.iter().map(|row| encoded(row, &self.daemon)).collect();
+        let selected = self.selected();
+        let wanted: Vec<String> =
+            rows.iter().map(|row| encoded(row, &self.daemon, selected)).collect();
 
         let mut output = String::new();
         for (index, row) in wanted.iter().enumerate() {
@@ -373,6 +397,20 @@ mod tests {
         assert!(drawing.output(GRID).contains("\x1b[0;30;47m\x1b[2K\x1b[0;30;47mabcd\x1b[6G"));
         drawing.redraw_locked(&mut screen, GRID);
         assert_eq!(shown(&screen), ["abcd 9", "     9", ""]);
+    }
+
+    #[test]
+    fn a_theme_gives_the_highlight_its_background_and_leaves_the_text_its_color() {
+        let mut screen = Screen::for_tests(GRID);
+        let mut drawing = Drawing::default();
+        let row = LaidRow { selected: true, ..LaidRow::default() };
+        drawing.highlight = screen.highlight();
+        assert_eq!(drawing.highlight, None, "no app has said which theme it has");
+        assert_eq!(encoded(&row, "", drawing.selected()), "\x1b[0;30;47m\x1b[2K");
+
+        screen.set_theme_for_tests(0xc0_ca_f5, 0x1a_1b_26);
+        drawing.draw_locked(&mut screen, GRID);
+        assert_eq!(encoded(&row, "", drawing.selected()), "\x1b[0;48;2;53;55;71m\x1b[2K");
     }
 
     #[test]

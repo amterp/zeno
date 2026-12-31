@@ -10,11 +10,13 @@ use proto::connection;
 use proto::input_event::{self, Input as Event};
 use proto::pane_request::{self, Create};
 use zeno_core::input::Key;
+use zeno_vt::FormatOptions;
 
 use crate::api_driving::refused_as;
 use crate::pane_types::TYPES;
 use crate::persistence::record;
 use crate::support::*;
+use crate::terminal::set_palette;
 
 /// A cell's height where no surface has said one.
 const CELL_PX: f64 = 16.0;
@@ -129,6 +131,23 @@ fn keys_clicks_and_the_wheel_reach_a_list() {
     list.give(Event::Focus(input_event::Focus { focused: false }));
     list.give(Event::Focus(input_event::Focus { focused: true }));
     list.until("focused 1\n");
+}
+
+#[test]
+fn a_new_theme_changes_the_highlight_of_the_selected_item() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut list = Listed::made(&daemon);
+    let mut stream = attached(&daemon, "list", false);
+    let mut surface = Surface::new(80, 24);
+    let mut until_highlight = |list: &mut Listed, back: u32, scheme, color: &str| {
+        expect(&mut list.control, set_palette(back, scheme), Outcome::Done);
+        surface.follow(&mut stream, "the highlight", true, |surface| {
+            String::from_utf8_lossy(&surface.terminal.format(FormatOptions::vt())).contains(color)
+        });
+    };
+    // 16% of the way to the white text.
+    until_highlight(&mut list, 0, proto::ColorScheme::Dark, "48;2;41;41;41");
+    until_highlight(&mut list, 0x0064_6464, proto::ColorScheme::Dark, "48;2;125;125;125");
 }
 
 #[test]

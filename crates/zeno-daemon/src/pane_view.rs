@@ -803,6 +803,11 @@ impl View {
         attached
     }
 
+    /// Draws again what has its colors from the theme.
+    pub(crate) fn theme_changed(&self, screen: &PaneScreen) {
+        self.held().drawing.theme_changed(screen);
+    }
+
     pub(crate) fn resize(&self, screen: &PaneScreen, grid: Grid) {
         let mut held = self.held();
         if grid == screen.grid() {
