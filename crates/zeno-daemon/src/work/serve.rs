@@ -158,7 +158,7 @@ fn carry_out(shared: &Shared, stream: Stream, request: WorkRequest, place: &Plac
     let (content, answered) = match request.request {
         Some(Request::RunProgram(asked)) => exec::serve(shared, &stream, asked, content)
             .unwrap_or_else(|why| (Vec::new(), failed(why))),
-        request => done(request, &content),
+        request => done(request, &content, &|| !stream.is_closed()),
     };
     drop(running);
     if stream.send(&content, None, &Cancel::default()).is_ok() {
@@ -176,7 +176,11 @@ pub(super) fn failed(why: IoFailure) -> WorkAnswer {
 }
 
 /// Does what was asked. Gives the content to send back and the answer that follows it.
-fn done(request: Option<Request>, content: &[u8]) -> (Vec<u8>, WorkAnswer) {
+fn done(
+    request: Option<Request>,
+    content: &[u8],
+    still_wanted: &dyn Fn() -> bool,
+) -> (Vec<u8>, WorkAnswer) {
     let home = home();
     let nothing = Vec::new;
     let done = || WorkAnswer { answer: Some(work_answer::Answer::Done(WorkDone {})) };
@@ -191,7 +195,8 @@ fn done(request: Option<Request>, content: &[u8]) -> (Vec<u8>, WorkAnswer) {
                 append: asked.append,
                 create_parents: asked.create_parents,
             };
-            files::write(&asked.path, &home, content, options).map(|()| (nothing(), done()))
+            files::write(&asked.path, &home, content, options, still_wanted)
+                .map(|()| (nothing(), done()))
         }
         Some(Request::StatFile(asked)) => files::stat(&asked.path, &home).map(|found| {
             let status =

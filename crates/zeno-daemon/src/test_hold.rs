@@ -47,9 +47,9 @@ pub(crate) fn hold_first(hold: &Path) {
     if !cfg!(debug_assertions) {
         return;
     }
-    let held = hold.with_extension("held");
-    if std::fs::rename(hold, &held).is_ok() {
-        wait_for_removal(&held);
+    let reached = hold.with_extension("held");
+    if std::fs::rename(hold, &reached).is_ok() {
+        wait_for_removal(&reached);
     }
 }
 

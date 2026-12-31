@@ -460,11 +460,11 @@ fn newer_write_stays(
     until_unwanted: impl FnOnce(&mut Door, u64),
 ) {
     let path = machines.file("file");
-    let (hold, held) = (path.with_added_extension("hold"), path.with_added_extension("held"));
+    let (hold, reached) = (path.with_added_extension("hold"), path.with_added_extension("held"));
     let near = &mut machines.near;
     fs::write(&hold, "").unwrap();
     let older = near.send("write", machine, &path, &json!({ "content": "older" }));
-    until_some("the older write to be held", || held.exists().then_some(()));
+    until_some("the older write to be held", || reached.exists().then_some(()));
     until_unwanted(near, older);
 
     let newer = near.send("write", machine, &path, &json!({ "content": "newer" }));
@@ -473,7 +473,7 @@ fn newer_write_stays(
     while !path.exists() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(5));
     }
-    fs::remove_file(&held).unwrap();
+    fs::remove_file(&reached).unwrap();
     let answer = near.answer();
     assert_eq!(answer["id"], newer);
     written(&answer);

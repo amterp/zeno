@@ -6,6 +6,7 @@ use std::time::UNIX_EPOCH;
 
 use zeno_lua::host::{FileStat, IoFailure, MAX_FILE_BYTES, WriteFile, expand_home};
 
+use super::write_turns::Turn;
 use crate::test_hold;
 
 pub(crate) fn checked_path(path: &str, home: &str) -> Result<PathBuf, IoFailure> {
@@ -46,16 +47,19 @@ pub(crate) fn read(path: &str, home: &str, max_bytes: usize) -> Result<Vec<u8>, 
     Ok(content)
 }
 
+/// Writes the file once every earlier write to it has ended, if it is `still_wanted` then.
 pub(crate) fn write(
     path: &str,
     home: &str,
     content: &[u8],
     options: WriteFile,
+    still_wanted: &dyn Fn() -> bool,
 ) -> Result<(), IoFailure> {
     if content.len() > MAX_FILE_BYTES {
         return Err(IoFailure::new("too_large"));
     }
     let path = checked_path(path, home)?;
+    let _turn = Turn::wait_for(&path, still_wanted).ok_or_else(|| IoFailure::new("cancelled"))?;
     let directory =
         path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mode = match path.symlink_metadata() {

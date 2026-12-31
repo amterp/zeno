@@ -203,7 +203,7 @@ impl Host for DaemonHost {
     }
 
     fn write_file(&self, path: &str, content: &[u8], options: WriteFile) -> Result<(), IoFailure> {
-        aside(|| super::files::write(path, &self.machine.home, content, options))
+        aside(|| super::files::write(path, &self.machine.home, content, options, &|| true))
     }
 
     fn stat_file(&self, path: &str) -> Result<Option<FileStat>, IoFailure> {

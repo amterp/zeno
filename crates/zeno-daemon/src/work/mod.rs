@@ -180,7 +180,10 @@ impl Work {
             run,
             file,
             asked,
-            move |here| files::write(&path, &serve::home(), here.content, options),
+            move |here| {
+                let still_wanted = || !here.cancel.is_cancelled();
+                files::write(&path, &serve::home(), here.content, options, &still_wanted)
+            },
             |_, answer| matches!(answer, work_answer::Answer::Done(_)).then_some(()),
             done,
         )
