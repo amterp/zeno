@@ -893,6 +893,7 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
             env: env.clone().into_iter().collect(),
         }),
         Intent::New {
+            pane,
             machine,
             run,
             directory,
@@ -908,6 +909,7 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
         } => {
             let p = placement.as_ref();
             verb_try::Verb::New(verb_try::New {
+                pane: pane.clone(),
                 run: run.clone(),
                 directory: directory.clone(),
                 env: env.clone().into_iter().collect(),
@@ -1183,6 +1185,7 @@ fn new_intent_in(new: verb_try::New, guards: Guards) -> Option<Intent> {
     };
     let placed = !placement.is_empty();
     Some(Intent::New {
+        pane: new.pane,
         machine: placed.then_some(new.machine).flatten(),
         run: new.run,
         directory: new.directory,
@@ -1444,60 +1447,7 @@ mod tests {
     }
 
     #[test]
-    fn a_verb_crosses_a_link_with_its_members_renamed_and_its_panes_as_they_are() {
-        let wake = |member: &str, group: &str| Intent::Ring {
-            member: member.into(),
-            group: group.into(),
-            guards: Guards::default(),
-        };
-        assert_eq!(crossed(&wake("otter@devenv", "review")), Some(wake("otter", "review@laptop")));
-
-        let compact = Intent::Compact {
-            pane: "p1".into(),
-            focus: Some("the plan".into()),
-            then: Some("carry on".into()),
-            guards: Guards { unless: vec![Unless::Holding], ..Guards::default() },
-        };
-        assert_eq!(crossed(&compact), Some(compact));
-
-        let restart = Intent::Restart {
-            pane: "p1".into(),
-            env: BTreeMap::from([("DEBUG".to_string(), "1".to_string())]),
-            guards: Guards::default(),
-        };
-        assert_eq!(crossed(&restart), Some(restart));
-
-        // The machine is who the try is sent to, and is not said again inside it.
-        let new = |machine: Option<&str>| Intent::New {
-            typed: NewPaneType::read(Some("files.browser".into()), r#"{"root":"/"}"#).unwrap(),
-            show_in_sidebar: None,
-            machine: machine.map(str::to_string),
-            run: Some("echo 'a b'".into()),
-            directory: Some("/tmp".into()),
-            env: BTreeMap::from([("DEBUG".to_string(), "1".to_string())]),
-            name: Some("reviewer".into()),
-            helper_of: Some("p1".into()),
-            hidden: true,
-            quiet: Some(false),
-            placement: None,
-            guards: Guards::default(),
-        };
-        assert_eq!(crossed(&new(Some("devenv"))), Some(new(None)));
-
-        let reopen = |machine: Option<&str>, focus| Intent::Reopen {
-            pane: "p1".into(),
-            machine: machine.map(str::to_string),
-            focus,
-            guards: Guards::default(),
-        };
-        assert_eq!(crossed(&reopen(Some("devenv"), false)), Some(reopen(None, false)));
-        assert_eq!(crossed(&reopen(Some("box"), true)), Some(reopen(Some("box"), true)));
-
-        for whom in [Adoptees::Pane("p1".into()), Adoptees::HelpersOf("p2".into())] {
-            let adopt = Intent::Adopt { whom, parent: "p3".into(), guards: Guards::default() };
-            assert_eq!(crossed(&adopt), Some(adopt));
-        }
-
+    fn a_canvas_verb_crosses_a_link_as_it_is() {
         let document = |kind, bytes: &[u8]| CanvasDocument {
             kind,
             bytes: bytes.to_vec(),
@@ -1525,6 +1475,63 @@ mod tests {
                 guards: Guards::default(),
             };
             assert_eq!(crossed(&write), Some(write));
+        }
+    }
+
+    #[test]
+    fn a_verb_crosses_a_link_with_its_members_renamed_and_its_panes_as_they_are() {
+        let wake = |member: &str, group: &str| Intent::Ring {
+            member: member.into(),
+            group: group.into(),
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&wake("otter@devenv", "review")), Some(wake("otter", "review@laptop")));
+
+        let compact = Intent::Compact {
+            pane: "p1".into(),
+            focus: Some("the plan".into()),
+            then: Some("carry on".into()),
+            guards: Guards { unless: vec![Unless::Holding], ..Guards::default() },
+        };
+        assert_eq!(crossed(&compact), Some(compact));
+
+        let restart = Intent::Restart {
+            pane: "p1".into(),
+            env: BTreeMap::from([("DEBUG".to_string(), "1".to_string())]),
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&restart), Some(restart));
+
+        // The machine is who the try is sent to, and is not said again inside it.
+        let new = |machine: Option<&str>| Intent::New {
+            pane: Some("p2".into()),
+            typed: NewPaneType::read(Some("files.browser".into()), r#"{"root":"/"}"#).unwrap(),
+            show_in_sidebar: None,
+            machine: machine.map(str::to_string),
+            run: Some("echo 'a b'".into()),
+            directory: Some("/tmp".into()),
+            env: BTreeMap::from([("DEBUG".to_string(), "1".to_string())]),
+            name: Some("reviewer".into()),
+            helper_of: Some("p1".into()),
+            hidden: true,
+            quiet: Some(false),
+            placement: None,
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&new(Some("devenv"))), Some(new(None)));
+
+        let reopen = |machine: Option<&str>, focus| Intent::Reopen {
+            pane: "p1".into(),
+            machine: machine.map(str::to_string),
+            focus,
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&reopen(Some("devenv"), false)), Some(reopen(None, false)));
+        assert_eq!(crossed(&reopen(Some("box"), true)), Some(reopen(Some("box"), true)));
+
+        for whom in [Adoptees::Pane("p1".into()), Adoptees::HelpersOf("p2".into())] {
+            let adopt = Intent::Adopt { whom, parent: "p3".into(), guards: Guards::default() };
+            assert_eq!(crossed(&adopt), Some(adopt));
         }
 
         let post = |about: &str, to: &str, group: &str| Intent::Post {

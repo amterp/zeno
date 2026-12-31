@@ -375,6 +375,7 @@ fn a_new_pane_is_asked_for_once_and_its_ending_names_the_pane_it_made() {
     assert_eq!(
         asked(&bench),
         [Intent::New {
+            pane: None,
             typed: NewPaneType::default(),
             show_in_sidebar: None,
             machine: Some("devenv".into()),
@@ -1242,6 +1243,7 @@ end)
     assert_eq!(
         intents[3],
         Intent::New {
+            pane: None,
             typed: NewPaneType::default(),
             show_in_sidebar: None,
             machine: None,
@@ -1274,6 +1276,7 @@ end)
     assert_eq!(
         intents[4],
         Intent::New {
+            pane: None,
             typed: NewPaneType::default(),
             show_in_sidebar: None,
             machine: None,

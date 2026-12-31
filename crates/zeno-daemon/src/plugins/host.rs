@@ -229,6 +229,13 @@ impl Host for DaemonHost {
         self.verbs.call(plugin, operation, intent)
     }
 
+    fn is_opening(&self, pane: &str) -> bool {
+        // The session has the pane before the call that makes it ends, so asking in this order
+        // misses it at no moment.
+        self.verbs.is_opening(pane)
+            || self.shared.upgrade().is_some_and(|shared| shared.lock().runs(pane))
+    }
+
     fn cancel(&self, plugin: &PluginIdentity, operation: &str) {
         self.verbs.cancel(plugin, operation);
     }

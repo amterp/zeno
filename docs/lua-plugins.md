@@ -653,6 +653,7 @@ plugin's store and nothing else. `view` is the first argument of every function 
 | `view.focus` | The id of the piece that has the keys. |
 | `view.pane`, `view.size` | The pane's id, and its `cols` and `rows`. |
 | `view:emit(name, value)` | Sends one of the type's `events`, whose value is checked against what it declares. |
+| `view:open_pane{ type, args, split }` | Opens a pane beside this one and returns its id at once. It takes what `zeno.pane.new` does, except `operation`, and splits to the right unless told otherwise. Until the pane is there `zeno.pane(id)` has only `pane` and `opening = true`, and it is nil when the pane could not be made. |
 | `view:close()` | Closes the pane. |
 | `view:fail(message)` | Ends the handler and tells the person why, until the next key. It is not a fault of the type. |
 

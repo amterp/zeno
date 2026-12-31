@@ -6520,6 +6520,8 @@ message VerbTry {
     optional string type = 19;
     // Since 1.32.
     string args_json = 20;
+    // Since 1.32. The id to give the pane, drawn by whoever asks. Unset has the daemon draw one.
+    optional string pane = 21;
   }
   // A canvas document as a verb carries one, in the verbs' own words.
   message Document {

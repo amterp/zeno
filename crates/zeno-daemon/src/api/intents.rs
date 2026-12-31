@@ -745,6 +745,7 @@ pub(super) fn new_pane(
     };
     let typed = zeno_lua::host::NewPaneType::read(asked.r#type.clone(), &asked.args_json);
     let intent = typed.map(|typed| Intent::New {
+        pane: None,
         machine: said(&asked.machine),
         run: said(&asked.run),
         directory: said(&asked.directory),

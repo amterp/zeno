@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::{LogLevel, poison};
+use zeno_core::names::{Mint, Minter};
 use zeno_rows::Size;
 
 use crate::breaker::Breaker;
@@ -120,6 +121,8 @@ struct Held {
     events: Vec<Emitted>,
     /// What else goes out once the handler is kept, in order.
     notes: Vec<Note>,
+    /// The panes that this handler opens.
+    opened: Vec<String>,
     /// Set while a function runs that only says something of the pane, and may not change it.
     only_reads: bool,
 }
@@ -135,6 +138,18 @@ impl PaneShared {
     pub(crate) fn note(&self, note: Note) -> Result<(), String> {
         self.changing()?.notes.push(note);
         Ok(())
+    }
+
+    /// Draws the id of a pane that the handler opens.
+    fn draw_pane(&self) -> Result<String, String> {
+        let pane = Minter::new(Mint::Drawn).pane().to_string();
+        self.changing()?.opened.push(pane.clone());
+        Ok(pane)
+    }
+
+    /// Whether the handler that runs has opened `pane`.
+    pub(crate) fn has_opened(&self, pane: &str) -> bool {
+        self.held().opened.iter().any(|opened| opened == pane)
     }
 
     fn field(&self, name: &str) -> Result<&Param, String> {
@@ -304,6 +319,8 @@ pub(crate) fn register_view(lua: &Lua, raw: &Table, pane: &Arc<PaneShared>) -> m
         })?,
     )?;
     let this = Arc::clone(pane);
+    view.set("draw_pane", located(lua, move |_, ()| this.draw_pane().map_err(wrong))?)?;
+    let this = Arc::clone(pane);
     view.set(
         "emit",
         located(lua, move |_, (name, value): (String, Value)| {
@@ -439,6 +456,7 @@ impl Before {
             held.focus = self.focus;
             held.events.clear();
             held.notes.clear();
+            held.opened.clear();
         }
         shared.state().tickers.retain(|ticker| ticker.id <= self.last_timer);
         let now: Vec<(Value, Value)> = run.scratch.pairs().collect::<mlua::Result<_>>()?;
@@ -722,6 +740,9 @@ impl Instance {
         }
         for note in notes {
             note(&self.shared);
+        }
+        if let Some(run) = &self.pane {
+            run.shared.held().opened.clear();
         }
         let emitted = std::mem::take(&mut self.shared.state().emitted);
         self.emit(emitted);

@@ -925,10 +925,15 @@ impl Shared {
         }
     }
 
+    /// Whether `pane` is one that is being made, also one whose call has not gone out yet.
+    fn is_opening(&self, pane: &str) -> bool {
+        self.pane().is_some_and(|own| own.has_opened(pane)) || self.env.host().is_opening(pane)
+    }
+
     /// The name the daemon knows an operation by. Each pane has names of its own, so that two
     /// panes of a type may call theirs the same.
     pub(crate) fn operation(&self, name: &str) -> String {
-        self.pane().map_or_else(|| name.to_string(), |pane| format!("{}/{name}", pane.pane))
+        self.pane().map_or_else(|| name.to_string(), |pane| format!("view:{}/{name}", pane.pane))
     }
 
     /// Takes back what the plugin shows for as long as its `init.lua` runs: its cards and its
@@ -2023,7 +2028,7 @@ fn registering(shared: &Shared, what: &str) -> mlua::Result<()> {
     }
 }
 
-fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+fn new_pane(pane: Option<String>, opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
     let command = opts.strings("command")?;
     let run = opts.string("run")?;
     if run.is_some() && !command.is_empty() {
@@ -2049,6 +2054,7 @@ fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
         )));
     }
     Ok(Intent::New {
+        pane,
         machine: opts.string("machine")?,
         run: run.or_else(|| (!command.is_empty()).then(|| shell_line(&command))),
         directory: opts.string("directory")?,
@@ -2345,7 +2351,8 @@ fn intent_from(
             env: opts.strings_by_name("env")?,
             guards: opts.guards(now_ms)?,
         },
-        "new" => new_pane(opts, now_ms)?,
+        "new" => new_pane(None, opts, now_ms)?,
+        "open_pane" => new_pane(pane, opts, now_ms)?,
         "reopen" => reopen(needs_pane(pane)?, opts, now_ms)?,
         "adopt" => adopt(pane, opts, now_ms)?,
         "canvas_open" => canvas_open(opts, now_ms)?,
@@ -3807,7 +3814,15 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     let pane = serde_json::to_value(pane).map_err(mlua::Error::external)?;
                     json_to_lua(lua, &pane)
                 }
-                None => Ok(Value::Nil),
+                None => match reference.filter(|reference| this.is_opening(reference)) {
+                    Some(pane) => {
+                        let opening = lua.create_table()?;
+                        opening.set("pane", pane)?;
+                        opening.set("opening", true)?;
+                        Ok(Value::Table(opening))
+                    }
+                    None => Ok(Value::Nil),
+                },
             }
         })?,
     )?;
@@ -3937,6 +3952,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     "type" => "pane:type_line".to_string(),
                 "canvas_open" => "zeno.canvas.open".to_string(),
                 "canvas_write" => "zeno.canvas.write".to_string(),
+                "open_pane" => "view:open_pane".to_string(),
                 name if name.contains('.') => format!("zeno.{name}"),
                 _ => format!("zeno.pane.{name}"),
             };

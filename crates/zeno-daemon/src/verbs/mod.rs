@@ -788,6 +788,8 @@ pub(crate) struct Verbs {
     shared: OnceLock<Weak<Shared>>,
     thread: Mutex<Option<JoinHandle<()>>>,
     rates: Mutex<Rates>,
+    /// The panes whose ids their callers drew, each with the call that makes it.
+    opening: Mutex<HashMap<String, (PluginIdentity, String)>>,
     /// The thread carries nothing out, as for a handoff.
     frozen: AtomicBool,
     /// Stopped after a handoff succeeded, so the thread carries out nothing more.
@@ -818,6 +820,7 @@ impl Verbs {
             shared: OnceLock::new(),
             thread: Mutex::new(None),
             rates: Mutex::default(),
+            opening: Mutex::default(),
             frozen: AtomicBool::new(false),
             handed_over: AtomicBool::new(false),
             outbox: far::Outbox::default(),
@@ -1091,7 +1094,20 @@ impl Verbs {
             );
             return host::Called::refused(Reason::RateLimited);
         }
+        if let Intent::New { pane: Some(pane), .. } = &intent {
+            let call = (plugin.clone(), operation.to_string());
+            poison::lock(&self.opening, "daemon.verbs.opening").insert(pane.clone(), call);
+        }
         self.bind(plugin.caller(), operation, intent, false, None).called
+    }
+
+    /// Whether a call that is still under way makes `pane`.
+    pub(crate) fn is_opening(&self, pane: &str) -> bool {
+        let mut opening = poison::lock(&self.opening, "daemon.verbs.opening");
+        opening.retain(|_, (plugin, operation)| {
+            self.read(plugin, operation).is_some_and(|bound| bound.ending.is_none())
+        });
+        opening.contains_key(pane)
     }
 
     /// A program calls a verb under an operation's name, and may wait for what becomes of it.

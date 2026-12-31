@@ -821,6 +821,14 @@ impl Host for RecordingHost {
         recorded.carry_out(change);
     }
 
+    fn is_opening(&self, pane: &str) -> bool {
+        let recorded = self.recorded();
+        recorded.submissions.iter().any(|submission| {
+            matches!(&submission.intent, Intent::New { pane: Some(opened), .. } if opened == pane)
+                && submission.ending.is_none()
+        })
+    }
+
     fn read(&self, plugin: &PluginIdentity, operation: &str) -> Option<Bound> {
         let recorded = self.recorded();
         let binding = recorded.bindings.named(&plugin.caller(), operation)?;

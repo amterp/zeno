@@ -3,7 +3,7 @@
 local raw, readonly, call = ...
 local held = raw.view
 
-local error_, setmetatable_ = error, setmetatable
+local error_, next_, setmetatable_ = error, next, setmetatable
 
 local assign_whole = ", so assign the whole field instead"
 
@@ -30,6 +30,20 @@ local methods = {}
 function methods:emit(name, value) held.emit(name, value) end
 function methods:fail(message) held.fail(message) end
 function methods:close() call("close", pane) end
+function methods:open_pane(opts)
+  local given = {}
+  for name, value in next_, opts or given do given[name] = value end
+  if given.operation ~= nil then
+    error_("view:open_pane: the pane's id names the call, so leave `operation` out", 2)
+  end
+  local opened = held.draw_pane()
+  given.operation = "open_pane " .. opened
+  if not given.floating then
+    given.split = given.split or "right"
+    given.beside = given.beside or pane
+  end
+  return opened, call("open_pane", opened, given)
+end
 function methods:act() error_("view:act moves a list, and this pane holds none", 2) end
 
 local view = setmetatable_({}, {

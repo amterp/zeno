@@ -143,6 +143,13 @@ pub(super) fn validate_pane_move(change: &Change) -> Result<(), Ending> {
     Ok(())
 }
 
+impl NewPaneWork {
+    /// The id its caller drew for the pane, or a new one.
+    fn named_or_drawn(&self) -> PaneId {
+        self.pane.as_ref().map_or_else(|| Minter::new(Mint::Drawn).pane(), PaneId::new)
+    }
+}
+
 pub(super) fn validate_new_pane(work: &NewPaneWork) -> Result<(), Ending> {
     let named = |kind: &str, name: &str| {
         session::valid_name(kind, name).map_err(|why| refused(Reason::Invalid, why))
@@ -1261,7 +1268,7 @@ fn new_window_float(
         .ok_or_else(|| refused(Reason::Cannot, "the workstation daemon has no identity"))?;
 
     let mut mint = Minter::new(Mint::Drawn);
-    let (tab, pane) = (mint.tab(), mint.pane());
+    let (tab, pane) = (mint.tab(), work.named_or_drawn());
     let at = proto::Placement { r#where: Some(making::new_tab(tab.to_string(), true)) };
     let callsign = create(shared, owner, work, &pane, at, None)?;
 
@@ -1424,7 +1431,7 @@ fn new_tab_float(
         .transpose()?
         .unwrap_or_else(|| free_place(shared, state, None, Some(&target), &copies));
     let minimized = work.placement.minimized.unwrap_or(false);
-    let pane = Minter::new(Mint::Drawn).pane();
+    let pane = work.named_or_drawn();
     create_in_spanning_tab(
         shared,
         &target,
@@ -1483,7 +1490,7 @@ fn new_tiled_pane(
         }
         None => Spot::Column,
     };
-    let pane = Minter::new(Mint::Drawn).pane();
+    let pane = work.named_or_drawn();
     create_in_spanning_tab(shared, &target, &copies, owner, work, &pane, at, false)
 }
 

@@ -5,13 +5,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::json;
 use zeno_lua::Limits;
-use zeno_lua::host::{Json, JsonMap};
+use zeno_lua::host::{Intent, Json, JsonMap};
 use zeno_lua::loader::{Layer, PluginSource};
 use zeno_lua::pane_code::{Behavior, Sink, Told, Update};
 use zeno_lua::pane_run::PaneCode;
 use zeno_lua::store::MemoryStore;
 use zeno_lua::testing::FixturePane;
 use zeno_rows::Size;
+use zeno_verbs::{Ending, Reason};
 
 use crate::bench::Bench;
 
@@ -235,7 +236,7 @@ fn what_a_handler_sends_goes_out_once_it_has_ended() {
     let recorded = typed.bench.host.recorded();
     assert_eq!(recorded.events.len(), 1);
     let [sent] = recorded.submissions.as_slice() else { panic!("one call goes out") };
-    assert_eq!(sent.operation, format!("{}/shut", typed.pane.id));
+    assert_eq!(sent.operation, format!("view:{}/shut", typed.pane.id));
 }
 
 #[test]
@@ -455,6 +456,59 @@ fn a_pane_that_is_gone_ends_its_state() {
     typed.shown().gone = false;
     typed.key("cmd+j");
     assert_eq!(typed.fields(), json!({ "a": 0 }), "its state has ended");
+}
+
+#[test]
+fn a_type_knows_the_id_of_a_pane_it_opens_before_the_pane_is_there() {
+    let mut typed = Typed::new(
+        "return { content = 'shell',
+           fields = {
+             viewer = { type = 'pane', optional = true },
+             seen = { type = 'string', default = '' },
+           },
+           keys = {
+             ['cmd+j'] = function(view)
+               view.fields.viewer = view:open_pane{ type = 'shells.shell', args = { at = 'x' } }
+               view.fields.seen = tostring(zeno.pane(view.fields.viewer).opening)
+             end,
+             ['cmd+k'] = function(view)
+               local viewer = zeno.pane(view.fields.viewer)
+               view.fields.seen = viewer and tostring(viewer.opening) or 'gone'
+             end,
+             ['cmd+l'] = function(view)
+               view.scratch.lost = view:open_pane{}
+               error('boom', 0)
+             end,
+             ['cmd+o'] = function(view) view:open_pane{ operation = 'mine' } end,
+           } }",
+    );
+    typed.key("cmd+j");
+    let opened = typed.fields()["viewer"].as_str().expect("the id of the pane").to_string();
+    assert_eq!(typed.fields()["seen"], "true");
+    {
+        let recorded = typed.bench.host.recorded();
+        let Intent::New { pane, typed: made, placement, .. } = &recorded.submissions[0].intent
+        else {
+            panic!("{:?}", recorded.submissions[0].intent)
+        };
+        assert_eq!(pane.as_deref(), Some(opened.as_str()));
+        assert_eq!(made.name.as_deref(), Some("shells.shell"));
+        assert_eq!(made.args, object(json!({ "at": "x" })));
+        let placement = placement.as_ref().expect("a placement");
+        assert_eq!(placement.beside.as_deref(), Some(typed.pane.id.as_str()));
+        assert_eq!(placement.split.as_deref(), Some("right"));
+    }
+    typed.key("cmd+k");
+    assert_eq!(typed.fields()["seen"], "true");
+
+    typed.bench.finish(1, Ending::refused(Reason::Cannot));
+    typed.key("cmd+k");
+    assert_eq!(typed.fields()["seen"], "gone");
+
+    assert_eq!(typed.key("cmd+l").as_deref(), Some("boom"));
+    assert_eq!(typed.bench.host.recorded().submissions.len(), 1);
+    let named = typed.key("cmd+o").expect("a refusal");
+    assert!(named.contains("leave `operation` out"), "{named}");
 }
 
 #[test]

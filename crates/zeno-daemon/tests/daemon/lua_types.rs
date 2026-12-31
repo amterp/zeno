@@ -9,6 +9,7 @@ use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
 use crate::pushed_plugins::{file, init_lua, pushed};
 use crate::support::*;
+use crate::workspace::{put, workstation};
 
 /// The user plugin with `types`, each by its file's name in `panes/`.
 fn with_types(types: &[(&str, &str)]) -> Vec<PushedPlugin> {
@@ -119,4 +120,37 @@ fn a_shell_runs_the_lua_of_its_type_and_outlives_its_mistakes() {
 
     pane.press('b', proto::KeyAction::Press);
     pane.until_heard(b"b");
+}
+
+#[test]
+fn a_type_opens_a_pane_beside_its_own_and_knows_its_id_at_once() {
+    let text = "return { content = 'shell',
+        fields = { viewer = { type = 'pane', optional = true } },
+        title = function(view)
+          local viewer = view.fields.viewer and zeno.pane(view.fields.viewer)
+          return (view.fields.viewer or 'none') .. (viewer and ' known' or ' unknown')
+        end,
+        keys = { ['cmd+j'] = function(view)
+          view.fields.viewer = view:open_pane{ type = 'user.opener', split = 'down', ratio = 0.25 }
+        end } }";
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("opener", text)]), &Value::Null);
+    make_of_type(&mut control, "first", "user.opener");
+    let mut pane = Listening::of_type(&daemon, "user.opener", &serde_json::json!({}));
+    put(&mut control, "window-1", &["t1"]);
+    until_called(&mut pane, "none unknown");
+
+    pane.take("cmd+j");
+    let opened = || {
+        let title = record(&snapshot(&mut pane.control), "keys").title.clone();
+        title.strip_suffix(" known").map(str::to_string)
+    };
+    let id = until_some("the pane to name the one it opened", opened);
+    let there = || snapshot(&mut control).panes.iter().any(|pane| pane.pane == id);
+    until("the pane it opened to be there", there, ());
+    let snapshot = snapshot(&mut control);
+    let made = record(&snapshot, &id).r#type.clone().map(|named| named.name);
+    assert_eq!(made.as_deref(), Some("user.opener"));
+    assert_eq!(tab_shape(&mut control, "t1"), format!("[keys/{id} 0.25]"));
 }

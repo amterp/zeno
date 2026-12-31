@@ -52,6 +52,11 @@ pub trait Host: Send + Sync {
     /// begins ends once, as an `intent.ended` observation carrying its submission. A call while
     /// a try is in flight, or after the operation acted or may have, begins none.
     fn call(&self, plugin: &PluginIdentity, operation: &str, intent: Intent) -> Called;
+    /// Whether `pane` is one that a call of [`Intent::New`] named and that is not in the world
+    /// yet: it is being made, or was made just now.
+    fn is_opening(&self, _pane: &str) -> bool {
+        false
+    }
     /// Takes back what the operation has queued and not typed. It has no ending of its own: the
     /// try it was aimed at ends once, as it really ended.
     fn cancel(&self, plugin: &PluginIdentity, operation: &str);
@@ -1205,6 +1210,9 @@ pub enum Intent {
     /// Makes a pane, as `zeno pane new` does with no window placing it. Its guards are about
     /// `helper_of`, the one pane it names.
     New {
+        /// The id to give it, drawn by whoever asks. None has the daemon draw one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<String>,
         /// The daemon to make it on, by its identity. None is the one the plugin runs on.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         machine: Option<String>,

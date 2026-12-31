@@ -415,6 +415,7 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
 /// reserved that runs on a thread of its own.
 fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Intent) -> Carried {
     let Intent::New {
+        pane,
         run,
         directory,
         env,
@@ -457,7 +458,8 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
         ..making::NewPane::default()
     };
     let mut drawn = Minter::new(Mint::Drawn);
-    let minted = making::Minted { pane: drawn.pane().to_string(), tab: drawn.tab().to_string() };
+    let pane = pane.clone().unwrap_or_else(|| drawn.pane().to_string());
+    let minted = making::Minted { pane, tab: drawn.tab().to_string() };
     let mut session = shared.lock();
     let held = |pane: &str| Ok::<_, Infallible>(session.held(pane));
     let create = match making::create(new, held, minted) {
