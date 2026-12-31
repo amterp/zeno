@@ -462,6 +462,17 @@ fn a_pane_is_used_by_what_its_type_declares() {
     let why = refused_with(&here.zeno(&["pane", "get", &row, "closes"]), 1);
     assert!(why.contains("it has opens"), "{why}");
 
+    let list = made_id(&here, &["--type", "test.list"]);
+    let read = ["pane", "items", &list, "--from", "2", "--limit", "2"];
+    let printed = until_some("the list to be drawn", || {
+        let ran = here.zeno(&read);
+        ran.status.success().then(|| ok(&ran))
+    });
+    let next = "9997 more follow. Read on with --from 4.";
+    assert_eq!(printed, format!("{{\"name\":\"item 2\"}}\n{{\"name\":\"item 3\"}}\n{next}"));
+    let why = refused_with(&here.zeno(&["pane", "items", &shell]), 1);
+    assert!(why.contains("shows no list"), "{why}");
+
     let counter = made_id(&here, &["--type", "test.counter"]);
     let add = |given: &[&str]| here.zeno(&[&["pane", "call", &counter, "add"], given].concat());
     assert_eq!(ok(&add(&["by=2", "--operation", "first"])), "2");

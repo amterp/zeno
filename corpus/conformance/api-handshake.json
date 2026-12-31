@@ -51,6 +51,7 @@
                         "pane.compact",
                         "pane.describe",
                         "pane.get",
+                        "pane.items",
                         "pane.navigate_canvas",
                         "pane.new",
                         "pane.new_canvas",

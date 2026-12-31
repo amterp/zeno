@@ -1,8 +1,8 @@
-//! Reading the type of a pane: what it declares, its fields, and what happened in the pane
+//! Reading the type of a pane: what it declares, its fields, its lists, and what happened in it
 //! (`docs/pane-types.md`, section 8). The CLI, Lua and the API all ask here.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use prost::Message;
@@ -14,6 +14,7 @@ use zeno_core::pane_type::Content;
 use zeno_daemon_proto::{peer_call, peer_reply};
 use zeno_lua::command::Param;
 use zeno_lua::declaration::Declaration;
+use zeno_rows::{Asked, From, ListSource, State};
 use zeno_verbs::Reason;
 
 use crate::api::type_events::{Woken, name_of, steps_after};
@@ -27,6 +28,15 @@ pub(crate) type Read = Result<Detail, (Reason, String)>;
 
 /// The longest one request waits for something to happen. Whoever waits longer asks again.
 const WAIT_AT_MOST: Duration = Duration::from_mins(1);
+
+/// How long a list may take to give its items, which can be on another machine.
+pub(crate) const ITEMS_WAIT: Duration = Duration::from_secs(5);
+
+/// How many items one request reads when it does not say.
+const ITEMS: usize = 100;
+
+/// The most that the items in one answer come to, unless the first alone is more.
+const ITEMS_BYTES: usize = 4 << 20;
 
 /// A pane's type as this daemon knows it.
 pub(crate) struct Typed {
@@ -46,6 +56,7 @@ fn pane_of(asked: &Request) -> &str {
     match asked {
         Request::Describe(asked) => &asked.pane,
         Request::Get(asked) => &asked.pane,
+        Request::Items(asked) => &asked.pane,
         Request::NextEvent(asked) => &asked.pane,
         _ => "",
     }
@@ -99,6 +110,7 @@ fn read_here(shared: &Shared, asked: &Request) -> Read {
     match asked {
         Request::Describe(_) => Ok(Detail::PaneDescription(typed.described(pane))),
         Request::Get(asked) => typed.fields(asked.field.as_deref()).map(Detail::PaneFields),
+        Request::Items(asked) => typed.items(asked).map(Detail::PaneItems),
         Request::NextEvent(asked) => typed.news(asked).map(Detail::PaneNews),
         _ => Err((Reason::Unsupported, "this does not read the type of a pane".to_string())),
     }
@@ -205,6 +217,73 @@ impl Typed {
         let fields = api::Value::try_from(&Json::Object(fields))
             .map_err(|why| (Reason::Cannot, format!("the fields cannot be sent: {why}")))?;
         Ok(api::PaneFields { fields: Some(fields), revision })
+    }
+
+    fn items(&self, asked: &api::ListPaneItems) -> Result<api::PaneItems, (Reason, String)> {
+        let (list, source) = self.list(asked.list.as_deref())?;
+        let shown = source.shown();
+        let first = usize::try_from(asked.from).unwrap_or(usize::MAX).saturating_sub(1);
+        let count = match asked.limit {
+            0 => ITEMS,
+            limit => usize::try_from(limit).unwrap_or(usize::MAX).min(Asked::MOST),
+        };
+        let filter = shown.asked.filter.clone();
+        let (done, page) = mpsc::channel();
+        let read = source.page(
+            Asked { filter: filter.clone(), from: From::Index(first), count },
+            Box::new(move |page| {
+                let _ = done.send(page);
+            }),
+        );
+        let page = page.recv_timeout(ITEMS_WAIT).map_err(|_| {
+            let why = format!("the list {list} gave no items within {ITEMS_WAIT:?}");
+            (Reason::Unreachable, why)
+        })?;
+        drop(read);
+        let page = page.map_err(|why| (Reason::Cannot, format!("the list {list}: {why}")))?;
+        // A source fills its last page with items from before the one asked for, as a screen needs.
+        let from = page.from.max(first.min(page.matching));
+        let mut items = Vec::with_capacity(page.items.len());
+        let mut bytes = 0;
+        for item in page.items.iter().skip(from - page.from) {
+            let item = api::Value::try_from(&item.to_json())
+                .map_err(|why| (Reason::Cannot, format!("an item cannot be sent: {why}")))?;
+            bytes += item.encoded_len();
+            if bytes > ITEMS_BYTES && !items.is_empty() {
+                break;
+            }
+            items.push(item);
+        }
+        Ok(api::PaneItems {
+            list,
+            from: from as u64 + 1,
+            items,
+            matching: page.matching as u64,
+            total: page.total as u64,
+            filter,
+            loading: shown.state == State::Loading,
+        })
+    }
+
+    /// The list called `name`, or without one the only list there is.
+    fn list(&self, name: Option<&str>) -> Result<(String, Arc<dyn ListSource>), (Reason, String)> {
+        let mut lists = self.view.as_ref().map(|view| view.lists()).unwrap_or_default();
+        let known: BTreeSet<&str> = lists.iter().map(|(id, _)| id.as_str()).collect();
+        let Some(name) = name else {
+            let why = match lists.len() {
+                1 => return Ok(lists.remove(0)),
+                0 => "the pane shows no list".to_string(),
+                _ => {
+                    let known: Vec<&str> = known.into_iter().collect();
+                    format!("the pane has more than one list, so name one: {}", known.join(", "))
+                }
+            };
+            return Err((Reason::Invalid, why));
+        };
+        match lists.iter().find(|(id, _)| id == name) {
+            Some((id, source)) => Ok((id.clone(), Arc::clone(source))),
+            None => Err(self.has_none(Reason::Invalid, "list", name, &known)),
+        }
     }
 
     fn news(&self, asked: &api::NextPaneEvent) -> Result<api::PaneNews, (Reason, String)> {

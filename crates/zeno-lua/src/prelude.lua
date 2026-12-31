@@ -327,6 +327,11 @@ local pane_verbs = setmetatable_({
     if held == nil then return nil, reason end
     return readonly(held, "a pane's fields")
   end,
+  items = function(reference, list, opts)
+    local page, reason = raw.pane_items(pane_id(reference, "zeno.pane.items"), list, opts)
+    if page == nil then return nil, reason end
+    return readonly(page, "a list's items")
+  end,
   new = function(opts)
     opts = copied(opts, "zeno.pane.new")
     local parent = id_of(opts.helper_of)

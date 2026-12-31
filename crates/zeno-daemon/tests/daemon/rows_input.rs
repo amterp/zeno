@@ -191,6 +191,53 @@ fn a_send_through_the_api_is_refused_where_nothing_takes_text() {
 }
 
 #[test]
+fn the_items_of_a_list_are_read_past_the_screen_and_while_its_type_is_busy() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut list = Listed::made(&daemon);
+    let mut api = daemon.api();
+    let mut read = |named: Option<&str>, from: u64, limit: u32| {
+        let (pane, named) = ("list".to_string(), named.map(str::to_string));
+        let asked = api::ListPaneItems { pane, list: named, from, limit };
+        api.ask(on_pane(api::pane_request::Request::Items(asked)))
+    };
+    let mut page = |named, from, limit| match read(named, from, limit).answer {
+        api::Answer { detail: Some(api::answer::Detail::PaneItems(page)), .. } => page,
+        answer => panic!("{answer:?}"),
+    };
+    let name = |page: &api::PaneItems, at: usize| {
+        serde_json::Value::from(page.items[at].clone())["name"].clone()
+    };
+    let first = page(None, 0, 0);
+    assert_eq!((first.list.as_str(), first.from, first.items.len()), ("items", 1, 100));
+    assert_eq!((first.matching, first.total, name(&first, 0)), (10_000, 10_000, "item 1".into()));
+    let at_the_end = page(Some("items"), 9_999, 50);
+    assert_eq!(
+        (at_the_end.from, at_the_end.items.len(), name(&at_the_end, 1)),
+        (9_999, 2, "item 10000".into())
+    );
+    let past_it = page(None, 20_000, 0);
+    assert_eq!((past_it.from, past_it.items.len(), past_it.matching), (10_001, 0, 10_000));
+
+    list.press(Key::Slash, "/");
+    for letter in ["9", "9", "9"] {
+        list.press(Key::Digit9, letter);
+    }
+    list.until("item 999\n");
+    list.press(Key::Enter, "");
+    list.press(Key::KeyW, "w");
+    list.until_read();
+    let filtered = page(None, 1, 2);
+    assert_eq!((filtered.filter.as_str(), filtered.total), ("999", 10_000));
+    // 999, 1999 to 8999, and 9990 to 9999.
+    assert_eq!((filtered.matching, name(&filtered, 1)), (19, "item 1999".into()));
+    list.open_the_gate();
+
+    let refused = read(Some("files"), 1, 1);
+    refused_as(&refused, api::Refusal::Invalid);
+    assert!(refused.answer.reason.contains("it has items"), "{refused:?}");
+}
+
+#[test]
 fn a_type_that_has_too_much_to_do_says_so_and_takes_nothing_until_it_is_done() {
     let daemon = daemon_with(&[TYPES]);
     let mut list = Listed::made(&daemon);

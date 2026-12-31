@@ -4528,6 +4528,19 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set(
+        "pane_items",
+        located(lua, move |lua, (pane, list, opts): (String, Option<String>, Value)| {
+            let mut opts = Opts::new("zeno.pane.items", &opts)?;
+            let from = opts.whole("from")?.unwrap_or_default();
+            let limit = opts.count("limit")?.unwrap_or_default();
+            opts.done()?;
+            let asked = zeno_api::ListPaneItems { pane, list, from, limit };
+            read_json(lua, &this, this.env.host().pane_items(asked))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
         "history",
         located(lua, move |lua, (group, opts): (String, Value)| {
             let asked = history_asked(group, &opts)?;

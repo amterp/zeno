@@ -5424,6 +5424,26 @@
       }
     },
     {
+      "name": "a list's items are read from the first, 100 at a time, unless told otherwise",
+      "why": "A list can hold far more than anybody wants printed, and a position counted from 1 is the one a person reads.",
+      "given": {
+        "argv": ["pane", "items", "otter"]
+      },
+      "expect": {
+        "answers_here": { "items": "otter", "list": null, "from": 1, "limit": 100 }
+      }
+    },
+    {
+      "name": "a list is named after its pane, with where to start and how many to read",
+      "why": "A pane may show more than one list, and the last line of a page says where the next begins.",
+      "given": {
+        "argv": ["pane", "items", "otter", "files", "--from", "101", "--limit", "50"]
+      },
+      "expect": {
+        "answers_here": { "items": "otter", "list": "files", "from": 101, "limit": 50 }
+      }
+    },
+    {
       "name": "waiting for a pane's next event takes a revision and a length of time with its unit",
       "why": "What happened after a revision that was read counts, so a script misses nothing between two commands.",
       "given": {

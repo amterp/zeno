@@ -4,11 +4,15 @@
 //! that puts it on the screen, sending only the rows that differ from those already there.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_core::file_ref::FileRef;
-use zeno_rows::{Color, Frame, Laid, LaidRow, NamedColor, Placed, Row, Size, Span, Style, Under};
+use zeno_rows::{
+    Color, Frame, Laid, LaidRow, ListSource, NamedColor, Part, Placed, Row, Size, Span, Style,
+    Under,
+};
 
 use crate::pane_screen::PaneScreen;
 use crate::pty::Grid;
@@ -153,6 +157,13 @@ impl Drawing {
     /// Whether something in the pane takes text.
     pub(crate) fn takes_text(&self) -> bool {
         self.frame.cursor.is_some()
+    }
+
+    /// The lists in the pane by their ids, from the top.
+    pub(crate) fn lists(&self) -> Vec<(String, Arc<dyn ListSource>)> {
+        let list =
+            |part: &Part| Some((part.id.clone()?, Arc::clone(&part.listed.as_ref()?.source)));
+        self.frame.parts.iter().filter_map(list).collect()
     }
 
     /// What of the pieces is at a cell, counted from 0. Nothing is under a notice.

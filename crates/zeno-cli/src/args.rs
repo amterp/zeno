@@ -2163,6 +2163,9 @@ enum Doing {
     },
 
     /// Print what a pane has on it, as far back as the window will go
+    ///
+    /// A pane that draws rows gives those on the screen, cut to its width. `zeno pane items` reads
+    /// the whole of a list.
     //
     // The half of a pane an agent could not see. `zeno window` says what state every agent
     // is in and what it claims to be doing; neither of those is the output, and until now

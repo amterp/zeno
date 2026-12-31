@@ -630,6 +630,18 @@ Since 0.18, reads the fields a pane's type makes public, all of them or the one 
 field with no value is left out, and a name the type does not have is refused `INVALID` with those it
 has. `revision` is the pane's at that moment, and is absent for a pane whose type has no code.
 
+### pane.items
+
+Since 0.18, reads items of a list in a pane that draws rows: those that the list's filter leaves, on
+the screen or not. `list` is the list's id, and may be left out when the pane has one. `from` is the
+position of the first item to read, counted from 1, and `limit` how many: 100 when it is 0, and 512 at
+most. An answer's items come to 4 MiB at most, so it can hold fewer. Read on after the last until
+`matching` items are read. A list that is still `loading` may get more.
+
+The daemon that runs the pane answers without the code of its type, so also while that is busy or
+broken. A pane with no list, or none of that name, is refused `INVALID`, and a list that gives nothing
+within 5 seconds, as one from a machine that does not answer, `UNAVAILABLE`.
+
 ### pane.call
 
 Since 0.18, runs a method that the pane's type declares and answers with what it returned, in

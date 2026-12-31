@@ -28,7 +28,7 @@ pub(crate) use zeno_lua::pane_code::{
     Answer, Behavior, Call, CallEnd, Emitted, Ended, Sink, Told, Update,
 };
 use zeno_lua::pane_run::TypeCode;
-use zeno_rows::{Row, Size, Under};
+use zeno_rows::{ListSource, Row, Size, Under};
 
 use crate::effects::{Reported, Reports};
 use crate::pane_history::{Happened, History, Look};
@@ -716,6 +716,11 @@ impl View {
                 },
             ),
         }
+    }
+
+    /// The lists in the pane by their ids, from the top.
+    pub(crate) fn lists(&self) -> Vec<(String, Arc<dyn ListSource>)> {
+        self.held().drawing.lists()
     }
 
     /// The fields, and the revision they are at.

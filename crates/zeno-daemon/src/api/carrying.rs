@@ -122,6 +122,7 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             // Read over the link that messages take.
             | Pane::Describe(_)
             | Pane::Get(_)
+            | Pane::Items(_)
             | Pane::NextEvent(_) => None,
         },
         _ => None,

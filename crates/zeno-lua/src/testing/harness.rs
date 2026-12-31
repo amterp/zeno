@@ -699,7 +699,7 @@ impl Harness {
         serde_json::to_value(&self.host.recorded().latest_calls).unwrap_or_default()
     }
 
-    /// Sets what `zeno.pane.describe` and `zeno.pane.get` find in a pane.
+    /// Sets what `zeno.pane.describe`, `zeno.pane.get` and `zeno.pane.items` find in a pane.
     pub fn pane_type(&mut self, reference: &str, given: &JsonMap) -> Result<(), String> {
         let found = overlay("t.pane_type", given)?;
         let mut recorded = self.host.recorded();

@@ -102,6 +102,12 @@ pub trait Host: Send + Sync {
     fn pane_fields(&self, _pane: &str, _field: Option<&str>) -> Result<Json, Reason> {
         Err(Reason::NoPane)
     }
+    /// Items of a list in a pane, as the API's `PaneItems`. The reason is `invalid` when there is no
+    /// such list, `cannot` for one that cannot be read, and otherwise those of
+    /// [`Host::describe_pane`].
+    fn pane_items(&self, _asked: zeno_api::ListPaneItems) -> Result<Json, Reason> {
+        Err(Reason::NoPane)
+    }
     /// Runs a method in a pane that follows another, and tells nobody how it ended. A newer call for
     /// the pane replaces one that has not begun. The reason is why it was dropped at once.
     fn call_latest(&self, _call: LatestCall) -> Result<(), Reason> {

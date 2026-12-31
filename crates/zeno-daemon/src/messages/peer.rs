@@ -1625,7 +1625,8 @@ pub(crate) fn read_pane_type(
     }
     let request = zeno_api::PaneRequest { request: Some(asked) }.encode_to_vec();
     let unreadable = || (Reason::Cannot, format!("the daemon on {machine} gave no such answer"));
-    match link.call_within(Called::ReadType(proto::peer_call::ReadType { request }), PLUGIN_CALL) {
+    let read = Called::ReadType(proto::peer_call::ReadType { request });
+    match link.call_within(read, crate::verbs::pane_type::ITEMS_WAIT + PLUGIN_CALL) {
         Ok((Replied::TypeRead(answer), _)) => {
             let answer = zeno_api::Answer::decode(answer.as_slice()).map_err(|_| unreadable())?;
             answer.detail.ok_or_else(unreadable)

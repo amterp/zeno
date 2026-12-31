@@ -1,4 +1,4 @@
-//! `zeno pane describe`, `get`, `call` and `next-event`: using a pane by what its type declares
+//! `zeno pane describe`, `get`, `items`, `call` and `next-event`: using a pane by what its type declares
 //! (`docs/pane-types.md`, section 8). Each asks the daemon, so none needs a window.
 
 use std::collections::BTreeMap;
@@ -46,6 +46,30 @@ pub enum Task {
 
         /// The field; omit for every one
         field: Option<String>,
+    },
+
+    /// Print the items of a list in a pane that draws rows, each as one line of JSON
+    ///
+    /// They are those that the list's filter leaves, on the screen or not. When there are more, the
+    /// last line says how to read on. With --json, `items` holds them, and `matching` and `total`
+    /// say how many there are with the filter and without it.
+    Items {
+        /// The pane
+        #[arg(value_name = "REF", value_parser = reference)]
+        pane: String,
+
+        /// The list; omit when the pane has one
+        list: Option<String>,
+
+        /// The position of the first item to print, counted from 1
+        #[arg(long, value_name = "N", default_value_t = 1,
+              value_parser = clap::value_parser!(u64).range(1..))]
+        from: u64,
+
+        /// How many to print, 512 at most
+        #[arg(long, value_name = "N", default_value_t = 100,
+              value_parser = clap::value_parser!(u32).range(1..=512))]
+        limit: u32,
     },
 
     /// Run a method that a pane's type declares, and print what it returns
@@ -99,6 +123,7 @@ impl Task {
         match self {
             Task::Describe { .. } => "`zeno pane describe`",
             Task::Get { .. } => "`zeno pane get`",
+            Task::Items { .. } => "`zeno pane items`",
             Task::Call { .. } => "`zeno pane call`",
             Task::NextEvent { .. } => "`zeno pane next-event`",
         }
@@ -136,6 +161,18 @@ pub(crate) fn run(
                 message_json("zeno.api.PaneFields", &held).to_string()
             } else {
                 legible(fields(held.fields, one), io::stdout().is_terminal())
+            })
+        }
+        Task::Items { pane, list, from, limit } => {
+            let asked = api::ListPaneItems { pane: pane_id(&known, &pane)?, list, from, limit };
+            let Detail::PaneItems(page) = ask(&mut stream, pane_request::Request::Items(asked))?
+            else {
+                return Err(another_answer());
+            };
+            Ok(if json {
+                message_json("zeno.api.PaneItems", &page).to_string()
+            } else {
+                items(page)
             })
         }
         Task::Call { pane: named, method, args, operation } => {
@@ -380,6 +417,15 @@ fn legible(text: String, for_a_terminal: bool) -> String {
     }
     let line = |line: &str| line.split('\t').map(printable).collect::<Vec<_>>().join("\t");
     text.split('\n').map(line).collect::<Vec<_>>().join("\n")
+}
+
+fn items(page: api::PaneItems) -> String {
+    let next = page.from + page.items.len() as u64;
+    let left = (page.matching + 1).saturating_sub(next);
+    let items = page.items.into_iter().map(|item| printable(&Value::from(item).to_string()));
+    let more = (left > 0).then(|| format!("{left} more follow. Read on with --from {next}."));
+    let loading = page.loading.then(|| "The list is still loading.".to_string());
+    items.chain(more).chain(loading).collect::<Vec<_>>().join("\n")
 }
 
 /// The value alone when one field was asked for, else a line for each.

@@ -595,6 +595,12 @@ terminal has none of them:
       if ev.field == "path" then zeno.log.info("moved", { pane = ev.pane }) end
     end)
 
+`zeno.pane.items` reads the items of a list in a pane that draws rows, whatever is on the screen. The
+second argument is the list's id, and may be nil when the pane has one list:
+
+    local page = zeno.pane.items(pane, "files", { from = 1, limit = 50 })
+    for _, item in ipairs(page and page.items or {}) do zeno.log.info(item.name) end
+
 `zeno.pane.call` runs one of the type's methods and returns an intent, whose `result` is what the
 method returned:
 
@@ -611,9 +617,9 @@ A pane type's handler can call the pane it has just opened with `view:open_pane`
 until that pane is there. Calls from such a handler go out once the handler has succeeded, so there
 `call_latest` always returns true, and the run log says when one was dropped.
 
-A failed read returns nil and `no_pane`, `invalid` for a field the type does not have, `unreachable`,
-`peer_too_old`, or `cannot` when the result does not fit the plugin's memory. In a test, `t.pane_type`
-sets what both find.
+A failed read returns nil and `no_pane`, `invalid` for a field or a list the pane does not have,
+`unreachable`, `peer_too_old`, or `cannot` when the result does not fit the plugin's memory. In a test,
+`t.pane_type` sets what all three find.
 
 The `zeno.msg` group verbs do what `zeno msg group`, `zeno msg pause` and `zeno msg resume` do, for a
 group on this machine or a linked one. `group` is a group or its name, and a member is a name, a pane

@@ -81,6 +81,7 @@ const REQUESTS: &[&str] = &[
     "pane.compact",
     "pane.describe",
     "pane.get",
+    "pane.items",
     "pane.navigate_canvas",
     "pane.new",
     "pane.new_canvas",
@@ -382,6 +383,7 @@ fn waits_on_another_party(request: &api::Request) -> bool {
                         | api::pane_request::Request::ScrollCanvas(_)
                         | api::pane_request::Request::NavigateCanvas(_)
                         | api::pane_request::Request::NextEvent(_)
+                        | api::pane_request::Request::Items(_)
                         | api::pane_request::Request::Call(_)
                 ),
             }))
@@ -620,7 +622,7 @@ fn pane_request(
         Pane::NavigateCanvas(asked) => {
             pane::canvas::navigate(shared, caller, correlation, asked);
         }
-        asked @ (Pane::Describe(_) | Pane::Get(_)) => {
+        asked @ (Pane::Describe(_) | Pane::Get(_) | Pane::Items(_)) => {
             let read = crate::verbs::pane_type::read(shared, &asked);
             shared.api.answer(caller.connection, type_read(correlation, read));
         }

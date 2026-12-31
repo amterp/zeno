@@ -1831,7 +1831,7 @@ end)
 |---|---|
 | `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane and adds `devenv` to `zeno.machines()`. |
 | `t.pane_text(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })` | Set what `zeno.pane.read` finds in a pane. `rows` is a list of strings, oldest first, numbered from `oldest_row` (0 when left out). Without `turn_row`, a read of the turn returns `cannot`. |
-| `t.pane_type(pane, { [description], [fields], [revision] })` | Set what `zeno.pane.describe` and `zeno.pane.get` find for a pane. `description` has any fields that `zeno.pane.describe` returns, and lists left out are empty. |
+| `t.pane_type(pane, { [description], [fields], [revision], [items] })` | Set what `zeno.pane.describe`, `zeno.pane.get` and `zeno.pane.items` find for a pane. `description` has any fields that `zeno.pane.describe` returns, and lists left out are empty. `items` is a table of lists by their ids. |
 | `t.latest_calls()` | List what `zeno.pane.call_latest` was asked for, oldest first, each as `{ pane, method, args }`. |
 | `t.group_log(group, { entries, [held_after], [deleted] })` | Set the log `zeno.msg.history` finds for a group. Each entry is as the API gives it, such as `{ number = 4, post = { author = "otter", body = "Done" } }`. One with no `number` follows the one before it. `t.post` adds its post to the log. |
 | `t.forwards([forwards])` | Set the SSH forwards `zeno.forward.list` finds, such as `{ machine = "devenv", listen = "127.0.0.1:3000", to = "127.0.0.1:3000" }`. `id` is made up and `active` is true when left out. Called with nothing, the read returns `unsupported`, as it does on an SSH machine. |

@@ -1494,6 +1494,9 @@ limit for a linked machine. The first returns what the pane's type declares, and
 ([`pane-types.md`](pane-types.md), section 8). A terminal has neither fields nor a revision, which is
 no failure. Their reasons are `no_pane`, `invalid` for a field the type does not have, `cannot` when
 the result does not fit the plugin's memory, `unreachable` and `peer_too_old`.
+`zeno.pane.items(pane, list, opts)` reads the items of a list in a pane of rows in the same way, but
+waits up to 5 seconds for the list, which may come from another machine. It is `invalid` when the pane
+has no such list.
 
 `zeno.canvas.reload(pane)`, `zeno.canvas.back(pane)`, `zeno.canvas.forward(pane)` and
 `zeno.open_url(url)` are no verbs either. Each asks the attached window once, is never retried, and
@@ -1999,6 +2002,7 @@ terminal text out of shell strings.
 | `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.restart_type` | new | the verb restart_type. Takes `pane`, `start_over`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.describe`, `pane.get`, `pane.next_event` | 0.18 | read what a pane's type declares, its fields with the pane's `revision`, and the first thing that happened after a revision, waiting `wait_ms` for one. They are no verbs and record nothing |
+| `pane.items` | 0.18 | reads the items that a list in a pane of rows holds after its filter. Takes `pane`, `list`, `from` and `limit`. It is no verb and records nothing |
 | `pane.call` | 0.18 | the verb call. Takes `pane`, `method`, `args`, `caller_pane`, `wait_ms`, `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when the method ends or `wait_ms` is over |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |

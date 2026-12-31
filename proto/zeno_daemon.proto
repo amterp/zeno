@@ -7128,8 +7128,9 @@ message PeerCall {
     // Since 1.32. Asks the daemon that can dial this one, over SSH, for a connection of the WORK
     // kind. Answered with `work_opened` once it is there, or `refused`.
     OpenWork open_work = 140;
-    // Since 1.32. To the daemon that runs a pane: what its type declares, its fields, or the first
-    // thing that happened after a revision, without waiting for one. Answered with `type_read`, or
+    // Since 1.32. To the daemon that runs a pane: what its type declares, its fields, items of a
+    // list, or the first thing that happened after a revision, without waiting for one. Answered with
+    // `type_read`, or
     // `refused`, whose `code` is the reason.
     ReadType read_type = 145;
     // Since 1.23. An HTML canvas on the sending daemon posts to its opener or a group it is in.
@@ -7140,7 +7141,7 @@ message PeerCall {
   message OpenWork {}
 
   message ReadType {
-    // An encoded zeno.api.PaneRequest: `describe`, `get` or `next_event`.
+    // An encoded zeno.api.PaneRequest: `describe`, `get`, `items` or `next_event`.
     bytes request = 1;
   }
 

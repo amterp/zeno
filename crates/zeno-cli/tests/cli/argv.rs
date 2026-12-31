@@ -743,6 +743,9 @@ fn asks_by_type(task: &Task) -> Value {
             "call": pane, "method": method, "args": args, "operation": operation,
         }),
         Task::Get { pane, field } => json!({ "get": pane, "field": field }),
+        Task::Items { pane, list, from, limit } => json!({
+            "items": pane, "list": list, "from": from, "limit": limit,
+        }),
         Task::NextEvent { pane, name, after, timeout_ms } => json!({
             "next_event": pane, "name": name, "after": after, "timeout_ms": timeout_ms,
         }),

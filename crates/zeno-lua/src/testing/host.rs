@@ -129,7 +129,7 @@ pub struct Recorded {
     pub canvases: BTreeMap<String, crate::host::CanvasRead>,
     /// The rows `zeno.pane.read` finds, by pane ID. A pane with none is blank.
     pub pane_rows: BTreeMap<String, super::pane_text::PaneRows>,
-    /// What `zeno.pane.describe` and `zeno.pane.get` find, by pane ID.
+    /// What `zeno.pane.describe`, `zeno.pane.get` and `zeno.pane.items` find, by pane ID.
     pub pane_types: BTreeMap<String, super::pane_type::PaneType>,
     pub latest_calls: Vec<crate::host::LatestCall>,
     /// The logs `zeno.msg.history` finds, by group. A group with none has an empty one.
@@ -753,6 +753,10 @@ impl Host for RecordingHost {
 
     fn pane_fields(&self, pane: &str, field: Option<&str>) -> Result<Json, Reason> {
         self.typed(pane)?.read(field)
+    }
+
+    fn pane_items(&self, asked: zeno_api::ListPaneItems) -> Result<Json, Reason> {
+        self.typed(&asked.pane)?.items(&asked)
     }
 
     fn history(&self, asked: &crate::host::HistoryAsked) -> Result<zeno_api::Page, Reason> {

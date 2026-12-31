@@ -357,6 +357,18 @@ impl Host for DaemonHost {
         }
     }
 
+    fn pane_items(
+        &self,
+        asked: zeno_api::ListPaneItems,
+    ) -> Result<serde_json::Value, zeno_verbs::Reason> {
+        match self.read_pane_type(&Asked::Items(asked))? {
+            Detail::PaneItems(page) => {
+                Ok(zeno_api::json::message_json("zeno.api.PaneItems", &page))
+            }
+            _ => Err(zeno_verbs::Reason::Cannot),
+        }
+    }
+
     fn history(
         &self,
         asked: &zeno_lua::host::HistoryAsked,
