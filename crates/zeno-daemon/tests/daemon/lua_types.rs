@@ -122,6 +122,22 @@ fn a_shell_runs_the_lua_of_its_type_and_outlives_its_mistakes() {
     pane.until_heard(b"b");
 }
 
+/// It has the source of a type that Zeno's own code is, and is not one.
+#[test]
+fn a_type_of_a_plugin_that_zeno_ships_runs_its_code() {
+    let manifest = "name = \"shipped\"\nversion = \"1.0.0\"\napi = \"0.14\"\n";
+    let counter = counter("pressed");
+    let files: &[(&str, &str)] =
+        &[("plugin.toml", manifest), ("init.lua", ""), ("panes/counter.lua", &counter)];
+    let binary = env!("CARGO_BIN_EXE_zeno-daemon");
+    let daemon = Daemon::start_with_plugins(binary, &[("shipped", files)]);
+    make_of_type(&mut daemon.connect(), "first", "shipped.counter");
+    let mut pane = Listening::of_type(&daemon, "shipped.counter", &serde_json::json!({}));
+    let named = record(&snapshot(&mut pane.control), "keys").r#type.clone().unwrap();
+    assert_eq!((named.name.as_str(), named.source.as_str()), ("shipped.counter", "builtin"));
+    until_called(&mut pane, "pressed 0");
+}
+
 #[test]
 fn a_type_opens_a_pane_beside_its_own_and_knows_its_id_at_once() {
     let text = "return { content = 'shell',
