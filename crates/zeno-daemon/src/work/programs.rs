@@ -494,16 +494,16 @@ mod tests {
         programs.admit(key).err().map(|why| why.reason)
     }
 
-    /// The one that ended last had the lowest number, so its number is the first forgotten.
+    /// Those that ended last had the lowest numbers, so theirs are the first forgotten.
     #[test]
     fn a_program_that_ended_never_starts_again_however_many_ended_since() {
         let programs = Programs::default();
         programs.claimed(&Arc::from("asker"), &hello(1));
-        let last = OVER as u64 + 1;
-        for number in (2..=last).chain([1]) {
+        let last = OVER as u64 + 2;
+        for number in (3..=last).chain([2, 1]) {
             programs.lock().askers.get_mut("asker").unwrap().end(number);
         }
-        for number in [1, 2, last] {
+        for number in [1, 2, 3, last] {
             assert_eq!(refusal(&programs, &key(1, number)), Some("cancelled"), "{number}");
         }
         assert_eq!(refusal(&programs, &key(1, last + 1)), None);

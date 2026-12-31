@@ -624,4 +624,40 @@ mod tests {
         list.ask(3, "", true);
         assert_eq!(list.ready(3).matching, 1000);
     }
+
+    #[test]
+    fn a_list_shows_its_items_again_once_a_filter_that_took_too_much_is_cleared() {
+        let scratch = Scratch::new("too-much-cleared");
+        let list = Listed::open(&thousand_lines(&scratch), MOST_INDEX_BYTES - 200);
+        list.ask(1, "1", false);
+        assert!(list.ready(1).failure.is_some());
+        list.ask(2, "", false);
+        let shown = list.ready(2);
+        assert_eq!((shown.failure, shown.matching), (None, 1000));
+    }
+
+    #[test]
+    fn what_a_list_may_not_have_leaves_the_others_their_room() {
+        let (lists, asker) = (Lists::default(), Arc::from("asker"));
+        let [mut one, mut other] = [(); 2].map(|()| lists.share(&asker).unwrap());
+        one.hold(MOST_INDEX_BYTES - 100).unwrap();
+        other.hold(200).unwrap_err();
+        one.hold(MOST_INDEX_BYTES).unwrap();
+    }
+
+    #[test]
+    fn the_screen_has_its_turn_between_pages() {
+        let scratch = Scratch::new("turns");
+        let path = scratch.0.join("log");
+        fs::write(&path, "one\ntwo\n").unwrap();
+        OpenOptions::new().write(true).open(&path).unwrap().set_len(1 << 30).unwrap();
+        let list = Listed::open(&path, 0);
+        list.ask(1, "", false);
+        let pages = 2..=5;
+        pages.clone().for_each(|page| list.ask(page, "", true));
+        let mut answers = std::iter::repeat_with(|| list.answer().0);
+        let screen = answers.by_ref().find(|shown| shown.number == 1 && shown.ready);
+        assert!(screen.is_some());
+        assert!(answers.any(|shown| shown.number == *pages.end()), "the screen was the last");
+    }
 }

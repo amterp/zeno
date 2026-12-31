@@ -1078,7 +1078,6 @@ pub(super) mod tests {
                 Some(Frame::Open(_)) => "open",
                 Some(Frame::End(_)) => "end",
                 Some(Frame::Close(_)) => "close",
-                Some(Frame::ListAsk(_)) => "ask",
                 other => panic!("unexpected: {other:?}"),
             };
             frames.push((frame.stream, kind));
@@ -1105,21 +1104,27 @@ pub(super) mod tests {
     /// Code that types a filter asks faster than a slow link carries.
     #[test]
     fn of_the_asks_that_wait_only_the_last_is_kept_at_both_ends() {
-        let ask = |number| WorkListAsk { number, reload: number == 2, ..WorkListAsk::default() };
+        let ask = |number| WorkListAsk { number, reload: number == 0, ..WorkListAsk::default() };
+        let asks = [1, 2, 0, 3, 4].map(ask);
         let (near, mut far) = UnixStream::pair().unwrap();
         let near = end(near, terms(true, LONG_BYTES));
         let list = near.connection.open(WorkRequest::default()).unwrap();
         connection::receive::<WorkFrame>(&mut far).unwrap().expect("the request");
         let sending = near.connection.open(long_request()).unwrap();
         is_being_sent(&sending);
-        for number in 1..=9 {
-            list.ask(ask(number));
+        for ask in asks.clone() {
+            list.ask(ask);
         }
         list.end();
-        assert_eq!(frames_until_an_end(&mut far), [(3, "open"), (1, "ask"), (1, "end")]);
+        let sent = [(); 3].map(|()| connection::receive::<WorkFrame>(&mut far).unwrap().unwrap());
+        let [Some(Frame::Open(_)), Some(Frame::ListAsk(sent)), Some(Frame::End(_))] =
+            sent.map(|frame| frame.frame)
+        else {
+            panic!("something else was sent");
+        };
+        assert_eq!((sent.number, sent.reload), (4, true));
 
-        let asks = (1..=9).map(|number| Frame::ListAsk(ask(number)));
-        for frame in asks.chain([Frame::End(WorkEnd {})]) {
+        for frame in asks.map(Frame::ListAsk).into_iter().chain([Frame::End(WorkEnd {})]) {
             connection::send(&mut far, &WorkFrame { stream: 1, frame: Some(frame) }).unwrap();
         }
         let has_all = |held: &mut Held| matches!(held.heard.back(), Some(Heard::End));
@@ -1129,8 +1134,21 @@ pub(super) mod tests {
         let Next::Heard(Heard::ListAsk(heard)) = list.next(Some(soon()), &Cancel::default()) else {
             panic!("no ask was heard");
         };
-        assert_eq!((heard.number, heard.reload), (9, true));
+        assert_eq!((heard.number, heard.reload), (4, true));
         assert!(matches!(list.next(Some(soon()), &Cancel::default()), Next::Heard(Heard::End)));
+    }
+
+    #[test]
+    fn a_request_has_its_turn_though_others_keep_coming() {
+        let (near, mut far) = UnixStream::pair().unwrap();
+        let near = end(near, terms(true, LONG_BYTES));
+        let begun = near.connection.open(WorkRequest::default()).unwrap();
+        connection::receive::<WorkFrame>(&mut far).unwrap().expect("the request");
+        let sending = near.connection.open(long_request()).unwrap();
+        is_being_sent(&sending);
+        begun.end();
+        let _next = near.connection.open(long_request()).unwrap();
+        assert_eq!(frames_until_an_end(&mut far), [(3, "open"), (1, "end")]);
     }
 
     #[test]
