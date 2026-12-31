@@ -52,8 +52,9 @@ struct Waiting {
 pub(crate) enum Woken {
     Told(api::PaneTypeEvent),
     Closed,
-    /// The link to the pane's machine is back, and what happened meanwhile was not told of.
-    LinkBack,
+    /// What this daemon knows of the pane's machine changed: the link is back, and what happened
+    /// meanwhile was not told of, or the machine is no longer read.
+    LookAgain,
 }
 
 /// One wait, which ends when this is dropped.
@@ -79,8 +80,8 @@ impl Waits {
         self.wake(pane, &Woken::Closed);
     }
 
-    pub(crate) fn link_back(&self, pane: &str) {
-        self.wake(pane, &Woken::LinkBack);
+    pub(crate) fn look_again(&self, pane: &str) {
+        self.wake(pane, &Woken::LookAgain);
     }
 
     fn wake(&self, pane: &str, with: &Woken) {
@@ -106,15 +107,15 @@ impl Drop for Wait<'_> {
     }
 }
 
-/// Whether the pane was at `revision` later than at `other`. None when its daemon started again in
-/// between, which nothing puts in order.
-pub(crate) fn is_after(revision: &str, other: &str) -> Option<bool> {
+/// How many things happened in the pane after `other` and up to `revision`, or 0 when `revision` is
+/// no later. None when its daemon started again in between, which nothing puts in order.
+pub(crate) fn steps_after(revision: &str, other: &str) -> Option<u64> {
     let read = |revision: &str| {
         let (start, number) = revision.split_once('.')?;
         Some((start.to_string(), number.parse::<u64>().ok()?))
     };
     let ((start, number), (other_start, other_number)) = (read(revision)?, read(other)?);
-    (start == other_start).then_some(number > other_number)
+    (start == other_start).then_some(number.saturating_sub(other_number))
 }
 
 /// The event's name, or the name of the field that changed.

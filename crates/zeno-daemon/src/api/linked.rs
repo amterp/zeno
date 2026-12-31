@@ -222,7 +222,7 @@ impl Known {
         let source = now.source.clone().unwrap_or_else(|| self.source());
         let before = self.panes.insert(now.pane.clone(), now.clone());
         if self.not_restored.remove(&now.pane) {
-            hub.type_waits.link_back(&now.pane);
+            hub.type_waits.look_again(&now.pane);
         }
         if before
             .as_ref()
@@ -406,6 +406,15 @@ impl Known {
     }
 }
 
+impl Known {
+    /// Has whoever waits on one of the machine's panes look again.
+    fn wake_waits(&self, hub: &Api) {
+        for pane in self.panes.keys().chain(&self.not_restored) {
+            hub.type_waits.look_again(pane);
+        }
+    }
+}
+
 impl Linked {
     fn view(&self) -> Counting<'_, View> {
         self.view.lock("daemon.api.linked")
@@ -437,8 +446,9 @@ impl Linked {
                 .links
                 .values()
                 .any(|link| link.source.as_ref().is_some_and(|other| other.daemon == source.daemon))
-            && view.machines.remove(&source.daemon).is_some()
+            && let Some(held) = view.machines.remove(&source.daemon)
         {
+            held.wake_waits(hub);
             if let Some(feed) = hub.plugin_feed() {
                 feed.settings_changed();
             }
@@ -631,7 +641,7 @@ impl Linked {
         if let Some(taken) = held.feed.as_mut() {
             taken.caught_up = true;
             for pane in held.panes.keys() {
-                hub.type_waits.link_back(pane);
+                hub.type_waits.look_again(pane);
             }
         }
     }
@@ -721,6 +731,7 @@ impl Linked {
         let mut view = self.view();
         if let Some(held) = view.machines.values_mut().find(|held| held.peer.name == machine) {
             held.set_state(hub, api::SourceState::TooOld, now_ms);
+            held.wake_waits(hub);
         } else if view.unidentified_too_old.insert(machine.to_owned()) {
             say_machine_changed(hub, None, api::SourceState::TooOld, now_ms);
         }
@@ -1290,9 +1301,9 @@ mod tests {
         caught_up(&linked, &hub, &feeding, panes, None, api::SourceState::Current, 1_000);
         let wait = hub.type_waits.on("there");
         linked.too_old(&hub, "devenv", 2_000);
-        assert_eq!(wait.woken(clock::machine_now()), Some(Woken::LinkBack));
+        assert_eq!(wait.woken(clock::machine_now()), Some(Woken::LookAgain));
         linked.remove_link(&hub, "devenv");
-        assert_eq!(wait.woken(clock::machine_now()), Some(Woken::LinkBack));
+        assert_eq!(wait.woken(clock::machine_now()), Some(Woken::LookAgain));
         assert!(linked.holding("there").is_none());
     }
 
@@ -1326,7 +1337,7 @@ mod tests {
         };
         let pane = Some(Box::new(api::Pane { source: source.clone(), ..idle("back") }));
         says(Event::PaneAppeared(api::PaneAppeared { pane }));
-        assert_eq!((heard(&back), heard(&lost)), (Some(Woken::LinkBack), None));
+        assert_eq!((heard(&back), heard(&lost)), (Some(Woken::LookAgain), None));
 
         let status = api::SourceStatus {
             source: source.clone(),

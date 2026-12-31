@@ -16,7 +16,7 @@ use zeno_lua::command::Param;
 use zeno_lua::declaration::Declaration;
 use zeno_verbs::Reason;
 
-use crate::api::type_events::{Woken, is_after, name_of};
+use crate::api::type_events::{Woken, name_of, steps_after};
 use crate::clock;
 use crate::pane_history::Look;
 use crate::pane_view::{JsonMap, View};
@@ -136,17 +136,18 @@ pub(crate) fn next_event(shared: &Shared, asked: api::NextPaneEvent) -> Read {
             Some(Woken::Closed) => {
                 return Err((Reason::NoPane, "the pane closed".to_string()));
             }
-            Some(Woken::LinkBack) => true,
-            Some(Woken::Told(told)) => match is_after(&told.revision, &news.revision) {
-                // The daemon that runs the pane was started again.
-                None => true,
-                Some(false) => false,
-                Some(true) => {
+            Some(Woken::LookAgain) => true,
+            Some(Woken::Told(told)) => match steps_after(&told.revision, &news.revision) {
+                Some(0) => false,
+                Some(1) => {
                     news.revision.clone_from(&told.revision);
                     let wanted = name.as_deref().is_none_or(|name| name_of(&told) == Some(name));
                     news.happened = wanted.then_some(told);
                     false
                 }
+                // The pane's daemon was started again, a field changed more than once, or events
+                // were let go before anybody was told.
+                None | Some(_) => true,
             },
         };
         if look_again {
