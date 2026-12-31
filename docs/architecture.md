@@ -300,6 +300,22 @@ copy between two SSH machines passes through it, since they may not reach each o
 number of files with the source's, and then moves the copy into place. The daemon holds back the last 64 KiB until the
 source has ended well, so a copy that was canceled or cut arrives short and the target discards it.
 
+**Linked daemons work on each other's files and run programs for each other** (`crates/zeno-daemon/src/work/`,
+Fencil: `linked-daemon-work`). They use one connection of its own kind between the two daemons, over the machine's second
+SSH connection, and over the panes' where there is no second. Whichever daemon has the links dials it when it is first
+needed, and either then opens streams on it, one for each call, program or list. Each stream may send only what the other
+end has said it has room for, so a program whose output nobody takes waits on its pipe rather than filling memory.
+
+- **What happened stays known when the connection is lost.** A daemon begins nothing before the whole request has
+  arrived. A call cut off before that is `unreachable`, and nothing happened. A write or a program cut off after it is
+  `unknown`, since it may have run, and is never repeated. A read is asked for again.
+- **A program that goes on outlives the connection.** Its output is numbered by the byte, so the next connection
+  continues where the last one stopped, and each daemon names the programs it still wants when it connects. The other
+  ends the rest at once, and all of them after 60 seconds with no connection. A replaced daemon's programs end with it.
+- **A list stays where its files are.** That daemon reads, sorts and filters, and sends the page that is shown. After a
+  lost connection the list is opened again and says whether its lines are still the same ones.
+- **Each daemon bounds what the other may have it do** at one time: calls, programs, lists and the memory they take.
+
 **Zeno's SSH clients leave the control path to the master.** Every ssh that runs a command over a master pins
 `ControlMaster=no` and `ControlPersist=no`, because under a personal config's `ControlMaster auto` a client that finds
 nothing answering its `-S` path becomes the master for it, with no forward, and `-O check` then calls a tunnel healthy

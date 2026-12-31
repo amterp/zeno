@@ -103,8 +103,9 @@ Zeno updates and runs new commits at launch without you reading them first.
 
 **An attached SSH machine is fully trusted.** `zeno pane send` from a remote pane reaches shells
 on the Mac, and `zeno open` from any process on the SSH machine opens any `http://` or `https://`
-URL in the Mac's browser unless `open_urls = "deny"` is set in `config.toml`. Attach only machines
-whose users and processes you trust with local shells.
+URL in the Mac's browser unless `open_urls = "deny"` is set in `config.toml`. The machine's daemon can
+also read and write files on the Mac and run programs there, as the Mac's daemon can on the machine.
+Attach only machines whose users and processes you trust with local shells.
 
 ## A window that never answers costs two seconds a command
 
