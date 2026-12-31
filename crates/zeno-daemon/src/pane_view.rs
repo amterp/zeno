@@ -89,8 +89,9 @@ pub(crate) struct View {
     screen: Option<Arc<PaneScreen>>,
     persister: Arc<Persister>,
     reports: Reports,
-    /// Whether [`Held::notice`] is set, so that a key pressed while it is not takes no lock.
-    has_notice: AtomicBool,
+    /// Whether the next key changes what the pane says: there is a notice to take away, or the
+    /// header has not been told the latest. Any other key takes no lock.
+    key_has_work: AtomicBool,
     held: Mutex<Held>,
 }
 
@@ -110,7 +111,15 @@ struct Held {
     run: u64,
     code: Option<Arc<dyn Behavior>>,
     calls: OpenCalls,
+    /// The type's keys pressed while its code is between two runs, for the next one.
+    waiting: Option<Vec<String>>,
+    /// Whether they wait on, after the start, for those the daemon handing over still holds.
+    behind_predecessor: bool,
 }
+
+/// As many keys as wait for a type that is being started, so that one held down cannot fill the
+/// memory.
+const WAITING_KEYS: usize = 1000;
 
 /// The calls the running code has not answered.
 #[derive(Default)]
@@ -148,7 +157,7 @@ impl View {
             screen: of.screen,
             persister: of.persister,
             reports: of.reports,
-            has_notice: AtomicBool::new(false),
+            key_has_work: AtomicBool::new(false),
             held: Mutex::new(Held {
                 fields,
                 focus,
@@ -160,6 +169,8 @@ impl View {
                 run: 0,
                 code: None,
                 calls: OpenCalls::default(),
+                waiting: None,
+                behind_predecessor: false,
             }),
         })
     }
@@ -184,9 +195,14 @@ impl View {
     }
 
     /// Starts the type's code with the fields as they stand, leaving behind any that runs. When
-    /// there is none to run, or it does not start, the pane says why.
-    pub(crate) fn start(self: &Arc<Self>, code: Result<Option<Arc<dyn Code>>, String>) {
-        self.stop();
+    /// there is none to run, or it does not start, the pane says why and so does the error. To
+    /// start `over`, code that starts finds the pane as it was first made.
+    pub(crate) fn start(
+        self: &Arc<Self>,
+        code: Result<Option<Arc<dyn Code>>, String>,
+        over: bool,
+    ) -> Result<(), String> {
+        self.pause();
         let run = {
             let mut held = self.held();
             // Before the code can say anything, which may be before its start returns.
@@ -195,7 +211,12 @@ impl View {
         };
         let handle = ViewHandle { view: Arc::downgrade(self), run };
         let started = match code {
-            Ok(None) => return self.say(&mut self.held()),
+            Ok(None) => {
+                let mut held = self.held();
+                held.waiting = None;
+                self.say(&mut held);
+                return Ok(());
+            }
             Ok(Some(code)) => code.start(&self.pane, handle),
             Err(why) => Err(why),
         };
@@ -205,10 +226,13 @@ impl View {
             if let Ok(code) = started {
                 code.tell(Told::Closing);
             }
-            return;
+            return Err("The type was stopped or started again meanwhile.".to_string());
         }
         match started {
             Ok(code) => {
+                if over {
+                    self.forget(&mut held);
+                }
                 code.tell(Told::Open {
                     args: self.args.clone(),
                     fields: held.fields.clone(),
@@ -216,10 +240,14 @@ impl View {
                     size: held.size,
                 });
                 held.code = Some(code);
+                if !held.behind_predecessor {
+                    held.tell_waiting_keys();
+                }
                 log::info(
                     "daemon.type.started",
                     fields! { "pane" => &self.pane, "type" => &self.identity.name, "run" => run },
                 );
+                Ok(())
             }
             Err(why) => {
                 log::warn(
@@ -235,8 +263,10 @@ impl View {
                                     on and loads",
                     },
                 );
-                held.fault = Some(why);
+                held.waiting = None;
+                held.broken(why.clone());
                 self.say(&mut held);
+                Err(why)
             }
         }
     }
@@ -244,7 +274,7 @@ impl View {
     /// Shows what the view holds to say: in the bottom row of a pane that holds rows, and for any
     /// other in its header.
     fn say(&self, held: &mut Held) {
-        self.has_notice.store(held.notice.is_some(), Ordering::Relaxed);
+        let mut told = true;
         if let Some(screen) = &self.screen {
             let said = held.said();
             held.drawing.set_notice(said);
@@ -252,38 +282,74 @@ impl View {
         } else {
             let fault = held.notice.is_none();
             let said = held.said().map(|text| proto::TypeNotice { text, fault });
-            self.reports.send(self.serial, Reported::TypeNotice(said));
+            told = self.reports.send(self.serial, Reported::TypeNotice(said));
         }
+        self.key_has_work.store(held.notice.is_some() || !told, Ordering::Relaxed);
     }
 
     /// Forgets what an earlier start said. Rows stay as drawn until the code gives its first ones.
     fn nothing_said(&self, held: &mut Held) {
         (held.fault, held.notice) = (None, None);
         if self.screen.is_some() {
-            self.has_notice.store(false, Ordering::Relaxed);
+            self.key_has_work.store(false, Ordering::Relaxed);
             held.drawing.set_notice(None);
         } else {
             self.say(held);
         }
     }
 
-    /// Hands the code a key its type declares. False when no code runs to take it.
+    /// Hands the code a key its type declares, or keeps it for the start that is on its way. False
+    /// when no code runs to take it.
     pub(crate) fn key(&self, chord: String) -> bool {
         self.key_pressed();
-        let held = self.held();
+        let mut held = self.held();
+        if let Some(waiting) = &mut held.waiting {
+            let room = waiting.len() < WAITING_KEYS;
+            if room {
+                waiting.push(chord);
+            }
+            return room;
+        }
         if let Some(code) = &held.code {
             code.tell(Told::Key { chord });
         }
         held.code.is_some()
     }
 
+    /// Gives up the keys that wait, for the daemon that has taken over. Later ones wait in turn.
+    pub(crate) fn take_waiting_keys(&self) -> Vec<String> {
+        self.held().waiting.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Has the type's keys wait, also once its code runs, until [`View::follow_predecessor`].
+    pub(crate) fn wait_for_predecessor(&self) {
+        let mut held = self.held();
+        held.behind_predecessor = true;
+        held.waiting.get_or_insert_default();
+    }
+
+    /// Tells the code `earlier`, the keys the daemon handing over held to the end, and then those
+    /// that have waited here since.
+    pub(crate) fn follow_predecessor(&self, mut earlier: Vec<String>) {
+        let mut held = self.held();
+        if !std::mem::take(&mut held.behind_predecessor) {
+            return;
+        }
+        if let Some(waiting) = &mut held.waiting {
+            earlier.append(waiting);
+            *waiting = earlier;
+            if held.code.is_some() {
+                held.tell_waiting_keys();
+            }
+        }
+    }
+
     /// A key was pressed in the pane, whoever takes it: what the type told the person goes.
     pub(crate) fn key_pressed(&self) {
-        if self.has_notice.load(Ordering::Relaxed) {
+        if self.key_has_work.load(Ordering::Relaxed) {
             let mut held = self.held();
-            if held.notice.take().is_some() {
-                self.say(&mut held);
-            }
+            held.notice = None;
+            self.say(&mut held);
         }
     }
 
@@ -314,7 +380,7 @@ impl View {
                 "check" => "the code of the plugin that provides the type",
             },
         );
-        held.fault = Some(why);
+        held.broken(why);
         self.say(&mut held);
         true
     }
@@ -322,16 +388,15 @@ impl View {
     /// Leaves the running code behind: nothing it sends from here on is applied, whether or not
     /// it ever hears so.
     pub(crate) fn stop(&self) {
+        self.held().stop();
+    }
+
+    /// Stops the running code, as [`View::stop`] does, for a start that is to follow. The type's
+    /// keys wait for it.
+    pub(crate) fn pause(&self) {
         let mut held = self.held();
-        held.run += 1;
-        if let Some(code) = held.code.take() {
-            code.tell(Told::Closing);
-        }
-        let revision = held.history.revision();
-        for answered in std::mem::take(&mut held.calls.waiting).into_values() {
-            let why = "The code of the pane's type was stopped before the method ended.";
-            answered(CallEnd::Unknown(why.to_string()), revision.clone());
-        }
+        held.stop();
+        held.waiting.get_or_insert_default();
     }
 
     /// Runs a method of the type, and gives its id. `answered` gets its end, whatever becomes of
@@ -360,11 +425,8 @@ impl View {
         }
     }
 
-    /// Stops the running code and forgets what it saved, so that the next start is as the pane's
-    /// first was.
-    pub(crate) fn forget(&self) {
-        self.stop();
-        let mut held = self.held();
+    /// Forgets what the code saved, so that the pane is as it was first made.
+    fn forget(&self, held: &mut Held) {
         let before = std::mem::take(&mut held.fields);
         let revision = held.history.revision();
         held.history.fields_changed(&before, &JsonMap::new());
@@ -540,6 +602,32 @@ impl Held {
         self.notice.clone().or_else(|| self.fault.clone())
     }
 
+    fn stop(&mut self) {
+        self.run += 1;
+        if let Some(code) = self.code.take() {
+            code.tell(Told::Closing);
+        }
+        let revision = self.history.revision();
+        for answered in std::mem::take(&mut self.calls.waiting).into_values() {
+            let why = "The code of the pane's type was stopped before the method ended.";
+            answered(CallEnd::Unknown(why.to_string()), revision.clone());
+        }
+    }
+
+    fn tell_waiting_keys(&mut self) {
+        for chord in self.waiting.take().into_iter().flatten() {
+            if let Some(code) = &self.code {
+                code.tell(Told::Key { chord });
+            }
+        }
+    }
+
+    /// A fault newer than what the type last told the person is what they are shown.
+    fn broken(&mut self, why: String) {
+        self.fault = Some(why);
+        self.notice = None;
+    }
+
     fn tell_resized(&mut self, grid: Grid) {
         self.size = Some(grid.into());
         if let Some(code) = &self.code {
@@ -626,7 +714,7 @@ mod tests {
         fn start() -> Heard {
             let ((started, starts), (told, hears)) = (channel(), channel());
             let view = view(None);
-            view.start(Ok(Some(Arc::new(Overheard { started, told }))));
+            view.start(Ok(Some(Arc::new(Overheard { started, told }))), false).unwrap();
             let Ok(Told::Open { .. }) = hears.try_recv() else { panic!("opened first") };
             Heard { view, started: starts, told: hears, ended: channel() }
         }
@@ -725,11 +813,224 @@ mod tests {
         let screen = Screen::for_tests(GRID);
         let screen = Arc::new(PaneScreen::new(1, screen, GRID, None));
         let view = view(Some(Arc::clone(&screen)));
-        view.start(Ok(Some(Arc::new(FailsAtOnce))));
+        view.start(Ok(Some(Arc::new(FailsAtOnce))), false).unwrap();
 
         // A new size draws the pane again from what the view holds.
         view.resize(&screen, Grid { cols: 30, ..GRID });
         let shown = screen.screen();
         assert_eq!(shown.rows(shown.oldest_row(), 2).lines, ["", "Broken at once."]);
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use std::path::PathBuf;
+    use std::sync::mpsc::Receiver;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::effects::Report;
+
+    /// Code that keeps what it is told, or does not start.
+    #[derive(Debug, Default)]
+    struct Listening {
+        told: Arc<Heard>,
+        refuses: bool,
+    }
+
+    #[derive(Debug, Default)]
+    struct Heard {
+        told: Mutex<Vec<Told>>,
+        view: Mutex<Option<ViewHandle>>,
+    }
+
+    impl Behavior for Heard {
+        fn tell(&self, told: Told) {
+            self.told.lock().unwrap().push(told);
+        }
+    }
+
+    impl Code for Listening {
+        fn start(&self, _pane: &str, view: ViewHandle) -> Result<Arc<dyn Behavior>, String> {
+            if self.refuses {
+                return Err("It does not start.".to_string());
+            }
+            *self.told.view.lock().unwrap() = Some(view);
+            Ok(Arc::clone(&self.told) as Arc<dyn Behavior>)
+        }
+    }
+
+    struct Shell {
+        view: Arc<View>,
+        heard: Arc<Heard>,
+        reports: Receiver<Report>,
+        sender: Reports,
+    }
+
+    impl Shell {
+        /// A pane with a shell whose type saved a field, and a queue of `depth` reports.
+        fn new(depth: usize) -> Shell {
+            let (sender, reports) = Reports::with_depth(depth);
+            let view = View::new(ViewOf {
+                pane: "p1".to_string(),
+                serial: 1,
+                saved: persist::PaneType {
+                    identity: TypeIdentity { name: "notes.pad".into(), source: "local".into() },
+                    args: JsonMap::new(),
+                    fields: JsonMap::from_iter([("draft".to_string(), json!("kept"))]),
+                    focus: Some("editor".to_string()),
+                },
+                screen: None,
+                persister: Persister::new(PathBuf::from("/nonexistent/state.json"), true),
+                reports: sender.clone(),
+            });
+            Shell { view, heard: Arc::default(), reports, sender }
+        }
+
+        fn start(&self, over: bool) -> Result<(), String> {
+            let told = Arc::clone(&self.heard);
+            self.view.start(Ok(Some(Arc::new(Listening { told, refuses: false }))), over)
+        }
+
+        fn code(&self) -> ViewHandle {
+            self.heard.view.lock().unwrap().clone().expect("the code has started")
+        }
+
+        fn told(&self) -> Vec<Told> {
+            std::mem::take(&mut *self.heard.told.lock().unwrap())
+        }
+
+        fn keys(&self) -> Vec<String> {
+            let keys = |told| match told {
+                Told::Key { chord } => Some(chord),
+                _ => None,
+            };
+            self.told().into_iter().filter_map(keys).collect()
+        }
+
+        /// What the header was last told to say, and whether that is a fault.
+        fn says(&self) -> Option<(String, bool)> {
+            let last = self.reports.try_iter().last().expect("the header was told nothing");
+            match last.what {
+                Reported::TypeNotice(said) => said.map(|said| (said.text, said.fault)),
+                other => panic!("not a notice: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn keys_wait_for_a_start_that_is_on_its_way() {
+        let shell = Shell::new(16);
+        assert!(!shell.view.key("cmd+j".into()), "nothing runs, and nothing is to start");
+        shell.start(false).unwrap();
+        shell.told();
+        shell.view.pause();
+        assert!(shell.view.key("cmd+j".into()));
+        assert!(shell.view.key("cmd+k".into()));
+        assert_eq!(shell.told(), [Told::Closing]);
+
+        shell.start(false).unwrap();
+        let told = shell.told();
+        assert!(matches!(told[0], Told::Open { .. }), "{told:?}");
+        let keys = ["cmd+j", "cmd+k"].map(|chord| Told::Key { chord: chord.into() });
+        assert_eq!(told[1..], keys);
+        shell.view.key("cmd+l".into());
+        assert_eq!(shell.keys(), ["cmd+l"], "a key that waited was told twice");
+    }
+
+    #[test]
+    fn keys_do_not_wait_for_code_that_did_not_start() {
+        let shell = Shell::new(16);
+        shell.view.pause();
+        assert!(shell.view.key("cmd+j".into()));
+        assert!(shell.view.start(Err("No plugin provides it.".into()), false).is_err());
+        assert!(!shell.view.key("cmd+j".into()));
+        shell.start(false).unwrap();
+        assert_eq!(shell.keys(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn only_so_many_keys_wait() {
+        let shell = Shell::new(16);
+        shell.view.pause();
+        for _ in 0..WAITING_KEYS {
+            assert!(shell.view.key("cmd+j".into()));
+        }
+        assert!(!shell.view.key("cmd+j".into()));
+        assert_eq!(shell.view.take_waiting_keys().len(), WAITING_KEYS);
+        assert!(shell.view.key("cmd+k".into()));
+        assert_eq!(shell.view.take_waiting_keys(), ["cmd+k"], "pressed after the first were sent");
+    }
+
+    #[test]
+    fn keys_wait_behind_those_of_the_daemon_handing_over() {
+        let shell = Shell::new(16);
+        shell.view.wait_for_predecessor();
+        shell.start(false).unwrap();
+        assert!(shell.view.key("cmd+k".into()));
+        assert_eq!(shell.keys(), Vec::<String>::new(), "told before the earlier ones");
+        shell.view.follow_predecessor(vec!["cmd+j".into()]);
+        assert_eq!(shell.keys(), ["cmd+j", "cmd+k"]);
+        shell.view.key("cmd+l".into());
+        shell.view.follow_predecessor(vec!["cmd+j".into()]);
+        assert_eq!(shell.keys(), ["cmd+l"]);
+    }
+
+    #[test]
+    fn a_handoffs_keys_reach_a_type_started_only_afterwards() {
+        let shell = Shell::new(16);
+        shell.view.wait_for_predecessor();
+        shell.view.follow_predecessor(vec!["cmd+j".into()]);
+        shell.start(false).unwrap();
+        assert_eq!(shell.keys(), ["cmd+j"]);
+    }
+
+    #[test]
+    fn a_start_over_forgets_only_once_the_code_has_started() {
+        let shell = Shell::new(16);
+        let broken = Listening { refuses: true, ..Listening::default() };
+        let refused = shell.view.start(Ok(Some(Arc::new(broken))), true);
+        assert_eq!(refused, Err("It does not start.".to_string()));
+        assert_eq!(shell.view.saved().fields["draft"], "kept");
+        assert_eq!(shell.view.saved().focus.as_deref(), Some("editor"));
+
+        shell.start(true).unwrap();
+        assert!(shell.view.saved().fields.is_empty());
+        let told = shell.told();
+        assert!(
+            matches!(&told[0], Told::Open { fields, focus: None, .. } if fields.is_empty()),
+            "{told:?}"
+        );
+    }
+
+    #[test]
+    fn a_fault_is_shown_over_an_older_notice() {
+        let shell = Shell::new(16);
+        shell.start(false).unwrap();
+        shell.code().update(Update { notice: Some("Saved.".into()), ..Update::default() });
+        assert_eq!(shell.says(), Some(("Saved.".into(), false)));
+        shell.code().failed("It broke.".into());
+        assert_eq!(shell.says(), Some(("It broke.".into(), true)));
+    }
+
+    #[test]
+    fn what_a_full_queue_kept_from_the_header_is_said_at_the_next_key() {
+        let shell = Shell::new(1);
+        shell.start(false).unwrap();
+        shell.says();
+        shell.code().update(Update { notice: Some("Saved.".into()), ..Update::default() });
+        shell.view.key_pressed();
+        assert_eq!(shell.says(), Some(("Saved.".into(), false)), "the queue was not full");
+        shell.view.key_pressed();
+        assert_eq!(shell.says(), None);
+
+        assert!(shell.sender.send(1, Reported::Title("busy".into())));
+        shell.code().failed("It broke.".into());
+        shell.reports.try_iter().for_each(drop);
+        shell.view.key_pressed();
+        assert_eq!(shell.says(), Some(("It broke.".into(), true)));
+        shell.view.key_pressed();
+        assert!(shell.reports.try_recv().is_err(), "a key with nothing to change reported");
     }
 }

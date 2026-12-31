@@ -359,10 +359,13 @@ fn queue_direct(
     input: Input,
     receipt: Option<Receipt>,
 ) -> bool {
-    if let Input::Key(key) = &input
-        && key.action != KeyAction::Release
-        && let Some(view) = io.view()
-    {
+    let pressed = match &input {
+        Input::Key(key) => key.action != KeyAction::Release,
+        // A chord the person bound to text of their own.
+        Input::Bound(_) => true,
+        _ => false,
+    };
+    if pressed && let Some(view) = io.view() {
         view.key_pressed();
     }
     if io.holds_first_prompt() && input.has_prompt_text() {

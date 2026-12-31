@@ -42,7 +42,7 @@ use crate::verbs::pane_type::Typed;
 use super::{
     Deferred, HANDING_OVER, Handled, Launched, Locked, ProgramLaunch, Reopening, Replacing, Reply,
     Session, Shared, Started, StartedPane, Target, applying, close_facts, grid, live_record,
-    replaced, sync_episodes, sync_last_input, valid_name,
+    sync_episodes, sync_last_input, valid_name,
 };
 
 /// How many closed panes' words a draw passes over, newest first. Under half the list, so a
@@ -688,9 +688,12 @@ impl Session {
     pub(super) fn open_programless(&mut self, opening: Programless) -> Result<(), String> {
         self.adopt_programless(opening)?;
         let index = self.panes.len() - 1;
-        let record = self.panes[index].record.clone();
+        let record = &mut self.panes[index].record;
+        self.types.describe(record);
+        let record = record.clone();
         self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(record) }));
-        self.start_view(index);
+        // What stops the type is said in the pane, which opens all the same.
+        let _ = self.start_view(index, false);
         Ok(())
     }
 
@@ -727,21 +730,25 @@ impl Session {
         Some(Typed { name, source, content, declaration, problem, view })
     }
 
-    /// Starts what the type of a pane runs, if anything.
-    pub(super) fn start_view(&mut self, index: usize) {
-        self.set_type_keys(index);
+    /// Starts what the type of a pane runs, if anything, with what it saved or, to start `over`,
+    /// without.
+    pub(super) fn start_view(&mut self, index: usize, over: bool) -> Result<(), String> {
+        self.describe_type(index);
         let pane = &self.panes[index];
-        let Some((view, content)) = pane.view.clone().zip(pane.record.content()) else { return };
-        view.start(self.types.code_for(view.identity(), content));
+        let Some((view, content)) = pane.view.clone().zip(pane.record.content()) else {
+            return Ok(());
+        };
+        if self.types.awaits(view.identity()) {
+            view.pause();
+            return Ok(());
+        }
+        view.start(self.types.code_for(view.identity(), content), over)
     }
 
-    /// Gives a pane the keys its type declares now.
-    fn set_type_keys(&mut self, index: usize) {
+    /// Says in a pane's record what its type declares now.
+    fn describe_type(&mut self, index: usize) {
         let pane = &mut self.panes[index];
-        let Some((view, content)) = pane.view.as_ref().zip(pane.record.content()) else { return };
-        // Until then the pane keeps those that the daemon before this one handed over with it.
-        let Some(keys) = self.types.keys_for(view.identity(), content) else { return };
-        if replaced(&mut pane.record.type_keys, keys) {
+        if pane.view.is_some() && self.types.describe(&mut pane.record) {
             let record = live_record(pane);
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         }
@@ -762,10 +769,12 @@ impl Session {
                 continue;
             };
             let code_of = |types: &Types| types.code_for(view.identity(), content);
-            if is_same_code(&code_of(&before), &code_of(&self.types)) {
-                self.set_type_keys(index);
+            let waited = before.awaits(view.identity());
+            if !waited && is_same_code(&code_of(&before), &code_of(&self.types)) {
+                self.describe_type(index);
             } else {
-                self.start_view(index);
+                // What stops a type is said in its pane.
+                let _ = self.start_view(index, false);
             }
         }
     }
@@ -1123,6 +1132,7 @@ impl Session {
         let pty::Started { master, child, resume_token, pending_resume } = started;
         record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
         record.fill_type();
+        self.types.describe(&mut record);
         let own = self.usable_own(&record).0;
         let (effective, withheld) = applying(
             &self.pushed_plugin_settings,
@@ -1204,7 +1214,8 @@ impl Session {
         let pane = &self.panes[index];
         let view = self.view_of(&pane.record.pane, pane.serial, typed, None);
         self.panes[index].give_view(view);
-        self.start_view(index);
+        // What stops the type is said in the pane, which opens all the same.
+        let _ = self.start_view(index, false);
     }
 
     pub(super) fn could_not_start(
@@ -1624,18 +1635,20 @@ impl Session {
             return Reply::not_there(format!("no pane {pane} on this daemon"));
         };
         let held = &self.panes[index];
-        let Some((view, content)) = held.view.clone().zip(held.record.content()) else {
+        let runs = held.view.as_ref().zip(held.record.content()).is_some_and(|(view, content)| {
+            !matches!(self.types.code_for(view.identity(), content), Ok(None))
+        });
+        if !runs {
             return Reply::refused(format!(
                 "nothing runs in {} for its type, so there is nothing to restart",
                 held.record.name_or_callsign().unwrap_or(pane)
             ));
-        };
-        let code = self.types.code_for(view.identity(), content);
-        if start_over && code.is_ok() {
-            view.forget();
         }
-        self.start_view(index);
-        code.map_or_else(Reply::refused, |_| Reply::done())
+        // A key on its way from there was pressed for the run this would end.
+        if self.predecessor_sends_keys {
+            return Reply::refused(super::PREDECESSOR_STAYS);
+        }
+        self.start_view(index, start_over).map_or_else(Reply::refused, |()| Reply::done())
     }
 
     pub(crate) fn set_pane_color(&mut self, set: &pane_request::SetColor) -> Reply {

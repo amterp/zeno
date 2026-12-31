@@ -41,7 +41,7 @@ pub(crate) mod workspace;
 use events::{live_record, pending_work, replaced, sync_episodes, sync_last_input};
 pub(crate) use handoff::SavedResumeLeft;
 pub(crate) use handoff::{HANDING_OVER, HandedPane, Handing, Replacement, Resuming};
-use handoff::{Replacing, changes_anything};
+use handoff::{PREDECESSOR_STAYS, Replacing, changes_anything};
 pub(crate) use helpers::Orphans;
 use layout::{Target, place_in, put_back};
 pub(crate) use layout::{grid, node_from_record, node_record, side, valid_name, valid_ratio};
@@ -285,6 +285,7 @@ impl Shared {
                     warned_missing_shell: Arc::default(),
                     types: Types::builtin(),
                     views_stopped: false,
+                    predecessor_sends_keys: false,
                     settled,
                     deferred: Vec::new(),
                     orphaned_helpers: false,
@@ -597,6 +598,8 @@ pub(crate) struct Session {
     types: Types,
     /// The panes' types were stopped for a handoff, and start again if it fails.
     views_stopped: bool,
+    /// Whether the daemon this one replaced may still send keys for the panes' types.
+    predecessor_sends_keys: bool,
     /// Where a pane starts when nothing says where.
     home: PathBuf,
     /// The plugin settings an app last pushed, with their directories placed on this machine.

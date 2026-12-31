@@ -189,7 +189,7 @@ pub fn is_open_as(daemon: &str, pane: &str, reopened_after: Option<u64>) -> bool
 }
 
 /// Has an attached pane's type take `chords`, as though its daemon had said so, until the daemon
-/// next says something of the pane. For measuring what declared keys cost where no plugin runs.
+/// next says other keys. For measuring what declared keys cost where no plugin runs.
 ///
 /// # Panics
 ///

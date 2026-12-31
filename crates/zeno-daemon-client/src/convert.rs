@@ -396,7 +396,7 @@ fn type_facts(record: &mut proto::Pane) -> TypeFacts {
             .type_notice
             .take()
             .map(|notice| TypeNotice { text: notice.text, fault: notice.fault }),
-        restarts: record.r#type.as_ref().is_some_and(|made_with| !made_with.is_builtin()),
+        restarts: record.type_restarts,
     }
 }
 

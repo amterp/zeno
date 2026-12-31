@@ -72,3 +72,27 @@ private func presses(_ recorder: RecordingDispatcher) -> [Zeno_KeyDown] {
   view.keyDown(with: key("j", code: 0x26, modifiers: []))
   #expect(presses(recorder).map(\.beforeInputMethod) == [false, true, false])
 }
+
+@Test("a type's key held as another pane takes the keyboard never reaches that pane", .ownsTheSeam)
+@MainActor func aTypesKeyIsHeldAcrossPanes() {
+  let recorder = recorder(taking: "KeyE")
+  let typed = surfaceView(recorder)
+  let plain = SurfaceView(frame: typed.frame)
+  plain.attach(typeable: true)
+  typed.typeTakesKeys = true
+  typed.keyDown(with: key("´", code: 0x0E))
+  plain.keyDown(with: key("´", code: 0x0E, repeated: true))
+  #expect(presses(recorder).map(\.beforeInputMethod) == [true, true])
+  #expect(!plain.hasMarkedText())
+
+  plain.setMarkedText(
+    "に", selectedRange: NSRange(location: 1, length: 0),
+    replacementRange: NSRange(location: NSNotFound, length: 0))
+  plain.keyDown(with: key("´", code: 0x0E, repeated: true))
+  #expect(presses(recorder).map(\.beforeInputMethod) == [true, true, true])
+  #expect(plain.hasMarkedText())
+  plain.unmarkText()
+
+  plain.keyDown(with: key("j", code: 0x26, modifiers: []))
+  #expect(presses(recorder).last?.beforeInputMethod == false)
+}

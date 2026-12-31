@@ -1007,6 +1007,7 @@ impl Session {
             )
         })?;
         let sink = Arc::clone(&backend.input);
+        let mirror = Arc::clone(&backend.mirror);
         let path = self.next_socket_path();
         let attached = PaneKey::new(daemon, pane);
         let stopped = attached.clone();
@@ -1028,7 +1029,7 @@ impl Session {
 
         let held = Arc::clone(&KEYS_HELD_FOR_TYPES);
         let input = PaneInput::new(pane.clone(), sink, &pane_input(), held);
-        input.set_type_keys(&self.type_keys(daemon, pane));
+        poison::lock(&mirror, "mirror").keep_type_keys(pane, input.type_keys());
         self.panes
             .entry(daemon.clone())
             .or_default()
@@ -1037,23 +1038,6 @@ impl Session {
         // earliest moment the wait for a bridge can be said to have started.
         watchdog::opened(PaneKey::new(daemon, pane));
         Ok(())
-    }
-
-    /// The chords a pane's type takes, as its daemon last said.
-    fn type_keys(&self, daemon: &DaemonId, pane: &PaneId) -> Vec<String> {
-        let Some(backend) = self.backends.get(daemon) else { return Vec::new() };
-        let mirror = poison::lock(&backend.mirror, "mirror");
-        mirror.pane(pane).map(|pane| pane.type_facts.keys.clone()).unwrap_or_default()
-    }
-
-    /// Gives the panes of `daemon` that somebody can type into the keys their types now take:
-    /// `only` that one, or all of them.
-    fn settle_type_keys(&self, daemon: &DaemonId, only: Option<&PaneId>) {
-        for (pane, attached) in self.panes.get(daemon).into_iter().flatten() {
-            if only.is_none_or(|only| only == pane) {
-                attached.input.set_type_keys(&self.type_keys(daemon, pane));
-            }
-        }
     }
 
     fn channel(&self, daemon: &DaemonId, pane: &PaneId) -> Option<&Arc<AttachedPane>> {

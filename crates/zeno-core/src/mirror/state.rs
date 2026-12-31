@@ -9,10 +9,12 @@
 //! into each state (`docs/testing.md`).
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Weak};
 
 use crate::AgentState;
 use crate::attention::HumanNotice;
 use crate::composition::workspace::Workspace;
+use crate::input::TypeKeys;
 use crate::link_rules::PluginLinkRules;
 use crate::mirror::backend::{
     CLOSED_PANES_KEPT, ClosedPane, Health, LayoutNode, Pane, PaneId, PaneKind, PluginAction,
@@ -44,6 +46,9 @@ pub struct Mirror {
     /// What each pane's program last said of its progress. Not on the daemon's record: it
     /// arrives as an effect, which no snapshot repeats, so a new connection starts without.
     progress: BTreeMap<PaneId, Progress>,
+    /// Where the input path into each pane somebody types into reads the keys its type takes
+    /// ([`Mirror::keep_type_keys`]).
+    type_keys: BTreeMap<PaneId, Weak<TypeKeys>>,
     /// The daemon is still bringing back its saved tabs.
     restoring: bool,
     /// The daemon said it is stopping, so the tabs and panes it closes since are coming back.
@@ -119,6 +124,8 @@ impl Mirror {
                 }
             }
         }
+
+        self.declare_type_keys();
 
         let mut changes =
             self.set_plugin_actions(snapshot.plugin_actions, snapshot.plugin_link_rules);
@@ -379,8 +386,39 @@ impl Mirror {
         }
     }
 
+    /// Keeps `keys` at what the type of `pane` declares, from now until nobody else holds them.
+    /// They follow the daemon as the mirror hears it, ahead of anything told of the change.
+    pub fn keep_type_keys(&mut self, pane: &PaneId, keys: &Arc<TypeKeys>) {
+        keys.declare(pane, self.declared_keys(pane));
+        self.type_keys.retain(|_, kept| kept.strong_count() > 0);
+        self.type_keys.insert(pane.clone(), Arc::downgrade(keys));
+    }
+
+    /// Whether `keys` are what the type of `pane` declares, as this mirror last heard.
+    pub fn declares(&self, pane: &PaneId, keys: &[String]) -> bool {
+        self.declared_keys(pane) == keys
+    }
+
+    fn declare_type_keys(&self) {
+        for (id, keys) in &self.type_keys {
+            if let Some(keys) = keys.upgrade() {
+                keys.declare(id, self.declared_keys(id));
+            }
+        }
+    }
+
+    fn declared_keys(&self, pane: &PaneId) -> &[String] {
+        let pane = self.panes.get(pane).or_else(|| self.unplaced.get(pane));
+        pane.map_or(&[], |pane| &pane.type_facts.keys)
+    }
+
     fn upsert_pane(&mut self, mut pane: Pane) -> Vec<Change> {
         let id = pane.id.clone();
+        if self.declared_keys(&id) != pane.type_facts.keys
+            && let Some(keys) = self.type_keys.get(&id).and_then(Weak::upgrade)
+        {
+            keys.declare(&id, &pane.type_facts.keys);
+        }
         let Some(before) = self.panes.get(&id) else {
             // Placed only once a tree names it; until then it waits here, and a later record
             // replaces the one waiting.

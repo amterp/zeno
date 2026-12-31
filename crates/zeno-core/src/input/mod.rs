@@ -15,6 +15,7 @@ mod pane_channel;
 mod pane_input;
 mod pressed;
 mod settings;
+mod type_keys;
 
 pub use bindings::{
     Action, ArgumentBinding, Bindings, CatalogAction, Chord, ghostty_equivalent, renamed_action,
@@ -31,3 +32,4 @@ pub use pane_channel::{InputEvent, InputSink, Mouse, MouseAction, MouseButton, N
 pub use pane_input::PaneInput;
 pub use pressed::{MAX_SENT_KEYS, SEND_KEY_GAP, check_key_count, check_sent_keys};
 pub use settings::PaneInputSettings;
+pub use type_keys::TypeKeys;

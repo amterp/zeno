@@ -11,8 +11,8 @@ use std::sync::{Arc, RwLock};
 
 use super::held_keys::Follows;
 use super::{
-    ChordSet, HeldKeys, InputEvent, InputSink, KeyAction, KeyEvent, Keymap, NotSent,
-    PaneInputSettings, Resolution,
+    HeldKeys, InputEvent, InputSink, KeyAction, KeyEvent, Keymap, NotSent, PaneInputSettings,
+    Resolution, TypeKeys,
 };
 use crate::diagnostics::log::{self, LogLevel};
 use crate::fields;
@@ -23,6 +23,8 @@ pub struct PaneInput {
     pane: PaneId,
     sink: Arc<dyn InputSink>,
     typing: RwLock<Typing>,
+    /// What the pane's type takes before its program.
+    type_keys: Arc<TypeKeys>,
     /// Tells this input path apart from every other in [`HeldKeys`].
     id: u64,
     held: Arc<HeldKeys>,
@@ -31,8 +33,6 @@ pub struct PaneInput {
 struct Typing {
     keymap: Keymap,
     settings: PaneInputSettings,
-    /// What the pane's type takes before its program.
-    type_keys: ChordSet,
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -57,11 +57,8 @@ impl PaneInput {
         PaneInput {
             pane,
             sink,
-            typing: RwLock::new(Typing {
-                keymap: settings.keymap(),
-                settings: settings.clone(),
-                type_keys: ChordSet::default(),
-            }),
+            typing: RwLock::new(Typing { keymap: settings.keymap(), settings: settings.clone() }),
+            type_keys: Arc::default(),
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             held,
         }
@@ -76,21 +73,12 @@ impl PaneInput {
 
     /// Takes the chords the pane's type declares, for keys pressed from now on.
     pub fn set_type_keys(&self, chords: &[String]) {
-        let (type_keys, refused) = ChordSet::read(chords.iter().cloned());
-        if !refused.is_empty() {
-            log::warn(
-                "input.type_keys_unread",
-                fields! {
-                    "pane" => self.pane.to_string(),
-                    "keys" => refused.join("; "),
-                    "impact" => "the pane's type never hears these keys; they go to the pane's \
-                                 program",
-                    "check" => "the `keys` of the plugin's type, which `zeno plugin check` reads",
-                },
-            );
-        }
-        let mut typing = self.typing.write().expect("a panicking sender poisoned the settings");
-        typing.type_keys = type_keys;
+        self.type_keys.declare(&self.pane, chords);
+    }
+
+    /// The type's chords themselves, for whoever hears first that they changed.
+    pub fn type_keys(&self) -> &Arc<TypeKeys> {
+        &self.type_keys
     }
 
     pub fn is_unbound(&self, key: &KeyEvent) -> bool {
@@ -111,12 +99,10 @@ impl PaneInput {
             // through a reload that declares it.
             None if key.action != KeyAction::Press => return false,
             None => {
-                let typing = self.typing.read().expect("a panicking sender poisoned the settings");
-                let Some(chord) = typing.type_keys.find(key) else { return false };
-                if !typing.keymap.is_unbound(key) {
+                let Some(chord) = self.type_keys.find(key) else { return false };
+                if !self.is_unbound(key) {
                     return false;
                 }
-                let chord = chord.to_string();
                 self.held.press(self.id, key, chord.clone());
                 chord
             }

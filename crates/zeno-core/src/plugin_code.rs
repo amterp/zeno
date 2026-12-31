@@ -4,7 +4,8 @@
 //! reads no file of the app's machine, so the app reads them and sends their bytes.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 use crate::plugin_manifest::Manifest;
 use crate::plugin_setting::SettingSpec;
@@ -95,9 +96,10 @@ impl PluginCode {
         match std::fs::read(&init) {
             Ok(bytes) => {
                 files.insert("init.lua".to_string(), bytes);
-                self.read_beside_init(directory, &mut files);
+                let beside = lua_beside_init(directory);
+                self.read_files("", &beside, "`init.lua` cannot `require` it", &mut files);
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => {
                 self.unread.push(format!(
                     "{} could not be read, so no user plugin is pushed: {error}",
@@ -107,15 +109,15 @@ impl PluginCode {
             }
         }
         let panes = directory.join("panes");
-        let mut types = BTreeMap::new();
-        match read_tree(directory, &panes, &mut types) {
-            Ok(()) => files.append(&mut types),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => self.unread.push(format!(
-                "{} could not be read, so none of your own pane types are pushed: {error}",
+        let (types, unlisted) = lua_in(&panes);
+        if let Some(error) = unlisted.filter(|error| error.kind() != ErrorKind::NotFound) {
+            self.unread.push(format!(
+                "{} could not be read whole, so some or all of your own pane types are not \
+                 pushed: {error}",
                 panes.display()
-            )),
+            ));
         }
+        self.read_files("panes/", &types, "its pane type is not pushed", &mut files);
         if files.is_empty() {
             return;
         }
@@ -131,19 +133,24 @@ impl PluginCode {
         });
     }
 
-    /// The other `.lua` files beside `init.lua`, which it can `require` by name. Only those
-    /// directly beside it: the directory can be Zeno's home, whose folders hold no plugin code.
-    fn read_beside_init(&mut self, directory: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
-        for path in lua_beside_init(directory) {
-            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            match std::fs::read(&path) {
+    /// Reads each of `paths` as the file of its name `within` the plugin. One that cannot be read
+    /// is left out, and `impact` says what that costs.
+    fn read_files(
+        &mut self,
+        within: &str,
+        paths: &[PathBuf],
+        impact: &str,
+        files: &mut BTreeMap<String, Vec<u8>>,
+    ) {
+        for path in paths {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            match std::fs::read(path) {
                 Ok(bytes) => {
-                    files.insert(name, bytes);
+                    files.insert(format!("{within}{name}"), bytes);
                 }
-                Err(error) => self.unread.push(format!(
-                    "{} could not be read, so `init.lua` cannot `require` it: {error}",
-                    path.display()
-                )),
+                Err(error) => self
+                    .unread
+                    .push(format!("{} could not be read, so {impact}: {error}", path.display())),
             }
         }
     }
@@ -218,21 +225,34 @@ pub fn installed(directories: &[&Path]) -> Installed {
     installed
 }
 
-/// The `.lua` files beside the `init.lua` in `directory`, other than it, in name order. A hidden
-/// file is an editor's or a tool's, so none is.
-pub fn lua_beside_init(directory: &Path) -> Vec<std::path::PathBuf> {
-    let Ok(entries) = std::fs::read_dir(directory) else { return Vec::new() };
-    let mut found: Vec<_> = entries
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-        .map(|entry| entry.path())
-        .filter(|path| {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            !name.starts_with('.') && name != "init.lua" && name.ends_with(".lua")
-        })
-        .collect();
+/// The `.lua` files beside the `init.lua` in `directory`, other than it, which it can `require` by
+/// name.
+pub fn lua_beside_init(directory: &Path) -> Vec<PathBuf> {
+    lua_in(directory).0.into_iter().filter(|path| !path.ends_with("init.lua")).collect()
+}
+
+/// The `.lua` files directly in `directory`, in name order. Not those in its folders: it can be
+/// Zeno's home, whose folders hold no plugin code. A hidden file is an editor's or a tool's, so
+/// none is. The error is the first that kept some of them out.
+fn lua_in(directory: &Path) -> (Vec<PathBuf>, Option<std::io::Error>) {
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) => return (Vec::new(), Some(error)),
+    };
+    let (mut found, mut unlisted) = (Vec::new(), None);
+    for entry in entries {
+        match entry.and_then(|entry| Ok((entry.path(), entry.file_type()?))) {
+            Ok((path, kind)) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                if kind.is_file() && !name.starts_with('.') && name.ends_with(".lua") {
+                    found.push(path);
+                }
+            }
+            Err(error) => unlisted = unlisted.or(Some(error)),
+        }
+    }
     found.sort();
-    found
+    (found, unlisted)
 }
 
 /// Every file under `directory`, by its path from `root`. Hidden files and directories, an
@@ -385,6 +405,10 @@ mod tests {
 
         std::fs::write(directory.join("panes/notes.lua"), "return {}\n").unwrap();
         std::fs::write(directory.join("panes/.notes.lua.swp"), "x").unwrap();
+        std::fs::write(directory.join("panes/.old.lua"), "x").unwrap();
+        std::fs::write(directory.join("panes/recording.mov"), "x").unwrap();
+        std::fs::create_dir_all(directory.join("panes/drafts")).unwrap();
+        std::fs::write(directory.join("panes/drafts/later.lua"), "x").unwrap();
         std::fs::write(directory.join("helpers.lua"), "return {}\n").unwrap();
         let sent = |plugins: Vec<Plugin>| {
             let [user] = plugins.as_slice() else { panic!("{plugins:?}") };
@@ -402,6 +426,37 @@ mod tests {
             ["helpers.lua", "init.lua", "panes/notes.lua"]
         );
         assert_eq!(beside["init.lua"], b"-- mine\n");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_pane_type_that_cannot_be_read_costs_no_other() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory =
+            std::env::temp_dir().join(format!("zeno-code-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(directory.join("panes")).unwrap();
+        for name in ["locked", "notes"] {
+            std::fs::write(directory.join(format!("panes/{name}.lua")), "return {}\n").unwrap();
+        }
+        let locked = directory.join("panes/locked.lua");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let code = PluginCode::read(&directory, None);
+        let [user] = code.plugins.as_slice() else { panic!("{:?}", code.plugins) };
+        assert_eq!(user.files.keys().collect::<Vec<_>>(), ["init.lua", "panes/notes.lua"]);
+        let [unread] = code.unread.as_slice() else { panic!("{:?}", code.unread) };
+        assert!(unread.contains("locked.lua"), "{unread}");
+
+        let panes = directory.join("panes");
+        std::fs::set_permissions(&panes, std::fs::Permissions::from_mode(0o000)).unwrap();
+        std::fs::write(directory.join("init.lua"), "-- mine\n").unwrap();
+        let code = PluginCode::read(&directory, None);
+        std::fs::set_permissions(&panes, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let [user] = code.plugins.as_slice() else { panic!("{:?}", code.plugins) };
+        assert_eq!(user.files.keys().collect::<Vec<_>>(), ["init.lua"]);
+        let [unread] = code.unread.as_slice() else { panic!("{:?}", code.unread) };
+        assert!(unread.contains("panes could not be read"), "{unread}");
         std::fs::remove_dir_all(directory).unwrap();
     }
 

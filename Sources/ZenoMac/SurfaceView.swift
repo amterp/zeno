@@ -115,8 +115,9 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   /// Whether the pane's type takes keys before its program does.
   var typeTakesKeys = false
-  /// The key that is down for the pane's type.
-  private var keyHeldByType: UInt16?
+  /// The key that is down for the type of some pane, which another pane's repeats of it belong to
+  /// once the keyboard has moved there.
+  private static var keyHeldByType: UInt16?
   /// True when copy mode left on the alternate screen while the primary view was held, so the
   /// primary screen still owes a jump back to live bottom once the program exits alternate screen.
   private var returnPrimaryToBottomOnAltExit = false
@@ -502,15 +503,15 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
       copyModePressedKeys.remove(event.keyCode)
     }
     // A key the type already holds is asked about even once the type declares none, so that its
-    // repeats do not reach the input method either.
-    let isTypes = typeTakesKeys || (event.isARepeat && event.keyCode == keyHeldByType)
-    if isTypes, isTypeable, !hasMarkedText(),
+    // repeats do not reach the input method either, whatever it composes.
+    let isHeld = event.isARepeat && event.keyCode == Self.keyHeldByType
+    if isHeld || (typeTakesKeys && !hasMarkedText()), isTypeable,
       typeTakes(event, quickTerminal: quickTerminal?.presentation)
     {
-      keyHeldByType = event.keyCode
+      Self.keyHeldByType = event.keyCode
       return
     }
-    keyHeldByType = nil
+    Self.keyHeldByType = nil
     if quickTerminal == nil, isTypeable, !hasMarkedText(), event.keyCode == 0x09,
       event.modifierFlags.intersection([.control, .option, .command, .shift]) == .control,
       ClipboardImage.containsImage(pasteboard),

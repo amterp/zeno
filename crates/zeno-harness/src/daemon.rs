@@ -795,13 +795,25 @@ impl Daemon {
         self.replacing.lock().expect("no test panics holding this").push(Arc::clone(&answered));
         let answering = Arc::clone(&answered);
         let thread = std::thread::spawn(move || {
-            let id = control.send(Service::Session(proto::SessionRequest {
+            let service = Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::Replace(replace)),
-            }));
+            });
+            let mut id = control.send(service.clone());
+            let asked = Instant::now();
             // A daemon killed mid-handoff hangs up rather than answering, which a test of that
             // expects.
             loop {
                 match control.next_message(PATIENCE) {
+                    // A daemon that has only just taken over hears that the last one has gone a
+                    // moment after that one's process ends.
+                    Some(proto::control_message::Message::Answer(answer))
+                        if answer.id == id
+                            && answer.reason.contains("ask again in a moment")
+                            && asked.elapsed() < PATIENCE =>
+                    {
+                        std::thread::sleep(Duration::from_millis(20));
+                        id = control.send(service.clone());
+                    }
                     Some(proto::control_message::Message::Answer(answer)) if answer.id == id => {
                         return answering.get_or_init(|| answer).clone();
                     }

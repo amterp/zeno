@@ -1191,7 +1191,8 @@ character, as Cyrillic does, falls back to the key's position. The shell asks be
 since `opt+e` would otherwise begin an accent, and asks nothing while text is being composed.
 
 A declared key is the type's from its press to its release, through repeats, a move of the keyboard and a reload. The
-daemon hands the chord to the type's code and nothing to the pane's program, also when that code has failed. Only
+daemon hands the chord to the type's code and nothing to the pane's program, also when that code has failed. A chord
+pressed while a handoff has the code stopped waits, and whichever daemon starts the code next hands it over. Only
 when no plugin provides the type does the pane declare no keys, and they reach the program again. `zeno pane send`, a
 paste, composed text and the line that wakes an agent are not keys a person pressed, and pass the type by.
 

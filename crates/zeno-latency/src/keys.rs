@@ -40,12 +40,13 @@ pub(crate) fn run(binary: &Path, samples: usize) -> (Vec<Row>, Verdict) {
             let which = (index + step) % 2;
             let keys = if which == 0 { &[][..] } else { &declared };
             zeno::testing::declare_type_keys(&shown.daemon_id, &pane, keys);
+            // Not timed with what declaring them left to do, which no key of a person's follows.
+            std::thread::sleep(TYPING_GAP / 2);
             let pressed = Instant::now();
             press(letter, !keys.is_empty());
             timings[which].push(stream.wait_for(letter, pressed, TIMEOUT).unwrap_or_else(|| {
                 panic!("{:?} never came back within {TIMEOUT:?}", char::from(letter))
             }));
-            std::thread::sleep(TYPING_GAP / 2);
         }
     }
     let rows = vec![

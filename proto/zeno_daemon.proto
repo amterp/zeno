@@ -4557,6 +4557,8 @@ message Pane {
   // Since 1.32. What the pane's type says in the pane's header. Absent for a pane of rows, which
   // shows it in its bottom row.
   TypeNotice type_notice = 68;
+  // Since 1.32. Whether `PaneRequest.restart_type` has code to start here.
+  bool type_restarts = 69;
 }
 
 // Since 1.32.
@@ -5756,10 +5758,24 @@ message Handoff {
     // Since 1.23. What the workstation's windows hold, sent after the forward table when
     // Session.has_workspace is set.
     WorkspaceSnapshot workspace = 13;
+    // Since 1.32. Sent once the successor serves and has the trailing logs, and again for keys that
+    // reach the predecessor before it exits.
+    TypeKeys type_keys = 14;
   }
 
   message TrailingLogs {
     repeated string lines = 1;
+  }
+
+  // The keys pressed for the panes' types since the predecessor stopped the types' code.
+  message TypeKeys {
+    repeated PaneKeys panes = 1;
+
+    message PaneKeys {
+      string pane = 1;
+      // `InputEvent.TypeKey.chord` of each, in the order they were pressed.
+      repeated string chords = 2;
+    }
   }
 
   message ForwardTable {

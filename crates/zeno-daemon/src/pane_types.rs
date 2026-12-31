@@ -171,15 +171,33 @@ impl Types {
     /// The chords a pane takes for its type: none when its code cannot run for want of its type.
     /// Code that fails keeps them, so that a broken type's key is not typed into the shell. Nothing
     /// while the plugins have not said yet which types they have.
-    pub(crate) fn keys_for(
-        &self,
-        identity: &TypeIdentity,
-        content: Content,
-    ) -> Option<Vec<String>> {
+    fn keys_for(&self, identity: &TypeIdentity, content: Content) -> Option<Vec<String>> {
         match self.provides(identity, content) {
             Ok(known) => known.map(|known| known.declaration.keys.clone()),
             Err(_) => Some(Vec::new()),
         }
+    }
+
+    /// Whether the plugins have still to say if they have this type.
+    pub(crate) fn awaits(&self, identity: &TypeIdentity) -> bool {
+        let name = &identity.name;
+        !self.listed && self.find(name).is_none() && !self.refused.contains_key(name)
+    }
+
+    /// Writes in `record` which chords its type takes and whether its code can be restarted, and
+    /// says whether that changed. Until the plugins have said which types they have, a pane keeps
+    /// what the daemon before this one handed over with it.
+    pub(crate) fn describe(&self, record: &mut proto::Pane) -> bool {
+        let Some((named, content)) = record.r#type.clone().zip(record.content()) else {
+            return false;
+        };
+        let identity = TypeIdentity { name: named.name, source: named.source };
+        let Some(keys) = self.keys_for(&identity, content) else { return false };
+        let restarts = matches!(self.code_for(&identity, content), Ok(Some(_)));
+        let changed = record.type_keys != keys || record.type_restarts != restarts;
+        record.type_keys = keys;
+        record.type_restarts = restarts;
+        changed
     }
 
     /// None while the plugins have not said yet which types they have.
