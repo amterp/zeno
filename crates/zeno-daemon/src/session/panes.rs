@@ -529,7 +529,9 @@ impl Session {
             })?,
         };
         let args = known.read_args(&given, &PluginClock::new()).map_err(nothing_made)?;
-        if known.code.is_some() && self.panes_with_code() >= self.types.max_panes {
+        if known.code.is_some()
+            && self.panes_with_code() + self.starting_with_code.len() >= self.types.max_panes
+        {
             return Err(nothing_made(format!(
                 "this machine has {} panes whose type runs code, and `max_typed_panes` in \
                  `[plugins]` allows no more",
@@ -613,6 +615,7 @@ impl Session {
         });
 
         self.reserve_pane(&create.pane, &target, &callsign);
+        self.reserve_code(&create.pane, typed.as_ref(), content);
         Ok(Starting {
             pane: create.pane,
             label: create.name,
@@ -960,8 +963,17 @@ impl Session {
         self.naming.insert(callsign.to_string(), pane.to_string());
     }
 
+    /// Counts a pane that starts among those whose type runs code.
+    fn reserve_code(&mut self, pane: &str, typed: Option<&persist::PaneType>, content: Content) {
+        let code = typed.map(|typed| self.types.code_for(&typed.identity, content));
+        if matches!(code, Some(Ok(Some(_)))) {
+            self.starting_with_code.insert(pane.to_string());
+        }
+    }
+
     pub(super) fn release_pane(&mut self, pane: &str, target: &Target) {
         self.reserved.remove(pane);
+        self.starting_with_code.remove(pane);
         if let Some(name) = target.new_tab() {
             self.reserved.remove(name);
         }

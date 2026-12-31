@@ -91,6 +91,9 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
                 shared.state().execs.remove(&id);
                 return Ok((exec_refusal(lua, &failure)?, false));
             }
+            if let Some(pane) = shared.pane() {
+                pane.started_program();
+            }
             let mut state = shared.state();
             state.counters.exec_total += 1;
             if let Some(suspending) = state.suspending.as_mut().filter(|_| waits) {

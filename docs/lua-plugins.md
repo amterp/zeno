@@ -943,7 +943,9 @@ have none running. A program past either limit waits its turn, oldest first, and
 toward its timeout or its `duration_ms`. Up to 256 of one plugin may wait, and past that either form
 returns `{ ok = false, reason = "exec_limit" }`. Set `exec_concurrency` (1 to 8) or `exec_timeout_ms`
 (1 to 300,000) in `[plugins.<name>]` when the plugin declares those integer settings in its manifest.
-They set how many of that plugin's programs run at once and their default timeout.
+They set how many of that plugin's programs run at once and their default timeout. These limits count
+the programs on the plugin's own machine. A program on another machine starts at once, and that machine
+runs at most eight for each daemon that asks.
 
 A process result contains `ok`, `matched`, `exit_code`, `signal`, `stdout`, `stderr`,
 `stdout_truncated`, `stderr_truncated`, `timed_out` and `duration_ms`. `ok` means the exit

@@ -24,7 +24,7 @@ use crate::declaration::{Declaration, check_message};
 use crate::host::{Json, JsonMap};
 use crate::instance::{Fault, Handler, Instance, Task};
 use crate::pane_code::{Answer, Behavior, Call, CallEnd, Emitted, Sink, Told, Update};
-use crate::pane_jobs::{JobChange, Jobs, MOST_JOBS, Stretch, Waits};
+use crate::pane_jobs::{CANCELED, JobChange, Jobs, MOST_JOBS, Stretch, Waits};
 use crate::pane_type::{self, Functions};
 use crate::plugin::{self, Role, Shared, Ticker, located};
 use crate::runtime::describe;
@@ -154,6 +154,7 @@ pub(crate) struct PaneShared {
 
 /// What the handler that runs has made of the pane so far.
 #[derive(Default)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts, one each")]
 struct Held {
     fields: JsonMap,
     focus: Option<String>,
@@ -167,8 +168,10 @@ struct Held {
     opened: Vec<String>,
     /// The loads and tasks that this handler begins and cancels.
     jobs: Vec<JobChange>,
-    /// How many loads and tasks the pane had when the handler began.
-    job_count: usize,
+    /// The names of the pane's loads and tasks when the handler began, each as often as it has one.
+    job_names: Vec<String>,
+    /// Whether this stretch of a job started a program that it does not wait for.
+    started_program: bool,
     /// Whether a person's key began what runs now.
     may_ask: bool,
     /// The call whose method runs now.
@@ -178,6 +181,22 @@ struct Held {
 }
 
 type Note = Box<dyn FnOnce(&Arc<Shared>) + Send>;
+
+impl Held {
+    /// How many loads and tasks there are once this handler's changes are made.
+    fn jobs_after(&self) -> usize {
+        let mut names: Vec<&str> = self.job_names.iter().map(String::as_str).collect();
+        for change in &self.jobs {
+            if let JobChange::Load(name, _) | JobChange::Cancel(name) = change {
+                names.retain(|each| each != name);
+            }
+            if let JobChange::Load(name, _) | JobChange::Task(name, _) = change {
+                names.push(name);
+            }
+        }
+        names.len()
+    }
+}
 
 impl PaneShared {
     fn held(&self) -> MutexGuard<'_, Held> {
@@ -192,27 +211,36 @@ impl PaneShared {
         poison::lock(&self.waits, "plugin.pane.waits")
     }
 
-    pub(crate) fn set_job_count(&self, count: usize) {
-        self.held().job_count = count;
+    pub(crate) fn set_job_names(&self, names: Vec<String>) {
+        self.held().job_names = names;
+    }
+
+    pub(crate) fn started_program(&self) {
+        self.held().started_program = true;
     }
 
     pub(crate) fn begin_stretch(&self, call: Option<Arc<Call>>, may_ask: bool) {
         let mut held = self.held();
         held.call = call;
         held.may_ask = may_ask;
+        held.started_program = false;
     }
 
-    pub(crate) fn end_stretch(&self) {
+    /// Says whether the stretch started a program that it does not wait for.
+    pub(crate) fn end_stretch(&self) -> bool {
+        let started = self.held().started_program;
         self.begin_stretch(None, false);
+        started
     }
 
     fn change_job(&self, change: JobChange) -> Result<(), String> {
         let mut held = self.changing()?;
         let begins = !matches!(change, JobChange::Cancel(_));
-        if begins && held.job_count + held.jobs.len() >= MOST_JOBS {
+        held.jobs.push(change);
+        if begins && held.jobs_after() > MOST_JOBS {
+            held.jobs.pop();
             return Err(format!("the pane has {MOST_JOBS} loads and tasks already"));
         }
-        held.jobs.push(change);
         Ok(())
     }
 
@@ -846,6 +874,12 @@ impl Instance {
             stretch
                 .ran(left, &values, cpu, most_cpu)
                 .map_err(|error| at_fault(Fault::wrong(error)))?;
+            // Before what it would wait for is started.
+            let canceled =
+                |call| self.shared.pane().is_some_and(|p| p.waits().canceled.contains(&call));
+            if stretch.waiting_call().is_some_and(canceled) {
+                return Err(at_fault(Fault::Over(CANCELED.to_string())));
+            }
         }
         let mut ran = vec![handler.clone()];
         let Some(run) = &self.pane else { return Err(at_fault(Fault::Over("no pane".into()))) };

@@ -892,6 +892,11 @@ impl Instance {
         if self.pane.is_some() {
             self.cancel_io("cancelled");
         }
+        if let Some(pane) = self.shared.pane() {
+            let waits = std::mem::take(&mut *pane.waits());
+            // Outside the lock: this cancels the file call that is under way.
+            drop(waits);
+        }
     }
 
     /// When the state next has something to run by the clock.
@@ -2369,10 +2374,12 @@ impl Instance {
         let handle = {
             let mut state = self.shared.state();
             let Some(spawn) = state.spawns.get_mut(&id) else { return };
+            let handle = spawn.start_handle.take();
             if result.is_err() {
-                spawn.exit = None;
+                // It never ran, so nobody hears of its end.
+                state.spawns.remove(&id);
             }
-            let Some(handle) = spawn.start_handle.take() else { return };
+            let Some(handle) = handle else { return };
             handle
         };
         if self.pane.is_some() {
@@ -2381,7 +2388,7 @@ impl Instance {
                 Err(failure) => plugin_io::failure_table(&self.lua, failure)
                     .map(|failed| MultiValue::from_iter([Value::Nil, Value::Table(failed)])),
             };
-            if !self.job_spawn_started(id, given) {
+            if !self.job_spawn_started(id, result.as_ref().err(), given) {
                 self.shared.stop_spawn(id, "cancelled");
             }
             return;
@@ -2459,7 +2466,6 @@ impl Instance {
             let exit = SpawnExit { reason: Some("handoff"), ..SpawnExit::default() };
             self.call_process(callback, 0, |lua| plugin_process::exit_table(lua, &exit));
         }
-        self.go_on_after_handoff();
         self.settle();
     }
 

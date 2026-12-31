@@ -83,10 +83,16 @@ pub(crate) struct Waits {
     verbs: Vec<AwaitedVerb>,
     /// File calls are made one at a time.
     files: VecDeque<(u64, FileCall)>,
-    /// The file call that is under way, with what cancels it when it is dropped.
-    file: Option<(u64, Option<Box<dyn Any + Send>>)>,
+    file: Option<FileUnderWay>,
     /// Calls that were canceled and whose turn has not come yet.
     pub(crate) canceled: BTreeSet<u64>,
+}
+
+struct FileUnderWay {
+    wait: u64,
+    writes: bool,
+    /// Cancels the call when it is dropped.
+    ticket: Option<Box<dyn Any + Send>>,
 }
 
 impl Waits {
@@ -111,14 +117,20 @@ impl Waits {
             return None;
         }
         let (wait, call) = self.files.pop_front()?;
-        self.file = Some((wait, None));
+        let writes = matches!(call, FileCall::Write { .. });
+        self.file = Some(FileUnderWay { wait, writes, ticket: None });
         Some((wait, call))
     }
 
     fn forget(&mut self, wait: u64) {
         self.verbs.retain(|verb| verb.wait != wait);
         self.files.retain(|(each, _)| *each != wait);
-        self.file.take_if(|(each, _)| *each == wait);
+        // A write goes on without whoever asked for it, and must land before the next one does.
+        self.file.take_if(|under_way| under_way.wait == wait && !under_way.writes);
+    }
+
+    fn file_ended(&mut self, wait: u64) {
+        self.file.take_if(|under_way| under_way.wait == wait);
     }
 }
 
@@ -167,6 +179,14 @@ impl Jobs {
         found.map(|(id, _)| *id)
     }
 
+    fn names(&self) -> Vec<String> {
+        let names = self.held.values().filter_map(|job| match &job.kind {
+            JobKind::Load(name) | JobKind::Task(name) => Some(name.clone()),
+            JobKind::Call(_) => None,
+        });
+        names.collect()
+    }
+
     fn named(&self, name: &str) -> Vec<u64> {
         let named = self.held.iter().filter(|(_, job)| job.kind.is_named(name));
         named.map(|(id, _)| *id).collect()
@@ -189,6 +209,11 @@ impl Stretch {
         self.left.is_some()
     }
 
+    /// The call whose method runs, when it is about to wait.
+    pub(crate) fn waiting_call(&self) -> Option<u64> {
+        self.call.filter(|_| self.waits())
+    }
+
     pub(crate) fn take_answer(&mut self) -> Option<Answer> {
         self.answer.take()
     }
@@ -202,6 +227,12 @@ impl Stretch {
         most_cpu: Duration,
     ) -> Result<(), String> {
         self.cpu += cpu;
+        if self.cpu > most_cpu {
+            return Err(format!(
+                "it used more than {} ms of CPU across its waits",
+                most_cpu.as_millis()
+            ));
+        }
         if matches!(self.thread.status(), ThreadStatus::Resumable) {
             self.left = left.and_then(|left| {
                 let exec = left.exec.map(Wait::Exec);
@@ -209,12 +240,6 @@ impl Stretch {
             });
             if self.left.is_none() {
                 return Err("it yielded outside a coroutine of its own".to_string());
-            }
-            if self.cpu > most_cpu {
-                return Err(format!(
-                    "it used more than {} ms of CPU across its waits",
-                    most_cpu.as_millis()
-                ));
             }
             return Ok(());
         }
@@ -264,22 +289,28 @@ impl Shared {
     pub(crate) fn make_file_call(self: &Arc<Shared>) {
         let Some(pane) = self.pane() else { return };
         let Some((wait, call)) = pane.waits().next_file_call() else { return };
-        let this = Arc::clone(self);
+        // The call is held by the state it answers, so it may not hold the state.
+        let this = Arc::downgrade(self);
         let writes = matches!(call, FileCall::Write { .. });
         let done = Box::new(move |answer: Result<FileAnswer, IoFailure>| {
             let failure = answer.as_ref().err().filter(|_| writes);
             let unknown = failure.and_then(unknown_failure);
             let values: GivesValues = Box::new(move |lua| plugin_io::file_answer(lua, answer));
-            this.answered(Answered { wait, values, unknown });
+            if let Some(this) = this.upgrade() {
+                this.answered(Answered { wait, values, unknown });
+            }
         });
         let ticket = self.env.host().on_file(self.state_id(), call, done);
-        if let Some((under_way, held)) = &mut pane.waits().file
-            && *under_way == wait
+        if let Some(under_way) = &mut pane.waits().file
+            && under_way.wait == wait
         {
-            *held = Some(ticket);
+            under_way.ticket = Some(ticket);
         }
     }
 }
+
+pub(crate) const CANCELED: &str =
+    "it was canceled before it ended, and part of it may have happened";
 
 /// What a program that ended this way leaves unknown, if anything.
 fn unknown_after(result: &ExecResult) -> Option<String> {
@@ -379,10 +410,10 @@ impl Instance {
         }
     }
 
-    /// Tells the pane's functions how many jobs there are, which they check before adding one.
+    /// Tells the pane's functions which jobs there are, which they check before adding one.
     fn count_jobs(&self) {
         if let Some(run) = &self.pane {
-            run.shared.set_job_count(run.jobs.held.len());
+            run.shared.set_job_names(run.jobs.names());
         }
     }
 
@@ -434,8 +465,7 @@ impl Instance {
             return;
         };
         self.stop_waiting(job.wait.as_ref());
-        let why = "it was canceled while it waited, and part of it may have happened".to_string();
-        self.answer_call(Answer { id, end: CallEnd::Unknown(why) });
+        self.answer_call(Answer { id, end: CallEnd::Unknown(CANCELED.to_string()) });
     }
 
     fn answer_call(&self, answer: Answer) {
@@ -484,7 +514,9 @@ impl Instance {
         });
         job.cpu = stretch.cpu;
         let Some(run) = &mut self.pane else { return };
-        run.shared.end_stretch();
+        if run.shared.end_stretch() {
+            job.unknown.get_or_insert_with(|| "it started a program that may go on".to_string());
+        }
         let dropped = run.jobs.stepping.take().is_some_and(|(_, dropped)| dropped);
         match (ran, stretch.left) {
             (Err(fault), _) => return self.job_failed(&job, fault),
@@ -531,6 +563,12 @@ impl Instance {
         let Some(mut job) = run.jobs.held.remove(&id) else { return false };
         job.wait = None;
         job.unknown = unknown.or(job.unknown);
+        if let JobKind::Call(call) = job.kind
+            && run.shared.waits().canceled.contains(&call)
+        {
+            self.job_failed(&job, Fault::Over(CANCELED.to_string()));
+            return true;
+        }
         let given = given(&self.lua);
         self.step_job(id, job, given);
         true
@@ -539,7 +577,7 @@ impl Instance {
     pub(crate) fn job_answered(&mut self, answered: Answered) {
         let Answered { wait, values, unknown } = answered;
         if let Some(pane) = self.shared.pane() {
-            pane.waits().forget(wait);
+            pane.waits().file_ended(wait);
         }
         self.go_on_with(
             |each| matches!(each, Wait::Answer(number) if *number == wait),
@@ -561,9 +599,11 @@ impl Instance {
     pub(crate) fn job_spawn_started(
         &mut self,
         id: ProcessId,
+        failure: Option<&IoFailure>,
         given: mlua::Result<MultiValue>,
     ) -> bool {
-        self.go_on_with(|each| matches!(each, Wait::Spawn(job) if *job == id), None, |_| given)
+        let unknown = failure.and_then(unknown_failure);
+        self.go_on_with(|each| matches!(each, Wait::Spawn(job) if *job == id), unknown, |_| given)
     }
 
     /// Goes on with one job that waits for the verb whose end `observation` tells of.
@@ -593,30 +633,6 @@ impl Instance {
             },
         );
         true
-    }
-
-    /// Has the jobs whose program ended with a handoff hear of it, once the handoff has failed.
-    pub(crate) fn go_on_after_handoff(&mut self) {
-        let Some(run) = &self.pane else { return };
-        let failure = IoFailure::new("handoff");
-        let (mut execs, mut spawns) = (Vec::new(), Vec::new());
-        for job in run.jobs.held.values() {
-            match job.wait {
-                Some(Wait::Exec(id)) => execs.push(id),
-                Some(Wait::Spawn(id)) => spawns.push(id),
-                Some(Wait::Answer(_)) | None => {}
-            }
-        }
-        for id in execs {
-            let ended = ExecResult { failure: Some(failure.clone()), ..ExecResult::default() };
-            self.job_exec_finished(id, &ended);
-        }
-        for id in spawns {
-            let failed = plugin_io::failure_table(&self.lua, &failure);
-            let given =
-                failed.map(|failed| MultiValue::from_iter([Value::Nil, Value::Table(failed)]));
-            self.job_spawn_started(id, given);
-        }
     }
 
     /// Ends every job, because the code that runs them ends.
@@ -650,8 +666,33 @@ impl Instance {
 fn failed_call(waited: bool, is_unknown: bool, fault: Fault) -> CallEnd {
     let nothing_happened = match &fault {
         Fault::Meant(meant) => meant.nothing_happened || !is_unknown,
-        Fault::Raised { .. } | Fault::Over(_) => !waited,
+        Fault::Raised { .. } | Fault::Over(_) => !waited && !is_unknown,
     };
     let why = fault.into_text();
     if nothing_happened { CallEnd::Refused(why) } else { CallEnd::Unknown(why) }
+}
+
+#[cfg(test)]
+mod tests {
+    use zeno_core::file_ref::FileRef;
+
+    use super::*;
+    use crate::host::WriteFile;
+
+    #[test]
+    fn a_write_that_nobody_waits_for_still_goes_before_the_next_file_call() {
+        let write = || FileCall::Write {
+            file: FileRef::default(),
+            content: Vec::new(),
+            options: WriteFile::default(),
+        };
+        let mut waits = Waits::default();
+        waits.add_file_call(1, write());
+        waits.add_file_call(2, write());
+        assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(1));
+        waits.forget(1);
+        assert!(waits.next_file_call().is_none(), "the first write is still under way");
+        waits.file_ended(1);
+        assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(2));
+    }
 }

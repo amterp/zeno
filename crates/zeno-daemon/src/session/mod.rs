@@ -325,6 +325,7 @@ impl Shared {
                     reports,
                     host: effects::host_name(),
                     reserved: HashSet::new(),
+                    starting_with_code: HashSet::new(),
                     starting_quick_terminal: false,
                     workspace_store: Arc::clone(&workspace),
                     identity,
@@ -624,6 +625,8 @@ pub(crate) struct Session {
     /// Pane and tab names a create has claimed while its process starts, so a second create
     /// cannot claim them too.
     reserved: HashSet<String>,
+    /// The panes being started whose type runs code, which count toward `max_typed_panes`.
+    starting_with_code: HashSet<String>,
     starting_quick_terminal: bool,
     /// Where this workstation's windows are kept, for settling the panes floating over them
     /// (`workspace::Session::settle_window_floats`). Its lock is taken after the session's.
