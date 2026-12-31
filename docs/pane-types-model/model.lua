@@ -23,6 +23,11 @@ local function same(a, b)
   return true
 end
 M.same = same
+-- Whether two keys name the same item. A file is named by its machine and path, whatever its `kind`.
+local function names_same(a, b)
+  if type(a) == "table" and type(b) == "table" and a.path then return a.path == b.path and a.daemon == b.daemon end
+  return same(a, b)
+end
 local function copy(v)
   if type(v) ~= "table" then return v end
   local out = {}
@@ -74,7 +79,7 @@ function Source:append(items)
   self.loaded = true
 end
 function Source:get(key)
-  for i, item in ipairs(self.items) do if same(self:key_of(item, i), key) then return item end end
+  for i, item in ipairs(self.items) do if names_same(self:key_of(item, i), key) then return item end end
 end
 local sources = {}
 local function source(o)
@@ -116,7 +121,14 @@ function M.world()
     return sh(argv, on_disk(cwd))
   end
   zeno.fs.file = file
-  zeno.fs.parent = function(f) return file(f.path:match("^(.+)/[^/]*$") or "/", nil, f.daemon) end
+  zeno.fs.parent = function(f)
+    if f.path == "/" then return nil end
+    return file(f.path:match("^(.+)/[^/]*$") or "/", nil, f.daemon)
+  end
+  zeno.fs.stat = function(f)
+    local function is(flag) return sh({ "test", flag, on_disk(f) }).ok end
+    return { ok = true, exists = is("-e"), kind = is("-d") and "directory" or "file" }
+  end
   zeno.fs.open_list = function(root)
     root = thaw(root)
     local s = source { key = "file", text = "name" }
@@ -380,11 +392,12 @@ function Pane:fit_lists()
       local rows, at = shown(list, self.live), nil
       if list.follow and self.live[list.follow] then at = #rows > 0 and #rows or nil
       else
-        for i, r in ipairs(rows) do if same(r.key, self.live[field]) then at = i end end
+        for i, r in ipairs(rows) do if names_same(r.key, self.live[field]) then at = i end end
         at = at or (#rows > 0 and math.min(self.live[field] ~= nil and self.at[list.id] or 1, #rows) or nil)
       end
       self.at[list.id] = at
-      self.live[field] = at and copy(rows[at].key) or nil
+      local key = at and rows[at].key or nil
+      if not names_same(key, self.live[field]) then self.live[field] = copy(key) end
     end
   end
 end

@@ -47,19 +47,21 @@ return {
 
   keys = {
     h = function(view)
-      view.fields.selected, view.fields.root = view.fields.root, zeno.fs.parent(view.fields.root)
-      view.fields.filter = ""
+      local above = zeno.fs.parent(view.fields.root)
+      if not above then return end
+      view.fields.selected, view.fields.root, view.fields.filter = view.fields.root, above, ""
     end,
     enter = function(view)
-      local file = view.fields.selected
-      if not file then return end
-      if file.kind == "directory" then
-        view.fields.root, view.fields.filter = file, ""
+      -- A file given on the command line has no `kind`. An entry of the list always says what it is.
+      local entry = view.scratch.entries:get(view.fields.selected)
+      if not entry then return end
+      if entry.directory then
+        view.fields.root, view.fields.filter = entry.file, ""
       else
         if not zeno.pane(view.fields.viewer) then
-          view.fields.viewer = view:open_pane { type = ".viewer", args = { file = file }, split = "right" }
+          view.fields.viewer = view:open_pane { type = ".viewer", args = { file = entry.file }, split = "right" }
         end
-        view:emit("opened", { file = file })
+        view:emit("opened", { file = entry.file })
       end
     end,
   },
@@ -68,8 +70,11 @@ return {
     reveal = {
       args = { file = "file" },
       run = function(view, args)
-        view.fields.root, view.fields.filter = zeno.fs.parent(args.file), ""
-        view.fields.selected = args.file
+        local file = args.file
+        local found = zeno.fs.stat(file)
+        if not found.exists then view:fail(file.path .. " is not there") end
+        view.fields.root, view.fields.filter = zeno.fs.parent(file) or file, ""
+        view.fields.selected = { daemon = file.daemon, path = file.path, kind = found.kind }
       end,
     },
   },
