@@ -63,6 +63,7 @@ mod overlays;
 #[cfg(target_os = "macos")]
 mod own_app;
 mod own_arguments;
+mod own_plugins;
 mod pane_calls;
 mod pane_names;
 mod pane_questions;
