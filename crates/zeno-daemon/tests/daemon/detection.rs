@@ -35,6 +35,12 @@ const HERDR_VIEWED: [f64; 4] = [0.26, 0.52, 0.26, 0.26];
 /// recognised agent gets, as herdr's did.
 const SETTLE_LIMIT: Duration = zeno_harness::PATIENCE;
 
+/// Time for the daemon to read a pane's screen again, and for a dialog on it to count as there.
+const DIALOG_READ_AGAIN: Duration = Duration::from_millis(300);
+
+/// Not quite the 5 s after which a key that changed nothing at a dialog counts as lost.
+const SHORT_OF_A_LOST_KEY: Duration = Duration::from_secs(4);
+
 /// A zeno home of the test's own, holding detection overrides and the fake agent under
 /// whatever names it is to answer to. Gone when the test is.
 struct Home(PathBuf);
@@ -1376,33 +1382,43 @@ fn a_report_from_another_agent_is_not_the_panes_adapter() {
     assert_eq!(adapter(&mut control), proto::Adapter::Unsaid);
 }
 
-/// The fake agent at a dialog in p1, and a subscription to what the daemon publishes after it.
-fn at_a_dialog() -> (Daemon, Control) {
-    let daemon = Daemon::start_detecting();
+/// The fake agent at a dialog in p1 once it has taken `line` there, on a held clock, and a
+/// subscription to what the daemon publishes after it. The agent has read the line and drawn its
+/// dialog again: the terminal echoes what is typed, and a dialog with the echo in it, sitting
+/// still, is read as the next one.
+fn at_a_dialog_after(line: &str) -> (Daemon, Control) {
+    let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     daemon.run_agent_at_a_dialog("p1");
+    daemon.type_into("p1", line);
+    until_text(&mut control, "p1", "tick 1");
+    daemon.settle();
+    until(
+        "the dialog drawn again to read blocked",
+        || {
+            daemon.advance(DIALOG_READ_AGAIN);
+            record(&mut control, "p1").agent_state() == proto::AgentState::Blocked
+        },
+        (),
+    );
     let mut watcher = daemon.connect();
     expect(&mut watcher, subscribe_request(), proto::Outcome::Done);
     (daemon, watcher)
 }
 
-/// The states published for p1, a run of the same state counted once, until `last` is, each with
-/// when it was heard.
-fn published_until(
-    watcher: &mut Control,
-    last: proto::AgentState,
-) -> Vec<(proto::AgentState, Instant)> {
+/// The states published for p1, a run of the same state counted once, until `last` is.
+fn published_until(watcher: &mut Control, last: proto::AgentState) -> Vec<proto::AgentState> {
     let deadline = Instant::now() + SETTLE_LIMIT;
-    let mut published: Vec<(proto::AgentState, Instant)> = Vec::new();
+    let mut published = Vec::new();
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         if let Some(proto::control_message::Message::Event(event)) = watcher.next_message(left)
             && let Some(proto::event::Event::PaneChanged(changed)) = event.event
             && let Some(record) = changed.pane.filter(|record| record.pane == "p1")
         {
             let state = record.agent_state();
-            if published.last().is_none_or(|(before, _)| *before != state) {
-                published.push((state, Instant::now()));
+            if published.last() != Some(&state) {
+                published.push(state);
             }
             if state == last {
                 return published;
@@ -1412,20 +1428,27 @@ fn published_until(
     panic!("p1 never read {last:?}; published {published:?}");
 }
 
-fn states(published: &[(proto::AgentState, Instant)]) -> Vec<proto::AgentState> {
-    published.iter().map(|(state, _)| *state).collect()
-}
-
 /// A dialog answered with a Return reads working until the screen shows what came of the key,
 /// and never blocked after it: `pane wait --until idle,blocked` sent just after the key would
 /// otherwise be answered by the dialog the key had closed.
 #[test]
 fn a_dialog_answered_reads_working_and_then_what_follows() {
-    let (daemon, mut watcher) = at_a_dialog();
+    let (daemon, mut watcher) = at_a_dialog_after("deaf 600");
     daemon.type_into("p1", "idle");
+    daemon.advance(SHORT_OF_A_LOST_KEY);
+    daemon.advance(DIALOG_READ_AGAIN);
+    assert_eq!(
+        record(&mut daemon.connect(), "p1").agent_state(),
+        proto::AgentState::Working,
+        "with the dialog still drawn, and the key not yet read"
+    );
+
+    daemon.hear_again_unasked();
+    until_text(&mut daemon.connect(), "p1", "PROBE-STATE:IDLE");
+    daemon.advance(DIALOG_READ_AGAIN);
     let published = published_until(&mut watcher, proto::AgentState::Idle);
     assert_eq!(
-        states(&published),
+        published,
         [proto::AgentState::Working, proto::AgentState::Idle],
         "published after the Return"
     );
@@ -1435,18 +1458,18 @@ fn a_dialog_answered_reads_working_and_then_what_follows() {
 /// once the window for the screen to change has run out.
 #[test]
 fn a_return_lost_at_a_dialog_reads_blocked_again() {
-    let (daemon, mut watcher) = at_a_dialog();
     // Its own Return is taken; every later one is discarded.
-    daemon.type_into("p1", "heedless");
-    let published = published_until(&mut watcher, proto::AgentState::Blocked);
-    assert_eq!(states(&published), [proto::AgentState::Working, proto::AgentState::Blocked]);
-
-    let key = Instant::now();
+    let (daemon, mut watcher) = at_a_dialog_after("heedless");
     daemon.type_into("p1", "");
+    daemon.advance(SHORT_OF_A_LOST_KEY);
+    daemon.advance(DIALOG_READ_AGAIN);
+    let state = record(&mut daemon.connect(), "p1").agent_state();
+    assert_eq!(state, proto::AgentState::Working, "too soon to give up");
+
+    daemon.advance(Duration::from_secs(2));
+    daemon.advance(DIALOG_READ_AGAIN);
     let published = published_until(&mut watcher, proto::AgentState::Blocked);
-    assert_eq!(states(&published), [proto::AgentState::Working, proto::AgentState::Blocked]);
-    let blocked_after = published[1].1 - key;
-    assert!(blocked_after >= Duration::from_secs(4), "blocked again {blocked_after:?} after");
+    assert_eq!(published, [proto::AgentState::Working, proto::AgentState::Blocked]);
 }
 
 /// An agent that prints nothing, reported on the moment its pane is made - a statusline's model,
