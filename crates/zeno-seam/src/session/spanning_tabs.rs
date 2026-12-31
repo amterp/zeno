@@ -1262,12 +1262,19 @@ pub(crate) fn reopen_pane(
 
 fn hold_reopened_tab_place(window: WindowId, pane: &ClosedPane, fresh: &TabId) -> bool {
     let mut session = poison::lock(&SESSION, "session");
+    // A window lists a closed tab until it has come to the news, so its machines are asked too.
     let tab_still_open =
-        session.windows.values().any(|held| held.composition.tab(&pane.tab).is_some());
+        session.windows.values().any(|held| held.composition.tab(&pane.tab).is_some())
+            && session
+                .backends
+                .values()
+                .any(|backend| poison::lock(&backend.mirror, "mirror").tab(&pane.tab).is_some());
     if tab_still_open {
         return false;
     }
-    let Some(place) = session.windows[window].closed_tab_places.get(&pane.id).cloned() else {
+    let held = &session.windows[window];
+    let noted = held.closed_tab_places.get(&pane.id).cloned();
+    let Some(place) = noted.or_else(|| held.tab_place(&pane.tab)) else {
         return false;
     };
     if let Some(before) = place

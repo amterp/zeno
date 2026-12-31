@@ -1453,11 +1453,16 @@ pub(crate) fn home(daemon: &DaemonId) -> Option<String> {
 pub(crate) fn newest_closed(window: WindowId) -> Option<(DaemonId, ClosedPane)> {
     let mut closed = closed_panes(window);
     let session = poison::lock(&SESSION, "session");
-    let closed_here = &session.windows[window].closed_here;
+    // One no window has noted yet has just closed, in the window its tab was in.
+    let was_here = |pane: &ClosedPane| {
+        session.windows[window].closed_here.contains(&pane.id)
+            || session.window_holding(&pane.tab) == Some(window)
+                && !session.windows.values().any(|held| held.closed_here.contains(&pane.id))
+    };
     let asked_closed = |pane: &ClosedPane| !pane.closed_with_parent;
     let here = closed
         .iter()
-        .position(|(_, pane)| asked_closed(pane) && closed_here.contains(&pane.id))
+        .position(|(_, pane)| asked_closed(pane) && was_here(pane))
         .or_else(|| closed.iter().position(|(_, pane)| asked_closed(pane)));
     drop(session);
     (!closed.is_empty()).then(|| closed.remove(here.unwrap_or(0)))

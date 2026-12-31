@@ -38,8 +38,8 @@ pub(super) struct ClosedTabPlace {
 }
 
 impl ClosedTabPlace {
-    pub(super) fn of(composition: &Composition, tab: &TabId) -> Option<Self> {
-        let tabs: Vec<TabId> = composition.tabs().map(|held| held.id.clone()).collect();
+    /// Where `tab` stands among `tabs`, a window's in order.
+    pub(super) fn among(tabs: &[TabId], tab: &TabId) -> Option<Self> {
         let at = tabs.iter().position(|id| id == tab)?;
         let before = tabs[at + 1..].to_vec();
         let after = tabs[..at].iter().rev().cloned().collect();
@@ -82,8 +82,8 @@ pub(crate) struct Window {
     /// Where each closed pane's tab stood in this window's tab order when it closed.
     pub(super) closed_tab_places: BTreeMap<PaneId, ClosedTabPlace>,
 
-    /// Where recently removed tabs stood before `reconcile` dropped them, because `TabRemoved`
-    /// arrives ahead of the `PaneRemoved` events for its panes.
+    /// Where each tab this window dropped stood, noted as it goes: a pane in it can be reopened
+    /// before the window comes to the news of that pane's close.
     pub(super) removed_tab_places: BTreeMap<TabId, ClosedTabPlace>,
 
     /// Set while a pane this window shows is being hidden, and when hiding its last tab, here or
@@ -325,6 +325,13 @@ impl Default for Window {
 impl Window {
     pub(super) fn window_float(&self, pane: &PaneKey) -> Option<&WindowFloat> {
         self.floating.iter().find(|float| &float.pane == pane)
+    }
+
+    /// Where a tab stands in this window, or stood when it was dropped.
+    pub(super) fn tab_place(&self, tab: &TabId) -> Option<ClosedTabPlace> {
+        let tabs: Vec<TabId> = self.composition.tabs().map(|held| held.id.clone()).collect();
+        let place = ClosedTabPlace::among(&tabs, tab);
+        place.or_else(|| self.removed_tab_places.get(tab).cloned())
     }
 
     /// The pane this window's keyboard feeds, floating or in its tab.

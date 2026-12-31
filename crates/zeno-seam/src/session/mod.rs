@@ -898,6 +898,14 @@ impl Session {
             navigation::give_the_keyboard_back(window, &mirrors, daemon);
             let held: Vec<TabId> = window.composition.tabs().map(|tab| tab.id.clone()).collect();
             window.composition.reconcile(daemon, mirror);
+            // A hidden tab has left the window too, and has no place to go back to.
+            let gone =
+                |tab: &&TabId| window.composition.tab(tab).is_none() && mirror.tab(tab).is_none();
+            for tab in held.iter().filter(gone) {
+                if let Some(place) = window::ClosedTabPlace::among(&held, tab) {
+                    window.removed_tab_places.insert(tab.clone(), place);
+                }
+            }
             if let Some(mut left) = leaving {
                 left.fell_to = window.keyboard();
                 window.leaving = Some(left);
