@@ -476,7 +476,9 @@ impl View {
             history.fields_changed(&before, fields);
             changed = true;
         }
-        if focus.is_some() && focus != held.focus {
+        if let Some(focus) = focus.map(|focus| Some(focus).filter(|focus| !focus.is_empty()))
+            && focus != held.focus
+        {
             held.focus = focus;
             changed = true;
         }

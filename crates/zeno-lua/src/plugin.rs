@@ -4592,11 +4592,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |_, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
             let operation = this.operation(&operation);
-            this.env.host().forget(this.identity(), &operation);
-            let mut kept = this.kept();
-            if kept.operations().get(&operation).is_some() {
-                kept.operations_mut().forget(&operation);
-            }
+            this.send(move |this| {
+                this.env.host().forget(this.identity(), &operation);
+                let mut kept = this.kept();
+                if kept.operations().get(&operation).is_some() {
+                    kept.operations_mut().forget(&operation);
+                }
+            })?;
             Ok(())
         })?,
     )?;
@@ -4810,10 +4812,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     return refused(lua, reason);
                 }
                 let published = this.send(move |this| {
-                    let before = {
+                    let (before, after) = {
                         let others_bytes = this.state().others_bytes;
                         let mut kept = this.kept();
-                        let before = kept.records().to_vec();
+                        let before = kept.record(&namespace, &key, pane.as_deref()).cloned();
                         let value = if durable { value } else { None };
                         kept.keep_record(
                             &namespace,
@@ -4823,13 +4825,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                             set_at_ms,
                             others_bytes,
                         )?;
-                        before
+                        (before, kept.record(&namespace, &key, pane.as_deref()).cloned())
                     };
                     this.publish(publication).inspect_err(|_| {
                         // A record the host refused is not one to publish again after a restart.
-                        let mut kept = this.kept();
-                        if kept.records() != before {
-                            kept.restore_records(before);
+                        if before != after {
+                            this.kept().undo_record(after.as_ref(), before);
                         }
                     })
                 })?;

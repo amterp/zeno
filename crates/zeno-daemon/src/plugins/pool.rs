@@ -256,6 +256,7 @@ impl Shared {
         }
         RUNS.set(None);
         if instance.is_over() {
+            instance.end_pane();
             return self.let_go(id, Some(instance));
         }
 

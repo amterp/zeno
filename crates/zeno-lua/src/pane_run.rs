@@ -462,7 +462,7 @@ pub(crate) fn register_view(lua: &Lua, raw: &Table, pane: &Arc<PaneShared>) -> m
             }
             this.changing().map_err(wrong)?.focus = match value {
                 Value::Nil => None,
-                Value::String(id) => Some(id.to_string_lossy()),
+                Value::String(id) => Some(id.to_string_lossy()).filter(|id| !id.is_empty()),
                 _ => return Err(wrong("`view.focus` is the id of a list or an input".into())),
             };
             Ok(())
@@ -858,7 +858,12 @@ impl Instance {
             }
             if round == MOST_ROUNDS {
                 let error = format!("these fields keep changing: {}", moved.join(", "));
-                return Err(at_fault(Fault::wrong(error)));
+                let fault = Fault::wrong(error);
+                let changing = moved.iter().find_map(|name| self.changed_of(name));
+                return Err(match changing {
+                    Some((handler, _)) => Box::new((handler, fault)),
+                    None => at_fault(fault),
+                });
             }
             for name in moved {
                 self.run_changed(name, &mut ran)?;
@@ -872,13 +877,16 @@ impl Instance {
         Ok(Settled { values, title, ran })
     }
 
-    fn run_changed(&mut self, name: &str, ran: &mut Vec<Handler>) -> Result<(), AtFault> {
-        let Some(run) = &self.pane else { return Ok(()) };
-        let Some(function) = run.functions.changed.get(name).cloned() else { return Ok(()) };
+    /// What runs when the field `name` has changed, unless it is turned off.
+    fn changed_of(&self, name: &str) -> Option<(Handler, Function)> {
+        let function = self.pane.as_ref()?.functions.changed.get(name)?.clone();
         let handler = Handler::of_pane(format!("changed.{name}"), Some(&function));
-        if self.is_off(&handler) {
-            return Ok(());
-        }
+        (!self.is_off(&handler)).then_some((handler, function))
+    }
+
+    fn run_changed(&mut self, name: &str, ran: &mut Vec<Handler>) -> Result<(), AtFault> {
+        let Some((handler, function)) = self.changed_of(name) else { return Ok(()) };
+        let Some(run) = &self.pane else { return Ok(()) };
         let view = run.view.clone();
         self.run_step(&handler, None, || function.call(view))
             .map_err(|fault| Box::new((handler.clone(), fault)))?;
@@ -918,7 +926,7 @@ impl Instance {
             let mut held = run.shared.held();
             let update = Update {
                 fields: (held.fields != run.fields).then(|| held.fields.clone()),
-                focus: held.focus.clone().filter(|_| held.focus != run.focus),
+                focus: (held.focus != run.focus).then(|| held.focus.clone().unwrap_or_default()),
                 title: title.filter(|title| run.title.as_ref() != Some(title)),
                 events: std::mem::take(&mut held.events),
                 answers: answer.into_iter().collect(),
@@ -930,8 +938,8 @@ impl Instance {
         if let Some(fields) = &update.fields {
             run.fields.clone_from(fields);
         }
-        if update.focus.is_some() {
-            run.focus.clone_from(&update.focus);
+        if let Some(focus) = &update.focus {
+            run.focus = Some(focus.clone()).filter(|focus| !focus.is_empty());
         }
         if update.title.is_some() {
             run.title.clone_from(&update.title);
@@ -941,7 +949,9 @@ impl Instance {
             || update.title.is_some()
             || !update.events.is_empty()
             || !update.answers.is_empty();
-        if says_something && !run.shared.sink.update(update) {
+        let does_something =
+            !notes.is_empty() || !jobs.is_empty() || !self.shared.state().emitted.is_empty();
+        if (says_something || does_something) && !run.shared.sink.update(update) {
             // The pane is gone, and nothing more is this state's to send.
             self.shared.gate.leave_behind();
             return;

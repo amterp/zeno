@@ -164,7 +164,11 @@ impl Inline {
         let Some(seat) = self.seats().seat(id).and_then(Option::take) else { return };
         let kept = seat.made().and_then(|mut instance| {
             work(&mut instance);
-            (!instance.is_over()).then(|| Seat::Made(Box::new(instance)))
+            if instance.is_over() {
+                instance.end_pane();
+                return None;
+            }
+            Some(Seat::Made(Box::new(instance)))
         });
         let mut seats = self.seats();
         match (kept, seats.seat(id)) {

@@ -187,7 +187,7 @@ pub struct Emitted {
 pub struct Update {
     /// Every field, replacing the ones there were.
     pub fields: Option<JsonMap>,
-    /// The piece that has the keys.
+    /// The piece that has the keys now, or an empty name once none has.
     pub focus: Option<String>,
     /// Everything the pane shows. Ignored in a pane that holds no rows.
     pub frame: Option<Frame>,

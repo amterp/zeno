@@ -887,8 +887,8 @@ impl Instance {
     }
 
     /// Ends what a pane's code left running, once the pane has no use for it. A plugin's is ended
-    /// by the runtime.
-    fn end_pane(&mut self) {
+    /// by the runtime. A crew calls it as it lets go of a state that is over.
+    pub fn end_pane(&mut self) {
         if self.pane.is_some() {
             self.cancel_io("cancelled");
         }
