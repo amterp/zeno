@@ -1,0 +1,21 @@
+# how many readers of a Unix socket sleep on after one end was shut down or closed
+#
+# recorded 2026-12-31T23:06:16Z on macOS 27.2.1 (26B131) arm64
+# by tools/socket-probe/probe; read in docs/observations/macos-27.2.1.md
+#
+# reads    recv: the reader blocks in recv. poll: it waits in poll, then calls recv
+# ended    how the near end was ended: shutdown(SHUT_RDWR), or close
+# after    how long the readers had been started for by then
+# near     readers of the end that was shut down that had not noticed a second later
+# far      the same for the other end
+# asleep   how many of those had still not noticed when the whole count was done
+
+reads  ended      after      near           far            asleep
+recv   shutdown       0 ms   37 of 3000     34 of 3000     71
+recv   shutdown       5 ms   0 of 3000      0 of 3000      0
+recv   close          0 ms   no reader      0 of 3000      0
+recv   close          5 ms   no reader      0 of 3000      0
+poll   shutdown       0 ms   0 of 3000      0 of 3000      0
+poll   shutdown       5 ms   0 of 3000      0 of 3000      0
+poll   close          0 ms   no reader      0 of 3000      0
+poll   close          5 ms   no reader      0 of 3000      0

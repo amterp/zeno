@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Counts the readers of a Unix socket that sleep on after it is shut down. About two minutes.
+#
+#   ./probe [<rounds>]      # 3000 unless said
+#
+# Writes corpus/macos-<version>/socket-shutdown.txt.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+rounds=${1:-3000}
+version=$(sw_vers -productVersion)
+transcript="$repo/corpus/macos-$version/socket-shutdown.txt"
+
+built=$(mktemp -d)
+trap 'rm -f "$built/probe"; rmdir "$built"' EXIT
+cc -std=c11 -O1 -Wall -Wextra -Werror -o "$built/probe" "$here/probe.c"
+
+mkdir -p "$(dirname "$transcript")"
+{
+  echo "# how many readers of a Unix socket sleep on after one end was shut down or closed"
+  echo "#"
+  echo "# recorded $(date -u +%Y-%m-%dT%H:%M:%SZ) on macOS $version ($(sw_vers -buildVersion)) $(uname -m)"
+  echo "# by tools/socket-probe/probe; read in docs/observations/macos-$version.md"
+  echo "#"
+  echo "# reads    recv: the reader blocks in recv. poll: it waits in poll, then calls recv"
+  echo "# ended    how the near end was ended: shutdown(SHUT_RDWR), or close"
+  echo "# after    how long the readers had been started for by then"
+  echo "# near     readers of the end that was shut down that had not noticed a second later"
+  echo "# far      the same for the other end"
+  echo "# asleep   how many of those had still not noticed when the whole count was done"
+  echo
+  echo "reads  ended      after      near           far            asleep"
+  for reads in recv poll; do
+    for ended in shutdown close; do
+      for pause_ms in 0 5; do
+        "$built/probe" "$rounds" "$reads" "$ended" "$pause_ms"
+      done
+    done
+  done
+} | tee "$transcript"
