@@ -61,6 +61,11 @@ impl Daemon {
         self.spawned.as_ref().map(zeno_harness::Daemon::pid)
     }
 
+    /// The daemon and its home. Only for a run that started it.
+    pub(crate) fn spawned(&self) -> &zeno_harness::Daemon {
+        self.spawned.as_ref().expect("this run started the daemon")
+    }
+
     pub(crate) fn socket(&self) -> &Path {
         &self.socket
     }

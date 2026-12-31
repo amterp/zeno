@@ -140,16 +140,16 @@ fn round(binary: &Path, samples: usize, hold: bool) -> Round {
     round
 }
 
-fn in_window(payload: request::Payload) -> Request {
+pub(crate) fn in_window(payload: request::Payload) -> Request {
     Request::new(payload).for_window(WINDOW)
 }
 
-fn dispatch(request: &Request) -> Response {
+pub(crate) fn dispatch(request: &Request) -> Response {
     let reply = zeno::dispatch(&request.encode_to_vec());
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
 }
 
-fn ask(request: &Request) -> Response {
+pub(crate) fn ask(request: &Request) -> Response {
     let response = dispatch(request);
     zeno::testing::assert_ok(&response);
     response
