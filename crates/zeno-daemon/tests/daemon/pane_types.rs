@@ -8,7 +8,7 @@ use proto::Outcome;
 use proto::input_event::{self, Input as Event};
 use proto::pane_request::{self, Create};
 use proto::session_request;
-use zeno_harness::{Input, TEST_TYPES, write_script};
+use zeno_harness::{Input, LUA_TERMINAL, TEST_TYPES, write_script};
 
 use crate::persistence::{record, state_file, stop, until_restored, until_saved};
 use crate::reopen::{close, reopened};
@@ -881,10 +881,9 @@ fn a_live_agent_survives_what_becomes_of_its_type() {
 const TO_AN_OLDER_DAEMON: &str =
     "handoff::an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff";
 
-/// Runs the tests of `module` again, on daemons whose shells all have a copy of the built-in
-/// terminal type that a person could have written.
-fn passes_on_a_copy_of_the_terminal(module: &str) {
-    let copy = "test.terminal";
+/// Runs the tests of `module` again, on daemons whose shells all have the type `copy`, which is the
+/// built-in terminal type over again.
+fn passes_on_a_copy_of_the_terminal(copy: &str, module: &str) {
     let daemon = daemon_with(&[(TEST_TYPES, copy)]);
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -906,7 +905,17 @@ macro_rules! passes_on_a_copy_of_the_terminal {
         mod copy_of_the_terminal {
             $(#[test]
             fn $module() {
-                super::passes_on_a_copy_of_the_terminal(concat!(stringify!($module), "::"));
+                let module = concat!(stringify!($module), "::");
+                super::passes_on_a_copy_of_the_terminal("test.terminal", module);
+            })+
+        }
+
+        /// The same with a type in a plugin, so that each shell has a Lua state beside it.
+        mod copy_of_the_terminal_in_lua {
+            $(#[test]
+            fn $module() {
+                let module = concat!(stringify!($module), "::");
+                super::passes_on_a_copy_of_the_terminal(super::LUA_TERMINAL, module);
             })+
         }
     };

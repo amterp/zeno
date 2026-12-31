@@ -16,11 +16,14 @@ use crate::pane_view::{
     Answer, Behavior, Call, CallEnd, Code, Emitted, JsonMap, Sink as _, Told, Update, ViewHandle,
 };
 
-/// Set in the environment of a debug build's daemon that is to know the types. Set to [`COPY`], it
-/// also makes every shell that names no type one of `test.terminal`.
+/// Set in the environment of a debug build's daemon that is to know the types. Set to one of
+/// [`COPIES`], it also makes every shell that names no type one of that type.
 const WANTED: &str = "ZENO_DAEMON_TEST_TYPES";
 
 const COPY: &str = "test.terminal";
+
+/// The built-in terminal over again: here, and in a plugin the test gives the daemon.
+const COPIES: [&str; 2] = [COPY, "copy.terminal"];
 
 pub(crate) fn wanted() -> Vec<PaneType> {
     if said().is_none() {
@@ -31,7 +34,8 @@ pub(crate) fn wanted() -> Vec<PaneType> {
 
 /// The type of a pane made with none, when that is not the built-in terminal.
 pub(crate) fn unnamed() -> Option<&'static str> {
-    said().is_some_and(|said| said == COPY).then_some(COPY)
+    let said = said()?;
+    COPIES.into_iter().find(|copy| said == *copy)
 }
 
 fn said() -> Option<std::ffi::OsString> {

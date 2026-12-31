@@ -85,6 +85,20 @@ impl Control {
 
     /// Sends a request and reads until its answer, keeping the events that came first.
     pub fn ask(&mut self, service: Service) -> Asked {
+        let deadline = Instant::now() + PATIENCE;
+        let again = service.clone();
+        let mut asked = self.ask_once(service);
+        // A daemon answers before its plugins have loaded, and says so of a type of theirs.
+        while asked.answer.reason.contains("The plugins are still loading")
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(10));
+            asked = self.ask_once(again.clone());
+        }
+        asked
+    }
+
+    fn ask_once(&mut self, service: Service) -> Asked {
         let id = self.send(service);
         let sent = Instant::now();
         let mut events = Vec::new();
