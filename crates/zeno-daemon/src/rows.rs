@@ -143,6 +143,7 @@ pub(crate) struct Drawing {
     cursor: Option<(u16, u16)>,
     /// The background of a selected item, in a terminal that has a theme.
     highlight: Option<Rgb>,
+    /// Until the first draw the terminal may show the rows of an earlier daemon, which stay.
     begun: bool,
 }
 
@@ -220,7 +221,6 @@ impl Drawing {
 
     /// Sends the rows whose colors come from the theme, once the terminal has another one.
     pub(crate) fn theme_changed(&mut self, pane: &PaneScreen) {
-        // Before the first draw the terminal may show the rows of an earlier daemon, which stay.
         if self.begun {
             self.draw(pane);
         }
@@ -228,8 +228,10 @@ impl Drawing {
 
     /// Lays the rows out again at a size the terminal has just taken, whatever it then shows.
     pub(crate) fn redraw_locked(&mut self, screen: &mut Screen, grid: Grid) {
-        self.shown.clear();
-        self.draw_locked(screen, grid);
+        if self.begun {
+            self.shown.clear();
+            self.draw_locked(screen, grid);
+        }
     }
 
     fn draw_locked(&mut self, screen: &mut Screen, grid: Grid) {
