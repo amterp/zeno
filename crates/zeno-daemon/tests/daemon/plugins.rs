@@ -2441,7 +2441,10 @@ fn a_canvas_runs_a_plugin_action_as_itself() {
         run_for_canvas(Some("form"), "fixture.who", None, &args_of(64 * 1024)),
         proto::Outcome::Done,
     );
-    assert_eq!(outcome(largest.answer).stderr, "`fixture.who` takes no argument `filler`");
+    assert_eq!(
+        outcome(largest.answer).stderr,
+        "`fixture.who` takes no argument `filler`: it takes none"
+    );
 }
 
 /// Everything a page chose is held to what a canvas may do: Zeno's own actions, more
