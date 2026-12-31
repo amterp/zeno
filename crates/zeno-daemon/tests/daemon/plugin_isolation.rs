@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use proto::session_request::{DisablePlugin, EnablePlugin, Request as S};
 
-use crate::plugins::{health, plugins, run_action, said_json, saved_when};
+use crate::plugins::{health, plugins, push_settings, run_action, said_json, saved_when};
 use crate::support::*;
 
 /// Reads a file for the pane named `stick`, and writes down each pane it hears of once it can.
@@ -113,6 +113,47 @@ fn more_stuck_plugins_than_run_at_once_hold_up_no_other() {
     let (daemon, _disks) = beside(&["one", "two", "three", "four", "five", "six"], &[]);
     make(&mut daemon.connect(), create("work", in_new_tab("t2")));
     heard_by_the_bystander(&daemon, "work");
+}
+
+/// Writes down when it was at work for each pane it hears of.
+const BUSY_INIT: &str = r#"
+zeno.on("pane.opened", function(ev)
+  local from, to = zeno.now_ms(), 0
+  repeat to = zeno.now_ms() until to >= from + 20
+  zeno.store:set(ev.pane, { from = from, to = to })
+end)
+"#;
+
+#[test]
+fn plugins_run_one_after_another_on_one_thread() {
+    let manifest = |name: &str| format!("name = \"{name}\"\nversion = \"1.0.0\"\napi = \"0.5\"\n");
+    let (one, two) = (manifest("one"), manifest("two"));
+    let daemon = Daemon::start_with_plugins(
+        env!("CARGO_BIN_EXE_zeno-daemon"),
+        &[
+            ("one", &[("plugin.toml", one.as_str()), ("init.lua", BUSY_INIT)]),
+            ("two", &[("plugin.toml", two.as_str()), ("init.lua", BUSY_INIT)]),
+        ],
+    );
+    let mut control = daemon.connect();
+    push_settings(&mut control, r#"{"threads":1}"#);
+
+    let panes = ["a", "b", "c", "d"];
+    for (tab, pane) in ["t1", "t2", "t3", "t4"].iter().zip(panes) {
+        make(&mut control, create(pane, in_new_tab(tab)));
+    }
+    let mut at_work: Vec<(u64, u64)> = Vec::new();
+    for plugin in ["one", "two"] {
+        let saved = saved_when(&daemon, plugin, "it to hear of every pane", |saved| {
+            panes.iter().all(|pane| saved["global"][pane].is_object())
+        });
+        let when = |pane: &str, key: &str| saved["global"][pane][key].as_u64().unwrap();
+        at_work.extend(panes.iter().map(|pane| (when(pane, "from"), when(pane, "to"))));
+    }
+    at_work.sort_unstable();
+    for next in at_work.windows(2) {
+        assert!(next[0].1 <= next[1].0, "two plugins ran at once: {at_work:?}");
+    }
 }
 
 #[test]

@@ -1169,6 +1169,10 @@ every plugin again, with its store.
 default is 32. Zero refuses all new spawns. Changing this limit reloads plugins and stops their
 old spawns. An ordinary settings edit keeps a plugin's children running.
 
+`[plugins].threads` is how many plugins each daemon runs at once, from 1 to 64. The default is half the
+machine's cores, at least 2 and at most 4. A plugin that waits on a disk or a window does not count, so
+few people need to change this. A change applies at once and loads no plugin again.
+
 The built-in `watch` plugin reads its settings at the root of `[plugins.watch]`.
 `zeno docs watch` describes the command. Set `enabled = false` in that table to disable it.
 

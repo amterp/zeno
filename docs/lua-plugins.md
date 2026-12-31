@@ -325,7 +325,8 @@ answering actions. A handoff, a reload and a `disable` do not wait for it either
   before anything else a state has queued, and one thread takes nothing but input.
 
 The pool has half as many threads as the machine has cores, at least 2 and at most 4, and the one for
-input. With 50 states, 2, 4 and 8 threads gave the same median wait.
+input. `[plugins] threads` sets the first number, from 1 to 64, and a change to it applies at once
+without loading a plugin again. With 50 states, 2, 4 and 8 threads gave the same median wait.
 
 **One thread decides and the pool runs.** The daemon has no async runtime, and this adds none. The
 thread named `plugins`, which this document calls the worker, owns the `Runtime`, which knows the
@@ -1542,6 +1543,7 @@ handler_instructions = 10000000
 
 [plugins]
 max_spawns = 32
+threads = 4
 
 [plugins.compaction]
 compact_at = 85

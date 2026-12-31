@@ -3957,7 +3957,7 @@ fn spawn_stop_reaps_the_process_group_and_suppresses_exit() {
     assert!(fixture_action(&mut control, "status")["ended"].is_null());
 }
 
-fn push_spawn_settings(control: &mut Control, settings_json: &str) {
+pub(crate) fn push_settings(control: &mut Control, settings_json: &str) {
     expect(
         control,
         session(S::SetPlugins(proto::session_request::SetPlugins {
@@ -3988,7 +3988,7 @@ printf 'ok after %s\n' "$$"
         let status = fixture_action(&mut control, "status");
         status["lines"][0].as_str().map(str::to_owned)
     });
-    push_spawn_settings(&mut control, r#"{"plugins":{"fixture":{"marker":"new"}}}"#);
+    push_settings(&mut control, r#"{"plugins":{"fixture":{"marker":"new"}}}"#);
     let configured = fixture_action(&mut control, "status");
     assert_eq!(configured["marker"], "new");
     assert_eq!(configured["lines"][0], before);
@@ -4005,11 +4005,11 @@ printf 'ok after %s\n' "$$"
 fn spawn_limit_change_reaps_running_children_and_sets_admission() {
     let daemon = with_spawn_plugin(&[]);
     let mut control = daemon.connect();
-    push_spawn_settings(&mut control, r#"{"max_spawns":1}"#);
+    push_settings(&mut control, r#"{"max_spawns":1}"#);
     let loads = fixture_action(&mut control, "status")["loads"].as_u64().unwrap();
     let (leader, child) = start_long_spawn(&daemon, &mut control);
     assert_eq!(fixture_action(&mut control, "long")["reason"], "spawn_limit");
-    push_spawn_settings(&mut control, r#"{"max_spawns":0}"#);
+    push_settings(&mut control, r#"{"max_spawns":0}"#);
     assert_eq!(fixture_action(&mut control, "status")["loads"], loads + 1);
     until_some("the old limit's process group to be terminated", || {
         (process_exiting(leader) && process_exiting(child)).then_some(())
@@ -4106,7 +4106,7 @@ zeno.action("pid-exits", {title = "Exits"}, function() return {json = ended} end
 fn spawn_can_restart_while_the_old_process_group_is_still_stopping() {
     let daemon = with_spawn_plugin(&[]);
     let mut control = daemon.connect();
-    push_spawn_settings(&mut control, r#"{"max_spawns":1}"#);
+    push_settings(&mut control, r#"{"max_spawns":1}"#);
     let (leader, child) = start_long_spawn(&daemon, &mut control);
 
     expect(

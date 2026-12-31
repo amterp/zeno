@@ -111,6 +111,12 @@ impl<K: Copy + Ord, S, W> Schedule<K, S, W> {
         Schedule { input_places: 0, order: Order::Seeded(seed), ..Schedule::new(1) }
     }
 
+    pub(super) fn set_places(&mut self, places: usize) {
+        if matches!(self.order, Order::Oldest) {
+            self.places = places;
+        }
+    }
+
     /// How many states run at once, save those that wait.
     pub(super) fn most_running(&self) -> usize {
         self.places + self.input_places
@@ -343,6 +349,20 @@ mod tests {
         assert!(schedule.rest(1, ()).is_none());
         assert_eq!(started(&mut schedule), Some((5, "typed later")));
         assert!(schedule.rest(5, ()).is_none());
+        assert_eq!(started(&mut schedule), Some((3, "event")));
+    }
+
+    #[test]
+    fn a_change_of_places_holds_for_what_starts_next_and_stops_nothing() {
+        let mut schedule = with(2, &[1, 2, 3]);
+        for id in [1, 2, 3] {
+            schedule.post(id, Lane::Event, "event", true);
+        }
+        assert!(started(&mut schedule).is_some() && started(&mut schedule).is_some());
+        schedule.set_places(1);
+        assert!(schedule.rest(1, ()).is_none());
+        assert_eq!(started(&mut schedule), None, "one still runs");
+        schedule.set_places(2);
         assert_eq!(started(&mut schedule), Some((3, "event")));
     }
 

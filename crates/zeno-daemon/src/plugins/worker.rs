@@ -598,6 +598,10 @@ impl Worker {
         if let Some(spawns) = &self.spawns {
             spawns.set_limit(limits.max_spawns);
         }
+        if let Some(pool) = &self.pool {
+            let threads = self.pushed.as_ref().and_then(|push| push.settings.threads());
+            pool.set_places(threads.unwrap_or_else(pool::default_places));
+        }
         self.runtime.set_limits(limits);
         self.runtime.adopt(&heirs);
         let failing: BTreeSet<PluginId> = self

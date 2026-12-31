@@ -136,6 +136,13 @@ impl Handle {
     pub(super) fn look_again(&self) {
         self.0.staff(&mut self.0.held());
     }
+
+    /// Changes how many states run at once.
+    pub(super) fn set_places(&self, places: usize) {
+        let mut held = self.0.held();
+        held.schedule.set_places(places);
+        self.0.staff(&mut held);
+    }
 }
 
 impl Shared {

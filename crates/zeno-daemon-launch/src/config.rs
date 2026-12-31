@@ -69,11 +69,17 @@ pub fn plugins_for_minor(
     mut request: session_request::Request,
     minor: u32,
 ) -> session_request::Request {
-    if minor < proto::version::PLUGIN_SPAWN
-        && let session_request::Request::SetPlugins(plugins) = &mut request
+    let newer: Vec<&str> = [
+        (proto::version::PLUGIN_SPAWN, zeno_core::config::MAX_SPAWNS_KEY),
+        (proto::version::PLUGIN_THREADS, zeno_core::config::PLUGIN_THREADS_KEY),
+    ]
+    .into_iter()
+    .filter_map(|(since, key)| (minor < since).then_some(key))
+    .collect();
+    if let session_request::Request::SetPlugins(plugins) = &mut request
         && let Ok(serde_json::Value::Object(mut settings)) =
             serde_json::from_str(&plugins.settings_json)
-        && settings.remove(zeno_core::config::MAX_SPAWNS_KEY).is_some()
+        && newer.iter().filter(|key| settings.remove(**key).is_some()).count() > 0
     {
         plugins.settings_json = serde_json::Value::Object(settings).to_string();
     }
@@ -201,15 +207,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn spawn_cap_is_omitted_for_old_daemons_without_losing_plugin_settings() {
-        let settings = r#"{"max_spawns":5,"plugins":{"fixture":{"enabled":true}}}"#;
+    fn settings_an_old_daemon_refuses_are_omitted_without_losing_the_others() {
+        let settings = r#"{"max_spawns":5,"plugins":{"fixture":{"enabled":true}},"threads":3}"#;
         let request = set_plugins(&PluginCode::default(), settings);
         let old = plugins_for_minor(request.clone(), proto::version::PLUGIN_SPAWN - 1);
         let session_request::Request::SetPlugins(old) = old else {
             panic!("expected a plugin push")
         };
         assert_eq!(old.settings_json, r#"{"plugins":{"fixture":{"enabled":true}}}"#);
-        let current = plugins_for_minor(request.clone(), proto::version::PLUGIN_SPAWN);
+        let session_request::Request::SetPlugins(between) =
+            plugins_for_minor(request.clone(), proto::version::PLUGIN_THREADS - 1)
+        else {
+            panic!("expected a plugin push")
+        };
+        assert_eq!(
+            between.settings_json,
+            r#"{"max_spawns":5,"plugins":{"fixture":{"enabled":true}}}"#
+        );
+        let current = plugins_for_minor(request.clone(), proto::version::PLUGIN_THREADS);
         assert_eq!(request, current);
     }
 }
