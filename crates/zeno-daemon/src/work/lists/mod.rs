@@ -256,6 +256,7 @@ impl<'a> Keeper<'a> {
         } else {
             self.source = Source::Directory(Directory::new(self.path.clone()));
         }
+        self.is_loaded = false;
         self.filter_again();
         self.failed = Some(why.worded());
         self.is_changed = true;
