@@ -2,6 +2,7 @@
 //! cross that line (`docs/lua-plugins.md`, section 4.2; `docs/contracts.md`, sections 4, 5.2, 5.3
 //! and 5.4).
 
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,9 +12,12 @@ use zeno_verbs::{
     Detail, Ending, EpisodeFacts, Expect, Field, PaneFacts, Reason, Scalar, Unless, Verb, asked,
 };
 
+use crate::crew::StateId;
 use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
+use crate::prompt::Prompt;
 use crate::store::{StoreError, Stored};
+use zeno_core::plugin_prompt::PluginReply;
 
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode};
 
@@ -28,6 +32,18 @@ pub use zeno_core::plugin_manifest::PluginId;
 fn overlays_unavailable() -> Rejection {
     Rejection::new(RejectionCode::Unsupported, "this host does not serve overlays")
 }
+
+/// What came of a question that a pane asked the person.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PaneAnswer {
+    Given(PluginReply),
+    /// They dismissed it, or the window that asked them went away.
+    Nothing,
+    /// No window shows the pane, or none that shows it can ask.
+    NoWindow,
+}
+
+pub type PaneAnswered = Box<dyn FnOnce(PaneAnswer) + Send>;
 
 /// Everything the runtime asks of whatever it runs inside: a daemon, or a test.
 ///
@@ -232,6 +248,29 @@ pub trait Host: Send + Sync {
     }
 
     fn stop_watching_pid(&self, _id: ProcessId) {}
+
+    /// Makes a call on a file for the state `asker`, beside the states. `done` is called once, on a
+    /// thread that must not be kept. Dropping what is returned cancels the call.
+    fn on_file(&self, _asker: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
+        done(call.make_here(self));
+        Box::new(())
+    }
+
+    /// Does `work`, which may wait for the app or for another machine, beside the states.
+    fn beside(&self, work: Box<dyn FnOnce() + Send>) {
+        work();
+    }
+
+    /// Asks the person at the window that shows `pane`, and returns at once. `answered` is called
+    /// once, unless the question is withdrawn first.
+    fn ask_in_pane(&self, _pane: &str, _prompt: Prompt, answered: PaneAnswered) {
+        answered(PaneAnswer::NoWindow);
+    }
+
+    /// Takes back a question of [`ask_in_pane`](Host::ask_in_pane) that nobody waits for any more,
+    /// and drops its `answered` uncalled. Does nothing for the number of anything else that was
+    /// waited for, or of a question that has ended.
+    fn withdraw_question(&self, _id: u64) {}
 
     fn read_file(&self, _path: &str, _max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
         Err(IoFailure::new("fs_unavailable"))

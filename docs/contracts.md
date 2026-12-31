@@ -1398,10 +1398,16 @@ again, which a watch does (5.5). Outside a watch nothing repeats: an action or a
 wants another try hears `intent.ended` and calls again at the ending's `retry_at_ms`, with
 `zeno.at`.
 
+**In a pane type's code a verb returns only `operation`.** A handler there is kept or undone whole
+(`docs/pane-types.md` 4.1), so the daemon is asked once the handler has ended well, and the call
+cannot say yet how it stands. Reading `submission`, `outcome` or another field of a try raises and
+says to pass `await = true`. The ending comes as `intent.ended`, to the pane that asked.
+
 **`await = true`** on any verb makes the call wait for the try to end. It returns the intent as it
 ended, with the fields `intent.ended` carries. It works in the handler of an action or a command,
-and raises a Lua error anywhere else: in a listener, a watch, a timer or at load, and in a
-coroutine the handler made. A listener hears `intent.ended` instead.
+and in a load, a task or a method of a pane. It raises a Lua error anywhere else: in a listener, a
+watch, a timer or at load, and in a coroutine the handler made. A listener hears `intent.ended`
+instead.
 
 - The handler is suspended while the try is in flight. Other handlers of the plugin run meanwhile,
   the plugin's `intent.ended` listeners among them, which hear the ending before the handler goes

@@ -28,7 +28,10 @@ local pane = held.pane()
 
 local methods = {}
 function methods:emit(name, value) held.emit(name, value) end
-function methods:fail(message) held.fail(message) end
+function methods:fail(message, opts) held.fail(message, opts) end
+function methods:load(name, fn) held.load(name, fn) end
+function methods:task(name, fn) held.task(name, fn) end
+function methods:cancel(name) held.cancel(name) end
 function methods:close() call("close", pane) end
 function methods:open_pane(opts)
   local given = {}

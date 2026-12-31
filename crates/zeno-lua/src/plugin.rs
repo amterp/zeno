@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use mlua::chunk::ChunkMode;
 use mlua::debug::Debug as LuaDebug;
-use mlua::{Function, HookTriggers, Lua, MultiValue, Table, Value, Variadic, VmState};
+use mlua::{
+    Function, HookTriggers, IntoLuaMulti, Lua, MultiValue, Table, Thread, Value, Variadic, VmState,
+};
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::diagnostics::poison;
 use zeno_core::diagnostics::sink::RECORD_KEYS;
@@ -35,16 +37,17 @@ use crate::group_change::GroupChange;
 use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Cause,
     Clock, Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
-    JsonMap, Kind, NewPaneType, Observation, Pane, PanePlacement, PaneRead, PluginId,
+    JsonMap, Kind, NewPaneType, Observation, Pane, PaneAnswer, PanePlacement, PaneRead, PluginId,
     PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Settings, Side, Subject,
     Tone, TurnBy, Wanted, World, caps, pane_facts,
 };
 use crate::instance::{Outbox, Task, Work};
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
+use crate::pane_jobs::AwaitedVerb;
 use crate::pane_run::{self, PaneBreakers, PaneShared};
 use crate::plugin_process::{ProcessCallback, ProcessCallbackKind, SpawnHandlers};
-use crate::prompt::{Asking, Asks, MOST_WAITING};
+use crate::prompt::{Asking, Asks, MOST_WAITING, Prompt};
 use crate::sandbox;
 use crate::store::{Kept, SharedStore, StoredTimer};
 use crate::watch::Watch;
@@ -305,6 +308,11 @@ impl Env {
         if let Some(crew) = self.crew.upgrade() {
             crew.add(id, seat);
         }
+    }
+
+    /// The number of a new question or of anything else that a handler waits for.
+    pub(crate) fn next_wait(&self) -> u64 {
+        self.last_prompt.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     /// Counts `shared` among the states that run a type in a pane, for as long as it runs.
@@ -1264,9 +1272,28 @@ pub(crate) struct Suspending {
     pub(crate) awaited: Option<(String, u64)>,
     pub(crate) exec: Option<ExecId>,
     pub(crate) spawn: Option<ProcessId>,
+    /// What else a job of a pane waits for, by the number its answer comes with.
+    pub(crate) answer: Option<u64>,
 }
 
 impl Suspending {
+    /// For one stretch of a load, a task or a method of `pane`.
+    pub(crate) fn of_a_pane(thread: &Thread, room: bool, may_ask: bool, pane: String) -> Self {
+        Suspending {
+            withholds_error: None,
+            thread: thread.to_pointer().addr(),
+            room,
+            may_ask,
+            caller: crate::runtime::Caller::Plugin,
+            pane: Some(pane),
+            asked: None,
+            awaited: None,
+            exec: None,
+            spawn: None,
+            answer: None,
+        }
+    }
+
     /// Refuses a verb that waits for the app without suspending the handler. Every plugin of the
     /// daemon waits with it, which a hover nobody clicked is not worth.
     fn refuse_in_a_hover(suspending: Option<&Suspending>, verb: &str) -> mlua::Result<()> {
@@ -1288,11 +1315,10 @@ impl Suspending {
             return Some(outside.to_string());
         };
         if suspending.thread != lua.current_thread().to_pointer().addr() {
-            return Some("`await` works in the handler itself, not in a coroutine".to_string());
+            return Some("a call waits in the handler itself, not in a coroutine".to_string());
         }
-        (!suspending.room).then(|| {
-            format!("`await`: {MOST_WAITING} of this plugin's handlers are already waiting")
-        })
+        (!suspending.room)
+            .then(|| format!("{MOST_WAITING} of this plugin's handlers are already waiting"))
     }
 }
 
@@ -3038,7 +3064,7 @@ fn decoration_from(opts: &mut Opts) -> mlua::Result<Decoration> {
 pub(crate) fn located<A, R, F>(lua: &Lua, function: F) -> mlua::Result<Function>
 where
     A: mlua::FromLuaMulti,
-    R: mlua::IntoLuaMulti,
+    R: IntoLuaMulti,
     F: Fn(&Lua, A) -> mlua::Result<R> + Send + 'static,
 {
     lua.create_function(move |lua, given: MultiValue| {
@@ -3193,6 +3219,28 @@ struct CallOut {
 }
 
 impl CallOut {
+    /// Hands over the call and answers the job that waits for its end, which it calls `name`.
+    fn submit_awaited(self, shared: &Arc<Shared>, wait: u64, name: String) {
+        let operation = self.operation.clone();
+        let (left, repeat) = match self.submit(shared) {
+            Ok(submitted) => submitted,
+            Err(why) => return shared.answer_wait(wait, Box::new(move |_| Err(wrong(why)))),
+        };
+        let under_way = left.submission.filter(|_| left.ending.is_none());
+        match (under_way, shared.pane()) {
+            (Some(submission), Some(pane)) => {
+                pane.waits().add_verb(AwaitedVerb { wait, operation, submission });
+            }
+            _ => shared.answer_wait(
+                wait,
+                Box::new(move |lua| {
+                    let intent = intent_table(lua, &name, &left, repeat)?;
+                    Ok(MultiValue::from_iter([Value::Table(intent)]))
+                }),
+            ),
+        }
+    }
+
     /// Hands the call to the daemon, and says how the work stands and whether it was asked for
     /// before.
     fn submit(self, this: &Shared) -> Result<(Operation, bool), String> {
@@ -3253,6 +3301,73 @@ impl CallOut {
     }
 }
 
+/// Has a job of a pane wait for what the person at the pane answers.
+fn ask_in_pane(lua: &Lua, shared: &Arc<Shared>, what: &str, asks: Asks) -> mlua::Result<()> {
+    let id = shared.begin_wait(lua, what)?;
+    if !shared.state().suspending.as_ref().is_some_and(|job| job.may_ask) {
+        return Err(wrong(format!(
+            "{what}: only a key pressed in the pane, or a load or a task it began, can ask the \
+             person"
+        )));
+    }
+    let prompt =
+        Prompt { id, plugin: shared.id().clone(), layer: shared.source.layer, asks: asks.clone() };
+    shared.send(move |shared| {
+        let this = Arc::clone(shared);
+        let answered = Box::new(move |answer: PaneAnswer| {
+            this.answer_wait(
+                id,
+                Box::new(move |lua| match answer {
+                    PaneAnswer::Given(reply) => asks.accepts(Some(reply)).into_lua_multi(lua),
+                    PaneAnswer::Nothing => asks.accepts(None).into_lua_multi(lua),
+                    PaneAnswer::NoWindow => {
+                        Err(wrong("no window can ask the person here".to_string()))
+                    }
+                }),
+            );
+        });
+        if let Some(pane) = shared.pane() {
+            shared.env.host().ask_in_pane(&pane.pane, prompt, answered);
+        }
+    })?;
+    Ok(())
+}
+
+/// Asks the host for something that the app or another machine may have to answer. A plugin's
+/// state waits for it here. A pane's job goes on with the answer, and other handlers run meanwhile.
+fn ask_host<T: Send + 'static>(
+    lua: &Lua,
+    shared: &Arc<Shared>,
+    what: &str,
+    ask: impl FnOnce(&dyn Host) -> T + Send + 'static,
+    answer: impl FnOnce(&Lua, &Shared, T) -> mlua::Result<(Value, Value)> + Send + 'static,
+) -> mlua::Result<(Value, Value)> {
+    if shared.pane().is_none() {
+        return answer(lua, shared, ask(shared.env.host()));
+    }
+    let wait = shared.begin_wait(lua, what)?;
+    shared.send(move |shared| {
+        let this = Arc::clone(shared);
+        shared.env.host().beside(Box::new(move || {
+            let answered = ask(this.env.host());
+            let of = Arc::clone(&this);
+            this.answer_wait(
+                wait,
+                Box::new(move |lua| {
+                    let (value, reason) = answer(lua, &of, answered)?;
+                    Ok(MultiValue::from_iter([value, reason]))
+                }),
+            );
+        }));
+    })?;
+    Ok((Value::Boolean(true), Value::Nil))
+}
+
+/// What a call returns that a reason stopped.
+fn stopped_by(lua: &Lua, reason: zeno_verbs::Reason) -> mlua::Result<(Value, Value)> {
+    Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?)))
+}
+
 fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let raw = lua.create_table()?;
     raw.set("api_version", PLUGIN_API.to_string())?;
@@ -3300,6 +3415,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let opts = lua_to_json(&opts)
                 .map_err(|error| wrong(format!("{what}: the table holds {error}")))?;
             let asks = Asks::read(asking, &opts).map_err(wrong)?;
+            if this.pane().is_some() {
+                return ask_in_pane(lua, &this, what, asks);
+            }
             let mut state = this.state();
             let Some(asking) = state.suspending.as_mut().filter(|handler| handler.may_ask) else {
                 return Err(wrong(format!(
@@ -4074,7 +4192,11 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 let refusal = Suspending::refuses_await(
                     state.suspending.as_ref(),
                     lua,
-                    "`await` works in an action's or a command's handler; anywhere else, listen for `intent.ended`",
+                    if this.pane().is_some() {
+                        "`await` works in a load, a task or a method: `view:load(name, function() ... end)`"
+                    } else {
+                        "`await` works in an action's or a command's handler; anywhere else, listen for `intent.ended`"
+                    },
                 );
                 match (said, refusal) {
                     (Some(true), Some(refusal)) => return Err(wrong(format!("{what}: {refusal}"))),
@@ -4140,6 +4262,11 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             let out =
                 CallOut { intent, call, now_ms, what, operation: this.operation(&operation) };
+            if awaits && this.pane().is_some() {
+                let wait = this.begin_wait(lua, &out.what)?;
+                this.send(move |this| out.submit_awaited(this, wait, operation))?;
+                return Ok((lua.create_table()?, true, false));
+            }
             let Some(submitted) = this.send(move |this| out.submit(this))? else {
                 let intent = lua.create_table()?;
                 intent.set("operation", operation)?;
@@ -4227,7 +4354,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 Value::Boolean(full_page) => full_page,
                 _ => return Err(wrong(format!("{what}: full_page is true or false"))),
             };
-            match this.env.host().screenshot_canvas(&pane, full_page) {
+            let ask = move |host: &dyn Host| host.screenshot_canvas(&pane, full_page);
+            ask_host(lua, &this, what, ask, |lua, this, shot| match shot {
                 // A picture this plugin's memory cannot hold would stop the plugin, where a reason
                 // lets it carry on.
                 Ok(shot)
@@ -4245,8 +4373,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     table.set("height_px", shot.height_px)?;
                     Ok((Value::Table(table), Value::Nil))
                 }
-                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
-            }
+                Err(reason) => stopped_by(lua, reason),
+            })
         })?,
     )?;
 
@@ -4275,11 +4403,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 Value::Number(pages) => Some(pages),
                 _ => return Err(wrong(format!("{what}: by is a number of pages"))),
             };
-            let scrolled = match zeno_core::canvas::CanvasScroll::parse(&to, by_pages) {
-                Ok(_) => this.env.host().scroll_canvas(&pane, &to, by_pages),
+            let ask = move |host: &dyn Host| match zeno_core::canvas::CanvasScroll::parse(&to, by_pages)
+            {
+                Ok(_) => host.scroll_canvas(&pane, &to, by_pages),
                 Err(_) => Err(zeno_verbs::Reason::Invalid),
             };
-            match scrolled {
+            ask_host(lua, &this, what, ask, |lua, _, scrolled| match scrolled {
                 Ok(at) => {
                     let table = lua.create_table()?;
                     table.set("y_css_px", at.y_css_px)?;
@@ -4287,8 +4416,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     table.set("visible_css_px", at.visible_css_px)?;
                     Ok((Value::Table(table), Value::Nil))
                 }
-                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
-            }
+                Err(reason) => stopped_by(lua, reason),
+            })
         })?,
     )?;
 
@@ -4296,11 +4425,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "screenshot_window",
         located(lua, move |lua, window: String| {
-            Suspending::refuse_in_a_hover(
-                this.state().suspending.as_ref(),
-                "zeno.window.screenshot",
-            )?;
-            match this.env.host().screenshot_window(&window) {
+            let what = "zeno.window.screenshot";
+            Suspending::refuse_in_a_hover(this.state().suspending.as_ref(), what)?;
+            let ask = move |host: &dyn Host| host.screenshot_window(&window);
+            ask_host(lua, &this, what, ask, |lua, this, shot| match shot {
                 Ok(shot)
                     if !fits_in_memory(lua, this.env.limits().memory_bytes, shot.png.len()) =>
                 {
@@ -4318,8 +4446,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     table.set("height_points", shot.height_points)?;
                     Ok((Value::Table(table), Value::Nil))
                 }
-                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
-            }
+                Err(reason) => stopped_by(lua, reason),
+            })
         })?,
     )?;
 
@@ -4327,24 +4455,28 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "read_pane",
         located(lua, move |lua, (pane, opts): (String, Value)| {
-            let read = this.env.host().read_pane(&pane_read(pane, &opts)?).and_then(|read| {
-                // A Lua array may have grown to twice what it holds, at 16 bytes a value.
-                let bytes = match &read {
-                    PaneRead::Text(text) => text.text.len(),
-                    PaneRead::Matches(matches) => matches.rows.len() * 32,
-                };
-                // Text past this plugin's memory would stop the plugin, where a reason lets it
-                // ask for fewer rows.
-                if fits_in_memory(lua, this.env.limits().memory_bytes, bytes) {
-                    Ok(read)
-                } else {
-                    Err(zeno_verbs::Reason::Cannot)
+            let asked = pane_read(pane, &opts)?;
+            let ask = move |host: &dyn Host| host.read_pane(&asked);
+            ask_host(lua, &this, "zeno.pane.read", ask, |lua, this, read| {
+                let read = read.and_then(|read| {
+                    // A Lua array may have grown to twice what it holds, at 16 bytes a value.
+                    let bytes = match &read {
+                        PaneRead::Text(text) => text.text.len(),
+                        PaneRead::Matches(matches) => matches.rows.len() * 32,
+                    };
+                    // Text past this plugin's memory would stop the plugin, where a reason lets it
+                    // ask for fewer rows.
+                    if fits_in_memory(lua, this.env.limits().memory_bytes, bytes) {
+                        Ok(read)
+                    } else {
+                        Err(zeno_verbs::Reason::Cannot)
+                    }
+                });
+                match read {
+                    Ok(read) => Ok((Value::Table(pane_read_table(lua, &read)?), Value::Nil)),
+                    Err(reason) => stopped_by(lua, reason),
                 }
-            });
-            match read {
-                Ok(read) => Ok((Value::Table(pane_read_table(lua, &read)?), Value::Nil)),
-                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
-            }
+            })
         })?,
     )?;
 
@@ -4380,9 +4512,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "history",
         located(lua, move |lua, (group, opts): (String, Value)| {
-            let page = this.env.host().history(&history_asked(group, &opts)?);
-            let page = page.map(|page| zeno_api::json::message_json("zeno.api.Page", &page));
-            read_json(lua, &this, page)
+            let asked = history_asked(group, &opts)?;
+            let ask = move |host: &dyn Host| host.history(&asked);
+            ask_host(lua, &this, "zeno.msg.history", ask, |lua, this, page| {
+                let page = page.map(|page| zeno_api::json::message_json("zeno.api.Page", &page));
+                read_json(lua, this, page)
+            })
         })?,
     )?;
 
@@ -4390,59 +4525,63 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "forwards",
         located(lua, move |lua, machine: Option<String>| {
-            match this.env.host().forwards(machine.as_deref()) {
+            let ask = move |host: &dyn Host| host.forwards(machine.as_deref());
+            ask_host(lua, &this, "zeno.forward.list", ask, |lua, _, forwards| match forwards {
                 Ok(forwards) => {
                     let row = |row| zeno_api::json::message_json("zeno.api.Forward", row);
                     let rows = Json::Array(forwards.iter().map(row).collect());
                     Ok((json_to_lua(lua, &rows)?, Value::Nil))
                 }
-                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
-            }
+                Err(reason) => stopped_by(lua, reason),
+            })
         })?,
     )?;
 
     let this = Arc::clone(shared);
     raw.set(
         "read_canvas",
-        located(lua, move |lua, pane: String| match this.env.host().read_canvas(&pane) {
-            Ok(read) => {
-                let document = lua.create_table()?;
-                document.set("revision", read.revision)?;
-                document.set("kind", read.kind)?;
-                let body = lua.create_string(&read.body)?;
-                if read.kind == "url" {
-                    document.set("url", body.clone())?;
-                }
-                document.set("body", body)?;
-                if !read.image_type.is_empty() {
-                    document.set("image_type", read.image_type)?;
-                }
-                document.set("title", read.title)?;
-                if let Some(report) = read.script_errors {
-                    use zeno_core::canvas::ScriptErrorKind;
-
-                    let errors = lua.create_table_with_capacity(report.errors.len(), 0)?;
-                    for (index, error) in report.errors.into_iter().enumerate() {
-                        let entry = lua.create_table()?;
-                        let kind = match error.kind {
-                            ScriptErrorKind::Parse => "parse",
-                            ScriptErrorKind::Exception => "exception",
-                            ScriptErrorKind::Rejection => "rejection",
-                            ScriptErrorKind::Load => "load",
-                        };
-                        entry.set("kind", kind)?;
-                        entry.set("message", error.message)?;
-                        entry.set("line", error.line)?;
-                        entry.set("column", error.column)?;
-                        entry.set("source", error.source)?;
-                        errors.raw_set(index + 1, entry)?;
+        located(lua, move |lua, pane: String| {
+            let ask = move |host: &dyn Host| host.read_canvas(&pane);
+            ask_host(lua, &this, "zeno.canvas.read", ask, |lua, _, read| match read {
+                Ok(read) => {
+                    let document = lua.create_table()?;
+                    document.set("revision", read.revision)?;
+                    document.set("kind", read.kind)?;
+                    let body = lua.create_string(&read.body)?;
+                    if read.kind == "url" {
+                        document.set("url", body.clone())?;
                     }
-                    document.set("script_errors", errors)?;
-                    document.set("script_errors_truncated", report.truncated)?;
+                    document.set("body", body)?;
+                    if !read.image_type.is_empty() {
+                        document.set("image_type", read.image_type)?;
+                    }
+                    document.set("title", read.title)?;
+                    if let Some(report) = read.script_errors {
+                        use zeno_core::canvas::ScriptErrorKind;
+
+                        let errors = lua.create_table_with_capacity(report.errors.len(), 0)?;
+                        for (index, error) in report.errors.into_iter().enumerate() {
+                            let entry = lua.create_table()?;
+                            let kind = match error.kind {
+                                ScriptErrorKind::Parse => "parse",
+                                ScriptErrorKind::Exception => "exception",
+                                ScriptErrorKind::Rejection => "rejection",
+                                ScriptErrorKind::Load => "load",
+                            };
+                            entry.set("kind", kind)?;
+                            entry.set("message", error.message)?;
+                            entry.set("line", error.line)?;
+                            entry.set("column", error.column)?;
+                            entry.set("source", error.source)?;
+                            errors.raw_set(index + 1, entry)?;
+                        }
+                        document.set("script_errors", errors)?;
+                        document.set("script_errors_truncated", report.truncated)?;
+                    }
+                    Ok((Value::Table(document), Value::Nil))
                 }
-                Ok((Value::Table(document), Value::Nil))
-            }
-            Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+                Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+            })
         })?,
     )?;
 
@@ -4826,7 +4965,7 @@ fn read_json(
     });
     match read {
         Ok(value) => Ok((json_to_lua(lua, &value)?, Value::Nil)),
-        Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
+        Err(reason) => stopped_by(lua, reason),
     }
 }
 

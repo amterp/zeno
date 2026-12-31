@@ -19,6 +19,10 @@ impl StateId {
     pub fn for_test(number: u64) -> StateId {
         StateId(number)
     }
+
+    pub fn number(self) -> u64 {
+        self.0
+    }
 }
 
 /// Which of a state's work goes first. Work in one lane is done in the order it was given.
@@ -217,7 +221,12 @@ impl Crew for Inline {
     fn run_due(&self) {
         let soonest = self.seats().soonest();
         if let Some((id, _)) = soonest {
-            self.run(id, Instance::run_due);
+            // What it posts to itself waits until it is back in its seat.
+            self.seats().running = true;
+            {
+                let _stopped = Stopped(self);
+                self.run(id, Instance::run_due);
+            }
             self.run_queued();
         }
     }

@@ -134,6 +134,7 @@ pub(super) fn serve(
     let request = Exec {
         argv: asked.argv,
         cwd: Some(asked.cwd),
+        directory: None,
         env: asked.env.into_iter().collect(),
         stdin,
         pattern: asked.pattern,

@@ -21,6 +21,7 @@ mod loading;
 mod pacing;
 mod pane_code;
 mod pane_events;
+mod pane_jobs;
 mod pane_types;
 mod pane_verbs;
 mod prompts;

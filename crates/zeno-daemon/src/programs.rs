@@ -240,6 +240,7 @@ fn resolve_login(
         request: Exec {
             argv: vec![shell, "-l".to_owned(), "-c".to_owned(), LOGIN_CAPTURE.to_owned()],
             cwd: None,
+            directory: None,
             env: BTreeMap::new(),
             stdin: Vec::new(),
             pattern: None,
@@ -557,6 +558,7 @@ mod tests {
             request: Exec {
                 argv: ["/bin/sh", "-c", testing::STUBBORN].map(str::to_owned).to_vec(),
                 cwd: None,
+                directory: None,
                 env: BTreeMap::new(),
                 stdin: Vec::new(),
                 pattern: None,

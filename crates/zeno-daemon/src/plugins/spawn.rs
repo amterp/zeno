@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use zeno_core::diagnostics::poison;
+use zeno_core::file_ref::FileRef;
 use zeno_lua::host::{
     DEFAULT_MAX_SPAWNS, IoFailure, OutputStream, PluginIdentity, ProcessEvent, ProcessId, Spawn,
     SpawnExit,
@@ -18,6 +19,7 @@ use super::{ToWorker, WorkerSender};
 use crate::programs::{
     self, Environment, Group, POLL_INTERVAL, Reported, Reports, fd_of, nonblocking, wait_pipes,
 };
+use crate::work::{Program, Run, Work};
 
 pub(super) struct Spawns {
     state: Mutex<State>,
@@ -26,6 +28,8 @@ pub(super) struct Spawns {
 
 struct State {
     jobs: HashMap<ProcessId, Job>,
+    /// The programs on other machines, which count toward the same limit.
+    elsewhere: HashMap<ProcessId, (PluginIdentity, Program)>,
     max_spawns: u32,
 }
 
@@ -57,7 +61,11 @@ struct Reader {
 impl Spawns {
     pub(super) fn new(sender: &WorkerSender) -> Self {
         Self {
-            state: Mutex::new(State { jobs: HashMap::new(), max_spawns: DEFAULT_MAX_SPAWNS }),
+            state: Mutex::new(State {
+                jobs: HashMap::new(),
+                elsewhere: HashMap::new(),
+                max_spawns: DEFAULT_MAX_SPAWNS,
+            }),
             sender: sender.clone(),
         }
     }
@@ -70,27 +78,8 @@ impl Spawns {
         login: Arc<programs::Login>,
     ) -> Result<(), IoFailure> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
-        let (active, stopping) = state.jobs.values().filter(|job| &job.plugin == plugin).fold(
-            (0, 0),
-            |(active, stopping), job| {
-                if job.cancelled.load(Ordering::Acquire) {
-                    (active, stopping + 1)
-                } else {
-                    (active + 1, stopping)
-                }
-            },
-        );
-        let limit = state.max_spawns as usize;
-        let stopping_limit = limit.max(DEFAULT_MAX_SPAWNS as usize);
-        if active >= limit || active + stopping >= limit + stopping_limit {
-            return Err(IoFailure::new("spawn_limit"));
-        }
-
-        let sender = self.sender.clone();
-        let ready = move || {
-            let _ = sender.send(ToWorker::SpawnReady(id));
-        };
-        let reports = Arc::new(Reports::new(&request, Box::new(ready))?);
+        state.has_room(plugin)?;
+        let reports = Arc::new(Reports::new(&request, self.ready(id))?);
         let cancelled = Arc::new(AtomicBool::new(false));
         let (wake, read_wake) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
@@ -112,9 +101,38 @@ impl Spawns {
         Ok(())
     }
 
+    /// Starts a program in `directory`, on another machine.
+    pub(super) fn submit_elsewhere(
+        &self,
+        work: &Work,
+        plugin: &PluginIdentity,
+        id: ProcessId,
+        directory: &FileRef,
+        request: &Spawn,
+    ) -> Result<(), IoFailure> {
+        let mut state = poison::lock(&self.state, "plugin.spawn");
+        state.has_room(plugin)?;
+        let run = Run::of_state(id.state());
+        let program = work.spawn(&run, directory, request, self.ready(id))?;
+        state.elsewhere.insert(id, (plugin.clone(), program));
+        Ok(())
+    }
+
+    /// Tells the worker that there is something to take from the program `id`.
+    fn ready(&self, id: ProcessId) -> Box<dyn Fn() + Send + Sync> {
+        let sender = self.sender.clone();
+        Box::new(move || {
+            let _ = sender.send(ToWorker::SpawnReady(id));
+        })
+    }
+
     pub(super) fn stop(&self, id: ProcessId) {
-        if let Some(job) = poison::lock(&self.state, "plugin.spawn").jobs.get(&id) {
+        let state = poison::lock(&self.state, "plugin.spawn");
+        if let Some(job) = state.jobs.get(&id) {
             job.cancel();
+        }
+        if let Some((_, program)) = state.elsewhere.get(&id) {
+            program.stop();
         }
     }
 
@@ -124,8 +142,12 @@ impl Spawns {
 
     pub(super) fn take(&self, id: ProcessId) -> Vec<ProcessEvent> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
-        let Some(job) = state.jobs.get(&id) else { return Vec::new() };
-        let Reported { start, batches, exit } = job.reports.take();
+        let reported = match (state.jobs.get(&id), state.elsewhere.get(&id)) {
+            (Some(job), _) => job.reports.take(),
+            (None, Some((_, program))) => program.take(),
+            (None, None) => return Vec::new(),
+        };
+        let Reported { start, batches, exit } = reported;
         let mut events = Vec::with_capacity(3);
         if let Some(start) = start {
             events.push(ProcessEvent::SpawnStarted(id, start));
@@ -134,19 +156,45 @@ impl Spawns {
             events.push(ProcessEvent::Lines(id, batches));
         }
         if let Some(exit) = exit {
-            let job = state.jobs.remove(&id).expect("the finished job was just read");
-            let _ = job.thread.join();
+            state.elsewhere.remove(&id);
+            if let Some(job) = state.jobs.remove(&id) {
+                let _ = job.thread.join();
+            }
             events.push(ProcessEvent::SpawnExited(id, exit));
-        } else {
+        } else if let Some(job) = state.jobs.get(&id) {
             job.wake();
         }
         events
     }
 }
 
+impl State {
+    /// Whether `plugin` may start another program.
+    fn has_room(&self, plugin: &PluginIdentity) -> Result<(), IoFailure> {
+        let elsewhere = self.elsewhere.values().filter(|(owner, _)| owner == plugin).count();
+        let (active, stopping) = self.jobs.values().filter(|job| &job.plugin == plugin).fold(
+            (elsewhere, 0),
+            |(active, stopping), job| {
+                if job.cancelled.load(Ordering::Acquire) {
+                    (active, stopping + 1)
+                } else {
+                    (active + 1, stopping)
+                }
+            },
+        );
+        let limit = self.max_spawns as usize;
+        let stopping_limit = limit.max(DEFAULT_MAX_SPAWNS as usize);
+        if active >= limit || active + stopping >= limit + stopping_limit {
+            return Err(IoFailure::new("spawn_limit"));
+        }
+        Ok(())
+    }
+}
+
 impl Drop for Spawns {
     fn drop(&mut self) {
         let state = self.state.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.elsewhere.clear();
         for job in state.jobs.values() {
             job.cancel();
         }
@@ -281,6 +329,7 @@ mod tests {
         let request = Spawn {
             argv: vec!["/usr/bin/seq".into(), LINES.to_string()],
             cwd: None,
+            directory: None,
             env: BTreeMap::new(),
             await_start: false,
             streams: SpawnStreams::Both,

@@ -7,7 +7,7 @@ use serde_json::json;
 use zeno_lua::Limits;
 use zeno_lua::host::{Intent, Json, JsonMap};
 use zeno_lua::loader::{Layer, PluginSource};
-use zeno_lua::pane_code::{Behavior, Sink, Told, Update};
+use zeno_lua::pane_code::{Answer, Behavior, Sink, Told, Update};
 use zeno_lua::pane_run::PaneCode;
 use zeno_lua::store::MemoryStore;
 use zeno_lua::testing::FixturePane;
@@ -25,6 +25,7 @@ pub(crate) struct Shown {
     pub(crate) notice: Option<String>,
     pub(crate) fault: Option<String>,
     pub(crate) events: Vec<(String, Json)>,
+    pub(crate) answers: Vec<Answer>,
     pub(crate) updates: usize,
     pub(crate) gone: bool,
 }
@@ -45,6 +46,7 @@ impl Sink for Recorder {
         shown.focus = update.focus.or(shown.focus.take());
         shown.title = update.title.or(shown.title.take());
         shown.notice = update.notice.or(shown.notice.take());
+        shown.answers.extend(update.answers);
         let events = update.events.into_iter();
         shown.events.extend(events.map(|event| (event.name, Json::Object(event.value))));
         true

@@ -1,10 +1,15 @@
 //! Pane types written in Lua, in a plugin a client pushes (`docs/pane-types.md`, section 4).
 
 use proto::Outcome;
+use proto::input_event::{self, Input as Event};
 use proto::pane_request::Create;
 use proto::session_request::PushedPlugin;
 use serde_json::Value;
+use zeno_harness::Input;
+use zeno_harness::requests::machine_link;
 
+use crate::api_linked::{LogsOnFailure, identity};
+use crate::machine_links::{Ssh, set};
 use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
 use crate::pushed_plugins::{file, init_lua, pushed};
@@ -169,4 +174,56 @@ fn a_type_opens_a_pane_beside_its_own_and_knows_its_id_at_once() {
     let made = record(&snapshot, &id).r#type.clone().map(|named| named.name);
     assert_eq!(made.as_deref(), Some("user.opener"));
     assert_eq!(tab_shape(&mut control, "t1"), format!("[keys/{id} 0.25]"));
+}
+
+/// A type works in a directory of whichever machine it is on: it writes and reads a file there,
+/// and runs programs there with that machine's environment.
+#[test]
+fn a_load_works_on_the_files_of_another_machine_as_on_its_own() {
+    let text = "return { content = 'shell',
+        args = { dir = { type = 'file', optional = true } },
+        fields = { dir = { type = 'file' }, said = { type = 'string', default = 'nothing' } },
+        open = function(view, args) if args.dir then view.fields.dir = args.dir end end,
+        title = function(view) return view.fields.said end,
+        keys = { ['cmd+j'] = function(view) view:load('work', function()
+          local dir = view.fields.dir
+          local note = { daemon = dir.daemon, path = dir.path .. '/note' }
+          local wrote = zeno.fs.write(note, 'a note')
+          if not wrote.ok then view:fail(wrote.error or wrote.reason) end
+          local read = zeno.fs.read(note)
+          local ran = zeno.exec({ 'sh', '-c', 'cat note; printf %s \" $WHERE\"' }, { cwd = dir })
+          local failed = zeno.exec({ 'sh', '-c', 'echo no such thing >&2; exit 3' }, { cwd = dir })
+          view.fields.said = ('%s, %s, %s'):format(read.content, ran.stdout, failed.error)
+          zeno.spawn({ 'sh', '-c', 'echo \"$WHERE streams\"' }, { cwd = dir,
+            on_lines = function(batch)
+              view.fields.said = view.fields.said .. ', ' .. batch.lines[1]
+            end,
+            on_exit = function(ended)
+              view.fields.said = view.fields.said .. ', ' .. tostring(ended.exit_code)
+            end })
+        end) end } }";
+    let ssh = Ssh::start_between(&[("WHERE", "near")], &[("WHERE", "far")]);
+    let _logs = LogsOnFailure(&[&ssh.near, &ssh.far]);
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    machine_link(&mut control, "devenv");
+    pushed(&mut control, with_types(&[("work", text)]), &Value::Null);
+
+    for (daemon, name) in [(&ssh.near, "near"), (&ssh.far, "far")] {
+        let directory = ssh.far.root().join(name);
+        std::fs::create_dir(&directory).unwrap();
+        let args = serde_json::json!({
+            "dir": { "daemon": identity(daemon), "machine": name, "path": directory },
+        });
+        let open = || {
+            let asked = Create { args_json: args.to_string(), ..of_type(name, "user.work") };
+            control.ask(create_request(asked)).answer.outcome() == Outcome::Done
+        };
+        until("the pane to be made", open, ());
+        Input::connect(ssh.near.socket_path())
+            .send(name, Event::TypeKey(input_event::TypeKey { chord: "cmd+j".to_string() }));
+        let expected = format!("a note, a note {name}, no such thing, {name} streams, 0");
+        let worked = || record(&snapshot(&mut control), name).title == expected;
+        until(&format!("the work on the {name} machine"), worked, ());
+    }
 }

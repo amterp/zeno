@@ -637,23 +637,24 @@ file and passing that alone is how `git` could run in a directory of the same na
 `zeno plugin check` warns about a `cwd` built from a file's `path`. A program still gets its other
 arguments as plain text, so a path among them has to be one on the machine it runs on.
 
-In a plugin's `init.lua`, a file on another machine is refused outside an action or a command that may
-wait. A listener would otherwise hold up its plugin on the network.
+In a plugin's `init.lua`, the file calls refuse a file on another machine. They do not wait there, so a
+listener would hold up its plugin on the network. `zeno.exec` and `zeno.spawn` take one, as they do in a pane.
 
 ### 11.1 How a call says it failed
 
-**A failed `exec` or file call returns `ok = false`, a `reason`, and an `error` fit to show.** `error` is
-set for a program that exits with an error too.
+**A failed `exec` or file call returns `ok = false` and an `error` fit to show, and a `reason` when it was
+Zeno that could not do it.** A program that ran and exits with an error has an `error` and no `reason`, since
+plugins read `reason` as "it did not start". One that ran out of time has `timed_out`.
 
 | `reason` | What happened |
 |---|---|
 | `unreachable` | It was never sent. |
 | `unknown` | It was sent and the link went. It may have run. |
-| `timeout` | It was ended part way. |
+| `timeout` | A file call took too long. Part of it may be done. |
 
 **Zeno never repeats a command or a write by itself.** Reads are safe to repeat, and it does so.
 
-**A method in which an `exec` or a write ended `unknown` or `timeout` ends its call `unknown`**, even when
+**A method in which an `exec` or a write ended `unknown` or ran out of time ends its call `unknown`**, even when
 it then calls `view:fail`. An agent that is told `refused` would ask again and post a comment twice.
 `view:fail(message, { nothing_happened = true })` says otherwise.
 

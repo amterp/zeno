@@ -356,6 +356,7 @@ mod tests {
         let request = Exec {
             argv: vec!["fixture".into()],
             cwd: None,
+            directory: None,
             env: BTreeMap::new(),
             stdin: Vec::new(),
             pattern: None,
@@ -409,6 +410,7 @@ mod tests {
         let request = Spawn {
             argv: vec!["fixture".into()],
             cwd: None,
+            directory: None,
             env: BTreeMap::new(),
             await_start: false,
             streams: SpawnStreams::Both,

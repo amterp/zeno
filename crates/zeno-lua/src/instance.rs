@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use mlua::chunk::ChunkMode;
 use mlua::thread::ThreadStatus;
-use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Thread};
+use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Thread, Value};
 use zeno_core::diagnostics::{LogLevel, poison};
 use zeno_core::plugin_prompt::PluginReply;
 
@@ -28,7 +28,8 @@ use crate::host::{
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
 use crate::pane_code::Told;
-use crate::pane_run::{self, PaneRun};
+use crate::pane_jobs::Answered;
+use crate::pane_run::{self, Doing, Meant, PaneRun};
 use crate::pane_type::TypeRead;
 use crate::plugin::{
     self, Env, HandlerWorld, Newest, Phase, PluginParts, Role, Settled, Shared, Suspending,
@@ -215,6 +216,10 @@ pub(crate) enum Task {
     End,
     /// Something happened to the pane this state runs a type in.
     Pane(Told),
+    /// The turn has come of a load or a task of the pane.
+    BeginJob(u64),
+    /// What a job of the pane waited for has come.
+    Answered(Answered),
 }
 
 /// A run of an action, a command, a link preview or a script, which its instance tells the end
@@ -396,7 +401,7 @@ pub(crate) enum Handler {
 /// Why a step of a handler did not go through.
 pub(crate) enum Fault {
     /// The handler said that it could not do its work, with `view:fail`.
-    Meant(String),
+    Meant(Meant),
     Raised {
         /// Which limit it passed, or `error`.
         limit: &'static str,
@@ -419,15 +424,16 @@ impl Fault {
     /// What to tell the person of it.
     pub(crate) fn said(&self) -> Option<String> {
         match self {
-            Fault::Meant(said) => Some(said.clone()),
+            Fault::Meant(meant) => Some(meant.message.clone()),
             Fault::Raised { error, .. } => Some(error.clone()),
             Fault::Over(_) => None,
         }
     }
 
-    fn into_text(self) -> String {
+    pub(crate) fn into_text(self) -> String {
         match self {
-            Fault::Meant(text) | Fault::Over(text) | Fault::Raised { error: text, .. } => text,
+            Fault::Meant(meant) => meant.message,
+            Fault::Over(text) | Fault::Raised { error: text, .. } => text,
         }
     }
 }
@@ -875,6 +881,8 @@ impl Instance {
             Task::Resume => self.resume(),
             Task::End => self.env.outbox.put(Outgoing::End { state: self.shared.state_id() }),
             Task::Pane(told) => self.pane_told(told),
+            Task::BeginJob(id) => self.begin_job(id),
+            Task::Answered(answered) => self.job_answered(answered),
         }
     }
 
@@ -1648,6 +1656,7 @@ impl Instance {
         for run in self.unpark_intents() {
             self.finished(run, Ran::failed(1, GONE_WHILE_WAITING));
         }
+        self.end_jobs();
         true
     }
 
@@ -1703,7 +1712,7 @@ impl Instance {
         if self.pane.is_none() {
             return self.run_budgeted(handler, None, || func.call::<MultiValue>(args));
         }
-        self.transact(handler, false, |_| func.call::<MultiValue>(args)).map_err(|fault| {
+        self.transact(handler, Doing::Handler, |_| func.call::<MultiValue>(args)).map_err(|fault| {
             self.say_in_pane(&fault);
             fault.into_text()
         })
@@ -2226,6 +2235,9 @@ impl Instance {
         observation: &Observation,
         ended: Option<&Operation>,
     ) -> bool {
+        if self.pane.is_some() {
+            return !self.shared.is_stopped() && self.job_verb_ended(observation, ended);
+        }
         let named = observation
             .body
             .get("operation")
@@ -2286,6 +2298,8 @@ impl Instance {
                     Err(error) => self.failed_outside_a_handler(&error),
                 }
             }
+        } else if self.pane.is_some() {
+            self.job_exec_finished(id, result);
         } else if let Some(at) = self
             .parked
             .iter()
@@ -2361,6 +2375,17 @@ impl Instance {
             let Some(handle) = spawn.start_handle.take() else { return };
             handle
         };
+        if self.pane.is_some() {
+            let given = match &result {
+                Ok(()) => Ok(MultiValue::from_iter([Value::Table(handle)])),
+                Err(failure) => plugin_io::failure_table(&self.lua, failure)
+                    .map(|failed| MultiValue::from_iter([Value::Nil, Value::Table(failed)])),
+            };
+            if !self.job_spawn_started(id, given) {
+                self.shared.stop_spawn(id, "cancelled");
+            }
+            return;
+        }
         let Some(at) = self
             .parked
             .iter()
@@ -2434,6 +2459,7 @@ impl Instance {
             let exit = SpawnExit { reason: Some("handoff"), ..SpawnExit::default() };
             self.call_process(callback, 0, |lua| plugin_process::exit_table(lua, &exit));
         }
+        self.go_on_after_handoff();
         self.settle();
     }
 
@@ -2543,6 +2569,7 @@ impl Instance {
             awaited: None,
             exec: None,
             spawn: None,
+            answer: None,
         };
         running.may_ask = may_ask;
         // What a run does after it waited is no longer the answer to the request.
@@ -2561,7 +2588,7 @@ impl Instance {
         let step_failed = result.is_err();
         let waits = match (&result, asked, awaited, exec, spawn) {
             (Ok(_), Some(asks), _, _, _) if suspended => Some(Waits::Prompt(Prompt {
-                id: self.env.last_prompt.fetch_add(1, Ordering::SeqCst) + 1,
+                id: self.env.next_wait(),
                 plugin: self.shared.id().clone(),
                 layer: self.shared.source.layer,
                 asks,

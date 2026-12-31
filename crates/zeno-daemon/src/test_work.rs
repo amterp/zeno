@@ -127,6 +127,7 @@ fn spawn(
     let spawn = Spawn {
         argv: argv(asked),
         cwd: None,
+        directory: None,
         env: BTreeMap::from([("GIVEN".to_string(), "by the test".to_string())]),
         await_start: true,
         streams: SpawnStreams::Both,
@@ -255,6 +256,7 @@ fn exec(asked: &Json) -> Exec {
     Exec {
         argv: argv(asked),
         cwd: None,
+        directory: None,
         env: BTreeMap::from([("GIVEN".to_string(), "by the test".to_string())]),
         stdin: asked["stdin"].as_str().unwrap_or_default().into(),
         pattern: asked["pattern"].as_str().map(str::to_string),

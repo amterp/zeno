@@ -23,6 +23,7 @@ pub mod loader;
 pub mod operations;
 pub mod pane_code;
 pub mod pane_events;
+mod pane_jobs;
 pub mod pane_run;
 pub mod pane_type;
 mod pattern;

@@ -23,7 +23,8 @@ use crate::crew::{Lane, Seat};
 use crate::declaration::{Declaration, check_message};
 use crate::host::{Json, JsonMap};
 use crate::instance::{Fault, Handler, Instance, Task};
-use crate::pane_code::{Answer, Behavior, CallEnd, Emitted, Sink, Told, Update};
+use crate::pane_code::{Answer, Behavior, Call, CallEnd, Emitted, Sink, Told, Update};
+use crate::pane_jobs::{JobChange, Jobs, MOST_JOBS, Stretch, Waits};
 use crate::pane_type::{self, Functions};
 use crate::plugin::{self, Role, Shared, Ticker, located};
 use crate::runtime::describe;
@@ -68,6 +69,7 @@ impl TypeCode {
             declaration: Arc::clone(&self.declaration),
             sink,
             held: Mutex::default(),
+            waits: Mutex::default(),
         };
         let shared = Arc::new(self.plugin.beside(id, Role::Pane(Arc::new(pane))));
         let made = Arc::clone(&shared);
@@ -92,8 +94,15 @@ impl Behavior for PaneCode {
     fn tell(&self, told: Told) {
         let lane = match &told {
             Told::Open { .. } | Told::Key { .. } | Told::Input(_) | Told::Focused => Lane::Input,
-            Told::Call { .. } | Told::CancelCall { .. } => Lane::Call,
+            Told::Call { .. } => Lane::Call,
             Told::Resized(_) | Told::SourceChanged => Lane::Event,
+            Told::CancelCall { id } => {
+                // Known at once, so that a call whose turn has not come does not begin.
+                if let Some(pane) = self.shared.pane() {
+                    pane.waits().canceled.insert(*id);
+                }
+                Lane::Call
+            }
             Told::Closing => {
                 // At once, whatever the state is doing and whatever waits before this.
                 self.shared.gate.leave_behind();
@@ -112,6 +121,7 @@ pub(crate) struct PaneShared {
     declaration: Arc<Declaration>,
     pub(crate) sink: Arc<dyn Sink>,
     held: Mutex<Held>,
+    waits: Mutex<Waits>,
 }
 
 /// What the handler that runs has made of the pane so far.
@@ -127,6 +137,14 @@ struct Held {
     opening: bool,
     /// The panes that this handler opens.
     opened: Vec<String>,
+    /// The loads and tasks that this handler begins and cancels.
+    jobs: Vec<JobChange>,
+    /// How many loads and tasks the pane had when the handler began.
+    job_count: usize,
+    /// Whether a person's key began what runs now.
+    may_ask: bool,
+    /// The call whose method runs now.
+    call: Option<Arc<Call>>,
     /// Set while a function runs that only says something of the pane, and may not change it.
     only_reads: bool,
 }
@@ -136,6 +154,34 @@ type Note = Box<dyn FnOnce(&Arc<Shared>) + Send>;
 impl PaneShared {
     fn held(&self) -> MutexGuard<'_, Held> {
         poison::lock(&self.held, "plugin.pane")
+    }
+
+    pub(crate) fn waits(&self) -> MutexGuard<'_, Waits> {
+        poison::lock(&self.waits, "plugin.pane.waits")
+    }
+
+    pub(crate) fn set_job_count(&self, count: usize) {
+        self.held().job_count = count;
+    }
+
+    pub(crate) fn begin_stretch(&self, call: Option<Arc<Call>>, may_ask: bool) {
+        let mut held = self.held();
+        held.call = call;
+        held.may_ask = may_ask;
+    }
+
+    pub(crate) fn end_stretch(&self) {
+        self.begin_stretch(None, false);
+    }
+
+    fn change_job(&self, change: JobChange) -> Result<(), String> {
+        let mut held = self.changing()?;
+        let begins = !matches!(change, JobChange::Cancel(_));
+        if begins && held.job_count + held.jobs.len() >= MOST_JOBS {
+            return Err(format!("the pane has {MOST_JOBS} loads and tasks already"));
+        }
+        held.jobs.push(change);
+        Ok(())
     }
 
     /// Has `note` done once the handler that runs is kept.
@@ -272,24 +318,28 @@ fn fit_all(params: &[Param], mut given: JsonMap) -> Result<JsonMap, String> {
 }
 
 /// What `view:fail` raises: the handler could not do its work, and there is no fault in the type.
-#[derive(Debug)]
-struct Meant(String);
+#[derive(Clone, Debug)]
+pub(crate) struct Meant {
+    pub(crate) message: String,
+    /// Said of a method in which a program or a write may or may not have done its work.
+    pub(crate) nothing_happened: bool,
+}
 
 impl std::fmt::Display for Meant {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.message)
     }
 }
 
 impl std::error::Error for Meant {}
 
 /// What the handler said with `view:fail`, if that is what `error` is.
-pub(crate) fn meant(error: &mlua::Error) -> Option<String> {
+pub(crate) fn meant(error: &mlua::Error) -> Option<Meant> {
     match error {
         mlua::Error::CallbackError { cause, .. } | mlua::Error::WithContext { cause, .. } => {
             meant(cause)
         }
-        mlua::Error::ExternalError(raised) => Some(raised.downcast_ref::<Meant>()?.0.clone()),
+        mlua::Error::ExternalError(raised) => raised.downcast_ref::<Meant>().cloned(),
         _ => None,
     }
 }
@@ -326,6 +376,13 @@ pub(crate) fn register_view(lua: &Lua, raw: &Table, pane: &Arc<PaneShared>) -> m
             Ok(this.held().fields.keys().cloned().collect::<Vec<_>>())
         })?,
     )?;
+    view.set(
+        "answer",
+        located(lua, |_, answer: MultiValue| match answer.front() {
+            Some(Value::Error(error)) => Err(error.as_ref().clone()),
+            _ => Ok(answer),
+        })?,
+    )?;
     let this = Arc::clone(pane);
     view.set("draw_pane", located(lua, move |_, ()| this.draw_pane().map_err(wrong))?)?;
     let this = Arc::clone(pane);
@@ -337,15 +394,7 @@ pub(crate) fn register_view(lua: &Lua, raw: &Table, pane: &Arc<PaneShared>) -> m
             this.emit(&name, &value).map_err(wrong)
         })?,
     )?;
-    view.set(
-        "fail",
-        located(lua, move |_, message: Value| {
-            let Value::String(message) = message else {
-                return Err::<(), _>(wrong("view:fail: say in words what went wrong".into()));
-            };
-            Err(mlua::Error::external(Meant(message.to_string_lossy())))
-        })?,
-    )?;
+    register_work(lua, &view, pane)?;
     let this = Arc::clone(pane);
     view.set(
         "get",
@@ -355,6 +404,10 @@ pub(crate) fn register_view(lua: &Lua, raw: &Table, pane: &Arc<PaneShared>) -> m
                 "pane" => Value::String(lua.create_string(&this.pane)?),
                 "focus" => match &held.focus {
                     Some(focus) => Value::String(lua.create_string(focus)?),
+                    None => Value::Nil,
+                },
+                "caller" => match held.call.as_ref().and_then(|call| call.caller.as_ref()) {
+                    Some(caller) => Value::String(lua.create_string(caller)?),
                     None => Value::Nil,
                 },
                 "size" => match held.size {
@@ -391,16 +444,70 @@ pub(crate) fn register_view(lua: &Lua, raw: &Table, pane: &Arc<PaneShared>) -> m
     raw.set("view", view)
 }
 
+/// What begins and ends the work of a pane that may wait, and ends a handler that cannot go on.
+fn register_work(lua: &Lua, view: &Table, pane: &Arc<PaneShared>) -> mlua::Result<()> {
+    let wrong = mlua::Error::runtime::<String>;
+    view.set(
+        "fail",
+        located(lua, move |_, (message, opts): (Value, Option<Table>)| {
+            let Value::String(message) = message else {
+                return Err::<(), _>(wrong("view:fail: say in words what went wrong".into()));
+            };
+            let mut nothing_happened = false;
+            for option in opts.iter().flat_map(Table::pairs::<String, Value>) {
+                match option? {
+                    (name, Value::Boolean(said)) if name == "nothing_happened" => {
+                        nothing_happened = said;
+                    }
+                    (name, _) => {
+                        return Err(wrong(format!(
+                            "view:fail: `{name}` is not `nothing_happened = true`"
+                        )));
+                    }
+                }
+            }
+            let message = message.to_string_lossy();
+            Err(mlua::Error::external(Meant { message, nothing_happened }))
+        })?,
+    )?;
+    for name in ["load", "task"] {
+        let this = Arc::clone(pane);
+        view.set(
+            name,
+            located(lua, move |_, (job, function): (Value, Value)| {
+                let (Value::String(job), Value::Function(function)) = (job, function) else {
+                    return Err(wrong(format!("view:{name}: it takes a name and a function")));
+                };
+                let change = if name == "load" { JobChange::Load } else { JobChange::Task };
+                this.change_job(change(job.to_string_lossy(), function))
+                    .map_err(|why| wrong(format!("view:{name}: {why}")))
+            })?,
+        )?;
+    }
+    let this = Arc::clone(pane);
+    view.set(
+        "cancel",
+        located(lua, move |_, name: Value| {
+            let Value::String(name) = name else {
+                return Err(wrong("view:cancel: it takes the name of a load or a task".into()));
+            };
+            this.change_job(JobChange::Cancel(name.to_string_lossy())).map_err(wrong)
+        })?,
+    )?;
+    Ok(())
+}
+
 /// What a pane's state has beyond any other.
 pub(crate) struct PaneRun {
-    shared: Arc<PaneShared>,
-    functions: Functions,
-    view: Table,
+    pub(crate) shared: Arc<PaneShared>,
+    pub(crate) functions: Functions,
+    pub(crate) view: Table,
     scratch: Table,
     /// What the pane was last given.
     fields: JsonMap,
     focus: Option<String>,
     title: Option<String>,
+    pub(crate) jobs: Jobs,
 }
 
 /// Makes the state of one pane, and runs its type's file in it.
@@ -425,6 +532,7 @@ fn make(shared: &Arc<Shared>) -> Option<Instance> {
             fields: JsonMap::new(),
             focus: None,
             title: None,
+            jobs: Jobs::default(),
         };
         Ok::<_, String>(Instance::of_pane(lua, Arc::clone(shared), run))
     };
@@ -465,6 +573,7 @@ impl Before {
             held.events.clear();
             held.notes.clear();
             held.opened.clear();
+            held.jobs.clear();
         }
         shared.state().tickers = self.timers;
         let now: Vec<(Value, Value)> = run.scratch.pairs().collect::<mlua::Result<_>>()?;
@@ -478,6 +587,15 @@ impl Before {
     }
 }
 
+/// What a transaction is of, beside any handler.
+pub(crate) enum Doing<'a> {
+    Handler,
+    /// The type's `open`.
+    Opening,
+    /// One stretch of a load, a task or a method.
+    Stretch(&'a mut Stretch),
+}
+
 /// How a transaction went once its handler had run.
 struct Settled {
     values: MultiValue,
@@ -487,7 +605,7 @@ struct Settled {
 }
 
 impl Handler {
-    fn of_pane(label: String, function: Option<&Function>) -> Handler {
+    pub(crate) fn of_pane(label: String, function: Option<&Function>) -> Handler {
         let at = function.map(Function::info).and_then(|info| {
             Some(format!("{}:{}", info.short_src?, info.line_defined.unwrap_or_default()))
         });
@@ -502,18 +620,15 @@ impl Instance {
         match told {
             Told::Open { args, fields, focus, size } => self.open_pane(&args, fields, focus, size),
             Told::Resized(size) => pane.held().size = Some(size),
-            Told::Call { id, .. } => {
-                let why = stopped.unwrap_or_else(|| "methods do not run yet".to_string());
+            Told::Call { id, call } => {
+                let Some(why) = stopped else { return self.pane_call(id, call) };
                 let answers = vec![Answer { id, end: CallEnd::Refused(why) }];
                 pane.sink.update(Update { answers, ..Update::default() });
             }
+            Told::CancelCall { id } => self.cancel_call(id),
             Told::Key { chord } if stopped.is_none() => self.pane_key(&chord),
             Told::Input(queued) => queued.ignored(),
-            Told::Key { .. }
-            | Told::Focused
-            | Told::SourceChanged
-            | Told::CancelCall { .. }
-            | Told::Closing => {}
+            Told::Key { .. } | Told::Focused | Told::SourceChanged | Told::Closing => {}
         }
     }
 
@@ -536,7 +651,7 @@ impl Instance {
         }
         let handler = Handler::of_pane("open".to_string(), open.as_ref());
         let lua = self.lua.clone();
-        let opened = self.transact(&handler, true, |view| match &open {
+        let opened = self.transact(&handler, Doing::Opening, |view| match &open {
             Some(open) => {
                 let args = map_to_lua(&lua, args)?;
                 pane.held().opening = true;
@@ -580,7 +695,10 @@ impl Instance {
         let Some(run) = &self.pane else { return };
         // A reload may have taken the key away while the press was on its way.
         let Some(function) = run.functions.keys.get(chord).cloned() else { return };
+        let pane = Arc::clone(&run.shared);
+        pane.begin_stretch(None, true);
         self.run_in_pane(format!("key {chord}"), &function);
+        pane.end_stretch();
     }
 
     /// Runs one handler of the pane, and says in the pane when it fails. Not one that is off.
@@ -589,9 +707,17 @@ impl Instance {
         if self.is_off(&handler) {
             return;
         }
-        if let Err(fault) = self.transact(&handler, false, |view| function.call(view)) {
+        if let Err(fault) = self.transact(&handler, Doing::Handler, |view| function.call(view)) {
             self.say_in_pane(&fault);
         }
+    }
+
+    /// Why `handler` is not run any more, when it is off.
+    pub(crate) fn why_off(&self, handler: &Handler) -> Option<String> {
+        let label = handler.label().unwrap_or("this handler");
+        self.is_off(handler).then(|| {
+            format!("`{label}` is off since it kept failing, until the type's code starts again")
+        })
     }
 
     fn is_off(&self, handler: &Handler) -> bool {
@@ -618,19 +744,24 @@ impl Instance {
     pub(crate) fn transact(
         &mut self,
         handler: &Handler,
-        opening: bool,
+        mut doing: Doing<'_>,
         step: impl FnOnce(&Table) -> mlua::Result<MultiValue>,
     ) -> Result<MultiValue, Fault> {
         let Some(run) = &self.pane else { return Err(Fault::Over("no pane".to_string())) };
         let before = Before::remember(run, &self.shared).map_err(Fault::raised)?;
         let (view, seen) = (run.view.clone(), before.fields.clone());
         let now = self.env.clock.monotonic();
-        match self.run_through(handler, opening, seen, || step(&view)) {
+        match self.run_through(handler, &mut doing, seen, || step(&view)) {
             Ok(Settled { values, title, ran }) => {
-                for handler in &ran {
+                let (waits, answer) = match &mut doing {
+                    Doing::Stretch(stretch) => (stretch.waits(), stretch.take_answer()),
+                    Doing::Handler | Doing::Opening => (false, None),
+                };
+                // Work that only waits so far has not succeeded yet.
+                for handler in ran.iter().skip(usize::from(waits)) {
                     self.settle_breaker(handler, None, None, now);
                 }
-                self.keep(title);
+                self.keep(title, answer);
                 Ok(values)
             }
             Err(failed) => {
@@ -654,16 +785,31 @@ impl Instance {
     fn run_through(
         &mut self,
         handler: &Handler,
-        opening: bool,
+        doing: &mut Doing<'_>,
         mut seen: JsonMap,
         step: impl FnOnce() -> mlua::Result<MultiValue>,
     ) -> Result<Settled, AtFault> {
         let at_fault = |fault| Box::new((handler.clone(), fault));
-        let values = self.run_step(handler, None, step).map_err(at_fault)?;
+        let suspending = match doing {
+            Doing::Stretch(stretch) => stretch.suspending.take(),
+            Doing::Handler | Doing::Opening => None,
+        };
+        let before = self.env.clock.thread_cpu();
+        let values = self.run_step(handler, suspending, step);
+        // Taken now, since `changed` runs as a handler of its own.
+        let left = self.shared.state().suspending.take();
+        let values = values.map_err(at_fault)?;
+        if let Doing::Stretch(stretch) = doing {
+            let cpu = self.env.clock.thread_cpu().saturating_sub(before);
+            let most_cpu = self.env.limits().call_cpu;
+            stretch
+                .ran(left, &values, cpu, most_cpu)
+                .map_err(|error| at_fault(Fault::wrong(error)))?;
+        }
         let mut ran = vec![handler.clone()];
         let Some(run) = &self.pane else { return Err(at_fault(Fault::Over("no pane".into()))) };
         let pane = Arc::clone(&run.shared);
-        if opening {
+        if matches!(doing, Doing::Opening) {
             // `open` sets up everything itself.
             seen.clone_from(&pane.held().fields);
         }
@@ -730,18 +876,20 @@ impl Instance {
     }
 
     /// Gives the pane what the handler made of it, and sends what the handler had to send.
-    fn keep(&mut self, title: Option<String>) {
+    fn keep(&mut self, title: Option<String>, answer: Option<Answer>) {
         let Some(run) = &mut self.pane else { return };
-        let (update, notes) = {
+        let (update, notes, jobs, may_ask) = {
             let mut held = run.shared.held();
             let update = Update {
                 fields: (held.fields != run.fields).then(|| held.fields.clone()),
                 focus: held.focus.clone().filter(|_| held.focus != run.focus),
                 title: title.filter(|title| run.title.as_ref() != Some(title)),
                 events: std::mem::take(&mut held.events),
+                answers: answer.into_iter().collect(),
                 ..Update::default()
             };
-            (update, std::mem::take(&mut held.notes))
+            let (notes, jobs) = (std::mem::take(&mut held.notes), std::mem::take(&mut held.jobs));
+            (update, notes, jobs, held.may_ask)
         };
         if let Some(fields) = &update.fields {
             run.fields.clone_from(fields);
@@ -755,7 +903,8 @@ impl Instance {
         let says_something = update.fields.is_some()
             || update.focus.is_some()
             || update.title.is_some()
-            || !update.events.is_empty();
+            || !update.events.is_empty()
+            || !update.answers.is_empty();
         if says_something && !run.shared.sink.update(update) {
             // The pane is gone, and nothing more is this state's to send.
             self.shared.gate.leave_behind();
@@ -764,6 +913,7 @@ impl Instance {
         for note in notes {
             note(&self.shared);
         }
+        self.change_jobs(jobs, may_ask);
         if let Some(run) = &self.pane {
             run.shared.held().opened.clear();
         }

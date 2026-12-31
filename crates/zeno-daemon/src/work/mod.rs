@@ -21,6 +21,7 @@ use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::FileRef;
 use zeno_daemon_proto::work_request::{ReadFile, Request, StatFile};
 use zeno_daemon_proto::{WorkAnswer, WorkRequest, work_answer, work_request};
+use zeno_lua::crew::StateId;
 use zeno_lua::host::{FileStat, IoFailure, WriteFile};
 
 use crate::clock;
@@ -38,6 +39,7 @@ mod serve;
 mod spawn;
 mod streams;
 
+pub(crate) use exec::Ended;
 pub(crate) use lists::ListOf;
 pub(crate) use spawn::Program;
 
@@ -66,6 +68,13 @@ pub(crate) struct Run {
     /// The pane or the plugin.
     pub(crate) owner: String,
     pub(crate) number: u64,
+}
+
+impl Run {
+    /// The run of a Lua state, which cancels by itself what it no longer waits for.
+    pub(crate) fn of_state(state: StateId) -> Run {
+        Run { owner: "lua".to_string(), number: state.number() }
+    }
 }
 
 /// Told what a call came to, on a thread that every answer shares, so it must only pass it on.

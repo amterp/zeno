@@ -27,6 +27,28 @@ end
 pcall = function(f, ...) return passed(pcall_(f, ...)) end
 xpcall = function(f, handler, ...) return passed(xpcall_(f, handler, ...)) end
 
+-- Ends the handler's stretch until Zeno has what it waits for.
+local wait_ = yield_
+if raw.view then
+  -- An answer that is an error is raised where it was waited for.
+  wait_ = function() return raw.view.answer(yield_()) end
+
+  -- What Zeno cannot answer at once is waited for: `true` in place of an answer says so.
+  local function waiting(calls, names)
+    for _, name in ipairs_(names) do
+      local ask = calls[name]
+      calls[name] = function(...)
+        local answer, reason = ask(...)
+        if answer == true then return wait_() end
+        return answer, reason
+      end
+    end
+  end
+  waiting(raw, { "forwards", "history", "read_canvas", "read_pane", "screenshot_canvas",
+    "screenshot_window", "scroll_canvas" })
+  waiting(raw.fs, { "read", "stat", "write" })
+end
+
 -- Lua gives each coroutine its own hook, so one made by Lua itself would run uncounted.
 -- `raw.thread` makes it with the instruction hook installed.
 coroutine.create = function(f)
@@ -140,12 +162,13 @@ end
 -- resumes it with the intent as it ended.
 local function call(name, pane, opts)
   local intent, waits, later = raw.call(name, pane, opts)
-  if waits then return yield_() end
+  if waits then return wait_() end
   if later then
     return setmetatable_(intent, {
       __index = function(_, key)
         error_("a call in a pane goes out once the handler has ended, so its `" .. tostring(key)
-          .. "` is not known here: listen for `intent.ended`", 2)
+          .. "` is not known here: pass `await = true` in a load, a task or a method, or listen for "
+          .. "`intent.ended`", 2)
       end,
       __metatable = false,
     })
@@ -765,12 +788,12 @@ zeno = setmetatable_({
   json = readonly(raw.json, "zeno.json"),
   exec = function(argv, opts)
     local result, waits = raw.exec(argv, opts)
-    if waits then return yield_() end
+    if waits then return wait_() end
     return result
   end,
   spawn = function(argv, opts)
     local handle, err, waits = raw.spawn(argv, opts)
-    if waits then return yield_() end
+    if waits then return wait_() end
     return handle, err
   end,
   proc = readonly(raw.proc, "zeno.proc"),
@@ -824,15 +847,15 @@ ui = {
   -- it. The handler's thread is resumed by the runtime, so the yield is the unwrapped one.
   pick = function(opts)
     raw.prompt("pick", copied(opts, "ui.pick"))
-    return yield_()
+    return wait_()
   end,
   input = function(opts)
     raw.prompt("input", copied(opts, "ui.input"))
-    return yield_()
+    return wait_()
   end,
   confirm = function(opts)
     raw.prompt("confirm", copied(opts, "ui.confirm"))
-    return yield_()
+    return wait_()
   end,
 }
 

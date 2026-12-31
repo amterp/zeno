@@ -1,7 +1,8 @@
 //! What the runtime asks of the daemon (`zeno_lua::host::Host`).
 
+use std::any::Any;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use zeno_api::answer::Detail;
@@ -9,16 +10,19 @@ use zeno_api::pane_request::Request as Asked;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 
+use zeno_lua::crew::StateId;
 use zeno_lua::host::{
-    Bound, Called, Cause, Clock, Exec, ExecId, FileStat, Holding, Host, Intent, IoFailure, JsonMap,
-    Machine, PanePlacement, PidInfo, PidWatch, PluginId, PluginIdentity, ProcessEvent, ProcessId,
-    Publication, RecordPane, Refused, Spawn, SystemClock, World, WriteFile,
+    Bound, Called, Cause, Clock, Exec, ExecId, FileAnswer, FileCall, FileDone, FileStat, Holding,
+    Host, Intent, IoFailure, JsonMap, Machine, PanePlacement, PidInfo, PidWatch, PluginId,
+    PluginIdentity, ProcessEvent, ProcessId, Publication, RecordPane, Refused, Spawn, SystemClock,
+    World, WriteFile,
 };
 
 use super::pool::aside;
 use crate::clock::{self, Moment};
 use crate::session::Shared;
 use crate::verbs::Verbs;
+use crate::work::Run;
 
 /// The daemon's clock, for plugins. The CPU time a handler spends and the local time zone are the
 /// machine's.
@@ -164,8 +168,12 @@ impl Host for DaemonHost {
         }
     }
 
-    fn exec(&self, plugin: &PluginIdentity, id: ExecId, exec: Exec) -> Result<(), IoFailure> {
-        self.exec.submit(plugin, id, exec)
+    fn exec(&self, plugin: &PluginIdentity, id: ExecId, mut exec: Exec) -> Result<(), IoFailure> {
+        let Some(directory) = exec.directory.take() else {
+            return self.exec.submit(plugin, id, exec);
+        };
+        let shared = self.shared.upgrade().ok_or_else(|| IoFailure::new("exec_unavailable"))?;
+        self.exec.submit_elsewhere(&shared.work, plugin, id, &directory, exec)
     }
 
     fn cancel_execs(&self, ids: &[ExecId]) {
@@ -176,9 +184,13 @@ impl Host for DaemonHost {
         &self,
         plugin: &PluginIdentity,
         id: ProcessId,
-        request: Spawn,
+        mut request: Spawn,
     ) -> Result<(), IoFailure> {
-        self.spawns.submit(plugin, id, request, self.exec.login())
+        let Some(directory) = request.directory.take() else {
+            return self.spawns.submit(plugin, id, request, self.exec.login());
+        };
+        let shared = self.shared.upgrade().ok_or_else(|| IoFailure::new("spawn_unavailable"))?;
+        self.spawns.submit_elsewhere(&shared.work, plugin, id, &directory, &request)
     }
 
     fn stop_spawn(&self, id: ProcessId, _reason: &'static str) {
@@ -195,6 +207,48 @@ impl Host for DaemonHost {
     fn stop_watching_pid(&self, id: ProcessId) {
         if let Some(watches) = &self.pid_watches {
             watches.stop(id);
+        }
+    }
+
+    fn on_file(&self, asker: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
+        let Some(shared) = self.shared.upgrade() else {
+            done(Err(IoFailure::new("fs_unavailable")));
+            return Box::new(());
+        };
+        let run = Run::of_state(asker);
+        Box::new(match call {
+            FileCall::Read { file, max_bytes } => {
+                let done = move |read: Result<_, _>| done(read.map(FileAnswer::Read));
+                shared.work.read(&run, &file, max_bytes, Box::new(done))
+            }
+            FileCall::Write { file, content, options } => {
+                let bytes = content.len();
+                let done =
+                    move |wrote: Result<(), _>| done(wrote.map(|()| FileAnswer::Written(bytes)));
+                shared.work.write(&run, &file, content, options, Box::new(done))
+            }
+            FileCall::Stat { file } => {
+                let done = move |stat: Result<_, _>| done(stat.map(FileAnswer::Stat));
+                shared.work.stat(&run, &file, Box::new(done))
+            }
+        })
+    }
+
+    fn beside(&self, work: Box<dyn FnOnce() + Send>) {
+        // The work stays here when no thread starts, and then holds up the state that asked.
+        let work = Arc::new(Mutex::new(Some(work)));
+        let do_it = {
+            let work = Arc::clone(&work);
+            move || {
+                let work = poison::lock(&work, "plugin.beside").take();
+                if let Some(work) = work {
+                    work();
+                }
+            }
+        };
+        let thread = std::thread::Builder::new().name("plugin-beside".into());
+        if thread.spawn(do_it.clone()).is_err() {
+            aside(do_it);
         }
     }
 

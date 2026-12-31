@@ -4,13 +4,15 @@ use std::time::Duration;
 
 use mlua::{Function, Lua, Table, Value};
 
+use crate::crew::Lane;
 use crate::host::{
     DEFAULT_SPAWN_BATCH_BYTES, DEFAULT_SPAWN_COALESCE, DEFAULT_SPAWN_LINE_BYTES,
     MAX_SPAWN_BATCH_BYTES, MAX_SPAWN_COALESCE, MAX_SPAWN_LINE_BYTES, OutputStream, PidExit,
-    PidWatch, ProcessId, Spawn, SpawnBatch, SpawnExit, SpawnStreams,
+    PidWatch, ProcessEvent, ProcessId, Spawn, SpawnBatch, SpawnExit, SpawnStreams,
 };
+use crate::instance::Task;
 use crate::plugin::{Shared, Suspending, caller, located};
-use crate::plugin_io::{argv_of, byte_limit, env_of, failure_table, io_error, text_of};
+use crate::plugin_io::{argv_of, byte_limit, env_of, failure_table, file_table, io_error, text_of};
 
 const SPAWN: &str = "zeno.spawn";
 const WATCH_PID: &str = "zeno.proc.watch_pid";
@@ -59,10 +61,17 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
                 && let Some(reason) = Suspending::refuses_await(
                     shared.state().suspending.as_ref(),
                     lua,
-                    "`await` works in an action's or a command's handler; anywhere else, use `on_exit` to hear of a launch failure",
+                    if shared.pane().is_some() {
+                        "`await` works in a load, a task or a method; anywhere else, use `on_exit` to hear of a launch failure"
+                    } else {
+                        "`await` works in an action's or a command's handler; anywhere else, use `on_exit` to hear of a launch failure"
+                    },
                 )
             {
                 return Err(io_error(SPAWN, reason));
+            }
+            if let Some(directory) = shared.taken_if_here(&mut request.directory) {
+                request.cwd = Some(directory.path);
             }
             let world = shared.world();
             let pane = shared
@@ -75,11 +84,12 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
                 .map(|pane| pane.record.directory.as_str())
                 .filter(|path| !path.is_empty())
                 .unwrap_or(&world.machine.home);
-            if request.cwd.is_none() && !cwd.is_empty() {
+            let runs_here = request.directory.is_none();
+            if runs_here && request.cwd.is_none() && !cwd.is_empty() {
                 request.cwd = Some(cwd.to_owned());
             }
             let pane = pane.map(|pane| pane.record.pane.clone());
-            if let Some(pane) = &pane {
+            if let Some(pane) = pane.as_ref().filter(|_| runs_here) {
                 request.env.entry("ZENO_PANE".into()).or_insert_with(|| pane.clone());
             }
 
@@ -99,6 +109,13 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
             // Before the process starts: it can end before the call that starts it returns.
             let start_handle = waits.then(|| handle.clone());
             let handlers = SpawnHandlers { pane, lines, exit, start_handle };
+            if waits && shared.pane().is_some() {
+                if let Some(suspending) = &mut shared.state().suspending {
+                    suspending.spawn = Some(id);
+                }
+                shared.send(move |shared| start_awaited(shared, id, handlers, request))?;
+                return Ok((Some(handle), None, true));
+            }
             shared.state().spawns.insert(id, handlers);
             if let Err(failure) = shared.env.host().spawn(shared.identity(), id, request) {
                 shared.state().spawns.remove(&id);
@@ -115,6 +132,23 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
             Ok((Some(handle), None, waits))
         })?,
     )
+}
+
+/// Starts the program whose start a job of a pane waits for.
+fn start_awaited(shared: &Arc<Shared>, id: ProcessId, handlers: SpawnHandlers, request: Spawn) {
+    shared.state().spawns.insert(id, handlers);
+    match shared.env.host().spawn(shared.identity(), id, request) {
+        Ok(()) => {
+            let mut state = shared.state();
+            state.spawn_total = state.spawn_total.saturating_add(1);
+            drop(state);
+            shared.log_spawn("plugin.spawn.started", id, BTreeMap::new());
+        }
+        Err(failure) => {
+            let failed = ProcessEvent::SpawnStarted(id, Err(failure));
+            shared.env.post(shared.state_id(), Lane::Call, Task::Process(failed));
+        }
+    }
 }
 
 fn handle(lua: &Lua, stop: impl Fn() + Send + 'static) -> mlua::Result<Table> {
@@ -216,6 +250,7 @@ fn spawn_of(
     let mut request = Spawn {
         argv,
         cwd: None,
+        directory: None,
         env: BTreeMap::new(),
         await_start: false,
         streams: SpawnStreams::default(),
@@ -238,7 +273,12 @@ fn spawn_of(
                 ("cwd", Value::String(value)) if !value.as_bytes().is_empty() => {
                     request.cwd = Some(text_of(SPAWN, &value, "cwd")?);
                 }
-                ("cwd", _) => return Err(io_error(SPAWN, "cwd must be a non-empty string")),
+                ("cwd", Value::Table(value)) => {
+                    request.directory = Some(file_table(SPAWN, value)?);
+                }
+                ("cwd", _) => {
+                    return Err(io_error(SPAWN, "cwd must be a non-empty string or a file"));
+                }
                 ("env", Value::Table(value)) => request.env = env_of(SPAWN, &value)?,
                 ("env", _) => return Err(io_error(SPAWN, "env must be a table of strings")),
                 ("await", Value::Boolean(value)) => request.await_start = value,

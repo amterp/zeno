@@ -5,12 +5,14 @@ use std::thread::{self, JoinHandle};
 
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::file_ref::FileRef;
 use zeno_lua::host::{EXEC_WORKERS, Exec, ExecId, ExecResult, IoFailure, PluginIdentity};
 use zeno_lua::spawn_output::StdoutMatch;
 
 use super::{ToWorker, WorkerSender};
 use crate::clock;
 use crate::programs::{self, Environment, Login};
+use crate::work::{Ended, Run, Ticket, Work};
 
 /// How many of the workers are kept for plugins that have no program running, so that one plugin's
 /// stuck programs leave the others room.
@@ -23,7 +25,13 @@ pub(super) struct Pool {
     workers: Vec<JoinHandle<()>>,
     login: Arc<Login>,
     probe: Option<(JoinHandle<()>, Arc<AtomicBool>)>,
+    sender: WorkerSender,
+    elsewhere: Elsewhere,
 }
+
+/// The programs under way on other machines, which take none of the workers. Dropping a ticket
+/// ends its program.
+type Elsewhere = Arc<Mutex<HashMap<ExecId, (PluginIdentity, Ticket)>>>;
 
 #[derive(Default)]
 struct Shared {
@@ -89,7 +97,8 @@ impl Pool {
         }
         poison::lock(&shared.state, "plugin.exec").workers = workers.len();
         shared.ready.notify_all();
-        Self { shared, workers, login, probe }
+        let (sender, elsewhere) = (sender.clone(), Elsewhere::default());
+        Self { shared, workers, login, probe, sender, elsewhere }
     }
 
     pub(super) fn set_environment(&self, environment: Environment) {
@@ -123,7 +132,39 @@ impl Pool {
         Ok(())
     }
 
+    /// Runs a program in `directory`, on another machine.
+    pub(super) fn submit_elsewhere(
+        &self,
+        work: &Work,
+        plugin: &PluginIdentity,
+        id: ExecId,
+        directory: &FileRef,
+        request: Exec,
+    ) -> Result<(), IoFailure> {
+        // The program may end before its ticket is kept, so its end waits for the lock.
+        let mut elsewhere = poison::lock(&self.elsewhere, "plugin.exec.elsewhere");
+        if elsewhere.values().filter(|(waits, _)| waits == plugin).count() >= MAX_WAITING {
+            return Err(IoFailure::new("exec_limit"));
+        }
+        log::info("plugin.exec.started", exec_fields(plugin, id));
+        let ended: Ended = {
+            let (plugin, sender) = (plugin.clone(), self.sender.clone());
+            let elsewhere = Arc::clone(&self.elsewhere);
+            Box::new(move |result| {
+                let ticket = poison::lock(&elsewhere, "plugin.exec.elsewhere").remove(&id);
+                if ticket.is_some() {
+                    log_exec_ended(&plugin, id, &result);
+                    let _ = sender.send(ToWorker::ExecFinished { id, result });
+                }
+            })
+        };
+        let run = Run::of_state(id.state());
+        elsewhere.insert(id, (plugin.clone(), work.exec(&run, directory, request, ended)));
+        Ok(())
+    }
+
     pub(super) fn cancel(&self, ids: &[ExecId]) {
+        poison::lock(&self.elsewhere, "plugin.exec.elsewhere").retain(|id, _| !ids.contains(id));
         poison::lock(&self.shared.state, "plugin.exec").cancel(ids);
         // A plugin may run others at once, before those of its that were cancelled have ended.
         self.shared.ready.notify_all();
@@ -268,6 +309,7 @@ mod tests {
             request: Exec {
                 argv: vec!["/usr/bin/true".to_owned()],
                 cwd: None,
+                directory: None,
                 env: BTreeMap::new(),
                 stdin: Vec::new(),
                 pattern: None,
