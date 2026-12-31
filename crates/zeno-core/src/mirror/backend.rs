@@ -479,9 +479,9 @@ impl Pane {
     /// Refuses a pane that has no agent state to wait for.
     pub fn require_state(&self) -> Result<(), String> {
         self.require_terminal().map_err(|why| {
-            let source = self.pane_type.as_ref().map(|held| held.source.as_str());
+            let type_name = self.pane_type.as_ref().map(|held| held.name.as_str());
             let address = self.callsign.as_deref().unwrap_or(self.id.as_str());
-            PaneType::no_state(source, why, address)
+            PaneType::no_state(type_name, why, address)
         })
     }
 

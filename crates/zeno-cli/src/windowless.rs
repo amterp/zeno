@@ -2676,9 +2676,9 @@ fn no_state(pane: &daemon_proto::Pane) -> Option<String> {
         Some(Kind::Rows(_)) => format!("pane {name} holds rows, and no program runs in it"),
         None => format!("pane {name} has an unknown kind"),
     };
-    let source = pane.r#type.as_ref().map(|held| held.source.as_str());
+    let type_name = pane.r#type.as_ref().map(|held| held.name.as_str());
     let address = pane.callsign.as_deref().unwrap_or(&pane.pane);
-    Some(PaneType::no_state(source, why, address))
+    Some(PaneType::no_state(type_name, why, address))
 }
 
 fn watch_key(pane: &daemon_proto::Pane) -> (String, i64, Option<String>) {

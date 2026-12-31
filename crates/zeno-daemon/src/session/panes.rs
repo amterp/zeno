@@ -440,8 +440,8 @@ impl Session {
         grid
     }
 
-    /// The type a create names, with its arguments read, and whether it holds rows. None for a type
-    /// Zeno ships.
+    /// The type a create names, with its arguments read, and what it holds. None for a type that is
+    /// Zeno's own code.
     fn made_type(
         &self,
         create: &pane_request::Create,
@@ -472,7 +472,7 @@ impl Session {
             )));
         }
         let identity = known.identity.clone();
-        let typed = (!identity.record().is_builtin()).then(|| persist::PaneType {
+        let typed = (!identity.record().is_native()).then(|| persist::PaneType {
             identity,
             args,
             fields: serde_json::Map::new(),
