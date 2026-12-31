@@ -66,6 +66,11 @@ impl Types {
         Types { known }
     }
 
+    /// The type of a pane made with none.
+    pub(crate) fn unnamed() -> &'static str {
+        crate::test_type::unnamed().unwrap_or("terminal")
+    }
+
     pub(crate) fn find(&self, name: &str) -> Option<&PaneType> {
         self.known.iter().find(|known| known.identity.name == name)
     }

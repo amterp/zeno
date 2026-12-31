@@ -443,7 +443,7 @@ impl Session {
         create: &pane_request::Create,
     ) -> Result<(Option<persist::PaneType>, Content), Reply> {
         let nothing_made = |why: String| Reply::refused(format!("{why}; nothing was made"));
-        let name = create.r#type.as_deref().unwrap_or("terminal");
+        let name = create.r#type.as_deref().unwrap_or(crate::pane_types::Types::unnamed());
         let Some(known) = self.types.find(name) else {
             return Err(nothing_made(format!(
                 "there is no pane type {name:?}: this daemon has {}",

@@ -16,14 +16,26 @@ use crate::pane_view::{
     Answer, Behavior, Call, CallEnd, Code, Emitted, JsonMap, Told, Update, ViewHandle,
 };
 
-/// Set in the environment of a debug build's daemon that is to know the types.
+/// Set in the environment of a debug build's daemon that is to know the types. Set to [`COPY`], it
+/// also makes every shell that names no type one of `test.terminal`.
 const WANTED: &str = "ZENO_DAEMON_TEST_TYPES";
 
+const COPY: &str = "test.terminal";
+
 pub(crate) fn wanted() -> Vec<PaneType> {
-    if !cfg!(debug_assertions) || std::env::var_os(WANTED).is_none() {
+    if said().is_none() {
         return Vec::new();
     }
-    vec![one_row(), counter(), shell_with_keys()]
+    vec![one_row(), counter(), shell_with_keys(), copied_terminal()]
+}
+
+/// The type of a pane made with none, when that is not the built-in terminal.
+pub(crate) fn unnamed() -> Option<&'static str> {
+    said().is_some_and(|said| said == COPY).then_some(COPY)
+}
+
+fn said() -> Option<std::ffi::OsString> {
+    if cfg!(debug_assertions) { std::env::var_os(WANTED) } else { None }
 }
 
 fn param(name: &str, kind: ParamType) -> Param {
@@ -245,4 +257,11 @@ fn add_one(fields: &mut JsonMap, name: &str) -> u64 {
     let count = fields.get(name).and_then(Json::as_u64).unwrap_or(0) + 1;
     fields.insert(name.into(), count.into());
     count
+}
+
+/// `test.terminal`: the built-in terminal over again, as a plugin would write it.
+fn copied_terminal() -> PaneType {
+    test_type(COPY, Declaration::plain(Content::Shell), |hears, _| {
+        hears.iter().find(|told| matches!(told, Told::Closing));
+    })
 }

@@ -7,13 +7,13 @@ use std::time::Duration;
 use proto::Outcome;
 use proto::input_event::{self, Input as Event};
 use proto::pane_request::{self, Create};
-use zeno_harness::Input;
+use zeno_harness::{Input, TEST_TYPES, write_script};
 
 use crate::persistence::{record, state_file, stop, until_restored, until_saved};
 use crate::reopen::{close, reopened};
 use crate::support::*;
 
-const TYPES: (&str, &str) = ("ZENO_DAEMON_TEST_TYPES", "1");
+const TYPES: (&str, &str) = (TEST_TYPES, "1");
 const FAULT: &str = "ZENO_DAEMON_HANDOFF_FAULT";
 
 fn row(name: &str, placement: proto::Placement, text: &str) -> Create {
@@ -570,3 +570,141 @@ fn another_daemon_taking_over_a_shell_keeps_its_types_keys_and_program() {
     pane.press('b', proto::KeyAction::Press);
     pane.until_heard(b"ab");
 }
+
+/// Hands the daemon over to one started with `environment`, as `env` takes it.
+fn taken_over_with(daemon: &mut Daemon, environment: &str) -> proto::Answer {
+    let program = daemon.root().join("next-daemon");
+    let built = env!("CARGO_BIN_EXE_zeno-daemon");
+    write_script(&program, &format!("exec env {environment} {built} \"$@\"\n"));
+    daemon.replace(Some(&program))
+}
+
+/// Whatever becomes of its type, an agent goes on in the same process with the same wait, and
+/// reads each line typed into it once.
+#[test]
+fn a_live_agent_survives_what_becomes_of_its_type() {
+    let mut daemon = Daemon::start_detecting_with(&[TYPES]);
+    let mut control = daemon.connect();
+    let shell = create("keys", in_new_tab("t1"));
+    make(&mut control, Create { r#type: Some("test.shell".into()), ..shell });
+    daemon.run_agent("keys");
+    daemon.set_agent_state("keys", proto::AgentState::Working);
+    let report = pane_request::Report {
+        pane: "keys".into(),
+        waiting: Some("the full gate".into()),
+        ..pane_request::Report::default()
+    };
+    expect(&mut control, pane(pane_request::Request::Report(report)), Outcome::Done);
+
+    let home = daemon.root().join("home");
+    let pid = written(&home.join("fake-agent-pid"));
+    let heard = home.join("fake-agent-heard");
+    let mut expected = written(&heard);
+    let mut goes_on = |daemon: &Daemon, after: &str| {
+        let line = format!("say after-{after}");
+        daemon.type_into("keys", &line);
+        expected.push_str(&line);
+        expected.push('\n');
+        until(
+            &format!("the agent to read one line after its type was {after}"),
+            || written(&heard) == expected,
+            || written(&heard),
+        );
+        let mut control = daemon.connect();
+        until_text(&mut control, "keys", &format!("after-{after}"));
+        let state = snapshot(&mut control);
+        let record = record(&state, "keys");
+        assert_eq!(record.agent_state(), proto::AgentState::Working, "{after}");
+        let waiting = record.facts.as_ref().and_then(|facts| facts.waiting.as_deref());
+        assert_eq!(waiting, Some("the full gate"), "{after}");
+        assert_eq!(written(&home.join("fake-agent-pid")), pid, "{after}");
+        assert!(!process_state(pid.trim()).is_empty(), "{after}: the agent ended");
+    };
+    let press = |daemon: &Daemon, chord: &str| {
+        let key = input_event::TypeKey { chord: chord.to_string() };
+        Input::connect(daemon.socket_path()).send("keys", Event::TypeKey(key));
+    };
+    let counts = |daemon: &Daemon, says: &str| {
+        press(daemon, COUNT);
+        until_says(&mut daemon.connect(), Some((says, false)));
+    };
+
+    counts(&daemon, "pressed 1, opened 1");
+    press(&daemon, FAIL);
+    until_says(&mut control, Some(("Failed on purpose.", true)));
+    goes_on(&daemon, "broken");
+
+    let refused = taken_over_with(&mut daemon, &format!("{FAULT}=refuse"));
+    assert_eq!(refused.outcome(), Outcome::Refused, "{refused:?}");
+    counts(&daemon, "pressed 2, opened 1");
+    goes_on(&daemon, "kept-by-a-refusal");
+    press(&daemon, HANG);
+    goes_on(&daemon, "stuck");
+    let failed = taken_over_with(&mut daemon, &format!("{FAULT}=exit-before-ready"));
+    assert_eq!(failed.outcome(), Outcome::Refused, "{failed:?}");
+    counts(&daemon, "pressed 3, opened 2");
+    goes_on(&daemon, "kept-by-a-failure");
+
+    let replaced = taken_over_with(&mut daemon, "");
+    assert_eq!(replaced.outcome(), Outcome::Done, "{replaced:?}");
+    counts(&daemon, "pressed 4, opened 3");
+    goes_on(&daemon, "handed-over");
+
+    let without = taken_over_with(&mut daemon, &format!("-u {TEST_TYPES}"));
+    assert_eq!(without.outcome(), Outcome::Done, "{without:?}");
+    let mut control = daemon.connect();
+    until_says(&mut control, Some(("No plugin provides the pane type test.shell.", true)));
+    assert!(keys_of(&mut control).is_empty());
+    goes_on(&daemon, "gone");
+
+    let again = taken_over_with(&mut daemon, &format!("{TEST_TYPES}=1"));
+    assert_eq!(again.outcome(), Outcome::Done, "{again:?}");
+    counts(&daemon, "pressed 5, opened 4");
+    goes_on(&daemon, "back");
+}
+
+/// It hands over to a daemon from before types, which only a pane of a built-in type can go to.
+const TO_AN_OLDER_DAEMON: &str =
+    "handoff::an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff";
+
+/// Runs the tests of `module` again, on daemons whose shells all have a copy of the built-in
+/// terminal type that a person could have written.
+fn passes_on_a_copy_of_the_terminal(module: &str) {
+    let copy = "test.terminal";
+    let daemon = daemon_with(&[(TEST_TYPES, copy)]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    assert_eq!(record(&snapshot(&mut control), "p1").r#type.as_ref().unwrap().name, copy);
+
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([module, "--skip", &format!("_{module}"), "--skip", TO_AN_OLDER_DAEMON])
+        .env(TEST_TYPES, copy)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success(), "{said}{}", String::from_utf8_lossy(&run.stderr));
+    assert!(!said.contains("running 0 tests"), "{module} has no tests: {said}");
+}
+
+macro_rules! passes_on_a_copy_of_the_terminal {
+    ($($module:ident),+) => {
+        /// The modules whose tests are about a shell, whatever its type.
+        mod copy_of_the_terminal {
+            $(#[test]
+            fn $module() {
+                super::passes_on_a_copy_of_the_terminal(concat!(stringify!($module), "::"));
+            })+
+        }
+    };
+}
+passes_on_a_copy_of_the_terminal!(
+    flood,
+    handoff,
+    panes,
+    persistence,
+    reopen,
+    restart,
+    streams,
+    terminal,
+    typing
+);

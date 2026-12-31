@@ -36,6 +36,10 @@ pub const FIRST_ANSWER_BUDGET: Duration = Duration::from_millis(25);
 /// harness directories from, as an installed daemon does from the ones beside it.
 pub const EXTRAS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras");
 
+/// The daemon's variable that gives it types made for tests (`zeno-daemon`'s `test_type.rs`). A
+/// daemon started by a test that has it too gets the test's.
+pub const TEST_TYPES: &str = "ZENO_DAEMON_TEST_TYPES";
+
 /// What every daemon here gives its shells, the terminfo entry and the shell integration, and
 /// its built-in plugins: the directory `./dev` assembles in this checkout. Reached through
 /// [`daemon_data`], which checks the plugins in it.
@@ -458,6 +462,11 @@ impl Daemon {
             .iter()
             .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
             .collect();
+        if let Ok(types) = std::env::var(TEST_TYPES)
+            && !environment.iter().any(|(name, _)| name == TEST_TYPES)
+        {
+            environment.push((TEST_TYPES.to_string(), types));
+        }
         let clock =
             environment.iter_mut().find(|(name, _)| name == TEST_CLOCK).map(|(_, value)| {
                 let clock = Clock::start(&root);
