@@ -477,6 +477,7 @@ impl Session {
         let StartedPane { grid, program, mut target } = started;
         let saved = &reopening.closed.pane;
         record.color.clone_from(&saved.color);
+        record.type_title = saved.type_title();
         let parent = saved.parent.as_deref();
         let parent_open = parent.is_some_and(|parent| self.pane_index(parent).is_some());
         // A helper can close before its parent, as when a client closes a parent's helpers deepest
