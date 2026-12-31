@@ -10,8 +10,8 @@ use zeno_core::pane_type::Content;
 use zeno_lua::command::{Param, ParamType};
 use zeno_lua::declaration::Declaration;
 use zeno_rows::{
-    Bindings, Board, Bound, Input, Item, List, ListOf, ListSource, MemoryList, Outcome, Piece,
-    Room, Row, RowsInput, Size,
+    Bindings, Board, Bound, Color, Input, Item, List, ListOf, ListSource, MemoryList, NamedColor,
+    Outcome, Piece, Room, Row, RowsInput, Size, Span, Style,
 };
 
 use super::{param, test_type};
@@ -28,6 +28,8 @@ const FAIL: &str = "f";
 const STOP: [&str; 2] = ["s", "f1"];
 /// Tells the person which item is selected.
 const TELL: &str = "enter";
+/// What the type declares, as one with bindings does. Its filter takes the letters all the same.
+const KEYS: [&str; 5] = [WAIT, FAIL, STOP[0], STOP[1], TELL];
 
 pub(super) fn list() -> PaneType {
     let gate = Param { required: false, ..param("gate", ParamType::String) };
@@ -38,6 +40,7 @@ pub(super) fn list() -> PaneType {
             param("filter", ParamType::String),
             param("note", ParamType::String),
         ],
+        keys: KEYS.map(String::from).to_vec(),
         ..Declaration::plain(Content::Rows)
     };
     test_type("test.list", declaration, |hears, view| {
@@ -46,6 +49,27 @@ pub(super) fn list() -> PaneType {
             Pane::new(fields, focus, size.expect("rows have a size"), gate).run(hears, view);
         }
     })
+}
+
+/// An item with its number in a color of the theme, and a link.
+fn item_row(name: &str) -> Row {
+    let (word, number) = name.split_once(' ').unwrap_or((name, ""));
+    let colors = [
+        NamedColor::Red,
+        NamedColor::Green,
+        NamedColor::Yellow,
+        NamedColor::Blue,
+        NamedColor::Magenta,
+        NamedColor::Cyan,
+    ];
+    let named = colors[number.bytes().map(usize::from).sum::<usize>() % colors.len()];
+    let fg = Some(Color::Theme { named, bright: false });
+    let style = Style { fg, ..Style::default() };
+    Row {
+        spans: vec![Span::plain(format!("{word} ")), Span { style, ..Span::plain(number) }],
+        link: Some(format!("https://example.com/{number}")),
+        ..Row::default()
+    }
 }
 
 struct Pane {
@@ -66,8 +90,7 @@ impl Pane {
         );
         let item = |at| JsonMap::from_iter([("name".to_string(), format!("item {at}").into())]);
         source.set((1..=ITEMS).map(item).collect()).expect("the items fit");
-        let keys =
-            [WAIT, FAIL, STOP[0], STOP[1], TELL].map(|key| (key.to_string(), Bound::Function));
+        let keys = KEYS.map(|key| (key.to_string(), Bound::Function));
         let (bindings, _) = Bindings::read(keys);
         let mut pane = Pane {
             board: Board::new(size, zeno_vt::clusters),
@@ -160,7 +183,7 @@ impl Pane {
         self.draw();
         let wanted = self.board.wanted();
         let row = |item: &Item| match item {
-            Item::Given { value, .. } => Row::plain(value["name"].as_str().unwrap_or_default()),
+            Item::Given { value, .. } => item_row(value["name"].as_str().unwrap_or_default()),
             other => panic!("{other:?} is not in a list in memory"),
         };
         let made = wanted.iter().map(|wanted| row(&wanted.item)).collect();
