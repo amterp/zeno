@@ -950,6 +950,20 @@ struct MessageCardTests {
     #expect(fixture.window.firstResponder === fixture.typing)
   }
 
+  @Test("a reply sent with the button leaves a keyboard that is elsewhere where it is")
+  func sendingFromElsewhereMovesNothing() throws {
+    let banner = aBanner("a", seq: 1)
+    let (fixture, banners, recorder) = messageWindow(banner)
+    recorder.holdReplies = true
+    var left = 0
+    banners.onLeave = { left += 1 }
+    banners.board.setReply("on my way", for: banner)
+    banners.send(banner)
+    #expect(banners.board.pending(banner))
+    #expect(left == 0)
+    #expect(fixture.window.firstResponder === fixture.typing)
+  }
+
   @Test("the folded line's Show draws every banner in full")
   func showExpands() throws {
     let (fixture, banners, _) = messageWindow(
