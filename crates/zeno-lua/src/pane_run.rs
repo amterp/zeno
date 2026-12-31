@@ -178,8 +178,6 @@ struct Held {
     may_ask: bool,
     /// The call whose method runs now, with its id.
     call: Option<(u64, Arc<Call>)>,
-    /// How often a field was given another value.
-    changes: u64,
     /// Set while a function runs that only says something of the pane, and may not change it.
     only_reads: bool,
 }
@@ -293,9 +291,6 @@ impl PaneShared {
             value => Some(field.fits(value)?),
         };
         let mut held = self.changing()?;
-        if held.fields.get(name) != value.as_ref() {
-            held.changes += 1;
-        }
         match value {
             Some(value) => drop(held.fields.insert(name.to_string(), value)),
             None => drop(held.fields.remove(name)),
@@ -913,9 +908,11 @@ impl Instance {
                 return Err(Box::new((last_to_change.unwrap_or_else(|| handler.clone()), fault)));
             }
             for name in moved {
-                let changes = pane.held().changes;
+                // Looked at in the last round only, since it copies the fields.
+                let is_last = round + 1 == MOST_ROUNDS;
+                let fields = is_last.then(|| pane.held().fields.clone());
                 self.run_changed(name, &mut ran)?;
-                if pane.held().changes != changes {
+                if fields.is_some_and(|fields| fields != pane.held().fields) {
                     last_to_change = ran.last().cloned();
                 }
             }

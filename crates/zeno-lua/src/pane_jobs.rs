@@ -478,10 +478,18 @@ impl Instance {
     }
 
     /// Ends the methods that were canceled and still wait, before one goes on. Word of a cancel
-    /// comes behind what already stands in line.
+    /// comes behind what already stands in line. One that has not begun is left to
+    /// [`pane_call`](Self::pane_call), which still has to find it canceled.
     fn end_canceled_calls(&mut self) {
         let Some(run) = &self.pane else { return };
-        let canceled = run.shared.waits().canceled.clone();
+        let canceled: Vec<_> = {
+            let waits = run.shared.waits();
+            let calls = run.jobs.held.values().filter_map(|job| match job.kind {
+                JobKind::Call(id) => Some(id),
+                JobKind::Load(_) | JobKind::Task(_) => None,
+            });
+            calls.filter(|id| waits.canceled.contains(id)).collect()
+        };
         for id in canceled {
             self.cancel_call(id);
         }
