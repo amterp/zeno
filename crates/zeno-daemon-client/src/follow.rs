@@ -11,6 +11,7 @@
 //! whole state, so a gap, a daemon that restarted, or one that another daemon replaced are all
 //! the same fresh snapshot; the mirror reports only what differs.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -187,6 +188,8 @@ pub struct Connection {
     handing_over: Mutex<Option<u64>>,
     /// What to report of the person at the desk, for a daemon this window attends.
     presence: Mutex<Option<PresenceSource>>,
+    /// Which of the daemon's panes the app's windows show, once the app has said.
+    panes_on_screen: Mutex<Option<BTreeSet<String>>>,
     /// How to time the daemon, if at all.
     measuring: Mutex<Option<Measuring>>,
     overlay_foreground: Mutex<bool>,
@@ -498,6 +501,20 @@ impl Follower {
     pub fn report_presence_now(&self) {
         if let Some(control) = self.connection.control() {
             send_presence(&self.connection, &control);
+        }
+    }
+
+    /// Tells the daemon which of its panes the app's windows show, now if that has changed and at
+    /// every connect after.
+    pub fn show_panes(&self, panes: BTreeSet<String>) {
+        let mut shown = lock(&self.connection.panes_on_screen);
+        if shown.as_ref() == Some(&panes) {
+            return;
+        }
+        let panes = shown.insert(panes);
+        // Under the lock, so that the daemon hears of two changes in their order.
+        if let Some(control) = self.connection.control() {
+            send_panes_on_screen(&control, panes);
         }
     }
 
@@ -874,6 +891,9 @@ fn connect(
         }
     }
     send_presence(connection, &control);
+    if let Some(panes) = lock(&connection.panes_on_screen).as_ref() {
+        send_panes_on_screen(&control, panes);
+    }
 
     log::info(
         "daemon.followed",
@@ -1143,6 +1163,14 @@ fn send_presence(connection: &Connection, control: &Control) {
         last_input_at_ms: report.last_input_at_ms,
         lasts_ms: u64::try_from(presence::LASTS.as_millis()).unwrap_or(u64::MAX),
     }));
+}
+
+/// An older daemon refuses the request, so it is sent nothing.
+fn send_panes_on_screen(control: &Control, panes: &BTreeSet<String>) {
+    let speaks = control.welcome().protocol.unwrap_or_default();
+    if speaks.minor >= zeno_daemon_proto::version::PANES_ON_SCREEN {
+        drop(control.panes_on_screen(panes.iter().cloned().collect()));
+    }
 }
 
 /// Whether the daemon keeps what waits on the human and their presence. An older one refuses

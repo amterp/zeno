@@ -709,6 +709,14 @@ fn settle_folds(session: &mut Session) {
     }
 }
 
+fn tell_what_shows(session: &Session, shown: BTreeSet<PaneKey>) {
+    for (daemon, backend) in &session.backends {
+        let panes = shown.iter().filter(|pane| pane.daemon == *daemon);
+        backend.follower.show_panes(panes.map(|pane| pane.pane.to_string()).collect());
+    }
+    watchdog::showing(shown);
+}
+
 /// Terminal titles can change with every frame of an agent's spinner.
 pub(super) fn publish_title_change(cause: &'static str) {
     static PENDING: AtomicBool = AtomicBool::new(false);
@@ -825,7 +833,7 @@ pub(super) fn publish(cause: &str) {
         let mut shown: BTreeSet<PaneKey> =
             built.iter().flat_map(|(_, view, ..)| view.showing().iter().cloned()).collect();
         shown.extend(session.quick_terminal.showing().cloned());
-        watchdog::showing(shown);
+        tell_what_shows(session, shown);
         // Here because this is the moment composition is settled, and because everything that
         // changes it ends up here - so nothing has to remember to save.
         if !session.quitting {

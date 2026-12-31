@@ -851,6 +851,12 @@ impl Control {
         self.ask(session(session_request::Request::ReportPresence(report)))
     }
 
+    /// Says which of the daemon's panes the app's windows show.
+    pub fn panes_on_screen(&self, panes: Vec<String>) -> Pending {
+        let shown = proto::PanesOnScreen { panes };
+        self.ask(session(session_request::Request::PanesOnScreen(shown)))
+    }
+
     /// Asks the daemon that keeps the windows' workspace to change it. The answer carries the
     /// workspace as it then stands, changed or not.
     pub fn workspace(&self, request: proto::WorkspaceRequest) -> Pending {

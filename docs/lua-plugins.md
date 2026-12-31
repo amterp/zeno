@@ -1082,9 +1082,10 @@ goes wrong while the list loads is shown where the items would be. Only code tha
 list, so `title` cannot, and `init.lua` has no pane to show one in. A pane holds at most 16 of them at a time. Keep each in
 `view.scratch` and open another only for another file: a list that nothing holds any more ends, on its machine too.
 
-A list of a directory on the daemon's machine is looked at every second, and a file there that is followed every
-250 ms. It is read again only when it changed, and looked at less often when a look takes long. Every other list reads
-again when its machine was away and is back.
+While a window shows the pane, a list of a directory on the daemon's machine is looked at every second, and a file
+there that is followed every 250 ms. A pane that comes back on screen has its lists looked at once right away. A list is
+read again only when it changed, and looked at less often when a look takes long. Every other list reads again when its
+machine was away and is back.
 
 In `zeno plugin test` both read the files of `t.file_fixture`. A directory of this machine, and a file here that is
 followed, keep up with the fixtures.

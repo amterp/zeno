@@ -573,6 +573,8 @@ message SessionRequest {
     RunCopy run_copy = 330;
     // Since 1.32. Ends a copy, whoever asked for it. NOT_THERE when none has that id.
     CancelCopy cancel_copy = 331;
+    // Since 1.32.
+    PanesOnScreen panes_on_screen = 350;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -1931,6 +1933,14 @@ message ReportPresence {
   // How long the report stands. 0: the daemon's own default, 45 seconds. Longer than ten minutes
   // is taken as ten minutes.
   uint64 lasts_ms = 3;
+}
+
+// Which of this daemon's panes the app's windows show. A list in a pane that no app shows stops
+// looking for changes. Answered DONE; REFUSED from a connection that did not subscribe with
+// `runs_core_actions`. It stands until its connection closes, and a newer one from the same
+// connection replaces it. An app that has sent none is taken to show every pane. Since 1.32.
+message PanesOnScreen {
+  repeated string panes = 1;
 }
 
 // The app showed the human something that asks for them. Information a client may use, which

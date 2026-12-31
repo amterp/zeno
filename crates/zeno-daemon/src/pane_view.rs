@@ -114,6 +114,8 @@ struct Held {
     /// The pane's grid, of a pane that is on one.
     size: Option<Size>,
     drawing: Drawing,
+    /// Whether a window shows the pane.
+    is_on_screen: bool,
     /// Why the type is broken, which holds until its code starts again or draws.
     fault: Option<Fault>,
     /// What the type told the person. Shown over a fault, which is there again once this goes.
@@ -190,6 +192,7 @@ pub(crate) struct ViewOf {
     pub(crate) reports: Reports,
     /// The identity of the daemon that runs the pane.
     pub(crate) daemon: String,
+    pub(crate) is_on_screen: bool,
 }
 
 /// What [`View::call_latest`] was asked for.
@@ -228,6 +231,7 @@ impl View {
                 size,
                 history: History::new(),
                 drawing: Drawing::of_daemon(of.daemon),
+                is_on_screen: of.is_on_screen,
                 fault: None,
                 notice: None,
                 run: 0,
@@ -673,7 +677,13 @@ impl View {
         let drawn = frame.filter(|_| self.screen.is_some());
         let says = drawn.is_some() || notice.is_some();
         if let Some(frame) = drawn {
+            let before = held.drawing.lists();
             held.drawing.set_frame(frame);
+            for (_, list) in held.drawing.lists() {
+                if !before.iter().any(|(_, known)| Arc::ptr_eq(known, &list)) {
+                    list.on_screen(held.is_on_screen);
+                }
+            }
             held.fault = None;
         }
         if notice.is_some() {
@@ -725,6 +735,17 @@ impl View {
     /// The lists in the pane by their ids, from the top.
     pub(crate) fn lists(&self) -> Vec<(String, Arc<dyn ListSource>)> {
         self.held().drawing.lists()
+    }
+
+    /// Hears whether a window shows the pane.
+    pub(crate) fn on_screen(&self, is_on_screen: bool) {
+        let mut held = self.held();
+        if std::mem::replace(&mut held.is_on_screen, is_on_screen) == is_on_screen {
+            return;
+        }
+        for (_, list) in held.drawing.lists() {
+            list.on_screen(is_on_screen);
+        }
     }
 
     /// The fields, and the revision they are at.
@@ -939,6 +960,7 @@ mod tests {
             persister: Persister::new("/nonexistent/state.json".into(), true),
             reports: Reports::channel().0,
             daemon: String::new(),
+            is_on_screen: true,
         })
     }
 
@@ -1179,6 +1201,7 @@ mod key_tests {
                 persister: Persister::new(PathBuf::from("/nonexistent/state.json"), true),
                 reports: sender.clone(),
                 daemon: String::new(),
+                is_on_screen: true,
             });
             Shell { view, heard: Arc::default(), reports, sender }
         }

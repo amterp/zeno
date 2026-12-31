@@ -305,6 +305,7 @@ impl Shared {
                     canvas_subscribers: HashSet::new(),
                     attending: HashSet::new(),
                     runs_core_actions: Vec::new(),
+                    panes_on_screen: HashMap::new(),
                     core_actions: Arc::default(),
                     questions: questions::PaneQuestions::default(),
                     attention: Attention::default(),
@@ -583,6 +584,8 @@ pub(crate) struct Session {
     /// The subscribers that are apps running the `core.` actions programs ask for, by
     /// connection, the latest to subscribe last.
     runs_core_actions: Vec<u64>,
+    /// The panes each of those apps shows, by connection. One that has not said is not here.
+    panes_on_screen: HashMap<u64, HashSet<String>>,
     /// The `core.` actions handed to those apps and not yet ended.
     pub(crate) core_actions: Arc<crate::core_actions::CoreActions>,
     questions: questions::PaneQuestions,
@@ -960,6 +963,7 @@ impl Session {
                     return Handled::Snapshot(self.subscribe(asker, &subscribe));
                 }
                 S::ReportPresence(report) => self.report_presence(asker.id, &report),
+                S::PanesOnScreen(shown) => self.panes_on_screen(asker.id, shown),
                 answer @ (S::CoreActionRan(_)
                 | S::CanvasScreenshotTaken(_)
                 | S::WindowScreenshotTaken(_)
@@ -998,10 +1002,7 @@ impl Session {
                 | S::CancelCopy(_)
                 | S::PullTelemetry(_) => Reply::unsupported(),
                 S::ReadGrids(_) => self.grids(),
-                S::ReadHarnesses(_) => Reply {
-                    detail: Some(Box::new(Detail::Harnesses(self.detecting.harnesses()))),
-                    ..Reply::done()
-                },
+                S::ReadHarnesses(_) => self.harnesses(),
                 request @ (S::ListPlugins(_)
                 | S::ListPluginActions(_)
                 | S::RunPluginAction(_)
@@ -1162,6 +1163,8 @@ impl Session {
         self.attending.remove(&connection);
         self.canvas_subscribers.remove(&connection);
         self.runs_core_actions.retain(|runner| *runner != connection);
+        self.panes_on_screen.remove(&connection);
+        self.tell_on_screen();
         self.core_actions.runner_left(connection);
         self.question_app_left(connection);
         self.attention.left(connection);
@@ -1169,6 +1172,11 @@ impl Session {
         if let Some(log) = &self.log {
             log.unfollow(connection);
         }
+    }
+
+    fn harnesses(&self) -> Reply {
+        let harnesses = self.detecting.harnesses();
+        Reply { detail: Some(Box::new(Detail::Harnesses(harnesses))), ..Reply::done() }
     }
 
     /// How big every pane's terminal is now, by name.
@@ -1281,6 +1289,7 @@ impl Session {
         }
         if subscribe.runs_core_actions && !self.runs_core_actions.contains(&asker.id) {
             self.runs_core_actions.push(asker.id);
+            self.tell_on_screen();
         }
         if subscribe.receives_canvas_events && asker.protocol_minor >= proto::version::CANVAS_EVENTS
         {

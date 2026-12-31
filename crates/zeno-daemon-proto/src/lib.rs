@@ -261,6 +261,7 @@ fn session_service_name(request: Option<&session_request::Request>) -> &'static 
         Some(session_request::Request::SetHumanName(_)) => "session.set_human_name",
         Some(session_request::Request::SetResumeAgents(_)) => "session.set_resume_agents",
         Some(session_request::Request::ReportPresence(_)) => "session.report_presence",
+        Some(session_request::Request::PanesOnScreen(_)) => "session.panes_on_screen",
         Some(session_request::Request::Shown(_)) => "session.shown",
         Some(session_request::Request::EnsureQuickTerminal(_)) => "session.ensure_quick_terminal",
         Some(session_request::Request::WindowFloat(_)) => "session.window_float",

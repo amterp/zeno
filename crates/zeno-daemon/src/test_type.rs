@@ -3,6 +3,7 @@
 //! Only in a debug build started with [`WANTED`] set, so nobody can open one.
 
 mod list;
+mod on_screen;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,7 +40,15 @@ pub(crate) fn wanted() -> Vec<PaneType> {
     if said().is_none() {
         return Vec::new();
     }
-    vec![one_row(), list::list(), counter(), shell_with_keys(), copied_terminal(), asks()]
+    vec![
+        one_row(),
+        list::list(),
+        on_screen::on_screen(),
+        counter(),
+        shell_with_keys(),
+        copied_terminal(),
+        asks(),
+    ]
 }
 
 /// Lets `test.asks` reach the daemon it runs in.

@@ -769,6 +769,7 @@ impl Session {
             persister: Arc::clone(&self.persister),
             reports: self.reports.clone(),
             daemon: self.identity.clone(),
+            is_on_screen: self.is_on_screen(pane),
         }))
     }
 

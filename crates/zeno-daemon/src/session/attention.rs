@@ -27,6 +27,39 @@ impl Session {
         Reply::done()
     }
 
+    /// Takes which panes the windows of an app show.
+    pub(super) fn panes_on_screen(
+        &mut self,
+        connection: u64,
+        shown: proto::PanesOnScreen,
+    ) -> Reply {
+        if !self.runs_core_actions.contains(&connection) {
+            return Reply::refused(
+                "only an app says which panes are on screen, and this connection did not \
+                 subscribe as one, so nothing was taken: subscribe with `runs_core_actions` first",
+            );
+        }
+        self.panes_on_screen.insert(connection, shown.panes.into_iter().collect());
+        self.tell_on_screen();
+        Reply::done()
+    }
+
+    /// Whether a window of some app shows the pane.
+    pub(super) fn is_on_screen(&self, pane: &str) -> bool {
+        self.runs_core_actions
+            .iter()
+            .any(|app| self.panes_on_screen.get(app).is_none_or(|panes| panes.contains(pane)))
+    }
+
+    /// Tells every pane's type whether a window shows it.
+    pub(super) fn tell_on_screen(&self) {
+        for pane in &self.panes {
+            if let Some(view) = &pane.view {
+                view.on_screen(self.is_on_screen(&pane.record.pane));
+            }
+        }
+    }
+
     pub(super) fn shown(&mut self, shown: proto::Shown) -> Reply {
         if shown.about.is_none() {
             return Reply::refused("a Shown names neither a pane nor a group, so it says nothing");
