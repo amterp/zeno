@@ -1623,10 +1623,16 @@ pub(crate) fn read_pane_type(
         let why = format!("the daemon on {machine} is too old to say anything of a pane's type");
         return Err((Reason::PeerTooOld, why));
     }
+    let within = match asked {
+        zeno_api::pane_request::Request::Items(_) => {
+            crate::verbs::pane_type::ITEMS_WAIT + PLUGIN_CALL
+        }
+        _ => PLUGIN_CALL,
+    };
     let request = zeno_api::PaneRequest { request: Some(asked) }.encode_to_vec();
     let unreadable = || (Reason::Cannot, format!("the daemon on {machine} gave no such answer"));
     let read = Called::ReadType(proto::peer_call::ReadType { request });
-    match link.call_within(read, crate::verbs::pane_type::ITEMS_WAIT + PLUGIN_CALL) {
+    match link.call_within(read, within) {
         Ok((Replied::TypeRead(answer), _)) => {
             let answer = zeno_api::Answer::decode(answer.as_slice()).map_err(|_| unreadable())?;
             answer.detail.ok_or_else(unreadable)
