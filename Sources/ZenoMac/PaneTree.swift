@@ -206,7 +206,24 @@ extension Roster.Pane {
       color: pane.color,
       floatingMinimized: pane.hasFloating ? pane.floating.minimized : nil,
       zoomSelected: pane.zoomSelected,
-      showInSidebar: !pane.hasShowInSidebar || pane.showInSidebar)
+      showInSidebar: !pane.hasShowInSidebar || pane.showInSidebar,
+      hasTypeKeys: pane.hasTypeKeys_p,
+      typeNotice: pane.hasTypeNotice ? .init(pane.typeNotice) : nil,
+      typeRestarts: pane.typeRestarts)
+  }
+}
+
+/// What a pane's type says in the pane's header.
+public struct TypeNotice: Equatable, Sendable {
+  public let text: String
+
+  /// Whether the type is broken or missing, rather than telling the person something itself.
+  public let isFault: Bool
+}
+
+extension TypeNotice {
+  init(_ notice: Zeno_TypeNotice) {
+    self.init(text: notice.text, isFault: notice.fault)
   }
 }
 

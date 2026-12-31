@@ -20,8 +20,8 @@ use zeno_core::daemons::Holding;
 use zeno_core::equalize::Evenly;
 use zeno_core::font::{self, FontReport};
 use zeno_core::input::{
-    Action, CompositionOutcome, InputEvent, Modifiers, Mouse, MouseAction, MouseButton, Wheel,
-    check_sent_keys, composition_outcome,
+    Action, CompositionOutcome, InputEvent, KeyEvent, Modifiers, Mouse, MouseAction, MouseButton,
+    Wheel, check_sent_keys, composition_outcome,
 };
 use zeno_core::intent::{
     BackendIntent, Branch, Directory, NewPane, NewPaneBody, NewPaneType, Outcome, PanePlacement,
@@ -555,6 +555,13 @@ fn route(
         request::Payload::CreateTab(create) => create_tab(window, &create, since),
         request::Payload::BridgeExited(exited) => bridge_exited(&exited),
         request::Payload::BridgeStarted(started) => bridge_started(&started),
+        request::Payload::KeyDown(down) if down.before_input_method => {
+            // Escape is no input method's while nothing is composed, and may leave a zoom first.
+            if down.key.as_ref().is_some_and(|key| key.key == "Escape") {
+                return key_handled(false, false);
+            }
+            with_pane(window, "a keystroke", |pane| key_down(pane, &down))
+        }
         request::Payload::KeyDown(down) => {
             if down.key.as_ref().is_some_and(|key| {
                 key.key == "Escape"
@@ -564,7 +571,7 @@ fn route(
                 let payload = if down.canvas_target.is_some() {
                     response::Payload::CanvasKeyHandled(proto::CanvasKeyHandled { to_view: false })
                 } else {
-                    response::Payload::KeyHandled(proto::KeyHandled { to_pane: false })
+                    response::Payload::KeyHandled(proto::KeyHandled::default())
                 };
                 return Response { payload: Some(payload) };
             }
@@ -1996,6 +2003,12 @@ fn equalize_panes(window: WindowId, even: &proto::EqualizePanes) -> Response {
 /// exactly one thing may come of a press: the text a composition produced, or the key
 /// itself, or nothing at all.
 fn key_down(pane: &AttachedPane, down: &proto::KeyDown) -> Response {
+    if down.before_input_method {
+        return match read_key(down.key.as_ref()) {
+            Ok(key) => key_handled(false, pane.input.send_to_type(&key)),
+            Err(refusal) => *refusal,
+        };
+    }
     let to_pane = match composition_outcome(
         down.was_composing,
         down.committed.as_deref(),
@@ -2011,7 +2024,12 @@ fn key_down(pane: &AttachedPane, down: &proto::KeyDown) -> Response {
             Err(refusal) => return *refusal,
         },
     };
-    Response { payload: Some(response::Payload::KeyHandled(proto::KeyHandled { to_pane })) }
+    key_handled(to_pane, false)
+}
+
+fn key_handled(to_pane: bool, to_type: bool) -> Response {
+    let handled = proto::KeyHandled { to_pane, to_type };
+    Response { payload: Some(response::Payload::KeyHandled(handled)) }
 }
 
 fn key_up(pane: &AttachedPane, up: &proto::KeyUp) -> Response {
@@ -2055,7 +2073,8 @@ fn canvas_key(
     let pane = PaneId::new(&target.pane_id);
     // Every key, `[text]` chords included: those are bytes for a terminal, and a canvas has none.
     // A field in the page wants ⌘⌫ and ⌥← to edit its text, as every other macOS field does.
-    let mut to_view = session::canvas_has_keyboard(window, &daemon, &pane);
+    let mut to_view = session::canvas_has_keyboard(window, &daemon, &pane)
+        && !session::keys_held_for_types().takes(&key);
     // Except a URL canvas's own chords, which are no menu's and so arrive here.
     if to_view
         && let Some(action) = session::canvas_navigation::action_for_key(&key)
@@ -2078,8 +2097,13 @@ fn canvas_key(
     }
 }
 
-/// Sends a key to the pane unless the keymap takes it, and says whether the pane got it.
+/// Sends a key to the pane unless the keymap or the pane's type takes it, and says whether the
+/// pane's program got it.
 fn send_key(pane: &AttachedPane, key: Option<&proto::KeyEvent>) -> Result<bool, Box<Response>> {
+    read_key(key).map(|key| pane.input.send(&key))
+}
+
+fn read_key(key: Option<&proto::KeyEvent>) -> Result<KeyEvent, Box<Response>> {
     let Some(key) = key else {
         return Err(Box::new(Response::failure(
             "the core was handed a keystroke with no key in it, so nothing reached the pane. \
@@ -2087,9 +2111,7 @@ fn send_key(pane: &AttachedPane, key: Option<&proto::KeyEvent>) -> Result<bool, 
              recovering from.",
         )));
     };
-    convert::key(key)
-        .map(|key| pane.input.send(&key))
-        .map_err(|reason| Box::new(Response::failure(reason)))
+    convert::key(key).map_err(|reason| Box::new(Response::failure(reason)))
 }
 
 /// A paste, into the pane with the keyboard or the one a held paste named.

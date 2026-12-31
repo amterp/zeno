@@ -17,7 +17,7 @@ use zeno_core::mirror::backend::{
     Progress, ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
 };
 use zeno_core::mirror::{BackendEvent, Restored, Snapshot};
-use zeno_core::pane_type::PaneType;
+use zeno_core::pane_type::{PaneType, TypeFacts, TypeNotice};
 use zeno_daemon_proto::{self as proto, event, input_event, pane_effect};
 
 pub mod messaging;
@@ -286,7 +286,7 @@ fn pane_type(record: &proto::Pane) -> Option<PaneType> {
         .or_else(|| record.content()?.builtin_type())
 }
 
-pub fn pane(record: proto::Pane) -> Pane {
+pub fn pane(mut record: proto::Pane) -> Pane {
     let agent_state = record.agent_state();
     let pane_type = pane_type(&record);
     let adapter = match record.adapter() {
@@ -302,6 +302,7 @@ pub fn pane(record: proto::Pane) -> Pane {
     let program_status = record.program_status_view();
     let state_source = record.state_source().as_str();
     let episodes = Box::new(record.episodes());
+    let type_facts = type_facts(&mut record);
     let facts = record.facts.unwrap_or_default();
     let kind = match record.kind {
         Some(proto::pane::Kind::Canvas(canvas)) => PaneKind::Canvas(canvas_metadata(canvas)),
@@ -384,6 +385,18 @@ pub fn pane(record: proto::Pane) -> Pane {
         program_status,
         decorations: record.decorations.into_iter().map(pane_decoration).collect(),
         tags: record.tags.into_iter().map(|tag| tag.name).collect(),
+        type_facts,
+    }
+}
+
+fn type_facts(record: &mut proto::Pane) -> TypeFacts {
+    TypeFacts {
+        keys: std::mem::take(&mut record.type_keys),
+        notice: record
+            .type_notice
+            .take()
+            .map(|notice| TypeNotice { text: notice.text, fault: notice.fault }),
+        restarts: record.r#type.as_ref().is_some_and(|made_with| !made_with.is_builtin()),
     }
 }
 
@@ -668,6 +681,9 @@ pub fn input(
     let input = match event {
         InputEvent::Key { key, option_as_alt } => {
             input_event::Input::Key(key_event(key, option_as_alt, key_code))
+        }
+        InputEvent::TypeKey { chord } => {
+            input_event::Input::TypeKey(input_event::TypeKey { chord })
         }
         InputEvent::ClearScreen { key, option_as_alt } => {
             input_event::Input::Perform(input_event::Perform {

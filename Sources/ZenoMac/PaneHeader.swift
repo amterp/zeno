@@ -188,6 +188,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   var shownPluginStatus: String? {
     pluginStatus.superview == nil || pluginStatus.isHidden ? nil : pluginStatus.stringValue
   }
+  var pluginStatusColor: NSColor? { pluginStatus.textColor }
   var shownProgress: Double? { progress?.percent }
   var showsProgressFailure: Bool { progress?.failed == true }
   var progressFrames: (track: CGRect, bar: CGRect)? {
@@ -455,7 +456,19 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       layer?.addSublayer(progressTrack)
       layer?.addSublayer(progressBar)
     }
-    if let status = row.agent?.pluginStatus {
+    if let notice = row.typeNotice {
+      pluginStatus.stringValue = notice.text.replacingOccurrences(of: "\n", with: " ")
+      pluginStatus.alignment = .left
+      var color = palette.text
+      if notice.isFault {
+        effectiveAppearance.performAsCurrentDrawingAppearance { color = RGB(NSColor.systemRed) }
+      }
+      pluginStatus.textColor =
+        color.pushed(
+          toward: palette.text, until: ChromePalette.minimumContrast, on: [fill]
+        ).color
+      addSubview(pluginStatus)
+    } else if let status = row.agent?.pluginStatus {
       pluginStatus.stringValue = status.text
       pluginStatus.alignment = status.hasProgressPercent ? .right : .left
       pluginStatus.textColor = status.legibleColor(
@@ -636,8 +649,9 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     // its text stays put as the number moves. A text-only status takes only the width it needs.
     let hasStatus = pluginStatus.superview != nil
     let statusCarriesProgress =
-      hasStatus && shown?.agent?.pluginStatus?.hasProgressPercent == true
-    let statusBudget = share(of: 0.35)
+      hasStatus && shown?.typeNotice == nil
+      && shown?.agent?.pluginStatus?.hasProgressPercent == true
+    let statusBudget = share(of: shown?.typeNotice == nil ? 0.35 : 0.6)
     let fitting = ceil(pluginStatus.fittingSize.width)
     let textOnlyWidth = min(fitting, statusBudget)
     if hasStatus {

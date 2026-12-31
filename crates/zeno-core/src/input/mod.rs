@@ -1,8 +1,10 @@
 //! What happens when you type: the vocabulary, the precedence, and the route out.
 
 mod bindings;
+mod chord_match;
 mod composition;
 pub mod dropped;
+mod held_keys;
 pub mod image;
 mod image_input;
 mod key;
@@ -17,7 +19,9 @@ mod settings;
 pub use bindings::{
     Action, ArgumentBinding, Bindings, CatalogAction, Chord, ghostty_equivalent, renamed_action,
 };
+pub use chord_match::ChordSet;
 pub use composition::{Outcome as CompositionOutcome, outcome as composition_outcome};
+pub use held_keys::HeldKeys;
 pub use image_input::{ImageCancellation, ImageInput, ImagePasteError, ImageUpload};
 pub use key::Key;
 pub use key_event::{KeyAction, KeyEvent, Modifiers};

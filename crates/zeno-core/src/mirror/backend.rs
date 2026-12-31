@@ -169,6 +169,7 @@ pub struct Pane {
     pub decorations: Vec<PaneDecoration>,
     /// The names plugins marked it with, for their filters.
     pub tags: Vec<String>,
+    pub type_facts: crate::pane_type::TypeFacts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

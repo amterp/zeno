@@ -1180,9 +1180,20 @@ floats, and the agent list gives each a row under no tab.
 ## Input precedence
 
 A keystroke resolves in fixed order: first the Zeno keymap - if the chord is bound to an action, dispatch it and
-stop; otherwise it is reported, with full fidelity, toward the focused pane via the control plane. The wheel is the
-exception: it goes to the surface and to the daemon both (see data plane). The keymap is data in the config file, not
-code.
+stop; then the keys the focused pane's type declares; otherwise it is reported, with full fidelity, toward the focused
+pane via the control plane. The wheel is the exception: it goes to the surface and to the daemon both (see data
+plane). The keymap is data in the config file, not code.
+
+**The core compares a key with a type's keys, so a key nobody declared costs one lookup and no message.** The daemon
+puts the chords in the pane's record, and again when the type's code loads anew. A chord's letter is the key the
+person's layout marks with it, as Dvorak's `cmd+j` is where a US keyboard has `c`. A layout that types no such
+character, as Cyrillic does, falls back to the key's position. The shell asks before the input method sees the key,
+since `opt+e` would otherwise begin an accent, and asks nothing while text is being composed.
+
+A declared key is the type's from its press to its release, through repeats, a move of the keyboard and a reload. The
+daemon hands the chord to the type's code and nothing to the pane's program, also when that code has failed. Only
+when no plugin provides the type does the pane declare no keys, and they reach the program again. `zeno pane send`, a
+paste, composed text and the line that wakes an agent are not keys a person pressed, and pass the type by.
 
 ### Clipboard images
 

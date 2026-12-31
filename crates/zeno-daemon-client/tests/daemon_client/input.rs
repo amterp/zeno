@@ -101,7 +101,7 @@ fn only_input_that_should_paint_arms_the_painting_watchdog() {
     }
 
     let settings = PaneInputSettings::default();
-    let terminal = PaneInput::new(plain.clone(), sink.clone(), &settings);
+    let terminal = PaneInput::new(plain.clone(), sink.clone(), &settings, Arc::default());
     let comma = KeyEvent {
         modifiers: Modifiers::SUPER,
         text: ",".into(),
@@ -161,7 +161,7 @@ fn only_input_that_should_paint_arms_the_painting_watchdog() {
     terminal.paste("confirmed\nmultiline", true);
     expect_write(&plain, before_paste_ns);
 
-    let terminal = PaneInput::new(kitty.clone(), sink, &settings);
+    let terminal = PaneInput::new(kitty.clone(), sink, &settings, Arc::default());
     assert!(terminal.send(&KeyEvent { action: KeyAction::Release, ..comma.clone() }));
     // A program that asked for kitty keys is sent this, and may have nothing bound to it.
     assert!(terminal.send(&comma));

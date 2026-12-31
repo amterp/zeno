@@ -393,6 +393,12 @@ fn roster_pane(pane: &RosterPane, tab_press: u32, pane_press: u32) -> proto::Ros
         helper_order: u32::try_from(pane.helper_order).unwrap_or_default(),
         helpers_open: pane.helpers_open,
         zoom_selected: pane.zoom_selected,
+        has_type_keys: pane.has_type_keys,
+        type_notice: pane
+            .type_notice
+            .as_ref()
+            .map(|notice| proto::TypeNotice { text: notice.text.clone(), fault: notice.fault }),
+        type_restarts: pane.type_restarts,
     }
 }
 

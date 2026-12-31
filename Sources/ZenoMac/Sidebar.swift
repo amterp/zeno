@@ -99,6 +99,14 @@ public struct Roster: Equatable {
     public let zoomSelected: Bool
     public let showInSidebar: Bool
 
+    /// Whether its type takes keys before its program does, which is asked before an input method
+    /// sees one.
+    public let hasTypeKeys: Bool
+    public let typeNotice: TypeNotice?
+
+    /// Whether its type can be started again. What shows the two menu items that do it.
+    public let typeRestarts: Bool
+
     public init(
       key: PaneKey, place: Int = 0, tabPress: Int = 0, press: Int = 0, label: String,
       subtitle: String = "", givenName: String = "", onScreen: Bool, compactable: Bool = false,
@@ -108,7 +116,8 @@ public struct Roster: Equatable {
       parent: String = "", under: String = "", helperOrder: UInt32 = 0, helpersOpen: Bool = false,
       canvas: CanvasInfo? = nil,
       conversationBody: ConversationGroup? = nil, isRows: Bool = false, color: String = "",
-      floatingMinimized: Bool? = nil, zoomSelected: Bool = false, showInSidebar: Bool = true
+      floatingMinimized: Bool? = nil, zoomSelected: Bool = false, showInSidebar: Bool = true,
+      hasTypeKeys: Bool = false, typeNotice: TypeNotice? = nil, typeRestarts: Bool = false
     ) {
       self.key = key
       self.place = place
@@ -138,6 +147,9 @@ public struct Roster: Equatable {
       self.floatingMinimized = floatingMinimized
       self.zoomSelected = zoomSelected
       self.showInSidebar = showInSidebar
+      self.hasTypeKeys = hasTypeKeys
+      self.typeNotice = typeNotice
+      self.typeRestarts = typeRestarts
     }
   }
 
@@ -652,6 +664,9 @@ public enum SidebarModel {
     /// passing changes the row's value and is redrawn exactly when it shows something different.
     public var stateLine = ""
 
+    /// What the pane's type says, which its header shows.
+    public var typeNotice: TypeNotice?
+
     /// Whether this pane runs a detected (or unreadable) agent. A terminal pane without one leaves
     /// an unknown state unsaid rather than showing `Unknown`.
     public var hasAgent = false
@@ -987,6 +1002,7 @@ public enum SidebarModel {
     row.title = pane.subtitle
     row.paneColor = pane.color
     row.zoomSelected = pane.zoomSelected
+    row.typeNotice = pane.typeNotice
     return row
   }
 
@@ -1310,6 +1326,7 @@ public enum SidebarModel {
     }
     if !row.directory.isEmpty { lines.append(abbreviated(row.directory, home: row.home)) }
     if let machine = row.machine { lines.append("on \(machine.daemon)") }
+    if let notice = row.typeNotice { lines.append(notice.text) }
     guard let agent = row.agent else {
       if !row.stateLine.isEmpty { lines.append(row.stateLine) }
       return lines.joined(separator: "\n")

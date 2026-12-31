@@ -285,6 +285,12 @@ pub struct RosterPane {
     /// rather than only as pills on it. The window's to decide, like a tab's fold.
     pub helpers_open: bool,
     pub zoom_selected: bool,
+    /// Whether its type takes keys before its program, so that the window asks before an input
+    /// method sees one.
+    pub has_type_keys: bool,
+    pub type_notice: Option<crate::pane_type::TypeNotice>,
+    /// What the menu items that start its type again are shown on.
+    pub type_restarts: bool,
 }
 
 fn roster_kind(pane: &Pane) -> PaneKind<crate::canvas::CanvasInfo> {
@@ -954,6 +960,9 @@ fn pane_row(daemon: &DaemonId, pane: &Pane, place_in_tab: usize, on_screen: bool
         helper_order: 0,
         helpers_open: false,
         zoom_selected: false,
+        has_type_keys: !pane.type_facts.keys.is_empty(),
+        type_notice: pane.type_facts.notice.clone(),
+        type_restarts: pane.type_facts.restarts,
     }
 }
 

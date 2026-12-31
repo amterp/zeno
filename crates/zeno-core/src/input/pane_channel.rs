@@ -16,6 +16,9 @@ pub enum InputEvent {
     /// modifiers and text, and the setting beside it so the daemon's encoder applies the same
     /// one.
     Key { key: KeyEvent, option_as_alt: OptionAsAlt },
+    /// A key the pane's type takes, pressed or repeated, as the type declares it. The daemon
+    /// tells the type and writes nothing to the program.
+    TypeKey { chord: String },
     /// A paste. The daemon fences it when the program asked for bracketed paste, and holds one
     /// that would run several lines as typed until somebody confirms it; `confirmed` is that
     /// confirmation.

@@ -1132,3 +1132,27 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
       "width \(width)")
   }
 }
+
+@Test("what a pane's type says takes a plugin status's place, whole on hover, red when broken")
+@MainActor func aTypesNotice() {
+  let fault = "No plugin provides the pane type files.browser."
+  var row = testHeaderRow("p1", decorations: [pluginStatus60])
+  row.typeNotice = TypeNotice(text: fault, isFault: true)
+  let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 900, height: 24))
+  header.show(row)
+  header.layout()
+  #expect(header.shownPluginStatus == fault)
+  #expect(header.toolTip?.contains(fault) == true)
+  let broken = header.pluginStatusColor
+
+  row.typeNotice = TypeNotice(text: "Saved\nnotes.md", isFault: false)
+  header.show(row)
+  header.layout()
+  #expect(header.shownPluginStatus == "Saved notes.md", "one line")
+  #expect(header.pluginStatusColor != broken)
+
+  row.typeNotice = nil
+  header.show(row)
+  header.layout()
+  #expect(header.shownPluginStatus == "Deploy")
+}

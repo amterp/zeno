@@ -64,6 +64,7 @@ final class PaneHeaders {
 
   private func refresh(_ key: PaneKey, notifying: Bool) {
     guard let chrome = chrome(key) else { return }
+    chrome.terminal?.typeTakesKeys = panes[key]?.pane.hasTypeKeys ?? false
     guard let held = panes[key] else {
       chrome.apply(header: nil)
       return

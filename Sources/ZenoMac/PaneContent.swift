@@ -34,6 +34,14 @@ extension PaneContent {
       quickTerminal: quickTerminal)
   }
 
+  /// Offers a press or a repeat to the pane's type, before an input method sees it, and says
+  /// whether the type took it.
+  func typeTakes(_ event: NSEvent, quickTerminal: UInt64? = nil) -> Bool {
+    Core.offerToType(
+      event.zenoKeyEvent(action: event.isARepeat ? "repeated" : "press", isComposing: false),
+      quickTerminal: quickTerminal)
+  }
+
   func routeKeyUp(_ event: NSEvent, isComposing: Bool, quickTerminal: UInt64? = nil) {
     Core.send(
       keyUp: event.zenoKeyEvent(

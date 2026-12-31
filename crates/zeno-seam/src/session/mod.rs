@@ -23,7 +23,7 @@ use zeno_core::config::Config;
 use zeno_core::daemon_settings::DaemonSettings;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
-use zeno_core::input::{ImageInput, InputSink, PaneInput};
+use zeno_core::input::{HeldKeys, ImageInput, InputSink, PaneInput};
 use zeno_core::intent::{BackendChannel, BackendIntent, NewPane, PanePlacement, Refusal};
 use zeno_core::link_latency::LinkLatency;
 use zeno_core::message_groups::MessageGroup;
@@ -298,6 +298,13 @@ pub(crate) fn set_tab_holders(record: &str, arrangement: &str, socket: &str) {
     session.windows[first].name = holding.register(arrangement);
     session.holding = holding;
     session.boxes = conversation::Boxes::restore(record, arrangement);
+}
+
+/// One for the process, since every window's panes are typed into from the same keyboard.
+static KEYS_HELD_FOR_TYPES: LazyLock<Arc<HeldKeys>> = LazyLock::new(Arc::default);
+
+pub(crate) fn keys_held_for_types() -> &'static HeldKeys {
+    &KEYS_HELD_FOR_TYPES
 }
 
 /// Everything one attached pane needs to be typed into.
@@ -1019,17 +1026,34 @@ impl Session {
             )
         })?;
 
-        self.panes.entry(daemon.clone()).or_default().insert(
-            pane.clone(),
-            Arc::new(AttachedPane {
-                input: PaneInput::new(pane.clone(), sink, &pane_input()),
-                link: Arc::new(link),
-            }),
-        );
+        let held = Arc::clone(&KEYS_HELD_FOR_TYPES);
+        let input = PaneInput::new(pane.clone(), sink, &pane_input(), held);
+        input.set_type_keys(&self.type_keys(daemon, pane));
+        self.panes
+            .entry(daemon.clone())
+            .or_default()
+            .insert(pane.clone(), Arc::new(AttachedPane { input, link: Arc::new(link) }));
         // The socket is bound and the shell has not been told about it yet, so this is the
         // earliest moment the wait for a bridge can be said to have started.
         watchdog::opened(PaneKey::new(daemon, pane));
         Ok(())
+    }
+
+    /// The chords a pane's type takes, as its daemon last said.
+    fn type_keys(&self, daemon: &DaemonId, pane: &PaneId) -> Vec<String> {
+        let Some(backend) = self.backends.get(daemon) else { return Vec::new() };
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        mirror.pane(pane).map(|pane| pane.type_facts.keys.clone()).unwrap_or_default()
+    }
+
+    /// Gives the panes of `daemon` that somebody can type into the keys their types now take:
+    /// `only` that one, or all of them.
+    fn settle_type_keys(&self, daemon: &DaemonId, only: Option<&PaneId>) {
+        for (pane, attached) in self.panes.get(daemon).into_iter().flatten() {
+            if only.is_none_or(|only| only == pane) {
+                attached.input.set_type_keys(&self.type_keys(daemon, pane));
+            }
+        }
     }
 
     fn channel(&self, daemon: &DaemonId, pane: &PaneId) -> Option<&Arc<AttachedPane>> {

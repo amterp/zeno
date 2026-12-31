@@ -361,17 +361,29 @@ public enum Core {
     down.wasComposing = wasComposing
     if let committed { down.committed = committed }
     down.stillComposing = stillComposing
-    var request = Zeno_Request()
+    return handled(down, quickTerminal: quickTerminal)?.toPane ?? false
+  }
+
+  /// Gives a press to the pane's type if the type takes it, and says whether it did.
+  static func offerToType(_ key: Zeno_KeyEvent, quickTerminal: UInt64? = nil) -> Bool {
+    var down = Zeno_KeyDown()
+    down.key = key
+    down.beforeInputMethod = true
+    return handled(down, quickTerminal: quickTerminal)?.toType ?? false
+  }
+
+  private static func handled(_ down: Zeno_KeyDown, quickTerminal: UInt64?) -> Zeno_KeyHandled? {
     let answer: Zeno_Response.OneOf_Payload?
     if let quickTerminal {
       answer = quickTerminalInput(.keyDown(down), presentation: quickTerminal)
     } else {
+      var request = Zeno_Request()
       request.keyDown = down
       // A chord the core dispatches is the person's gesture, so the press carries it.
       answer = invoked(by: .keyboard) { send(request) }
     }
-    guard case .keyHandled(let handled) = answer else { return false }
-    return handled.toPane
+    guard case .keyHandled(let handled) = answer else { return nil }
+    return handled
   }
 
   static func send(keyUp key: Zeno_KeyEvent, quickTerminal: UInt64? = nil) {

@@ -640,7 +640,7 @@ fn canvas_changed(before: &Pane, now: &Pane, new_run: bool) -> Option<Change> {
     })
 }
 
-/// Whether a change affects a pane's labels in the roster or its menu actions.
+/// Whether a change affects a pane's labels in the roster, its menu actions or its type's keys.
 fn label_change(before: &Pane, now: &Pane) -> Option<Change> {
     fn canvas_caption(pane: &Pane) -> Option<(crate::canvas::CanvasKind, &str)> {
         pane.kind.canvas().map(|canvas| (canvas.info.kind, canvas.info.title.as_str()))
@@ -658,6 +658,7 @@ fn label_change(before: &Pane, now: &Pane) -> Option<Change> {
         || before.window_float_rev != now.window_float_rev
         || before.name != now.name
         || before.callsign != now.callsign
+        || before.type_facts != now.type_facts
     {
         Some(Change::PaneRelabelled(now.id.clone()))
     } else if before.title != now.title && now.agent.is_some() {

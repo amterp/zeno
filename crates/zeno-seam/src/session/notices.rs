@@ -120,6 +120,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         Notice::ProcessesReplaced { .. } => cancel_all_images(daemon),
         Notice::CopiesChanged(copies) => return crate::copies::changed(&copies),
         Notice::Bootstrapped { changes, unreadable } => {
+            poison::lock(&SESSION, "session").settle_type_keys(daemon, None);
             announce_bootstrap(daemon, changes, unreadable);
             super::daemon_overlays::connected(daemon);
             release_closed_forwards(daemon, None);
@@ -133,6 +134,9 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             return workspace_sync::heard(daemon, false);
         }
         Notice::Changed(change) => {
+            if let Change::PaneRelabelled(pane) = &change {
+                poison::lock(&SESSION, "session").settle_type_keys(daemon, Some(pane));
+            }
             if matches!(change, Change::PaneRelabelled(_) | Change::PaneRemoved { .. }) {
                 let session = poison::lock(&SESSION, "session");
                 if super::window_floats::unsettled(&session) {
