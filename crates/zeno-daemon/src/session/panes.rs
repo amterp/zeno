@@ -28,7 +28,7 @@ use crate::control::Outbox;
 use crate::messages::LOOK_AGAIN;
 use crate::pane::{CloseAfterTurn, Pane, PaneBody, Process, Turns, Watching};
 use crate::pane_screen::PaneScreen;
-use crate::pane_types::{TypeIdentity, Types, is_same_code};
+use crate::pane_types::{STILL_LOADING, TypeIdentity, Types, is_same_code};
 use crate::pane_view::{View, ViewOf};
 use crate::persist;
 use crate::plugins::PluginClock;
@@ -1745,6 +1745,9 @@ impl Session {
             return Reply::not_there(format!("no pane {pane} on this daemon"));
         };
         let held = &self.panes[index];
+        if held.view.as_ref().is_some_and(|view| self.types.awaits(view.identity())) {
+            return Reply::refused(STILL_LOADING);
+        }
         let runs = held.view.as_ref().zip(held.record.content()).is_some_and(|(view, content)| {
             !matches!(self.types.code_for(view.identity(), content), Ok(None))
         });

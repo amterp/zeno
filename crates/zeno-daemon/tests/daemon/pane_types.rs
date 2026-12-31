@@ -8,7 +8,7 @@ use proto::Outcome;
 use proto::input_event::{self, Input as Event};
 use proto::pane_request::{self, Create};
 use proto::session_request;
-use zeno_harness::{Input, LUA_TERMINAL, TEST_TYPES, write_script};
+use zeno_harness::{Input, LUA_TERMINAL, TEST_TYPES, until_some, write_script};
 
 use crate::persistence::{record, state_file, stop, until_restored, until_saved};
 use crate::reopen::{close, reopened};
@@ -777,7 +777,10 @@ fn a_type_with_nothing_to_start_is_refused_and_forgets_nothing() {
     daemon.restart();
     let mut control = daemon.connect();
     until_restored(&mut control, 2);
-    let why = restart_type(&mut control, "keys", true, Outcome::Refused);
+    let why = until_some("the plugins to have loaded", || {
+        let why = restart_type(&mut control, "keys", true, Outcome::Refused);
+        (!why.contains("still loading")).then_some(why)
+    });
     assert!(why.contains("No plugin provides"), "{why}");
     stop(&mut daemon, &mut control);
 

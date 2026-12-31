@@ -65,6 +65,8 @@ impl PaneType {
     }
 }
 
+pub(crate) const STILL_LOADING: &str = "The plugins are still loading. Try again in a moment.";
+
 /// Every type this daemon knows.
 #[derive(Debug)]
 pub(crate) struct Types {
@@ -159,10 +161,7 @@ impl Types {
             return known.broken.clone();
         }
         let refused = self.refused.get(name).map(|unread| unread.why.clone());
-        refused.or_else(|| {
-            (!self.listed && name.contains('.'))
-                .then(|| "The plugins are still loading. Try again in a moment.".to_string())
-        })
+        refused.or_else(|| (!self.listed && name.contains('.')).then(|| STILL_LOADING.to_string()))
     }
 
     fn known(&self) -> impl Iterator<Item = &PaneType> {
