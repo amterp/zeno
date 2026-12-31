@@ -12,6 +12,7 @@
 
 use std::collections::HashSet;
 use std::io;
+use std::ops::Deref;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::process::Child;
@@ -34,6 +35,7 @@ use crate::hold::{Hold, Leaving};
 use crate::input::Receipt;
 use crate::kill::{group_in_session, kill_groups, kill_unowned_group};
 use crate::messages::Block;
+use crate::pane_screen::PaneScreen;
 use crate::persist::Persister;
 use crate::process;
 use crate::program_resume;
@@ -46,7 +48,7 @@ use crate::scrollback_save;
 use crate::session::Turn;
 use crate::session_name::SessionName;
 use crate::settle::{self, Round, Unwritten};
-use crate::stream::{self, Bridge, Refusal, Written};
+use crate::stream::{self, Bridge, Refusal};
 use crate::unread::{self, Unread};
 use crate::writer::{self, Admitted, Discards, Encoding, Input, OwnedKey, Stamped, Writer};
 
@@ -71,9 +73,6 @@ struct Killing {
     outstanding: Mutex<usize>,
     done: Condvar,
 }
-
-/// How many times this daemon has resized a pane, which orders its panes by their last resize.
-static RESIZES: AtomicU64 = AtomicU64::new(0);
 
 static KILLING: Killing = Killing { outstanding: Mutex::new(0), done: Condvar::new() };
 
@@ -210,35 +209,21 @@ pub(crate) struct PromptInput {
     agent: Option<(u32, u64)>,
 }
 
-/// What a pane's threads and the daemon's connections share.
+/// What the threads of a pane that runs a program and the daemon's connections share: its screen,
+/// which it dereferences to, and everything that follows from there being a program.
 #[derive(Debug)]
 pub(crate) struct PaneIo {
-    pub(crate) serial: u64,
+    screen: Arc<PaneScreen>,
     master: Arc<OwnedFd>,
-    /// The pane's lock: its terminal, and where its output stands.
-    screen: Mutex<Screen>,
-    /// The pane's size ([`Grid::to_bits`]), written under the pane's lock and read without it,
-    /// so that nothing holding the session lock waits on a pane's.
-    grid: AtomicU64,
-    /// When the pane was last resized, as its place among the daemon's resizes ([`RESIZES`]).
-    /// Zero for a pane still at the size it was made with.
-    resized: AtomicU64,
     /// The pane's modes as the writer encodes against them, refreshed under the pane's lock.
     encoding: Arc<Mutex<Encoding>>,
     input: Mutex<InputQueue>,
     first_prompt_held: AtomicBool,
     /// What the writer is to leave unwritten of what is queued, and what not to queue.
     discards: Arc<Discards>,
-    /// Set when the session forgets the pane, under the session's lock, before anything else of
-    /// the pane is let go: after it, the pane's name may belong to another pane.
-    closed: AtomicBool,
     /// Set when the manifests this pane's agent is detected by have changed, for its reader to
     /// start detection over on its next tick.
     reset_detection: AtomicBool,
-    /// Wakes the reader waiting for its bridge's credit.
-    flow: Flow,
-    /// Told when the pane's size changes, which a restart keeps. None in tests of a lone pane.
-    persister: Option<Arc<Persister>>,
     /// Writes the pane's scrollback to disk. None in tests of a lone pane.
     scrollback: Option<Arc<Saver>>,
     /// The screen's content count when its scrollback was last saved, and the store's count of
@@ -436,41 +421,11 @@ fn marked(mark: &AtomicU64) -> Option<Duration> {
     mark.load(Ordering::Relaxed).checked_sub(1).map(Duration::from_millis)
 }
 
-/// A count of changes to a pane's bridge - attached, detached, credited, closed - that a reader
-/// waiting for credit sleeps on. Its own lock, apart from the pane's, so the reader waits holding
-/// neither.
-#[derive(Debug, Default)]
-struct Flow {
-    changes: Mutex<u64>,
-    changed: Condvar,
-}
+impl Deref for PaneIo {
+    type Target = PaneScreen;
 
-impl Flow {
-    fn seen(&self) -> u64 {
-        *poison::lock(&self.changes, "daemon.pane.flow")
-    }
-
-    fn change(&self) {
-        *poison::lock(&self.changes, "daemon.pane.flow") += 1;
-        self.changed.notify_all();
-    }
-
-    /// Sleeps until something changes after `seen`, or `deadline`. False at the deadline.
-    fn wait(&self, seen: u64, deadline: Moment) -> bool {
-        let _away = settle::away();
-        let mut changes = poison::lock(&self.changes, "daemon.pane.flow");
-        while *changes == seen {
-            let left = deadline.saturating_duration_since(clock::now());
-            if left.is_zero() {
-                return false;
-            }
-            changes = self
-                .changed
-                .wait_timeout(changes, clock::nap(left))
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .0;
-        }
-        true
+    fn deref(&self) -> &PaneScreen {
+        &self.screen
     }
 }
 
@@ -559,7 +514,7 @@ impl PaneIo {
                 return None;
             }
             *on_disk = Some(holds);
-            let grid = Grid::from_bits(self.grid.load(Ordering::Relaxed));
+            let grid = self.grid();
             Saved { cols: grid.cols, rows: grid.rows, text: screen.history_text() }
         };
         let read = began.elapsed();
@@ -574,21 +529,13 @@ impl PaneIo {
         Some((saved, read))
     }
 
-    pub(crate) fn screen(&self) -> MutexGuard<'_, Screen> {
-        poison::lock(&self.screen, "daemon.pane.screen")
-    }
-
     pub(crate) fn bracketed_paste(&self) -> bool {
         self.screen().terminal().mode(zeno_vt::Mode::BRACKETED_PASTE)
     }
 
-    pub(crate) fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::Acquire)
-    }
-
     pub(crate) fn mark_closed(&self) {
         let _written = self.written_input();
-        self.closed.store(true, Ordering::Release);
+        self.set_closed();
     }
 
     pub(crate) fn reset_detection(&self) {
@@ -952,33 +899,13 @@ impl PaneIo {
         }
     }
 
-    pub(crate) fn grid(&self) -> Grid {
-        Grid::from_bits(self.grid.load(Ordering::Acquire))
-    }
-
-    /// Larger for the pane resized more recently, and zero for one never resized.
-    pub(crate) fn resized(&self) -> u64 {
-        self.resized.load(Ordering::Relaxed)
-    }
-
     /// Applies what the app last said to the pane's terminal, unless it has something newer.
     pub(crate) fn settle(&self, settled: &Settled) {
-        let Some(settling) = self.screen().settle(settled) else { return };
+        let Some(settling) = self.settle_screen(settled) else { return };
         poison::lock(&self.encoding, "daemon.pane.encoding")
             .set_scroll_multiplier(settled.scroll_multiplier);
         if let Some(report) = settling.report {
             self.queue(Input::Reply(report.to_vec()));
-        }
-        if let Err(error) = settling.scrollback {
-            log::warn(
-                "daemon.pane.scrollback_unchanged",
-                fields! {
-                    "serial" => self.serial,
-                    "error" => error,
-                    "impact" => "this pane keeps the history limit it had; new panes get the \
-                                 new one",
-                },
-            );
         }
     }
 
@@ -1076,24 +1003,6 @@ impl PaneIo {
         self.directories_said.load(Ordering::Acquire)
     }
 
-    /// Waits for the pane's bridge to have room for more output, for at most `grace`, holding no
-    /// lock while it waits. Returns at once with no bridge attached, or one already behind; past
-    /// the grace the output goes on, and the bridge falls behind.
-    ///
-    /// This is what lets a burst reach a surface that keeps up whole, as Ghostty's own reader
-    /// waits for its parser: the program is slowed to the bridge's pace instead of the bridge
-    /// missing output. A bridge that has stopped reading holds the program only for the grace.
-    fn wait_for_room(&self, grace: Duration) {
-        let deadline = clock::now() + grace;
-        loop {
-            // Read before looking, so a change between the look and the sleep ends the sleep.
-            let seen = self.flow.seen();
-            if !self.screen().bridge_is_full() || !self.flow.wait(seen, deadline) {
-                return;
-            }
-        }
-    }
-
     /// Output for the pane, from its program or on its behalf: to its bridge and its terminal,
     /// then the modes it left read out for the writer.
     /// `progress` is an OSC 9 payload that arrived in `bytes`.
@@ -1172,39 +1081,7 @@ impl PaneIo {
         grid: Option<Grid>,
         takeover: bool,
     ) -> Result<(), Refusal> {
-        let mut screen = self.screen();
-        // Checked under the pane's lock, which the hang-up takes after setting the flag: a
-        // bridge either sees the pane closed here, or is registered in time to be detached.
-        if self.is_closed() {
-            return Err(
-                bridge.refused(proto::AttachRefusal::PaneClosed, "the pane has closed".to_string())
-            );
-        }
-        if let Some(grid) = grid.filter(|&grid| grid != self.grid()) {
-            self.resize_locked(&mut screen, grid);
-        }
-        let attached = screen.attach(bridge, takeover);
-        drop(screen);
-        self.flow.change();
-        attached
-    }
-
-    pub(crate) fn detach(&self, bridge: u64) {
-        self.screen().detach(bridge);
-        self.flow.change();
-    }
-
-    pub(crate) fn acknowledge(&self, bridge: u64, bytes: u64) {
-        self.screen().acknowledge(bridge, bytes);
-        self.flow.change();
-    }
-
-    /// Tells the pane's bridge why the pane is going, and lets go of it. What is returned says
-    /// when the bridge has been told, for a daemon about to exit.
-    pub(crate) fn close(&self, reason: proto::DetachReason) -> Option<Written> {
-        let written = self.screen().close(reason);
-        self.flow.change();
-        written
+        self.attach_bridge(bridge, grid, takeover, |screen, grid| self.resize_program(screen, grid))
     }
 
     /// Refuses new input once the barrier is queued, so every accepted write drains before
@@ -1294,37 +1171,13 @@ impl PaneIo {
             return;
         }
         if grid != self.grid() {
-            self.resize_locked(&mut screen, grid);
+            self.resize_program(&mut screen, grid);
         }
     }
 
-    fn resize_locked(&self, screen: &mut Screen, grid: Grid) {
+    fn resize_program(&self, screen: &mut Screen, grid: Grid) {
         poison::lock(&self.encoding, "daemon.pane.encoding").resize(grid);
-        let resized = pty::set_size(self.master.as_fd(), grid)
-            .map_err(|error| error.to_string())
-            .and_then(|()| screen.resize(grid).map_err(|error| error.to_string()));
-        match resized {
-            Ok(()) => {
-                self.grid.store(grid.to_bits(), Ordering::Release);
-                self.resized.store(RESIZES.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
-                // A size is no event, so nothing else would tell the persister. Its lock is
-                // taken last by everything that takes it, so taking it under the pane's is safe.
-                if let Some(persister) = &self.persister {
-                    persister.changed();
-                }
-            }
-            Err(error) => {
-                log::warn(
-                    "daemon.pane.not_resized",
-                    fields! {
-                        "serial" => self.serial,
-                        "error" => error,
-                        "impact" => "the pane's program and its surface may disagree about its size \
-                                     until the next resize",
-                    },
-                );
-            }
-        }
+        self.resize_locked(screen, grid, || pty::set_size(self.master.as_fd(), grid));
     }
 
     /// Sends what a write to the pane's terminal asked for where it goes: answers to the
@@ -1714,20 +1567,15 @@ impl Pane {
         let scrollback_saved = watching
             .scrollback_is_saved
             .then(|| (screen.content_seq(), watching.scrollback.store().switched()));
+        let screen = PaneScreen::new(serial, screen, grid, Some(Arc::clone(watching.persister)));
         let io = Arc::new(PaneIo {
-            serial,
+            screen: Arc::new(screen),
             master: Arc::clone(&master),
-            screen: Mutex::new(screen),
-            grid: AtomicU64::new(grid.to_bits()),
-            resized: AtomicU64::new(0),
             encoding: Arc::clone(&encoding),
             input: Mutex::new(InputQueue { sender: input, held_for_handoff: false }),
             first_prompt_held: AtomicBool::new(false),
             discards: Arc::clone(&discards),
-            closed: AtomicBool::new(false),
             reset_detection: AtomicBool::new(false),
-            flow: Flow::default(),
-            persister: Some(Arc::clone(watching.persister)),
             scrollback: Some(Arc::clone(watching.scrollback)),
             scrollback_saved: Mutex::new(scrollback_saved),
             hold,
@@ -2841,19 +2689,13 @@ impl PaneIo {
         let encoding = Encoding::new(screen.terminal(), grid).expect("encoders");
         let (input, _) = writer::queue();
         Arc::new(PaneIo {
-            serial,
+            screen: Arc::new(PaneScreen::new(serial, screen, grid, None)),
             master: Arc::new(master),
-            screen: Mutex::new(screen),
-            grid: AtomicU64::new(grid.to_bits()),
-            resized: AtomicU64::new(0),
             encoding: Arc::new(Mutex::new(encoding)),
             input: Mutex::new(InputQueue { sender: input, held_for_handoff: false }),
             first_prompt_held: AtomicBool::new(false),
             discards: Arc::default(),
-            closed: AtomicBool::new(false),
             reset_detection: AtomicBool::new(false),
-            flow: Flow::default(),
-            persister: None,
             scrollback: None,
             scrollback_saved: Mutex::new(None),
             hold: Hold::new(false).expect("a pipe"),

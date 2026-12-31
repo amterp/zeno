@@ -42,6 +42,7 @@ mod overlays;
 mod own_app;
 mod pane;
 mod pane_ports;
+mod pane_screen;
 mod persist;
 mod plugins;
 mod post_history;
