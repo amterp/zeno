@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
+use zeno_core::file_ref::FileRef;
 use zeno_core::pane_filter::PaneFilter;
 use zeno_core::plugin_action::{ActionMenu, ActionRunOn};
 
@@ -143,6 +144,8 @@ pub enum ParamType {
     Time,
     Pane,
     Enum,
+    /// A [`FileRef`], which names its machine. Only a pane type takes one.
+    File,
 }
 
 const PARAM_TYPES: &str = "string, int, number, bool, duration, time, pane or enum";
@@ -158,6 +161,7 @@ impl ParamType {
             "time" => ParamType::Time,
             "pane" => ParamType::Pane,
             "enum" => ParamType::Enum,
+            "file" => ParamType::File,
             _ => return None,
         })
     }
@@ -172,6 +176,7 @@ impl ParamType {
             ParamType::Time => "time",
             ParamType::Pane => "pane",
             ParamType::Enum => "enum",
+            ParamType::File => "file",
         }
     }
 }
@@ -228,6 +233,7 @@ impl Param {
         refuse_unknown(spec, &known, &what)?;
         let kind = match spec.get("type") {
             Some(Json::String(word)) => ParamType::parse(word)
+                .filter(|kind| *kind != ParamType::File)
                 .ok_or_else(|| format!("{what} has type `{word}`, which is not {PARAM_TYPES}"))?,
             _ => return Err(format!("{what} needs a `type`: {PARAM_TYPES}")),
         };
@@ -338,6 +344,7 @@ impl Param {
                     Err(wrong(&format!("one of {}", self.values.join(", "))))
                 }
             }
+            ParamType::File => Err(wrong("a file, a table with its `daemon` and `path`")),
         }
     }
 
@@ -345,6 +352,7 @@ impl Param {
     /// else must already be the right type.
     fn read_json(&self, given: &Json, clock: &dyn Clock) -> Result<Json, String> {
         let right = match (self.kind, given) {
+            (ParamType::File, _) => return self.fits(given),
             (_, Json::String(text)) => return self.read(text, clock),
             (ParamType::Int, Json::Number(number)) => number.is_i64() || number.is_u64(),
             (ParamType::Number | ParamType::Duration | ParamType::Time, Json::Number(_))
@@ -356,6 +364,82 @@ impl Param {
         } else {
             Err(format!("`{}` takes a {}, and was given {given}", self.name, self.kind.as_str()))
         }
+    }
+}
+
+impl Param {
+    /// `value` as this parameter keeps it, or why it cannot. Unlike what a person types, a value
+    /// from code has to have the type already: `"9"` is no int.
+    pub fn fits(&self, value: &Json) -> Result<Json, String> {
+        if !self.takes_list() {
+            return self.fits_one(value);
+        }
+        match value {
+            Json::Array(items) => {
+                items.iter().map(|item| self.fits_one(item)).collect::<Result<_, _>>()
+            }
+            // An empty Lua table says nothing of which of the two it is.
+            Json::Object(empty) if empty.is_empty() => Ok(Json::Array(Vec::new())),
+            other => Err(format!("`{}` takes a list, and was given {}", self.name, said(other))),
+        }
+    }
+
+    fn fits_one(&self, value: &Json) -> Result<Json, String> {
+        let fitting = match (self.kind, value) {
+            (ParamType::String | ParamType::Pane, Json::String(_))
+            | (ParamType::Number, Json::Number(_))
+            | (ParamType::Bool, Json::Bool(_)) => Some(value.clone()),
+            (ParamType::Int, Json::Number(number)) => whole(number).map(Json::from),
+            (ParamType::Duration | ParamType::Time, Json::Number(number)) => {
+                whole(number).filter(|ms| *ms >= 0).map(Json::from)
+            }
+            (ParamType::Enum, Json::String(word)) => {
+                self.values.contains(word).then(|| value.clone())
+            }
+            (ParamType::File, Json::Object(_)) => FileRef::deserialize(value)
+                .ok()
+                .filter(|file| !file.daemon.is_empty() && file.path.starts_with('/'))
+                .and_then(|file| serde_json::to_value(file).ok()),
+            _ => None,
+        };
+        fitting.ok_or_else(|| {
+            let wanted = match self.kind {
+                ParamType::String => "a string".to_string(),
+                ParamType::Int => "a whole number".to_string(),
+                ParamType::Number => "a number".to_string(),
+                ParamType::Bool => "true or false".to_string(),
+                ParamType::Duration => "a length of time in milliseconds".to_string(),
+                ParamType::Time => "a time in milliseconds since 1970".to_string(),
+                ParamType::Pane => "a pane's id".to_string(),
+                ParamType::Enum => format!("one of {}", self.values.join(", ")),
+                ParamType::File => {
+                    "a file, a table with its `daemon` and an absolute `path`".to_string()
+                }
+            };
+            format!("`{}` takes {wanted}, and was given {}", self.name, said(value))
+        })
+    }
+}
+
+/// A number with nothing after the point, which `4 / 2` gives as a float.
+fn whole(number: &serde_json::Number) -> Option<i64> {
+    /// Past this a float no longer holds every whole number.
+    const EXACT: f64 = 9_007_199_254_740_992.0;
+    number.as_i64().or_else(|| {
+        let float = number.as_f64().filter(|float| float.fract() == 0.0 && float.abs() <= EXACT)?;
+        #[expect(clippy::cast_possible_truncation, reason = "whole and in range")]
+        Some(float as i64)
+    })
+}
+
+/// A value as an error names it. The text of a string is left out, since errors are logged.
+fn said(value: &Json) -> String {
+    match value {
+        Json::Null => "nothing".to_string(),
+        Json::Bool(_) | Json::Number(_) => value.to_string(),
+        Json::String(_) => "a string".to_string(),
+        Json::Array(_) => "a list".to_string(),
+        Json::Object(_) => "a table".to_string(),
     }
 }
 
@@ -877,6 +961,57 @@ mod tests {
 
     fn plugin() -> PluginId {
         PluginId::new("wake").unwrap()
+    }
+
+    fn takes(kind: ParamType) -> Param {
+        Param {
+            name: "it".into(),
+            kind,
+            values: Vec::new(),
+            required: false,
+            default: None,
+            help: String::new(),
+            repeatable: false,
+            variadic: false,
+        }
+    }
+
+    #[test]
+    fn a_value_from_code_has_the_type_already() {
+        let kept = |kind, value: Json| takes(kind).fits(&value);
+        assert_eq!(kept(ParamType::Int, json!(9)), Ok(json!(9)));
+        assert_eq!(kept(ParamType::Int, json!(9.0)), Ok(json!(9)), "what `18 / 2` gives");
+        assert_eq!(
+            kept(ParamType::Int, json!("9")).unwrap_err(),
+            "`it` takes a whole number, and was given a string"
+        );
+        assert!(kept(ParamType::Int, json!(9.5)).is_err());
+        assert!(kept(ParamType::Duration, json!(-1)).is_err());
+        assert!(kept(ParamType::Bool, json!("true")).is_err());
+        let mode = Param { values: vec!["once".into()], ..takes(ParamType::Enum) };
+        assert!(mode.fits(&json!("once")).is_ok());
+        assert!(mode.fits(&json!("daily")).unwrap_err().contains("one of once"));
+        let list = Param { repeatable: true, ..takes(ParamType::Int) };
+        assert_eq!(list.fits(&json!([1, 2.0])), Ok(json!([1, 2])));
+        assert_eq!(list.fits(&json!({})), Ok(json!([])));
+        assert!(list.fits(&json!([1, "2"])).is_err());
+        assert!(list.fits(&json!(1)).unwrap_err().contains("takes a list"));
+    }
+
+    #[test]
+    fn a_file_names_its_machine_and_is_never_typed_text() {
+        let file = takes(ParamType::File);
+        let log = json!({ "daemon": "d1", "machine": "mac", "path": "/log", "size_bytes": 3 });
+        assert_eq!(file.fits(&log), Ok(log.clone()));
+        assert_eq!(file.read_json(&log, &FakeClock::new()), Ok(log));
+        let with_more = json!({ "daemon": "d1", "path": "/log", "name": "log" });
+        let kept = json!({ "daemon": "d1", "machine": "", "path": "/log" });
+        assert_eq!(file.fits(&with_more), Ok(kept), "an entry of a list has more to it");
+        for wrong in
+            [json!("/log"), json!({ "path": "/log" }), json!({ "daemon": "d1", "path": "log" })]
+        {
+            assert!(file.fits(&wrong).is_err(), "{wrong}");
+        }
     }
 
     fn wake() -> CommandSpec {

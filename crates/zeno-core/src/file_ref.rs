@@ -2,22 +2,28 @@
 
 use std::hash::{Hash, Hasher};
 
+use serde::{Deserialize, Serialize};
+
 /// A file or directory on some machine. Two are the same when `daemon` and `path` are, so a file
 /// that grows is still the same one.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FileRef {
     /// The identity of the machine's daemon.
     pub daemon: String,
     /// The machine's name, for showing, and for finding a machine that was rebuilt and has another
     /// identity since.
+    #[serde(default)]
     pub machine: String,
     /// Absolute and normalized.
     pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<FileKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FileKind {
     File,
     Directory,
