@@ -2234,6 +2234,52 @@ fn a_dropped_tab_reorder_matches_the_cli_tab_reorder_verb() {
     until("window-1 to match cli --after", || listed("window-1") == drop_after, String::new);
 }
 
+/// The daemon goes on listing its tabs in the order they were made, so only the window and the
+/// workspace know the order somebody put them in.
+#[test]
+fn reordered_tabs_keep_their_order_when_the_daemon_restarts() {
+    let _turn = quiet_session();
+    let mut daemon = Daemon::start_built();
+    let first = one_window(&daemon, &daemon.zeno_config());
+    for count in 2..=3 {
+        let create = request::Payload::CreateTab(CreateTab::default());
+        assert_ok(&answer(&in_window("window-1", create)));
+        until("the window to list the new tab", || listed("window-1").len() == count, String::new);
+    }
+    let made = listed("window-1");
+    let reordered = [made[2].clone(), made[0].clone(), made[1].clone()];
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab {
+            tab_id: made[2].clone(),
+            before: first,
+            ..MoveTab::default()
+        }),
+    )));
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to record the new order", |workspace| {
+        tabs_of(workspace, "window-1") == reordered
+    });
+    quiet(&mut control);
+    let state = daemon.root().join("daemon.state.json");
+    let saved = || std::fs::read_to_string(&state).unwrap_or_default();
+    until(
+        "the daemon to write every tab down",
+        || made.iter().all(|tab| saved().contains(tab.as_str())),
+        saved,
+    );
+
+    let stop = session(session_request::Request::Stop(session_request::Stop {}));
+    assert_eq!(control.ask(stop).outcome(), daemon_proto::Outcome::Done);
+    daemon.wait_for_exit();
+    daemon.restart();
+
+    until("the window to list its tabs again", || listed("window-1").len() == 3, String::new);
+    let settled = quiet(&mut daemon.connect());
+    assert_eq!(listed("window-1"), reordered, "the window's order");
+    assert_eq!(tabs_of(&settled, "window-1"), reordered, "the daemon's order");
+}
+
 #[test]
 fn a_tab_dropped_from_another_window_lands_at_the_requested_position() {
     let _turn = quiet_session();
