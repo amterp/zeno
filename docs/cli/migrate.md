@@ -1,0 +1,150 @@
+# Migrating between releases
+
+What each release of Zeno broke, and what to do about it, newest first. Zeno is before 1.0: it
+changes its commands, settings, Lua API and daemon API when a better design turns up, and keeps no
+compatibility code. If a script, plugin or setting stopped working after an upgrade, search this
+page for the word it uses:
+
+    zeno docs migrate | grep -n -A 12 'zeno.panes'
+
+`zeno --version` says which release you have. Coming from an older one, read every section above it.
+The guide starts at 0.40.0. For earlier releases, read their notes at
+<https://github.com/amterp/zeno/releases>.
+
+## Unreleased
+
+## 0.40.0
+
+### Fifteen harnesses are no longer recognized
+
+**What changed:** Zeno ships four harnesses: Antigravity, Claude Code, Codex and OpenCode. It
+dropped `amp`, `cline`, `copilot`, `cursor`, `devin`, `droid`, `gemini`, `grok`, `hermes`, `kilo`,
+`kimi`, `kiro`, `maki`, `pi` and `qodercli`.
+
+**Who is affected:** anybody running one of those. Its pane keeps running, but shows as a command
+and has no agent state, so `zeno pane wait --until idle` and a plugin's `harness = "gemini"` no
+longer find an agent there. A harness of your own that `extends` one of them does not load.
+
+**What to do:** save its old manifest as a harness of your own. Running daemons read it within a few
+seconds.
+
+    id=gemini
+    from=https://raw.githubusercontent.com/amterp/zeno/v0.39.2/crates/zeno-detect/manifests
+    mkdir -p ~/.zeno/harnesses/$id
+    curl -fsSL "$from/$id.toml" -o ~/.zeno/harnesses/$id/manifest.toml
+    zeno harness check ~/.zeno/harnesses/$id
+
+For Copilot, `id` is `copilot` and the file to download is `github-copilot.toml`. Zeno no longer
+updates these rules, so they are yours to fix when the program changes its screen (`zeno docs
+harnesses`).
+
+### `zeno msg post --to` no longer posts to a larger group
+
+**What changed:** without `--group`, or `group` in the daemon API's `msg.post`, a post goes to the
+conversation holding exactly you and the people `--to` names, which is made if there is none. It
+used to go to a larger group if that was the only one you shared.
+
+**Who is affected:** scripts, agents and API clients that answer in a group with `--to` alone. The
+others in the group no longer see the post.
+
+**What to do:** name the group. The line that wakes an agent names it too.
+
+    # before: read by everybody in the group `release`
+    zeno msg post --to otter 'The build is green.'
+
+    # after: wakes otter, and everybody in `release` can read it
+    zeno msg post --group release --to otter 'The build is green.'
+
+### `zeno pane close` refuses while a helper is working
+
+**What changed:** closing a pane is refused with `active helpers must finish before closing` while
+one of its helpers, or a helper of theirs, is still working. The refusal names them. `pane:close`
+in Lua and the daemon API's `pane.close` do the same.
+
+**Who is affected:** scripts, plugins and API clients that close an agent's pane without looking at
+its helpers.
+
+**What to do:** choose one of these.
+
+- If the pane runs an agent, close it once the agent and its helpers have finished:
+
+      zeno pane close --pane otter --after-turn
+
+  In Lua that is `pane:close{ after_turn = true }`, with `await = true` to learn whether it was
+  taken, and in the API `after_turn`. The answer says that the close is queued, so the pane may
+  still be open when the next command runs. It is refused for a pane with no agent.
+- Give the helpers to another pane, then close it:
+
+      zeno pane adopt --helpers-of otter --parent heron
+      zeno pane close --pane otter
+
+- Close the helpers first, which ends their work.
+
+### A misspelled filter in a plugin is an error
+
+**What changed:** `zeno.panes`, `zeno.watch_panes` and `zeno.again` raise an error for a
+`state` or `kind` they do not know. They used to match nothing. `state = "unknown"` also no longer
+matches canvases and conversations, which have no state.
+
+**Who is affected:** plugins with a misspelled filter, which fail with a message such as
+"`finished` is not a state a pane can be in", and plugins that found canvases by
+`state = "unknown"`.
+
+**What to do:** use a word the message lists, and find canvases by kind. The error reaches the
+plugin's log when that line runs (`zeno plugin logs`).
+
+    -- before: an empty list
+    zeno.panes{ state = "finished" }
+    -- after
+    zeno.panes{ state = "done" }
+
+    -- before
+    zeno.panes{ state = "unknown" }
+    -- after
+    zeno.panes{ kind = "canvas" }
+
+### A broken pattern in `zeno.link_rule` is an error
+
+**What changed:** a `pattern` that is not a valid regular expression raises an error naming the file
+and line. The rule used to be accepted and never match.
+
+**Who is affected:** a plugin with such a pattern.
+
+**What to do:** run `zeno plugin check` on the plugin, and fix or remove the rule it names.
+
+### `zeno window` counts closed windows instead of listing them
+
+**What changed:** the text of `zeno window` has one line for all closed windows, such as `3 closed
+windows, 5 panes, 1 needs attention`. It no longer lists their tabs and panes under `window-2
+(closed)`.
+
+**Who is affected:** scripts that read that text to find a pane in a closed window.
+
+**What to do:** read `zeno window --json`, which has not changed. `zeno window list --closed` lists
+the windows, and `zeno window --layout` draws their tabs.
+
+### A closed window is forgotten once it holds no tabs
+
+**What changed:** a closed window leaves Zeno's list when its last tab closes. It used to stay for
+good, so its name kept working.
+
+**Who is affected:** scripts that move a tab into a closed window, or reopen it, by a name they
+kept. Both are refused once the window is empty.
+
+**What to do:** open a new window and use the name it prints.
+
+    # before
+    zeno tab move t1w3r07bsd --window window-2
+    # after
+    zeno tab move t1w3r07bsd --window "$(zeno window new)"
+
+### `release_track` keeps an older Zeno from reading `config.toml`
+
+**What changed:** `config.toml` takes `release_track`. Zeno 0.39.2 and earlier do not know it, and
+refuse the whole file.
+
+**Who is affected:** anybody who sets it and shares the file with a Mac on an older Zeno, or goes
+back to one.
+
+**What to do:** upgrade every Mac that reads the file before adding the setting, and remove it
+before going back.

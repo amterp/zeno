@@ -353,16 +353,16 @@ another name. On a machine whose keychain is locked, `ZENO_NOTARY_KEY`, `ZENO_NO
 
 A release is Apple Silicon only. Both `--notarize` and `tools/install-release` check the architecture.
 
-**`./release minor` cuts a nightly release** (or `major`, or `patch`), all of it on this Mac; GitHub only hosts
-the tag and the ZIP. Write `packaging/release-notes/<version>.md` first. Docker has to be running, and the
-keychain has to hold the Developer ID and the `notarytool` profile, with `codesign` allowed to use the
-Developer ID's private key without asking. The script checks all of that before the gate, with a trial
-signature for the last. It bumps the version, updates protocol baselines, runs `./dev`, `./dev --linux` and
-`./dev --contract`, commits, builds and notarizes the app, and checks the signature, notarization and version of
-what is in the ZIP. Only then does it push the commit it built to main and as the tag, upload the ZIP to a draft
-release, download and check that, and publish it as a GitHub prerelease. Last, it downloads the release again with no
-GitHub login, as a stranger would. Run it again after
-an interruption and it picks up where it stopped: the cask in this repository says which release is under way, and
+**`./release minor` cuts a nightly release** (or `major`, or `patch`), all of it on this Mac; GitHub only hosts the
+tag and the ZIP. Write `packaging/release-notes/<version>.md` first, and rename `## Unreleased` in
+`docs/cli/migrate.md` to `## <version>` if it is there. Docker has to be running, and the keychain has to hold the
+Developer ID and the `notarytool` profile, with `codesign` allowed to use the Developer ID's private key without
+asking. The script checks all of that before the gate, with a trial signature for the last. It bumps the version,
+updates protocol baselines, runs `./dev`, `./dev --linux` and `./dev --contract`, commits, builds and notarizes the
+app, and checks the signature, notarization and version of what is in the ZIP. Only then does it push the commit it
+built to main and as the tag, upload the ZIP to a draft release, download and check that, and publish it as a GitHub
+prerelease. Last, it downloads the release again with no GitHub login, as a stranger would. Run it again after an
+interruption and it picks up where it stopped: the cask in this repository says which release is under way, and
 `.build/release-<version>/` holds the ZIP and says which commit was gated and built. Without that record the gate
 runs again. Running the script authorizes the pushes.
 
@@ -610,3 +610,8 @@ regenerates on demand; a normal build does it only when the schema's hash change
 
 - Keep `docs/`, this file, and `README.md` up to date with changes. Don't inflate them needlessly, be judicious.
 - Use Conventional Commits for commits.
+- A breaking change is one that makes somebody change a script, plugin, setting or API client that worked in the last
+  release. Its commit has `!` before the colon of its subject and a `BREAKING CHANGE:` footer saying who has to change
+  what, and adds an entry to `docs/cli/migrate.md` under `## Unreleased`, making that section if a release has renamed
+  the last one. `./release` stops when a commit is marked and the guide has no section for the release (Fencil:
+  `migration-guide-per-release`).
