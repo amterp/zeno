@@ -179,6 +179,48 @@ fn a_config_created_after_startup_takes_effect_on_reload() {
     std::fs::remove_file(&config).unwrap();
 }
 
+/// The names of the person's own plugins that each daemon is told to run.
+fn pushed_plugins() -> Vec<String> {
+    let settings = zeno::testing::daemon_settings().expect("the daemons are told something");
+    settings.plugin_code.plugins.into_iter().map(|plugin| plugin.name).collect()
+}
+
+#[test]
+fn a_persons_plugins_run_without_a_config_file() {
+    let _turn = zeno::testing::fresh_session();
+    let home = zeno_harness::scratch_home("no-config-plugins");
+    let plugin = |name: &str| {
+        let directory = home.join("plugins").join(name);
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("plugin.toml"), format!("name = \"{name}\"\n")).unwrap();
+        std::fs::write(directory.join("init.lua"), "").unwrap();
+    };
+    plugin("before");
+    let opened = answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: home.join("config.toml").to_string_lossy().into_owned(),
+        config_may_be_absent: true,
+        ..Startup::default()
+    })));
+    assert!(is_ok(&opened));
+    assert_eq!(pushed_plugins(), ["before"], "at launch");
+
+    let reload = || {
+        answer(&Request::new(request::Payload::ReloadConfig(zeno::proto::ReloadConfig::default())))
+    };
+    plugin("during");
+    assert!(is_ok(&reload()));
+    assert_eq!(pushed_plugins(), ["before", "during"], "after a reload");
+
+    std::fs::create_dir(home.join("panes")).unwrap();
+    std::fs::write(home.join("panes/clock.lua"), "").unwrap();
+    assert!(is_ok(&reload()));
+    assert!(
+        pushed_plugins().iter().any(|name| name == "user"),
+        "a pane type of the person's own was not read: {:?}",
+        pushed_plugins()
+    );
+}
+
 #[test]
 fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
     use std::sync::Mutex;
