@@ -270,6 +270,19 @@ mod tests {
     }
 
     #[test]
+    fn a_type_that_was_never_read_leaves_a_pane_the_keys_it_came_with() {
+        let identity =
+            |source: &str| TypeIdentity { name: "files.browser".into(), source: source.into() };
+        let broken = |plugin_runs| {
+            Types::builtin().with_plugins(vec![found("files.browser", Err("typo"), plugin_runs)])
+        };
+        let keys = |types: &Types, source| types.keys_for(&identity(source), Content::Shell);
+        assert_eq!(keys(&broken(true), "local"), None);
+        assert_eq!(keys(&broken(true), "package:a/b"), Some(Vec::new()), "another plugin's");
+        assert_eq!(keys(&broken(false), "local"), Some(Vec::new()), "it is turned off");
+    }
+
+    #[test]
     fn a_shell_and_a_page_have_a_type_with_no_code_and_no_arguments() {
         let types = Types::builtin();
         for (name, content) in [("terminal", Content::Shell), ("canvas", Content::Web)] {

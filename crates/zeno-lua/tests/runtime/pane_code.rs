@@ -690,3 +690,23 @@ fn a_pane_that_is_gone_sends_nothing_more() {
     typed.key("cmd+j");
     assert!(typed.bench.host.recorded().submissions.is_empty());
 }
+
+#[test]
+fn the_code_of_a_plugin_that_loads_again_does_nothing_more() {
+    let text = "return { content = 'shell', fields = { a = { type = 'int', default = 0 } },
+           open = function(view) zeno.pane(view.pane):close({ operation = 'opened' }) end,
+           keys = { ['cmd+j'] = function(view) view.fields.a = view.fields.a + 1 end } }";
+    let mut typed = Typed::new(text);
+    let before = typed.bench.runtime.pane_types().unwrap().remove(0).code.unwrap();
+    let opened = || typed.bench.host.recorded().submissions.len();
+    assert_eq!(opened(), 1);
+
+    let again = source(&[("init.lua", "-- changed"), ("panes/it.lua", text)]);
+    typed.bench.load(&[again]);
+    typed.key("cmd+j");
+    assert_eq!(typed.fields(), json!({ "a": 0 }), "the pane waits for the new code");
+    let late = before.start(&typed.pane.id, Arc::new(Recorder::default()));
+    let (args, fields) = (JsonMap::new(), JsonMap::new());
+    late.tell(Told::Open { args, fields, focus: None, size: None });
+    assert_eq!(typed.bench.host.recorded().submissions.len(), 1, "the new code opens it");
+}
