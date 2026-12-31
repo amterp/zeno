@@ -32,7 +32,7 @@ fn overlays_unavailable() -> Rejection {
 /// Everything the runtime asks of whatever it runs inside: a daemon, or a test.
 ///
 /// Methods return at once except for bounded file operations. None calls back into the runtime.
-pub trait Host: Send {
+pub trait Host: Send + Sync {
     /// The panes, groups and machines as they stand, asked for at most once per handler, when it
     /// first reads. Handlers that read before anything changes may be given the same copy.
     fn world(&self) -> Arc<World>;
@@ -363,7 +363,7 @@ impl Clock for FakeClock {
 }
 
 /// Where each plugin's durable state is kept.
-pub trait PluginStore: Send {
+pub trait PluginStore: Send + Sync {
     fn load(&self, plugin: &PluginIdentity) -> Result<Option<Stored>, StoreError>;
     fn save(&self, plugin: &PluginIdentity, stored: &Stored) -> Result<(), StoreError>;
     /// Removes the state of every plugin named `plugin` but those in `keep`, and says whether

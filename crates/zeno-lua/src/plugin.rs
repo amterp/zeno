@@ -107,7 +107,7 @@ pub type Captured = Arc<Mutex<Vec<Logged>>>;
 
 /// What every plugin in one runtime shares.
 pub(crate) struct Env {
-    host: Mutex<Box<dyn Host>>,
+    host: Box<dyn Host>,
     pub(crate) clock: Arc<dyn Clock>,
     limits: Mutex<Limits>,
     captured: Mutex<Option<Captured>>,
@@ -215,7 +215,7 @@ impl Interrupts {
 impl Env {
     pub(crate) fn new(host: Box<dyn Host>, clock: Arc<dyn Clock>, limits: Limits) -> Env {
         Env {
-            host: Mutex::new(host),
+            host,
             clock,
             limits: Mutex::new(limits),
             captured: Mutex::new(None),
@@ -241,8 +241,8 @@ impl Env {
         *poison::lock(&self.limits, "plugin.limits") = limits;
     }
 
-    pub(crate) fn host(&self) -> MutexGuard<'_, Box<dyn Host>> {
-        poison::lock(&self.host, "plugin.host")
+    pub(crate) fn host(&self) -> &dyn Host {
+        &*self.host
     }
 
     pub(crate) fn capture(&self) -> Captured {
@@ -493,7 +493,6 @@ pub(crate) struct State {
     pub(crate) spawn_lines_dropped: u64,
     pub(crate) pid_watches: HashMap<ProcessId, ProcessCallback>,
     next_ticker: u64,
-    pub(crate) kept: Kept,
     /// What every other plugin's store holds, for the limit on all of them together.
     pub(crate) others_bytes: usize,
     /// Set by `schedule` and `unschedule`, whose change is saved when the handler returns.
@@ -528,6 +527,9 @@ pub(crate) struct Shared {
     pub(crate) reads_own_holdings: std::sync::atomic::AtomicBool,
     identity: PluginIdentity,
     pub(crate) overlay_owner: zeno_core::overlay::Owner,
+    /// What the plugin keeps in its store. A thread that needs both locks takes the state's
+    /// first, and neither is held while the store is written to disk.
+    kept: Arc<Mutex<Kept>>,
     state: Mutex<State>,
     /// What the plugin printed, when its prints are collected for a caller and not logged.
     printed: Mutex<Option<String>>,
@@ -542,7 +544,7 @@ impl Shared {
     pub(crate) fn new(
         env: Arc<Env>,
         source: PluginSource,
-        kept: Kept,
+        kept: Arc<Mutex<Kept>>,
         settings: Settled,
         workstation: bool,
     ) -> Shared {
@@ -575,7 +577,6 @@ impl Shared {
             spawn_lines_dropped: 0,
             pid_watches: HashMap::new(),
             next_ticker: 0,
-            kept,
             others_bytes: 0,
             save_now: false,
             timers_before: None,
@@ -611,6 +612,7 @@ impl Shared {
             reads_own_holdings: std::sync::atomic::AtomicBool::new(false),
             identity,
             overlay_owner,
+            kept,
             state: Mutex::new(state),
             printed: Mutex::new(None),
         }
@@ -658,6 +660,10 @@ impl Shared {
 
     pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         poison::lock(&self.state, "plugin.state")
+    }
+
+    pub(crate) fn kept(&self) -> MutexGuard<'_, Kept> {
+        poison::lock(&self.kept, "plugin.store")
     }
 
     pub(crate) fn cancel_exec(&self, id: ExecId) {
@@ -3438,9 +3444,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             // The runtime answers a repeat itself: only a name that is new, or whose last try
             // allows another now, reaches the daemon (section 5.4).
             let calling = {
-                let mut state = this.state();
-                state.counters.intents_called += 1;
-                state.kept.operations().calling(&operation, &call.work, now_ms)
+                this.state().counters.intents_called += 1;
+                this.kept().operations().calling(&operation, &call.work, now_ms)
             };
             let (left, repeat) = match calling {
                 Calling::Reused => {
@@ -3451,9 +3456,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     (apart.called(&operation, call, &refused, now_ms), false)
                 }
                 Calling::Remembered => {
-                    let mut state = this.state();
-                    state.kept.operations_mut().repeated_by(&operation, call.watch);
-                    let Some(known) = state.kept.operations().get(&operation) else {
+                    let mut kept = this.kept();
+                    kept.operations_mut().repeated_by(&operation, call.watch);
+                    let Some(known) = kept.operations().get(&operation) else {
                         return Err(wrong(format!("{what}: the operation was forgotten mid-call")));
                     };
                     (known.clone(), true)
@@ -3474,9 +3479,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                         fields.insert("outcome".to_string(), ending.outcome.as_str().to_string());
                     }
                     this.log(LogLevel::Info, "plugin.intent", fields);
-                    let mut state = this.state();
-                    state.counters.intents_refused += u64::from(called.submission.is_none());
-                    (state.kept.operations_mut().called(&operation, call, &called, now_ms), false)
+                    this.state().counters.intents_refused +=
+                        u64::from(called.submission.is_none());
+                    let mut kept = this.kept();
+                    (kept.operations_mut().called(&operation, call, &called, now_ms), false)
                 }
             };
             // A remembered retry or an immediate refusal may have no ending event to arm it.
@@ -3770,9 +3776,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |_, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
             this.env.host().forget(this.identity(), &operation);
-            let mut state = this.state();
-            if state.kept.operations().get(&operation).is_some() {
-                state.kept.operations_mut().forget(&operation);
+            let mut kept = this.kept();
+            if kept.operations().get(&operation).is_some() {
+                kept.operations_mut().forget(&operation);
             }
             Ok(())
         })?,
@@ -3783,7 +3789,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "intent",
         located(lua, move |lua, (what, operation): (String, Value)| {
             let operation = operation_arg(&what, &operation)?;
-            let remembered = this.state().kept.operations().get(&operation).cloned();
+            let remembered = this.kept().operations().get(&operation).cloned();
             let read = || this.env.host().read(this.identity(), &operation);
             let known = match remembered {
                 Some(known)
@@ -3830,8 +3836,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "store_get",
         located(lua, move |lua, (pane, key): (Option<String>, String)| {
-            let state = this.state();
-            match state.kept.get(pane.as_deref(), &key) {
+            let kept = this.kept();
+            match kept.get(pane.as_deref(), &key) {
                 Some(Json::Null) => Ok(Value::NULL),
                 Some(value) => json_to_lua(lua, value),
                 None => Ok(Value::Nil),
@@ -3844,13 +3850,12 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "store_set",
         located(lua, move |lua, (pane, key, value): (Option<String>, String, Value)| {
             if value.is_nil() {
-                this.state().kept.delete(pane.as_deref(), &key);
+                this.kept().delete(pane.as_deref(), &key);
                 return Ok(done(Value::Boolean(true)));
             }
             let value = json_arg("store:set", &value)?;
-            let mut state = this.state();
-            let others_bytes = state.others_bytes;
-            match state.kept.set(pane.as_deref(), &key, value, others_bytes) {
+            let others_bytes = this.state().others_bytes;
+            match this.kept().set(pane.as_deref(), &key, value, others_bytes) {
                 Ok(()) => Ok(done(Value::Boolean(true))),
                 Err(reason) => refused(lua, reason),
             }
@@ -3861,14 +3866,14 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "store_delete",
         located(lua, move |_, (pane, key): (Option<String>, String)| {
-            Ok(this.state().kept.delete(pane.as_deref(), &key))
+            Ok(this.kept().delete(pane.as_deref(), &key))
         })?,
     )?;
 
     let this = Arc::clone(shared);
     raw.set(
         "store_keys",
-        located(lua, move |_, pane: Option<String>| Ok(this.state().kept.keys(pane.as_deref())))?,
+        located(lua, move |_, pane: Option<String>| Ok(this.kept().keys(pane.as_deref())))?,
     )?;
 
     let this = Arc::clone(shared);
@@ -3896,9 +3901,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             opts.done()?;
             let mut state = this.state();
-            let before = (state.kept.timers().to_vec(), state.generations.clone());
-            let others_bytes = state.others_bytes;
-            match state.kept.schedule(timer, others_bytes) {
+            let mut kept = this.kept();
+            let before = (kept.timers().to_vec(), state.generations.clone());
+            match kept.schedule(timer, state.others_bytes) {
                 Ok(_) => {
                     state.timers_before.get_or_insert(before);
                     state.save_now = true;
@@ -3917,8 +3922,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "unschedule",
         located(lua, move |_, key: String| {
             let mut state = this.state();
-            let before = (state.kept.timers().to_vec(), state.generations.clone());
-            let removed = state.kept.unschedule(&key).is_some();
+            let mut kept = this.kept();
+            let before = (kept.timers().to_vec(), state.generations.clone());
+            let removed = kept.unschedule(&key).is_some();
             if removed {
                 state.timers_before.get_or_insert(before);
                 state.save_now = true;
@@ -3933,7 +3939,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "scheduled",
         located(lua, move |lua, ()| {
             let timers =
-                serde_json::to_value(this.state().kept.timers()).map_err(mlua::Error::external)?;
+                serde_json::to_value(this.kept().timers()).map_err(mlua::Error::external)?;
             json_to_lua(lua, &timers)
         })?,
     )?;
@@ -3983,15 +3989,15 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     return refused(lua, reason);
                 }
                 let before = {
-                    let mut state = this.state();
-                    let before = state.kept.records().to_vec();
-                    let others_bytes = state.others_bytes;
-                    let kept = if durable { value } else { None };
-                    if let Err(reason) = state.kept.keep_record(
+                    let others_bytes = this.state().others_bytes;
+                    let mut kept = this.kept();
+                    let before = kept.records().to_vec();
+                    let value = if durable { value } else { None };
+                    if let Err(reason) = kept.keep_record(
                         &namespace,
                         &key,
                         pane.as_deref(),
-                        kept,
+                        value,
                         set_at_ms,
                         others_bytes,
                     ) {
@@ -4003,9 +4009,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     Ok(()) => Ok(done(Value::Boolean(true))),
                     Err(reason) => {
                         // A record the host refused is not one to publish again after a restart.
-                        let mut state = this.state();
-                        if state.kept.records() != before {
-                            state.kept.restore_records(before);
+                        let mut kept = this.kept();
+                        if kept.records() != before {
+                            kept.restore_records(before);
                         }
                         refused(lua, reason)
                     }

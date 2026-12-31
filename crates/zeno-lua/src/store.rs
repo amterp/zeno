@@ -153,12 +153,14 @@ pub struct Kept {
     stored: Stored,
     bytes: usize,
     dirty: bool,
+    /// When the runtime first saw what is not yet saved, on its monotonic clock.
+    pub(crate) dirty_since: Option<std::time::Duration>,
 }
 
 impl Kept {
     pub fn new(mut stored: Stored) -> Kept {
         let bytes = bytes_of_the_plugins_own(&mut stored);
-        Kept { stored, bytes, dirty: false }
+        Kept { stored, bytes, dirty: false, dirty_since: None }
     }
 
     pub fn operations(&self) -> &Operations {
@@ -185,6 +187,7 @@ impl Kept {
 
     pub fn saved(&mut self) {
         self.dirty = false;
+        self.dirty_since = None;
     }
 
     pub fn mark_dirty(&mut self) {

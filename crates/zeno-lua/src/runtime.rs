@@ -3,7 +3,7 @@
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mlua::chunk::ChunkMode;
@@ -497,8 +497,6 @@ struct Loaded {
     kept_as: PluginIdentity,
     /// Why the plugin was stopped while running, if it was.
     stopped: Option<String>,
-    /// When the store first became dirty since its last save, on the monotonic clock.
-    dirty_since: Option<Duration>,
     /// Durable timers whose handler has failed and is being tried again.
     firing: HashMap<String, Firing>,
     /// Durable timers that are due and cannot be delivered yet: their pane is closed, or the
@@ -1741,21 +1739,21 @@ impl Runtime {
         let mut endings = Vec::new();
         for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
             let held = {
-                let mut state = loaded.shared.state();
-                let state = &mut *state;
+                let state = loaded.shared.state();
+                let mut kept = loaded.shared.kept();
                 let on = |pane: &str| state.settings.enabled_for(Some(pane));
-                if !state.kept.operations().holds_ending_for(on) {
+                if !kept.operations().holds_ending_for(on) {
                     continue;
                 }
-                state.kept.operations_mut().take_held_endings(on)
+                kept.operations_mut().take_held_endings(on)
             };
             // An ending is told at most once (`docs/contracts.md`, section 5.4), so it leaves
             // the file before its listener runs: a daemon killed after the listener must not
             // find it there. One that cannot be saved stays held for the next occasion.
             if !save_now(&self.env, self.store.as_ref(), loaded) {
-                let mut state = loaded.shared.state();
+                let mut kept = loaded.shared.kept();
                 for ending in held {
-                    state.kept.operations_mut().hold_ending(ending);
+                    kept.operations_mut().hold_ending(ending);
                 }
                 continue;
             }
@@ -1828,7 +1826,7 @@ impl Runtime {
             if !listening.contains(id) {
                 continue;
             }
-            let mut state = loaded.shared.state();
+            let mut kept = loaded.shared.kept();
             let theirs = || {
                 let raised = answers.iter().filter(|(plugin, _)| plugin.is_for(id));
                 raised.map(|(_, answer)| answer)
@@ -1837,12 +1835,12 @@ impl Runtime {
                 let held: Vec<Json> = theirs()
                     .map(|answer| crate::store::banner_mark(&answer.group, answer.entry))
                     .collect();
-                state.kept.keep_banner_answers(|mark| {
+                kept.keep_banner_answers(|mark| {
                     crate::store::banner_mark_home(mark) != home || held.contains(mark)
                 });
             }
-            let untold = theirs()
-                .filter(|answer| !state.kept.banner_answer_told(&answer.group, answer.entry));
+            let untold =
+                theirs().filter(|answer| !kept.banner_answer_told(&answer.group, answer.entry));
             waiting.extend(untold.map(|answer| (id.clone(), answer.clone())));
         }
         if waiting.is_empty() {
@@ -1862,11 +1860,12 @@ impl Runtime {
         let id = loaded.shared.identity().clone();
         let (cancelled, spawns, pid_watches): (Vec<_>, Vec<_>, Vec<_>) = {
             let state = loaded.shared.state();
+            let kept = loaded.shared.kept();
             let off = |pane: Option<&str>| pane.is_some() && !state.settings.enabled_for(pane);
-            let in_flight =
-                state.kept.operations().iter().filter(|(_, operation)| {
-                    operation.in_flight() && off(operation.pane.as_deref())
-                });
+            let in_flight = kept
+                .operations()
+                .iter()
+                .filter(|(_, operation)| operation.in_flight() && off(operation.pane.as_deref()));
             let spawns = state
                 .spawns
                 .iter()
@@ -1896,7 +1895,7 @@ impl Runtime {
     /// for the plugin's next load, so a reload during a full disk loses nothing.
     fn unload(&mut self, index: usize) {
         self.cancel_plugin_io(index, "cancelled");
-        let Some(mut loaded) = self.slots[index].loaded.take() else { return };
+        let Some(loaded) = self.slots[index].loaded.take() else { return };
         self.env.host().retire_overlays(&loaded.shared.overlay_owner);
         self.env.host().remove_plugin_records(loaded.shared.id());
         {
@@ -1908,12 +1907,12 @@ impl Runtime {
                 self.group_defaults_revision += 1;
             }
         }
-        if !loaded.shared.state().kept.is_dirty() {
+        if !loaded.shared.kept().is_dirty() {
             return;
         }
-        if !save_now(&self.env, self.store.as_ref(), &mut loaded) {
-            let state = loaded.shared.state();
-            self.unsaved.insert(loaded.kept_as.clone(), state.kept.stored().clone());
+        if !save_now(&self.env, self.store.as_ref(), &loaded) {
+            let kept = loaded.shared.kept();
+            self.unsaved.insert(loaded.kept_as.clone(), kept.stored().clone());
         }
     }
 
@@ -1924,7 +1923,7 @@ impl Runtime {
         let kept = self.slots.iter().filter(|slot| slot.source.layer != Layer::Ephemeral);
         let loaded = kept
             .filter_map(|slot| slot.loaded.as_ref())
-            .map(|loaded| (loaded.kept_as.clone(), loaded.shared.state().kept.stored().encode()));
+            .map(|loaded| (loaded.kept_as.clone(), loaded.shared.kept().stored().encode()));
         unloaded.chain(loaded).collect()
     }
 
@@ -1934,7 +1933,7 @@ impl Runtime {
             .enumerate()
             .filter(|(index, _)| *index != except)
             .filter_map(|(_, slot)| slot.loaded.as_ref())
-            .map(|loaded| loaded.shared.state().kept.bytes())
+            .map(|loaded| loaded.shared.kept().bytes())
             .sum()
     }
 
@@ -2108,7 +2107,7 @@ impl Runtime {
         let shared = Arc::new(Shared::new(
             Arc::clone(&self.env),
             source.clone(),
-            kept,
+            Arc::new(Mutex::new(kept)),
             settled,
             self.workstation,
         ));
@@ -2166,24 +2165,21 @@ impl Runtime {
             return Err(failed(problem));
         }
         self.unsaved.remove(&kept_as);
-        let mut loaded = Loaded {
+        let loaded = Loaded {
             lua,
             shared,
             kept_as,
             stopped: None,
-            dirty_since: None,
             firing: HashMap::new(),
             waiting: HashMap::new(),
             parked: Vec::new(),
         };
         self.read_back_in_flight(&identity, &loaded);
         if std::mem::take(&mut loaded.shared.state().save_now) {
-            save_now(&self.env, self.store.as_ref(), &mut loaded);
+            save_now(&self.env, self.store.as_ref(), &loaded);
         }
         // What init.lua wrote, or what was carried over unsaved, is saved within the second.
-        if loaded.shared.state().kept.is_dirty() {
-            loaded.dirty_since = Some(self.env.clock.monotonic());
-        }
+        self.mark_dirty(&loaded);
         Ok(loaded)
     }
 
@@ -2191,12 +2187,12 @@ impl Runtime {
     /// the daemon, and one that ended while nothing was running is recorded with no
     /// `intent.ended`. Then every watch is owed a run for everything it is for.
     fn read_back_in_flight(&self, id: &PluginIdentity, loaded: &Loaded) {
-        let in_flight = loaded.shared.state().kept.operations().in_flight();
+        let in_flight = loaded.shared.kept().operations().in_flight();
         let now_ms = self.env.clock.now_ms();
         for operation in in_flight {
             let bound = self.env.host().read(id, &operation);
-            let mut state = loaded.shared.state();
-            state.kept.operations_mut().reconcile(&operation, bound.as_ref(), now_ms);
+            let mut kept = loaded.shared.kept();
+            kept.operations_mut().reconcile(&operation, bound.as_ref(), now_ms);
         }
         if loaded.shared.state().watches.is_empty() {
             return;
@@ -2399,20 +2395,20 @@ impl Runtime {
         let submission = observation.body.get("submission").and_then(Json::as_u64);
         let ending = ending_of(observation);
         let now_ms = self.env.clock.now_ms();
-        let mut state = loaded.shared.state();
+        let mut kept = loaded.shared.kept();
         // An ending a load already read back is told as the memory has it.
-        let read_back = |state: &plugin::State, operation: &str, submission: u64| {
-            let known = state.kept.operations().get(operation)?;
+        let read_back = |kept: &Kept, operation: &str, submission: u64| {
+            let known = kept.operations().get(operation)?;
             (known.submission == Some(submission) && !known.in_flight()).then(|| known.clone())
         };
         if let (Some(operation), Some(submission), Some(ending)) = (operation, submission, ending)
-            && state.kept.operations().get(operation).is_some()
-            && let Some(ended) = state
-                .kept
+            && kept.operations().get(operation).is_some()
+            && let Some(ended) = kept
                 .operations_mut()
                 .ended(operation, submission, ending, now_ms)
-                .or_else(|| read_back(&state, operation, submission))
+                .or_else(|| read_back(&kept, operation, submission))
         {
+            drop(kept);
             observation.body.insert("attempt".to_string(), ended.attempt.into());
             if let Some(retry_at_ms) = ended.retry_at_ms {
                 observation.body.insert("retry_at_ms".to_string(), retry_at_ms.into());
@@ -2421,7 +2417,7 @@ impl Runtime {
                 observation.body.insert("data".to_string(), ended.data.clone());
             }
             if let Some(run) = &ended.watch
-                && let Some(watch) = state.watches.get_mut(run.watch)
+                && let Some(watch) = loaded.shared.state().watches.get_mut(run.watch)
             {
                 watch.intent_ended(run.pane.clone(), ended.retry_at_ms);
             }
@@ -2731,7 +2727,7 @@ impl Runtime {
     fn banner_answer_told(&self, to: &PluginIdentity, group: &str, entry: u64) -> bool {
         let Some(shared) = self.state_of(to) else { return false };
         let state = shared.state();
-        state.kept.banner_answer_told(group, entry)
+        shared.kept().banner_answer_told(group, entry)
             || state.told_but_for_stopped.iter().any(|told| told.0 == group && told.1 == entry)
     }
 
@@ -2741,7 +2737,7 @@ impl Runtime {
     }
 
     fn kept_of<T>(&self, plugin: &PluginIdentity, read: impl FnOnce(&mut Kept) -> T) -> Option<T> {
-        Some(read(&mut self.state_of(plugin)?.state().kept))
+        Some(read(&mut self.state_of(plugin)?.kept()))
     }
 
     /// Keeps an ending meant for one plugin in that plugin's store, until the plugin is turned
@@ -2763,7 +2759,7 @@ impl Runtime {
             (Kind::PaneOpened, Some(pane)) => {
                 self.env.host().pane_records(pane, crate::host::RecordPane::Open);
                 for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
-                    loaded.shared.state().kept.reopen_pane(pane);
+                    loaded.shared.kept().reopen_pane(pane);
                     loaded.waiting.clear();
                 }
             }
@@ -2830,16 +2826,16 @@ impl Runtime {
             (Kind::PaneClosed, Some(pane)) => {
                 self.env.host().pane_records(pane, crate::host::RecordPane::Closed);
                 for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
-                    loaded.shared.state().kept.close_pane(pane);
+                    loaded.shared.kept().close_pane(pane);
                 }
             }
             (Kind::PaneForgotten, Some(pane)) => {
                 self.env.host().pane_records(pane, crate::host::RecordPane::Forgotten);
                 for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
-                    let mut state = loaded.shared.state();
-                    state.kept.forget_panes(|kept| kept != pane);
-                    if !state.kept.operations().is_empty() {
-                        state.kept.operations_mut().sweep(now_ms, |kept| kept != pane);
+                    let mut kept = loaded.shared.kept();
+                    kept.forget_panes(|kept| kept != pane);
+                    if !kept.operations().is_empty() {
+                        kept.operations_mut().sweep(now_ms, |kept| kept != pane);
                     }
                 }
                 self.end_ephemeral_of(|owner| owner == pane);
@@ -2860,21 +2856,25 @@ impl Runtime {
         self.env.host().reconcile_records(&world);
         let now_ms = self.env.clock.now_ms();
         for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
-            let mut state = loaded.shared.state();
-            state.kept.forget_panes(|pane| world.knows_pane(pane));
-            if !state.kept.operations().is_empty() {
-                state.kept.operations_mut().sweep(now_ms, |pane| world.knows_pane(pane));
+            let mut kept = loaded.shared.kept();
+            kept.forget_panes(|pane| world.knows_pane(pane));
+            if !kept.operations().is_empty() {
+                kept.operations_mut().sweep(now_ms, |pane| world.knows_pane(pane));
             }
         }
         self.end_ephemeral_of(|owner| !world.knows_pane(owner));
     }
 
     fn mark_dirty_stores(&mut self) {
-        let now = self.env.clock.monotonic();
-        for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
-            if loaded.dirty_since.is_none() && loaded.shared.state().kept.is_dirty() {
-                loaded.dirty_since = Some(now);
-            }
+        for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
+            self.mark_dirty(loaded);
+        }
+    }
+
+    fn mark_dirty(&self, loaded: &Loaded) {
+        let mut kept = loaded.shared.kept();
+        if kept.dirty_since.is_none() && kept.is_dirty() {
+            kept.dirty_since = Some(self.env.clock.monotonic());
         }
     }
 
@@ -3326,13 +3326,14 @@ impl Runtime {
         for (slot, loaded) in
             self.slots.iter().enumerate().filter_map(|(at, slot)| Some((at, slot.loaded.as_ref()?)))
         {
-            if let Some(since) = loaded.dirty_since {
+            let state = loaded.shared.state();
+            let kept = loaded.shared.kept();
+            if let Some(since) = kept.dirty_since {
                 consider(until(since + SAVE_AFTER), Due::Save { slot });
             }
             if loaded.stopped.is_some() {
                 continue;
             }
-            let state = loaded.shared.state();
             for ticker in &state.tickers {
                 consider(until(ticker.due), Due::Ticker { slot, id: ticker.id });
             }
@@ -3342,7 +3343,7 @@ impl Runtime {
                     Due::Watches { slot },
                 );
             }
-            for timer in state.kept.timers() {
+            for timer in kept.timers() {
                 let generation = state.generations.get(&timer.key).copied();
                 if loaded.waiting.get(&timer.key) == Some(&generation) {
                     continue;
@@ -3446,7 +3447,8 @@ impl Runtime {
         let id = loaded.shared.identity().clone();
         let (timer, generation) = {
             let state = loaded.shared.state();
-            let Some(timer) = state.kept.timers().iter().find(|timer| timer.key == key) else {
+            let kept = loaded.shared.kept();
+            let Some(timer) = kept.timers().iter().find(|timer| timer.key == key) else {
                 return;
             };
             (timer.clone(), state.generations.get(key).copied())
@@ -3479,7 +3481,7 @@ impl Runtime {
                     return;
                 }
                 None => {
-                    loaded.shared.state().kept.unschedule(key);
+                    loaded.shared.kept().unschedule(key);
                     return;
                 }
             }
@@ -3510,7 +3512,7 @@ impl Runtime {
         {
             let mut state = loaded.shared.state();
             if !replaced {
-                state.kept.unschedule(key);
+                loaded.shared.kept().unschedule(key);
                 state.generations.remove(key);
             }
         }
@@ -3548,7 +3550,7 @@ impl Runtime {
             let dirty = self.slots[index]
                 .loaded
                 .as_ref()
-                .is_some_and(|loaded| loaded.shared.state().kept.is_dirty());
+                .is_some_and(|loaded| loaded.shared.kept().is_dirty());
             if dirty {
                 self.save(index);
             }
@@ -4733,7 +4735,8 @@ impl Runtime {
                 continue;
             };
             let state = loaded.shared.state();
-            let kept = (slot.source.layer == Layer::Ephemeral)
+            let kept = loaded.shared.kept();
+            let ephemeral = (slot.source.layer == Layer::Ephemeral)
                 .then(|| self.ephemeral.iter().find(|kept| kept.source == slot.source))
                 .flatten();
             let disabled = disabled_handlers(&state);
@@ -4781,9 +4784,9 @@ impl Runtime {
                     .collect(),
                 disabled,
                 memory_bytes,
-                store_bytes: state.kept.bytes(),
-                operations: state.kept.operations().len(),
-                operations_forgotten: state.kept.operations().forgotten(),
+                store_bytes: kept.bytes(),
+                operations: kept.operations().len(),
+                operations_forgotten: kept.operations().forgotten(),
                 spawn_active: u32::try_from(state.spawns.len()).unwrap_or(u32::MAX),
                 spawn_total: state.spawn_total,
                 spawn_lines_delivered: state.spawn_lines_delivered,
@@ -4804,8 +4807,8 @@ impl Runtime {
                 intents_refused: counters.intents_refused,
                 recent_errors: counters.recent_errors.iter().cloned().collect(),
                 shadows: slot.report.shadows,
-                owner_pane: kept.and_then(|kept| kept.owner_pane.clone()),
-                expires_at_ms: kept.and_then(|kept| kept.expires_at_ms),
+                owner_pane: ephemeral.and_then(|kept| kept.owner_pane.clone()),
+                expires_at_ms: ephemeral.and_then(|kept| kept.expires_at_ms),
             });
         }
         statuses
@@ -5016,29 +5019,32 @@ fn signed(nanos: u128) -> i128 {
     i128::try_from(nanos).unwrap_or(i128::MAX)
 }
 
-fn save_now(env: &Env, store: &dyn PluginStore, loaded: &mut Loaded) -> bool {
-    let mut state = loaded.shared.state();
-    let before = state.timers_before.take();
-    state.save_now = false;
-    if loaded.shared.source.layer == Layer::Ephemeral {
-        state.kept.saved();
-        loaded.dirty_since = None;
-        return true;
-    }
-    match store.save(&loaded.kept_as, state.kept.stored()) {
-        Ok(()) => {
-            state.kept.saved();
-            loaded.dirty_since = None;
-            true
+fn save_now(env: &Env, store: &dyn PluginStore, loaded: &Loaded) -> bool {
+    let before = {
+        let mut state = loaded.shared.state();
+        state.save_now = false;
+        state.timers_before.take()
+    };
+    let stored = {
+        let mut kept = loaded.shared.kept();
+        // Marked before the write, so that a change made during it is saved by the next one.
+        kept.saved();
+        if loaded.shared.source.layer == Layer::Ephemeral {
+            return true;
         }
+        kept.stored().clone()
+    };
+    match store.save(&loaded.kept_as, &stored) {
+        Ok(()) => true,
         Err(error) => {
+            let mut state = loaded.shared.state();
+            let mut kept = loaded.shared.kept();
             if let Some((timers, generations)) = before {
-                state.kept.restore_timers(timers);
+                kept.restore_timers(timers);
                 state.generations = generations;
             }
-            state.kept.mark_dirty();
-            // Retried at the next write, which marks the store dirty again.
-            loaded.dirty_since = None;
+            // Written again after the next change.
+            kept.mark_dirty();
             env.log(
                 LogLevel::Warn,
                 "plugin.store.write_failed",

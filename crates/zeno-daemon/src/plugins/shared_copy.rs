@@ -42,7 +42,7 @@ struct Own {
 /// The groups this daemon keeps or holds a copy of, and what their members hold unread.
 #[derive(Debug)]
 struct Messages {
-    messages_changes: u64,
+    own_changes: u64,
     /// The groups' participants are placed by what the linked machines said of them.
     linked_changes: u64,
     part: World,
@@ -87,11 +87,11 @@ impl Messages {
         part.person.in_reach = messages.helper_facts.person_in_reach;
         part.workstation = messages.human_home_elsewhere();
         part.holdings = messages.plugin_holdings();
-        Messages { messages_changes: messages.changes(), linked_changes, part }
+        Messages { own_changes: messages.changes(), linked_changes, part }
     }
 
     fn is_current(&self, shared: &Shared) -> bool {
-        self.messages_changes == shared.messages.changes()
+        self.own_changes == shared.messages.changes()
             && self.linked_changes == shared.api.linked.changes()
     }
 }
