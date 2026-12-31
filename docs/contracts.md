@@ -1728,6 +1728,23 @@ bar, a key or a menu. Anywhere else they raise an error.
   up until it is answered, and then says that the plugin never got the answer. What was typed into
   an input can be copied.
 
+**A pane's type asks with the same three calls**, since Lua API 0.14, in a load, a task or a method
+(`docs/pane-types.md`, section 4.3). No window ran those, so the question goes to the window that shows
+the pane, on the Mac attached to the pane's daemon:
+
+- When no window shows the pane, the call fails at once with "no window can ask the person here". That
+  is so for a pane in a hidden tab, for a Quick Terminal that is hidden, and for a window from before
+  daemon protocol 1.32.
+- A pane whose tab is not in front has its question held until that tab comes forward. Once up, the
+  question stays up through a tab switch. Two questions of one pane are shown one after the other.
+- The question takes the keyboard only when its pane has it. Otherwise it is drawn without the
+  keyboard, and a click gives it the keyboard.
+- The pane reads `blocked` until the question ends, and `zeno window` says why: "<type> asks: <title>".
+  That changes only what people and agents are told. An agent in the pane keeps its own state, so its
+  messages still ring it and it can still be compacted.
+- Zeno takes the question down when the pane closes, the type stops or restarts, the wait is canceled,
+  or a new daemon takes over. Text already typed into an input can be copied.
+
 ### 5.10 Defaults for new groups
 
 `zeno.group_defaults{ default = {...}, named = { <group> = {...} } }` declares the policy a new
