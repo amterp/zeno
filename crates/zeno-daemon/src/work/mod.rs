@@ -255,9 +255,10 @@ impl Work {
             under_way.insert(number, Arc::clone(&cancel));
         }
         let call = {
-            let (shared, runs) = (self.shared.clone(), Arc::clone(&self.runs));
-            let (run, file, answers) = (run.clone(), file.clone(), Arc::clone(&answers));
-            move || {
+            let shared = self.shared.clone();
+            let file = file.clone();
+            move |answering: Answering<T>| {
+                let cancel = Arc::clone(&answering.cancel);
                 let result =
                     shared.upgrade().ok_or_else(failure::cancelled).and_then(
                         |shared| match resolve(&shared, &file)? {
@@ -271,22 +272,63 @@ impl Work {
                             }
                         },
                     );
-                let mut runs = poison::lock(&runs, "work.runs");
-                if let Some(under_way) = runs.under_way.get_mut(&run) {
-                    under_way.remove(&number);
-                    if under_way.is_empty() {
-                        runs.under_way.remove(&run);
-                    }
-                }
-                drop(runs);
-                answers.give(cancel, move || done(result.map_err(failure::worded)));
+                answering.with(result);
             }
         };
-        // Without a thread the call is dropped unanswered, so its code goes on waiting. A daemon
-        // that cannot start one is past serving anything.
-        let _ = std::thread::Builder::new().name("work".into()).spawn(call);
+        let runs = Arc::clone(&self.runs);
+        let answering = Answering { run: run.clone(), number, cancel, runs, answers, done };
+        let thread = std::thread::Builder::new().name("work".into());
+        if let Err((answering, error)) = start(thread, answering, call) {
+            let error = format!("This machine could not start a thread for it: {error}.");
+            answering.with(Err(failure::said("io_error", error)));
+        }
         ticket
     }
+}
+
+/// What a call under way needs to end it and give its answer.
+struct Answering<T> {
+    run: Run,
+    number: u64,
+    cancel: Arc<Cancel>,
+    runs: Arc<Mutex<Runs>>,
+    answers: Arc<Answers>,
+    done: Done<T>,
+}
+
+impl<T: Send + 'static> Answering<T> {
+    fn with(self, result: Result<T, IoFailure>) {
+        let mut runs = poison::lock(&self.runs, "work.runs");
+        if let Some(under_way) = runs.under_way.get_mut(&self.run) {
+            under_way.remove(&self.number);
+            if under_way.is_empty() {
+                runs.under_way.remove(&self.run);
+            }
+        }
+        drop(runs);
+        let done = self.done;
+        self.answers.give(self.cancel, move || done(result.map_err(failure::worded)));
+    }
+}
+
+/// Runs `run` with `held` on a thread of its own. When the thread cannot be started, gives `held`
+/// back, so that whoever waits for it can be told.
+fn start<T: Send + 'static>(
+    thread: std::thread::Builder,
+    held: T,
+    run: impl FnOnce(T) + Send + 'static,
+) -> Result<(), (T, std::io::Error)> {
+    let slot = Arc::new(Mutex::new(Some(held)));
+    let taking = Arc::clone(&slot);
+    let started = thread.spawn(move || {
+        let held = poison::lock(&taking, "work.start").take();
+        if let Some(held) = held {
+            run(held);
+        }
+    });
+    let Err(error) = started else { return Ok(()) };
+    let held = poison::lock(&slot, "work.start").take();
+    held.map_or(Ok(()), |held| Err((held, error)))
 }
 
 /// Serves a connection of the WORK kind that another daemon dialed.
@@ -547,5 +589,25 @@ impl Answers {
         {
             answer();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    #[test]
+    fn what_a_thread_was_to_have_comes_back_when_it_cannot_start() {
+        let (ran, runs) = mpsc::channel();
+        let impossible = std::thread::Builder::new().stack_size(usize::MAX / 4);
+        let not_run = ran.clone();
+        let started = start(impossible, "held", move |held| not_run.send(held).unwrap());
+        assert_eq!(started.expect_err("a thread with that much stack").0, "held");
+        assert!(runs.try_recv().is_err());
+
+        start(std::thread::Builder::new(), "held", move |held| ran.send(held).unwrap()).unwrap();
+        assert_eq!(runs.recv().unwrap(), "held");
     }
 }

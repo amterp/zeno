@@ -40,10 +40,13 @@ impl Desk {
         let Some(place) = Place::take(&self.limits, &self.asker) else {
             return answer(stream, &failed(IoFailure::new("far_limit")));
         };
-        // A stream that is not moved into a thread is dropped, which closes it.
-        let _ = std::thread::Builder::new()
-            .name("work-serve".into())
-            .spawn(move || carry_out(stream, request, &place));
+        let thread = std::thread::Builder::new().name("work-serve".into());
+        let started = super::start(thread, stream, move |stream| {
+            carry_out(stream, request, &place);
+        });
+        if let Err((stream, _)) = started {
+            stream.refuse();
+        }
     }
 }
 
