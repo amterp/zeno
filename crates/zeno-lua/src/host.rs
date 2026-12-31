@@ -171,7 +171,9 @@ pub trait Host: Send + Sync {
     }
     fn remove_plugin_records(&self, _plugin: &PluginId) {}
     fn set_plugin_order(&self, _plugins: &[PluginId]) {}
-    fn pane_records(&self, _pane: &str, _state: RecordPane) {}
+    /// Shows or hides what `plugin` records about a pane, as the pane opens, closes or is
+    /// forgotten.
+    fn pane_records(&self, _plugin: &PluginId, _pane: &str, _state: RecordPane) {}
     fn reconcile_records(&self, _world: &World) {}
 
     fn exec(&self, _plugin: &PluginIdentity, _id: ExecId, _exec: Exec) -> Result<(), IoFailure> {

@@ -846,9 +846,9 @@ impl Host for RecordingHost {
         recorded.rates.remove(plugin);
     }
 
-    fn pane_records(&self, pane: &str, state: RecordPane) {
+    fn pane_records(&self, plugin: &PluginId, pane: &str, state: RecordPane) {
         self.recorded().records.retain_mut(|record| {
-            if record.pane.as_deref() != Some(pane) {
+            if record.plugin != *plugin || record.pane.as_deref() != Some(pane) {
                 return true;
             }
             record.visible = state == RecordPane::Open;

@@ -421,9 +421,9 @@ impl Host for DaemonHost {
         }
     }
 
-    fn pane_records(&self, pane: &str, state: RecordPane) {
+    fn pane_records(&self, plugin: &PluginId, pane: &str, state: RecordPane) {
         if let Some(shared) = self.shared.upgrade() {
-            shared.api.plugin_pane_records(pane, state, self.clock.now_ms());
+            shared.api.plugin_pane_records(plugin, pane, state, self.clock.now_ms());
         }
     }
 

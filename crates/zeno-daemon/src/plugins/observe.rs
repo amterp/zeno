@@ -408,6 +408,7 @@ fn every_public_event_kind_has_a_producer() {
         include_str!("../messages/helper_facts.rs"),
         include_str!("../messages/holding.rs"),
         include_str!("../../../zeno-lua/src/host.rs"),
+        include_str!("../../../zeno-lua/src/instance.rs"),
         include_str!("../../../zeno-lua/src/pane_events.rs"),
         include_str!("../../../zeno-lua/src/runtime.rs"),
     ];

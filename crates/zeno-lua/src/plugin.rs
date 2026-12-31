@@ -4,7 +4,8 @@
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasher;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use mlua::chunk::ChunkMode;
@@ -34,9 +35,10 @@ use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Clock,
     Decoration, DecorationKind, Delivery, ExecId, Guards, HistoryAsked, Host, Intent, Json,
     JsonMap, Kind, NewPaneType, Observation, Pane, PanePlacement, PaneRead, PluginId,
-    PluginIdentity, ProcessId, Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World,
-    caps, pane_facts,
+    PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Side, Subject, Tone,
+    TurnBy, World, caps, pane_facts,
 };
+use crate::instance::Outbox;
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
 use crate::plugin_process::{ProcessCallback, ProcessCallbackKind, SpawnHandlers};
@@ -108,7 +110,17 @@ pub type Captured = Arc<Mutex<Vec<Logged>>>;
 /// What every plugin in one runtime shares.
 pub(crate) struct Env {
     host: Box<dyn Host>,
+    pub(crate) store: Box<dyn PluginStore>,
     pub(crate) clock: Arc<dyn Clock>,
+    /// What the instances leave for the runtime to carry on.
+    pub(crate) outbox: Outbox,
+    /// The id the last prompt was given.
+    pub(crate) last_prompt: AtomicU64,
+    /// Moved each time a plugin's actions or its defaults for groups may have changed.
+    pub(crate) action_revision: AtomicU64,
+    pub(crate) group_defaults_revision: AtomicU64,
+    /// Every store in memory, for the limit on all of them together.
+    stores: Mutex<Vec<Weak<Mutex<Kept>>>>,
     limits: Mutex<Limits>,
     captured: Mutex<Option<Captured>>,
     interrupts: Mutex<Arc<Interrupts>>,
@@ -124,22 +136,22 @@ pub struct Interrupts {
     /// How many pushes that are not yet loaded replace each plugin or take it away.
     replaced: Mutex<HashMap<PluginId, usize>>,
     /// Every plugin that is not built in, as `disable --all-user` turns off.
-    not_built_in: std::sync::atomic::AtomicUsize,
-    held: std::sync::atomic::AtomicBool,
+    not_built_in: AtomicUsize,
+    held: AtomicBool,
     /// The plugin whose handler runs now, to say what keeps the plugins busy.
     running: Mutex<Option<PluginId>>,
     /// Set while a handoff waits for the plugins to stop: due timers wait, between one handler
     /// and the next, so the thread answers it.
-    yielding: std::sync::atomic::AtomicBool,
+    yielding: AtomicBool,
 }
 
 impl Interrupts {
     pub fn ask_to_yield(&self, yielding: bool) {
-        self.yielding.store(yielding, std::sync::atomic::Ordering::SeqCst);
+        self.yielding.store(yielding, Ordering::SeqCst);
     }
 
     pub(crate) fn yielding(&self) -> bool {
-        self.yielding.load(std::sync::atomic::Ordering::SeqCst)
+        self.yielding.load(Ordering::SeqCst)
     }
 
     /// What the plugins are busy with, when it is a load or a handler, in words for a log.
@@ -147,9 +159,7 @@ impl Interrupts {
         if let Some(plugin) = poison::lock(&self.running, "plugin.interrupts").as_ref() {
             return Some(format!("a handler of the plugin `{plugin}` was running"));
         }
-        self.held
-            .load(std::sync::atomic::Ordering::SeqCst)
-            .then(|| "plugins were being loaded".to_string())
+        self.held.load(Ordering::SeqCst).then(|| "plugins were being loaded".to_string())
     }
 
     pub(crate) fn set_running(&self, plugin: Option<&PluginId>) {
@@ -184,43 +194,75 @@ impl Interrupts {
     /// Stops the handlers of every plugin that is not built in, until as many
     /// [`Interrupts::release_not_built_in`] calls.
     pub fn stop_not_built_in(&self) {
-        self.not_built_in.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.not_built_in.fetch_add(1, Ordering::SeqCst);
     }
 
     pub fn release_not_built_in(&self) {
-        let _ = self.not_built_in.fetch_update(
-            std::sync::atomic::Ordering::SeqCst,
-            std::sync::atomic::Ordering::SeqCst,
-            |held| held.checked_sub(1),
-        );
+        let _ = self
+            .not_built_in
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |held| held.checked_sub(1));
     }
 
     /// Stops nothing while `held`: what runs while plugins are being loaded or configured is the
     /// code a push brings, not the code it stops, and a load or a handler stopped then is lost.
     pub fn hold(&self, held: bool) {
-        self.held.store(held, std::sync::atomic::Ordering::SeqCst);
+        self.held.store(held, Ordering::SeqCst);
     }
 
     pub(crate) fn stops(&self, plugin: &PluginId, layer: crate::loader::Layer) -> bool {
-        if self.held.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.held.load(Ordering::SeqCst) {
             return false;
         }
         (layer != crate::loader::Layer::Builtin
-            && (self.not_built_in.load(std::sync::atomic::Ordering::SeqCst) > 0
+            && (self.not_built_in.load(Ordering::SeqCst) > 0
                 || poison::lock(&self.replaced, "plugin.interrupts").contains_key(plugin)))
             || poison::lock(&self.plugins, "plugin.interrupts").contains(plugin)
     }
 }
 
 impl Env {
-    pub(crate) fn new(host: Box<dyn Host>, clock: Arc<dyn Clock>, limits: Limits) -> Env {
+    pub(crate) fn new(
+        host: Box<dyn Host>,
+        store: Box<dyn PluginStore>,
+        clock: Arc<dyn Clock>,
+        limits: Limits,
+    ) -> Env {
+        // A window can still show a question from before a restart, so the ids go on from where
+        // any earlier runtime's could have got to rather than starting again.
+        let last_prompt = AtomicU64::new(clock.now_ms() << 12);
         Env {
             host,
+            store,
             clock,
+            outbox: Outbox::default(),
+            last_prompt,
+            action_revision: AtomicU64::new(0),
+            group_defaults_revision: AtomicU64::new(0),
+            stores: Mutex::default(),
             limits: Mutex::new(limits),
             captured: Mutex::new(None),
             interrupts: Mutex::default(),
         }
+    }
+
+    /// Holds what a plugin keeps where every state of the plugin reaches it, and counts it
+    /// against what all plugins may keep together.
+    pub(crate) fn hold_store(&self, kept: Kept) -> Arc<Mutex<Kept>> {
+        let kept = Arc::new(Mutex::new(kept));
+        let mut stores = poison::lock(&self.stores, "plugin.stores");
+        stores.retain(|store| store.strong_count() > 0);
+        stores.push(Arc::downgrade(&kept));
+        kept
+    }
+
+    /// What every store in memory but `own` holds.
+    fn others_bytes(&self, own: &Arc<Mutex<Kept>>) -> usize {
+        let others: Vec<_> = poison::lock(&self.stores, "plugin.stores")
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|store| !Arc::ptr_eq(store, own))
+            .collect();
+        others.iter().map(|store| poison::lock(store, "plugin.store").bytes()).sum()
     }
 
     /// The budgets as they stand. A state's memory limit is set as it is made, so a change to it
@@ -401,6 +443,16 @@ pub(crate) struct Command {
     pub(crate) breaker: Breaker,
 }
 
+/// Settings a state has yet to take.
+pub(crate) enum Newest {
+    /// The plugin's own settings changed, which its `config.changed` listeners are told.
+    Settings(Settled),
+    /// Only where the panes are changed.
+    Placements(Placements),
+}
+
+type Placements = Option<Arc<BTreeMap<String, PanePlacement>>>;
+
 /// A plugin's settings after its manifest's defaults and checks.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Settled {
@@ -461,6 +513,11 @@ pub(crate) enum Hearing {
 /// Everything one plugin holds that its Lua functions reach.
 pub(crate) struct State {
     pub(crate) phase: Phase,
+    /// Why the plugin was stopped while running, if it was.
+    pub(crate) stopped: Option<String>,
+    /// What the Lua state held when its last handler returned. Asking Lua itself waits for the
+    /// handler that runs.
+    pub(crate) memory_bytes: usize,
     pub(crate) overlay_submission: Option<OverlaySubmission>,
     /// The last refusal logged for each overlay key, so a repeated one is logged once.
     overlay_refusals: BTreeMap<String, String>,
@@ -524,18 +581,23 @@ pub(crate) struct Shared {
     pub(crate) env: Arc<Env>,
     pub(crate) source: PluginSource,
     workstation: bool,
-    pub(crate) reads_own_holdings: std::sync::atomic::AtomicBool,
+    pub(crate) reads_own_holdings: AtomicBool,
     identity: PluginIdentity,
     pub(crate) overlay_owner: zeno_core::overlay::Owner,
     /// What the plugin keeps in its store. A thread that needs both locks takes the state's
     /// first, and neither is held while the store is written to disk.
     kept: Arc<Mutex<Kept>>,
+    /// Where the store is read from and saved to: under the plugin's own identity, or under its
+    /// name alone while it has yet to take what is kept there.
+    pub(crate) kept_as: PluginIdentity,
+    /// Settings the state has yet to take.
+    newest: Mutex<Option<Newest>>,
     state: Mutex<State>,
     /// What the plugin printed, when its prints are collected for a caller and not logged.
     printed: Mutex<Option<String>>,
 }
 
-static OVERLAY_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static OVERLAY_EPOCH: AtomicU64 = AtomicU64::new(1);
 
 /// How much of what a script printed is kept for its caller.
 pub(crate) const PRINTED_BYTES: usize = 1024 * 1024;
@@ -545,11 +607,14 @@ impl Shared {
         env: Arc<Env>,
         source: PluginSource,
         kept: Arc<Mutex<Kept>>,
+        kept_as: PluginIdentity,
         settings: Settled,
         workstation: bool,
     ) -> Shared {
         let state = State {
             phase: Phase::Idle,
+            stopped: None,
+            memory_bytes: 0,
             overlay_submission: None,
             overlay_refusals: BTreeMap::new(),
             hearing: Hearing::Other,
@@ -603,16 +668,18 @@ impl Shared {
                 name: identity.name.to_string(),
                 source: identity.source.clone(),
             },
-            epoch: OVERLAY_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            epoch: OVERLAY_EPOCH.fetch_add(1, Ordering::Relaxed),
         };
         Shared {
             env,
             source,
             workstation,
-            reads_own_holdings: std::sync::atomic::AtomicBool::new(false),
+            reads_own_holdings: AtomicBool::new(false),
             identity,
             overlay_owner,
             kept,
+            kept_as,
+            newest: Mutex::default(),
             state: Mutex::new(state),
             printed: Mutex::new(None),
         }
@@ -664,6 +731,62 @@ impl Shared {
 
     pub(crate) fn kept(&self) -> MutexGuard<'_, Kept> {
         poison::lock(&self.kept, "plugin.store")
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.state().stopped.is_some()
+    }
+
+    /// Leaves settings for the state to take before its next piece of work. Settings it has yet
+    /// to take are replaced.
+    pub(crate) fn give_settings(&self, settings: Settled) {
+        *poison::lock(&self.newest, "plugin.settings") = Some(Newest::Settings(settings));
+    }
+
+    /// Leaves where the panes are, by which the state knows whether settings it holds for a pane
+    /// are current.
+    pub(crate) fn give_placements(&self, placements: Placements) {
+        let mut newest = poison::lock(&self.newest, "plugin.settings");
+        match &mut *newest {
+            Some(Newest::Settings(settings)) => settings.pane_placements = placements,
+            _ => *newest = Some(Newest::Placements(placements)),
+        }
+    }
+
+    pub(crate) fn take_newest(&self) -> Option<Newest> {
+        poison::lock(&self.newest, "plugin.settings").take()
+    }
+
+    /// Whether the plugin listens for answers to the banners it raises.
+    pub(crate) fn hears_answers(&self) -> bool {
+        let state = self.state();
+        state.listeners.iter().any(|each| each.pattern.matches(Kind::MsgAnswered.name()))
+    }
+
+    /// Whether `observation` is for the plugin at all, whatever it listens for.
+    pub(crate) fn is_told(&self, observation: &Observation) -> bool {
+        observation.to.as_ref().is_none_or(|to| to.is_for(&self.identity))
+            && (!observation.own_holding || self.reads_own_holdings.load(Ordering::Relaxed))
+    }
+
+    /// Whether anything the state holds has a use for `observation`, so that a plugin which hears
+    /// nothing of an event is not given it.
+    pub(crate) fn has_use_for(&self, observation: &Observation) -> bool {
+        if !observation.to.as_ref().is_none_or(|to| to.is_for(&self.identity)) {
+            return false;
+        }
+        // What the plugin keeps for a pane, and what waits for an ending, follow these.
+        let kept_by = [
+            Kind::PaneOpened,
+            Kind::PaneClosed,
+            Kind::PaneForgotten,
+            Kind::Resync,
+            Kind::IntentEnded,
+        ];
+        let state = self.state();
+        kept_by.contains(&observation.kind)
+            || !state.watches.is_empty()
+            || state.listeners.iter().any(|each| each.pattern.matches(observation.kind_name()))
     }
 
     pub(crate) fn cancel_exec(&self, id: ExecId) {
@@ -737,10 +860,10 @@ impl Shared {
         phase: Phase,
         instructions: u64,
         cpu: Duration,
-        others_bytes: usize,
         world: HandlerWorld,
         linked_settings: Option<(String, Arc<JsonMap>)>,
     ) {
+        let others_bytes = self.env.others_bytes(&self.kept);
         let mut state = self.state();
         state.phase = phase;
         state.world = world;
@@ -754,15 +877,16 @@ impl Shared {
     }
 
     pub(crate) fn world(&self) -> Arc<World> {
-        let mut state = self.state();
-        if let HandlerWorld::Read(world) = &state.world {
-            return Arc::clone(world);
-        }
+        let report = match &self.state().world {
+            HandlerWorld::Read(world) => return Arc::clone(world),
+            HandlerWorld::Report(report) => Some(Arc::clone(report)),
+            HandlerWorld::Unread => None,
+        };
         let mut world = self.env.host().world();
-        if let HandlerWorld::Report(report) = &state.world {
-            Arc::make_mut(&mut world).apply_local_facts(report);
+        if let Some(report) = report {
+            Arc::make_mut(&mut world).apply_local_facts(&report);
         }
-        state.world = HandlerWorld::Read(Arc::clone(&world));
+        self.state().world = HandlerWorld::Read(Arc::clone(&world));
         world
     }
 
@@ -3311,7 +3435,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         "holding",
         located(lua, move |lua, own: bool| {
             if own {
-                this.reads_own_holdings.store(true, std::sync::atomic::Ordering::Relaxed);
+                this.reads_own_holdings.store(true, Ordering::Relaxed);
             }
             let world = this.world();
             let mut holdings = world.holdings.clone();
