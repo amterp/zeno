@@ -27,7 +27,7 @@ pub use bindings::{Bindings, Bound};
 pub use board::{Board, Outcome, RowsInput, Wanted};
 pub use frame::{Cursor, Frame, FrameRow, Height, Listed, Part, Size};
 pub use layout::{Clusters, Laid, LaidRow, Placed, Under, one_cell_each};
-pub use memory::{Kept, ListOf, MemoryList};
+pub use memory::{Kept, ListOf, MemoryList, Room};
 pub use piece::{Align, Column, Cut, Input, List, Piece};
 pub use row::{Color, NamedColor, Row, Span, Style};
 pub use source::{Asked, At, From, Item, Key, ListSource, Page, Paged, Shown, State, Ticket};

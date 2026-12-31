@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::frame::Height;
-use crate::memory::{ListOf, MemoryList};
+use crate::memory::{ListOf, MemoryList, Room};
 
 const fn size(cols: u16, rows: u16) -> Size {
     Size { cols, rows }
@@ -19,7 +19,7 @@ fn listing(rows: &[&str], selected: usize, wrap: bool) -> Part {
         selected: index == selected,
         item: Some(Key::Text((*text).to_string())),
     });
-    let source = Arc::new(MemoryList::new(ListOf::default()));
+    let source = Arc::new(MemoryList::new(ListOf::default(), Room::default()));
     Part {
         id: Some("list".into()),
         height: Height::Share,

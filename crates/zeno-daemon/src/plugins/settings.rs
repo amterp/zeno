@@ -32,6 +32,8 @@ pub(crate) struct Pushed {
     max_spawns: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     threads: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pane_lists_mib: Option<usize>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     plugins: Tables,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -122,6 +124,10 @@ impl Pushed {
             loaded_card_bytes: self.overlay_limits().max_card_bytes,
             ..Limits::default()
         };
+        if let Some(mib) = self.pane_lists_mib {
+            let allowed = zeno_core::config::PANE_LISTS_MIB;
+            limits.pane_lists_bytes = mib.clamp(*allowed.start(), *allowed.end()) * 1024 * 1024;
+        }
         let lua = self.lua.unwrap_or_default();
         if let Some(mib) = lua.memory_mib {
             let bytes = mib.clamp(1, 1024).saturating_mul(1024 * 1024);
@@ -496,6 +502,8 @@ mod tests {
         assert_eq!(limits.handler_instructions, 2_000_000);
         assert_eq!(limits.init_instructions, Limits::default().init_instructions);
         assert_eq!(Pushed::default().limits(), Limits::default());
+        let limits = Pushed::parse(r#"{ "pane_lists_mib": 8 }"#).unwrap().limits();
+        assert_eq!(limits.pane_lists_bytes, 8 * 1024 * 1024);
         let pushed = Pushed::parse(r#"{ "plugin_ui": { "max_card_bytes": 300 } }"#).unwrap();
         assert_eq!(pushed.limits().loaded_card_bytes, 300);
         assert!(Pushed::parse(r#"{ "lua": { "memory": 4 } }"#).is_err(), "an unknown budget");

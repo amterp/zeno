@@ -1365,15 +1365,17 @@ fn spawn_cap_applies_globally_and_travels_with_plugin_settings() {
 }
 
 #[test]
-fn plugin_threads_apply_globally_and_travel_with_plugin_settings() {
-    let parsed = config::parse("[plugins]\nthreads = 3\n").unwrap();
-    let pushed: Value = serde_json::from_str(&parsed.panes.plugin_settings).unwrap();
-    assert_eq!(pushed, json!({"threads": 3, "plugins": {}}));
-    for value in ["0", "65", "'3'"] {
-        let error = config::parse(&format!("[plugins]\nthreads = {value}\n")).unwrap_err();
-        assert!(error.contains("`plugins.threads`"), "{error}");
+fn plugin_threads_and_list_memory_apply_globally_and_travel_with_plugin_settings() {
+    for (key, most) in [("threads", 64), ("pane_lists_mib", 1024)] {
+        let parsed = config::parse(&format!("[plugins]\n{key} = 3\n")).unwrap();
+        let pushed: Value = serde_json::from_str(&parsed.panes.plugin_settings).unwrap();
+        assert_eq!(pushed, json!({key: 3, "plugins": {}}));
+        for value in ["0".to_string(), (most + 1).to_string(), "'3'".to_string()] {
+            let error = config::parse(&format!("[plugins]\n{key} = {value}\n")).unwrap_err();
+            assert!(error.contains(&format!("`plugins.{key}`")), "{error}");
+        }
+        assert!(config::parse(&format!("[harness.claude.plugins]\n{key} = 3\n")).is_err());
     }
-    assert!(config::parse("[harness.claude.plugins]\nthreads = 3\n").is_err());
 }
 
 /// The app reads a `plugin.toml` as the daemon does. A plugin whose manifest the daemon will not

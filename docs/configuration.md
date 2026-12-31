@@ -1179,6 +1179,10 @@ old spawns. An ordinary settings edit keeps a plugin's children running.
 machine's cores, at least 2 and at most 4. A plugin that waits on a disk or a window does not count, so
 few people need to change this. A change applies at once and loads no plugin again.
 
+`[plugins].pane_lists_mib` is how much memory the lists that a plugin's pane shows may take together,
+from 1 to 1024 MiB. The default is 64. Adding more to a list than fits is an error in the plugin, which
+names this setting, and leaves the list as it was. A change loads every plugin again.
+
 The built-in `watch` plugin reads its settings at the root of `[plugins.watch]`.
 `zeno docs watch` describes the command. Set `enabled = false` in that table to disable it.
 

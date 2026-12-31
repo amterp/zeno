@@ -1583,6 +1583,9 @@ pub const MAX_SPAWNS_KEY: &str = "max_spawns";
 /// How many plugins each daemon runs at once, in the config file and in what is pushed.
 pub const PLUGIN_THREADS_KEY: &str = "threads";
 pub const PLUGIN_THREADS: std::ops::RangeInclusive<usize> = 1..=64;
+/// What the lists of one pane may hold, in the config file and in what is pushed.
+pub const PANE_LISTS_KEY: &str = "pane_lists_mib";
+pub const PANE_LISTS_MIB: std::ops::RangeInclusive<usize> = 1..=1024;
 /// Where the pushed plugin settings carry `[plugin_ui]`.
 pub const PLUGIN_UI_KEY: &str = "plugin_ui";
 
@@ -1615,26 +1618,23 @@ fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
         })?;
         placed.insert(MAX_SPAWNS_KEY.to_string(), serde_json::Value::from(cap));
     }
-    if let Some(value) = root
-        .get("plugins")
-        .and_then(Value::as_table)
-        .and_then(|plugins| plugins.get(PLUGIN_THREADS_KEY))
-        .filter(|value| !value.is_table())
-    {
-        let threads = value
-            .as_integer()
-            .and_then(|value| usize::try_from(value).ok())
-            .filter(|threads| PLUGIN_THREADS.contains(threads))
-            .ok_or_else(|| {
-                format!(
-                    "`plugins.threads` is {}, and has to be an integer from {} to {}. None of the \
-                     file was applied.",
-                    described(value),
-                    PLUGIN_THREADS.start(),
-                    PLUGIN_THREADS.end(),
-                )
-            })?;
-        placed.insert(PLUGIN_THREADS_KEY.to_string(), serde_json::Value::from(threads));
+    for (key, allowed) in [(PLUGIN_THREADS_KEY, PLUGIN_THREADS), (PANE_LISTS_KEY, PANE_LISTS_MIB)] {
+        let plugins = root.get("plugins").and_then(Value::as_table);
+        let Some(value) = plugins.and_then(|plugins| plugins.get(key)) else { continue };
+        if value.is_table() {
+            continue;
+        }
+        let number = value.as_integer().and_then(|value| usize::try_from(value).ok());
+        let number = number.filter(|number| allowed.contains(number)).ok_or_else(|| {
+            format!(
+                "`plugins.{key}` is {}, and has to be an integer from {} to {}. None of the file \
+                 was applied.",
+                described(value),
+                allowed.start(),
+                allowed.end(),
+            )
+        })?;
+        placed.insert(key.to_string(), serde_json::Value::from(number));
     }
     if let Some(tables) = plugin_tables(root, "the config file", true)? {
         placed.insert("plugins".to_string(), tables);
@@ -1827,7 +1827,8 @@ fn plugin_tables(
     let Value::Table(tables) = value else { return Err(not_tables()) };
     let mut plugins = serde_json::Map::new();
     for (name, table) in tables {
-        let is_global = [MAX_SPAWNS_KEY, PLUGIN_THREADS_KEY].contains(&name.as_str());
+        let is_global =
+            [MAX_SPAWNS_KEY, PLUGIN_THREADS_KEY, PANE_LISTS_KEY].contains(&name.as_str());
         if root && is_global && !table.is_table() {
             continue;
         }

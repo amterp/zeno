@@ -3,7 +3,7 @@ use zeno_core::input::Chord;
 
 use super::*;
 use crate::layout::{LaidRow, one_cell_each};
-use crate::memory::{ListOf, MemoryList};
+use crate::memory::{ListOf, MemoryList, Room};
 
 const SIZE: Size = Size { cols: 20, rows: 4 };
 
@@ -13,14 +13,16 @@ fn map(value: Json) -> JsonMap {
 
 /// A list of `count` lines, each `line 1` and so on.
 fn lines(count: usize) -> Arc<MemoryList> {
-    let lines = MemoryList::new(ListOf { text: Some("text".into()), ..ListOf::default() });
+    let lines =
+        MemoryList::new(ListOf { text: Some("text".into()), ..ListOf::default() }, Room::default());
     let values = (1..=count).map(|line| map(json!({ "text": format!("line {line}") })));
     lines.set(values.collect()).unwrap();
     Arc::new(lines)
 }
 
 fn paths(paths: &[&str]) -> Arc<MemoryList> {
-    let files = MemoryList::new(ListOf { key: Some("path".into()), ..ListOf::default() });
+    let files =
+        MemoryList::new(ListOf { key: Some("path".into()), ..ListOf::default() }, Room::default());
     files.set(paths.iter().map(|path| map(json!({ "path": path }))).collect()).unwrap();
     Arc::new(files)
 }
@@ -135,7 +137,10 @@ fn a_filter_that_hides_the_selected_item_selects_its_neighbor() {
 
 #[test]
 fn a_list_that_is_still_loading_leaves_its_field_alone() {
-    let files = Arc::new(MemoryList::new(ListOf { key: Some("path".into()), ..ListOf::default() }));
+    let files = Arc::new(MemoryList::new(
+        ListOf { key: Some("path".into()), ..ListOf::default() },
+        Room::default(),
+    ));
     let mut fields = map(json!({ "selected": "b" }));
     let mut board = board(vec![Piece::List(selecting("files", &files))], &mut fields);
     assert_eq!(fields["selected"], "b");
@@ -166,7 +171,7 @@ fn a_list_that_follows_stays_at_its_end_until_it_is_moved_up() {
 
 #[test]
 fn the_selected_item_stays_on_its_row_while_older_ones_go() {
-    let log = MemoryList::new(ListOf { max_items: Some(8), ..ListOf::default() });
+    let log = MemoryList::new(ListOf { max_items: Some(8), ..ListOf::default() }, Room::default());
     let log = Arc::new(log);
     let line = |line: i32| map(json!({ "text": format!("line {line}") }));
     log.set((1..=8).map(line).collect()).unwrap();
@@ -370,7 +375,8 @@ fn the_wheel_scrolls_and_takes_the_selection_along_only_at_the_edge() {
 #[test]
 fn the_selected_row_of_a_list_that_wraps_is_whole() {
     let long = "a row of thirty cells, no less";
-    let list = MemoryList::new(ListOf { text: Some("text".into()), ..ListOf::default() });
+    let list =
+        MemoryList::new(ListOf { text: Some("text".into()), ..ListOf::default() }, Room::default());
     list.set((0..9).map(|_| map(json!({ "text": long }))).collect()).unwrap();
     let mut fields = JsonMap::new();
     let list = List { wrap: true, ..selecting("text", &Arc::new(list)) };

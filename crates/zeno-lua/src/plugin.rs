@@ -63,6 +63,8 @@ pub struct Limits {
     pub memory_bytes: usize,
     /// What the fields of one pane may take as JSON.
     pub pane_fields_bytes: usize,
+    /// What the lists of one pane may hold outside Lua.
+    pub pane_lists_bytes: usize,
     pub handler_instructions: u64,
     pub init_instructions: u64,
     /// CPU time, measured, and a handler found past it is interrupted at the next hook.
@@ -87,6 +89,7 @@ impl Default for Limits {
             max_spawns: crate::host::DEFAULT_MAX_SPAWNS,
             memory_bytes: 16 * 1024 * 1024,
             pane_fields_bytes: 64 * 1024,
+            pane_lists_bytes: zeno_rows::Room::DEFAULT_BYTES,
             handler_instructions: 10_000_000,
             init_instructions: 50_000_000,
             handler_cpu: Duration::from_millis(250),
