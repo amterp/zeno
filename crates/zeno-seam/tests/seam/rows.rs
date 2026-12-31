@@ -10,7 +10,7 @@ use crate::agent_states::{frame, watching};
 use crate::canvas::{answer, made, start, start_serving};
 
 #[test]
-fn a_pane_of_rows_gets_a_bridge_and_copy_mode_and_no_text() {
+fn a_pane_of_rows_gets_a_bridge_and_copy_mode_and_refuses_text_that_nothing_takes() {
     let _turn = zeno::testing::fresh_session();
     let daemon = Daemon::start_with(built_daemon(), &[("ZENO_DAEMON_TEST_TYPES", "1")]);
     let rows = beside(&start(&daemon.zeno_config()));
@@ -33,7 +33,8 @@ fn a_pane_of_rows_gets_a_bridge_and_copy_mode_and_no_text() {
     let typed = SendToPane { pane_id: rows, text: "hello".into(), ..SendToPane::default() };
     let typed = answer(request::Payload::SendToPane(typed), "");
     let response::Payload::Failure(refused) = typed else { panic!("{typed:?}") };
-    assert!(refused.reason.contains("no program runs in it"), "{}", refused.reason);
+    assert!(refused.reason.contains("takes text now"), "{}", refused.reason);
+    assert!(refused.reason.contains("--key"), "{}", refused.reason);
 }
 
 #[test]

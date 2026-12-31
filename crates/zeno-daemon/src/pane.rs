@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, SyncSender, TrySendError};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -1322,7 +1322,34 @@ impl Deref for OnGrid {
     }
 }
 
+/// An [`OnGrid`] that keeps the pane no longer than the session does.
+#[derive(Debug, Clone)]
+pub(crate) enum WeakOnGrid {
+    Program(Weak<PaneIo>),
+    Rows { screen: Weak<PaneScreen>, view: Weak<View> },
+}
+
+impl WeakOnGrid {
+    pub(crate) fn upgrade(&self) -> Option<OnGrid> {
+        Some(match self {
+            WeakOnGrid::Program(io) => OnGrid::Program(io.upgrade()?),
+            WeakOnGrid::Rows { screen, view } => {
+                OnGrid::Rows { screen: screen.upgrade()?, view: view.upgrade()? }
+            }
+        })
+    }
+}
+
 impl OnGrid {
+    pub(crate) fn downgrade(&self) -> WeakOnGrid {
+        match self {
+            OnGrid::Program(io) => WeakOnGrid::Program(Arc::downgrade(io)),
+            OnGrid::Rows { screen, view } => {
+                WeakOnGrid::Rows { screen: Arc::downgrade(screen), view: Arc::downgrade(view) }
+            }
+        }
+    }
+
     /// Attaches a bridge to the pane, at `grid` when it says one.
     pub(crate) fn attach(
         &self,

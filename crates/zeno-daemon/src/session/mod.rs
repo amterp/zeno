@@ -762,6 +762,11 @@ impl Reply {
         Reply { outcome: Outcome::Refused, reason: why.into(), detail: None }
     }
 
+    /// Taken, and `why` it is not done yet.
+    pub(crate) fn queued(why: String) -> Reply {
+        Reply { outcome: Outcome::Queued, reason: why, detail: None }
+    }
+
     fn ended(result: Result<(), String>) -> Reply {
         result.map_or_else(Reply::refused, |()| Reply::done())
     }

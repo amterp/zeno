@@ -89,8 +89,8 @@ impl PaneInput {
     /// Gives `key` to the pane's type if it is the type's, and says whether it was: declared by the
     /// type and left alone by the keymap, or pressed for a type and still down.
     ///
-    /// Asked before the input method sees the key, which would otherwise start an accent for a
-    /// chord such as `opt+e`, and again by [`PaneInput::send`] for every key.
+    /// Asked by [`PaneInput::send`] for every key, and before the input method sees it by
+    /// [`PaneInput::send_before_input_method`].
     pub fn send_to_type(&self, key: &KeyEvent) -> bool {
         let chord = match self.held.follow(self.id, key) {
             Some(Follows::Nothing) => return true,
@@ -110,6 +110,13 @@ impl PaneInput {
         log::debug("input.type_key", fields! { "pane" => self.pane.to_string() });
         self.send_event(InputEvent::TypeKey { chord });
         true
+    }
+
+    /// Sends `key` if no input method is to see it, and says whether it was sent. An input method
+    /// would start an accent for a type's chord such as `opt+e`, and a word for `j` in a pane of
+    /// rows where nothing takes text.
+    pub fn send_before_input_method(&self, key: &KeyEvent) -> bool {
+        self.send_to_type(key) || (self.type_keys.takes_all() && self.send(key))
     }
 
     /// Sends one keystroke, unless the keymap or the pane's type takes it, and says whether the

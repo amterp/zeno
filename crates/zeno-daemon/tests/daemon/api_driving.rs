@@ -63,7 +63,7 @@ fn restart(pane: &str) -> api::request::Request {
     on_pane(Pane::Restart(api::RestartAgent { pane: pane.to_string(), ..Default::default() }))
 }
 
-fn refused_as(asked: &ApiAsked, refusal: api::Refusal) {
+pub(crate) fn refused_as(asked: &ApiAsked, refusal: api::Refusal) {
     assert_eq!((asked.outcome(), asked.refusal()), (api::Outcome::Refused, refusal), "{asked:?}");
 }
 

@@ -7,8 +7,10 @@
 //! The modes to encode against come from the pane's own terminal (`configure_from`), which the
 //! daemon holds. [`KeyModes`] states them outright, for an encoder with no terminal behind it.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fmt;
+use std::sync::LazyLock;
 
 use zeno_core::input::{Key, KeyAction, KeyEvent, OptionAsAlt};
 
@@ -100,6 +102,13 @@ impl Default for KeyModes {
 /// libghostty's key code for a key: what a daemon's input connection carries for a keystroke.
 pub fn key_code(key: Key) -> u32 {
     ghostty_key(key)
+}
+
+/// The key that a key code of libghostty's stands for.
+pub fn key_of(code: u32) -> Key {
+    static KEYS: LazyLock<HashMap<u32, Key>> =
+        LazyLock::new(|| Key::ALL.into_iter().map(|key| (key_code(key), key)).collect());
+    KEYS.get(&code).copied().unwrap_or(Key::Unidentified)
 }
 
 /// An encoder fixed to one set of pane modes.

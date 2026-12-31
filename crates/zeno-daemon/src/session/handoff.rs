@@ -433,20 +433,20 @@ impl Session {
         self.subscribers.clone()
     }
 
-    /// Tells the types the keys a daemon that is still going away was sent.
+    /// Tells the types the input a daemon that is still going away was sent.
     pub(crate) fn type_keys_pressed(&self, late: proto::handoff::TypeKeys) {
         for keys in late.panes {
             let index = self.pane_index(&keys.pane);
             if let Some(view) = index.and_then(|index| self.panes[index].view.as_ref()) {
-                for chord in keys.chords {
-                    view.key(chord);
+                for input in keys.events.into_iter().filter_map(|event| event.input) {
+                    let _ = view.input(input, None);
                 }
             }
         }
     }
 
     /// Stops what every pane's type runs, for a handoff: nothing it does from here on would
-    /// reach the new daemon. Their keys wait for whichever daemon starts them next.
+    /// reach the new daemon. Their input waits for whichever daemon starts them next.
     pub(crate) fn stop_views(&mut self) {
         self.views_stopped = true;
         for view in self.panes.iter().filter_map(|pane| pane.view.as_ref()) {
@@ -455,17 +455,17 @@ impl Session {
         self.withdraw_every_question();
     }
 
-    /// The keys that wait for each pane's type, for the daemon that has taken over.
+    /// The input that waits for each pane's type, for the daemon that has taken over.
     pub(crate) fn take_type_keys(&self) -> proto::handoff::TypeKeys {
         let keys = |pane: &Pane| {
-            let chords = pane.view.as_ref()?.take_waiting_keys();
+            let events = pane.view.as_ref()?.take_waiting();
             let pane = pane.record.pane.clone();
-            (!chords.is_empty()).then_some(proto::handoff::type_keys::PaneKeys { pane, chords })
+            (!events.is_empty()).then_some(proto::handoff::type_keys::PaneKeys { pane, events })
         };
         proto::handoff::TypeKeys { panes: self.panes.iter().filter_map(keys).collect() }
     }
 
-    /// Has every type's keys wait for those the daemon handing over still holds. It may yet take
+    /// Has every type's input wait for what the daemon handing over still holds. It may yet take
     /// its panes back, and then tells them to its own code.
     pub(crate) fn wait_for_type_keys(&mut self) {
         for view in self.panes.iter().filter_map(|pane| pane.view.as_ref()) {
@@ -480,8 +480,8 @@ impl Session {
     }
 
     pub(crate) fn follow_type_keys(&self, earlier: proto::handoff::TypeKeys) {
-        let mut earlier: HashMap<String, Vec<String>> =
-            earlier.panes.into_iter().map(|keys| (keys.pane, keys.chords)).collect();
+        let mut earlier: HashMap<String, Vec<proto::InputEvent>> =
+            earlier.panes.into_iter().map(|keys| (keys.pane, keys.events)).collect();
         for pane in &self.panes {
             if let Some(view) = &pane.view {
                 view.follow_predecessor(earlier.remove(&pane.record.pane).unwrap_or_default());

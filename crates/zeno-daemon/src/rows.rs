@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
-use zeno_rows::{Color, Frame, Laid, LaidRow, NamedColor, Placed, Row, Size, Style};
+use zeno_rows::{Color, Frame, Laid, LaidRow, NamedColor, Placed, Row, Size, Style, Under};
 
 use crate::pane_screen::PaneScreen;
 use crate::pty::Grid;
@@ -96,6 +96,19 @@ impl Drawing {
 
     pub(crate) fn set_notice(&mut self, notice: Option<String>) {
         self.notice = notice;
+    }
+
+    /// Whether something in the pane takes text.
+    pub(crate) fn takes_text(&self) -> bool {
+        self.frame.cursor.is_some()
+    }
+
+    /// What of the pieces is at a cell, counted from 0. Nothing is under a notice.
+    pub(crate) fn under(&self, cell: (u16, u16), grid: Grid) -> Option<Under> {
+        if self.notice.is_some() && cell.0 + 1 >= grid.rows {
+            return None;
+        }
+        self.frame.under(cell, Size { cols: grid.cols, rows: grid.rows }, zeno_vt::clusters)
     }
 
     /// Sends the rows that differ from those on the screen.

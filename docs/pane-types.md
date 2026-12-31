@@ -533,7 +533,14 @@ keys are those of a Mac's text fields: the arrows, Home and End, and Delete, wit
 the whole line. The ⌃ chords that a shell's line has, such as ⌃A, ⌃E, ⌃W and ⌃U, work where `keys` binds
 nothing to them.
 
-Text from an input method arrives as text once it is composed. The spike did not test this.
+Text from an input method arrives as text once it is composed. While no input or filter has the keys,
+the app sends each key without showing it to the input method, so that `j` moves in a list whatever
+language a person writes. The pane's record says which it is, in `takes_text`.
+
+**`pane send` types its text as one paste, and presses its keys after that.** Where no input or filter has
+the keys, it is refused and nothing of it is done, its keys and Return included. The refusal names
+`--key`. That is decided once the send reaches the front of the pane's queue. When the type takes longer
+than two seconds to come to it, the answer says that the send is still queued.
 
 ### 9.2 In a pane that holds a shell or a page
 
@@ -563,9 +570,10 @@ own.** Each state has a queue and runs one handler at a time. A pool of threads 
   queue for each pane, so a paste and the Return after it stay in order. For a shell or a page, only
   declared keys and drops that the type takes enter it. A state takes input before anything else it has
   queued, and a free thread takes input before other work.
-- **A queue holds 1,000 inputs.** Past that, new input is dropped until the pane catches up, and the
-  pane says so, as a terminal does when its program stops reading. Dropping the oldest instead would
-  turn Down, Down, Return into Return on the wrong row.
+- **A queue holds 1,000 inputs.** Past that, new input is dropped until the code has done all that waits,
+  and the bottom row says so, as a terminal does when its program stops reading. Dropping the oldest
+  instead would turn Down, Down, Return into Return on the wrong row. A `pane send` goes in whole or is
+  refused.
 - **The pool has half as many threads as the machine has cores**, at least 2 and at most 4, and one
   more that takes only input. `[plugins] threads` sets the first number. With 50 states, 2, 4 and 8
   threads gave the same median.

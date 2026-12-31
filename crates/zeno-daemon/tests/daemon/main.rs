@@ -82,6 +82,7 @@ mod relay;
 mod reopen;
 mod restart;
 mod resume;
+mod rows_input;
 mod schedules;
 mod session_names;
 mod session_start;

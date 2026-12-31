@@ -397,9 +397,14 @@ fn pane_kind(kind: Option<proto::pane::Kind>) -> PaneKind<zeno_core::canvas::Can
     }
 }
 
+pub(crate) fn takes_all_keys(record: &proto::Pane) -> bool {
+    matches!(record.kind, Some(proto::pane::Kind::Rows(_))) && !record.takes_text
+}
+
 fn type_facts(record: &mut proto::Pane) -> TypeFacts {
     TypeFacts {
         keys: std::mem::take(&mut record.type_keys),
+        takes_all_keys: takes_all_keys(record),
         notice: record
             .type_notice
             .take()

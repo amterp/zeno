@@ -960,7 +960,7 @@ fn pane_row(daemon: &DaemonId, pane: &Pane, place_in_tab: usize, on_screen: bool
         helper_order: 0,
         helpers_open: false,
         zoom_selected: false,
-        has_type_keys: !pane.type_facts.keys.is_empty(),
+        has_type_keys: pane.type_facts.takes_all_keys || !pane.type_facts.keys.is_empty(),
         type_notice: pane.type_facts.notice.clone(),
         type_restarts: pane.type_facts.restarts,
     }

@@ -2020,7 +2020,7 @@ fn equalize_panes(window: WindowId, even: &proto::EqualizePanes) -> Response {
 fn key_down(pane: &AttachedPane, down: &proto::KeyDown) -> Response {
     if down.before_input_method {
         return match read_key(down.key.as_ref()) {
-            Ok(key) => key_handled(false, pane.input.send_to_type(&key)),
+            Ok(key) => key_handled(false, pane.input.send_before_input_method(&key)),
             Err(refusal) => *refusal,
         };
     }
@@ -5389,13 +5389,22 @@ fn send_to_pane(window: WindowId, send: &proto::SendToPane) -> Response {
     // The keyboard never moves for this. Being sent something is not the same as being looked
     // at, and an agent telling two others what to do would otherwise pull the user's cursor
     // onto whichever it addressed last.
-    let target = match terminal_target(window, &send.daemon_id, &send.pane_id) {
+    let target = match target(window, &send.daemon_id, &send.pane_id) {
         Ok(target) => target,
         Err(refusal) => return *refusal,
     };
     let Some(pane) = target.pane.clone() else {
         return nothing_to_act_on(window, &target.daemon);
     };
+    if let Err(why) = session::require_terminal(&target.daemon, &pane) {
+        if send.when_idle || session::require_grid(&target.daemon, &pane).is_err() {
+            return Response::failure(why);
+        }
+        // The type of a pane that holds rows says what became of it, so nothing is read back.
+        let (text, keys) = (send.text.clone(), send.keys.clone());
+        let done = session::send_to_pane(&target.daemon, &pane, text, keys, send.enter, send.force);
+        return placed(done.map(|()| Response::ok()), &target);
+    }
     if send.when_idle {
         if let Some(refusal) =
             pane_text::when_idle_conflict(send.keys.len(), send.append, send.confirm)

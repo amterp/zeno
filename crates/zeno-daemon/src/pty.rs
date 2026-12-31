@@ -23,9 +23,24 @@ pub(crate) struct Grid {
     pub(crate) height_px: u16,
 }
 
+/// A cell's height when no surface has said, so a precise scroll still moves by rows.
+const FALLBACK_CELL_PX: f64 = 16.0;
+
 impl Grid {
     /// What a pane gets when nothing says how big it is: a terminal's traditional size.
     pub(crate) const FALLBACK: Grid = Grid { cols: 80, rows: 24, width_px: 0, height_px: 0 };
+
+    /// A cell's width and height in pixels.
+    pub(crate) fn cell_px(self) -> (f64, f64) {
+        let cell = |pixels: u16, cells: u16| {
+            if pixels == 0 || cells == 0 {
+                FALLBACK_CELL_PX
+            } else {
+                f64::from(pixels) / f64::from(cells)
+            }
+        };
+        (cell(self.width_px, self.cols), cell(self.height_px, self.rows))
+    }
 
     /// The grid as one word, so a pane can publish its size without a lock.
     pub(crate) fn to_bits(self) -> u64 {

@@ -1,0 +1,234 @@
+//! Input for a pane that holds rows (`docs/pane-types.md`, sections 9.1 and 10): what an event
+//! asks of the pieces on screen, and the queue that it waits in for the type's code.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+use std::time::Duration;
+
+use zeno_core::input::{Key, KeyAction, KeyEvent, Modifiers, TEXT_EDITING};
+use zeno_daemon_proto::input_event;
+use zeno_lua::pane_code::{Ended, Queued};
+use zeno_rows::RowsInput;
+use zeno_vt::{MouseAction, MouseButton};
+
+use crate::pane_view::{Dropped, View};
+use crate::pty::Grid;
+use crate::rows::Drawing;
+use crate::session::Reply;
+use crate::writer::{Input, OwnedKey, Scroll};
+
+/// As many inputs as wait for a type's code.
+pub(crate) const MOST: usize = 1000;
+
+/// What the bottom row says while input is dropped.
+pub(crate) const BEHIND: &str =
+    "This pane is behind. What you type is dropped until it catches up.";
+
+/// Hears what became of a `pane send`. It may be called with the locks of the session and the view
+/// held, so it only queues.
+pub(crate) type Over = Box<dyn Fn(Ended) + Send + Sync>;
+
+/// The inputs that one start of a type's code has not finished.
+#[derive(Debug, Default)]
+pub(crate) struct Queue {
+    waiting: AtomicUsize,
+    /// It was full, and takes nothing until the code has finished them all.
+    behind: AtomicBool,
+}
+
+impl Queue {
+    pub(crate) fn is_behind(&self) -> bool {
+        self.behind.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn fall_behind(&self) {
+        self.behind.store(true, Ordering::Release);
+    }
+
+    /// Whether the code has just finished all there was, after the queue had been full.
+    pub(crate) fn catches_up(&self) -> bool {
+        self.waiting.load(Ordering::Acquire) == 0 && self.behind.swap(false, Ordering::AcqRel)
+    }
+
+    /// Gives all of `inputs` a place, or none. `emptied` is called once a queue that had been full
+    /// is empty.
+    pub(crate) fn enter(
+        self: &Arc<Self>,
+        inputs: Vec<RowsInput>,
+        over: Option<Over>,
+        emptied: impl Fn() + Send + Sync + 'static,
+    ) -> Option<Vec<Queued>> {
+        let count = inputs.len();
+        if self.is_behind() || self.waiting.load(Ordering::Acquire) + count > MOST {
+            return None;
+        }
+        self.waiting.fetch_add(count, Ordering::AcqRel);
+        let queue = Arc::clone(self);
+        Some(Queued::together(inputs, move |ended| {
+            let left = queue.waiting.fetch_sub(count, Ordering::AcqRel) - count;
+            if left == 0 && queue.is_behind() {
+                emptied();
+            }
+            if let Some(over) = &over {
+                over(ended);
+            }
+        }))
+    }
+}
+
+/// What `input` asks of the pieces that `drawing` shows on `grid`, in order. `scroll` keeps the
+/// parts of a row that the wheel has turned.
+pub(crate) fn asked(
+    input: Input,
+    drawing: &Drawing,
+    grid: Grid,
+    scroll: &mut Scroll,
+    scroll_multiplier: f64,
+) -> Vec<RowsInput> {
+    let under = |position| drawing.under(cell_at(position, grid), grid);
+    match input {
+        Input::Key(key) => key_event(key).map(RowsInput::Key).into_iter().collect(),
+        Input::Press(key) => vec![RowsInput::Key(key)],
+        Input::Bound(bytes) => bound(bytes).into_iter().collect(),
+        Input::Paste { text, .. } => vec![RowsInput::Paste(text)],
+        Input::Send { text, keys, enter } => {
+            let text = (!text.is_empty()).then_some(RowsInput::Paste(text));
+            let enter = enter.then(|| KeyEvent::press(Key::Enter));
+            text.into_iter().chain(keys.into_iter().chain(enter).map(RowsInput::Key)).collect()
+        }
+        // A click with ⌘ is the app's, for a link.
+        Input::Mouse(mouse)
+            if mouse.action == MouseAction::Press
+                && mouse.button == Some(MouseButton::Left)
+                && !mouse.modifiers.contains(Modifiers::SUPER) =>
+        {
+            under(mouse.position).map(RowsInput::Click).into_iter().collect()
+        }
+        Input::Wheel(wheel) => {
+            let (_, up) = scroll.lines(&wheel, grid.cell_px(), scroll_multiplier);
+            let rows = isize::try_from(-up).unwrap_or(0);
+            let piece = under(wheel.position).filter(|_| rows != 0).map(|under| under.piece);
+            piece.map(|piece| RowsInput::Wheel { piece, rows }).into_iter().collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The text that a chord is bound to. The app sends control codes for the chords that edit a line,
+/// such as cmd+left, and those are the chords again here.
+fn bound(bytes: Vec<u8>) -> Option<RowsInput> {
+    let edits = TEXT_EDITING.iter().find(|(_, _, codes, _)| *codes == bytes);
+    if let Some((key, modifiers, ..)) = edits {
+        return Some(RowsInput::Key(KeyEvent { modifiers: *modifiers, ..KeyEvent::press(*key) }));
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    (!text.contains(char::is_control)).then_some(RowsInput::Text(text))
+}
+
+/// A key that was pressed or repeats, unless it is an input method's.
+fn key_event(key: OwnedKey) -> Option<KeyEvent> {
+    (key.action != KeyAction::Release && !key.composing).then(|| KeyEvent {
+        action: key.action,
+        key: zeno_vt::key_of(key.code),
+        modifiers: Modifiers(key.modifiers),
+        consumed_modifiers: Modifiers(key.consumed_modifiers),
+        text: key.text,
+        unshifted_codepoint: char::from_u32(key.unshifted_codepoint).filter(|c| *c != '\0'),
+        ..KeyEvent::default()
+    })
+}
+
+/// The row and the column of a place in pixels.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn cell_at((x, y): (f32, f32), grid: Grid) -> (u16, u16) {
+    let (width, height) = grid.cell_px();
+    // The cast stops at the ends of a u16.
+    ((f64::from(y) / height) as u16, (f64::from(x) / width) as u16)
+}
+
+/// How long a `pane send` waits to hear that the type's code has come to it.
+const COMES_WITHIN: Duration = Duration::from_secs(2);
+
+/// A `pane send` in the queue of a pane that holds rows.
+#[derive(Debug)]
+pub(crate) struct Sent {
+    pane: String,
+    ended: Receiver<Ended>,
+}
+
+/// Why a `pane send` that was queued is not known to be done.
+#[derive(Debug)]
+pub(crate) enum NotDone {
+    /// Nothing of it was done.
+    Nothing(String),
+    /// It is still in the queue.
+    Queued(String),
+}
+
+/// Puts all of a `pane send` in the queue of the pane's type, or says why nothing was sent.
+pub(crate) fn send(pane: &str, view: &View, send: input_event::Send) -> Result<Sent, String> {
+    let (over, ended) = sync_channel(1);
+    let over: Over = Box::new(move |ended| {
+        let _ = over.try_send(ended);
+    });
+    match view.input(input_event::Input::Send(send), Some(over)) {
+        Ok(()) => Ok(Sent { pane: pane.to_string(), ended }),
+        Err(Dropped::NotRunning) => {
+            Err(format!("the code of pane {pane}'s type does not run, so nothing was sent"))
+        }
+        Err(Dropped::Behind) => Err(format!(
+            "pane {pane} is behind, and takes no input until its type has done what waits, so \
+             nothing was sent"
+        )),
+    }
+}
+
+impl Sent {
+    /// Waits for the type's code to come to it, for as long as a person would.
+    pub(crate) fn wait(&self) -> Result<(), NotDone> {
+        let pane = &self.pane;
+        match self.ended.recv_timeout(COMES_WITHIN) {
+            Ok(Ended::Done) => Ok(()),
+            Ok(Ended::NoText) => Err(NotDone::Nothing(format!(
+                "nothing in pane {pane} takes text now, so nothing was sent. `--key` presses a \
+                 key there, such as `--key j` or `--key /`."
+            ))),
+            Ok(Ended::Unread) | Err(RecvTimeoutError::Disconnected) => {
+                Err(NotDone::Nothing(format!(
+                    "the code of pane {pane}'s type was stopped before it came to this, so \
+                     nothing was sent"
+                )))
+            }
+            Err(RecvTimeoutError::Timeout) => Err(NotDone::Queued(format!(
+                "pane {pane}'s type has not come to this within {} seconds. It is still in the \
+                 pane's queue, so sending it again may do it twice.",
+                COMES_WITHIN.as_secs()
+            ))),
+        }
+    }
+
+    pub(crate) fn reply(&self) -> Reply {
+        match self.wait() {
+            Ok(()) => Reply::done(),
+            Err(NotDone::Nothing(why)) => Reply::refused(why),
+            Err(NotDone::Queued(why)) => Reply::queued(why),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zeno_core::input::Chord;
+
+    use super::*;
+
+    #[test]
+    fn a_chord_that_edits_a_line_is_that_chord_and_not_the_code_a_shell_reads() {
+        let press = Chord::parse("cmd+left").unwrap().pressed();
+        let Some(RowsInput::Key(key)) = bound(vec![0x01]) else { panic!("no key") };
+        assert_eq!((key.key, key.modifiers), (press.key, press.modifiers));
+        assert_eq!(bound(b"text".to_vec()), Some(RowsInput::Text("text".into())));
+        assert_eq!(bound(vec![0x1b, b'x']), None);
+    }
+}

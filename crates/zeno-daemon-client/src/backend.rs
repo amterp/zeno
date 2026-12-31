@@ -189,6 +189,9 @@ impl DaemonBackend {
                 },
                 _ => Refusal::Declined(answer.reason),
             }),
+            proto::Outcome::Queued => {
+                Err(Refusal::Unanswered { detail: answer.reason, made: None })
+            }
             proto::Outcome::Unspecified => Err(Refusal::Declined(answer.reason)),
         }
     }

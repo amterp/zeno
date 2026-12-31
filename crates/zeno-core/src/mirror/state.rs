@@ -399,35 +399,43 @@ impl Mirror {
     /// Keeps `keys` at what the type of `pane` declares, from now until nobody else holds them.
     /// They follow the daemon as the mirror hears it, ahead of anything told of the change.
     pub fn keep_type_keys(&mut self, pane: &PaneId, keys: &Arc<TypeKeys>) {
-        keys.declare(pane, self.declared_keys(pane));
+        self.declare(pane, keys);
         self.type_keys.retain(|_, kept| kept.strong_count() > 0);
         self.type_keys.insert(pane.clone(), Arc::downgrade(keys));
     }
 
-    /// Whether `keys` are what the type of `pane` declares, as this mirror last heard.
-    pub fn declares(&self, pane: &PaneId, keys: &[String]) -> bool {
-        self.declared_keys(pane) == keys
+    /// Whether the type of `pane` takes `keys`, or `all` there are, as this mirror last heard.
+    pub fn declares(&self, pane: &PaneId, keys: &[String], all: bool) -> bool {
+        self.declared_keys(pane) == (keys, all)
+    }
+
+    fn declare(&self, pane: &PaneId, to: &TypeKeys) {
+        let (keys, all) = self.declared_keys(pane);
+        to.declare(pane, keys);
+        to.take_all(all);
     }
 
     fn declare_type_keys(&self) {
         for (id, keys) in &self.type_keys {
             if let Some(keys) = keys.upgrade() {
-                keys.declare(id, self.declared_keys(id));
+                self.declare(id, &keys);
             }
         }
     }
 
-    fn declared_keys(&self, pane: &PaneId) -> &[String] {
+    fn declared_keys(&self, pane: &PaneId) -> (&[String], bool) {
         let pane = self.panes.get(pane).or_else(|| self.unplaced.get(pane));
-        pane.map_or(&[], |pane| &pane.type_facts.keys)
+        pane.map_or((&[], false), |pane| (&pane.type_facts.keys, pane.type_facts.takes_all_keys))
     }
 
     fn upsert_pane(&mut self, mut pane: Pane) -> Vec<Change> {
         let id = pane.id.clone();
-        if self.declared_keys(&id) != pane.type_facts.keys
+        let facts = &pane.type_facts;
+        if !self.declares(&id, &facts.keys, facts.takes_all_keys)
             && let Some(keys) = self.type_keys.get(&id).and_then(Weak::upgrade)
         {
-            keys.declare(&id, &pane.type_facts.keys);
+            keys.declare(&id, &facts.keys);
+            keys.take_all(facts.takes_all_keys);
         }
         let Some(before) = self.panes.get(&id) else {
             // Placed only once a tree names it; until then it waits here, and a later record

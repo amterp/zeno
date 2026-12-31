@@ -21,9 +21,10 @@ use serde_json::Value as Json;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_daemon_proto as proto;
+use zeno_daemon_proto::input_event::{self, Input as Event};
 use zeno_lua::declaration::check_message;
 pub(crate) use zeno_lua::pane_code::{
-    Answer, Behavior, Call, CallEnd, Emitted, Sink, Told, Update,
+    Answer, Behavior, Call, CallEnd, Emitted, Ended, Sink, Told, Update,
 };
 use zeno_lua::pane_run::TypeCode;
 use zeno_rows::Size;
@@ -35,7 +36,9 @@ use crate::pane_types::TypeIdentity;
 use crate::persist::{self, Persister};
 use crate::pty::Grid;
 use crate::rows::Drawing;
+use crate::rows_input::{self, Over, Queue};
 use crate::stream::{Bridge, Refusal};
+use crate::writer::Scroll;
 
 pub(crate) type JsonMap = serde_json::Map<String, Json>;
 
@@ -118,16 +121,41 @@ struct Held {
     run: u64,
     code: Option<Arc<dyn Behavior>>,
     calls: OpenCalls,
-    /// The type's keys pressed while its code is between two runs, for the next one.
-    waiting: Option<Vec<String>>,
-    /// Whether they wait on, after the start, for those the daemon handing over still holds.
+    /// The input for the type while its code is between two runs, for the next one.
+    waiting: Option<Vec<Waiting>>,
+    /// Whether it waits on, after the start, for what the daemon handing over still holds.
     behind_predecessor: bool,
+    /// What the running code has not finished, in a pane that holds rows.
+    queue: Arc<Queue>,
+    scroll: Scroll,
+    /// What the pane's record was last told.
+    takes_text: Option<bool>,
     latest: Latest,
 }
 
-/// As many keys as wait for a type that is being started, so that one held down cannot fill the
-/// memory.
-const WAITING_KEYS: usize = 1000;
+/// An input for the type's code: `TypeKey` for one of its keys, and in a pane that holds rows any
+/// other. `over` hears what became of it, when somebody asked.
+#[derive(Debug)]
+struct Waiting {
+    event: Event,
+    over: Option<OnOver>,
+}
+
+struct OnOver(Over);
+
+/// Why an input never reaches the type's code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dropped {
+    NotRunning,
+    /// More input waits than is kept.
+    Behind,
+}
+
+impl Debug for OnOver {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OnOver")
+    }
+}
 
 /// The calls the running code has not answered.
 #[derive(Default)]
@@ -195,6 +223,9 @@ impl View {
                 calls: OpenCalls::default(),
                 waiting: None,
                 behind_predecessor: false,
+                queue: Arc::default(),
+                scroll: Scroll::default(),
+                takes_text: None,
                 latest: Latest::default(),
             }),
         })
@@ -266,7 +297,7 @@ impl View {
                 });
                 held.code = Some(code);
                 if !held.behind_predecessor {
-                    held.tell_waiting_keys();
+                    self.tell_waiting(&mut held);
                 }
                 tell_latest(&mut held);
                 log::info(
@@ -324,49 +355,130 @@ impl View {
         }
     }
 
-    /// Hands the code a key its type declares, or keeps it for the start that is on its way. False
-    /// when no code runs to take it.
-    pub(crate) fn key(&self, chord: String) -> bool {
-        self.key_pressed();
+    /// Hands the code an input, or keeps it for the start that is on its way. `over` is not called
+    /// for one that is dropped.
+    pub(crate) fn input(&self, event: Event, over: Option<Over>) -> Result<(), Dropped> {
+        if presses(&event) {
+            self.key_pressed();
+        }
         let mut held = self.held();
         if let Some(waiting) = &mut held.waiting {
-            let room = waiting.len() < WAITING_KEYS;
-            if room {
-                waiting.push(chord);
+            let room = waiting.len() < rows_input::MOST;
+            // The wheel turned a list that has moved on by the time the code runs.
+            if room && !matches!(event, Event::Wheel(_)) {
+                waiting.push(Waiting { event, over: over.map(OnOver) });
             }
-            return room;
+            return if room { Ok(()) } else { Err(Dropped::Behind) };
         }
-        if let Some(code) = &held.code {
-            code.tell(Told::Key { chord });
-        }
-        held.code.is_some()
+        self.tell_input(&mut held, event, over)
     }
 
-    /// Gives up the keys that wait, for the daemon that has taken over. Later ones wait in turn.
-    pub(crate) fn take_waiting_keys(&self) -> Vec<String> {
-        self.held().waiting.as_mut().map(std::mem::take).unwrap_or_default()
+    fn tell_input(&self, held: &mut Held, event: Event, over: Option<Over>) -> Result<(), Dropped> {
+        let Some(code) = held.code.clone() else { return Err(Dropped::NotRunning) };
+        let (event, screen) = match (event, &self.screen) {
+            (Event::TypeKey(key), _) => {
+                code.tell(Told::Key { chord: key.chord });
+                return Ok(());
+            }
+            (Event::Focus(focus), Some(_)) => {
+                if focus.focused {
+                    code.tell(Told::Focused);
+                }
+                return Ok(());
+            }
+            (event, Some(screen)) => (event, screen),
+            // A program's input goes to its writer.
+            (_, None) => return Ok(()),
+        };
+        let Some(input) = crate::input::input_of(event) else { return Ok(()) };
+        let multiplier = screen.screen().scroll_multiplier();
+        let Held { drawing, scroll, .. } = &mut *held;
+        let asked = rows_input::asked(input, drawing, screen.grid(), scroll, multiplier);
+        if asked.is_empty() {
+            if let Some(over) = over {
+                over(Ended::Done);
+            }
+            return Ok(());
+        }
+        if held.queue.catches_up() {
+            self.say(held);
+        }
+        let (reports, serial) = (self.reports.clone(), self.serial);
+        let emptied = move || {
+            reports.send(serial, Reported::TypeCaughtUp);
+        };
+        let Some(queued) = held.queue.enter(asked, over, emptied) else {
+            if !held.queue.is_behind() {
+                held.queue.fall_behind();
+                log::warn(
+                    "daemon.type.input_dropped",
+                    fields! {
+                        "pane" => &self.pane,
+                        "type" => &self.identity.name,
+                        "impact" => "input for the pane is dropped until its type's code has done \
+                                     what waits",
+                        "check" => "what the code of the type does that takes so long",
+                    },
+                );
+                // The code may have done the last of them just before.
+                held.queue.catches_up();
+                self.say(held);
+            }
+            return Err(Dropped::Behind);
+        };
+        for queued in queued {
+            code.tell(Told::Input(queued));
+        }
+        Ok(())
     }
 
-    /// Has the type's keys wait, also once its code runs, until [`View::follow_predecessor`].
+    /// Takes away what the pane says of dropped input, once the code has done all that waited.
+    pub(crate) fn caught_up(&self) {
+        let mut held = self.held();
+        if held.queue.catches_up() {
+            self.say(&mut held);
+        }
+    }
+
+    /// Gives up the input that waits, for the daemon that has taken over. Later ones wait in turn.
+    /// One that somebody waits to hear of is dropped, which tells them that nothing was done.
+    pub(crate) fn take_waiting(&self) -> Vec<proto::InputEvent> {
+        let waiting = self.held().waiting.as_mut().map(std::mem::take).unwrap_or_default();
+        let unheard = waiting.into_iter().filter(|waiting| waiting.over.is_none());
+        let event = |Waiting { event, .. }| proto::InputEvent {
+            input: Some(event),
+            ..proto::InputEvent::default()
+        };
+        unheard.map(event).collect()
+    }
+
+    /// Has the type's input wait, also once its code runs, until [`View::follow_predecessor`].
     pub(crate) fn wait_for_predecessor(&self) {
         let mut held = self.held();
         held.behind_predecessor = true;
         held.waiting.get_or_insert_default();
     }
 
-    /// Tells the code `earlier`, the keys the daemon handing over held to the end, and then those
-    /// that have waited here since.
-    pub(crate) fn follow_predecessor(&self, mut earlier: Vec<String>) {
+    /// Tells the code `earlier`, the input that the daemon handing over held to the end, and then
+    /// what has waited here since.
+    pub(crate) fn follow_predecessor(&self, earlier: Vec<proto::InputEvent>) {
         let mut held = self.held();
         if !std::mem::take(&mut held.behind_predecessor) {
             return;
         }
         if let Some(waiting) = &mut held.waiting {
-            earlier.append(waiting);
-            *waiting = earlier;
+            let earlier = earlier.into_iter().filter_map(|event| event.input);
+            let earlier = earlier.map(|event| Waiting { event, over: None });
+            waiting.splice(..0, earlier);
             if held.code.is_some() {
-                held.tell_waiting_keys();
+                self.tell_waiting(&mut held);
             }
+        }
+    }
+
+    fn tell_waiting(&self, held: &mut Held) {
+        for Waiting { event, over } in held.waiting.take().into_iter().flatten() {
+            let _ = self.tell_input(held, event, over.map(|OnOver(over)| over));
         }
     }
 
@@ -495,6 +607,13 @@ impl View {
             let said = held.said();
             held.drawing.set_notice(said);
             held.drawing.draw(screen);
+        }
+        let takes_text = held.drawing.takes_text();
+        if self.screen.is_some()
+            && held.takes_text != Some(takes_text)
+            && self.reports.send(self.serial, Reported::TakesText(takes_text))
+        {
+            held.takes_text = Some(takes_text);
         }
         if notice.is_some() {
             held.notice = notice;
@@ -645,14 +764,25 @@ impl View {
     }
 }
 
+/// Whether an event is a key somebody pressed, or bound to text of their own.
+fn presses(event: &Event) -> bool {
+    match event {
+        Event::TypeKey(_) | Event::Perform(input_event::Perform { action: Some(_), .. }) => true,
+        Event::Key(key) => key.action() != proto::KeyAction::Release,
+        _ => false,
+    }
+}
+
 impl Held {
     fn said(&self) -> Option<String> {
-        self.notice.clone().or_else(|| self.fault.clone())
+        let behind = self.queue.is_behind().then(|| rows_input::BEHIND.to_string());
+        behind.or_else(|| self.notice.clone()).or_else(|| self.fault.clone())
     }
 
     fn stop(&mut self) {
         self.run += 1;
         self.latest.running = None;
+        self.queue = Arc::default();
         if let Some(code) = self.code.take() {
             code.tell(Told::Closing);
         }
@@ -660,14 +790,6 @@ impl Held {
         for answered in std::mem::take(&mut self.calls.waiting).into_values() {
             let why = "The code of the pane's type was stopped before the method ended.";
             answered(CallEnd::Unknown(why.to_string()), revision.clone());
-        }
-    }
-
-    fn tell_waiting_keys(&mut self) {
-        for chord in self.waiting.take().into_iter().flatten() {
-            if let Some(code) = &self.code {
-                code.tell(Told::Key { chord });
-            }
         }
     }
 
@@ -982,6 +1104,10 @@ mod key_tests {
             std::mem::take(&mut *self.heard.told.lock().unwrap())
         }
 
+        fn press(&self, chord: &str) -> Result<(), Dropped> {
+            self.view.input(pressed(chord), None)
+        }
+
         fn keys(&self) -> Vec<String> {
             let keys = |told| match told {
                 Told::Key { chord } => Some(chord),
@@ -1000,15 +1126,23 @@ mod key_tests {
         }
     }
 
+    fn pressed(chord: &str) -> Event {
+        Event::TypeKey(input_event::TypeKey { chord: chord.into() })
+    }
+
+    fn sent(chord: &str) -> proto::InputEvent {
+        proto::InputEvent { input: Some(pressed(chord)), ..proto::InputEvent::default() }
+    }
+
     #[test]
     fn keys_wait_for_a_start_that_is_on_its_way() {
         let shell = Shell::new(16);
-        assert!(!shell.view.key("cmd+j".into()), "nothing runs, and nothing is to start");
+        assert_eq!(shell.press("cmd+j"), Err(Dropped::NotRunning));
         shell.start(false).unwrap();
         shell.told();
         shell.view.pause();
-        assert!(shell.view.key("cmd+j".into()));
-        assert!(shell.view.key("cmd+k".into()));
+        shell.press("cmd+j").unwrap();
+        shell.press("cmd+k").unwrap();
         assert_eq!(shell.told(), [Told::Closing]);
 
         shell.start(false).unwrap();
@@ -1016,7 +1150,7 @@ mod key_tests {
         assert!(matches!(told[0], Told::Open { .. }), "{told:?}");
         let keys = ["cmd+j", "cmd+k"].map(|chord| Told::Key { chord: chord.into() });
         assert_eq!(told[1..], keys);
-        shell.view.key("cmd+l".into());
+        shell.press("cmd+l").unwrap();
         assert_eq!(shell.keys(), ["cmd+l"], "a key that waited was told twice");
     }
 
@@ -1024,9 +1158,9 @@ mod key_tests {
     fn keys_do_not_wait_for_code_that_did_not_start() {
         let shell = Shell::new(16);
         shell.view.pause();
-        assert!(shell.view.key("cmd+j".into()));
+        shell.press("cmd+j").unwrap();
         assert!(shell.view.start(Err("No plugin provides it.".into()), false).is_err());
-        assert!(!shell.view.key("cmd+j".into()));
+        assert!(shell.press("cmd+j").is_err());
         shell.start(false).unwrap();
         assert_eq!(shell.keys(), Vec::<String>::new());
     }
@@ -1035,13 +1169,14 @@ mod key_tests {
     fn only_so_many_keys_wait() {
         let shell = Shell::new(16);
         shell.view.pause();
-        for _ in 0..WAITING_KEYS {
-            assert!(shell.view.key("cmd+j".into()));
+        for _ in 0..rows_input::MOST {
+            shell.press("cmd+j").unwrap();
         }
-        assert!(!shell.view.key("cmd+j".into()));
-        assert_eq!(shell.view.take_waiting_keys().len(), WAITING_KEYS);
-        assert!(shell.view.key("cmd+k".into()));
-        assert_eq!(shell.view.take_waiting_keys(), ["cmd+k"], "pressed after the first were sent");
+        assert!(shell.press("cmd+j").is_err());
+        assert_eq!(shell.view.take_waiting().len(), rows_input::MOST);
+        shell.press("cmd+k").unwrap();
+        let since = shell.view.take_waiting().into_iter().filter_map(|event| event.input);
+        assert!(since.eq([pressed("cmd+k")]), "pressed after the first were sent");
     }
 
     #[test]
@@ -1049,12 +1184,12 @@ mod key_tests {
         let shell = Shell::new(16);
         shell.view.wait_for_predecessor();
         shell.start(false).unwrap();
-        assert!(shell.view.key("cmd+k".into()));
+        shell.press("cmd+k").unwrap();
         assert_eq!(shell.keys(), Vec::<String>::new(), "told before the earlier ones");
-        shell.view.follow_predecessor(vec!["cmd+j".into()]);
+        shell.view.follow_predecessor(vec![sent("cmd+j")]);
         assert_eq!(shell.keys(), ["cmd+j", "cmd+k"]);
-        shell.view.key("cmd+l".into());
-        shell.view.follow_predecessor(vec!["cmd+j".into()]);
+        shell.press("cmd+l").unwrap();
+        shell.view.follow_predecessor(vec![sent("cmd+j")]);
         assert_eq!(shell.keys(), ["cmd+l"]);
     }
 
@@ -1062,7 +1197,7 @@ mod key_tests {
     fn a_handoffs_keys_reach_a_type_started_only_afterwards() {
         let shell = Shell::new(16);
         shell.view.wait_for_predecessor();
-        shell.view.follow_predecessor(vec!["cmd+j".into()]);
+        shell.view.follow_predecessor(vec![sent("cmd+j")]);
         shell.start(false).unwrap();
         assert_eq!(shell.keys(), ["cmd+j"]);
     }

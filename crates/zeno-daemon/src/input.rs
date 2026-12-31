@@ -18,8 +18,10 @@ use zeno_daemon_proto::connection;
 use zeno_daemon_proto::{self as proto, input_event, input_event::perform};
 use zeno_vt::{MouseAction, MouseButton, MouseEvent};
 
-use crate::pane::PaneIo;
+use crate::pane::{OnGrid, PaneIo, WeakOnGrid};
+use crate::pane_view::{Dropped, View};
 use crate::pty;
+use crate::rows_input::{self, Sent};
 use crate::session::{HANDING_OVER, Reply, Shared};
 use crate::writer::{Input, OwnedKey, Wheel};
 
@@ -54,45 +56,16 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
             let Some(sender) = receipts.get_or_insert_with(|| input_answers(&stream)) else {
                 break;
             };
-            let reply = asked.send.as_ref().map_or_else(Reply::unsupported, |send| {
-                send_answered(shared, &event.pane, send, asked.check_canonical)
-            });
-            let _ = sender.try_send(proto::InputWritten {
-                pane: event.pane,
-                send_answer: Some(proto::Answer {
-                    id: asked.request_id,
-                    outcome: reply.outcome.into(),
-                    reason: reply.reason,
-                    ..Default::default()
-                }),
-                ..Default::default()
-            });
+            let sent = match &asked.send {
+                Some(send) => queue_send(shared, &event.pane, send, asked.check_canonical),
+                None => Err(Reply::unsupported()),
+            };
+            answer_send(event.pane, asked.request_id, sent, sender);
             continue;
         }
-        if let Some(input_event::Input::TypeKey(pressed)) = event.input {
-            match panes.get(&event.pane, || shared.lock().pane_io(&event.pane)) {
-                Ok(io) => type_key(&event.pane, &io, pressed.chord),
-                Err(refused) => log::debug(
-                    "daemon.input.refused",
-                    fields! { "pane" => event.pane, "why" => refused.reason },
-                ),
-            }
-            continue;
-        }
-        let Some(input) = event.input.and_then(input_of) else {
-            continue;
-        };
-        // The app takes a receipt as the promise of a paint, and warns when none follows.
-        let receipt = if let Some(sent_at_ns) = event.sent_at_ns
-            && input.should_paint()
-        {
-            let sender = receipts.get_or_insert_with(|| input_answers(&stream));
-            sender.as_ref().map(|sender| Receipt { sender: Arc::downgrade(sender), sent_at_ns })
-        } else {
-            None
-        };
-        let io = match panes.get(&event.pane, || shared.lock().pane_io(&event.pane)) {
-            Ok(io) => io,
+        let Some(asked) = event.input else { continue };
+        let shown = match panes.get(&event.pane, || shared.lock().on_grid(&event.pane)) {
+            Ok(shown) => shown,
             Err(refused) if refused.outcome == proto::Outcome::NotThere => {
                 log::debug("daemon.input.no_pane", fields! { "pane" => event.pane });
                 continue;
@@ -105,7 +78,32 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                 continue;
             }
         };
-        if queue_direct(shared, &event.pane, &io, input, receipt) {
+        let io = match (&shown, &asked) {
+            (OnGrid::Rows { view, .. }, _) => {
+                to_type(&event.pane, view, asked);
+                continue;
+            }
+            // It never reaches the program, even with no code to take it.
+            (OnGrid::Program(io), input_event::Input::TypeKey(_)) => {
+                match io.view() {
+                    Some(view) => to_type(&event.pane, view, asked),
+                    None => type_input_dropped(&event.pane, Dropped::NotRunning),
+                }
+                continue;
+            }
+            (OnGrid::Program(io), _) => io,
+        };
+        let Some(input) = input_of(asked) else { continue };
+        // The app takes a receipt as the promise of a paint, and warns when none follows.
+        let receipt = if let Some(sent_at_ns) = event.sent_at_ns
+            && input.should_paint()
+        {
+            let sender = receipts.get_or_insert_with(|| input_answers(&stream));
+            sender.as_ref().map(|sender| Receipt { sender: Arc::downgrade(sender), sent_at_ns })
+        } else {
+            None
+        };
+        if queue_direct(shared, &event.pane, io, input, receipt) {
             stalled.retain(|pane| *pane != event.pane);
         } else if io.input_held_for_handoff() {
             log::debug(
@@ -130,13 +128,60 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
     log::info("daemon.input.closed", fields! { "client" => client });
 }
 
-/// Hands a key to the pane's type. It never reaches the program, even with no code to take it.
-fn type_key(pane: &str, io: &PaneIo, chord: String) {
-    if !io.view().is_some_and(|view| view.key(chord)) {
-        log::debug(
-            "daemon.input.type_key_dropped",
-            fields! { "pane" => pane, "why" => "the pane's type is not running" },
-        );
+fn to_type(pane: &str, view: &View, input: input_event::Input) {
+    if let Err(why) = view.input(input, None) {
+        type_input_dropped(pane, why);
+    }
+}
+
+fn type_input_dropped(pane: &str, why: Dropped) {
+    let why = match why {
+        Dropped::NotRunning => "the pane's type is not running",
+        Dropped::Behind => "more input than is kept waits for the pane's type",
+    };
+    log::debug("daemon.input.type_input_dropped", fields! { "pane" => pane, "why" => why });
+}
+
+/// Answers a send, once the type's code has come to one that a pane of rows was sent. That is
+/// waited for on a thread of its own, since other panes' input comes over the same connection.
+fn answer_send(
+    pane: String,
+    request_id: u64,
+    sent: Result<Queued, Reply>,
+    sender: &Arc<SyncSender<proto::InputWritten>>,
+) {
+    let sender = Arc::clone(sender);
+    let answer = move |reply: Reply| {
+        let _ = sender.try_send(proto::InputWritten {
+            pane,
+            send_answer: Some(proto::Answer {
+                id: request_id,
+                outcome: reply.outcome.into(),
+                reason: reply.reason,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    };
+    match sent {
+        Err(refused) => answer(refused),
+        Ok(Queued::ToProgram) => answer(Reply::done()),
+        Ok(Queued::ToType(sent)) => {
+            let wait = move || answer(sent.reply());
+            let waiting = std::thread::Builder::new().name("zeno-daemon-type-send".into());
+            if let Err(error) = waiting.spawn(wait) {
+                log::warn(
+                    "daemon.input.send_unanswered",
+                    fields! {
+                        "error" => error,
+                        "impact" => "a `pane send` was queued, and its caller is told only that \
+                                     no answer came",
+                        "solution" => "the daemon could not start a thread; check its thread and \
+                                       memory limits",
+                    },
+                );
+            }
+        }
     }
 }
 
@@ -193,7 +238,7 @@ impl Receipt {
 /// session lock. Held weakly: a connection keeps no pane alive.
 #[derive(Default)]
 struct Panes {
-    cached: HashMap<String, Weak<PaneIo>>,
+    cached: HashMap<String, WeakOnGrid>,
 }
 
 impl Panes {
@@ -201,16 +246,16 @@ impl Panes {
     fn get(
         &mut self,
         name: &str,
-        look_up: impl FnOnce() -> Result<Arc<PaneIo>, Reply>,
-    ) -> Result<Arc<PaneIo>, Reply> {
+        look_up: impl FnOnce() -> Result<OnGrid, Reply>,
+    ) -> Result<OnGrid, Reply> {
         // A closed pane's name may already be another pane's.
-        if let Some(io) = self.cached.get(name).and_then(Weak::upgrade).filter(|io| !io.is_closed())
-        {
-            return Ok(io);
+        let cached = self.cached.get(name).and_then(WeakOnGrid::upgrade);
+        if let Some(shown) = cached.filter(|shown| !shown.is_closed()) {
+            return Ok(shown);
         }
-        let io = look_up()?;
-        self.cached.insert(name.to_string(), Arc::downgrade(&io));
-        Ok(io)
+        let shown = look_up()?;
+        self.cached.insert(name.to_string(), shown.downgrade());
+        Ok(shown)
     }
 }
 
@@ -304,28 +349,62 @@ pub(crate) fn check_canonical_send(pane: &str, io: &PaneIo, text: &str) -> Resul
     Ok(())
 }
 
-/// Queues an immediate send for either window connection, with the same guard and refusal.
+/// Where a send went.
+enum Queued {
+    ToProgram,
+    ToType(Sent),
+}
+
+/// Queues an immediate send for either window connection, with the same guard and refusal, and
+/// answers it. The answer waits a moment for the code of a pane that holds rows.
 pub(crate) fn send_answered(
     shared: &Shared,
     pane: &str,
     send: &input_event::Send,
     check_canonical: bool,
 ) -> Reply {
-    let input = match sent_input(send) {
-        Ok(input) => input,
-        Err(refusal) => return Reply::refused(format!("nothing was sent: {refusal}")),
-    };
-    let io = match shared.lock().pane_io(pane) {
-        Ok(io) => io,
-        Err(refused) => return refused,
+    match queue_send(shared, pane, send, check_canonical) {
+        Ok(Queued::ToProgram) => Reply::done(),
+        Ok(Queued::ToType(queued)) => queued.reply(),
+        Err(refused) => refused,
+    }
+}
+
+fn queue_send(
+    shared: &Shared,
+    pane: &str,
+    send: &input_event::Send,
+    check_canonical: bool,
+) -> Result<Queued, Reply> {
+    let input = sent_input(send)
+        .map_err(|refusal| Reply::refused(format!("nothing was sent: {refusal}")))?;
+    let shown = shared.lock().on_grid(pane)?;
+    let io = match shown {
+        OnGrid::Program(io) => io,
+        OnGrid::Rows { view, .. } => {
+            return send_to_type(shared, pane, &view, send.clone())
+                .map(Queued::ToType)
+                .map_err(Reply::refused);
+        }
     };
     if check_canonical && let Err(refusal) = check_canonical_send(pane, &io, &send.text) {
-        return Reply::refused(format!("{refusal} Use --force to send without checking."));
+        return Err(Reply::refused(format!("{refusal} Use --force to send without checking.")));
     }
-    match typed_into(shared, pane, &io, input) {
-        Ok(()) => Reply::done(),
-        Err(refusal) => Reply::refused(refusal),
+    typed_into(shared, pane, &io, input).map(|()| Queued::ToProgram).map_err(Reply::refused)
+}
+
+/// Queues a send for the type of a pane that holds rows, or says why nothing was sent.
+pub(crate) fn send_to_type(
+    shared: &Shared,
+    pane: &str,
+    view: &View,
+    send: input_event::Send,
+) -> Result<Sent, String> {
+    // What waits now goes to the daemon taking over, which cannot answer for it here.
+    if let Some(why) = shared.lock().unavailable() {
+        return Err(format!("{why}; nothing was sent"));
     }
+    rows_input::send(pane, view, send)
 }
 
 pub(crate) fn typed_into(
@@ -419,11 +498,15 @@ mod tests {
     fn a_name_whose_pane_closed_is_looked_up_again() {
         let old = PaneIo::idle(1);
         let new = PaneIo::idle(2);
+        let serial = |found: Result<OnGrid, Reply>| match found.unwrap() {
+            OnGrid::Program(io) => io.serial,
+            OnGrid::Rows { .. } => panic!("not a pane of rows"),
+        };
         let mut panes = Panes::default();
-        assert_eq!(panes.get("p", || Ok(Arc::clone(&old))).unwrap().serial, 1);
-        assert_eq!(panes.get("p", || panic!("expected cached I/O")).unwrap().serial, 1);
+        assert_eq!(serial(panes.get("p", || Ok(OnGrid::Program(Arc::clone(&old))))), 1);
+        assert_eq!(serial(panes.get("p", || panic!("expected cached I/O"))), 1);
         old.mark_closed();
-        let found = panes.get("p", || Ok(Arc::clone(&new)));
-        assert_eq!(found.unwrap().serial, 2, "the pane now of that name");
+        let found = panes.get("p", || Ok(OnGrid::Program(Arc::clone(&new))));
+        assert_eq!(serial(found), 2, "the pane now of that name");
     }
 }

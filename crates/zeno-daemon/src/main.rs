@@ -62,6 +62,7 @@ mod replace;
 mod report;
 mod restart;
 mod rows;
+mod rows_input;
 mod schedules;
 mod screen;
 mod scrollback;

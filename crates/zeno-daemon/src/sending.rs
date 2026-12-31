@@ -1,15 +1,17 @@
-//! Typing text, keys and Return into any terminal pane, as `zeno pane send` does with no window
-//! open. The API's `pane.send` and the verb `send` both type through here, so the two cannot
+//! Typing text, keys and Return into any pane that takes them, as `zeno pane send` does with no
+//! window open. The API's `pane.send` and the verb `send` both type through here, so the two cannot
 //! come to differ.
 //!
 //! It has two steps. [`begin`] checks the pane and types, and returns at once. [`Typed::finish`]
-//! reads the pane back, which can take seconds.
+//! reads the pane back, or hears from the type of a pane that holds rows, which can take seconds.
 
 use zeno_api as api;
 use zeno_core::pane_text::{self, Readback, Unconfirmed};
 use zeno_daemon_proto::{self as proto, pane_request};
 use zeno_verbs::GuardWord;
 
+use crate::pane::OnGrid;
+use crate::rows_input::{NotDone, Sent};
 use crate::session::{Reply, Shared};
 
 /// Why a send typed nothing. Each sentence says so to a person.
@@ -29,14 +31,18 @@ pub(crate) enum Unsent {
     Cannot(String),
 }
 
-/// A send handed to its pane's terminal.
+/// A send handed to its pane.
 #[derive(Debug)]
-pub(crate) struct Typed {
-    pane: String,
-    text: String,
-    readback: Readback,
-    /// What the pane showed before it, for a send that is read back.
-    before: Option<String>,
+pub(crate) enum Typed {
+    ToProgram {
+        pane: String,
+        text: String,
+        readback: Readback,
+        /// What the pane showed before it, for a send that is read back.
+        before: Option<String>,
+    },
+    /// The type of a pane that holds rows says what became of it.
+    ToType(Sent),
 }
 
 /// Types `asked`, or says why nothing was typed. `still_allowed` runs last, once the pane has
@@ -58,7 +64,15 @@ pub(crate) fn begin(
     };
     let input = crate::input::sent_input(&send)
         .map_err(|refusal| Unsent::Invalid(format!("nothing was sent: {refusal}")))?;
-    let io = shared.lock().pane_io(pane).map_err(|refused| no_terminal(&refused))?;
+    let shown = shared.lock().on_grid(pane).map_err(|refused| no_terminal(&refused))?;
+    let io = match shown {
+        OnGrid::Program(io) => io,
+        OnGrid::Rows { view, .. } => {
+            still_allowed()?;
+            let queued = crate::input::send_to_type(shared, pane, &view, send);
+            return queued.map(Typed::ToType).map_err(Unsent::Cannot);
+        }
+    };
     let readback = Readback::for_send(asked.confirm, asked.keys.len(), asked.enter);
     let before = pane_text::before_sending(
         pane,
@@ -80,26 +94,41 @@ pub(crate) fn begin(
         return Err(Unsent::NoPane(format!("pane {pane} closed; nothing was sent")));
     }
     crate::input::typed_into(shared, pane, &io, input).map_err(Unsent::Cannot)?;
-    Ok(Typed { pane: pane.to_string(), text: asked.text.clone(), readback, before })
+    Ok(Typed::ToProgram { pane: pane.to_string(), text: asked.text.clone(), readback, before })
 }
 
 impl Typed {
     /// Whether [`Self::finish`] waits on the pane.
-    pub(crate) fn is_read_back(&self) -> bool {
-        self.before.is_some()
+    pub(crate) fn is_waited_for(&self) -> bool {
+        !matches!(self, Typed::ToProgram { before: None, .. })
     }
 
-    /// Waits for the pane to take the send, when it has keys or asked to be confirmed.
+    /// Whether a send that [`Self::finish`] calls refused did nothing at all, rather than being
+    /// typed at a program that may still read it.
+    pub(crate) fn refused_did_nothing(&self) -> bool {
+        matches!(self, Typed::ToType(_))
+    }
+
+    /// Waits for the pane to take the send, when it has keys, asked to be confirmed, or went to a
+    /// pane that holds rows.
     pub(crate) fn finish(&self, shared: &Shared) -> Result<(), Unconfirmed> {
-        let Some(before) = &self.before else { return Ok(()) };
-        pane_text::after_sending(
-            self.readback,
-            &self.pane,
-            &self.text,
-            before,
-            |rows| read(shared, &self.pane, rows),
-            || prompt(shared, &self.pane),
-        )
+        match self {
+            Typed::ToProgram { before: None, .. } => Ok(()),
+            Typed::ToProgram { pane, text, readback, before: Some(before) } => {
+                pane_text::after_sending(
+                    *readback,
+                    pane,
+                    text,
+                    before,
+                    |rows| read(shared, pane, rows),
+                    || prompt(shared, pane),
+                )
+            }
+            Typed::ToType(sent) => sent.wait().map_err(|why| match why {
+                NotDone::Nothing(why) => Unconfirmed::Refused(why),
+                NotDone::Queued(why) => Unconfirmed::Unknown(why),
+            }),
+        }
     }
 }
 

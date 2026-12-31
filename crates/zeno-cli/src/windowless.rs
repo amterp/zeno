@@ -729,15 +729,17 @@ fn capture_pane(socket: &Path, pane: &str, base: Option<&str>) -> Result<Vec<u8>
 /// hands its daemon the same three, so a harness cannot tell which of the two sent it.
 fn send_to_pane(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Response {
     // Asked first for the wording a window refuses an unknown name with.
-    match snapshot(socket) {
-        Ok(snapshot) if snapshot.panes.iter().any(|held| held.pane == pane) => {}
-        Ok(_) => return not_held(socket, pane, "sent"),
+    let holds_rows = match snapshot(socket) {
+        Ok(snapshot) => match snapshot.panes.iter().find(|held| held.pane == pane) {
+            Some(held) => matches!(held.kind, Some(daemon_proto::pane::Kind::Rows(_))),
+            None => return not_held(socket, pane, "sent"),
+        },
         Err(trouble) => return failure(trouble.detail().to_string()),
-    }
+    };
     let read = |rows| read_pane(socket, pane, Scope::Newest(rows)).map(|read| read.text);
     let prompt = || prompt_of(socket, pane);
     let typed = || {
-        type_send(socket, pane, send).map_err(|trouble| match trouble {
+        let taken = type_send(socket, pane, send).map_err(|trouble| match trouble {
             // Sent, and then the answer was lost, so it may well have been typed.
             Trouble::Unanswered(why) => pane_text::Unconfirmed::Unknown(format!(
                 "{} The send may have been typed into pane {pane}; read the pane before \
@@ -745,10 +747,20 @@ fn send_to_pane(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Res
                 ended(&why)
             )),
             refused => pane_text::Unconfirmed::Refused(refused.detail().to_string()),
-        })
+        })?;
+        match taken {
+            Typed::Taken => Ok(()),
+            Typed::Queued(why) => Err(pane_text::Unconfirmed::Unknown(why)),
+        }
     };
-    let readback = pane_text::Readback::for_send(send.confirm, send.keys.len(), send.enter);
-    match pane_text::send(pane, &send.text, send.append, readback, prompt, read, typed) {
+    let outcome = if holds_rows {
+        // The pane's type says what became of it, so nothing is read back.
+        typed()
+    } else {
+        let readback = pane_text::Readback::for_send(send.confirm, send.keys.len(), send.enter);
+        pane_text::send(pane, &send.text, send.append, readback, prompt, read, typed)
+    };
+    match outcome {
         Ok(()) => ok(),
         Err(pane_text::Unconfirmed::Refused(refusal)) => failure(refusal),
         Err(pane_text::Unconfirmed::Unknown(reason)) => Response::unanswered(reason),
@@ -785,8 +797,15 @@ fn send_when_idle(
     })
 }
 
+/// What the daemon says of a send it took.
+enum Typed {
+    Taken,
+    /// The type of a pane that holds rows has not come to it yet, for this reason.
+    Queued(String),
+}
+
 /// Types the send into `pane`, refused when the daemon says nothing was typed.
-fn type_send(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Result<(), Trouble> {
+fn type_send(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Result<Typed, Trouble> {
     let (stream, welcome) = daemon::connect_welcomed(socket, ConnectionKind::Control)?;
     let unguarded = daemon_proto::version::too_old(
         daemon::OURS,
@@ -810,7 +829,7 @@ fn type_send(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Result
     )
     .is_none();
     if !answers_sends {
-        return type_send_unanswered(socket, pane, send);
+        return type_send_unanswered(socket, pane, send).map(|()| Typed::Taken);
     }
     let service =
         pane_service(daemon_proto::pane_request::Request::Send(daemon_proto::pane_request::Send {
@@ -823,7 +842,8 @@ fn type_send(socket: &Path, pane: &str, send: &zeno_proto::SendToPane) -> Result
         }));
     let answer = answered(stream, socket, service)?;
     match answer.outcome() {
-        daemon_proto::Outcome::Done => Ok(()),
+        daemon_proto::Outcome::Done => Ok(Typed::Taken),
+        daemon_proto::Outcome::Queued => Ok(Typed::Queued(answer.reason)),
         daemon_proto::Outcome::NotThere => {
             Err(Trouble::Refused(not_held_said(socket, pane, "sent")))
         }

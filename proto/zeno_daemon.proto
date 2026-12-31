@@ -4033,6 +4033,8 @@ enum Outcome {
   OUTCOME_NOT_THERE = 3;
   // Not done, for the reason given.
   OUTCOME_REFUSED = 4;
+  // Since 1.32. Taken and not done yet, for the reason given. Asking again may do it twice.
+  OUTCOME_QUEUED = 5;
 }
 
 message Snapshot {
@@ -4593,6 +4595,10 @@ message Pane {
   // Since 1.32. What the code of the pane's type asks the person, while a window has the question.
   // A client shows such a pane as blocked. `state` stays the agent's own.
   PaneAsks asks = 70;
+  // Since 1.32. Whether something in a pane of rows takes text: an input, or a list's filter. While
+  // nothing does, a client sends each key without asking an input method first, so that `j` moves
+  // in a list whatever language the person writes.
+  bool takes_text = 71;
 }
 
 // Since 1.32.
@@ -4622,7 +4628,7 @@ message PaneType {
 }
 
 // Since 1.32. A pane whose type gives Zeno rows to draw on the terminal grid. No program runs in
-// it, so nothing that needs one applies: it takes no text, and shows no agent.
+// it, so nothing that needs one applies, and it shows no agent. Its type gets what is typed in it.
 message Rows {}
 
 message PaneTag {
@@ -5801,8 +5807,8 @@ message Handoff {
     // Since 1.23. What the workstation's windows hold, sent after the forward table when
     // Session.has_workspace is set.
     WorkspaceSnapshot workspace = 13;
-    // Since 1.32. Sent once the successor serves and has the trailing logs, and again for keys that
-    // reach the predecessor before it exits.
+    // Since 1.32. Sent once the successor serves and has the trailing logs, and again for input that
+    // reaches the predecessor before it exits.
     TypeKeys type_keys = 14;
   }
 
@@ -5810,14 +5816,14 @@ message Handoff {
     repeated string lines = 1;
   }
 
-  // The keys pressed for the panes' types since the predecessor stopped the types' code.
+  // The input for the panes' types since the predecessor stopped the types' code.
   message TypeKeys {
     repeated PaneKeys panes = 1;
 
     message PaneKeys {
       string pane = 1;
-      // `InputEvent.TypeKey.chord` of each, in the order they were pressed.
-      repeated string chords = 2;
+      // In the order they came. Each leaves `InputEvent.pane` empty.
+      repeated InputEvent events = 2;
     }
   }
 

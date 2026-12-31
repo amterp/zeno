@@ -201,6 +201,10 @@ pub(crate) enum Reported {
     UnreadInput(Option<proto::UnreadInput>),
     /// The pane's type has news, which its view holds.
     TypeNews,
+    /// Whether something in a pane of rows takes text.
+    TakesText(bool),
+    /// The code of the pane's type has done all the input that waited, after there was too much.
+    TypeCaughtUp,
     /// Detection has read a compaction the agent took, and sent what state came of it first.
     CompactionHeard,
     /// Answered once every report queued before it has been applied ([`Reports::settle`]).

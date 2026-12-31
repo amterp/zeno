@@ -396,7 +396,10 @@ fn took_over(
 }
 
 fn takes_the_same_keys(snapshot: &proto::Snapshot, mirror: &Mirror) -> bool {
-    snapshot.panes.iter().all(|pane| mirror.declares(&PaneId::new(&*pane.pane), &pane.type_keys))
+    snapshot.panes.iter().all(|pane| {
+        let all = convert::takes_all_keys(pane);
+        mirror.declares(&PaneId::new(&*pane.pane), &pane.type_keys, all)
+    })
 }
 
 /// A daemon being followed. Dropping it hangs up and stops following.

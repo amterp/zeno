@@ -13,6 +13,7 @@ pane's `type`, and these commands use what the type declares:
 The names `sort`, `path` and `opened` below stand for whatever `describe` lists. Each command asks the
 daemon, so it works with no window open, and on a pane of a linked machine too. A terminal declares
 nothing, and `describe` says so. Use `zeno pane send`, `read` and `wait` on a pane with a shell.
+`send` and `read` work on a pane that draws rows as well.
 
 Add `--json` to any of them for the message that the API gives (`zeno docs api`).
 

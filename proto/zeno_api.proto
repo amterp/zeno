@@ -1383,7 +1383,9 @@ message SendToPane {
   // alone, until the pane changes. DONE when it does, REFUSED when the pane shows it was not
   // taken, and UNKNOWN when the pane changed without showing it or could not be read. It says
   // whether the text arrived, not whether it was submitted. Without it, DONE means the daemon
-  // handed the send to the pane's terminal.
+  // handed the send to the pane's terminal. In a pane that holds rows it changes nothing: the
+  // pane's type always says what became of the send, REFUSED when nothing there takes the text,
+  // and UNKNOWN when it is still busy with earlier input.
   bool confirm = 6;
   // Since 0.15. Send the text even when a line of it exceeds the receiving terminal's canonical
   // input limit, which may then lose the line.
