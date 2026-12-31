@@ -1,7 +1,7 @@
 //! What a file dropped on a pane types: its path, escaped so a shell reads it as one word.
 //!
 //! The escaping is Ghostty's (`Ghostty.Shell.escape` in its macOS app, at the pinned commit), so a
-//! drop reads the same in a Zeno pane as in Ghostty, local or remote. Control characters are
+//! path reads the same in a Zeno pane as in Ghostty, local or remote. Control characters are
 //! refused rather than escaped: a backslash before a newline still ends the line in most shells.
 
 const ESCAPED: &str = "\\ ()[]{}<>\"'`!#$&;|*?\t";
@@ -24,12 +24,13 @@ pub fn escaped_path(path: &str) -> Result<String, String> {
     Ok(escaped)
 }
 
-/// Every dropped path, escaped and separated by spaces, as Ghostty types them.
+/// Every dropped path, escaped, each with a space after it, so that what is dropped or typed next
+/// is a word of its own.
 pub fn dropped_paths(paths: &[String]) -> Result<String, String> {
     if paths.is_empty() {
         return Err("nothing was dropped".into());
     }
-    Ok(paths.iter().map(|path| escaped_path(path)).collect::<Result<Vec<_>, _>>()?.join(" "))
+    paths.iter().map(|path| Ok(escaped_path(path)? + " ")).collect()
 }
 
 #[cfg(test)]
@@ -55,9 +56,10 @@ mod tests {
     }
 
     #[test]
-    fn several_paths_are_one_space_apart() {
+    fn a_space_follows_each_path() {
         let paths = ["/tmp/a b".to_string(), "/tmp/c".to_string()];
-        assert_eq!(dropped_paths(&paths).unwrap(), "/tmp/a\\ b /tmp/c");
+        assert_eq!(dropped_paths(&paths).unwrap(), "/tmp/a\\ b /tmp/c ");
+        assert_eq!(dropped_paths(&paths[1..]).unwrap(), "/tmp/c ");
         assert!(dropped_paths(&[]).is_err());
         assert!(dropped_paths(&["/ok".into(), "/bad\n".into()]).is_err());
     }
