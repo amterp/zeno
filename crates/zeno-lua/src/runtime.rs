@@ -18,7 +18,7 @@ use zeno_msg::GroupDefaults;
 use crate::breaker::Breaker;
 use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::lua_to_json;
-use crate::crew::{Crew, Inline, Lane, StateId, Taken};
+use crate::crew::{Crew, Inline, Lane, Seat, StateId, Taken};
 pub use crate::diagnostics::RecentError;
 use crate::diagnostics::just_changed_threshold;
 use crate::host::{
@@ -536,10 +536,8 @@ pub type LoadingMark = Box<dyn FnMut(Option<&PluginId>) + Send>;
 pub struct Runtime {
     env: Arc<Env>,
     /// Who runs what the plugins do.
-    crew: Box<dyn Crew>,
+    crew: Arc<dyn Crew>,
     slots: Vec<Slot>,
-    /// The number the last Lua state was given.
-    last_state: u64,
     /// The id the last run of an action or a command was given.
     last_run: u64,
     /// Runs that have neither ended nor asked the person since they last went on.
@@ -664,7 +662,7 @@ impl Runtime {
         store: Box<dyn PluginStore>,
         limits: Limits,
     ) -> Runtime {
-        Runtime::with_crew(host, clock, store, limits, Box::new(Inline::default()))
+        Runtime::with_crew(host, clock, store, limits, Arc::new(Inline::default()))
     }
 
     /// A runtime whose plugins `crew` runs. One with threads finishes what it is given later:
@@ -674,7 +672,7 @@ impl Runtime {
         clock: Arc<dyn Clock>,
         store: Box<dyn PluginStore>,
         limits: Limits,
-        crew: Box<dyn Crew>,
+        crew: Arc<dyn Crew>,
     ) -> Runtime {
         // Here, or the first handler to look at a pane is charged for it and can be reported as slow.
         zeno_api::json::load_schema();
@@ -683,10 +681,9 @@ impl Runtime {
             loaded_under: limits.clone(),
             workstation: true,
             loaded_as_workstation: true,
-            env: Arc::new(Env::new(host, store, clock, limits)),
+            env: Arc::new(Env::new(host, store, clock, limits, Arc::downgrade(&crew))),
             crew,
             slots: Vec::new(),
-            last_state: 0,
             last_run: 0,
             runs: BTreeMap::new(),
             asked: BTreeMap::new(),
@@ -1484,8 +1481,8 @@ impl Runtime {
         self.tend();
     }
 
-    fn post(&mut self, id: StateId, lane: Lane, task: Task) {
-        self.crew.post(id, lane, Work(task));
+    fn post(&self, id: StateId, lane: Lane, task: Task) {
+        self.env.post(id, lane, task);
     }
 
     /// Gives each loaded plugin the work `task` makes for it, in layering order.
@@ -1858,8 +1855,7 @@ impl Runtime {
             return Err(LoadOutcome::NotLoaded(NotLoaded::NeedsApi(api)));
         }
         let (kept_as, kept) = self.kept_for(&source.identity())?;
-        self.last_state += 1;
-        let id = StateId(self.last_state);
+        let id = self.env.next_state();
         let instance = Instance::load(Loading {
             id,
             env: Arc::clone(&self.env),
@@ -1875,7 +1871,7 @@ impl Runtime {
         })?;
         self.unsaved.remove(&kept_as);
         let shared = Arc::clone(instance.shared());
-        self.crew.add(id, instance);
+        self.crew.add(id, Seat::Made(instance));
         Ok(Loaded { id, shared })
     }
 

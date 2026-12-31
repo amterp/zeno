@@ -742,6 +742,9 @@ impl Instance {
 
     /// Does one piece of work, with the newest settings.
     pub fn perform(&mut self, work: Work) {
+        if self.is_over() {
+            return;
+        }
         self.emitted = 0;
         self.chain = 0;
         self.declared = false;
@@ -800,6 +803,12 @@ impl Instance {
         let mut dues = Dues::default();
         self.each_due(|at, _| dues.note(at));
         dues
+    }
+
+    /// Whether another state has taken this one's place, or nobody wants one any more.
+    #[must_use]
+    pub fn is_over(&self) -> bool {
+        self.shared.gate.is_left_behind()
     }
 
     /// Whether what the instances made for others waits for the runtime to carry it on.
@@ -2729,6 +2738,7 @@ mod tests {
             Box::new(MemoryStore::new()),
             Arc::new(SystemClock::new()),
             Limits::default(),
+            std::sync::Weak::<crate::crew::Inline>::new(),
         ));
         let source = PluginSource::in_memory(
             "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.5\"\n",

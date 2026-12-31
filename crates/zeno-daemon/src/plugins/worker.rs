@@ -371,7 +371,7 @@ fn runtime_of(
         clock,
         Box::new(store.clone()),
         Limits::default(),
-        Box::new(pool),
+        Arc::new(pool),
     );
     runtime.claim_builtin_commands(super::BUILTIN_COMMANDS.iter().map(|(command, plugin)| {
         (command.to_string(), PluginId::new(plugin).expect("a built-in plugin's name"))

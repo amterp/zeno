@@ -27,7 +27,7 @@ use crate::command::{ActionSpec, CommandSpec};
 use crate::convert::{
     json_to_lua, lua_to_json, lua_to_json_beside, map_to_lua, mark_array, readonly_source,
 };
-use crate::crew::StateId;
+use crate::crew::{Crew, Lane, StateId};
 use crate::duration;
 use crate::filter::Seen;
 use crate::forward::ForwardChange;
@@ -39,7 +39,7 @@ use crate::host::{
     PluginIdentity, PluginStore, ProcessId, Publication, Raise, Refused, Settings, Side, Subject,
     Tone, TurnBy, World, caps, pane_facts,
 };
-use crate::instance::Outbox;
+use crate::instance::{Outbox, Task, Work};
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
 use crate::plugin_process::{ProcessCallback, ProcessCallbackKind, SpawnHandlers};
@@ -115,6 +115,10 @@ pub(crate) struct Env {
     pub(crate) clock: Arc<dyn Clock>,
     /// What the instances leave for the runtime to carry on.
     pub(crate) outbox: Outbox,
+    /// Who runs the states. The runtime keeps it, since its states keep this.
+    crew: Weak<dyn Crew>,
+    /// The number the last Lua state was given.
+    last_state: AtomicU64,
     /// The id the last prompt was given.
     pub(crate) last_prompt: AtomicU64,
     /// Moved each time a plugin's actions or its defaults for groups may have changed.
@@ -257,6 +261,7 @@ impl Env {
         store: Box<dyn PluginStore>,
         clock: Arc<dyn Clock>,
         limits: Limits,
+        crew: Weak<dyn Crew>,
     ) -> Env {
         // A window can still show a question from before a restart, so the ids go on from where
         // any earlier runtime's could have got to rather than starting again.
@@ -266,6 +271,8 @@ impl Env {
             store,
             clock,
             outbox: Outbox::default(),
+            crew,
+            last_state: AtomicU64::new(0),
             last_prompt,
             action_revision: AtomicU64::new(0),
             group_defaults_revision: AtomicU64::new(0),
@@ -274,6 +281,17 @@ impl Env {
             settings: Mutex::default(),
             captured: Mutex::new(None),
             interrupts: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn next_state(&self) -> StateId {
+        StateId(self.last_state.fetch_add(1, Ordering::Relaxed) + 1)
+    }
+
+    /// Has a state do `task`, unless the runtime is gone.
+    pub(crate) fn post(&self, id: StateId, lane: Lane, task: Task) {
+        if let Some(crew) = self.crew.upgrade() {
+            crew.post(id, lane, Work(task));
         }
     }
 
