@@ -1259,6 +1259,12 @@ impl Session {
         };
         match report.what {
             Reported::TypeNews => return self.tell_type_news(&self.panes[index]),
+            Reported::RestartType { start_over } => {
+                let pane = self.panes[index].record.pane.clone();
+                // What stops it is said in the pane.
+                let _ = self.restart_type(&pane, start_over);
+                return;
+            }
             Reported::TypeCaughtUp => {
                 if let Some(view) = &self.panes[index].view {
                     view.caught_up();
@@ -1314,6 +1320,7 @@ impl Session {
             | Reported::TypeNews
             | Reported::TakesText(_)
             | Reported::TypeCaughtUp
+            | Reported::RestartType { .. }
             | Reported::Settled(_) => {}
             Reported::AgentEnded(exit) => self.agent_ended(index, exit),
             Reported::CompactionHeard => {

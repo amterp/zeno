@@ -855,7 +855,8 @@ row. One with a shell or a page works on, and its header shows the error. Failur
 handler, as they are for plugins today (`contracts.md` 5.13), so a refresh that keeps failing is turned off
 alone. Only `open` and `draw` stop the whole type, after five failures in a row. In a pane with rows, Enter
 then starts it again with its fields, and `r` starts it over from its first arguments, for fields that the
-type can no longer draw. In any pane, the header's menu does both. If no plugin provides the type, the pane
+type can no longer draw. No other key does anything there, while a pane in which one handler failed keeps
+getting its keys. In any pane, the header's menu does both. If no plugin provides the type, the pane
 says so, and the type comes back when one does. `zeno-daemon --no-scripts` already starts with the built-in
 plugins alone, and a pane whose type is not among them says the same.
 

@@ -137,6 +137,7 @@ fn to_type(pane: &str, view: &View, input: input_event::Input) {
 fn type_input_dropped(pane: &str, why: Dropped) {
     let why = match why {
         Dropped::NotRunning => "the pane's type is not running",
+        Dropped::Broken => "the pane's type is broken",
         Dropped::Behind => "more input than is kept waits for the pane's type",
     };
     log::debug("daemon.input.type_input_dropped", fields! { "pane" => pane, "why" => why });

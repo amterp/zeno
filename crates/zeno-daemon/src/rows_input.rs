@@ -1,12 +1,12 @@
 //! Input for a pane that holds rows (`docs/pane-types.md`, sections 9.1 and 10): what an event
 //! asks of the pieces on screen, and the queue that it waits in for the type's code.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use zeno_core::input::{Key, KeyAction, KeyEvent, Modifiers, TEXT_EDITING};
+use zeno_core::input::{ChordSet, Key, KeyAction, KeyEvent, Modifiers, TEXT_EDITING};
 use zeno_daemon_proto::input_event;
 use zeno_lua::pane_code::{Ended, Queued};
 use zeno_rows::RowsInput;
@@ -24,6 +24,9 @@ pub(crate) const MOST: usize = 1000;
 /// What the bottom row says while input is dropped.
 pub(crate) const BEHIND: &str =
     "This pane is behind. What you type is dropped until it catches up.";
+
+/// What the bottom row says after why the type is broken, and [`restarts`] reads.
+pub(crate) const RESTARTS: &str = "Enter restarts, r starts over";
 
 /// Hears what became of a `pane send`. It may be called with the locks of the session and the view
 /// held, so it only queues.
@@ -126,6 +129,21 @@ fn bound(bytes: Vec<u8>) -> Option<RowsInput> {
     (!text.contains(char::is_control)).then_some(RowsInput::Text(text))
 }
 
+/// Whether an input is a key that starts a broken type again, and then whether it starts over.
+pub(crate) fn restarts(event: input_event::Input) -> Option<bool> {
+    static KEYS: LazyLock<ChordSet> =
+        LazyLock::new(|| ChordSet::read(["enter", "r"].map(String::from)).0);
+    let key = match crate::input::input_of(event)? {
+        Input::Key(key) if key.action == KeyAction::Press => key_event(key)?,
+        Input::Send { text, keys, enter } if text.is_empty() => {
+            let enter = enter.then(|| KeyEvent::press(Key::Enter));
+            keys.into_iter().chain(enter).next()?
+        }
+        _ => return None,
+    };
+    KEYS.find(&key).map(|chord| chord == "r")
+}
+
 /// A key that was pressed or repeats, unless it is an input method's.
 fn key_event(key: OwnedKey) -> Option<KeyEvent> {
     (key.action != KeyAction::Release && !key.composing).then(|| KeyEvent {
@@ -177,6 +195,10 @@ pub(crate) fn send(pane: &str, view: &View, send: input_event::Send) -> Result<S
         Err(Dropped::NotRunning) => {
             Err(format!("the code of pane {pane}'s type does not run, so nothing was sent"))
         }
+        Err(Dropped::Broken) => Err(format!(
+            "pane {pane}'s type is broken, so nothing was sent. `zeno pane restart-type --pane \
+             {pane}` starts it again."
+        )),
         Err(Dropped::Behind) => Err(format!(
             "pane {pane} is behind, and takes no input until its type has done what waits, so \
              nothing was sent"

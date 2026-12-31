@@ -1,6 +1,6 @@
 //! What is typed, clicked, pasted and sent in a pane that holds rows. `test.list` counts how often
 //! its pane got the keyboard, and has an input and a list of 10,000 items below. Return says which
-//! item is selected, `w` has it wait until a file is there, and `f` fails.
+//! item is selected, `w` has it wait until a file is there, `f` fails and `s` stops the type.
 
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -71,6 +71,11 @@ impl Listed {
 
     fn until(&mut self, shown: &str) {
         until_text(&mut self.control, "list", shown);
+    }
+
+    fn until_gone(&mut self, shown: &str) {
+        let is_gone = |control: &mut Control| !screen_text(control, "list").contains(shown);
+        until(&format!("{shown:?} to go"), || is_gone(&mut self.control), ());
     }
 
     fn until_selected(&mut self, item: usize) {
@@ -203,11 +208,7 @@ fn a_type_that_has_too_much_to_do_says_so_and_takes_nothing_until_it_is_done() {
     let refused = list.send("", &["j"], false, Outcome::Refused);
     assert!(refused.contains("is behind"), "{refused}");
     list.open_the_gate();
-    until(
-        "the pane to catch up",
-        || !screen_text(&mut list.control, "list").contains("This pane is behind."),
-        (),
-    );
+    list.until_gone("This pane is behind.");
     list.until_selected(1000);
 }
 
@@ -219,6 +220,43 @@ fn a_key_that_fails_leaves_the_others_working() {
     list.until("Failed on purpose.");
     list.press(Key::KeyJ, "j");
     list.until_selected(2);
+}
+
+#[test]
+fn a_broken_type_keeps_its_rows_and_takes_only_the_keys_that_start_it_again() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut list = Listed::made(&daemon);
+    list.press(Key::KeyJ, "j");
+    list.until_selected(2);
+    list.press(Key::KeyS, "s");
+    list.until("Stopped on purpose.");
+    let screen = screen_text(&mut list.control, "list");
+    assert!(screen.ends_with("Enter restarts, r starts over"), "{screen}");
+    assert!(screen.contains("item 1\n"), "{screen}");
+    let refused = list.send("", &["j"], false, Outcome::Refused);
+    assert!(refused.contains("is broken") && refused.contains("restart-type"), "{refused}");
+
+    list.press(Key::KeyJ, "j");
+    list.press(Key::Enter, "");
+    list.until_gone("Stopped on purpose.");
+    list.until_selected(2);
+
+    list.press(Key::KeyS, "s");
+    list.until("Stopped on purpose.");
+    list.press(Key::KeyR, "r");
+    list.until_gone("Stopped on purpose.");
+    list.until_selected(1);
+}
+
+#[test]
+fn a_type_that_broke_in_an_input_takes_no_text() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut list = Listed::made(&daemon);
+    list.press(Key::Tab, "");
+    list.until_takes_text(true);
+    list.press(Key::F1, "");
+    list.until("Stopped on purpose.");
+    list.until_takes_text(false);
 }
 
 #[test]

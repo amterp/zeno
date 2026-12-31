@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_core::file_ref::FileRef;
-use zeno_rows::{Color, Frame, Laid, LaidRow, NamedColor, Placed, Row, Size, Style, Under};
+use zeno_rows::{Color, Frame, Laid, LaidRow, NamedColor, Placed, Row, Size, Span, Style, Under};
 
 use crate::pane_screen::PaneScreen;
 use crate::pty::Grid;
@@ -128,8 +128,8 @@ pub(crate) struct Drawing {
     /// The identity of the daemon that runs the pane, whose files need no machine named.
     daemon: String,
     frame: Frame,
-    /// What went wrong with the code behind the rows, on the bottom row of the pane.
-    notice: Option<String>,
+    /// What went wrong with the code behind the rows, at the bottom of the pane.
+    notice: Option<Row>,
     /// Each screen row as it was last sent. Empty when nothing is known to be on the screen.
     shown: Vec<String>,
     /// The row and the column where the cursor was last put, from 0, when it shows.
@@ -146,7 +146,7 @@ impl Drawing {
         self.frame = frame;
     }
 
-    pub(crate) fn set_notice(&mut self, notice: Option<String>) {
+    pub(crate) fn set_notice(&mut self, notice: Option<Row>) {
         self.notice = notice;
     }
 
@@ -157,7 +157,7 @@ impl Drawing {
 
     /// What of the pieces is at a cell, counted from 0. Nothing is under a notice.
     pub(crate) fn under(&self, cell: (u16, u16), grid: Grid) -> Option<Under> {
-        if self.is_on_notice(cell.0, grid) {
+        if self.is_on_notice(cell.0, grid.into()) {
             return None;
         }
         self.frame.under(cell, grid.into(), zeno_vt::clusters)
@@ -165,15 +165,35 @@ impl Drawing {
 
     /// The file that the whole of a row stands for, counted from 0.
     pub(crate) fn file_of(&self, row: u16, grid: Grid) -> Option<FileRef> {
-        if self.is_on_notice(row, grid) {
+        if self.is_on_notice(row, grid.into()) {
             return None;
         }
         let laid = self.frame.laid_out(grid.into(), zeno_vt::clusters);
         laid.rows.into_iter().nth(row.into())?.file
     }
 
-    fn is_on_notice(&self, row: u16, grid: Grid) -> bool {
-        self.notice.is_some() && row + 1 >= grid.rows
+    fn is_on_notice(&self, row: u16, size: Size) -> bool {
+        usize::from(row) + self.notice_laid(size).len() >= size.rows.into()
+    }
+
+    /// The rows of the notice. Its right part goes below the rest where one row is too narrow for
+    /// both.
+    fn notice_laid(&self, size: Size) -> Vec<LaidRow> {
+        let Some(notice) = &self.notice else { return Vec::new() };
+        let cells = |spans: &[Span]| {
+            let text: String = spans.iter().map(|span| span.text.as_str()).collect();
+            zeno_vt::clusters(&text).iter().map(|(_, cells)| usize::from(*cells)).sum::<usize>()
+        };
+        let fits = cells(&notice.spans) + 1 + cells(&notice.right) <= size.cols.into();
+        let (rows, count) = if notice.right.is_empty() || fits || size.rows < 2 {
+            (vec![notice.clone()], 1)
+        } else {
+            let [spans, below] = [&notice.spans, &notice.right]
+                .map(|spans| Row { spans: spans.clone(), ..Row::default() });
+            (vec![spans, below], 2)
+        };
+        let size = Size { rows: size.rows.min(count), ..size };
+        Frame::from(rows).laid_out(size, zeno_vt::clusters).rows
     }
 
     /// Sends the rows that differ from those on the screen.
@@ -211,11 +231,10 @@ impl Drawing {
     fn output(&mut self, grid: Grid) -> String {
         let size = Size::from(grid);
         let Laid { mut rows, mut cursor } = self.frame.laid_out(size, zeno_vt::clusters);
-        if let (Some(notice), Some(bottom)) = (&self.notice, rows.last_mut()) {
-            let notice = Frame::from(vec![Row::dim(notice.as_str())]);
-            *bottom = notice.laid_out(size, zeno_vt::clusters).rows.swap_remove(0);
-            cursor = cursor.filter(|(row, _)| row + 1 < grid.rows);
-        }
+        let notice = self.notice_laid(size);
+        let above = rows.len() - notice.len();
+        rows.splice(above.., notice);
+        cursor = cursor.filter(|(row, _)| usize::from(*row) < above);
         let wanted: Vec<String> = rows.iter().map(|row| encoded(row, &self.daemon)).collect();
 
         let mut output = String::new();
@@ -245,7 +264,7 @@ impl Drawing {
 
 #[cfg(test)]
 mod tests {
-    use zeno_rows::{Cursor, Span};
+    use zeno_rows::Cursor;
 
     use super::*;
 
@@ -309,12 +328,27 @@ mod tests {
         let mut screen = Screen::for_tests(GRID);
         let mut drawing = Drawing::default();
         drawing.set_frame(framed([Row::plain("a"), Row::plain("b"), Row::plain("c")]));
-        drawing.set_notice(Some("gone".into()));
+        drawing.set_notice(Some(Row::dim("gone")));
         drawing.draw_locked(&mut screen, GRID);
         assert_eq!(shown(&screen), ["a", "b", "gone"]);
         drawing.set_notice(None);
         drawing.draw_locked(&mut screen, GRID);
         assert_eq!(shown(&screen), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_notice_too_wide_for_one_row_has_its_right_part_below() {
+        let mut screen = Screen::for_tests(GRID);
+        let mut drawing = Drawing::default();
+        drawing.set_frame(framed([Row::plain("a"), Row::plain("b"), Row::plain("c")]));
+        let notice = |text| Some(Row { right: Row::dim("r").spans, ..Row::dim(text) });
+        drawing.set_notice(notice("gone"));
+        drawing.draw_locked(&mut screen, GRID);
+        assert_eq!(shown(&screen), ["a", "b", "gone r"]);
+        drawing.set_notice(notice("broken"));
+        drawing.draw_locked(&mut screen, GRID);
+        assert_eq!(shown(&screen), ["a", "broken", "r"]);
+        assert!(drawing.is_on_notice(1, GRID.into()) && !drawing.is_on_notice(0, GRID.into()));
     }
 
     #[test]

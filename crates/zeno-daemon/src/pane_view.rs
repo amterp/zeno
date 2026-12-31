@@ -28,7 +28,7 @@ pub(crate) use zeno_lua::pane_code::{
     Answer, Behavior, Call, CallEnd, Emitted, Ended, Sink, Told, Update,
 };
 use zeno_lua::pane_run::TypeCode;
-use zeno_rows::{Size, Under};
+use zeno_rows::{Row, Size, Under};
 
 use crate::effects::{Reported, Reports};
 use crate::pane_history::{Happened, History, Look};
@@ -114,8 +114,8 @@ struct Held {
     /// The pane's grid, of a pane that is on one.
     size: Option<Size>,
     drawing: Drawing,
-    /// Why the type is broken.
-    fault: Option<String>,
+    /// Why the type is broken, which holds until its code starts again or draws.
+    fault: Option<Fault>,
     /// What the type told the person. Shown over a fault, which is there again once this goes.
     notice: Option<String>,
     /// Which start of the code may update the view.
@@ -134,6 +134,13 @@ struct Held {
     latest: Latest,
 }
 
+#[derive(Debug, Clone)]
+struct Fault {
+    why: String,
+    /// The type has code here, which could be started again.
+    restarts: bool,
+}
+
 /// An input for the type's code: `TypeKey` for one of its keys, and in a pane that holds rows any
 /// other. `over` hears what became of it, when somebody asked.
 #[derive(Debug)]
@@ -148,6 +155,8 @@ struct OnOver(Over);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Dropped {
     NotRunning,
+    /// The type is broken, and only the keys that start it again do anything.
+    Broken,
     /// More input waits than is kept.
     Behind,
 }
@@ -269,6 +278,7 @@ impl View {
             held.run
         };
         let handle = ViewHandle { view: Arc::downgrade(self), run };
+        let restarts = code.is_ok();
         let started = match code {
             Ok(None) => {
                 let mut held = self.held();
@@ -324,8 +334,7 @@ impl View {
                     },
                 );
                 held.waiting = None;
-                held.broken(why.clone());
-                self.say(&mut held);
+                self.broken(&mut held, Fault { why: why.clone(), restarts });
                 Err(why)
             }
         }
@@ -336,8 +345,7 @@ impl View {
     fn say(&self, held: &mut Held) {
         let mut told = true;
         if let Some(screen) = &self.screen {
-            let said = held.said();
-            held.drawing.set_notice(said);
+            held.show_said();
             held.drawing.draw(screen);
         } else {
             let fault = held.notice.is_none();
@@ -377,6 +385,9 @@ impl View {
     }
 
     fn tell_input(&self, held: &mut Held, event: Event, over: Option<Over>) -> Result<(), Dropped> {
+        if held.fault.is_some() && self.screen.is_some() {
+            return self.broken_input(held, event, over);
+        }
         let Some(code) = held.code.clone() else { return Err(Dropped::NotRunning) };
         let (event, screen) = match (event, &self.screen) {
             (Event::TypeKey(key), _) => {
@@ -431,6 +442,29 @@ impl View {
         };
         for queued in queued {
             code.tell(Told::Input(queued));
+        }
+        Ok(())
+    }
+
+    /// The keys that a pane of rows takes while its type is broken: Return starts the type again,
+    /// and `r` starts it over.
+    fn broken_input(
+        &self,
+        held: &mut Held,
+        event: Event,
+        over: Option<Over>,
+    ) -> Result<(), Dropped> {
+        let start_over = match (event, &held.fault) {
+            (Event::Focus(_), _) => return Ok(()),
+            (event, Some(Fault { restarts: true, .. })) => rows_input::restarts(event),
+            _ => None,
+        };
+        let start_over = start_over.ok_or(Dropped::Broken)?;
+        if !self.reports.send(self.serial, Reported::RestartType { start_over }) {
+            return Err(Dropped::Behind);
+        }
+        if let Some(over) = over {
+            over(Ended::Done);
         }
         Ok(())
     }
@@ -533,9 +567,27 @@ impl View {
                 "check" => "the code of the plugin that provides the type",
             },
         );
-        held.broken(why);
-        self.say(&mut held);
+        self.broken(&mut held, Fault { why, restarts: true });
         true
+    }
+
+    /// A fault newer than what the type last told the person is what they are shown.
+    fn broken(&self, held: &mut Held, fault: Fault) {
+        held.fault = Some(fault);
+        held.notice = None;
+        self.say(held);
+        self.tell_takes_text(held);
+    }
+
+    /// Has the pane's record say whether something in the pane takes text.
+    fn tell_takes_text(&self, held: &mut Held) {
+        let takes_text = held.drawing.takes_text() && held.fault.is_none();
+        if self.screen.is_some()
+            && held.takes_text != Some(takes_text)
+            && self.reports.send(self.serial, Reported::TakesText(takes_text))
+        {
+            held.takes_text = Some(takes_text);
+        }
     }
 
     /// Leaves the running code behind: nothing it sends from here on is applied, whether or not
@@ -619,17 +671,10 @@ impl View {
         if let (Some(frame), Some(screen)) = (frame, &self.screen) {
             held.drawing.set_frame(frame);
             held.fault = None;
-            let said = held.said();
-            held.drawing.set_notice(said);
+            held.show_said();
             held.drawing.draw(screen);
         }
-        let takes_text = held.drawing.takes_text();
-        if self.screen.is_some()
-            && held.takes_text != Some(takes_text)
-            && self.reports.send(self.serial, Reported::TakesText(takes_text))
-        {
-            held.takes_text = Some(takes_text);
-        }
+        self.tell_takes_text(&mut held);
         if notice.is_some() {
             held.notice = notice;
             self.say(&mut held);
@@ -791,7 +836,18 @@ fn presses(event: &Event) -> bool {
 impl Held {
     fn said(&self) -> Option<String> {
         let behind = self.queue.is_behind().then(|| rows_input::BEHIND.to_string());
-        behind.or_else(|| self.notice.clone()).or_else(|| self.fault.clone())
+        let fault = || self.fault.as_ref().map(|fault| fault.why.clone());
+        behind.or_else(|| self.notice.clone()).or_else(fault)
+    }
+
+    /// Puts what there is to say in the bottom row, once it is drawn.
+    fn show_said(&mut self) {
+        let restarts = self.notice.is_none() && self.fault.as_ref().is_some_and(|it| it.restarts);
+        let said = self.said().map(|said| Row {
+            right: if restarts { Row::dim(rows_input::RESTARTS).spans } else { Vec::new() },
+            ..Row::dim(said)
+        });
+        self.drawing.set_notice(said);
     }
 
     fn stop(&mut self) {
@@ -806,12 +862,6 @@ impl Held {
             let why = "The code of the pane's type was stopped before the method ended.";
             answered(CallEnd::Unknown(why.to_string()), revision.clone());
         }
-    }
-
-    /// A fault newer than what the type last told the person is what they are shown.
-    fn broken(&mut self, why: String) {
-        self.fault = Some(why);
-        self.notice = None;
     }
 
     fn tell_resized(&mut self, grid: Grid) {
@@ -1037,7 +1087,10 @@ mod tests {
         // A new size draws the pane again from what the view holds.
         view.resize(&screen, Grid { cols: 30, ..GRID });
         let shown = screen.screen();
-        assert_eq!(shown.rows(shown.oldest_row(), 2).lines, ["", "Broken at once."]);
+        assert_eq!(
+            shown.rows(shown.oldest_row(), 2).lines,
+            ["Broken at once.", "Enter restarts, r starts over"]
+        );
     }
 }
 

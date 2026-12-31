@@ -201,6 +201,10 @@ pub(crate) enum Reported {
     UnreadInput(Option<proto::UnreadInput>),
     /// The pane's type has news, which its view holds.
     TypeNews,
+    /// The person pressed the key that starts the pane's broken type again.
+    RestartType {
+        start_over: bool,
+    },
     /// Whether something in a pane of rows takes text.
     TakesText(bool),
     /// The code of the pane's type has done all the input that waited, after there was too much.

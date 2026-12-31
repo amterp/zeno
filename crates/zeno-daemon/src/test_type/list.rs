@@ -22,7 +22,10 @@ const ITEMS: usize = 10_000;
 
 /// Has the type do nothing until the file `gate` is there.
 const WAIT: &str = "w";
+/// Fails, as a function of the type's does.
 const FAIL: &str = "f";
+/// Each stops the type, the second also from the input.
+const STOP: [&str; 2] = ["s", "f1"];
 /// Tells the person which item is selected.
 const TELL: &str = "enter";
 
@@ -63,7 +66,8 @@ impl Pane {
         );
         let item = |at| JsonMap::from_iter([("name".to_string(), format!("item {at}").into())]);
         source.set((1..=ITEMS).map(item).collect()).expect("the items fit");
-        let keys = [WAIT, FAIL, TELL].map(|key| (key.to_string(), Bound::Function));
+        let keys =
+            [WAIT, FAIL, STOP[0], STOP[1], TELL].map(|key| (key.to_string(), Bound::Function));
         let (bindings, _) = Bindings::read(keys);
         let mut pane = Pane {
             board: Board::new(size, zeno_vt::clusters),
@@ -92,9 +96,12 @@ impl Pane {
                             queued.ignored();
                             continue;
                         }
-                        Outcome::Run { chord } if chord == FAIL => {
-                            view.failed("Failed on purpose.".to_string());
+                        Outcome::Run { chord } if STOP.contains(&chord.as_str()) => {
+                            view.failed("Stopped on purpose.".to_string());
                             continue;
+                        }
+                        Outcome::Run { chord } if chord == FAIL => {
+                            notice = Some("Failed on purpose.".to_string());
                         }
                         Outcome::Run { chord } if chord == WAIT => self.wait(),
                         Outcome::Run { .. } => {
