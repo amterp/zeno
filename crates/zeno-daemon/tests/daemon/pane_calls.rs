@@ -6,12 +6,14 @@ use api::answer::Detail;
 use api::event::Event;
 use api::pane_request::Request as Pane;
 use api::pane_type_event::What;
+use proto::workspace_request;
 
 use crate::api_linked::until_machine;
-use crate::pane_types::{TYPES, row};
-use crate::persistence::until_saved;
+use crate::pane_types::{Listening, TYPES, row};
+use crate::persistence::{record, until_saved};
 use crate::plugins::saved_when;
 use crate::support::*;
+use crate::workspace;
 
 const MANIFEST: &str = "name = \"hears\"\nversion = \"1.0.0\"\napi = \"0.14\"\n";
 
@@ -41,9 +43,37 @@ zeno.on("pane.type_event", { scope = "all" }, function(ev)
 end)
 "#;
 
+/// A pane that opens another beside the one it was told, and at once has it add to its count.
+const OPENS: &str = r#"
+local function opens(name)
+  return function(view)
+    local viewer = view:open_pane{
+      type = name, split = "down", beside = view.scratch.beside, machine = view.scratch.machine,
+    }
+    view.fields.viewer = viewer
+    for _, by in ipairs{ 1, 10, 100 } do
+      zeno.pane.call_latest(viewer, "add", { by = by })
+    end
+  end
+end
+return {
+  content = "shell",
+  args = {
+    beside = { type = "string", optional = true }, machine = { type = "string", optional = true },
+  },
+  fields = { viewer = { type = "pane", optional = true } },
+  open = function(view, args)
+    view.scratch.beside, view.scratch.machine = args.beside, args.machine
+  end,
+  title = function(view) return view.fields.viewer or "none" end,
+  keys = { ["cmd+j"] = opens("test.counter"), ["cmd+k"] = opens("test.gone") },
+}
+"#;
+
 /// A daemon with the test types and a plugin that listens to them.
 fn listening(plugin: &str) -> Daemon {
-    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", plugin)];
+    let files: &[(&str, &str)] =
+        &[("plugin.toml", MANIFEST), ("init.lua", plugin), ("panes/opens.lua", OPENS)];
     let binary = env!("CARGO_BIN_EXE_zeno-daemon");
     Daemon::start_with_plugins_and_environment(binary, &[("hears", files)], &[TYPES])
 }
@@ -470,6 +500,76 @@ fn of_calls_that_only_follow_a_pane_the_last_one_runs() {
         let dropped = lines.iter().filter(|line| line.line.contains("verb.latest_call_dropped"));
         assert_eq!(dropped.count(), 1);
     }
+}
+
+/// Presses `chord` in a pane of `hears.opens`, and returns the id of the pane it opens.
+fn opens(pane: &mut Listening, chord: &str) -> String {
+    let title = |control: &mut Control| record(&snapshot(control), "keys").title.clone();
+    let seen = std::cell::RefCell::new(String::new());
+    let starts = || {
+        let snapshot = snapshot(&mut pane.control);
+        let record = record(&snapshot, "keys");
+        *seen.borrow_mut() = format!("{:?} {:?}", record.title, record.type_notice);
+        record.title == "none"
+    };
+    until("the type to start", starts, || seen.borrow().clone());
+    pane.take(chord);
+    until_some("the pane to name the one it opens", || {
+        Some(title(&mut pane.control)).filter(|title| title != "none")
+    })
+}
+
+#[test]
+fn a_pane_gets_the_last_call_made_to_it_before_it_was_there() {
+    let (near, far) = (listening(""), daemon_with(&[TYPES]));
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes]);
+    workspace::configure(&mut near.connect());
+    let _link = workspace::link_to_workstation(&near, &far, &mut following(&near));
+    let far_machine = crate::api_linked::identity(&far);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
+    make(&mut far.connect(), create("there", in_new_tab("t2")));
+    known(&mut near.api(), "there");
+    let mut shown = workspace::window("window-1", &["t1", "t2"]);
+    shown.tabs[1].regions[0].daemon = "far".into();
+    let put = workspace_request::PutWindow { window: Some(shown) };
+    let put = workspace::asking(workspace_request::Ask::PutWindow(put));
+    expect(&mut near.connect(), put, proto::Outcome::Done);
+
+    for (beside, holder) in [("keys", &near), ("there", &far)] {
+        let machine = crate::api_linked::identity(holder);
+        let args = serde_json::json!({ "beside": beside, "machine": machine });
+        let mut pane = Listening::of_type(&near, "hears.opens", &args);
+        let opened = opens(&mut pane, "cmd+j");
+        let mut client = near.api();
+        // A call that finds the pane already there runs too, so the count can be more.
+        let seen = std::cell::RefCell::new(String::new());
+        let counted = || {
+            let read = client.ask(on_pane(get(&opened, Some("count"))));
+            *seen.borrow_mut() = format!("{opened} beside {beside}: {:?}", read.answer);
+            let Some(Detail::PaneFields(held)) = read.answer.detail else {
+                return false;
+            };
+            let fields = held.fields.map(serde_json::Value::from).unwrap_or_default();
+            fields["count"].as_i64().is_some_and(|count| count >= 100)
+        };
+        until("the opened pane to have the last call", counted, || seen.borrow().clone());
+        let mut holder = holder.connect();
+        assert!(snapshot(&mut holder).panes.iter().any(|pane| pane.pane == opened));
+        crate::reopen::close(&mut holder, &opened);
+        crate::reopen::close(&mut pane.control, "keys");
+    }
+}
+
+#[test]
+fn a_call_to_a_pane_that_could_not_be_made_is_dropped() {
+    let daemon = listening("");
+    let mut log = following(&daemon);
+    let mut pane = Listening::of_type(&daemon, "hears.opens", &serde_json::json!({}));
+    let opened = opens(&mut pane, "cmd+k");
+    let lines = log.logged_until("verb.latest_call_dropped", zeno_harness::PATIENCE);
+    let dropped = &lines.last().expect("the line it stopped at").line;
+    assert!(dropped.contains(&opened) && dropped.contains("no_pane"), "{dropped}");
 }
 
 #[test]

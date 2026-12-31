@@ -32,7 +32,7 @@ pub(crate) fn link_to_workstation(
     link
 }
 
-fn configure(control: &mut Control) {
+pub(crate) fn configure(control: &mut Control) {
     let links = S::SetMachineLinks(proto::SetMachineLinks::default());
     expect(control, session(links), proto::Outcome::Done);
 }

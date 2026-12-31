@@ -470,6 +470,7 @@ fn a_type_knows_the_id_of_a_pane_it_opens_before_the_pane_is_there() {
              ['cmd+j'] = function(view)
                view.fields.viewer = view:open_pane{ type = 'shells.shell', args = { at = 'x' } }
                view.fields.seen = tostring(zeno.pane(view.fields.viewer).opening)
+               zeno.pane.call_latest(view.fields.viewer, 'show', { line = 1 })
              end,
              ['cmd+k'] = function(view)
                local viewer = zeno.pane(view.fields.viewer)
@@ -477,6 +478,7 @@ fn a_type_knows_the_id_of_a_pane_it_opens_before_the_pane_is_there() {
              end,
              ['cmd+l'] = function(view)
                view.scratch.lost = view:open_pane{}
+               zeno.pane.call_latest(view.scratch.lost, 'show')
                error('boom', 0)
              end,
              ['cmd+o'] = function(view) view:open_pane{ operation = 'mine' } end,
@@ -497,6 +499,9 @@ fn a_type_knows_the_id_of_a_pane_it_opens_before_the_pane_is_there() {
         let placement = placement.as_ref().expect("a placement");
         assert_eq!(placement.beside.as_deref(), Some(typed.pane.id.as_str()));
         assert_eq!(placement.split.as_deref(), Some("right"));
+        let calls = recorded.latest_calls.iter().map(|call| (call.pane.as_str(), &call.args));
+        let args = object(json!({ "line": 1 }));
+        assert_eq!(calls.collect::<Vec<_>>(), [(opened.as_str(), &args)]);
     }
     typed.key("cmd+k");
     assert_eq!(typed.fields()["seen"], "true");
@@ -507,6 +512,7 @@ fn a_type_knows_the_id_of_a_pane_it_opens_before_the_pane_is_there() {
 
     assert_eq!(typed.key("cmd+l").as_deref(), Some("boom"));
     assert_eq!(typed.bench.host.recorded().submissions.len(), 1);
+    assert_eq!(typed.bench.host.recorded().latest_calls.len(), 1);
     let named = typed.key("cmd+o").expect("a refusal");
     assert!(named.contains("leave `operation` out"), "{named}");
 }

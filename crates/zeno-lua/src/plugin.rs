@@ -4252,7 +4252,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let what = "zeno.pane.call_latest";
             let args = method_args(what, Some(json_arg(what, &args)?))?;
             let call = crate::host::LatestCall { pane, method, args, through: Vec::new() };
-            done_or_reason(lua, this.env.host().call_latest(call))
+            let sent = this.send(move |this| this.env.host().call_latest(call))?;
+            done_or_reason(lua, sent.unwrap_or(Ok(())))
         })?,
     )?;
 

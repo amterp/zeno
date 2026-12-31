@@ -580,6 +580,10 @@ returns true, or nil and why the call was dropped:
 
     zeno.pane.call_latest(preview, "show", { file = ev.value.file })
 
+A pane type's handler can call the pane it has just opened with `view:open_pane`. The call waits
+until that pane is there. Calls from such a handler go out once the handler has succeeded, so there
+`call_latest` always returns true, and the run log says when one was dropped.
+
 A failed read returns nil and `no_pane`, `invalid` for a field the type does not have, `unreachable`,
 `peer_too_old`, or `cannot` when the result does not fit the plugin's memory. In a test, `t.pane_type`
 sets what both find.

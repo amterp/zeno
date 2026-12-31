@@ -788,8 +788,6 @@ pub(crate) struct Verbs {
     shared: OnceLock<Weak<Shared>>,
     thread: Mutex<Option<JoinHandle<()>>>,
     rates: Mutex<Rates>,
-    /// The panes whose ids their callers drew, each with the call that makes it.
-    opening: Mutex<HashMap<String, (PluginIdentity, String)>>,
     /// The thread carries nothing out, as for a handoff.
     frozen: AtomicBool,
     /// Stopped after a handoff succeeded, so the thread carries out nothing more.
@@ -821,7 +819,6 @@ impl Verbs {
             shared: OnceLock::new(),
             thread: Mutex::new(None),
             rates: Mutex::default(),
-            opening: Mutex::default(),
             frozen: AtomicBool::new(false),
             handed_over: AtomicBool::new(false),
             outbox: far::Outbox::default(),
@@ -1096,20 +1093,28 @@ impl Verbs {
             );
             return host::Called::refused(Reason::RateLimited);
         }
-        if let Intent::New { pane: Some(pane), .. } = &intent {
-            let call = (plugin.clone(), operation.to_string());
-            poison::lock(&self.opening, "daemon.verbs.opening").insert(pane.clone(), call);
+        let shared = self.shared.get().and_then(Weak::upgrade);
+        let opens = match (&intent, &shared) {
+            (Intent::New { pane: Some(pane), machine, .. }, Some(shared)) => {
+                let is_other =
+                    |name: &String| !name.is_empty() && *name != shared.api.source().daemon;
+                let machine = machine.clone().filter(is_other);
+                self.latest.opens(pane, (plugin.caller(), operation.to_string()), machine);
+                Some((shared, pane.clone()))
+            }
+            _ => None,
+        };
+        let called = self.bind(plugin.caller(), operation, intent, false, None).called;
+        if let (Some((shared, pane)), Some(ending)) = (opens, &called.ending) {
+            calling::opened(shared, &pane, ending);
         }
-        self.bind(plugin.caller(), operation, intent, false, None).called
+        called
     }
 
-    /// Whether a call that is still under way makes `pane`.
+    /// Whether a call makes `pane` that is still under way, or that has just made it on another
+    /// machine.
     pub(crate) fn is_opening(&self, pane: &str) -> bool {
-        let mut opening = poison::lock(&self.opening, "daemon.verbs.opening");
-        opening.retain(|_, (plugin, operation)| {
-            self.read(plugin, operation).is_some_and(|bound| bound.ending.is_none())
-        });
-        opening.contains_key(pane)
+        self.latest.is_opening(pane)
     }
 
     /// A program calls a verb under an operation's name, and may wait for what becomes of it.
@@ -2023,6 +2028,11 @@ impl Verbs {
             .and_then(queued_on)
             .map(|(pane, verb)| (pane.to_string(), verb));
         drop(guard);
+        if let Some(pane) = self.latest.made_by(caller, operation)
+            && let Some(shared) = self.shared.get().and_then(Weak::upgrade)
+        {
+            calling::opened(&shared, &pane, ending);
+        }
         if let Some((pane, verb)) = queued_on
             && let Some(shared) = self.shared.get().and_then(Weak::upgrade)
         {
@@ -2640,6 +2650,45 @@ mod tests {
         assert_eq!(third_told.recv_timeout(zeno_harness::PATIENCE), told);
         verbs.stop();
         thread.join().unwrap();
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_pane_is_not_opening_once_the_call_that_makes_it_is_forgotten() {
+        let (_, directory) = serving("opening");
+        let (shared, _events) = session(&directory.join("daemon.state.json"));
+        let verbs = shared.plugins.verbs();
+        verbs.shared.set(Arc::downgrade(&shared)).unwrap();
+        let (state, journals, _) = State::open(&verbs.directory);
+        *verbs.state() = Some(state);
+        *verbs.journals() = Some(journals);
+        let plugin = PluginIdentity::named(PluginId::new("files").unwrap());
+        let new = Intent::New {
+            pane: Some("viewer".into()),
+            typed: host::NewPaneType::default(),
+            show_in_sidebar: None,
+            machine: None,
+            run: None,
+            directory: None,
+            env: std::collections::BTreeMap::new(),
+            name: None,
+            helper_of: None,
+            hidden: false,
+            quiet: None,
+            placement: None,
+            guards: host::Guards::default(),
+        };
+        assert_eq!(verbs.call(&plugin, "open_pane viewer", new).ending, None);
+        assert!(verbs.is_opening("viewer"));
+
+        verbs.forget(&plugin, "open_pane viewer");
+        let jobs = poison::lock(&verbs.job_receiver, "test").take().unwrap();
+        for job in jobs.try_iter() {
+            if let Job::Effects(effects) = job {
+                verbs.effects(&shared, effects);
+            }
+        }
+        assert!(!verbs.is_opening("viewer"));
         let _ = std::fs::remove_dir_all(&directory);
     }
 

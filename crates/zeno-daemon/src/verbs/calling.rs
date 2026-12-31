@@ -3,16 +3,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
 
 use serde_json::Value as Json;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_lua::command::read_params;
 use zeno_lua::declaration::{Method, check_message};
+use zeno_verbs::asked::Caller;
 use zeno_verbs::{Detail, Ending, Reason, UseId};
 
 use super::Verbs;
 use super::carry::Carried;
+use crate::clock::{self, Moment};
 use crate::pane_view::{Answered, Call, CallEnd, View};
 use crate::plugins::PluginClock;
 use crate::session::Shared;
@@ -72,31 +75,83 @@ pub(crate) fn latest(shared: &Shared, pane: &str, call: Call) -> Result<(), Reas
 /// What the daemon keeps of the calls that [`latest`] is asked for.
 #[derive(Debug, Default)]
 pub(super) struct LatestCalls {
-    /// Panes that have an id and are not made yet, each with the newest call that waits for it.
-    opening: Mutex<BTreeMap<String, Option<Call>>>,
+    /// By the id that the caller drew for the pane.
+    opening: Mutex<BTreeMap<String, Opening>>,
     /// The panes, methods and reasons that a dropped call was logged for.
     logged: Mutex<BTreeSet<(String, String, Reason)>>,
 }
+
+/// A pane that a call makes.
+#[derive(Debug)]
+struct Opening {
+    /// Who makes the pane, and under which operation. The call that makes it can be forgotten
+    /// before it has ended.
+    by: (Caller, String),
+    /// The other machine the pane is made on.
+    machine: Option<String>,
+    /// The call that makes the pane has ended, and those that waited for the pane have run.
+    is_over: bool,
+    /// When the link to `machine` has surely told of the pane, which it can do after the call that
+    /// made the pane has ended. From then on a pane it does not know has closed.
+    known_by: Option<Moment>,
+    /// The newest call that waits for the pane.
+    waiting: Option<Call>,
+}
+
+/// Far longer than a link that has just answered takes to tell of a new pane.
+const LINK_TELLS_WITHIN: Duration = Duration::from_secs(10);
 
 /// How many dropped calls are remembered as logged. Past that they are forgotten, and may be logged
 /// once more.
 const LOGGED_AT_MOST: usize = 1000;
 
 impl LatestCalls {
-    fn opening(&self) -> MutexGuard<'_, BTreeMap<String, Option<Call>>> {
-        poison::lock(&self.opening, "daemon.verbs.opening")
+    /// The panes that are opening, or that only the machine they were made on has told of.
+    fn opening(&self) -> MutexGuard<'_, BTreeMap<String, Opening>> {
+        let mut opening = poison::lock(&self.opening, "daemon.verbs.opening");
+        let now = clock::now();
+        opening.retain(|_, pane| {
+            !pane.is_over || pane.known_by.is_some_and(|known_by| now < known_by)
+        });
+        opening
     }
 
-    /// Keeps the newest call for `pane` until [`LatestCalls::opened`]. Said before anybody hears of
-    /// the pane's id.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no type opens a pane yet"))]
-    fn opens(&self, pane: &str) {
-        self.opening().insert(pane.to_string(), None);
+    /// Keeps the newest call for `pane` until [`LatestCalls::opened`]. Said before the call that
+    /// makes the pane goes out, which may be a repeat of one that is on its way. `machine` is the
+    /// one it is made on, unless that is this one.
+    pub(super) fn opens(&self, pane: &str, by: (Caller, String), machine: Option<String>) {
+        let mut opening = self.opening();
+        let waiting = opening.remove(pane).and_then(|before| before.waiting);
+        let pane_opens = Opening { by, machine, is_over: false, known_by: None, waiting };
+        opening.insert(pane.to_string(), pane_opens);
     }
 
-    /// The pane is there, or could not be made, and `run` gets the call that waited for it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no type opens a pane yet"))]
-    fn opened(&self, pane: &str, mut run: impl FnMut(Call)) {
+    /// The pane that a caller makes under an operation.
+    pub(super) fn made_by(&self, caller: &Caller, operation: &str) -> Option<String> {
+        let opening = self.opening();
+        let mut made = opening.iter().filter(|(_, pane)| !pane.is_over);
+        let by = |pane: &Opening| pane.by.0 == *caller && pane.by.1 == operation;
+        made.find(|(_, pane)| by(pane)).map(|(id, _)| id.clone())
+    }
+
+    pub(super) fn is_opening(&self, pane: &str) -> bool {
+        self.opening().contains_key(pane)
+    }
+
+    /// The machine `pane` was just made on.
+    fn made_on(&self, pane: &str) -> Option<String> {
+        self.opening().get(pane).filter(|pane| pane.known_by.is_some())?.machine.clone()
+    }
+
+    /// The call that makes the pane has ended, and `run` gets the call that waited for the pane.
+    /// `may_be_there` is false when it surely made none.
+    fn opened(&self, pane: &str, may_be_there: bool, mut run: impl FnMut(Call)) {
+        if let Some(opening) = self.opening().get_mut(pane)
+            && may_be_there
+            && opening.machine.is_some()
+        {
+            opening.known_by = Some(clock::now() + LINK_TELLS_WITHIN);
+        }
         // A call that comes while one runs is kept, so it never runs before an older one. No lock
         // is held while one runs.
         while let Some(call) = self.waiting_for(pane) {
@@ -104,13 +159,12 @@ impl LatestCalls {
         }
     }
 
-    /// The call that waits for the pane. Once there is none, the pane is no longer opening.
+    /// The call that waits for the pane. Once there is none, later ones no longer wait.
     fn waiting_for(&self, pane: &str) -> Option<Call> {
         let mut opening = self.opening();
-        let call = opening.get_mut(pane)?.take();
-        if call.is_none() {
-            opening.remove(pane);
-        }
+        let pane = opening.get_mut(pane)?;
+        let call = pane.waiting.take();
+        pane.is_over = call.is_none();
         call
     }
 
@@ -120,8 +174,8 @@ impl LatestCalls {
         call: Call,
         run: impl FnOnce(Call) -> Result<(), Reason>,
     ) -> Result<(), Reason> {
-        if let Some(waiting) = self.opening().get_mut(pane) {
-            *waiting = Some(call);
+        if let Some(opening) = self.opening().get_mut(pane).filter(|pane| !pane.is_over) {
+            opening.waiting = Some(call);
             return Ok(());
         }
         run(call)
@@ -138,12 +192,38 @@ impl LatestCalls {
     }
 }
 
+/// The call that makes `pane` has ended as `ending` says, so the call that waited for the pane
+/// runs, or is dropped when there is no such pane.
+pub(super) fn opened(shared: &Shared, pane: &str, ending: &Ending) {
+    let verbs = shared.plugins.verbs();
+    verbs.latest.opened(pane, !ending.did_nothing(), |call| {
+        // Nobody waits to hear that it was dropped, and `latest_in` has logged it.
+        let _ = latest_in(shared, pane, call);
+    });
+}
+
 fn latest_in(shared: &Shared, pane: &str, call: Call) -> Result<(), Reason> {
     if shared.lock().runs(pane) {
         return latest_here(shared, pane, &call);
     }
-    let reaching = shared.api.linked.holding(pane).ok_or(Reason::NoPane)?;
-    super::far::send_latest(shared, &reaching.peer.name, pane, call)
+    let linked = &shared.api.linked;
+    let made_on = || {
+        let machine = shared.plugins.verbs().latest.made_on(pane)?;
+        Some(linked.machine(&machine).map_or(machine, |reaching| reaching.peer.name))
+    };
+    let holding = linked.holding(pane).map(|reaching| reaching.peer.name).or_else(made_on);
+    let method = call.method.clone();
+    let sent = match holding {
+        Some(machine) => super::far::send_latest(shared, &machine, pane, call),
+        None => Err(Reason::NoPane),
+    };
+    sent.inspect_err(|reason| {
+        let why = match reason {
+            Reason::NoPane => "no such pane is open on this machine or a linked one",
+            _ => "the machine the pane is on could not be sent the call",
+        };
+        log_dropped(shared, pane, &method, *reason, why);
+    })
 }
 
 /// [`latest`] for a pane this daemon runs.
@@ -155,12 +235,17 @@ pub(super) fn latest_here(shared: &Shared, pane: &str, call: &Call) -> Result<()
         }
         Err(refused) => refused,
     };
-    if shared.plugins.verbs().latest.is_news(pane, &call.method, reason) {
+    log_dropped(shared, pane, &call.method, reason, &why);
+    Err(reason)
+}
+
+fn log_dropped(shared: &Shared, pane: &str, method: &str, reason: Reason, why: &str) {
+    if shared.plugins.verbs().latest.is_news(pane, method, reason) {
         log::warn(
             "verb.latest_call_dropped",
             fields! {
                 "pane" => pane,
-                "method" => &call.method,
+                "method" => method,
                 "reason" => reason.as_str(),
                 "why" => why,
                 "impact" => "the pane does not follow the one that called it. This is said once for \
@@ -169,7 +254,6 @@ pub(super) fn latest_here(shared: &Shared, pane: &str, call: &Call) -> Result<()
             },
         );
     }
-    Err(reason)
 }
 
 fn begin(
@@ -276,25 +360,53 @@ mod tests {
             through: Vec::new(),
         };
         let mut ran = Vec::new();
-        calls.opens("viewer");
+        let opens = || calls.opens("viewer", made_by("open"), None);
+        opens();
+        assert!(calls.is_opening("viewer"));
         for line in 1..=3 {
             let kept = calls.keep_or_run("viewer", shows(line), |_| panic!("it is not there yet"));
             assert_eq!(kept, Ok(()));
         }
-        calls.opened("viewer", |call| {
+        // The call that makes it is made again, as after a reload.
+        opens();
+        calls.opened("viewer", true, |call| {
             if ran.is_empty() {
                 let newer = calls.keep_or_run("viewer", shows(4), |_| panic!("an older one runs"));
                 assert_eq!(newer, Ok(()));
             }
             ran.push(call);
         });
-        calls.opened("viewer", |call| ran.push(call));
+        assert!(!calls.is_opening("viewer"));
+        calls.opened("viewer", true, |call| ran.push(call));
         let run = calls.keep_or_run("viewer", shows(5), |call| {
             ran.push(call);
             Err(Reason::NoPane)
         });
         assert_eq!(run, Err(Reason::NoPane));
         assert_eq!(ran, [shows(3), shows(4), shows(5)]);
+    }
+
+    fn made_by(operation: &str) -> (Caller, String) {
+        let caller = Caller::Plugin { name: "files".into(), source: "user".into() };
+        (caller, operation.to_string())
+    }
+
+    #[test]
+    fn a_pane_made_on_another_machine_is_found_there_before_its_link_tells_of_it() {
+        let calls = LatestCalls::default();
+        let made = |pane, machine: Option<&str>, may_be_there| {
+            calls.opens(pane, made_by(pane), machine.map(String::from));
+            assert_eq!(calls.made_by(&made_by(pane).0, pane).as_deref(), Some(pane));
+            calls.opened(pane, may_be_there, |_| {});
+            assert_eq!(calls.made_by(&made_by(pane).0, pane), None);
+            (calls.is_opening(pane), calls.made_on(pane))
+        };
+        assert_eq!(made("here", None, true), (false, None));
+        assert_eq!(made("refused", Some("devenv"), false), (false, None));
+        assert_eq!(made("new", Some("devenv"), true), (true, Some("devenv".into())));
+        let call =
+            Call { method: "show".into(), args: JsonMap::new(), caller: None, through: Vec::new() };
+        assert_eq!(calls.keep_or_run("new", call, |_| Err(Reason::Invalid)), Err(Reason::Invalid));
     }
 
     #[test]

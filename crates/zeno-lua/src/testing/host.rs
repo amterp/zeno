@@ -662,7 +662,9 @@ impl Host for RecordingHost {
     }
 
     fn call_latest(&self, call: crate::host::LatestCall) -> Result<(), Reason> {
-        self.typed(&call.pane)?;
+        if !self.is_opening(&call.pane) {
+            self.typed(&call.pane)?;
+        }
         self.recorded().latest_calls.push(call);
         Ok(())
     }
