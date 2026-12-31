@@ -477,7 +477,7 @@ the program gives the terminal back.
 
 **`copy_mode` moves a cursor through a pane's screen and scrollback and copies text without the
 mouse.** `cmd+shift+c` (or **Pane → Copy Mode**, the omni bar, or `zeno action run
-core.copy_mode`) enters or leaves copy mode on the focused terminal pane, whether local, SSH,
+core.copy_mode`) enters or leaves copy mode on the focused terminal pane or pane of rows, whether local, SSH,
 floating, on the alternate screen, or running a program that captures the mouse. Inside copy
 mode, `hjkl` and the arrow keys move a cell at a time, `w`/`b`/`e` move by word, `0`/`^`/`$`
 jump within a line, `ctrl+u`/`ctrl+d` and `ctrl+b`/`ctrl+f` (or Page Up/Down) scroll by half and

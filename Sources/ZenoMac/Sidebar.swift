@@ -88,9 +88,12 @@ public struct Roster: Equatable {
     public let canvas: CanvasInfo?
     public let conversationBody: ConversationGroup?
 
-    /// Whether an agent can be running in it, which a canvas and a conversation have none of and
-    /// so have no state to show.
-    public var holdsAgent: Bool { canvas == nil && conversationBody == nil }
+    /// Whether it is drawn by its type, with no program in it.
+    public let isRows: Bool
+
+    /// Whether an agent can be running in it. A canvas, a conversation and a pane of rows run
+    /// none, so they have no state to show.
+    public var holdsAgent: Bool { canvas == nil && conversationBody == nil && !isRows }
     public let floatingMinimized: Bool?
     public let color: String
     public let zoomSelected: Bool
@@ -104,7 +107,7 @@ public struct Roster: Equatable {
       besideCallsign: String? = nil, directory: String = "", home: String = "",
       parent: String = "", under: String = "", helperOrder: UInt32 = 0, helpersOpen: Bool = false,
       canvas: CanvasInfo? = nil,
-      conversationBody: ConversationGroup? = nil, color: String = "",
+      conversationBody: ConversationGroup? = nil, isRows: Bool = false, color: String = "",
       floatingMinimized: Bool? = nil, zoomSelected: Bool = false, showInSidebar: Bool = true
     ) {
       self.key = key
@@ -130,6 +133,7 @@ public struct Roster: Equatable {
       self.helpersOpen = helpersOpen
       self.canvas = canvas
       self.conversationBody = conversationBody
+      self.isRows = isRows
       self.color = color
       self.floatingMinimized = floatingMinimized
       self.zoomSelected = zoomSelected

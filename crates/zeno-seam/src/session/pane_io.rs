@@ -50,6 +50,10 @@ pub(crate) fn require_terminal(daemon: &DaemonId, pane: &PaneId) -> Result<(), S
     poison::lock(&SESSION, "session").require_terminal(daemon, pane)
 }
 
+pub(crate) fn require_grid(daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
+    poison::lock(&SESSION, "session").require_grid(daemon, pane)
+}
+
 /// Refuses a pane that shows no links of its own to open: anything but a terminal or a canvas.
 pub(crate) fn require_links(daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
     let session = poison::lock(&SESSION, "session");

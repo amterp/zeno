@@ -5009,7 +5009,7 @@ fn copy_mode(window: WindowId, asked: &proto::CopyMode) -> Response {
     let Some(pane) = found.pane else {
         return Response::failure("no pane has this window's keyboard");
     };
-    if let Err(refusal) = session::require_terminal(&found.daemon, &pane) {
+    if let Err(refusal) = session::require_grid(&found.daemon, &pane) {
         return Response::failure(refusal);
     }
     crate::ffi::emit(&proto::Event::new(event::Payload::CopyModeRequested(

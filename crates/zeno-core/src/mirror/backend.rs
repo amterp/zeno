@@ -465,6 +465,16 @@ impl Pane {
         matches!(self.kind, PaneKind::Terminal)
     }
 
+    /// Whether the window draws it with a terminal surface, which a pane of rows is, though no
+    /// program runs in it.
+    pub fn is_drawn_on_a_grid(&self) -> bool {
+        matches!(self.kind, PaneKind::Terminal | PaneKind::Rows)
+    }
+
+    pub fn require_grid(&self) -> Result<(), String> {
+        if self.is_drawn_on_a_grid() { Ok(()) } else { self.require_terminal() }
+    }
+
     pub fn require_terminal(&self) -> Result<(), String> {
         let name = || self.called().unwrap_or_else(|| self.id.to_string());
         match self.kind {

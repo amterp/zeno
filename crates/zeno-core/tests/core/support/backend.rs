@@ -209,6 +209,8 @@ fn read_kind(given: &Value) -> PaneKind<zeno_core::canvas::CanvasMetadata> {
         })
     } else if given.get("kind").is_some_and(Value::is_null) {
         PaneKind::Unknown
+    } else if given.get("content").and_then(Value::as_str) == Some("rows") {
+        PaneKind::Rows
     } else {
         PaneKind::Terminal
     }

@@ -274,6 +274,31 @@ fn a_canvas_roster_label_uses_its_name_or_title() {
 }
 
 #[test]
+fn a_pane_of_rows_is_labelled_by_the_title_its_type_gives_it() {
+    for (name, title, label) in [
+        (None, Some("Files"), "otter · Files"),
+        (Some("Notes"), Some("Files"), "Notes"),
+        (None, None, "otter"),
+    ] {
+        let mut pane = json!({
+            "id": "p1", "callsign": "otter", "cwd": "/src/zeno", "content": "rows",
+            "type": "files.browser",
+        });
+        for (field, value) in [("name", name), ("title", title)] {
+            if let Some(value) = value {
+                pane[field] = json!(value);
+            }
+        }
+        let roster = built(&json!({
+            "daemons": [{"id": "local", "world": "laptop"}],
+            "worlds": {"laptop": {"panes": [pane], "tabs": [{"id": "t1", "root": "p1"}]}},
+        }))
+        .unwrap();
+        assert_eq!(roster.tabs().next().unwrap().panes[0].label, label);
+    }
+}
+
+#[test]
 fn a_chord_is_the_same_whatever_has_already_been_pressed() {
     // The whole of kan a_2LSUoy7dd, quantified over every tab a press could have named rather
     // than pinned in one window. The corpus cases show the values; this shows that no value
