@@ -129,19 +129,17 @@ fn bound(bytes: Vec<u8>) -> Option<RowsInput> {
     (!text.contains(char::is_control)).then_some(RowsInput::Text(text))
 }
 
-/// Whether an input is a key that starts a broken type again, and then whether it starts over.
+/// Whether an input is a key that starts a broken type again, and then whether it starts over. One
+/// from `pane send` is not: it is meant for the type, and `r` would clear the fields it saved.
 pub(crate) fn restarts(event: input_event::Input) -> Option<bool> {
     static KEYS: LazyLock<ChordSet> =
         LazyLock::new(|| ChordSet::read(["enter", "r"].map(String::from)).0);
-    let key = match crate::input::input_of(event)? {
-        Input::Key(key) if key.action == KeyAction::Press => key_event(key)?,
-        Input::Send { text, keys, enter } if text.is_empty() => {
-            let enter = enter.then(|| KeyEvent::press(Key::Enter));
-            keys.into_iter().chain(enter).next()?
+    match crate::input::input_of(event)? {
+        Input::Key(key) if key.action == KeyAction::Press => {
+            KEYS.find(&key_event(key)?).map(|chord| chord == "r")
         }
-        _ => return None,
-    };
-    KEYS.find(&key).map(|chord| chord == "r")
+        _ => None,
+    }
 }
 
 /// A key that was pressed or repeats, unless it is an input method's.

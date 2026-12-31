@@ -386,7 +386,7 @@ impl View {
 
     fn tell_input(&self, held: &mut Held, event: Event, over: Option<Over>) -> Result<(), Dropped> {
         if held.fault.is_some() && self.screen.is_some() {
-            return self.broken_input(held, event, over);
+            return self.broken_input(held, event);
         }
         let Some(code) = held.code.clone() else { return Err(Dropped::NotRunning) };
         let (event, screen) = match (event, &self.screen) {
@@ -448,25 +448,15 @@ impl View {
 
     /// The keys that a pane of rows takes while its type is broken: Return starts the type again,
     /// and `r` starts it over.
-    fn broken_input(
-        &self,
-        held: &mut Held,
-        event: Event,
-        over: Option<Over>,
-    ) -> Result<(), Dropped> {
+    fn broken_input(&self, held: &Held, event: Event) -> Result<(), Dropped> {
         let start_over = match (event, &held.fault) {
             (Event::Focus(_), _) => return Ok(()),
             (event, Some(Fault { restarts: true, .. })) => rows_input::restarts(event),
             _ => None,
         };
         let start_over = start_over.ok_or(Dropped::Broken)?;
-        if !self.reports.send(self.serial, Reported::RestartType { start_over }) {
-            return Err(Dropped::Behind);
-        }
-        if let Some(over) = over {
-            over(Ended::Done);
-        }
-        Ok(())
+        let sent = self.reports.send(self.serial, Reported::RestartType { start_over });
+        if sent { Ok(()) } else { Err(Dropped::Behind) }
     }
 
     /// The file that the whole of a row stands for, at a row counted from 0.
