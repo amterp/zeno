@@ -3,7 +3,7 @@
 //! One thread follows each. When the machine goes away the list keeps the page it has and says so,
 //! and asks for it again once the machine is back.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -28,6 +28,10 @@ const LOOKS_EVERY: Duration = Duration::from_secs(1);
 /// The longest that a list waits before it tries a machine again that is linked and cannot be
 /// connected to.
 const TRIES_WITHIN: Duration = Duration::from_secs(30);
+/// How many asks of the screen's are remembered until an answer says which of them it is to.
+const SCREEN_ASKS: usize = 16;
+/// How many reads beside the screen may wait at the other machine. The others wait here.
+const READS_THERE: usize = 4;
 
 /// What a list is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +66,8 @@ impl Work {
             closed,
             mark: Vec::new(),
             items: Vec::new(),
+            daemon: Arc::default(),
+            sent: Sent::default(),
             lost_at: None,
             _held: held,
         };
@@ -178,6 +184,9 @@ impl ListSource for FarList {
         }
         let number = state.next();
         state.screen.push_back((number, asked));
+        if state.screen.len() > SCREEN_ASKS {
+            state.screen.pop_front();
+        }
         drop(state);
         self.wanted.bell.ring();
     }
@@ -212,8 +221,22 @@ struct Follower {
     mark: Vec<u8>,
     /// The items of the next answer, as far as they have come.
     items: Vec<u8>,
+    /// The identity of the daemon that answers.
+    daemon: Arc<str>,
+    sent: Sent,
     lost_at: Option<Instant>,
     _held: Held,
+}
+
+/// What was asked on the stream there is now.
+#[derive(Default)]
+struct Sent {
+    /// The last number that the screen asked with.
+    screen: u64,
+    /// The last number of a read beside it.
+    read: u64,
+    /// The reads that have no answer yet, those that nobody waits for any more among them.
+    unanswered: BTreeSet<u64>,
 }
 
 /// Why a list has no stream any more.
@@ -234,6 +257,8 @@ impl Follower {
             let connections = &shared.work.connections;
             let resumed_at = connections.resumed_at(&self.closed);
             let began = clock::machine_now();
+            // A new stream reads anew, and a machine that is away is not asked again at once.
+            self.wanted.lock().is_to_reload = false;
             let ended = self.once(&shared);
             if self.closed.is_cancelled() {
                 break;
@@ -286,12 +311,15 @@ impl Follower {
     fn wait(&self, most: Option<Duration>, why: Option<&str>) {
         let since = clock::machine_now();
         let left = || most.map(|most| most.saturating_sub(since.elapsed()));
-        while !self.closed.is_cancelled()
-            && !self.wanted.lock().is_to_reload
-            && left() != Some(Duration::ZERO)
-        {
+        loop {
             if let Some(why) = why {
                 self.wanted.fail_reads(why);
+            }
+            if self.closed.is_cancelled()
+                || self.wanted.lock().is_to_reload
+                || left() == Some(Duration::ZERO)
+            {
+                return;
             }
             self.wanted.bell.wait(left());
         }
@@ -325,32 +353,40 @@ impl Follower {
         stream.outlives_connection();
         stream.tell(self.wanted.bell.ringer());
         stream.end();
-        self.wanted.lock().is_to_reload = false;
+        self.daemon = Arc::clone(&connection.theirs().daemon);
         self.items.clear();
-        let mut sent = 0;
+        self.sent = Sent::default();
         loop {
-            sent = self.send(&stream, sent);
-            match self.hear(&stream, &machine) {
-                None if self.closed.is_cancelled() => return away(&machine.name, true),
-                None => self.wanted.bell.wait(None),
-                Some(ended) => return ended,
+            if let Some(ended) = self.hear(&stream, &machine) {
+                return ended;
             }
+            if self.closed.is_cancelled() {
+                return away(&machine.name, true);
+            }
+            self.send(&stream);
+            self.wanted.bell.wait(None);
         }
     }
 
-    /// Sends what was asked since the ask numbered `sent`, and gives the number of the last one.
-    fn send(&self, stream: &Stream, sent: u64) -> u64 {
+    /// Sends what was asked and has not been sent on this stream.
+    fn send(&mut self, stream: &Stream) {
+        let sent = &mut self.sent;
         let mut state = self.wanted.lock();
         if std::mem::take(&mut state.is_to_reload) {
             stream.ask(WorkListAsk { reload: true, ..WorkListAsk::default() });
         }
-        if let Some((number, asked)) = state.screen.back().filter(|(number, _)| *number > sent) {
+        if let Some((number, asked)) =
+            state.screen.back().filter(|(number, _)| *number > sent.screen)
+        {
             stream.ask(to_wire(*number, asked, false));
+            sent.screen = *number;
         }
-        for (number, read) in state.reads.range(sent + 1..) {
+        let more = READS_THERE - sent.unanswered.len();
+        for (number, read) in state.reads.range(sent.read + 1..).take(more) {
             stream.ask(to_wire(*number, &read.asked, true));
+            sent.read = *number;
+            sent.unanswered.insert(*number);
         }
-        state.last
     }
 
     /// Takes everything the other daemon said. None when more may come.
@@ -381,9 +417,7 @@ impl Follower {
         let items = WorkList::decode(std::mem::take(&mut self.items).as_slice());
         let items = items.unwrap_or_default().items;
         let number = shown.number;
-        if !shown.mark.is_empty() {
-            self.mark.clone_from(&shown.mark);
-        }
+        self.sent.unanswered.remove(&number);
         let failed = shown.failure.map(|why| words(failure::from_wire(why)));
         let size = |size| usize::try_from(size).unwrap_or(usize::MAX);
         let page = Page {
@@ -398,13 +432,15 @@ impl Follower {
             drop(state);
             return (read.done)(failed.map_or(Ok(page), Err));
         }
-        // Whatever was asked before it is not answered any more.
-        while state.screen.front().is_some_and(|(asked, _)| *asked < number) {
-            state.screen.pop_front();
-        }
-        let asked = state.screen.front().filter(|(asked, _)| *asked == number);
-        let Some(asked) = asked.map(|(_, asked)| asked.clone()) else { return };
+        // It may be to a read that nobody waits for any more.
+        let Some(at) = state.screen.iter().position(|(asked, _)| *asked == number) else { return };
+        // Whatever the screen asked before it is not answered any more.
+        state.screen.drain(..at);
+        let asked = state.screen[0].1.clone();
         drop(state);
+        if !shown.mark.is_empty() {
+            self.mark = shown.mark;
+        }
         let ready = if shown.ready { State::Ready } else { State::Loading };
         let state = failed.map_or(ready, State::Failed);
         self.wanted.show(|_| Shown { asked, state, page, generation: shown.generation });
@@ -423,7 +459,7 @@ impl Follower {
         };
         let path = Path::new(&self.file.path).join(&text);
         let file = FileRef {
-            daemon: machine.daemon.clone(),
+            daemon: self.daemon.to_string(),
             machine: machine.name.clone(),
             path: path.to_string_lossy().into_owned(),
             kind: Some(kind),

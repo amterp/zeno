@@ -235,6 +235,7 @@ impl Connections {
         terms: Terms,
         lease: Option<Lease>,
     ) -> Result<Connection, String> {
+        let (dialed, window_bytes) = (terms.dialed, terms.window_bytes);
         let connection = Connection::over(&stream, terms).map_err(|error| error.to_string())?;
         {
             let mut state = self.lock();
@@ -255,8 +256,8 @@ impl Connections {
             "work.connected",
             fields! {
                 "machine" => machine,
-                "dialed" => terms.dialed,
-                "window_bytes" => terms.window_bytes,
+                "dialed" => dialed,
+                "window_bytes" => window_bytes,
             },
         );
         let desk = Desk::new(shared, &machine, theirs);
@@ -371,7 +372,8 @@ fn our_hello(shared: &Shared, machine: &str, window_bytes: usize) -> WorkHello {
 }
 
 fn lifetime(hello: &WorkHello) -> Lifetime {
-    Lifetime { instance: hello.instance, took_over: hello.took_over }
+    let daemon = Arc::from(hello.daemon.as_str());
+    Lifetime { daemon, instance: hello.instance, took_over: hello.took_over }
 }
 
 fn say_hello(

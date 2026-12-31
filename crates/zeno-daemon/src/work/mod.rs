@@ -419,8 +419,6 @@ pub(crate) fn accept(stream: UnixStream, shared: &Arc<Shared>) {
 struct Machine {
     /// What the link to it is called. Empty for this one.
     link: String,
-    /// The identity of its daemon.
-    daemon: String,
     name: String,
 }
 
@@ -433,21 +431,17 @@ impl Machine {
 /// The machine a file is on: the one with that identity, or else the one with that name.
 fn resolve(shared: &Shared, file: &FileRef) -> Result<Machine, IoFailure> {
     let this = shared.api.machine();
-    let source = this.source.unwrap_or_default();
-    let here =
-        || Machine { link: String::new(), daemon: source.daemon.clone(), name: this.name.clone() };
-    if source.daemon == file.daemon {
+    let here = || Machine { link: String::new(), name: this.name.clone() };
+    if this.source.as_ref().is_some_and(|source| source.daemon == file.daemon) {
         return Ok(here());
     }
     let linked = &shared.api.linked;
     if let Some(found) = linked.machine(&file.daemon).or_else(|| linked.named(&file.machine)) {
-        let daemon = found.machine.source.map_or_else(|| file.daemon.clone(), |of| of.daemon);
-        return Ok(Machine { link: found.peer.name.clone(), daemon, name: found.peer.name });
+        return Ok(Machine { link: found.peer.name.clone(), name: found.peer.name });
     }
     // A daemon too old to share its panes is linked, and not among the machines above.
     if shared.peers.minor_of(&file.machine).is_some() {
-        let (link, name) = (file.machine.clone(), file.machine.clone());
-        return Ok(Machine { link, daemon: file.daemon.clone(), name });
+        return Ok(Machine { link: file.machine.clone(), name: file.machine.clone() });
     }
     if !file.machine.is_empty() && file.machine == this.name {
         return Ok(here());

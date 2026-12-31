@@ -220,7 +220,8 @@ impl Lines {
                     (next, from)
                 }
                 _ => {
-                    let from = At { file, at: self.places.get(place).copied().unwrap_or(0) };
+                    let from = self.places.get(place).copied().unwrap_or(0);
+                    let from = At { file, from, through: self.read_bytes };
                     (place * LINES_APART, BufReader::with_capacity(16 << 10, from))
                 }
             };
@@ -275,23 +276,27 @@ impl Seen {
 /// Reads a file from a place of its own, whatever else reads it.
 struct At<'a> {
     file: &'a File,
-    at: u64,
+    from: u64,
+    /// Where it stops, though the file may go on.
+    through: u64,
 }
 
 impl Read for At<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        let read = self.file.read_at(bytes, self.at)?;
-        self.at += read as u64;
+        let left = usize::try_from(self.through.saturating_sub(self.from)).unwrap_or(usize::MAX);
+        let most = bytes.len().min(left);
+        let read = self.file.read_at(&mut bytes[..most], self.from)?;
+        self.from += read as u64;
         Ok(read)
     }
 }
 
 /// Fills `bytes` as far as the file goes.
 fn read_at(file: &File, bytes: &mut [u8], at: u64) -> io::Result<usize> {
-    let mut from = At { file, at };
+    let mut left = At { file, from: at, through: u64::MAX };
     let mut read = 0;
     while read < bytes.len() {
-        match from.read(&mut bytes[read..]) {
+        match left.read(&mut bytes[read..]) {
             Ok(0) => break,
             Ok(more) => read += more,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}

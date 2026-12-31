@@ -46,19 +46,26 @@ impl Directory {
         Directory { path, entries: Vec::new(), names_bytes: 0, modified: None }
     }
 
-    /// Reads the names again when they may have changed, and says whether they did.
-    pub(super) fn look(&mut self) -> Result<bool, IoFailure> {
+    /// Reads the names again when they may have changed, and says whether they did. A name that is
+    /// not UTF-8 is left out: its file could not be named to any other call.
+    pub(super) fn look(&mut self, most_bytes: usize) -> Result<bool, IoFailure> {
         let modified = fs::metadata(&self.path).and_then(|found| found.modified()).ok();
         if modified.is_some() && modified == self.modified {
             return Ok(false);
         }
         let mut entries = Vec::new();
+        let mut names_bytes = 0;
         for entry in fs::read_dir(&self.path).map_err(IoFailure::from)? {
             let entry = entry.map_err(IoFailure::from)?;
+            let Ok(name) = entry.file_name().into_string() else { continue };
             let kind = entry.file_type().map_err(IoFailure::from)?;
             // What a link leads to is what opening it gives.
             let is_directory = kind.is_dir() || (kind.is_symlink() && entry.path().is_dir());
-            entries.push(Entry::new(&entry.file_name().to_string_lossy(), is_directory));
+            entries.push(Entry::new(&name, is_directory));
+            names_bytes += name.len() * 2;
+            if index_bytes(entries.len(), names_bytes) > most_bytes {
+                return Err(super::too_many());
+            }
         }
         entries.sort_unstable();
         let is_settled = |time: &SystemTime| {
@@ -66,7 +73,7 @@ impl Directory {
         };
         self.modified = modified.filter(is_settled);
         let changed = entries != self.entries;
-        self.names_bytes = entries.iter().map(|entry| entry.name.len() * 2).sum();
+        self.names_bytes = names_bytes;
         self.entries = entries;
         Ok(changed)
     }
@@ -101,8 +108,12 @@ impl Directory {
     }
 
     pub(super) fn index_bytes(&self) -> usize {
-        self.entries.len() * size_of::<Entry>() + self.names_bytes
+        index_bytes(self.entries.len(), self.names_bytes)
     }
+}
+
+fn index_bytes(entries: usize, names_bytes: usize) -> usize {
+    entries * size_of::<Entry>() + names_bytes
 }
 
 fn item(directory: &Path, entry: &Entry) -> Item {
@@ -136,7 +147,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
-    use crate::work::lists::Scratch;
+    use crate::work::lists::{MOST_INDEX_BYTES, Scratch};
 
     #[test]
     fn directories_come_first_and_then_names_in_whatever_case() {
@@ -151,8 +162,8 @@ mod tests {
         symlink(root.join("zoo"), root.join("middle")).unwrap();
         symlink(root.join("nowhere"), root.join("broken")).unwrap();
         let mut directory = Directory::new(root.clone());
-        assert!(directory.look().unwrap());
-        assert!(!directory.look().unwrap(), "nothing changed");
+        assert!(directory.look(MOST_INDEX_BYTES).unwrap());
+        assert!(!directory.look(MOST_INDEX_BYTES).unwrap(), "nothing changed");
 
         let items = directory.items(&(0..directory.total()).collect::<Vec<_>>());
         let shown: Vec<_> =
@@ -177,9 +188,38 @@ mod tests {
         assert_eq!(directory.position(&path("b.txt"), false), (4, true));
         assert_eq!(directory.position("/elsewhere/b.txt", false), (4, false));
         fs::remove_file(root.join("b.txt")).unwrap();
-        assert!(directory.look().unwrap());
+        assert!(directory.look(MOST_INDEX_BYTES).unwrap());
         assert_eq!(directory.position(&path("b.txt"), false), (4, false), "where it was");
         assert_eq!(directory.position(&path("later"), true), (1, false));
         assert_eq!(directory.position(&path("z"), false), (6, false), "after the last");
+    }
+
+    #[test]
+    fn a_directory_with_too_many_entries_is_given_up_while_it_is_read() {
+        let scratch = Scratch::new("too-many");
+        for name in 0..10 {
+            fs::write(scratch.0.join(name.to_string()), "").unwrap();
+        }
+        let mut directory = Directory::new(scratch.0.clone());
+        let nine_bytes = index_bytes(9, 9 * 2);
+        assert_eq!(directory.look(nine_bytes).unwrap_err().reason, "too_large");
+        assert_eq!(directory.total(), 0);
+        assert!(directory.look(nine_bytes * 2).unwrap());
+    }
+
+    /// macOS refuses to make such a file.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_that_is_not_utf_8_is_not_taken_for_another() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let scratch = Scratch::new("no-utf-8");
+        fs::write(scratch.0.join(OsStr::from_bytes(b"\xff")), "one").unwrap();
+        fs::write(scratch.0.join("\u{fffd}"), "other").unwrap();
+        let mut directory = Directory::new(scratch.0.clone());
+        assert!(directory.look(MOST_INDEX_BYTES).unwrap());
+        assert_eq!(directory.total(), 1);
+        assert_eq!(directory.items(&[0])[0].size_bytes, Some(5));
     }
 }

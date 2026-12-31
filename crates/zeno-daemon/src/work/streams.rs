@@ -38,7 +38,7 @@ pub(crate) struct Connection {
 }
 
 /// How a connection is set up.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Terms {
     /// Whether this end dialed.
     pub(crate) dialed: bool,
@@ -50,8 +50,10 @@ pub(crate) struct Terms {
 }
 
 /// One lifetime of the daemon at the other end.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Lifetime {
+    /// Its identity, whatever the one that this daemon expected there.
+    pub(crate) daemon: Arc<str>,
     pub(crate) instance: u64,
     /// Whether it took over from an older daemon.
     pub(crate) took_over: bool,
@@ -207,7 +209,6 @@ impl Connection {
     pub(crate) fn over(socket: &UnixStream, terms: Terms) -> std::io::Result<Connection> {
         let writing = socket.try_clone()?;
         let inner = Arc::new(Inner {
-            terms,
             state: Mutex::new(State {
                 streams: BTreeMap::new(),
                 next: if terms.dialed { 1 } else { 2 },
@@ -220,6 +221,7 @@ impl Connection {
                 ended: None,
                 used_at: clock::machine_now(),
             }),
+            terms,
             to_write: Condvar::new(),
             changed: Condvar::new(),
             shutter: socket.try_clone()?,
@@ -276,8 +278,8 @@ impl Connection {
         !state.leaving && state.ended.is_none()
     }
 
-    pub(crate) fn theirs(&self) -> Lifetime {
-        self.inner.terms.theirs
+    pub(crate) fn theirs(&self) -> &Lifetime {
+        &self.inner.terms.theirs
     }
 
     pub(crate) fn is(&self, other: &Connection) -> bool {
@@ -456,7 +458,7 @@ impl Inner {
             }
             Frame::End(WorkEnd {}) => state.hear(id, Heard::End),
             Frame::Answer(answer) => state.hear(id, Heard::Answer(answer)),
-            Frame::ListAsk(ask) => state.hear(id, Heard::ListAsk(ask)),
+            Frame::ListAsk(ask) => state.hear_ask(id, ask),
             Frame::Close(WorkClose { never_ran }) => {
                 if let Some(held) = state.streams.get_mut(&id) {
                     held.out.clear();
@@ -544,6 +546,16 @@ impl State {
         }
     }
 
+    fn hear_ask(&mut self, id: u64, ask: WorkListAsk) {
+        let Some(held) = self.streams.get_mut(&id) else { return };
+        let last = match held.heard.back_mut() {
+            Some(Heard::ListAsk(last)) => Some(last),
+            _ => None,
+        };
+        let follows = following(last, ask);
+        held.heard.extend(follows.map(Heard::ListAsk));
+    }
+
     fn credit(&mut self, id: u64, bytes: usize) {
         let bytes = u32::try_from(bytes).unwrap_or(u32::MAX);
         self.first.push_back(WorkFrame { stream: id, frame: Some(Frame::CreditBytes(bytes)) });
@@ -577,6 +589,21 @@ impl State {
             self.first.push_back(WorkFrame { stream: 0, frame: Some(goodbye) });
         }
     }
+}
+
+/// Puts an ask of the screen's in the place of the last one, which nobody has looked at yet and
+/// needs no answer any more. Gives back an ask that has to follow the last one.
+fn following(last: Option<&mut WorkListAsk>, mut ask: WorkListAsk) -> Option<WorkListAsk> {
+    let Some(last) = last.filter(|last| !last.beside_screen && !ask.beside_screen) else {
+        return Some(ask);
+    };
+    if ask.number == 0 {
+        last.reload |= ask.reload;
+    } else {
+        ask.reload |= last.reload;
+        *last = ask;
+    }
+    None
 }
 
 impl Held {
@@ -668,7 +695,18 @@ impl Stream {
     }
 
     pub(crate) fn ask(&self, ask: WorkListAsk) {
-        self.push(Frame::ListAsk(ask));
+        self.held(|held| {
+            if held.closed.is_some() {
+                return;
+            }
+            let last = match held.out.back_mut() {
+                Some(Frame::ListAsk(last)) => Some(last),
+                _ => None,
+            };
+            let follows = following(last, ask);
+            held.out.extend(follows.map(Frame::ListAsk));
+        });
+        self.inner.to_write.notify_one();
     }
 
     fn push(&self, frame: Frame) {

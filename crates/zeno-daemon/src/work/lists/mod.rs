@@ -37,6 +37,7 @@ pub(crate) use asking::ListOf;
 use directory::Directory;
 use filter::Filter;
 use lines::{Lines, Now};
+use matches::Matches;
 
 /// How many lists one daemon may have here.
 const MOST: usize = 64;
@@ -107,8 +108,7 @@ impl Share<'_> {
         load.index_bytes = load.index_bytes - self.index_bytes + index_bytes;
         self.index_bytes = index_bytes;
         if load.index_bytes > MOST_INDEX_BYTES {
-            let error = "It has too many items to list beside the other lists.".to_string();
-            return Err(failure::said("too_large", error));
+            return Err(too_many());
         }
         Ok(())
     }
@@ -125,6 +125,11 @@ impl Drop for Share<'_> {
             }
         }
     }
+}
+
+fn too_many() -> IoFailure {
+    let error = "It has too many items to list beside the other lists.".to_string();
+    failure::said("too_large", error)
 }
 
 #[derive(Debug)]
@@ -208,6 +213,8 @@ impl<'a> Keeper<'a> {
         }
         if self.screen.as_ref().is_none_or(|screen| screen.filter != ask.filter) {
             self.filter_again();
+            // That can only have made it less.
+            let _ = self.hold(0);
         }
         self.screen = Some(ask);
         self.is_changed = true;
@@ -255,7 +262,7 @@ impl<'a> Keeper<'a> {
                 self.is_loaded = lines.load()?;
             }
             self.is_changed = true;
-            self.hold()?;
+            self.hold(0)?;
             if !self.is_loaded {
                 return Ok(true);
             }
@@ -270,18 +277,18 @@ impl<'a> Keeper<'a> {
         };
         self.is_filtered = self.source.filter(filter)?;
         self.is_changed = true;
-        self.hold()?;
+        self.hold(0)?;
         Ok(!self.is_filtered)
     }
 
     fn look(&mut self) -> Result<(), IoFailure> {
         match &mut self.source {
             Source::Directory(directory) => {
-                if directory.look()? {
+                if directory.look(MOST_INDEX_BYTES)? {
                     self.filter_again();
                 }
                 self.is_loaded = true;
-                self.hold()?;
+                self.hold(0)?;
             }
             Source::Lines(lines) => match lines.look()? {
                 Now::Same => {}
@@ -298,13 +305,14 @@ impl<'a> Keeper<'a> {
         Ok(())
     }
 
-    fn hold(&mut self) -> Result<(), IoFailure> {
+    /// Says how much is remembered now, with `beside_bytes` for a page beside the screen.
+    fn hold(&mut self, beside_bytes: usize) -> Result<(), IoFailure> {
         let index_bytes = match &self.source {
             Source::Directory(directory) => directory.index_bytes(),
             Source::Lines(lines) => lines.index_bytes(),
         };
         let filter_bytes = self.filter.as_ref().map_or(0, |filter| filter.matches.size_bytes());
-        self.share.hold(index_bytes + filter_bytes)
+        self.share.hold(index_bytes + filter_bytes + beside_bytes)
     }
 
     /// Sends what there is to say, once the other end has taken all that was said before.
@@ -340,13 +348,21 @@ impl<'a> Keeper<'a> {
 
     /// The answer to an ask, and its items as they are sent.
     fn shown(&mut self, ask: &WorkListAsk, is_ready: bool) -> (ListShown, Vec<u8>) {
-        if self.failed.is_none() {
-            match self.page(ask, is_ready) {
+        let mut failed = self.failed.clone();
+        if failed.is_none() {
+            let page =
+                self.filter_beside(ask).and_then(|own| self.page(ask, own.as_ref(), is_ready));
+            let _ = self.hold(0);
+            match page {
                 Ok((shown, items)) => return (shown, WorkList { items }.encode_to_vec()),
-                Err(why) => self.fail(why),
+                Err(why) if ask.beside_screen => failed = Some(failure::worded(why)),
+                Err(why) => {
+                    self.fail(why);
+                    failed.clone_from(&self.failed);
+                }
             }
         }
-        let failure = self.failed.clone().map(failure::to_wire);
+        let failure = failed.map(failure::to_wire);
         let generation = self.generation;
         let shown = ListShown {
             number: ask.number,
@@ -358,21 +374,35 @@ impl<'a> Keeper<'a> {
         (shown, Vec::new())
     }
 
-    fn page(&self, ask: &WorkListAsk, is_ready: bool) -> Result<(ListShown, Vec<Item>), IoFailure> {
+    /// What holds the filter of an ask beside the screen. None when it has none, or the screen's.
+    fn filter_beside(&mut self, ask: &WorkListAsk) -> Result<Option<Matches>, IoFailure> {
         let is_screens = self.screen.as_ref().is_some_and(|screen| screen.filter == ask.filter);
-        let own;
-        let filter = if ask.filter.is_empty() {
-            None
-        } else if is_screens && (self.is_filtered || !ask.beside_screen) {
-            self.filter.as_ref()
-        } else {
-            let mut filter = Filter::new(&ask.filter)?;
-            while !self.source.filter(&mut filter)? && !self.stream.is_closed() {}
-            own = filter;
-            Some(&own)
-        };
+        if !ask.beside_screen || ask.filter.is_empty() || (is_screens && self.is_filtered) {
+            return Ok(None);
+        }
+        let mut filter = Filter::new(&ask.filter)?;
+        loop {
+            let is_all = self.source.filter(&mut filter)?;
+            self.hold(filter.matches.size_bytes())?;
+            if is_all || self.stream.is_closed() {
+                return Ok(Some(filter.matches));
+            }
+        }
+    }
+
+    /// The page that was asked for, with what holds its filter where that is not the screen's.
+    fn page(
+        &self,
+        ask: &WorkListAsk,
+        own: Option<&Matches>,
+        is_ready: bool,
+    ) -> Result<(ListShown, Vec<Item>), IoFailure> {
+        // Until the screen's filter was looked for, nothing is known to hold it.
+        let not_looked = Matches::default();
+        let screens = self.filter.as_ref().map_or(&not_looked, |filter| &filter.matches);
+        let matches = (!ask.filter.is_empty()).then(|| own.unwrap_or(screens));
         let total = self.source.total();
-        let matching = filter.map_or(total, |filter| filter.matches.count());
+        let matching = matches.map_or(total, Matches::count);
         let count = usize::try_from(ask.count).unwrap_or(Asked::MOST).min(Asked::MOST);
         let last_page = matching.saturating_sub(count);
         let (from, at) = match &ask.from {
@@ -380,16 +410,16 @@ impl<'a> Keeper<'a> {
             Some(From::End(_)) => (last_page, None),
             Some(From::Around(key)) => {
                 let (item, is_there) = self.source.position(key);
-                let index = filter.map_or(item, |filter| filter.matches.before(item));
-                let holds = filter.is_none_or(|filter| filter.matches.holds(item));
+                let index = matches.map_or(item, |matches| matches.before(item));
+                let holds = matches.is_none_or(|matches| matches.holds(item));
                 let at = (is_ready || is_there).then_some((index, is_there && holds));
                 (index.saturating_sub(count / 2), at)
             }
             None => (0, None),
         };
         let from = from.min(last_page);
-        let positions: Vec<usize> = match filter {
-            Some(filter) => filter.matches.from(from).take(count).collect(),
+        let positions: Vec<usize> = match matches {
+            Some(matches) => matches.from(from).take(count).collect(),
             None => (from..matching.min(from + count)).collect(),
         };
         let mark = match &self.source {
