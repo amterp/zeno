@@ -36,13 +36,6 @@ pub(in crate::verbs) fn reopen_and_focus(
             return Err(refused(Reason::Unreachable, format!("no link reaches a machine {name}")));
         }
     };
-    if owner.link.as_ref().is_some_and(|link| link.speaks.minor < proto::version::TAB_PART_REOPENS)
-    {
-        return Err(refused(
-            Reason::PeerTooOld,
-            format!("{} is too old to reopen a pane for another machine", owner.id),
-        ));
-    }
     let ask = proto::TabPartRequest {
         request: Some(Request::Reopen(session::asking_back(closed))),
         expected: None,

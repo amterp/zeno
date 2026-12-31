@@ -52,6 +52,8 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
             .linked
             .named(machine)
             .map(|reaching| reaching.peer.name)
+            // A daemon too old to be read is known only by its link, and is refused as too old.
+            .or_else(|| far::reaches(shared, machine).then(|| machine.to_string()))
             .ok_or("no link to the machine it is about is known here")
     };
     // Statements of their own, so each lock is let go before the next is taken.

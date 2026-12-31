@@ -893,9 +893,9 @@ makes a pane twice. A request that machine's daemon does not list in its own fea
 UNSUPPORTED here, and nothing is sent.
 
 A daemon answers for its direct links. A client on the laptop sees the laptop and every linked
-devenv. A client on a devenv sees that devenv and the laptop. A machine whose Zeno is older
-than 0.31 keeps its link for messages and appears in the API after it is updated. The daemon's log
-says so as `daemon.api.link_too_old`.
+devenv. A client on a devenv sees that devenv and the laptop. A machine whose daemon speaks a
+protocol older than 1.32 keeps its link for messages and appears in the API after it is updated. The
+daemon's log says so as `daemon.api.link_too_old`.
 
 Since 0.8, the local daemon keeps the app's last SSH configuration and maintains the links
 after the app closes. A Welcome with `machines.ssh_links` advertises link status in

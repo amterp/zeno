@@ -371,7 +371,7 @@ fn a_hidden_conversation_on_a_linked_machine_is_shown_and_focused() {
 #[test]
 fn a_workstation_that_predates_conversations_is_sent_nothing() {
     let local = workstation();
-    let remote = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]);
+    let remote = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.31")]);
     let mut control = with_a_window(&local);
     let mut near_log = following(&local);
     let _link = link_to_workstation(&local, &remote, &mut near_log);

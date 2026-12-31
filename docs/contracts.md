@@ -1031,8 +1031,8 @@ and replaced only when a newer app takes over its panes. So:
   the daemon that was asked refuses `peer_too_old` when the request sets one, nested in `expect`
   included, that is newer than the peer's minor.
 - An older daemon's panes and groups are still shown, without the fields it does not send, from the
-  first build that has the feed of 6.5. A daemon older than that is shown as `too_old` until it is
-  replaced (Fencil: `linked-daemons-older-than-the-feed`).
+  first build that has pane types, protocol 1.32. A daemon older than that is shown as `too_old`
+  until it is replaced (Fencil: `linked-daemons-older-than-the-feed`).
 
 ### 4.7 Workspace verbs
 
@@ -2051,10 +2051,10 @@ Linked daemons can be different builds (4.6), so:
   field. Tag 20 is reserved, so a daemon protocol reader that only knows `pending_compaction`
   sees no queued compaction. `state_since_ms`, which dates another state than `since_ms` did, is
   a new field too. A field that only changes its name keeps its number.
-- A daemon built before this feed speaks only the API subscription, and no second feed is kept for
-  it, since Zeno is before version one. Its machine is shown as `too_old`: none of its panes or
-  groups cross the link in either direction, and no verb is sent to it, until a newer app takes its
-  panes over, which replaces it.
+- A daemon built before pane types, protocol 1.32, cannot say which of its panes are not terminals,
+  and no second way to read it is kept, since Zeno is before version one. Its machine is shown as
+  `too_old`: none of its panes or groups cross the link in either direction, and no verb is sent to
+  it, until a newer app takes its panes over, which replaces it. Messages still cross the link.
 - The tests for a change to any of this run an older and a newer daemon against each other in both
   directions, an adopted daemon included: panes and shared groups appear on both sides across a
   breaking API minor, and a guarded close that the older daemon cannot check is refused and closes
@@ -2551,8 +2551,8 @@ Each line is a change to the tree. The card that builds it cites the section.
     with `no_answer` or `interrupted`; `lost` and `zeno.retry` gone; the daemon resends a try
     across a lost link, to the daemon its use is bound to, under the try's number and deadline.
 12. Every verb is carried to the machine that runs its pane, with who called it, or refused
-    `peer_too_old`. A daemon built before the daemon-to-daemon feed is shown as `too_old` and
-    shares no panes or groups until it is replaced.
+    `peer_too_old`. A daemon built before pane types is shown as `too_old` and shares no panes or
+    groups until it is replaced.
 
 **Lua (section 5)**
 

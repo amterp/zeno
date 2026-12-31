@@ -596,7 +596,7 @@ impl Owner {
             .to(id.as_str())
             .filter(|link| !link.is_closed())
             .ok_or_else(|| refused(Reason::Unreachable, format!("the link to {id} is down")))?;
-        if link.speaks.minor < proto::version::WORKSPACE_VERBS {
+        if link.speaks.minor < proto::version::OLDEST_LINKED {
             return Err(refused(
                 Reason::PeerTooOld,
                 format!("{id} is too old to take workspace verbs"),
@@ -650,15 +650,6 @@ impl Owner {
         writes: bool,
         patience: Duration,
     ) -> Result<TabPartReply, Ending> {
-        if let (Some(link), Some(Request::Create(create))) = (&self.link, &ask.request)
-            && create.show_in_sidebar == Some(false)
-            && link.speaks.minor < proto::version::PANE_SIDEBAR
-        {
-            return Err(refused(
-                Reason::PeerTooOld,
-                format!("{} is too old to exclude a pane from the sidebar", self.id),
-            ));
-        }
         let got = match &self.link {
             None => local_part(shared, ask),
             Some(link) => link.tab_part(ask, patience).ok_or_else(|| {

@@ -23,30 +23,6 @@ fn identity(daemon: &Daemon) -> String {
     daemon.api().welcome().machine.as_ref().and_then(|m| m.source.clone()).unwrap().daemon
 }
 
-#[test]
-fn close_after_turn_is_refused_on_an_older_linked_daemon() {
-    let near = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.29")]);
-    let far = Daemon::start_detecting();
-    let mut far_control = far.connect();
-    let _link = link(&near, &far, &mut following(&near), 1);
-    make(&mut far_control, create("f1", in_new_tab("t1")));
-    far.run_agent("f1");
-    far.set_agent_state("f1", proto::AgentState::Working);
-    let mut client = near.api();
-    until_some("the near daemon to read f1", || {
-        (client.ask(read_pane("f1", None)).outcome() == api::Outcome::Done).then_some(())
-    });
-
-    let close = client.ask(on_pane(Pane::Close(api::ClosePane {
-        pane: "f1".into(),
-        after_turn: true,
-        ..Default::default()
-    })));
-    assert_eq!(close.outcome(), api::Outcome::Refused, "{:?}", close.answer);
-    assert!(close.answer.reason.contains("peer_too_old"), "{:?}", close.answer);
-    assert_eq!(snapshot(&mut far_control).panes[0].agent_state(), proto::AgentState::Working);
-}
-
 fn send(pane: &str, text: &str) -> api::request::Request {
     on_pane(Pane::Send(api::SendToPane {
         pane: pane.to_string(),
@@ -801,8 +777,8 @@ fn two_clients_of_the_near_daemon_keep_their_operation_ids_apart_on_the_far_one(
     assert_ne!(made(&first).pane, made(&second).pane);
 }
 
-/// A far daemon too old to carry the API over a link: the link still carries messages, its
-/// machine is not in the near API, and the near daemon says why in its log.
+/// A far daemon from before pane types: the link still carries messages, its machine is not in the
+/// near API, and the near daemon says why in its log.
 struct OldProtocol;
 
 impl zeno_harness::Pump for OldProtocol {
@@ -813,7 +789,7 @@ impl zeno_harness::Pump for OldProtocol {
         send(&mut upstream, &hello).unwrap();
         let mut welcome = receive::<proto::HelloAnswer>(&mut upstream).unwrap().unwrap();
         if let Some(proto::hello_answer::Answer::Welcome(welcome)) = welcome.answer.as_mut() {
-            welcome.protocol.as_mut().unwrap().minor = 19;
+            welcome.protocol.as_mut().unwrap().minor = proto::version::OLDEST_LINKED - 1;
         }
         send(&mut client, &welcome).unwrap();
         let (mut back, mut back_to) = (upstream.try_clone().unwrap(), client.try_clone().unwrap());
@@ -853,7 +829,7 @@ fn panes_cross_a_link_between_daemons_a_breaking_api_minor_apart() {
 }
 
 #[test]
-fn a_far_daemon_too_old_to_carry_the_api_keeps_its_link_and_stays_out_of_the_near_api() {
+fn a_far_daemon_too_old_to_link_to_keeps_its_link_and_stays_out_of_the_near_api() {
     let (near, far) = (daemon(), daemon());
     let relay = zeno_harness::Relay::start(far.root(), far.socket_path(), Arc::new(OldProtocol));
     let mut near_log = following(&near);

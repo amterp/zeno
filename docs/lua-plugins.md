@@ -1218,7 +1218,7 @@ zeno.on("pane.state", { scope = "all" }, fn)
   from their home daemon. It also hears the local daemon's `person.reach` events.
 - **`all`** also hears events about mirrored panes and groups, and hears `machine.changed` for
   linked machines. A plugin can check `owned` on a pane or group record when deciding which copy
-  should act. A newly encountered peer below protocol 1.20 announces `state = "too_old"` with
+  should act. A newly encountered peer below protocol 1.32 announces `state = "too_old"` with
   `daemon` absent when the link has yet to learn its identity.
 
 A mirrored pane uses the observer daemon's root, harness and directory settings. The pane's

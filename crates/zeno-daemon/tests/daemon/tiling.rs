@@ -577,7 +577,7 @@ fn a_resize_is_refused_over_a_link_to_an_older_workstation() {
     use api::workspace_request::{self as request, change::Request as Verb};
 
     let local = workstation();
-    let remote = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.27")]);
+    let remote = daemon_with(&[("ZENO_DAEMON_PEERS_SPEAK", "1.31")]);
     let (mut control, mut far) = (local.connect(), remote.connect());
     make(&mut far, create("away", in_new_tab("far-tab")));
     make(&mut far, create("beside-it", beside("away", Side::Right)));

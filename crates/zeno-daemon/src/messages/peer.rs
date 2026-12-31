@@ -842,7 +842,7 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, home: Home) {
         Home::Here => super::declare_human_home(shared, None),
         Home::There => super::declare_human_home(shared, Some(&link.peer)),
     }
-    if link.speaks.minor >= proto::version::WORKSPACE_VERBS
+    if link.speaks.minor >= proto::version::OLDEST_LINKED
         && super::human_home_elsewhere(shared).as_deref() == Some(&link.peer.name)
     {
         shared.lock().follow_tabs(link);

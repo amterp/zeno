@@ -210,7 +210,7 @@ impl Host for DaemonHost {
     fn world(&self) -> World {
         let Some(shared) = self.shared.upgrade() else { return World::default() };
         // One lock at a time, each let go before the next is taken.
-        let peers = shared.peers.speaking(zeno_daemon_proto::version::WORKSPACE_VERBS);
+        let peers = shared.peers.speaking(zeno_daemon_proto::version::OLDEST_LINKED);
         let (mut world, tab_floats) =
             shared.lock().plugin_world(&shared.api.source(), &self.machine.name, &peers);
         {

@@ -114,17 +114,6 @@ fn forget(
     let mut owners = BTreeMap::new();
     for tab in &tabs {
         for copy in layout::remaining_parts(shared, state, tab.as_str())? {
-            if copy
-                .owner
-                .link
-                .as_ref()
-                .is_some_and(|link| link.speaks.minor < proto::version::WINDOW_FORGET)
-            {
-                return Err(refused(
-                    Reason::PeerTooOld,
-                    format!("{} cannot check its panes for window.forget", copy.owner.id),
-                ));
-            }
             let (_, expected) =
                 owners.entry(copy.owner.id.clone()).or_insert_with(|| (copy.owner, Vec::new()));
             expected.push(copy.tab);

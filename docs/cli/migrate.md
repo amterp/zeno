@@ -13,6 +13,17 @@ The guide starts at 0.40.0. For earlier releases, read their notes at
 
 ## Unreleased
 
+### A linked machine from before this release shares nothing until it is upgraded
+
+**What changed:** a machine whose daemon speaks a protocol older than 1.32 is shown as `too_old`.
+Its panes and groups are not listed and no command reaches it. Messages still pass.
+
+**Who is affected:** anybody with machines linked over SSH whose daemons were started by an older
+Zeno.
+
+**What to do:** attach a window of this release to the machine. It installs its own daemon there,
+which takes over the running panes. If two Macs attach to one machine, upgrade both.
+
 ### `pane:type` in Lua is now `pane:type_line`
 
 **What changed:** the method that types a line at an agent's prompt once it is ready is called

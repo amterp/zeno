@@ -325,7 +325,7 @@ pub(super) fn too_old(shared: &Shared, machine: &str, by: &By, intent: &Intent) 
     let frame = Naming::with(shared, &link.peer, |naming| {
         try_frame(&link.peer, speaks, naming, &unsent, by, intent, u64::MAX)
     });
-    speaks < minor_needed(&frame)
+    speaks < minor_needed(&frame).max(proto::version::OLDEST_LINKED)
 }
 
 pub(super) fn send_try(
@@ -350,7 +350,7 @@ pub(super) fn send_try(
         try_frame(&link.peer, speaks, naming, arrival, by, intent, left_ms)
     });
     // Bound while no link said what the machine speaks, and the link that came up is too old.
-    let needed = minor_needed(&frame);
+    let needed = minor_needed(&frame).max(proto::version::OLDEST_LINKED);
     if link.speaks.minor < needed {
         log::warn(
             "verb.far.peer_too_old",
@@ -539,7 +539,8 @@ pub(super) fn check_guards(
         return Checked::Unreachable;
     };
     let expect = Some(expect_out(&link.peer, link.speaks.minor, expect));
-    let needed = minor_needed(&proto::VerbTry { expect: expect.clone(), ..Default::default() });
+    let asked = proto::VerbTry { expect: expect.clone(), ..Default::default() };
+    let needed = minor_needed(&asked).max(proto::version::OLDEST_LINKED);
     if link.speaks.minor < needed {
         return Checked::TooOld;
     }
@@ -1613,7 +1614,7 @@ mod tests {
             needed
         };
         let png = CanvasDocumentKind::Image(CanvasImageType::Png);
-        assert_eq!(needed(CanvasDocumentKind::Html, b"<p>"), proto::version::WORKSPACE_VERBS);
+        assert_eq!(needed(CanvasDocumentKind::Html, b"<p>"), 23);
         assert_eq!(
             needed(CanvasDocumentKind::Url, b"https://example.com/"),
             proto::version::CANVAS_VERB_KINDS

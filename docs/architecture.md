@@ -588,7 +588,7 @@ between "bytes" and "control":
   pair, which hears only its own machine, so nothing is sent back where it came from and no machine is shown a third,
   and which reads messages and is refused every `msg.*` request that writes, so a channel is no way around the name
   checks the link applies to messages. The channel answers to the daemon protocol's version rule and not the API's:
-  neither side judges the API version the other says, a daemon below the minor that has the channel is shown as
+  neither side judges the API version the other says, a daemon from before pane types (protocol 1.32) is shown as
   `too_old` and shares nothing, and `crates/zeno-api/tests/feed.rs` holds the API messages the channel feeds to the
   baseline with no break excused (`docs/contracts.md`, section 6.5). So the API's rules hold across machines by
   construction: the far daemon numbers its events and answers after them on the one channel, and remembers the operation
@@ -597,7 +597,7 @@ between "bytes" and "control":
   one link at a time feeds a machine, and whatever an ended feed still delivers is dropped, so an older link never
   doubles an event. A link that drops leaves the machine and its panes unreachable with their last state until another
   catches them up, and a request carried meanwhile is not sent, or unknown when the link went after it was sent
-  (`api/carrying.rs`). A daemon before protocol 1.20 drops these frames unread, so neither side opens a channel to one.
+  (`api/carrying.rs`).
 - **A group kept on another machine is followed, not copied** (MIP-10, Fencil: `public-api-reads-every-linked-group`).
   The near daemon keeps each linked machine's groups as that machine last described them, in the near daemon's names
   (`api/followed.rs`), and passes their events on; it holds none of their posts, and carries `msg.history` to the

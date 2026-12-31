@@ -230,13 +230,7 @@ fn show_and_focus(shared: &Shared, state: &WorkspaceState, pane: &str) -> Result
         return Ok(false);
     }
     let window = layout::window_id(state, None)?;
-    if let Some(link) = held.owner.link.as_ref() {
-        if link.speaks.minor < proto::version::TAB_PART_HIDES {
-            return Err(refused(
-                Reason::PeerTooOld,
-                format!("{} is too old to show its hidden tab {}", held.owner.id, held.part.tab),
-            ));
-        }
+    if held.owner.link.is_some() {
         let write = proto::tab_request::Request::SetHidden(proto::tab_request::SetHidden {
             tab: held.part.tab.clone(),
             hidden: false,

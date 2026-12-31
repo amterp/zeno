@@ -136,7 +136,7 @@ Zeno's principles, adapted to that evidence:
   (`binding`, `sent`, `queued`, `started`, `then`, `then-begun`, `ended`, `ending`); `tests/daemon/verbs.rs` restarts
   it without the fault and reads how the verb ended. `ZENO_DAEMON_CLOCK_OFFSET_MS` moves the clock bindings and
   records are kept by, for two daemons whose clocks disagree. Every daemon a test starts is one build, so two
-  more stand in for linked daemons of different builds: `ZENO_DAEMON_PEERS_SPEAK=1.19` has a daemon take every
+  more stand in for linked daemons of different builds: `ZENO_DAEMON_PEERS_SPEAK=1.31` has a daemon take every
   linked daemon to speak that protocol, and `ZENO_DAEMON_FIELD_SINCE=Expect.session=21` gives schema fields a
   later minor than the schema records, as a build ahead of its peer would have.
   `ZENO_DAEMON_API_SAID=0.3` has a daemon say another API version in its Welcome and to a linked daemon,

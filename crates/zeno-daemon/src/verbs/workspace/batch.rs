@@ -167,7 +167,7 @@ fn check(shared: &Shared, state: &WorkspaceState, changes: &[Change]) -> Result<
                 }
             }
             Change::TabHide { tab } => {
-                let copies = layout::hideable(shared, state, tab).map_err(failed)?;
+                let copies = layout::every_part(shared, state, tab).map_err(failed)?;
                 hidden.hide(tab, copies.iter().flat_map(|copy| &copy.part.holds));
                 rehearsal
                     .drop_tabs(&[TabId::new(tab)])
