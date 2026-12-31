@@ -733,6 +733,19 @@ mod tests {
     }
 
     #[test]
+    fn no_control_character_of_a_pane_type_reaches_the_terminal() {
+        use api::pane_type_event::What;
+        let acts = "a\u{1b}[2J\u{9b}2J";
+        let event = api::TypeEvent { name: acts.into(), value: None };
+        for what in [What::Event(event), What::Field(acts.into())] {
+            let told = api::PaneTypeEvent { what: Some(what), ..Default::default() };
+            let event = api::event::Event::PaneTypeEvent(told);
+            let said = event_text(&api::Event { event: Some(event), ..Default::default() });
+            assert!(!said.unwrap().contains(char::is_control));
+        }
+    }
+
+    #[test]
     fn snapshot_projects_version_sources_and_all_pane_fields() {
         let mut status = api::SourceStatus {
             source: Some(api::Source { daemon: "d1".to_string(), instance: 7 }),

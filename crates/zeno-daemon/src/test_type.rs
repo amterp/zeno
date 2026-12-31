@@ -133,7 +133,8 @@ fn drawn(args: &JsonMap, mut fields: JsonMap) -> Update {
 }
 
 /// `test.counter`: a shell whose methods change and tell of a count. `hold` does not end until
-/// `release` is called or it is canceled, and `files` returns the files it is given.
+/// `release` is called or it is canceled, `tell` tells of the count many times at once, and `files`
+/// returns the files it is given.
 fn counter() -> PaneType {
     let method = |name: &str, args| Method { name: name.into(), args };
     let by = Param { required: false, default: Some(1.into()), ..param("by", ParamType::Int) };
@@ -145,6 +146,7 @@ fn counter() -> PaneType {
             method("fail", vec![param("message", ParamType::String)]),
             method("hold", Vec::new()),
             method("release", Vec::new()),
+            method("tell", vec![param("times", ParamType::Int)]),
             method("files", vec![Param { repeatable: true, ..param("files", ParamType::File) }]),
         ],
         events: vec![Event { name: "added".into(), fields: vec![count()] }],
@@ -168,6 +170,15 @@ fn run_counter(hears: &Receiver<Told>, view: &ViewHandle) {
                     Update {
                         fields: Some(counted(count)),
                         events: vec![Emitted { name: "added".into(), value: counted(count) }],
+                        answers: vec![Answer { id, end: CallEnd::Done(count.into()) }],
+                        ..Update::default()
+                    }
+                }
+                "tell" => {
+                    let times = args.get("times").and_then(Json::as_u64).unwrap_or(0);
+                    let told = |_| Emitted { name: "added".into(), value: counted(count) };
+                    Update {
+                        events: (0..times).map(told).collect(),
                         answers: vec![Answer { id, end: CallEnd::Done(count.into()) }],
                         ..Update::default()
                     }

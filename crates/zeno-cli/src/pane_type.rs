@@ -424,6 +424,25 @@ mod tests {
     }
 
     #[test]
+    fn no_control_character_of_a_type_reaches_the_terminal() {
+        let acts = "a\u{1b}[2J\u{9b}2J\u{7f}";
+        let told = |what| api::PaneNews {
+            revision: "r.1".into(),
+            happened: Some(api::PaneTypeEvent { what: Some(what), ..Default::default() }),
+            ..Default::default()
+        };
+        let event = api::TypeEvent { name: acts.into(), value: of(&json!({ acts: acts })) };
+        for said in [
+            fields(of(&json!({ "text": acts, "list": [acts] })), false),
+            happened(&told(api::pane_type_event::What::Event(event))),
+            happened(&told(api::pane_type_event::What::Field(acts.into()))),
+        ] {
+            let kept = said.chars().filter(|kept| *kept != '\n').any(char::is_control);
+            assert!(!kept, "{said:?}");
+        }
+    }
+
+    #[test]
     fn a_description_leaves_out_what_the_type_does_not_have() {
         let plain = api::PaneDescription {
             r#type: "terminal".into(),

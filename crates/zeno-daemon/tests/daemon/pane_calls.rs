@@ -209,7 +209,7 @@ fn a_type_is_described_and_a_terminal_declares_nothing() {
             ("test.counter", api::PaneContent::Shell)
         );
         let methods: Vec<&str> = said.methods.iter().map(|method| method.name.as_str()).collect();
-        assert_eq!(methods, ["add", "fail", "hold", "release", "files"]);
+        assert_eq!(methods, ["add", "fail", "hold", "release", "tell", "files"]);
         let by = &said.methods[0].args[0];
         assert_eq!((by.name.as_str(), by.r#type.as_str(), by.required), ("by", "int", false));
         assert_eq!(by.default, api::Value::try_from(&serde_json::json!(1)).ok());
@@ -272,6 +272,27 @@ fn what_happened_after_a_revision_is_answered_at_once() {
             assert!(said.contains("closes") && said.contains("opens"), "{said}");
         }
     }
+}
+
+/// More events than the pane keeps come at once, so the first of them are gone before anybody hears.
+#[test]
+fn a_wait_says_when_a_burst_of_events_was_more_than_the_pane_keeps() {
+    let daemon = daemon_with(&[TYPES]);
+    make(&mut daemon.connect(), typed("counter", "test.counter"));
+    let (mut client, mut waiting) = (daemon.api(), daemon.api());
+    let now = until_some("the count", || {
+        let Detail::PaneFields(held) = read(&mut client, get("counter", Some("count"))) else {
+            panic!("no fields")
+        };
+        let fields = serde_json::Value::from(held.fields?);
+        (fields == serde_json::json!({ "count": 0 })).then_some(held.revision?)
+    });
+    let asked = waiting.send(on_pane(next("counter", Some("added"), Some(&now), 60_000)));
+    let burst = call("counter", "tell", &serde_json::json!({ "times": 300 }), "burst", 0);
+    assert_eq!(called(&mut client, burst).0, api::Outcome::Done);
+    let answer = answer_to(&mut waiting, &asked);
+    let Some(Detail::PaneNews(news)) = answer.detail else { panic!("{answer:?}") };
+    assert!(news.missed && news.happened.is_none(), "{news:?}");
 }
 
 #[test]

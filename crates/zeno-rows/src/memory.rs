@@ -299,6 +299,15 @@ mod tests {
     }
 
     #[test]
+    fn a_filter_looks_for_a_file_by_its_path_in_either_case() {
+        let list = MemoryList::new(ListOf { key: Some("file".into()), ..ListOf::default() });
+        let file = json!({ "daemon": "d1", "machine": "devenv", "path": "/srv/README.md" });
+        list.set(values(json!([{ "file": file }]))).unwrap();
+        let found = |filter| keys(&list, filter, From::Index(0), 10).len();
+        assert_eq!((found("readme"), found("README"), found("devenv")), (1, 1, 0));
+    }
+
+    #[test]
     fn what_a_handler_did_to_a_list_is_undone() {
         let list = numbered(None);
         list.set(values(json!([{ "text": "a" }]))).unwrap();

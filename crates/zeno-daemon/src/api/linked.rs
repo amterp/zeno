@@ -1272,6 +1272,31 @@ mod tests {
     }
 
     #[test]
+    fn whoever_waits_on_a_pane_looks_again_once_its_machine_is_removed_or_too_old() {
+        use crate::api::type_events::Woken;
+
+        let (hub, linked) = (hub(), Linked::default());
+        linked.set_link(
+            &hub,
+            api::MachineLink {
+                name: "devenv".into(),
+                state: api::MachineLinkState::Connected.into(),
+                source: Some(far_source(1)),
+                ..Default::default()
+            },
+        );
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 1_000, None).unwrap();
+        let panes = vec![pane("there", api::PaneState::Idle)];
+        caught_up(&linked, &hub, &feeding, panes, None, api::SourceState::Current, 1_000);
+        let wait = hub.type_waits.on("there");
+        linked.too_old(&hub, "devenv", 2_000);
+        assert_eq!(wait.woken(clock::machine_now()), Some(Woken::LinkBack));
+        linked.remove_link(&hub, "devenv");
+        assert_eq!(wait.woken(clock::machine_now()), Some(Woken::LinkBack));
+        assert!(linked.holding("there").is_none());
+    }
+
+    #[test]
     fn a_pane_its_daemon_is_still_restoring_is_closed_only_if_it_does_not_come_back() {
         use api::SourceState::{Current, Restoring};
         use api::event::Event;
