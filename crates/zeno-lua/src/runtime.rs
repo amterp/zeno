@@ -23,8 +23,8 @@ pub use crate::diagnostics::RecentError;
 use crate::diagnostics::just_changed_threshold;
 use crate::host::{
     BannerAnswer, Cause, Clock, ExecId, ExecResult, Host, Json, JsonMap, Kind, Observation, Pane,
-    PidExit, PluginId, PluginIdentity, PluginStore, ProcessEvent, ProcessId, Settings, Subject,
-    Wanted,
+    PidExit, PluginId, PluginIdentity, PluginStore, ProcessEvent, ProcessId, ProgramId, Settings,
+    Subject, Wanted,
 };
 use crate::instance::{
     Begin, GONE_WHILE_WAITING, Instance, LinkedBatch, LinkedSettings, Loading, Outgoing, Start,
@@ -2249,6 +2249,10 @@ impl Runtime {
         finished
     }
 
+    fn starter_of(&self, id: ProgramId) -> Option<&Loaded> {
+        self.running().find(|loaded| loaded.id == id.state)
+    }
+
     pub fn waiting_process_runs(&self) -> impl Iterator<Item = u64> + '_ {
         self.runs.iter().filter(|(_, kept)| kept.waits_on_process).map(|(run, _)| *run)
     }
@@ -2257,15 +2261,15 @@ impl Runtime {
         if self.quiesced {
             return;
         }
-        let found = self.running().find_map(|loaded| {
-            // One with no callback is awaited by a run.
-            let awaited = loaded.shared.state().execs.get(&id)?.is_none();
-            Some((loaded.id, if awaited { Lane::Call } else { Lane::Event }))
-        });
-        if let Some((state, lane)) = found {
-            self.post(state, lane, Task::ExecFinished(id, result.clone()));
-            self.tend();
-        }
+        let Some(loaded) = self.starter_of(id) else { return };
+        // One with no callback is awaited by a run.
+        let awaited = match loaded.shared.state().execs.get(&id) {
+            Some(callback) => callback.is_none(),
+            None => return,
+        };
+        let lane = if awaited { Lane::Call } else { Lane::Event };
+        self.post(id.state, lane, Task::ExecFinished(id, result.clone()));
+        self.tend();
     }
 
     pub fn process_event(&mut self, event: ProcessEvent) {
@@ -2275,36 +2279,35 @@ impl Runtime {
             }
             return;
         }
-        let found = self.running().find_map(|loaded| {
+        let id = event.id();
+        let known = self.starter_of(id).is_some_and(|loaded| {
             let state = loaded.shared.state();
-            let known = match &event {
-                ProcessEvent::PidExited(id, _) => state.pid_watches.contains_key(id),
-                ProcessEvent::SpawnStarted(id, _)
-                | ProcessEvent::Lines(id, _)
-                | ProcessEvent::SpawnExited(id, _) => state.spawns.contains_key(id),
-            };
-            known.then_some(loaded.id)
+            match &event {
+                ProcessEvent::PidExited(..) => state.pid_watches.contains_key(&id),
+                ProcessEvent::SpawnStarted(..)
+                | ProcessEvent::Lines(..)
+                | ProcessEvent::SpawnExited(..) => state.spawns.contains_key(&id),
+            }
         });
-        if let Some(state) = found {
+        if known {
             // A run waits for the start, which goes before the process's lines in any case.
             let started = matches!(event, ProcessEvent::SpawnStarted(..));
             let lane = if started { Lane::Call } else { Lane::Event };
-            self.post(state, lane, Task::Process(event));
+            self.post(id.state, lane, Task::Process(event));
             self.tend();
         }
     }
 
     /// Has the plugin that started the process `id` take what the host holds of it.
     pub fn process_ready(&mut self, id: ProcessId) {
-        let found = (!self.quiesced).then(|| {
-            self.running().find_map(|loaded| {
-                let awaited = loaded.shared.state().spawns.get(&id)?.start_handle.is_some();
-                Some((loaded.id, if awaited { Lane::Call } else { Lane::Event }))
-            })
+        let starter = if self.quiesced { None } else { self.starter_of(id) };
+        let awaited = starter.and_then(|loaded| {
+            loaded.shared.state().spawns.get(&id).map(|spawn| spawn.start_handle.is_some())
         });
-        match found.flatten() {
-            Some((state, lane)) => {
-                self.post(state, lane, Task::ProcessReady(id));
+        match awaited {
+            Some(awaited) => {
+                let lane = if awaited { Lane::Call } else { Lane::Event };
+                self.post(id.state, lane, Task::ProcessReady(id));
                 self.tend();
             }
             // Asked for all the same, or the host would keep it.

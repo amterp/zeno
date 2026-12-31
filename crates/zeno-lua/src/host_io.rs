@@ -1,7 +1,10 @@
 //! Requests and results for plugin I/O shared by the daemon and the offline host.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+use crate::crew::StateId;
 
 pub const EXEC_WORKERS: usize = 8;
 pub const DEFAULT_EXEC_CONCURRENCY: usize = 8;
@@ -12,8 +15,34 @@ pub const DEFAULT_EXEC_OUTPUT_BYTES: usize = 1024 * 1024;
 pub const MAX_EXEC_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
 
-pub type ExecId = u64;
-pub type ProcessId = u64;
+/// A program a Lua state started or watches. It names the state, so that whoever hears of the
+/// program knows whom to tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProgramId {
+    pub(crate) state: StateId,
+    pub(crate) number: u64,
+}
+
+pub type ExecId = ProgramId;
+pub type ProcessId = ProgramId;
+
+static LAST_PROGRAM: AtomicU64 = AtomicU64::new(0);
+
+impl ProgramId {
+    /// A program the daemon runs for itself.
+    pub const OF_NO_STATE: ProgramId = ProgramId { state: StateId(0), number: 0 };
+
+    /// A new program of `state`. No two in one process have the same number.
+    pub fn next(state: StateId) -> ProgramId {
+        ProgramId { state, number: LAST_PROGRAM.fetch_add(1, Ordering::Relaxed) + 1 }
+    }
+}
+
+impl std::fmt::Display for ProgramId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.number.fmt(formatter)
+    }
+}
 
 pub const DEFAULT_MAX_SPAWNS: u32 = 32;
 pub const DEFAULT_SPAWN_COALESCE: Duration = Duration::from_millis(500);

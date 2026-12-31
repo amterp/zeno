@@ -244,8 +244,9 @@ mod tests {
     use super::*;
     use std::time::Duration;
     use zeno_lua::host::PluginId;
+    use zeno_lua::testing::program;
 
-    fn job(id: ExecId) -> Job {
+    fn job(number: u64) -> Job {
         let run = programs::Run {
             request: Exec {
                 argv: vec!["/usr/bin/true".to_owned()],
@@ -261,7 +262,7 @@ mod tests {
             environment: Arc::default(),
             started: clock::machine_now(),
         };
-        Job { id, run, cancelled: Arc::default() }
+        Job { id: program(number), run, cancelled: Arc::default() }
     }
 
     /// The state of eight workers, with `running` programs of each plugin named.
@@ -269,7 +270,7 @@ mod tests {
         let mut state = State { workers: 8, ..State::default() };
         for (plugin, count) in running {
             for _ in 0..*count {
-                let id = state.running.len() as ExecId;
+                let id = program(state.running.len() as u64);
                 let running = Running { plugin: named(plugin), cancelled: Arc::default() };
                 state.running.insert(id, running);
             }
@@ -285,7 +286,7 @@ mod tests {
     fn exec_cancellation_releases_plugin_capacity_before_the_worker() {
         let state = busy_with(&[("subject", 1)]);
         assert!(!state.has_room(&named("subject"), 1));
-        state.running[&0].cancelled.store(true, Ordering::Release);
+        state.running[&program(0)].cancelled.store(true, Ordering::Release);
         assert!(state.has_room(&named("subject"), 1));
         assert!(!busy_with(&[("other", 8)]).has_room(&named("subject"), 1));
     }
@@ -306,9 +307,12 @@ mod tests {
             state.add(&named(plugin), job(id)).unwrap();
         }
         let started = |state: &mut State| state.start().map(|(_, job)| job.id);
-        assert_eq!([(); 4].map(|()| started(&mut state)), [Some(0), Some(1), Some(4), None]);
-        state.running.remove(&1);
-        assert_eq!([(); 2].map(|()| started(&mut state)), [Some(2), None]);
+        assert_eq!(
+            [(); 4].map(|()| started(&mut state)),
+            [Some(0), Some(1), Some(4), None].map(|id| id.map(program))
+        );
+        state.running.remove(&program(1));
+        assert_eq!([(); 2].map(|()| started(&mut state)), [Some(program(2)), None]);
     }
 
     #[test]
@@ -319,16 +323,16 @@ mod tests {
             one_at_a_time.run.request.concurrency = 1;
             state.add(&named("off"), one_at_a_time).unwrap();
         }
-        assert_eq!(state.start().map(|(_, job)| job.id), Some(0));
-        state.cancel(&[0, 1]);
-        assert!(state.running[&0].cancelled.load(Ordering::Acquire));
+        assert_eq!(state.start().map(|(_, job)| job.id), Some(program(0)));
+        state.cancel(&[0, 1].map(program));
+        assert!(state.running[&program(0)].cancelled.load(Ordering::Acquire));
         assert!(state.start().is_none());
     }
 
     #[test]
     fn a_plugin_with_too_many_programs_waiting_is_refused_and_another_is_not() {
         let mut state = State::default();
-        for id in 0..MAX_WAITING as ExecId {
+        for id in 0..MAX_WAITING as u64 {
             state.add(&named("endless"), job(id)).unwrap();
         }
         assert_eq!(state.add(&named("endless"), job(1_000)).unwrap_err().reason, "exec_limit");

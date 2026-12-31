@@ -1,18 +1,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use mlua::{Function, Lua, Table, Value};
 
 use crate::host::{
-    DEFAULT_EXEC_CONCURRENCY, DEFAULT_EXEC_OUTPUT_BYTES, DEFAULT_EXEC_TIMEOUT, Exec, ExecResult,
-    IoFailure, MAX_EXEC_OUTPUT_BYTES, MAX_EXEC_STDIN_BYTES, MAX_EXEC_TIMEOUT,
+    DEFAULT_EXEC_CONCURRENCY, DEFAULT_EXEC_OUTPUT_BYTES, DEFAULT_EXEC_TIMEOUT, Exec, ExecId,
+    ExecResult, IoFailure, MAX_EXEC_OUTPUT_BYTES, MAX_EXEC_STDIN_BYTES, MAX_EXEC_TIMEOUT,
 };
 use crate::plugin::{Shared, located};
 use crate::prompt::MOST_WAITING;
-
-static LAST_EXEC: AtomicU64 = AtomicU64::new(0);
 
 const EXEC: &str = "zeno.exec";
 
@@ -65,7 +62,7 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
             // A failed Lua allocation after submission could leave a child without an owner.
             let accepted = lua.create_table_with_capacity(0, 1)?;
             accepted.raw_set("ok", true)?;
-            let id = LAST_EXEC.fetch_add(1, Ordering::Relaxed) + 1;
+            let id = ExecId::next(shared.state_id());
             // Before the program starts: it can end before the call that starts it returns.
             shared.state().execs.insert(id, callback);
             if let Err(failure) = shared.env.host().exec(shared.identity(), id, exec) {

@@ -27,6 +27,7 @@ use crate::command::{ActionSpec, CommandSpec};
 use crate::convert::{
     json_to_lua, lua_to_json, lua_to_json_beside, map_to_lua, mark_array, readonly_source,
 };
+use crate::crew::StateId;
 use crate::duration;
 use crate::filter::Seen;
 use crate::forward::ForwardChange;
@@ -619,6 +620,7 @@ pub(crate) struct State {
 }
 
 pub(crate) struct Shared {
+    id: StateId,
     pub(crate) env: Arc<Env>,
     /// The state's number among all that were ever made, by [`Interrupts`].
     born: u64,
@@ -734,6 +736,7 @@ pub(crate) const PRINTED_BYTES: usize = 1024 * 1024;
 
 impl Shared {
     pub(crate) fn new(
+        id: StateId,
         env: Arc<Env>,
         source: PluginSource,
         store: Arc<SharedStore>,
@@ -803,6 +806,7 @@ impl Shared {
         };
         let born = env.interrupts().number_state();
         Shared {
+            id,
             env,
             born,
             source,
@@ -822,6 +826,10 @@ impl Shared {
 
     pub(crate) fn id(&self) -> &PluginId {
         self.source.id()
+    }
+
+    pub(crate) fn state_id(&self) -> StateId {
+        self.id
     }
 
     /// Has what the plugin prints from now on kept for [`Shared::take_printed`].

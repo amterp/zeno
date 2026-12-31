@@ -25,9 +25,14 @@ pub use host::{Drawn, Record, Recorded, RecordingHost, Submission};
 pub use io::SpawnFixtureEvent;
 pub use pane_text::PaneRows;
 
-use crate::host::Json;
+use crate::host::{Json, ProgramId};
 use crate::loader::PluginSource;
 use crate::runtime::describe;
+
+/// The id of a program no state started.
+pub const fn program(number: u64) -> ProgramId {
+    ProgramId { number, ..ProgramId::OF_NO_STATE }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaseReport {

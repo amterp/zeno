@@ -580,7 +580,6 @@ pub(crate) struct LoadFailed {
 }
 
 pub struct Instance {
-    id: StateId,
     env: Arc<Env>,
     lua: Lua,
     shared: Arc<Shared>,
@@ -608,7 +607,7 @@ impl std::fmt::Debug for Instance {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Instance")
-            .field("id", &self.id)
+            .field("id", &self.shared.state_id())
             .field("plugin", self.shared.id())
             .finish_non_exhaustive()
     }
@@ -621,8 +620,15 @@ impl Instance {
         let failed = |error: String| LoadFailed { error, link_rule_problem: None };
         let restored_at_ms = env.clock.now_ms();
         let persisted = store.kept().stored().records.clone();
-        let shared =
-            Arc::new(Shared::new(Arc::clone(&env), source, store, kept_as, settings, workstation));
+        let shared = Arc::new(Shared::new(
+            id,
+            Arc::clone(&env),
+            source,
+            store,
+            kept_as,
+            settings,
+            workstation,
+        ));
         let lua = plugin::new_state(&shared).map_err(|error| failed(describe(&error)))?;
         for record in persisted {
             // Published again before any of the plugin's code runs, so a client that joins
@@ -682,7 +688,6 @@ impl Instance {
             return Err(LoadFailed { error, link_rule_problem });
         }
         let instance = Instance {
-            id,
             env,
             lua,
             shared,
@@ -785,7 +790,7 @@ impl Instance {
                 }
             }
             Task::Resume => self.resume(),
-            Task::End => self.env.outbox.put(Outgoing::End { state: self.id }),
+            Task::End => self.env.outbox.put(Outgoing::End { state: self.shared.state_id() }),
         }
     }
 
@@ -805,7 +810,7 @@ impl Instance {
 
     /// Has the runtime tell the plugin that `dropped` events never reached it.
     pub fn lost(&self, dropped: u64) {
-        self.env.outbox.put(Outgoing::Lost { state: self.id, dropped });
+        self.env.outbox.put(Outgoing::Lost { state: self.shared.state_id(), dropped });
     }
 
     /// Stops the plugin after a panic while it ran, which leaves its state in no known order.
@@ -828,12 +833,12 @@ impl Instance {
                 ]),
             );
             self.env.outbox.put(Outgoing::Stopped {
-                state: self.id,
+                state: self.shared.state_id(),
                 what: "it stopped".to_string(),
                 detail: "Zeno failed while running it, which is a bug in Zeno.".to_string(),
             });
         }
-        self.env.outbox.put(Outgoing::LostRuns { state: self.id });
+        self.env.outbox.put(Outgoing::LostRuns { state: self.shared.state_id() });
     }
 
     fn take_newest_settings(&mut self) {
@@ -1550,7 +1555,7 @@ impl Instance {
             ]),
         );
         self.env.outbox.put(Outgoing::Stopped {
-            state: self.id,
+            state: self.shared.state_id(),
             what: "it ran out of memory".to_string(),
             detail: format!("It used all {limit_mib} MiB of memory a plugin may."),
         });
@@ -1788,7 +1793,7 @@ impl Instance {
                 ]),
             );
             self.env.outbox.put(Outgoing::Stopped {
-                state: self.id,
+                state: self.shared.state_id(),
                 what: format!("{} stopped", handler.kind()),
                 detail: format!(
                     "`{label}` at `{at}` failed {failures} times. Last error: `{error}`."

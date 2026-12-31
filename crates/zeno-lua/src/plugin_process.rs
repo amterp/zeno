@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use mlua::{Function, Lua, Table, Value};
@@ -8,12 +7,11 @@ use mlua::{Function, Lua, Table, Value};
 use crate::host::{
     DEFAULT_SPAWN_BATCH_BYTES, DEFAULT_SPAWN_COALESCE, DEFAULT_SPAWN_LINE_BYTES,
     MAX_SPAWN_BATCH_BYTES, MAX_SPAWN_COALESCE, MAX_SPAWN_LINE_BYTES, OutputStream, PidExit,
-    PidWatch, Spawn, SpawnBatch, SpawnExit, SpawnStreams,
+    PidWatch, ProcessId, Spawn, SpawnBatch, SpawnExit, SpawnStreams,
 };
 use crate::plugin::{Shared, Suspending, caller, located};
 use crate::plugin_io::{argv_of, byte_limit, env_of, failure_table, io_error, text_of};
 
-static LAST_PROCESS: AtomicU64 = AtomicU64::new(0);
 const SPAWN: &str = "zeno.spawn";
 const WATCH_PID: &str = "zeno.proc.watch_pid";
 
@@ -85,7 +83,7 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
                 request.env.entry("ZENO_PANE".into()).or_insert_with(|| pane.clone());
             }
 
-            let id = LAST_PROCESS.fetch_add(1, Ordering::Relaxed) + 1;
+            let id = ProcessId::next(shared.state_id());
             let owner = Arc::clone(&shared);
             let handle = handle(lua, move || owner.stop_spawn(id, "stopped"))?;
             let at = caller(lua);
@@ -138,7 +136,7 @@ pub(crate) fn register_proc(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
         "watch_pid",
         located(lua, move |lua, (pid, opts): (Value, Table)| {
             let (watch, function) = pid_watch(&pid, &opts)?;
-            let id = LAST_PROCESS.fetch_add(1, Ordering::Relaxed) + 1;
+            let id = ProcessId::next(shared.state_id());
             let owner = Arc::clone(&shared);
             let handle = handle(lua, move || owner.stop_watching_pid(id))?;
             let info = lua.create_table_with_capacity(0, 2)?;

@@ -342,7 +342,7 @@ mod tests {
     use super::*;
     use crate::host::Host;
     use crate::host::{Clock, FakeClock, PluginId, PluginIdentity, SpawnBatch};
-    use crate::testing::RecordingHost;
+    use crate::testing::{RecordingHost, program};
 
     #[test]
     fn the_offline_host_uses_fake_time_and_cancels_pending_execs() {
@@ -365,15 +365,15 @@ mod tests {
         };
         host.expect_exec(delay, result.clone());
         host.expect_exec(delay, result.clone());
-        host.exec(&plugin, 1, request.clone()).unwrap();
-        host.exec(&plugin, 2, request.clone()).unwrap();
-        host.cancel_execs(&[1]);
+        host.exec(&plugin, program(1), request.clone()).unwrap();
+        host.exec(&plugin, program(2), request.clone()).unwrap();
+        host.cancel_execs(&[program(1)]);
         assert_eq!(host.take_exec(), None);
         clock.advance(delay);
         assert_eq!(clock.monotonic(), delay);
-        assert_eq!(host.take_exec(), Some((2, result)));
+        assert_eq!(host.take_exec(), Some((program(2), result)));
         assert_eq!(host.take_exec(), None);
-        assert_eq!(host.exec_requests(), [(1, request.clone()), (2, request)]);
+        assert_eq!(host.exec_requests(), [(program(1), request.clone()), (program(2), request)]);
     }
 
     #[test]
@@ -417,9 +417,9 @@ mod tests {
             max_line_bytes: 3,
             keeps_all: false,
         };
-        host.spawn(&plugin, 1, request.clone()).unwrap();
+        host.spawn(&plugin, program(1), request.clone()).unwrap();
         host.set_max_spawns(1);
-        assert_eq!(host.spawn(&plugin, 2, request).unwrap_err().reason, "spawn_limit");
+        assert_eq!(host.spawn(&plugin, program(2), request).unwrap_err().reason, "spawn_limit");
 
         clock.advance(ms(5));
         assert_eq!(host.take_process(), None);
@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(
             host.take_process(),
             Some(ProcessEvent::Lines(
-                1,
+                program(1),
                 vec![SpawnBatch {
                     lines: [b"ok!".to_vec(), b"ok".to_vec(), b"ok".to_vec()].into(),
                     stream: None,
@@ -438,9 +438,9 @@ mod tests {
             ))
         );
         clock.advance(ms(7));
-        assert!(matches!(host.take_process(), Some(ProcessEvent::Lines(1, batches))
-            if batches[0].lines == [b"ok\r".to_vec()]));
-        assert_eq!(host.take_process(), Some(ProcessEvent::SpawnExited(1, exit)));
+        assert!(matches!(host.take_process(), Some(ProcessEvent::Lines(id, batches))
+            if id == program(1) && batches[0].lines == [b"ok\r".to_vec()]));
+        assert_eq!(host.take_process(), Some(ProcessEvent::SpawnExited(program(1), exit)));
         assert_eq!(host.take_process(), None);
     }
 
@@ -451,29 +451,29 @@ mod tests {
         let delay = Duration::from_millis(10);
         host.fixture_pid(123, 42, Some(delay));
         let watch = |expected_start_time_ns| PidWatch { pid: 123, expected_start_time_ns };
-        assert_eq!(host.watch_pid(1, watch(Some(41))).unwrap().start_time_ns, Some(42));
+        assert_eq!(host.watch_pid(program(1), watch(Some(41))).unwrap().start_time_ns, Some(42));
         assert_eq!(
             host.take_process(),
             Some(ProcessEvent::PidExited(
-                1,
+                program(1),
                 PidExit { pid: 123, already_gone: true, reason: Some("pid_reused") }
             ))
         );
-        host.watch_pid(2, watch(Some(42))).unwrap();
-        host.watch_pid(3, watch(None)).unwrap();
-        host.stop_watching_pid(3);
+        host.watch_pid(program(2), watch(Some(42))).unwrap();
+        host.watch_pid(program(3), watch(None)).unwrap();
+        host.stop_watching_pid(program(3));
         assert_eq!(host.take_process(), None);
         clock.advance(delay);
         assert_eq!(
             host.take_process(),
             Some(ProcessEvent::PidExited(
-                2,
+                program(2),
                 PidExit { pid: 123, already_gone: false, reason: None }
             ))
         );
-        assert_eq!(host.watch_pid(4, watch(None)).unwrap().start_time_ns, None);
-        assert!(matches!(host.take_process(), Some(ProcessEvent::PidExited(4, exit))
-            if exit.already_gone && exit.reason == Some("gone")));
+        assert_eq!(host.watch_pid(program(4), watch(None)).unwrap().start_time_ns, None);
+        assert!(matches!(host.take_process(), Some(ProcessEvent::PidExited(id, exit))
+            if id == program(4) && exit.already_gone && exit.reason == Some("gone")));
         assert_eq!(host.take_process(), None);
     }
 }
