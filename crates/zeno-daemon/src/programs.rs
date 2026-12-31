@@ -21,6 +21,10 @@ use zeno_lua::spawn_output::StdoutMatch;
 use crate::kill::kill_groups;
 use crate::{clock, pty};
 
+mod reports;
+
+pub(crate) use reports::{Reported, Reports};
+
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const TERM_GRACE: Duration = Duration::from_secs(2);
 const KILL_WITHIN: Duration = Duration::from_secs(1);
