@@ -737,10 +737,10 @@ impl Instance {
 
     /// Does one piece of work, with the newest settings.
     pub fn perform(&mut self, work: Work) {
-        self.take_newest_settings();
         self.emitted = 0;
         self.chain = 0;
         self.declared = false;
+        self.take_newest_settings();
         match work.0 {
             Task::Batch { observations, linked } => self.hear(&observations, linked),
             Task::Emitted { observation, chain, linked } => {
@@ -905,25 +905,8 @@ impl Instance {
 
     /// Tells the plugin the endings its store holds for panes it is now turned on for.
     fn deliver_held_endings(&mut self) {
-        let held = {
-            let state = self.shared.state();
-            let mut kept = self.shared.kept();
-            let on = |pane: &str| state.settings.enabled_for(Some(pane));
-            if !kept.operations().holds_ending_for(on) {
-                return;
-            }
-            kept.operations_mut().take_held_endings(on)
-        };
-        // An ending is told at most once (`docs/contracts.md`, section 5.4), so it leaves
-        // the file before its listener runs: a daemon killed after the listener must not
-        // find it there. One that cannot be saved stays held for the next occasion.
-        if !save_own(&self.shared) {
-            let mut kept = self.shared.kept();
-            for ending in held {
-                kept.operations_mut().hold_ending(ending);
-            }
-            return;
-        }
+        let held = self.take_held_endings();
+        self.shared.gate.go_on_or_unwind();
         for held in held {
             let mut ending =
                 Observation::new(Kind::IntentEnded, Subject::Pane(held.pane), held.at_ms)
@@ -931,6 +914,34 @@ impl Instance {
             ending.body = held.body;
             self.deliver_except_told(&ending, false);
         }
+    }
+
+    /// Takes the endings that can be told now out of the plugin's store.
+    ///
+    /// An ending is told at most once (`docs/contracts.md`, section 5.4), so it leaves the file
+    /// before its listener runs: a daemon killed after the listener must not find it there. One
+    /// that cannot be saved stays held for the next occasion, and so do those of a state that is
+    /// not to go on, for the state or the daemon that takes its place.
+    fn take_held_endings(&self) -> Vec<HeldEnding> {
+        let shared = &self.shared;
+        let saving = shared.store().saving();
+        let held = {
+            let state = shared.state();
+            let mut kept = shared.kept();
+            let on = |pane: &str| state.settings.enabled_for(Some(pane));
+            if !shared.gate.is_going_on() || !kept.operations().holds_ending_for(on) {
+                return Vec::new();
+            }
+            kept.operations_mut().take_held_endings(on)
+        };
+        if write_store(shared, &saving) && shared.gate.is_going_on() {
+            return held;
+        }
+        let mut kept = shared.kept();
+        for ending in held {
+            kept.operations_mut().hold_ending(ending);
+        }
+        Vec::new()
     }
 
     /// Tells the plugin again the answers this machine holds to its banners, those it has marked
@@ -1991,8 +2002,9 @@ impl Instance {
         for run in self.unpark_intents() {
             self.finished(run, Ran::failed(75, HANDING_OVER));
         }
+        // Not `save_own`, which would wait: a state with work it never came to counts as stuck.
         if self.shared.kept().is_dirty() {
-            save_own(&self.shared);
+            save_now(&self.shared);
         }
     }
 
@@ -2064,6 +2076,9 @@ impl Instance {
             return false;
         };
         let running = self.parked.remove(at).running;
+        if self.shared.given_up().contains(&running.run) {
+            return true;
+        }
         let intent = ended
             .filter(|ended| ended.submission == Some(ended_submission))
             .map(|ended| plugin::intent_table(&self.lua, ended_operation, ended, false));
@@ -2629,13 +2644,18 @@ fn signed(nanos: u128) -> i128 {
 /// Saves a plugin's store for one of its own states. One that was left behind saves nothing, since
 /// the file is another's now.
 fn save_own(shared: &Shared) -> bool {
-    let saved = {
-        let saving = shared.store().saving();
+    loop {
         shared.gate.go_on_or_unwind();
-        write_store(shared, &saving)
-    };
-    shared.gate.go_on_or_unwind();
-    saved
+        let saving = shared.store().saving();
+        // Looked at again with the lock held, and waited for without it: whoever stops the state
+        // takes the lock to read what it stored.
+        if shared.gate.is_going_on() {
+            let saved = write_store(shared, &saving);
+            drop(saving);
+            shared.gate.go_on_or_unwind();
+            return saved;
+        }
+    }
 }
 
 /// Saves a plugin's store, and says whether it could. On failure a schedule made since the last

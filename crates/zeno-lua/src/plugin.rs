@@ -691,6 +691,11 @@ impl Gate {
         }
     }
 
+    /// Whether the state goes on now, without waiting to know.
+    pub(crate) fn is_going_on(&self) -> bool {
+        *self.standing() == Standing::GoesOn
+    }
+
     pub(crate) fn is_left_behind(&self) -> bool {
         *self.standing() == Standing::LeftBehind
     }
