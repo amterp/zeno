@@ -161,6 +161,10 @@ pub trait Host: Send + Sync {
     fn adopt(&self, heir: &PluginIdentity);
     /// Asks the person at the window that shows `pane`. `answered` is called once, on a thread
     /// that holds no lock, unless the question is withdrawn, and then it is dropped.
+    ///
+    /// The daemon withdraws what a pane's code asked after it has told that code
+    /// [`Told::Closing`](crate::pane_code::Told::Closing). A question asked at that moment can come
+    /// in later still, so code that finds itself closed withdraws what it asked.
     fn ask_in_pane(&self, _pane: &str, _prompt: Prompt, answered: PaneAnswered) {
         answered(PaneAnswer::NoWindow);
     }
