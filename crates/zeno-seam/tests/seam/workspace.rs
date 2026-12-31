@@ -2236,8 +2236,7 @@ fn a_dropped_tab_reorder_matches_the_cli_tab_reorder_verb() {
 
 /// The daemon goes on listing its tabs in the order they were made, so only the window and the
 /// workspace know the order somebody put them in.
-#[test]
-fn reordered_tabs_keep_their_order_when_the_daemon_restarts() {
+fn reordered_tabs_keep_their_order_when(the_daemon_goes_and_returns: impl FnOnce(&mut Daemon)) {
     let _turn = quiet_session();
     let mut daemon = Daemon::start_built();
     let first = one_window(&daemon, &daemon.zeno_config());
@@ -2269,15 +2268,39 @@ fn reordered_tabs_keep_their_order_when_the_daemon_restarts() {
         saved,
     );
 
-    let stop = session(session_request::Request::Stop(session_request::Stop {}));
-    assert_eq!(control.ask(stop).outcome(), daemon_proto::Outcome::Done);
-    daemon.wait_for_exit();
-    daemon.restart();
+    drop(control);
+    the_daemon_goes_and_returns(&mut daemon);
 
     until("the window to list its tabs again", || listed("window-1").len() == 3, String::new);
     let settled = quiet(&mut daemon.connect());
     assert_eq!(listed("window-1"), reordered, "the window's order");
     assert_eq!(tabs_of(&settled, "window-1"), reordered, "the daemon's order");
+}
+
+#[test]
+fn reordered_tabs_keep_their_order_when_the_daemon_restarts() {
+    reordered_tabs_keep_their_order_when(|daemon| {
+        let stop = session(session_request::Request::Stop(session_request::Stop {}));
+        assert_eq!(daemon.connect().ask(stop).outcome(), daemon_proto::Outcome::Done);
+        daemon.wait_for_exit();
+        daemon.restart();
+    });
+}
+
+#[test]
+fn reordered_tabs_keep_their_order_when_the_daemon_is_killed() {
+    reordered_tabs_keep_their_order_when(|daemon| {
+        daemon.kill();
+        daemon.restart();
+    });
+}
+
+#[test]
+fn reordered_tabs_keep_their_order_when_another_daemon_takes_over() {
+    reordered_tabs_keep_their_order_when(|daemon| {
+        let handed = daemon.replace(None);
+        assert_eq!(handed.outcome(), daemon_proto::Outcome::Done, "{handed:?}");
+    });
 }
 
 #[test]
