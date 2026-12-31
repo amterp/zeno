@@ -81,7 +81,8 @@ impl Asker {
     fn end(&mut self, number: u64) {
         self.over.insert(number);
         if self.over.len() > OVER {
-            self.over_through = self.over.pop_first().unwrap_or_default();
+            let lowest = self.over.pop_first().unwrap_or_default();
+            self.over_through = self.over_through.max(lowest);
         }
     }
 }

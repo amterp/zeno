@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use prost::Message;
 use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::FileRef;
 use zeno_daemon_proto::work_request::{ReadFile, Request, StatFile};
@@ -54,6 +55,9 @@ const RESULT_WITHIN: Duration = Duration::from_secs(10);
 const PROGRAMS_END_WITHIN: Duration = Duration::from_secs(4);
 /// How many ended runs are remembered, so that code still on its way into a call is refused.
 const ENDED_RUNS: usize = 4096;
+/// How long a request may be without its content. It crosses in one piece, and everything else on
+/// the connection waits for it. Linux takes this much for a program's arguments and environment.
+const MOST_REQUEST_BYTES: usize = 2 << 20;
 
 /// One run of a pane's code, or of a plugin. All that was started for it ends with
 /// [`Work::end_run`].
@@ -536,7 +540,10 @@ impl Asked {
             Err(why) if why.reason == "unreachable" => return miss(After::NoConnection, why),
             Err(why) => return miss(After::Nothing, why),
         };
-        let request = WorkRequest { request: Some(self.request.clone()) };
+        let request = match whole(self.request.clone()) {
+            Ok(request) => request,
+            Err(why) => return miss(After::Nothing, why),
+        };
         let (next, began) = match connection.open(request) {
             Some(stream) => match self.over(&stream, until, cancel) {
                 Ok(Ok(answered)) => return Ok(answered),
@@ -617,6 +624,16 @@ impl Asked {
         };
         failure::said("timeout", error)
     }
+}
+
+/// The request as it is sent. Err when it is too long.
+fn whole(request: Request) -> Result<WorkRequest, IoFailure> {
+    let request = WorkRequest { request: Some(request) };
+    if request.encoded_len() > MOST_REQUEST_BYTES {
+        let error = "The arguments and the environment are too long.".to_string();
+        return Err(failure::said("too_large", error));
+    }
+    Ok(request)
 }
 
 fn call_within() -> Duration {

@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::net::Shutdown;
-use std::ops::Bound::{Excluded, Unbounded};
+use std::ops::Bound::{Excluded, Included};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
@@ -98,6 +98,9 @@ struct State {
     /// A frame was taken to be written and has not been yet.
     writing: bool,
     window_bytes: usize,
+    /// The last stream of this round. Those opened since have their turn in the next, so that new
+    /// ones do not keep an earlier one waiting.
+    round_through: u64,
     /// The last of the other end's streams taken here.
     taken_through: u64,
     /// Neither end opens another stream.
@@ -213,6 +216,7 @@ impl Connection {
                 streams: BTreeMap::new(),
                 next: if terms.dialed { 1 } else { 2 },
                 turn: 0,
+                round_through: 0,
                 first: VecDeque::new(),
                 writing: false,
                 window_bytes: terms.window_bytes,
@@ -515,8 +519,14 @@ impl State {
             Some(_) => true,
             None => false,
         };
-        let after = self.streams.range((Excluded(self.turn), Unbounded));
-        let id = *after.chain(self.streams.range(..=self.turn)).find(ready)?.0;
+        let mut round = self.streams.range((Excluded(self.turn), Included(self.round_through)));
+        let id = if let Some((id, _)) = round.find(ready) {
+            *id
+        } else {
+            let id = *self.streams.iter().find(ready)?.0;
+            self.round_through = *self.streams.last_key_value()?.0;
+            id
+        };
         self.turn = id;
         let held = self.streams.get_mut(&id)?;
         let mut frame = held.out.pop_front()?;
@@ -789,6 +799,11 @@ impl Stream {
             closed.filter(|_| !held.heard.back().is_some_and(is_last))
         };
         self.held(cut_short).flatten()
+    }
+
+    /// Whether something came that was not taken yet.
+    pub(crate) fn has_unread(&self) -> bool {
+        self.held(|held| !held.heard.is_empty()).unwrap_or_default()
     }
 
     pub(crate) fn is_closed(&self) -> bool {

@@ -11,16 +11,16 @@ use std::time::{Duration, Instant};
 
 use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::FileRef;
+use zeno_daemon_proto::WorkAnswer;
 use zeno_daemon_proto::work_answer::{Answer, ProgramExited, ProgramStarted};
 use zeno_daemon_proto::work_request::{Request, SpawnProgram};
-use zeno_daemon_proto::{WorkAnswer, WorkRequest};
 use zeno_lua::host::{IoFailure, OutputStream, Spawn, SpawnExit};
 
 use super::bell::Bell;
 use super::output::Pieces;
 use super::programs::unclaimed_after;
 use super::streams::{Cancel, Closed, Heard, Next, Stream};
-use super::{Held, REPEATS_WITHIN, Run, Work, call_within, failure, resolve};
+use super::{Held, REPEATS_WITHIN, Run, Work, call_within, failure, resolve, whole};
 use crate::clock;
 use crate::programs::{Reported, Reports};
 use crate::session::Shared;
@@ -251,7 +251,10 @@ impl Follower {
             let error = Some(format!("{named}'s daemon {how}, which ended the program."));
             return Came::Exit(SpawnExit { reason: Some(reason), error, ..SpawnExit::default() });
         }
-        let request = WorkRequest { request: Some(Request::SpawnProgram(self.asked.clone())) };
+        let request = match whole(Request::SpawnProgram(self.asked.clone())) {
+            Ok(request) => request,
+            Err(why) => return Came::Lost(why),
+        };
         let Some(stream) = connection.open(request) else {
             self.lost_at.get_or_insert_with(clock::machine_now);
             let error = format!("The daemon on {named} is being replaced.");
@@ -303,7 +306,13 @@ impl Follower {
                     Heard::Answer(WorkAnswer { answer: Some(Answer::ProgramExited(_)) })
                 )
             };
-            if let Some(closed) = stream.cut_short(is_exit) {
+            if !self.reports.has_room()
+                && let Some(closed) = stream.cut_short(is_exit)
+            {
+                if stream.has_unread() {
+                    // The machine was there since the last loss.
+                    self.lost_at = None;
+                }
                 return self.lost(closed, named);
             }
             let due = self.reports.deliver_ready();
