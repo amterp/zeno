@@ -23,7 +23,7 @@ use zeno_harness::{Control, Daemon, PATIENCE, Pump, Relay, until, until_some};
 use crate::api_linked::{LogsOnFailure, identity};
 use crate::machine_links::{Ssh, set};
 
-const DOOR: (&str, &str) = ("ZENO_DAEMON_TEST_WORK", "1");
+pub(crate) const DOOR: (&str, &str) = ("ZENO_DAEMON_TEST_WORK", "1");
 
 fn patience(milliseconds: &str) -> (&str, &str) {
     ("ZENO_DAEMON_TEST_WORK_PATIENCE_MS", milliseconds)
@@ -135,7 +135,7 @@ pub(crate) struct Door {
 }
 
 impl Door {
-    fn of(daemon: &Daemon) -> Door {
+    pub(crate) fn of(daemon: &Daemon) -> Door {
         let path = daemon.socket_path().with_extension("work");
         let calls = until_some("the test's socket for work", || UnixStream::connect(&path).ok());
         calls.set_read_timeout(Some(PATIENCE)).unwrap();
@@ -165,7 +165,7 @@ impl Door {
         serde_json::from_str(&line).expect("an answer as JSON")
     }
 
-    fn ask(&mut self, call: &str, machine: &str, path: &Path, more: &Json) -> Json {
+    pub(crate) fn ask(&mut self, call: &str, machine: &str, path: &Path, more: &Json) -> Json {
         let id = self.send(call, machine, path, more);
         let answer = self.answer();
         assert_eq!(answer["id"], id);
@@ -278,7 +278,7 @@ impl Machines {
     }
 }
 
-fn written(answer: &Json) {
+pub(crate) fn written(answer: &Json) {
     assert_eq!(answer["done"], Json::Null, "{answer}");
     assert!(answer.get("reason").is_none(), "{answer}");
 }
@@ -518,11 +518,11 @@ fn what_is_dropped_is_not_answered_and_an_ended_run_is_refused() {
     assert_eq!(machines.ask("read", &path, &json!({}))["done"], "content");
 }
 
-fn sh(script: &str) -> Json {
+pub(crate) fn sh(script: &str) -> Json {
     json!({ "argv": ["/bin/sh", "-c", script] })
 }
 
-fn and(mut more: Json, name: &str, value: impl Into<Json>) -> Json {
+pub(crate) fn and(mut more: Json, name: &str, value: impl Into<Json>) -> Json {
     more[name] = value.into();
     more
 }
@@ -541,7 +541,7 @@ fn gone(path: &Path) {
 }
 
 /// Everything a spawned program tells until it exits.
-fn story(door: &mut Door, id: u64) -> (Vec<String>, Json) {
+pub(crate) fn story(door: &mut Door, id: u64) -> (Vec<String>, Json) {
     let mut lines = Vec::new();
     loop {
         let told = door.answer();

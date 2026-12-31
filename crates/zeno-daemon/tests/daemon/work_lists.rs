@@ -15,7 +15,7 @@ use crate::api_linked::LogsOnFailure;
 use crate::work::{Door, Fate, Machines};
 
 impl Door {
-    fn list(&mut self, machine: &str, path: &Path, more: &Json) -> u64 {
+    pub(crate) fn list(&mut self, machine: &str, path: &Path, more: &Json) -> u64 {
         self.send("open_list", machine, path, more)
     }
 
@@ -25,7 +25,7 @@ impl Door {
     }
 
     /// The first thing that `list` shows for which `is_it` holds.
-    fn shows(&mut self, list: u64, is_it: impl Fn(&Json) -> bool) -> Json {
+    pub(crate) fn shows(&mut self, list: u64, is_it: impl Fn(&Json) -> bool) -> Json {
         loop {
             let shown = self.answer();
             if shown["id"] == list && is_it(&shown) {
@@ -35,7 +35,7 @@ impl Door {
     }
 
     /// Asks a list for items, and gives what it shows once it has them all.
-    fn items(&mut self, list: u64, asked: Json) -> Json {
+    pub(crate) fn items(&mut self, list: u64, asked: Json) -> Json {
         let filter = asked.get("filter").cloned().unwrap_or_else(|| "".into());
         let count = asked["count"].clone();
         self.tell("list_ask", list, asked);
@@ -56,7 +56,7 @@ fn numbered(lines: std::ops::RangeInclusive<usize>) -> String {
     })
 }
 
-fn each<'a>(shown: &'a Json, field: &str) -> Vec<&'a Json> {
+pub(crate) fn each<'a>(shown: &'a Json, field: &str) -> Vec<&'a Json> {
     shown["items"].as_array().unwrap().iter().map(|item| &item[field]).collect()
 }
 
