@@ -6,6 +6,7 @@
 //! page and not those that were passed over.
 
 use std::collections::{HashMap, VecDeque};
+use std::fs::Metadata;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -46,6 +47,9 @@ const MOST_INDEX_BYTES: usize = 64 << 20;
 /// How long a list that is still being read goes between saying how far it is.
 const TELLS_EVERY: Duration = Duration::from_millis(100);
 const LINE_BYTES: usize = 16 << 10;
+/// How old the time of a file or a directory has to be to tell that nothing changed since. Some
+/// file systems count no finer than this, so a change right after a look can leave the time alone.
+const SETTLED_AFTER: Duration = Duration::from_secs(2);
 /// Long lines are cut shorter on a page with many, so that it stays about this large.
 const PAGE_BYTES: usize = 1 << 20;
 
@@ -127,6 +131,11 @@ impl Drop for Share<'_> {
             }
         }
     }
+}
+
+fn has_settled(metadata: &Metadata) -> bool {
+    let age = metadata.modified().ok().and_then(|at| clock::machine_wall().duration_since(at).ok());
+    age.is_some_and(|age| age >= SETTLED_AFTER)
 }
 
 fn too_many() -> IoFailure {

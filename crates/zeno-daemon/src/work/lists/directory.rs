@@ -6,17 +6,13 @@
 use std::fs::{self, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use zeno_daemon_proto::work_list::Item;
 use zeno_lua::host::IoFailure;
 
 use super::filter::Filter;
-use crate::clock;
-
-/// How old a directory's time has to be to tell that nothing changed since. Some file systems
-/// count no finer than this, so an entry can come right after a read and leave the time alone.
-const SETTLED_AFTER: Duration = Duration::from_secs(2);
+use super::has_settled;
 
 #[derive(Debug)]
 pub(super) struct Directory {
@@ -53,7 +49,8 @@ impl Directory {
         &mut self,
         mut hold: impl FnMut(usize) -> Result<(), IoFailure>,
     ) -> Result<bool, IoFailure> {
-        let modified = fs::metadata(&self.path).and_then(|found| found.modified()).ok();
+        let metadata = fs::metadata(&self.path).ok();
+        let modified = metadata.as_ref().and_then(|found| found.modified().ok());
         if modified.is_some() && modified == self.modified {
             return Ok(false);
         }
@@ -71,10 +68,7 @@ impl Directory {
             hold(index_bytes(entries.len(), names_bytes))?;
         }
         entries.sort_unstable();
-        let is_settled = |time: &SystemTime| {
-            clock::machine_wall().duration_since(*time).is_ok_and(|age| age >= SETTLED_AFTER)
-        };
-        self.modified = modified.filter(is_settled);
+        self.modified = modified.filter(|_| metadata.is_some_and(|found| has_settled(&found)));
         let changed = entries != self.entries;
         self.names_bytes = names_bytes;
         self.entries = entries;

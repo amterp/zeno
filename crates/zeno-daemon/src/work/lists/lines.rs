@@ -13,6 +13,7 @@ use zeno_daemon_proto::work_list::Item;
 use zeno_lua::host::IoFailure;
 
 use super::filter::Filter;
+use super::has_settled;
 
 /// How many lines apart the kept places are.
 const LINES_APART: usize = 64;
@@ -28,6 +29,8 @@ pub(super) struct Lines {
     path: PathBuf,
     file: Option<File>,
     seen: Seen,
+    /// The time in `seen` tells whether the file changed since.
+    has_settled: bool,
     places: Vec<u64>,
     /// How many lines have ended.
     ended: usize,
@@ -76,6 +79,7 @@ impl Lines {
             path,
             file: None,
             seen: Seen::default(),
+            has_settled: false,
             places: vec![0],
             ended: 0,
             last_from_bytes: 0,
@@ -94,15 +98,17 @@ impl Lines {
         let (was, seen) = (self.seen, Seen::of(&metadata));
         let is_same_file = (was.device, was.inode) == (seen.device, seen.inode);
         if is_same_file && let Some(file) = &self.file {
-            if seen == was && metadata.len() == self.size_bytes {
+            let looks_same = seen == was && metadata.len() == self.size_bytes;
+            if looks_same && self.has_settled {
                 return Ok(Now::Same);
             }
             let is_kept = metadata.len() >= self.read_bytes
                 && sample(file, self.read_bytes).is_ok_and(|now| now == self.sample);
-            if is_kept && metadata.len() > self.read_bytes {
+            if is_kept && (looks_same || metadata.len() > self.read_bytes) {
                 self.seen = seen;
+                self.has_settled = has_settled(&metadata);
                 self.size_bytes = metadata.len();
-                return Ok(Now::Longer);
+                return Ok(if looks_same { Now::Same } else { Now::Longer });
             }
             self.begin(&metadata)?;
             return Ok(Now::Again { other: !is_kept });
@@ -121,6 +127,7 @@ impl Lines {
         *self = Lines {
             file: Some(file),
             seen: Seen::of(metadata),
+            has_settled: has_settled(metadata),
             size_bytes: metadata.len(),
             ..Lines::new(std::mem::take(&mut self.path))
         };
