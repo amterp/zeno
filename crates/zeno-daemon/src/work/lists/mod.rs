@@ -93,15 +93,7 @@ impl Lists {
         let Some(share) = self.share(asker) else {
             return serve::answer(stream, &serve::failed(IoFailure::new("far_limit")));
         };
-        let bell = Bell::ringing_for(&stream);
-        let mut keeper = Keeper::new(path, list, stream, share);
-        while keeper.hear() {
-            let has_more = keeper.work();
-            keeper.tell();
-            if !has_more {
-                bell.wait(None);
-            }
-        }
+        Keeper::new(path, list, stream, share).keep();
     }
 }
 
@@ -207,6 +199,18 @@ impl<'a> Keeper<'a> {
             sent: None,
             sent_at: clock::machine_now(),
             sent_bytes: 0,
+        }
+    }
+
+    /// Reads and answers until nobody wants the list any more.
+    fn keep(mut self) {
+        let bell = Bell::ringing_for(&self.stream);
+        while self.hear() {
+            let has_more = self.work();
+            self.tell();
+            if !has_more {
+                bell.wait(None);
+            }
         }
     }
 
@@ -569,6 +573,11 @@ mod tests {
     use super::*;
     use crate::work::streams::tests::{End, ends, open, soon};
 
+    fn asking(number: u64, filter: &str, beside_screen: bool) -> WorkListAsk {
+        let filter = filter.to_string();
+        WorkListAsk { number, filter, count: 5, beside_screen, ..WorkListAsk::default() }
+    }
+
     /// A list of a file's lines, as its asker has it.
     struct Listed {
         lists: Arc<Lists>,
@@ -580,23 +589,35 @@ mod tests {
     impl Listed {
         /// `others_bytes` is what the asker's other lists remember.
         fn open(path: &std::path::Path, others_bytes: usize) -> Listed {
+            Listed::open_with(path, others_bytes, Vec::new())
+        }
+
+        /// `asks` are there before anything is read.
+        fn open_with(
+            path: &std::path::Path,
+            others_bytes: usize,
+            asks: Vec<WorkListAsk>,
+        ) -> Listed {
             let (lists, asker) = (Arc::new(Lists::default()), Arc::from("asker"));
             let others = Load { lists: 1, index_bytes: others_bytes };
             lists.askers.lock().unwrap().insert(Arc::clone(&asker), others);
             let ends = ends(PAGE_BYTES);
             let (stream, taken) = open(&ends.0, &ends.1);
             let (keeps, for_whom) = (Arc::clone(&lists), Arc::clone(&asker));
-            let path = path.to_str().unwrap().to_string();
-            let list = OpenList { path, lines: true, ..OpenList::default() };
-            thread::spawn(move || keeps.serve(&for_whom, list, taken));
+            let (path, list) = (path.to_owned(), OpenList { lines: true, ..OpenList::default() });
+            thread::spawn(move || {
+                let share = keeps.share(&for_whom).unwrap();
+                let mut keeper = Keeper::new(path, list, taken, share);
+                for ask in asks {
+                    keeper.take(ask);
+                }
+                keeper.keep();
+            });
             Listed { lists, asker, stream, _ends: ends }
         }
 
         fn ask(&self, number: u64, filter: &str, beside_screen: bool) {
-            let filter = filter.to_string();
-            let ask =
-                WorkListAsk { number, filter, count: 5, beside_screen, ..WorkListAsk::default() };
-            self.stream.ask(ask);
+            self.stream.ask(asking(number, filter, beside_screen));
         }
 
         /// The next answer, and how many items came with it.
@@ -705,11 +726,10 @@ mod tests {
         let scratch = Scratch::new("turns");
         let path = scratch.0.join("log");
         fs::write(&path, "one\ntwo\n").unwrap();
-        OpenOptions::new().write(true).open(&path).unwrap().set_len(1 << 26).unwrap();
-        let list = Listed::open(&path, 0);
-        list.ask(1, "", false);
         let pages = 2..=5;
-        pages.clone().for_each(|page| list.ask(page, "", true));
+        let mut asks = vec![asking(1, "", false)];
+        asks.extend(pages.clone().map(|page| asking(page, "", true)));
+        let list = Listed::open_with(&path, 0, asks);
         let mut answers = std::iter::repeat_with(|| list.answer().0);
         let screen = answers.by_ref().find(|shown| shown.number == 1 && shown.ready);
         assert!(screen.is_some());
