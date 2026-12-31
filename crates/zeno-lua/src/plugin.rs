@@ -850,6 +850,13 @@ impl Shared {
         self.id
     }
 
+    /// Takes back what the plugin shows for as long as its `init.lua` runs: its cards and its
+    /// records.
+    pub(crate) fn withdraw(&self) {
+        self.env.host().retire_overlays(&self.overlay_owner);
+        self.env.host().remove_plugin_records(self.id());
+    }
+
     /// Has what the plugin prints from now on kept for [`Shared::take_printed`].
     pub(crate) fn collect_prints(&self) {
         *self.printed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =

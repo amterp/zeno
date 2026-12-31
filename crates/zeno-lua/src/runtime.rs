@@ -1637,8 +1637,7 @@ impl Runtime {
         events.retain(Work::is_for_any_state);
         self.unheard.insert(shared.id().clone(), events);
         self.asked.retain(|_, asked| asked.state != id);
-        self.env.host().retire_overlays(&shared.overlay_owner);
-        self.env.host().remove_plugin_records(shared.id());
+        shared.withdraw();
         {
             let state = shared.state();
             if !state.actions.is_empty() {

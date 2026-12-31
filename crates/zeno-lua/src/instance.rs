@@ -614,6 +614,25 @@ impl std::fmt::Debug for Instance {
 }
 
 impl Instance {
+    /// A state with nothing of its own yet.
+    fn new(lua: Lua, shared: Arc<Shared>) -> Instance {
+        Instance {
+            env: Arc::clone(&shared.env),
+            lua,
+            shared,
+            firing: HashMap::new(),
+            waiting: HashMap::new(),
+            parked: Vec::new(),
+            declared: false,
+            reconfiguring: false,
+            emitted: 0,
+            chain: 0,
+            world: OnceCell::new(),
+            linked_batch: None,
+            local_fact_reports: Vec::new(),
+        }
+    }
+
     /// Makes the state and runs its `init.lua`.
     pub(crate) fn load(loading: Loading) -> Result<Instance, LoadFailed> {
         let Loading { id, env, source, store, kept_as, settings, workstation } = loading;
@@ -684,24 +703,10 @@ impl Instance {
             shared.cancel_execs();
             shared.cancel_spawns("load_failed");
             shared.cancel_pid_watches();
-            env.host().remove_plugin_records(shared.id());
+            shared.withdraw();
             return Err(LoadFailed { error, link_rule_problem });
         }
-        let instance = Instance {
-            env,
-            lua,
-            shared,
-            firing: HashMap::new(),
-            waiting: HashMap::new(),
-            parked: Vec::new(),
-            declared: false,
-            reconfiguring: false,
-            emitted: 0,
-            chain: 0,
-            world: OnceCell::new(),
-            linked_batch: None,
-            local_fact_reports: Vec::new(),
-        };
+        let instance = Instance::new(lua, shared);
         instance.read_back_in_flight();
         if std::mem::take(&mut instance.shared.state().save_now) {
             save_now(&instance.shared);
@@ -1533,8 +1538,7 @@ impl Instance {
             }
             state.emitted.clear();
         }
-        self.env.host().retire_overlays(&self.shared.overlay_owner);
-        self.env.host().remove_plugin_records(self.shared.id());
+        self.shared.withdraw();
         for run in self.unpark_intents() {
             self.finished(run, Ran::failed(1, GONE_WHILE_WAITING));
         }
