@@ -391,6 +391,7 @@ fn a_pane_is_made_from_a_type_and_its_arguments() {
     let wait = ["pane", "wait", "--pane", &made, "--until", "idle", "--timeout", "5"];
     let why = refused_with(&here.zeno(&[&wait[..], &["--no-window"]].concat()), 1);
     assert!(why.contains("no program runs in it"), "{why}");
+    assert!(why.contains("zeno pane next-event"), "{why}");
 }
 
 /// The fields a type makes public are read, and waited on, with no window. `test.row` keeps in

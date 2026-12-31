@@ -476,6 +476,15 @@ impl Pane {
         if self.is_drawn_on_a_grid() { Ok(()) } else { self.require_terminal() }
     }
 
+    /// Refuses a pane that has no agent state to wait for.
+    pub fn require_state(&self) -> Result<(), String> {
+        self.require_terminal().map_err(|why| {
+            let source = self.pane_type.as_ref().map(|held| held.source.as_str());
+            let address = self.callsign.as_deref().unwrap_or(self.id.as_str());
+            PaneType::no_state(source, why, address)
+        })
+    }
+
     pub fn require_terminal(&self) -> Result<(), String> {
         let name = || self.called().unwrap_or_else(|| self.id.to_string());
         match self.kind {

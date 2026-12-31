@@ -23,6 +23,7 @@ use zeno_core::mirror::backend::{Adapter, PaneId, SplitAxis};
 use zeno_core::names::{Mint, Minter};
 use zeno_core::pane_address::{self, Address, Candidate};
 use zeno_core::pane_text::{self, PaneText, Scope};
+use zeno_core::pane_type::PaneType;
 use zeno_core::sentence::ended;
 use zeno_core::{AgentState, Until};
 use zeno_daemon_launch::records::read_directory;
@@ -2641,26 +2642,8 @@ pub fn follow(
             let Some(pane) = snapshot.panes.iter().find(|pane| &pane.pane == named) else {
                 return Err(Trouble::Refused(not_held_said(&socket, named, "watched")));
             };
-            if pane.canvas().is_some() {
-                let name = pane.callsign.as_deref().or(pane.name.as_deref()).unwrap_or(named);
-                return Err(Trouble::Refused(canvas::terminal_refusal(name)));
-            }
-            if pane.conversation().is_some() {
-                let name = pane.callsign.as_deref().or(pane.name.as_deref()).unwrap_or(named);
-                return Err(Trouble::Refused(format!(
-                    "pane {name} is a conversation and has no terminal"
-                )));
-            }
-            if matches!(pane.kind, Some(daemon_proto::pane::Kind::Rows(_))) {
-                let name = pane.callsign.as_deref().or(pane.name.as_deref()).unwrap_or(named);
-                return Err(Trouble::Refused(format!(
-                    "pane {name} holds rows and no program runs in it, so it has no state to wait \
-                     for"
-                )));
-            }
-            if !pane.is_terminal() {
-                let name = pane.callsign.as_deref().or(pane.name.as_deref()).unwrap_or(named);
-                return Err(Trouble::Refused(format!("pane {name} has an unknown kind")));
+            if let Some(why) = no_state(pane) {
+                return Err(Trouble::Refused(why));
             }
         }
         Some(pane_ids.into_iter().collect())
@@ -2678,6 +2661,24 @@ pub fn follow(
     };
     watching.begin(&snapshot.panes);
     Ok(watching)
+}
+
+/// Why nobody can wait for the pane's agent state, or None for a pane that has one.
+fn no_state(pane: &daemon_proto::Pane) -> Option<String> {
+    use daemon_proto::pane::Kind;
+    let name = pane.callsign.as_deref().or(pane.name.as_deref()).unwrap_or(&pane.pane);
+    let why = match pane.kind {
+        Some(Kind::Terminal(_)) => return None,
+        Some(Kind::Canvas(_)) => canvas::terminal_refusal(name),
+        Some(Kind::Conversation(_)) => {
+            format!("pane {name} is a conversation and has no terminal")
+        }
+        Some(Kind::Rows(_)) => format!("pane {name} holds rows, and no program runs in it"),
+        None => format!("pane {name} has an unknown kind"),
+    };
+    let source = pane.r#type.as_ref().map(|held| held.source.as_str());
+    let address = pane.callsign.as_deref().unwrap_or(&pane.pane);
+    Some(PaneType::no_state(source, why, address))
 }
 
 fn watch_key(pane: &daemon_proto::Pane) -> (String, i64, Option<String>) {

@@ -189,7 +189,9 @@ daemon.
 
 Add `waiting` to the list to hear of a wait too. `--timeout` gives up with exit 5, and
 leaving it off waits for as long as it takes. Give `--pane` more than once to wait for the first of
-several agents.
+several agents. A pane that runs no program has no state, so waiting for one there is refused. Where
+a plugin's type draws the pane, `zeno pane next-event` waits for what that type tells
+(`zeno docs pane-types`).
 
 On a pane running no recognized agent, `pane wait` follows the displayed state (`working`,
 `blocked`, `idle`, `done`, or `error`), which comes from an OSC 7501 report or from the command

@@ -3129,7 +3129,7 @@ pub(crate) fn watch_panes(request: &proto::WatchPanes) -> Result<watch::Watch, B
                 let why = session::why_no_pane(&pane, "there is nothing to watch");
                 return Err(Box::new(Response::failure(why)));
             };
-            session::require_terminal(&daemon, &pane)
+            session::require_state(&daemon, &pane)
                 .map_err(|why| Box::new(Response::failure(why)))?;
             keys.insert(PaneKey::new(&daemon, &pane));
         }

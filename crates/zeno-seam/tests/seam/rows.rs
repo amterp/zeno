@@ -2,11 +2,12 @@
 
 use zeno::proto::{
     CopyMode, FindPane, ReadPane, ReadWindow, ReattachPane, SendToPane, SplitPane, ViewChanged,
-    request, response,
+    WatchPanes, request, response,
 };
 use zeno_harness::{Daemon, built_daemon, until, until_some};
 
-use crate::canvas::{answer, made, start};
+use crate::agent_states::{frame, watching};
+use crate::canvas::{answer, made, start, start_serving};
 
 #[test]
 fn a_pane_of_rows_gets_a_bridge_and_copy_mode_and_no_text() {
@@ -33,6 +34,21 @@ fn a_pane_of_rows_gets_a_bridge_and_copy_mode_and_no_text() {
     let typed = answer(request::Payload::SendToPane(typed), "");
     let response::Payload::Failure(refused) = typed else { panic!("{typed:?}") };
     assert!(refused.reason.contains("no program runs in it"), "{}", refused.reason);
+}
+
+#[test]
+fn a_wait_for_the_state_of_a_pane_of_rows_names_what_can_be_waited_for() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_with(built_daemon(), &[("ZENO_DAEMON_TEST_TYPES", "1")]);
+    let socket = daemon.root().join("command.sock");
+    let rows = beside(&start_serving(&daemon.zeno_config(), &socket));
+
+    let asked =
+        WatchPanes { pane_ids: vec![rows], until: vec!["idle".into()], ..WatchPanes::default() };
+    let refused = frame(&mut watching(&socket, asked)).payload;
+    let Some(response::Payload::Failure(refused)) = refused else { panic!("{refused:?}") };
+    assert!(refused.reason.contains("no program runs in it"), "{}", refused.reason);
+    assert!(refused.reason.contains("zeno pane next-event"), "{}", refused.reason);
 }
 
 #[test]

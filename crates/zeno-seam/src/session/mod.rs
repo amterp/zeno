@@ -97,8 +97,8 @@ pub(crate) use pane_io::{
     image_destination, image_held, image_queued_inputs, is_open_as, is_remote, keyboard_pane,
     lua_backend, open_url_context, plugin_actions, program_url_context, prompt_of, read_canvas,
     read_pane, refetch_policy_canvases, registers_plugin_action, remove_forward, require_grid,
-    require_links, require_terminal, reset_pane_input, run_plugin_action, send_to_pane,
-    send_when_idle, write_canvas,
+    require_links, require_state, require_terminal, reset_pane_input, run_plugin_action,
+    send_to_pane, send_when_idle, write_canvas,
 };
 use pane_io::{
     cancel_all_images, cancel_closed_images, clipboard_writes_allowed, release_closed_forwards,
@@ -1046,6 +1046,11 @@ impl Session {
 
     fn require_terminal(&self, daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
         self.require(daemon, pane, zeno_core::mirror::Pane::require_terminal)
+    }
+
+    /// Refuses a pane that has no agent state to wait for.
+    fn require_state(&self, daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
+        self.require(daemon, pane, zeno_core::mirror::Pane::require_state)
     }
 
     /// Refuses a pane the window does not draw with a terminal surface.

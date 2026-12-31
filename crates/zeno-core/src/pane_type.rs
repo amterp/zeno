@@ -71,4 +71,17 @@ pub struct PaneType {
 impl PaneType {
     /// The source of a type Zeno ships.
     pub const BUILTIN: &str = "builtin";
+
+    /// Why nobody can wait for the agent state of a pane that runs no program. `why` says what the
+    /// pane holds, and `address` is what a command calls it. A plugin's type may tell of something
+    /// to wait for instead, and one that Zeno ships does not.
+    pub fn no_state(source: Option<&str>, why: String, address: &str) -> String {
+        if source.is_none_or(|source| source == Self::BUILTIN) {
+            return why;
+        }
+        format!(
+            "{why}, so it has no state to wait for. `zeno pane next-event {address}` waits for what \
+             its type tells"
+        )
+    }
 }
