@@ -415,6 +415,7 @@ mod tests {
             coalesce: ms(10),
             max_batch_bytes: 10,
             max_line_bytes: 3,
+            keeps_all: false,
         };
         host.spawn(&plugin, 1, request.clone()).unwrap();
         host.set_max_spawns(1);

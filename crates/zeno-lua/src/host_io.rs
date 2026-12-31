@@ -59,6 +59,8 @@ pub struct Spawn {
     pub coalesce: Duration,
     pub max_batch_bytes: usize,
     pub max_line_bytes: usize,
+    /// Whether no line may be dropped. The program waits instead while its lines are not taken.
+    pub keeps_all: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

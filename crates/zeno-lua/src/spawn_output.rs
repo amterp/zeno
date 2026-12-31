@@ -110,6 +110,7 @@ struct Buffer {
     pattern: Option<Regex>,
     coalesce: Duration,
     max_batch_bytes: usize,
+    keeps_all: bool,
     due: Option<Duration>,
     lines: Vec<BufferedLine>,
     size_bytes: usize,
@@ -124,9 +125,7 @@ impl Buffer {
 
         let kept_bytes = bytes.len().min(self.max_batch_bytes - 1);
         let size_bytes = kept_bytes + 1;
-        if size_bytes > self.max_batch_bytes - self.size_bytes
-            || (self.coalesce.is_zero() && self.lines.len() == MAX_UNCOALESCED_LINES)
-        {
+        if !self.keeps_all && !self.has_room(size_bytes) {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }
@@ -138,6 +137,11 @@ impl Buffer {
             stream,
             truncated: truncated || kept_bytes < bytes.len(),
         });
+    }
+
+    fn has_room(&self, size_bytes: usize) -> bool {
+        size_bytes <= self.max_batch_bytes.saturating_sub(self.size_bytes)
+            && !(self.coalesce.is_zero() && self.lines.len() >= MAX_UNCOALESCED_LINES)
     }
 
     fn take(&mut self) -> Vec<SpawnBatch> {
@@ -187,6 +191,7 @@ impl SpawnOutput {
                 pattern,
                 coalesce: request.coalesce,
                 max_batch_bytes: request.max_batch_bytes,
+                keeps_all: request.keeps_all,
                 due: None,
                 lines: Vec::new(),
                 size_bytes: 0,
@@ -211,6 +216,11 @@ impl SpawnOutput {
             OutputStream::Stderr => &mut self.stderr,
         };
         line.close(|bytes, truncated| self.buffer.push(bytes, truncated, stream, now));
+    }
+
+    /// Whether no more may be read until what there is was taken.
+    pub fn is_full(&self) -> bool {
+        self.buffer.keeps_all && !self.buffer.has_room(1)
     }
 
     pub fn next(&self) -> Option<Duration> {

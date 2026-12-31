@@ -225,6 +225,7 @@ fn spawn_of(
         coalesce: DEFAULT_SPAWN_COALESCE,
         max_batch_bytes: DEFAULT_SPAWN_BATCH_BYTES,
         max_line_bytes: DEFAULT_SPAWN_LINE_BYTES,
+        keeps_all: false,
     };
     let mut lines = None;
     let mut exit = None;

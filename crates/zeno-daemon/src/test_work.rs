@@ -111,8 +111,12 @@ fn spawn(
         streams: SpawnStreams::Both,
         pattern: asked["pattern"].as_str().map(str::to_string),
         coalesce: Duration::from_millis(5),
-        max_batch_bytes: 65_536,
+        max_batch_bytes: asked["max_batch_bytes"]
+            .as_u64()
+            .and_then(|most| usize::try_from(most).ok())
+            .unwrap_or(65_536),
         max_line_bytes: 65_536,
+        keeps_all: asked["keeps_all"].as_bool().unwrap_or_default(),
     };
     let (woken, wakes) = mpsc::channel();
     let wake = Box::new(move || {
@@ -126,10 +130,12 @@ fn spawn(
         }
     };
     let (taking, answers) = (Arc::downgrade(&program), Arc::clone(answers));
+    let takes_after = Duration::from_millis(asked["takes_after_ms"].as_u64().unwrap_or_default());
     std::thread::spawn(move || {
         while let Ok(()) = wakes.recv()
             && let Some(program) = taking.upgrade()
         {
+            std::thread::sleep(takes_after);
             say(&answers, id, told(program.take()));
         }
     });

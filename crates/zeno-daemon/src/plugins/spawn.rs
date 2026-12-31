@@ -205,11 +205,14 @@ impl Reader {
                 }
                 wait = Some(wait.map_or(POLL_INTERVAL, |wait| wait.min(POLL_INTERVAL)));
             }
+            let has_room = self.reports.has_room();
             let readable = |fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            // What is left in a pipe has the program wait. No pipe is -1, which is not polled.
+            let output = |fd| readable(if has_room { fd } else { -1 });
             let mut pipes = [
                 readable(self.wake.as_raw_fd()),
-                readable(fd_of(stdout.as_ref())),
-                readable(fd_of(stderr.as_ref())),
+                output(fd_of(stdout.as_ref())),
+                output(fd_of(stderr.as_ref())),
             ];
             wait_pipes(&mut pipes, wait)?;
             if pipes[0].revents != 0 {
@@ -259,4 +262,62 @@ impl Reader {
 
 fn result(status: ExitStatus, reason: Option<&'static str>) -> SpawnExit {
     SpawnExit { exit_code: status.code(), signal: status.signal(), reason, error: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use zeno_lua::host::SpawnStreams;
+
+    use super::*;
+
+    #[test]
+    fn a_program_waits_while_lines_that_may_not_be_dropped_are_not_taken() {
+        const LINES: usize = 50_000;
+        const BATCH_BYTES: usize = 1024;
+        let request = Spawn {
+            argv: vec!["/usr/bin/seq".into(), LINES.to_string()],
+            cwd: None,
+            env: BTreeMap::new(),
+            await_start: false,
+            streams: SpawnStreams::Both,
+            pattern: None,
+            coalesce: Duration::from_millis(1),
+            max_batch_bytes: BATCH_BYTES,
+            max_line_bytes: BATCH_BYTES,
+            keeps_all: true,
+        };
+        let (ready, readies) = mpsc::channel();
+        let ready = Box::new(move || ready.send(()).unwrap());
+        let reports = Arc::new(Reports::new(&request, ready).unwrap());
+        let (wake, read_wake) = UnixStream::pair().unwrap();
+        read_wake.set_nonblocking(true).unwrap();
+        let reader =
+            Reader { cancelled: Arc::default(), reports: Arc::clone(&reports), wake: read_wake };
+        thread::spawn(move || {
+            let exit = reader.run(&request, &Environment::default()).unwrap();
+            reader.reports.finished(exit);
+        });
+        let mut lines = Vec::new();
+        loop {
+            readies.recv_timeout(Duration::from_mins(1)).unwrap();
+            thread::sleep(Duration::from_millis(5));
+            let Reported { batches, exit, .. } = reports.take();
+            let _ = (&wake).write(&[1]);
+            for batch in batches {
+                assert_eq!(batch.dropped, 0);
+                let size_bytes: usize = batch.lines.iter().map(|line| line.len() + 1).sum();
+                assert!(size_bytes < BATCH_BYTES + 3 * 8192, "{size_bytes} bytes were kept");
+                lines.extend(batch.lines);
+            }
+            if exit.is_some() {
+                break;
+            }
+        }
+        let expected = (1..=LINES).map(|line| line.to_string().into_bytes());
+        assert!(lines.iter().cloned().eq(expected), "{} lines came", lines.len());
+    }
 }

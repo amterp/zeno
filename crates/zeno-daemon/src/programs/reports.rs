@@ -67,6 +67,11 @@ impl Reports {
         self.lock().output.read(stream, bytes, now);
     }
 
+    /// False while output that may not be dropped waits to be taken.
+    pub(crate) fn has_room(&self) -> bool {
+        !self.lock().output.is_full()
+    }
+
     pub(crate) fn close(&self, stream: OutputStream) {
         let now = self.now();
         self.lock().output.close(stream, now);

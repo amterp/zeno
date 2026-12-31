@@ -314,7 +314,8 @@ impl Follower {
                     return Came::Exit(killed());
                 }
             }
-            loop {
+            // What is not read here waits at the other end, and the program with it.
+            while self.reports.has_room() {
                 match stream.next(Some(now), &Cancel::default()) {
                     Next::Heard(heard) => {
                         if let Some(came) = self.heard(heard, named) {

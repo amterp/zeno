@@ -787,6 +787,38 @@ fn a_program_waits_while_its_output_is_not_taken() {
     assert_eq!((lines, &exit["code"]), (1000, &json!(0)));
 }
 
+/// Code that is slow to take the lines loses some, unless it asked to lose none. Then the program
+/// waits for it.
+#[test]
+fn a_program_that_is_to_lose_no_line_waits_for_the_code_that_takes_them() {
+    const LINES: usize = 8_000;
+    let mut machines = Machines::start();
+    let directory = machines.ssh.far.root().to_path_buf();
+    let script = sh(&format!("i=0; while [ $i -lt {LINES} ]; do echo $i; i=$((i+1)); done"));
+    let slow = and(and(script, "max_batch_bytes", 2048), "takes_after_ms", 5);
+    let keeps_all = and(slow.clone(), "keeps_all", true);
+    for machine in [machines.near_machine.clone(), machines.far_machine.clone()] {
+        let near = &mut machines.near;
+        let id = near.send("spawn", &machine, &directory, &keeps_all);
+        let (lines, exit) = story(near, id);
+        assert_eq!(exit["code"], 0, "{exit}");
+        let expected = (0..LINES).map(|line| format!("Stdout: {line}"));
+        assert!(lines.iter().cloned().eq(expected), "{} lines came", lines.len());
+
+        let id = near.send("spawn", &machine, &directory, &slow);
+        let mut dropped = 0;
+        loop {
+            let told = near.answer();
+            assert_eq!(told["id"], id);
+            dropped += told["dropped"].as_u64().unwrap();
+            if told.get("exit").is_some() {
+                break;
+            }
+        }
+        assert!(dropped > 0, "the lines came too slowly to lose one");
+    }
+}
+
 const REFUSED: (&str, &str) = ("ZENO_DAEMON_HANDOFF_FAULT", "refuse");
 
 /// Work that has begun at the far daemon and has not ended.
