@@ -20,6 +20,7 @@ mod replay;
 pub mod search;
 mod state;
 mod terminal;
+mod width;
 
 pub use build_info::engine_version;
 pub use compression::{CompressionStep, MemoryUsage, ScreenMemory};
@@ -37,3 +38,4 @@ pub use mouse_encoder::{MouseAction, MouseButton, MouseEncoder, MouseEvent, Mous
 pub use paste::{encode_paste, paste_is_safe};
 pub use state::{CursorShape, Palette, Rgb, Screen};
 pub use terminal::{Terminal, TerminalError, TerminalOptions};
+pub use width::clusters;
