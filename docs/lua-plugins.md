@@ -665,6 +665,11 @@ function in `keys` runs when its key is pressed. After any of them `changed[fiel
 that has a new value, but not for what `open` set, and again for what `changed` itself set, up to eight times.
 Then `title(view)` gives the pane's title. It may read and not change anything.
 
+**`run` is the first command of the pane's shell**, such as `run = "lazygit"`. When it ends, the shell is there.
+It may be a function of the arguments that returns the line. That function may do what the file itself may, runs
+before the shell starts, and makes no pane if it fails. A command that the caller gives replaces it, and neither
+runs again when a pane is brought back.
+
 **A handler and all that follows from it are kept or undone together.** What it sends goes out only once it has
 ended well: its events, `zeno.emit`, records, tags, decorations, and every verb. If any of it raises, the
 fields, the focus and the entries of `scratch` go back to what they were, and nothing is sent. The plugin's store,

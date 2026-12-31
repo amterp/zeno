@@ -496,8 +496,17 @@ pub struct PluginType {
     pub read: Result<TypeRead, String>,
     /// What runs in each of its panes. The same one until its plugin is loaded again.
     pub code: Option<Arc<TypeCode>>,
+    pub first_command: Option<FirstCommand>,
     /// Whether the plugin runs, so that a type which cannot be read has a mistake in its own file.
     pub plugin_runs: bool,
+}
+
+/// What the shell of a new pane runs first, for its type.
+#[derive(Clone, Debug)]
+pub enum FirstCommand {
+    Line(String),
+    /// [`TypeCode::first_command`] gives it.
+    From(Arc<TypeCode>),
 }
 
 /// A run of an action, a command, a link preview or a script.
@@ -542,6 +551,18 @@ struct Slot {
 impl Slot {
     fn is(&self, plugin: &PluginIdentity) -> bool {
         self.source.identity() == *plugin
+    }
+
+    fn first_command(&self, name: &str) -> Option<FirstCommand> {
+        let read = self.types.as_ref()?.get(name)?.as_ref().ok()?;
+        match read.run.clone()? {
+            pane_type::Run::Line(line) => Some(FirstCommand::Line(line)),
+            pane_type::Run::Function => {
+                let shared = &self.loaded.as_ref()?.shared;
+                let code = TypeCode::new(shared, name, read.declaration.clone());
+                Some(FirstCommand::From(Arc::new(code)))
+            }
+        }
     }
 
     fn keeps_under(&self, plugin: &PluginIdentity) -> bool {
@@ -1669,6 +1690,7 @@ impl Runtime {
                     name: format!("{plugin}.{name}"),
                     plugin: slot.source.identity(),
                     code: slot.codes.get(name).filter(|_| read.is_ok()).cloned(),
+                    first_command: slot.first_command(name).filter(|_| read.is_ok()),
                     read,
                     plugin_runs: matches!(slot.report.outcome, LoadOutcome::Loaded { .. }),
                 });

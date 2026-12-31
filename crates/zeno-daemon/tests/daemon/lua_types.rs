@@ -227,3 +227,38 @@ fn a_load_works_on_the_files_of_another_machine_as_on_its_own() {
         until(&format!("the work on the {name} machine"), worked, ());
     }
 }
+
+#[test]
+fn the_run_of_a_type_is_the_first_command_of_its_shell() {
+    let made = "return { content = 'shell', args = { sum = 'string' }, run = function(args)
+        if args.sum == '' then error('Give a sum.', 0) end
+        return 'echo came-to-$((' .. args.sum .. '))'
+    end }";
+    let line = "return { content = 'shell', run = 'echo said-$((20 + 1))' }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("made", made), ("line", line)]), &Value::Null);
+    make_of_type(&mut control, "p1", "user.line");
+    until_text(&mut control, "p1", "said-21");
+    daemon.type_into("p1", "echo then-$((40 + 2))");
+    until_text(&mut control, "p1", "then-42");
+
+    let mut of_sum = |pane: &str, sum: &str, command: Option<&str>| {
+        let args = serde_json::json!({ "sum": sum });
+        control.ask(create_request(Create {
+            args_json: args.to_string(),
+            command: command.map(str::to_string),
+            ..of_type(pane, "user.made")
+        }))
+    };
+    assert_eq!(of_sum("p2", "5 * 5", None).answer.outcome(), Outcome::Done);
+    assert_eq!(of_sum("p3", "5 * 5", Some("echo mine-$((3 * 3))")).answer.outcome(), Outcome::Done);
+    let refused = of_sum("p4", "", None).answer;
+    assert_eq!(refused.outcome(), Outcome::Refused);
+    assert!(refused.reason.contains("Give a sum; nothing was made"), "{}", refused.reason);
+    until_text(&mut control, "p2", "came-to-25");
+    until_text(&mut control, "p3", "mine-9");
+    let snapshot = snapshot(&mut control);
+    assert_eq!(record(&snapshot, "p2").command.as_deref(), Some("echo came-to-$((5 * 5))"));
+    assert!(!snapshot.panes.iter().any(|pane| pane.pane == "p4"));
+}

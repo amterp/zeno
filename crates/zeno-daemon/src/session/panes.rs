@@ -18,7 +18,8 @@ use zeno_core::pane_type::Content;
 use zeno_core::telemetry::event::PaneEvent;
 use zeno_daemon_client::environment::{BROWSER, WINDOW_SOCKET};
 use zeno_daemon_proto::{self as proto, compaction as thresholds};
-use zeno_lua::runtime::PluginType;
+use zeno_lua::pane_run::TypeCode;
+use zeno_lua::runtime::{FirstCommand, PluginType};
 use zeno_verbs::Expect;
 
 use crate::canvas::{self, Canvas, Document, Failure as CanvasFailure};
@@ -86,6 +87,8 @@ pub(crate) struct Starting {
     /// The word drawn for it, and claimed in `naming` with the name it was given, if any.
     pub(super) callsign: String,
     pub(super) command: Option<String>,
+    /// What says the command as the pane starts, in place of `command`.
+    pub(super) command_from: Option<CommandFrom>,
     pub(super) quiet: bool,
     pub(super) quick_terminal: bool,
     pub(super) show_in_sidebar: Option<bool>,
@@ -107,6 +110,14 @@ pub(crate) struct Starting {
     pub(super) typed: Option<persist::PaneType>,
     /// A shell to start, or rows, for which only its type is started.
     pub(super) content: Content,
+}
+
+/// The code of a pane's type, which says its first command.
+#[derive(Debug)]
+pub(super) struct CommandFrom {
+    code: Arc<TypeCode>,
+    /// Why it said none.
+    failed: Option<String>,
 }
 
 /// A pane that runs no program, to open as its record says.
@@ -160,11 +171,29 @@ impl Starting {
         if self.content == Content::Rows {
             return Ok(None);
         }
+        self.have_first_command()?;
         let started = self.start_somewhere()?;
         if let Ok(resolved) = std::fs::canonicalize(&self.cwd) {
             self.cwd = resolved;
         }
         Ok(Some(started))
+    }
+
+    /// Has the type's own code say the command, which is why it is asked here, outside the lock.
+    fn have_first_command(&mut self) -> std::io::Result<()> {
+        let Some(from) = &mut self.command_from else { return Ok(()) };
+        let no_args = serde_json::Map::new();
+        let args = self.typed.as_ref().map_or(&no_args, |typed| &typed.args);
+        let line = from.code.first_command(args).map_err(|why| {
+            from.failed = Some(why);
+            std::io::Error::other("the pane's type gave no command")
+        })?;
+        spawn::set_command(&mut self.environment, &line);
+        if let Some(fallback) = &mut self.shell_fallback {
+            spawn::set_command(&mut fallback.launch.1, &line);
+        }
+        self.command = Some(line);
+        Ok(())
     }
 
     fn start_somewhere(&mut self) -> Started {
@@ -273,6 +302,41 @@ impl StartingCanvas {
     pub(crate) fn name(&self) -> &str {
         &self.record.pane
     }
+}
+
+/// Refuses a create whose pane of `content` could not start with what it was given.
+fn check_what_starts(create: &pane_request::Create, content: Content) -> Result<(), Reply> {
+    if content == Content::Rows
+        && let Some(what) = [
+            ("directory", create.directory.is_some() && !create.directory_inherited),
+            ("command", create.command.is_some()),
+            ("first prompt", create.prompt.is_some()),
+            ("parent", create.parent.is_some()),
+            ("environment", create.env.keys().any(|name| !SET_BY_A_WINDOW.contains(&&**name))),
+        ]
+        .into_iter()
+        .find_map(|(what, given)| given.then_some(what))
+    {
+        let name = create.r#type.as_deref().unwrap_or_default();
+        return Err(Reply::refused(format!(
+            "a {name} pane runs no program, so it takes no {what}; nothing was made"
+        )));
+    }
+    if create.command.as_deref() == Some("") {
+        return Err(Reply::refused("the command is empty; leave it out to start a shell"));
+    }
+    if let Some(prompt) = &create.prompt {
+        if create.command.is_none() {
+            return Err(Reply::refused(
+                "a first prompt is for the agent the pane's command starts, and there is no \
+                     command; nothing was made",
+            ));
+        }
+        if let Some(why) = ready_line::prompt_refusal(prompt) {
+            return Err(Reply::refused(format!("{why}; nothing was made")));
+        }
+    }
+    Ok(())
 }
 
 /// The name somebody gave a pane, as its record reads it (`proto::Pane::name`): blank is none.
@@ -440,12 +504,12 @@ impl Session {
         grid
     }
 
-    /// The type a create names, with its arguments read, and what it holds. None for a type that is
-    /// Zeno's own code.
+    /// The type a create names, with its arguments read, what it holds, and what its shell runs
+    /// first. No type for one that is Zeno's own code.
     fn made_type(
         &self,
         create: &pane_request::Create,
-    ) -> Result<(Option<persist::PaneType>, Content), Reply> {
+    ) -> Result<(Option<persist::PaneType>, Content, Option<FirstCommand>), Reply> {
         let nothing_made = |why: String| Reply::refused(format!("{why}; nothing was made"));
         let name = create.r#type.as_deref().unwrap_or(Types::unnamed());
         if let Some(why) = self.types.refusal(name) {
@@ -478,41 +542,22 @@ impl Session {
             fields: serde_json::Map::new(),
             focus: None,
         });
-        Ok((typed, known.declaration.content))
+        Ok((typed, known.declaration.content, known.first_command.clone()))
     }
 
-    fn prepare(&mut self, create: pane_request::Create) -> Result<Starting, Reply> {
+    fn prepare(&mut self, mut create: pane_request::Create) -> Result<Starting, Reply> {
         self.check_new_pane(&create.pane)?;
-        let (typed, content) = self.made_type(&create)?;
-        if content == Content::Rows
-            && let Some(what) = [
-                ("directory", create.directory.is_some() && !create.directory_inherited),
-                ("command", create.command.is_some()),
-                ("first prompt", create.prompt.is_some()),
-                ("parent", create.parent.is_some()),
-                ("environment", create.env.keys().any(|name| !SET_BY_A_WINDOW.contains(&&**name))),
-            ]
-            .into_iter()
-            .find_map(|(what, given)| given.then_some(what))
-        {
-            let name = create.r#type.as_deref().unwrap_or_default();
-            return Err(Reply::refused(format!(
-                "a {name} pane runs no program, so it takes no {what}; nothing was made"
-            )));
-        }
-        if create.command.as_deref() == Some("") {
-            return Err(Reply::refused("the command is empty; leave it out to start a shell"));
-        }
-        if let Some(prompt) = &create.prompt {
-            if create.command.is_none() {
-                return Err(Reply::refused(
-                    "a first prompt is for the agent the pane's command starts, and there is no \
-                     command; nothing was made",
-                ));
-            }
-            if let Some(why) = ready_line::prompt_refusal(prompt) {
-                return Err(Reply::refused(format!("{why}; nothing was made")));
-            }
+        let (typed, content, first_command) = self.made_type(&create)?;
+        check_what_starts(&create, content)?;
+        let mut command_from = None;
+        if create.command.is_none() {
+            create.command = first_command.map(|first| match first {
+                FirstCommand::Line(line) => line,
+                FirstCommand::From(code) => {
+                    command_from = Some(CommandFrom { code, failed: None });
+                    String::new()
+                }
+            });
         }
         let given = self.check_label(&create.pane, create.name.as_deref())?;
         let parent = create.parent.filter(|parent| !parent.is_empty());
@@ -567,6 +612,7 @@ impl Session {
             label_from_session: false,
             callsign,
             command: create.command,
+            command_from,
             quiet: create.quiet,
             show_in_sidebar: create.show_in_sidebar,
             quick_terminal: false,
@@ -1032,6 +1078,12 @@ impl Session {
             Ok(Some(started)) => started,
             Ok(None) => return self.rows_started(starting),
             Err(error) => {
+                if let Some(why) = starting.command_from.and_then(|from| from.failed) {
+                    let why = why.trim_end_matches('.');
+                    return Reply::refused(format!(
+                        "the pane's type did not say what to run: {why}; nothing was made"
+                    ));
+                }
                 let reply = Self::could_not_start(&starting.pane, program, &starting.cwd, &error);
                 return unopened(self, reply);
             }

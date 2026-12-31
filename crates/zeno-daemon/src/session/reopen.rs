@@ -281,6 +281,7 @@ impl Session {
             label,
             callsign,
             command: resume.as_ref().map(|resume| resume.command.join(" ")),
+            command_from: None,
             quiet: saved.quiet,
             quick_terminal: false,
             show_in_sidebar: saved.show_in_sidebar,

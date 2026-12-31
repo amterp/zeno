@@ -14,7 +14,7 @@ use zeno_daemon_proto as proto;
 use zeno_lua::command::read_params;
 use zeno_lua::declaration::Declaration;
 use zeno_lua::host::Clock;
-use zeno_lua::runtime::PluginType;
+use zeno_lua::runtime::{FirstCommand, PluginType};
 
 use crate::pane_view::Code;
 
@@ -39,6 +39,7 @@ pub(crate) struct PaneType {
     pub(crate) identity: TypeIdentity,
     pub(crate) declaration: Declaration,
     pub(crate) code: Option<Arc<dyn Code>>,
+    pub(crate) first_command: Option<FirstCommand>,
     /// Why the type cannot run now. Its declaration is then the last that could be read, so that
     /// a mistake saved into its file does not hand its keys to the shell.
     pub(crate) broken: Option<String>,
@@ -52,6 +53,7 @@ impl PaneType {
             identity,
             declaration: Declaration::plain(content),
             code: None,
+            first_command: None,
             broken: None,
         })
     }
@@ -104,13 +106,14 @@ impl Types {
             refused: BTreeMap::new(),
             listed: true,
         };
-        for PluginType { name, plugin, read, code, plugin_runs } in found {
+        for PluginType { name, plugin, read, code, first_command, plugin_runs } in found {
             let identity = TypeIdentity { name, source: plugin.source };
             match read {
                 Ok(read) => types.of_plugins.push(PaneType {
                     identity,
                     declaration: read.declaration,
                     code: code.map(|code| code as Arc<dyn Code>),
+                    first_command,
                     broken: None,
                 }),
                 Err(why) => {
@@ -120,6 +123,7 @@ impl Types {
                             identity,
                             declaration: last.declaration.clone(),
                             code: None,
+                            first_command: None,
                             broken: Some(why),
                         }),
                         None => drop(types.refused.insert(identity.name, why)),
@@ -249,6 +253,7 @@ mod tests {
                 ..Declaration::plain(Content::Rows)
             },
             code: None,
+            first_command: None,
             broken: None,
         });
         types
@@ -299,9 +304,10 @@ mod tests {
                 source: "local".to_string(),
             },
             read: read
-                .map(|declaration| TypeRead { declaration, runs_code: true })
+                .map(|declaration| TypeRead { declaration, runs_code: true, run: None })
                 .map_err(str::to_string),
             code: None,
+            first_command: None,
             plugin_runs,
         }
     }

@@ -4,7 +4,7 @@ use zeno_core::pane_type::Content;
 use zeno_lua::command::ParamType;
 use zeno_lua::loader::{Layer, PluginSource};
 use zeno_lua::pane_type::TypeRead;
-use zeno_lua::runtime::PluginType;
+use zeno_lua::runtime::{FirstCommand, PluginType};
 
 use crate::bench::Bench;
 
@@ -40,7 +40,7 @@ fn a_type_is_read_from_its_file_and_named_after_its_plugin() {
     assert_eq!(types.len(), 1);
     assert_eq!(types[0].name, "shells.bookmarks");
     assert_eq!(types[0].plugin.source, "local");
-    let TypeRead { declaration, runs_code } = types[0].read.clone().unwrap();
+    let TypeRead { declaration, runs_code, .. } = types[0].read.clone().unwrap();
     assert!(runs_code);
     assert_eq!(declaration.content, Content::Shell);
     let [field] = declaration.fields.as_slice() else { panic!("{:?}", declaration.fields) };
@@ -55,7 +55,7 @@ fn a_type_is_read_from_its_file_and_named_after_its_plugin() {
 
 #[test]
 fn a_type_that_only_picks_its_content_runs_no_code() {
-    let TypeRead { declaration, runs_code } = read("return { content = 'shell' }").unwrap();
+    let TypeRead { declaration, runs_code, .. } = read("return { content = 'shell' }").unwrap();
     assert!(!runs_code);
     assert_eq!(declaration, zeno_lua::declaration::Declaration::plain(Content::Shell));
 }
@@ -182,4 +182,43 @@ fn a_length_of_time_may_be_written_out_as_a_default() {
         "return { content = 'shell', fields = { every = { type = 'duration', default = '10m' } } }";
     let read = read(said).unwrap();
     assert_eq!(read.declaration.fields[0].default, Some(serde_json::json!(600_000)));
+}
+
+#[test]
+fn run_is_a_line_or_a_function_of_the_arguments_that_returns_one() {
+    let mut bench = Bench::new();
+    let made = "local shared = require('lib.shared')
+        return { content = 'shell', args = { path = 'string' },
+            run = function(args) return shared.editor .. ' ' .. args.path end }";
+    let failing = "return { content = 'shell', run = function(args) return args.path end }";
+    let acts = "return { content = 'shell', run = function() zeno.exec({ 'true' }) end }";
+    let endless = "return { content = 'shell', run = function() while true do end end }";
+    bench.load(&[with_types(&[
+        ("lib/shared.lua", "return { editor = 'vi' }"),
+        ("panes/line.lua", "return { content = 'shell', run = 'lazygit' }"),
+        ("panes/made.lua", made),
+        ("panes/failing.lua", failing),
+        ("panes/acts.lua", acts),
+        ("panes/endless.lua", endless),
+    ])]);
+    let line_of = |name: &str, args: serde_json::Value| {
+        let types = types_of(&bench);
+        let found = types.iter().find(|found| found.name == format!("shells.{name}")).unwrap();
+        assert!(!found.read.as_ref().unwrap().runs_code, "{name}: a pane of it runs nothing");
+        match found.first_command.clone().expect(name) {
+            FirstCommand::Line(line) => Ok(line),
+            FirstCommand::From(code) => code.first_command(args.as_object().unwrap()),
+        }
+    };
+    let none = || serde_json::json!({});
+    assert_eq!(line_of("line", none()).unwrap(), "lazygit");
+    assert_eq!(line_of("made", serde_json::json!({ "path": "a.txt" })).unwrap(), "vi a.txt");
+    for (name, says) in
+        [("failing", "not nothing"), ("acts", "`run` only a line"), ("endless", "past its budget")]
+    {
+        let why = line_of(name, none()).unwrap_err();
+        assert!(why.contains(says), "{name}: {why}");
+    }
+    assert!(refused("return { content = 'shell', run = 3 }").contains("`run` is a line"));
+    assert!(refused("return { content = 'shell', run = ' ' }").contains("not empty"));
 }

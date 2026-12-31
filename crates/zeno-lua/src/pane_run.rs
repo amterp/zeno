@@ -57,6 +57,18 @@ impl TypeCode {
         }
     }
 
+    /// The first command that the type's `run` gives a pane made with `args`. It runs on this
+    /// thread, in a Lua state of its own, and cannot wait.
+    pub fn first_command(&self, args: &JsonMap) -> Result<String, String> {
+        let shared = Arc::new(self.plugin.beside(self.plugin.env.next_state(), Role::Types));
+        let lua = plugin::new_state(&shared).map_err(|error| describe(&error))?;
+        let interrupts = shared.env.interrupts();
+        interrupts.runs(shared.born(), shared.id());
+        let line = pane_type::first_command(&lua, &shared, &self.path, args);
+        interrupts.ran(shared.born());
+        line
+    }
+
     /// Starts the code for `pane`. Its Lua state is made by the crew, so this returns at once and
     /// may be called with a lock held.
     pub fn start(&self, pane: &str, sink: Arc<dyn Sink>) -> PaneCode {

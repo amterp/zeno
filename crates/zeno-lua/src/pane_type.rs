@@ -13,7 +13,7 @@ use zeno_core::input::Chord;
 use zeno_core::pane_type::Content;
 
 use crate::command::{Param, ParamType, valid_name};
-use crate::convert::lua_to_json;
+use crate::convert::{lua_to_json, map_to_lua};
 use crate::crew::StateId;
 use crate::declaration::{Declaration, Event, Method};
 use crate::duration;
@@ -23,8 +23,8 @@ use crate::plugin::{self, HandlerWorld, Phase, Role, Shared, located};
 use crate::runtime::describe;
 
 /// What a type's table may hold.
-const TAKES: [&str; 9] =
-    ["content", "title", "args", "fields", "open", "changed", "methods", "events", "keys"];
+const TAKES: [&str; 10] =
+    ["content", "title", "args", "run", "fields", "open", "changed", "methods", "events", "keys"];
 
 /// What Lua may ask of Zeno while a type's file runs. The file runs again for each pane and once
 /// more to read what the type declares, so it may do nothing that somebody would notice.
@@ -49,16 +49,28 @@ const WHILE_READ: [&str; 13] = [
 pub struct TypeRead {
     pub declaration: Declaration,
     pub runs_code: bool,
+    pub run: Option<Run>,
+}
+
+/// The first command of a type's shells, as its `run` gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Run {
+    Line(String),
+    /// A function of the pane's arguments returns it.
+    Function,
 }
 
 /// A type's table, taken apart.
 pub(crate) struct TypeTable {
     pub(crate) declaration: Declaration,
     pub(crate) functions: Functions,
+    run: Option<Run>,
 }
 
 #[derive(Default)]
 pub(crate) struct Functions {
+    /// Called for each new pane before it has any code, so it is none of what makes a pane run some.
+    run: Option<Function>,
     pub(crate) title: Option<Function>,
     pub(crate) open: Option<Function>,
     /// By the field each is for.
@@ -85,6 +97,7 @@ impl TypeTable {
             // A field needs the code that sets it, if only to check that one without a default
             // has a value once the pane is open.
             runs_code: !self.functions.is_empty() || !self.declaration.fields.is_empty(),
+            run: self.run.clone(),
         }
     }
 }
@@ -142,6 +155,44 @@ pub(crate) fn read_within_budget(
     shared: &Shared,
     path: &str,
 ) -> Result<TypeTable, String> {
+    within_budget(shared, path, || read(lua, &shared.source, path))
+}
+
+/// The first command that the type at `path` gives a pane made with `args`.
+pub(crate) fn first_command(
+    lua: &Lua,
+    shared: &Shared,
+    path: &str,
+    args: &JsonMap,
+) -> Result<String, String> {
+    let table = read_within_budget(lua, shared, path)?;
+    let run = table.functions.run.ok_or_else(|| format!("{path} has no function `run` now"))?;
+    within_budget(shared, path, || {
+        let args = map_to_lua(lua, args).map_err(|error| describe(&error))?;
+        let line = match run.call::<Value>(args).map_err(|error| describe(&error))? {
+            Value::String(line) => line.to_string_lossy(),
+            other => {
+                return Err(format!("`run` returns the line to run, and not {}", named(&other)));
+            }
+        };
+        check_line(&line)?;
+        Ok(line)
+    })
+}
+
+fn check_line(line: &str) -> Result<(), String> {
+    if line.trim().is_empty() || line.contains('\0') {
+        return Err("`run` gives the shell a line, so it is not empty".to_string());
+    }
+    Ok(())
+}
+
+/// Does `work` with a load's budget, and allows it what a type's file may do.
+fn within_budget<T>(
+    shared: &Shared,
+    path: &str,
+    work: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
     let limits = shared.env.limits();
     shared.begin(
         Phase::Declaring,
@@ -150,7 +201,7 @@ pub(crate) fn read_within_budget(
         HandlerWorld::Unread,
         None,
     );
-    let read = read(lua, &shared.source, path);
+    let done = work();
     let mut state = shared.state();
     state.phase = Phase::Idle;
     if let Some((_, detail)) = state.budget.failure(|| path.to_string()) {
@@ -159,7 +210,7 @@ pub(crate) fn read_within_budget(
     if std::mem::take(&mut state.out_of_memory) {
         return Err(format!("{path} ran out of memory"));
     }
-    read
+    done
 }
 
 /// Runs the file at `path` and takes its table apart. The caller has begun a budget for it.
@@ -198,6 +249,22 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
         title: function(given.remove("title"), "`title`")?,
         open: function(given.remove("open"), "`open`")?,
         ..Functions::default()
+    };
+    let run = match given.remove("run") {
+        None => None,
+        Some(Value::String(line)) => {
+            let line = line.to_string_lossy();
+            check_line(&line)?;
+            Some(Run::Line(line))
+        }
+        Some(Value::Function(run)) => {
+            functions.run = Some(run);
+            Some(Run::Function)
+        }
+        Some(other) => {
+            let other = named(&other);
+            return Err(format!("`run` is a line or a function that returns one, and not {other}"));
+        }
     };
     let args = params(given.remove("args"), "args")?;
     let fields = params(given.remove("fields"), "fields")?;
@@ -247,6 +314,7 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
     Ok(TypeTable {
         declaration: Declaration { content, args, fields, methods, events, keys },
         functions,
+        run,
     })
 }
 
@@ -423,8 +491,8 @@ pub(crate) fn refuse_while_read(lua: &Lua, raw: &Table, shared: &Arc<Shared>) ->
         located(lua, move |_, given: MultiValue| {
             if shared.state().phase == Phase::Declaring {
                 return Err(mlua::Error::runtime(
-                    "a pane type's file only returns the type's table: do this in `open` or in \
-                     another of its functions",
+                    "a pane type's file only returns the type's table, and `run` only a line: do \
+                     this in `open` or in another function that is given the `view`",
                 ));
             }
             function.call::<MultiValue>(given)
