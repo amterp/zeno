@@ -752,19 +752,20 @@ impl Drop for Stream {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::mpsc::{Receiver, channel};
     use std::thread;
 
     use zeno_daemon_proto::WorkDone;
     use zeno_daemon_proto::work_answer::Answer;
+    use zeno_daemon_proto::work_request::{Request, RunProgram};
 
     use super::*;
 
     const SOON: Duration = Duration::from_secs(10);
     const LONG_BYTES: usize = 1 << 20;
 
-    struct End {
+    pub(in crate::work) struct End {
         connection: Connection,
         opened: Receiver<Stream>,
         ended: Receiver<String>,
@@ -785,16 +786,16 @@ mod tests {
         Terms { dialed, window_bytes, idle_after: None, theirs: Lifetime::default() }
     }
 
-    fn ends(window_bytes: usize) -> (End, End) {
+    pub(in crate::work) fn ends(window_bytes: usize) -> (End, End) {
         let (near, far) = UnixStream::pair().unwrap();
         (end(near, terms(true, window_bytes)), end(far, terms(false, window_bytes)))
     }
 
-    fn soon() -> Instant {
+    pub(in crate::work) fn soon() -> Instant {
         Instant::now() + SOON
     }
 
-    fn open(from: &End, to: &End) -> (Stream, Stream) {
+    pub(in crate::work) fn open(from: &End, to: &End) -> (Stream, Stream) {
         let asked = from.connection.open(WorkRequest::default()).expect("a stream");
         (asked, to.opened.recv_timeout(SOON).expect("the other end to take the stream"))
     }
@@ -962,6 +963,74 @@ mod tests {
         thread::sleep(Duration::from_millis(50));
         cancel.cancel();
         assert!(matches!(waiter.join().unwrap(), Next::Cancelled));
+    }
+
+    /// A request too long for the socket to hold, so nothing after it is written until it is read.
+    fn long_request() -> WorkRequest {
+        let argv = vec!["x".repeat(8 << 20)];
+        let program = RunProgram { argv, ..RunProgram::default() };
+        WorkRequest { request: Some(Request::RunProgram(program)) }
+    }
+
+    /// The streams and the kinds of the frames that arrive at `far`, until one is an end.
+    fn frames_until_an_end(far: &mut UnixStream) -> Vec<(u64, &'static str)> {
+        let mut frames = Vec::new();
+        loop {
+            let frame = connection::receive::<WorkFrame>(far).unwrap().expect("a frame");
+            let kind = match frame.frame {
+                Some(Frame::Open(_)) => "open",
+                Some(Frame::End(_)) => "end",
+                Some(Frame::Close(_)) => "close",
+                Some(Frame::ListAsk(_)) => "ask",
+                other => panic!("unexpected: {other:?}"),
+            };
+            frames.push((frame.stream, kind));
+            if kind == "end" {
+                return frames;
+            }
+        }
+    }
+
+    #[test]
+    fn a_request_dropped_before_it_was_sent_never_is() {
+        let (near, mut far) = UnixStream::pair().unwrap();
+        let near = end(near, terms(true, LONG_BYTES));
+        let _sending = near.connection.open(long_request()).unwrap();
+        for _ in 0..3 {
+            let dropped = near.connection.open(long_request()).unwrap();
+            dropped.end();
+        }
+        let wanted = near.connection.open(WorkRequest::default()).unwrap();
+        wanted.end();
+        assert_eq!(frames_until_an_end(&mut far), [(1, "open"), (9, "open"), (9, "end")]);
+    }
+
+    #[test]
+    fn an_end_that_could_not_be_written_was_not_heard() {
+        let (near, mut far) = UnixStream::pair().unwrap();
+        // Nothing is read here, so that the failed write is what ends the connection.
+        let near = Connection::over(&near, terms(true, LONG_BYTES)).unwrap();
+        let asked = near.open(WorkRequest::default()).unwrap();
+        connection::receive::<WorkFrame>(&mut far).unwrap().expect("the request");
+        drop(far);
+        asked.end();
+        assert!(matches!(closed(&asked), Closed::Lost { .. }));
+        assert!(!asked.may_have_run());
+    }
+
+    #[test]
+    fn a_connection_is_unused_once_its_last_stream_is_finished() {
+        let (near, far) = UnixStream::pair().unwrap();
+        let idle_after = Some(Duration::from_millis(100));
+        let near = end(near, Terms { idle_after, ..terms(true, LONG_BYTES) });
+        let far = end(far, terms(false, LONG_BYTES));
+        let (asked, taken) = open(&far, &near);
+        drop(asked);
+        closed(&taken);
+        thread::sleep(Duration::from_millis(50));
+        taken.answer(done());
+        taken.finish();
+        assert_eq!(near.ended.recv_timeout(SOON).unwrap(), "it was not used");
     }
 
     #[test]

@@ -704,6 +704,30 @@ mod tests {
 
     use super::*;
 
+    /// An answer waits while a handoff is under way, and the run may end in the meantime.
+    #[test]
+    fn an_answer_that_waited_is_not_given_to_a_run_that_has_ended() {
+        let work = Work::new(Weak::new());
+        work.stop();
+        let file = FileRef::default();
+        let (tell, told) = mpsc::channel();
+        let read = |owner: &str, answered: usize| {
+            let tell = tell.clone();
+            let run = Run { owner: owner.to_string(), number: 1 };
+            let to = owner.to_string();
+            let ticket = work.read(&run, &file, 1, Box::new(move |_| tell.send(to).unwrap()));
+            while work.answers.lock().answers.len() < answered {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            (run, ticket)
+        };
+        let (ended, _one) = read("ended", 1);
+        let _other = read("other", 2);
+        work.end_run(&ended);
+        work.resume();
+        assert_eq!(told.recv_timeout(Duration::from_secs(10)).unwrap(), "other");
+    }
+
     #[test]
     fn what_a_thread_was_to_have_comes_back_when_it_cannot_start() {
         let (ran, runs) = mpsc::channel();
