@@ -403,8 +403,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       self.layer?.insertSublayer(layer, at: UInt32(index))
     }
 
-    icon.show(state: row.state)
-    layer?.addSublayer(icon)
+    // A pane of rows runs no agent. Its line in the list says its title, which is the name here.
+    let hasState = !row.state.isEmpty
+    if hasState {
+      icon.show(state: row.state)
+      layer?.addSublayer(icon)
+    }
 
     if showChip(
       for: row, on: fill,
@@ -458,7 +462,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
         palette.dimText.color, on: fill, chrome: chrome)
       addSubview(pluginStatus)
     }
-    if !row.stateLine.isEmpty {
+    if hasState, !row.stateLine.isEmpty {
       let loud = row.tier == .asks || row.tier == .look
       let foreground = (loud ? palette.stateText[row.state] : nil) ?? palette.dimText
       let wordColor = foreground.pushed(
@@ -582,7 +586,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       x: left, y: ((bounds.height - StateIcon.size) / 2).rounded(), width: StateIcon.size,
       height: StateIcon.size)
     canvasIcon.frame = icon.frame
-    left += StateIcon.size + 7
+    if shownIcon != nil { left += StateIcon.size + 7 }
 
     var right = bounds.width - Self.padding + 2
     let buttonY = ((bounds.height - Self.buttonHeight) / 2).rounded()

@@ -1029,7 +1029,7 @@ fn log_disarm(payload: &request::Payload) {
 /// the pane rather than from whatever region is focused - `zeno window` names panes across
 /// every attached machine, and a name is meant to be enough on its own.
 fn read_pane(window: WindowId, read: &proto::ReadPane) -> Response {
-    let (daemon, pane) = match terminal_pane(window, &read.daemon_id, &read.pane_id, "read") {
+    let (daemon, pane) = match drawn_pane(window, &read.daemon_id, &read.pane_id, "read") {
         Ok(found) => found,
         Err(refused) => return Response::failure(refused),
     };
@@ -1051,7 +1051,7 @@ fn read_pane(window: WindowId, read: &proto::ReadPane) -> Response {
 }
 
 fn find_pane(window: WindowId, find: &proto::FindPane) -> Response {
-    let (daemon, pane) = match terminal_pane(window, &find.daemon_id, &find.pane_id, "search") {
+    let (daemon, pane) = match drawn_pane(window, &find.daemon_id, &find.pane_id, "search") {
         Ok(found) => found,
         Err(refused) => return Response::failure(refused),
     };
@@ -1072,12 +1072,24 @@ fn terminal_pane(
     verb: &str,
 ) -> Result<(DaemonId, PaneId), String> {
     let (daemon, pane) = any_pane(window, daemon_id, pane_id, verb)?;
-    if let Err(why) = session::require_terminal(&daemon, &pane) {
-        return Err(format!(
-            "{why}. A canvas is read with `zeno canvas read`, a conversation with `zeno msg read`"
-        ));
-    }
+    session::require_terminal(&daemon, &pane).map_err(|why| read_elsewhere(&why))?;
     Ok((daemon, pane))
+}
+
+/// [`terminal_pane`], or a pane of rows, for a request about the text on its screen.
+fn drawn_pane(
+    window: WindowId,
+    daemon_id: &str,
+    pane_id: &str,
+    verb: &str,
+) -> Result<(DaemonId, PaneId), String> {
+    let (daemon, pane) = any_pane(window, daemon_id, pane_id, verb)?;
+    session::require_grid(&daemon, &pane).map_err(|why| read_elsewhere(&why))?;
+    Ok((daemon, pane))
+}
+
+fn read_elsewhere(why: &str) -> String {
+    format!("{why}. A canvas is read with `zeno canvas read`, a conversation with `zeno msg read`")
 }
 
 /// The pane of any kind a request names, or the focused one when it names none, and the daemon
@@ -2243,13 +2255,16 @@ fn with_pane(
 /// way that could make an unknown name right a moment later: this acts on what this window
 /// already knows, so what it knows is the answer.
 fn reattach_pane(window: WindowId, daemon_id: &str, pane_id: &str) -> Response {
-    let target = match terminal_target(window, daemon_id, pane_id) {
+    let target = match target(window, daemon_id, pane_id) {
         Ok(target) => target,
         Err(refusal) => return *refusal,
     };
     let Some(pane) = target.pane.clone() else {
         return nothing_to_act_on(window, &target.daemon);
     };
+    if let Err(why) = session::require_grid(&target.daemon, &pane) {
+        return Response::failure(why);
+    }
     let key = PaneKey::new(&target.daemon, &pane);
     if !session::reattach(&key) {
         let why = session::why_no_pane(&pane, "there was nothing to give a bridge to");

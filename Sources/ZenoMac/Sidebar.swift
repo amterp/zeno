@@ -990,14 +990,16 @@ public enum SidebarModel {
     return row
   }
 
-  /// What a pane's second line says before its directory: its agent's state, or that it is a
-  /// canvas and of what. A conversation's first line has already named it.
+  /// What a pane's second line says before its directory: its agent's state, that it is a canvas
+  /// and of what, or the title its type gives a pane of rows, unless somebody named the pane. A
+  /// conversation's first line has already named it.
   private static func secondLine(
     of pane: Roster.Pane, title page: String?, agent: PaneAgent, now: Date
   ) -> String {
     if pane.holdsAgent {
       return stateLine(for: agent, hasAgent: !pane.agent.isEmpty || agent.unreadable, now: now)
     }
+    if pane.isRows { return pane.givenName.isEmpty ? pane.besideCallsign : "" }
     guard let canvas = pane.canvas else { return "" }
     // A URL canvas nobody gave a title is called what its page calls itself, which only the
     // window showing the page knows.
