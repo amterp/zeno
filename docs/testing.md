@@ -70,6 +70,10 @@ Zeno's principles, adapted to that evidence:
   left in a prompt, before it types another. A file a plugin reads with `zeno.fs.read` is held while a file of that
   name with `.hold` added exists, as a disk that does not answer would hold it.
 
+  Plugins run side by side, so which of two runs first differs from run to run. `ZENO_PLUGIN_SEED=<number>` has a
+  debug daemon run one plugin at a time and choose the next by chance from that number, so a failure can be run
+  again: `ZENO_PLUGIN_SEED=7 cargo test -p zeno-daemon --test daemon -- plugin`.
+
   The request builders the daemon's tests read with, such as `make`, `beside` and `until_text`, are in
   `zeno_harness::requests`, so that other packages' tests share them. A window's test points the seam at its daemon
   with `zeno_config()`. The daemon's fake agent drives the same detector as a real agent:

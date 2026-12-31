@@ -575,6 +575,8 @@ impl Daemon {
             // test never reaches `Drop`. A test's own environment comes after, and may name
             // another process.
             .env(ENDS_WITH, std::process::id().to_string())
+            // Which plugin runs next, chosen by chance: see docs/testing.md.
+            .envs(std::env::var("ZENO_PLUGIN_SEED").map(|seed| ("ZENO_PLUGIN_SEED", seed)))
             .envs(self.environment.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::null())
             .stdout(Stdio::null())

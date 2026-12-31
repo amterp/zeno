@@ -355,7 +355,7 @@ fn recover_store(state: &Path, carried: Vec<(PluginIdentity, Vec<u8>)>) -> FileP
 fn pool_for(clock: Arc<PluginClock>, sender: WorkerSender, feed: Arc<Feed>) -> Pool {
     let wake = move || drop(sender.send(ToWorker::Wake));
     let may_start = move || feed.settings_are_in_force();
-    Pool::new(pool::default_places(), None, clock, wake, may_start)
+    Pool::new(pool::default_places(), pool::seed(), clock, wake, may_start)
 }
 
 fn runtime_of(

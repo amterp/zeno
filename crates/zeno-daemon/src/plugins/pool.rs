@@ -33,6 +33,17 @@ pub(super) fn default_places() -> usize {
     (cores / 2).clamp(2, 4)
 }
 
+/// Has one state run at a time, the next chosen by chance from this number, so that a test can find
+/// an order that breaks it and run that order again. Read in a debug build only.
+const SEED: &str = "ZENO_PLUGIN_SEED";
+
+pub(super) fn seed() -> Option<u64> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var(SEED).ok()?.parse().ok()
+}
+
 /// A state at rest, and when it next has something to run by the clock.
 struct Resting {
     instance: Instance,
