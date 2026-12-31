@@ -3358,7 +3358,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         located(lua, move |lua, (name, pane, opts): (String, Option<String>, Value)| {
             let what = match name.as_str() {
                 "post" | "ring" => format!("zeno.{name}"),
-                "compact" | "clear" | "type" | "close" => format!("pane:{name}"),
+                "compact" | "clear" | "close" => format!("pane:{name}"),
+                    "type" => "pane:type_line".to_string(),
                 "canvas_open" => "zeno.canvas.open".to_string(),
                 "canvas_write" => "zeno.canvas.write".to_string(),
                 name if name.contains('.') => format!("zeno.{name}"),

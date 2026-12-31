@@ -616,11 +616,11 @@ zeno.on("msg.posted", function(ev)
   elseif verb == "cancel" then
     pane:cancel(op)
   elseif verb == "type" then
-    answered(op, pane:type("hello there", { operation = op }))
+    answered(op, pane:type_line("hello there", { operation = op }))
   elseif verb == "type-unrested" then
-    answered(op, pane:type("hello there", { operation = op, expect = { rest = false } }))
+    answered(op, pane:type_line("hello there", { operation = op, expect = { rest = false } }))
   elseif verb == "hurry" then
-    answered(op, pane:type("too late", { operation = op, give_up_after = "1s" }))
+    answered(op, pane:type_line("too late", { operation = op, give_up_after = "1s" }))
   elseif verb == "close" then
     answered(op, pane:close{ operation = op, with_parent = true })
   elseif verb == "close-plain" then
@@ -2992,7 +2992,7 @@ const WAITER_MANIFEST: &str = "name = \"waiter\"\nversion = \"1.0.0\"\napi = \"0
 /// An action and a command that each type a line into a pane and answer with how the try ended.
 const WAITER_INIT: &str = r#"
 local function typed(ctx, text)
-  local ended = ctx.pane:type(text, { await = true })
+  local ended = ctx.pane:type_line(text, { await = true })
   return ended.outcome .. " " .. ended.step
 end
 zeno.action("say", { title = "Say", pane = "required" }, function(ctx)

@@ -52,7 +52,7 @@ zeno.on("msg.posted", function(ev)
   elseif verb == "clear" then
     pane:clear{ operation = op }
   elseif verb == "type" then
-    pane:type(words[4], { operation = op })
+    pane:type_line(words[4], { operation = op })
   elseif verb == "close" then
     pane:close{ operation = op }
   elseif verb == "post" then

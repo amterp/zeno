@@ -898,7 +898,11 @@ pub(crate) fn describe(error: &mlua::Error) -> String {
         other => {
             let text = other.to_string();
             let text = text.strip_prefix("runtime error: ").unwrap_or(&text);
-            text.split("\nstack traceback:").next().unwrap_or(text).trim_end().to_string()
+            let text = text.split("\nstack traceback:").next().unwrap_or(text).trim_end();
+            if text.ends_with("(method 'type')") {
+                return format!("{text}: the method that types a line is `pane:type_line`");
+            }
+            text.to_string()
         }
     }
 }

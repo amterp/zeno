@@ -393,7 +393,7 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 |---|---|---|---|---|
 | compact | `pane:compact{...}` | `pane.compact` | `zeno pane compact` | the harness's compact line was typed and taken, and the `then_prompt` after it |
 | clear | `pane:clear{...}` | `pane.clear` | `zeno pane clear` | the same for its clear line |
-| type | `pane:type(text, {...})` | `pane.type` | `zeno pane send --when-ready` | the line was typed at a ready prompt and taken |
+| type | `pane:type_line(text, {...})` | `pane.type` | `zeno pane send --when-ready` | the line was typed at a ready prompt and taken |
 | send | `zeno.pane.send(pane, {...})` | `pane.send` | `zeno pane send` | the input was handed to the pane's terminal, or with `confirm` the pane shows it |
 | close | `pane:close{...}` | `pane.close` | `zeno pane close` | the pane closed, or the daemon queued `after_turn` |
 | post | `zeno.post{...}` | `msg.post` | `zeno msg post` | the post is kept at its group's home |

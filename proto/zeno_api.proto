@@ -1439,7 +1439,7 @@ message ClearAgent {
 }
 
 // Typing a line into a pane once its agent is idle at an empty prompt, as a plugin's
-// `pane:type` does. It ends `done` once the agent takes the line, and `gave_up` when its guards'
+// `pane:type_line` does. It ends `done` once the agent takes the line, and `gave_up` when its guards'
 // `give_up_after_ms` passes first.
 message TypeText {
   // The pane's id.

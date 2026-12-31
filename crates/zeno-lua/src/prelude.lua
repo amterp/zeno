@@ -140,8 +140,8 @@ end
 
 function pane_methods:compact(opts) return call("compact", self.pane, copied(opts, "pane:compact")) end
 function pane_methods:clear(opts) return call("clear", self.pane, copied(opts, "pane:clear")) end
-function pane_methods:type(text, opts)
-  opts = copied(opts, "pane:type")
+function pane_methods:type_line(text, opts)
+  opts = copied(opts, "pane:type_line")
   opts.text = text
   return call("type", self.pane, opts)
 end

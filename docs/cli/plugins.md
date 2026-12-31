@@ -439,7 +439,7 @@ conversation:
 |---|---|---|
 | `pane:compact{...}` | Types the harness's compact line once the agent is ready. | `focus`, `then_prompt` |
 | `pane:clear{...}` | The same for its clear line. | `then_prompt` |
-| `pane:type(text, {...})` | Types a line at the agent's ready prompt. | `turn_by`: `"message"`, the default, or `"chore"`, a line nobody waits on an answer to |
+| `pane:type_line(text, {...})` | Types a line at the agent's ready prompt. | `turn_by`: `"message"`, the default, or `"chore"`, a line nobody waits on an answer to |
 | `pane:close{...}` | Closes the pane. | `with_parent` |
 | `zeno.post{...}` | Posts a message as `@zeno`. | `to`, `group`, `between`, `about`, `body`, `delivery`, `options` |
 | `zeno.ring{...}` | Repeats a member's wake for what it holds unread. | `group`, `member` |
@@ -506,7 +506,7 @@ in your browser, as `zeno open` does. These four go through the attached Zeno wi
 operation and no guards. Each returns true once the window is told, or nil and a reason. The Lua API
 reference lists the reasons under each function.
 
-Use `pane:type` to give an agent a line. It waits until the agent is idle at an empty prompt, so it
+Use `pane:type_line` to give an agent a line. It waits until the agent is idle at an empty prompt, so it
 never types over a draft or into a dialog. Use `zeno.pane.send` for everything else: a command in a
 plain shell, an answer to a dialog, or a key such as `esc`. It types at once, whatever the pane is
 doing:

@@ -13,6 +13,23 @@ The guide starts at 0.40.0. For earlier releases, read their notes at
 
 ## Unreleased
 
+### `pane:type` in Lua is now `pane:type_line`
+
+**What changed:** the method that types a line at an agent's prompt once it is ready is called
+`pane:type_line`. The arguments and the result are the same. `pane.type` is now the name of the
+pane's type.
+
+**Who is affected:** plugins and `init.lua` files that call `pane:type(...)`. The call fails with an
+error that names the new method.
+
+**What to do:** rename the call.
+
+    -- before
+    pane:type("/status", { operation = "status" })
+
+    -- after
+    pane:type_line("/status", { operation = "status" })
+
 ### File drops over SSH and `zeno cp` need `tar`
 
 **What changed:** files dropped on an SSH pane, and `zeno cp`, are copied with `tar` by the Mac's

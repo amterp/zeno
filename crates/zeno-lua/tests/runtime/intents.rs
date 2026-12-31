@@ -46,7 +46,7 @@ fn each_call_that_acts_reaches_the_host_as_its_intent() {
            pane:compact{ focus = 'the plan', then_prompt = 'carry on', \
                          expect = { session = 's1', context_generation = 4 }, unless = { 'pending' } } \
            pane:clear{ expect = { session = false } } \
-           pane:type('wake up', { turn_by = 'chore', give_up_after = '2m', operation = 'wake' }) \
+           pane:type_line('wake up', { turn_by = 'chore', give_up_after = '2m', operation = 'wake' }) \
            pane:cancel('wake') \
            pane:close{ with_parent = true, expect = { rest = { since_ms = 5 }, orphan = false }, \
                        unless = { 'holding' } } \
@@ -558,10 +558,13 @@ fn a_wrong_argument_raises_and_counts_against_the_handler() {
             "pane:compact: `colour` is not an option it takes".into(),
         ),
         (
-            "pane:type('x', { turn_by = 'person' })",
+            "pane:type_line('x', { turn_by = 'person' })",
             "`turn_by` must be \"message\" or \"chore\"".into(),
         ),
-        ("pane:type('x', { give_up_after = 30 })", "a duration is a string with a unit".into()),
+        (
+            "pane:type_line('x', { give_up_after = 30 })",
+            "a duration is a string with a unit".into(),
+        ),
         (
             "pane:compact{ give_up_after = '1m', give_up_at_ms = 5 }",
             "give `give_up_after`, a duration, or `give_up_at_ms`, a time, and not both".into(),
@@ -736,6 +739,16 @@ fn a_host_that_refuses_everything_refuses_each_call() {
         .map(|record| record.fields["text"].clone())
         .collect();
     assert_eq!(printed, ["nil\trefused"]);
+}
+
+#[test]
+fn typing_a_line_by_the_methods_old_name_says_the_new_one() {
+    let mut bench =
+        Bench::running("zeno.on('pane.facts', function(ev) zeno.pane(ev.pane):type('hello') end)");
+    let pane = bench.pane("otter");
+    bench.facts(&pane, json!({}));
+    let failed = format!("{:?}", errors(&bench));
+    assert!(failed.contains("the method that types a line is `pane:type_line`"), "{failed}");
 }
 
 #[test]

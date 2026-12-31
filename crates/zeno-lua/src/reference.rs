@@ -255,7 +255,7 @@ const TEST_FUNCTIONS: &[Item] = items![
 const PANE_METHODS: &[Item] = items![
     V02 "compact" "(opts)" "Compact this pane's agent context. Returns an intent.";
     V02 "clear" "(opts)" "Clear this pane's agent context. Returns an intent.";
-    V02 "type" "(text, opts)" "Type a line when the pane's agent is ready. Returns an intent.";
+    V14 "type_line" "(text, opts)" "Type a line when the pane's agent is ready. Returns an intent.";
     V02 "cancel" "(operation)" "Cancel queued work for an operation.";
     V02 "forget" "(operation)" "Cancel and forget an operation. Operation names are shared across the plugin.";
     V02 "intent" "(operation)" "Read how an operation stands, as `zeno.intent` does.";
@@ -303,7 +303,7 @@ const VERBS: &[Verb] = &[
         ],
     },
     Verb {
-        call: "pane:type",
+        call: "pane:type_line",
         options: items![
             V01 "text" "string" "The line to type, as the first argument.";
             V02 "turn_by" "message or chore" "Count the turn as a message by default. A chore is a line nobody waits on an answer to.";
