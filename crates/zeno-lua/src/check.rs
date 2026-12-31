@@ -1,16 +1,20 @@
 //! What `zeno plugin check` does (`docs/lua-plugins.md`, section 15.1): compile every file,
-//! run `init.lua` against a host that refuses every intent, and say what it registered.
+//! run `init.lua` against a host that refuses every intent, read the pane types, and say what the
+//! plugin registered and defines.
 
 use std::sync::Arc;
 
 use mlua::chunk::ChunkMode;
+use zeno_core::input::{Bindings, Chord, TEXT_EDITING};
 
-use crate::exec_check;
+use crate::declaration::Declaration;
 use crate::host::{Clock, FakeClock};
 use crate::loader::PluginSource;
+use crate::pane_type;
 use crate::plugin::Limits;
 use crate::runtime::{LoadOutcome, PluginStatus, Registered, Runtime, describe};
 use crate::sandbox;
+use crate::source_check;
 use crate::store::MemoryStore;
 use crate::testing::RecordingHost;
 
@@ -20,8 +24,17 @@ pub struct Checked {
     pub version: String,
     /// What the plugin registered, when `init.lua` ran to its end.
     pub status: Option<PluginStatus>,
+    /// The pane types that can be read.
+    pub types: Vec<CheckedType>,
     pub errors: Vec<String>,
     pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CheckedType {
+    pub name: String,
+    pub content: &'static str,
+    pub file: String,
 }
 
 impl Checked {
@@ -42,6 +55,14 @@ impl Checked {
             list("timers", &status.timers);
             list("actions", &status.actions);
             list("commands", &status.commands);
+        }
+        if !self.types.is_empty() {
+            lines.push(format!("  pane types: {}", self.types.len()));
+            lines.extend(
+                self.types
+                    .iter()
+                    .map(|each| format!("    {} ({}) in {}", each.name, each.content, each.file)),
+            );
         }
         lines.extend(self.errors.iter().map(|error| format!("error: {error}")));
         lines.extend(self.warnings.iter().map(|warning| format!("warning: {warning}")));
@@ -69,6 +90,9 @@ impl Checked {
             "timers": status.map(|status| list(&status.timers)),
             "actions": status.map(|status| list(&status.actions)),
             "commands": status.map(|status| list(&status.commands)),
+            "pane_types": self.types.iter().map(|each| {
+                serde_json::json!({ "name": each.name, "content": each.content, "file": each.file })
+            }).collect::<Vec<_>>(),
         })
     }
 }
@@ -86,13 +110,19 @@ pub fn check(source: &PluginSource) -> Checked {
                     .into_function();
                 match compiled {
                     Ok(_) => {
-                        warnings.extend(exec_check::missing_callbacks(text).into_iter().map(
+                        warnings.extend(source_check::missing_callbacks(text).into_iter().map(
                             |line| {
                                 format!(
                                     "{file}:{line}: pass on_exit to zeno.exec in a zeno.on listener"
                                 )
                             },
                         ));
+                        warnings.extend(source_check::paths_as_cwd(text).into_iter().map(|line| {
+                            format!(
+                                "{file}:{line}: a path alone as `cwd` means this machine, wherever \
+                                 the file is: give `cwd` the file itself"
+                            )
+                        }));
                     }
                     Err(error) => errors.push(describe(&error)),
                 }
@@ -129,13 +159,56 @@ pub fn check(source: &PluginSource) -> Checked {
         }
         None => false,
     };
+    let mut types = Vec::new();
+    let read = if loaded { runtime.pane_types().unwrap_or_default() } else { Vec::new() };
+    for ((_, file), read) in pane_type::files(source).zip(read) {
+        match read.read {
+            Ok(said) => {
+                warnings.extend(warnings_of(file, &source.files[file], &said.declaration));
+                let content = said.declaration.content.as_str();
+                types.push(CheckedType { name: read.name, content, file: file.to_string() });
+            }
+            Err(error) if errors.contains(&error) => {}
+            Err(error) => errors.push(error),
+        }
+    }
     Checked {
+        types,
         plugin: source.id().to_string(),
         version: source.manifest.version.clone(),
         status: runtime.status().into_iter().find(|status| loaded && status.plugin == *source.id()),
         errors,
         warnings,
     }
+}
+
+/// What is likely wrong in the file of a type that can be read.
+fn warnings_of(file: &str, text: &str, declaration: &Declaration) -> Vec<String> {
+    let declared: Vec<_> = declaration.fields.iter().map(|field| field.name.as_str()).collect();
+    let undeclared =
+        source_check::undeclared_fields(text, &declared).into_iter().map(|(line, name)| {
+            format!("{file}:{line}: `fields` declares no `{name}`, so using it raises")
+        });
+    let hidden = declaration.keys.iter().filter_map(|key| {
+        let used_for = use_of_key(Chord::parse(key).ok()?)?;
+        Some(format!(
+            "{file}: `keys[\"{key}\"]` never runs unless the person rebinds it: Zeno uses the key \
+             for {used_for}"
+        ))
+    });
+    undeclared.chain(hidden).collect()
+}
+
+/// What Zeno's default keymap does with `chord`, which it is asked about before a pane's type.
+fn use_of_key(chord: Chord) -> Option<String> {
+    let action = Bindings::default().all().find(|(_, bound)| *bound == Some(chord));
+    let action = action.map(|(action, _)| format!("`{}`", action.catalog_id()));
+    action.or_else(|| {
+        let edits = TEXT_EDITING
+            .iter()
+            .find(|(key, modifiers, ..)| Chord::new(*key, *modifiers) == chord)?;
+        Some(edits.3.to_string())
+    })
 }
 
 #[cfg(test)]
@@ -213,5 +286,51 @@ end)
             checked.warnings,
             ["init.lua:9: pass on_exit to zeno.exec in a zeno.on listener"]
         );
+    }
+
+    #[test]
+    fn a_pane_type_is_read_and_what_is_likely_wrong_in_it_is_named() {
+        let source = PluginSource::user(&[
+            (
+                "panes/browser.lua",
+                r#"
+local function run(view)
+    zeno.exec({"git"}, { cwd = view.fields.root.path, on_exit = function() end })
+    zeno.exec({"git"}, { on_exit = function() end, cwd = view.fields.root })
+    other.view.fields.none = view.fields["computed"]
+end
+return {
+    content = "shell",
+    fields = { root = { type = "file", optional = true } },
+    keys = {
+        ["cmd+d"] = run,
+        ["cmd+left"] = run,
+        ["cmd+ctrl+opt+j"] = function(view) view.fields.rot = nil end,
+    },
+}
+"#,
+            ),
+            ("panes/list.lua", "return { content = 'shell', draw = function() end }"),
+            ("panes/typo.lua", "return { content = 'shell', }}"),
+        ])
+        .unwrap();
+        let checked = check(&source);
+        assert_eq!(
+            checked.warnings,
+            [
+                "panes/browser.lua:3: a path alone as `cwd` means this machine, wherever the file \
+                 is: give `cwd` the file itself",
+                "panes/browser.lua:13: `fields` declares no `rot`, so using it raises",
+                "panes/browser.lua: `keys[\"cmd+d\"]` never runs unless the person rebinds it: Zeno \
+                 uses the key for `core.split_right`",
+                "panes/browser.lua: `keys[\"cmd+left\"]` never runs unless the person rebinds it: \
+                 Zeno uses the key for moving to the start of the line",
+            ]
+        );
+        assert_eq!(checked.errors.len(), 2, "{:?}", checked.errors);
+        assert!(checked.errors[0].contains("panes/typo.lua:1:"), "{:?}", checked.errors);
+        assert!(checked.errors[1].contains("panes/list.lua: `draw`"), "{:?}", checked.errors);
+        assert!(checked.render().contains("    user.browser (shell) in panes/browser.lua\n"));
+        assert_eq!(checked.to_json()["pane_types"][0]["name"], "user.browser");
     }
 }

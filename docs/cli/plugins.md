@@ -349,7 +349,16 @@ file and line of each:
     ok
 
 The checker warns with the file and line when a direct exec call in an inline listener omits
-`on_exit`. The warning leaves the exit status unchanged and appears in `warnings` with `--json`.
+`on_exit`, and when a `cwd` is made from a file's `path`, which leaves out the file's machine. A
+warning leaves the exit status unchanged and appears in `warnings` with `--json`.
+
+It reads each pane type in `panes/` too, and lists it with what its panes hold:
+
+      pane types: 1
+        standup.board (shell) in panes/board.lua
+
+It warns about a `view.fields.<name>` that the type does not declare, and about a key that Zeno's
+default keymap takes first. A type that cannot be read is an `error:` line.
 
 It exits 0 when the plugin loads and 1 when it does not, with an `error:` line for each problem:
 a syntax error in any file, an error `init.lua` raised, a `plugin.toml` key that is wrong.

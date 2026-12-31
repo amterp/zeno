@@ -191,7 +191,10 @@ impl PluginSource {
         source.checked()
     }
 
-    fn checked(self) -> Result<PluginSource, LoadError> {
+    fn checked(mut self) -> Result<PluginSource, LoadError> {
+        if self.files.keys().any(|path| path.starts_with("panes/")) {
+            self.files.entry("init.lua".to_string()).or_default();
+        }
         if !self.files.contains_key("init.lua") {
             return Err(LoadError(format!("the `{}` plugin has no init.lua", self.manifest.name)));
         }

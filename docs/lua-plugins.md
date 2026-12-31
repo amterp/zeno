@@ -621,7 +621,7 @@ shares nothing with the next.
 Since Lua API 0.14, a file in a plugin's `panes/` defines a type of pane (`docs/pane-types.md`, section 4).
 `files/panes/viewer.lua` is the type `files.viewer`. Files in directories below `panes/` define nothing and
 are there to be required. A person's own types go in the `panes/` beside `config.toml` and are named
-`user.<file>`. They need no `init.lua`.
+`user.<file>`. A plugin with a type needs no `init.lua`.
 
 **The file returns one table and does nothing else.** It runs in a Lua state of its own, where `init.lua` does
 not run, under the budgets of a load. It may `require` the plugin's other files, read `zeno.config`, and log.
@@ -1767,6 +1767,11 @@ timers, actions, commands, with any error. It needs no daemon. `./dev` runs it o
 It also warns when a direct `zeno.exec` call inside an inline `zeno.on` listener visibly
 omits `on_exit`. It reports the call's file and line. The runtime checks calls through helpers
 and options supplied at runtime when the listener runs.
+
+It reads the plugin's pane types (section 5.4), and one that cannot be read is an error. It warns about
+a `view.fields.x` that the type does not declare, a key that the default keymap takes first, and in any
+file a `cwd` made from a file's `path`. These look at the text of the file, so they see only what is
+written out: a field reached through another name is checked when it is used.
 
 ### 15.2 `zeno plugin test`
 

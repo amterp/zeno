@@ -1,3 +1,6 @@
+//! What `zeno plugin check` can tell from the text of a file. Each check runs after Lua has
+//! accepted the file, and finds only what is plain to see in it.
+
 use std::ops::Range;
 
 struct Token<'a> {
@@ -6,7 +9,7 @@ struct Token<'a> {
     close: Option<usize>,
 }
 
-/// The checker calls this after Lua has accepted the source. Delimiters and block keywords
+/// The lines of `zeno.exec` calls that wait in a listener. Delimiters and block keywords
 /// identify the listener's inline function and each exec call's own arguments.
 pub(crate) fn missing_callbacks(source: &str) -> Vec<usize> {
     let tokens = tokens(source);
@@ -37,6 +40,48 @@ pub(crate) fn missing_callbacks(source: &str) -> Vec<usize> {
         }
     }
     lines.sort_unstable();
+    lines.dedup();
+    lines
+}
+
+/// Where a type's file reads or sets a field of `view` that is not one of `declared`.
+pub(crate) fn undeclared_fields<'a>(source: &'a str, declared: &[&str]) -> Vec<(usize, &'a str)> {
+    let tokens = tokens(source);
+    let mut found = Vec::new();
+    for (at, used) in tokens.windows(5).enumerate() {
+        let [view, dot, fields, second, name] = used else { continue };
+        let is_field = view.text == "view"
+            && dot.text == "."
+            && fields.text == "fields"
+            && second.text == "."
+            && !(at > 0 && matches!(tokens[at - 1].text, "." | ":"));
+        if is_field && !declared.contains(&name.text) {
+            found.push((name.line, name.text));
+        }
+    }
+    found.dedup();
+    found
+}
+
+/// Where a table gives `cwd` the `path` of something, which leaves out the machine it is on.
+pub(crate) fn paths_as_cwd(source: &str) -> Vec<usize> {
+    let tokens = tokens(source);
+    let mut lines = Vec::new();
+    for (at, start) in tokens.iter().enumerate() {
+        if !matches!(start.text, "{" | "," | ";")
+            || tokens.get(at + 1).is_none_or(|key| key.text != "cwd")
+            || tokens.get(at + 2).is_none_or(|equals| equals.text != "=")
+        {
+            continue;
+        }
+        let mut end = at + 3;
+        while end < tokens.len() && !matches!(tokens[end].text, "," | ";" | "}") {
+            end = after(&tokens, end);
+        }
+        if end >= at + 6 && tokens[end - 2].text == "." && tokens[end - 1].text == "path" {
+            lines.push(tokens[end - 1].line);
+        }
+    }
     lines.dedup();
     lines
 }
