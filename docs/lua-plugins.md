@@ -638,7 +638,8 @@ the file is right again, open panes keep what they hold and the keys that the ty
 keys do not fall through to the shell. When the plugin is off, does not load or is gone, its types go
 with it, and the keys are the shell's again.
 
-Only `content = "shell"` is taken so far. A type that asks for `rows` or `web` is refused by that name.
+`content` is `"shell"` for a terminal and `"rows"` for rows that the type draws. A type that asks for `web` is
+refused by that name so far.
 
 #### What a type does in its pane
 
@@ -654,6 +655,7 @@ plugin's store and nothing else. `view` is the first argument of every function 
 | `view.pane`, `view.size` | The pane's id, and its `cols` and `rows`. |
 | `view:emit(name, value)` | Sends one of the type's `events`, whose value is checked against what it declares. |
 | `view:open_pane{ type, args, split }` | Opens a pane beside this one and returns its id at once. It takes what `zeno.pane.new` does, except `operation`, and splits to the right unless told otherwise. Until the pane is there `zeno.pane(id)` has only `pane` and `opening = true`, and it is nil when the pane could not be made. |
+| `view:act(command)` | Moves a list of a pane that holds rows, as a key would: `"down"` or `"files.down"`. |
 | `view:close()` | Closes the pane. |
 | `view:load(name, fn)`, `view:task(name, fn)` | Starts work that may wait, and returns at once. `view:cancel(name)` drops it. |
 | `view.caller` | In a method, the id of the pane it was called from, or nil when that was no pane. Nil elsewhere. |
@@ -739,6 +741,123 @@ A caller that stops waiting does not end the method. Asking again with the same 
 off by the circuit breaker (section 7.3) and the others run on. `changed` and `title` have breakers of their own.
 Both stay on screen until the code starts again. The budgets of section 7.2 hold for each pane by itself, and a
 pane's fields may take 64 KiB as JSON.
+
+#### A type that draws rows
+
+**With `content = "rows"`, `draw(view)` returns what the pane shows**, as pieces from top to bottom. This one
+goes through the directories of a machine:
+
+```lua
+local ui = require("zeno.ui")
+
+local function open_directory(view)
+  view.scratch.entries = zeno.fs.open_list(view.fields.directory)
+end
+
+return {
+  content = "rows",
+  args = { directory = "file" },
+  fields = {
+    directory = { type = "file" },
+    selected = { type = "file", optional = true },
+    filter = { type = "string", default = "" },
+  },
+  open = function(view, args)
+    view.fields.directory = view.fields.directory or args.directory
+    open_directory(view)
+  end,
+  changed = { directory = open_directory },
+  title = function(view) return view.fields.directory.path end,
+  draw = function(view)
+    return {
+      ui.line({ { view.fields.directory.path, bold = true } }),
+      ui.list({
+        id = "entries",
+        source = view.scratch.entries,
+        selected = "selected",
+        filter = "filter",
+        row = function(entry)
+          return { { entry.name, fg = entry.directory and "blue" }, file = entry.file }
+        end,
+      }),
+    }
+  end,
+  keys = {
+    enter = function(view)
+      local entry = view.scratch.entries:get(view.fields.selected)
+      if entry and entry.directory then
+        view.fields.directory, view.fields.selected = entry.file, nil
+      end
+    end,
+    backspace = function(view)
+      local left = view.fields.directory
+      view.fields.directory, view.fields.selected = zeno.fs.parent(left) or left, left
+    end,
+  },
+}
+```
+
+**`draw` runs after every handler, and when a list has something new.** So a handler only sets fields and fills
+lists, and never says what to draw again. `draw` and `row` may read `view` and keep what they worked out in
+`view.scratch`, and change nothing else. An entry of what `draw` returns that is `nil` or `false` is skipped.
+
+| Piece | What it shows |
+|---|---|
+| `ui.line(row)` | One row. |
+| `ui.input{ id, field, prompt, submit, cancel }` | One line of text that a person edits, bound to a `string` field. Return calls `submit(view, text)` and Esc `cancel(view)`. |
+| `ui.list{ id, source, row, ... }` | A row for each item of a list. It scrolls, and answers to the wheel and to clicks. |
+
+**A row is a list of parts, and each part is a table with its text first**: `{ { "M ", fg = "yellow" }, { path } }`.
+A part takes `fg`, `bg`, `bold`, `dim`, `link` and `file`. A color is one of the theme's, such as `"red"` or
+`"bright_red"`, or a hex value. The row itself takes `file` and `link` for what all of it stands for, and `right`,
+a list of parts at the right edge. Any of these may be `false`, as in the example, and is then left out. A part of a row that is `nil` or `false` is empty, so the parts after it keep
+their columns.
+
+| Option of `ui.list` | |
+|---|---|
+| `id` | A name of its own in the pane. |
+| `source` | What `zeno.list`, `zeno.fs.open_list` or `zeno.fs.open_lines` returned. |
+| `row` | `row(item)` returns the row of an item. It runs only for items on screen. |
+| `selected` | The field with the key of the selected item. It has no value while the list is empty, so it is `optional` or has a `default`. Without this option the list only scrolls. |
+| `filter` | The `string` field that `/` edits. The list shows the items that match it. |
+| `top` | The field with the key of the first item on screen. |
+| `follow` | The `bool` field that keeps the list at its end while it is true. |
+| `height` | How many rows it has. Lists without one share what is left. |
+| `wrap` | `true` wraps long rows. |
+| `columns` | Lines up the parts of the rows, one to a column: `{ { width = 6 }, { min = 20 }, { width = 12, drop = 1 } }`. A column takes `width` or `min`, and `drop`, `align` and `cut` (`docs/pane-types.md`, section 5.1). Rows with columns do not wrap. |
+| `empty` | What an empty list says. |
+
+**A list and its fields follow each other.** When the person moves, the list sets the field and `changed` runs for
+it. When a handler sets the field, the list moves there. When it names an item that is gone or filtered out, the
+list selects the one that took its place. Nil selects the first. When a list selects its first item after `open`, `changed` runs for that too, though not before the
+first `draw`.
+
+**`zeno.list{ key, text, max_items }` is a list that the type fills**, from any function that may change the pane:
+
+```lua
+view.scratch.prs = zeno.list({ key = "number", text = "title" })
+view.scratch.prs:set(zeno.json.decode(ran.stdout))
+```
+
+`key` names the part of an item that tells it from the others, and without one items are numbered from 1 as they
+arrive. Two items with one key are refused. `text` names what a filter searches, which is otherwise the key. Past
+`max_items` the oldest go. It says that it loads until the first `:set(items)`, which replaces what it holds, or `:append(items)`, which adds to it. All such lists of a
+pane hold at most 64 MiB together, which `pane_lists_mib` under `[plugins]` sets, and none of it counts as the
+plugin's memory.
+
+**`source:get(key)` returns the item with that key**, and never waits. On a list of files it looks among the items
+that the pane holds now, which are those around the screen, and returns nil for any other.
+
+**Every list has keys of its own**: the arrows, `j`, `k`, `g`, `G`, ⌃D, ⌃U, page up and down, `/` to filter, and Tab
+to go to the next list or input. In `keys` a value is a function or a list's command, such as `"down"` for the list
+that has the keys and `"files.down"` for one by its id. The commands are `down`, `up`, `top`, `bottom`,
+`page_down`, `page_up`, `half_page_down` and `half_page_up`. While an input or a filter has the keys, letters go
+there. A handler gives the keys to a piece by setting `view.focus` to its id, and may do so before `draw` has
+returned that piece. The handler fails when `draw` then does not return it.
+
+**A mistake in a piece is an error at the line that made it**, and one in `row` names the list and the item's key.
+`draw` and `row` share one circuit breaker. When it opens, the type stops: the pane keeps its last rows and says why
+until its code starts again. A handler that fails takes back what it put in the type's lists too.
 
 ## HTML canvas events
 

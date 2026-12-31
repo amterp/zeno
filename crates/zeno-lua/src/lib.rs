@@ -26,6 +26,7 @@ mod pane_jobs;
 pub mod pane_run;
 mod pane_source;
 pub mod pane_type;
+mod pane_ui;
 mod pattern;
 mod plugin;
 mod plugin_io;

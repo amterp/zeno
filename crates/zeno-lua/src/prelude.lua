@@ -790,6 +790,7 @@ zeno = setmetatable_({
   now_ms = raw.now_ms,
   duration_ms = raw.duration_ms,
   fs = readonly(raw.fs, "zeno.fs"),
+  list = raw.list,
   json = readonly(raw.json, "zeno.json"),
   exec = function(argv, opts)
     local result, waits = raw.exec(argv, opts)

@@ -155,6 +155,12 @@ impl MemoryList {
         Ok(())
     }
 
+    /// The item with this key, whether or not a filter hides it.
+    pub fn get(&self, key: &Key) -> Option<Item> {
+        let items = Arc::clone(&self.held().items);
+        items.list.iter().find(|item| item.key() == *key).cloned()
+    }
+
     pub fn kept(&self) -> Kept {
         Kept(Arc::clone(&self.held().items))
     }

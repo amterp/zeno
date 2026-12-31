@@ -4,6 +4,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use serde_json::json;
+use zeno_core::input::Chord;
 use zeno_lua::Limits;
 use zeno_lua::host::{Intent, Json, JsonMap};
 use zeno_lua::loader::{Layer, PluginSource};
@@ -11,7 +12,7 @@ use zeno_lua::pane_code::{Answer, Behavior, Sink, Told, Update};
 use zeno_lua::pane_run::PaneCode;
 use zeno_lua::store::MemoryStore;
 use zeno_lua::testing::FixturePane;
-use zeno_rows::Size;
+use zeno_rows::{Frame, LaidRow, RowsInput, Size, one_cell_each};
 use zeno_verbs::{Ending, Reason};
 
 use crate::bench::Bench;
@@ -27,6 +28,8 @@ pub(crate) struct Shown {
     pub(crate) events: Vec<(String, Json)>,
     pub(crate) answers: Vec<Answer>,
     pub(crate) updates: usize,
+    pub(crate) frame: Frame,
+    pub(crate) frames: usize,
     pub(crate) gone: bool,
 }
 
@@ -40,6 +43,10 @@ impl Sink for Recorder {
             return false;
         }
         shown.updates += 1;
+        if let Some(frame) = update.frame {
+            shown.frame = frame;
+            shown.frames += 1;
+        }
         if let Some(fields) = update.fields {
             shown.fields = Json::Object(fields);
         }
@@ -60,6 +67,9 @@ impl Sink for Recorder {
         !shown.gone
     }
 }
+
+/// Of the pane, until a test resizes it.
+const SIZE: Size = Size { cols: 80, rows: 24 };
 
 /// A pane with a type's code running in it.
 pub(crate) struct Typed {
@@ -115,6 +125,29 @@ impl Typed {
         self.shown().notice.clone()
     }
 
+    /// As [`Typed::key`], in a pane that holds rows.
+    pub(crate) fn press(&self, chord: &str) -> Option<String> {
+        self.input(RowsInput::Key(Chord::parse(chord).unwrap().pressed()))
+    }
+
+    pub(crate) fn input(&self, input: RowsInput) -> Option<String> {
+        self.shown().notice = None;
+        self.code.tell(Told::Input(input.into()));
+        self.shown().notice.clone()
+    }
+
+    /// The pane's rows down to the last that is not blank, with `>` before a selected one.
+    pub(crate) fn rows(&self) -> Vec<String> {
+        let text = |row: &LaidRow| format!("{}{}", if row.selected { ">" } else { "" }, row.text());
+        let laid = self.shown().frame.laid_out(SIZE, one_cell_each);
+        let mut rows: Vec<_> =
+            laid.rows.iter().map(|row| text(row).trim_end().to_string()).collect();
+        while rows.last().is_some_and(String::is_empty) {
+            rows.pop();
+        }
+        rows
+    }
+
     pub(crate) fn fields(&self) -> Json {
         self.shown().fields.clone()
     }
@@ -131,13 +164,27 @@ pub(crate) fn start(
     args: Json,
     saved: Json,
 ) -> (PaneCode, Arc<Recorder>) {
+    start_with_focus(bench, pane, args, saved, None)
+}
+
+pub(crate) fn start_with_focus(
+    bench: &Bench,
+    pane: &FixturePane,
+    args: Json,
+    saved: Json,
+    focus: Option<&str>,
+) -> (PaneCode, Arc<Recorder>) {
     let types = bench.runtime.pane_types().expect("every type has been read");
     let read = types[0].read.as_ref();
     let code = types[0].code.as_ref().unwrap_or_else(|| panic!("{:?}", read.err()));
     let shown = Arc::new(Recorder::default());
     let code = code.start(&pane.id, Arc::clone(&shown) as Arc<dyn Sink>);
-    let size = Some(Size { cols: 80, rows: 24 });
-    code.tell(Told::Open { args: object(args), fields: object(saved), focus: None, size });
+    code.tell(Told::Open {
+        args: object(args),
+        fields: object(saved),
+        focus: focus.map(str::to_string),
+        size: Some(SIZE),
+    });
     (code, shown)
 }
 

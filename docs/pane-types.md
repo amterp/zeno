@@ -222,8 +222,12 @@ After each handler, and each time Zeno itself moves a list or edits an input:
 
 This is how a browser drives its viewer, and how a list of groups can fill a list of pull requests that
 fills a third. Moving the cursor runs `draw` once. `changed` does not run for what `open` set, since
-`open` sets up everything itself. A source that loads or changes starts at step 2. A type on a shell or
+`open` sets up everything itself. It does run for what a list sets after `open`, such as its first
+selected item. A source that loads or changes starts at step 2. A type on a shell or
 on `web` has only step 1, and no `draw`.
+
+**A type on rows whose `draw` or `row` keeps failing stops**, since its pane has nothing else to show. The
+two count as one. The pane keeps its last rows until the code starts again.
 
 **All of this is kept or undone together.** If any of it raises, the fields, the focus, the entries of
 `scratch` and the contents of lists go back to what they were, and none of its events, calls, documents
@@ -312,7 +316,8 @@ once the pane has closed. A pane's `zeno.emit` reaches `init.lua` and the plugin
 and optionally a `link` and a `file`. Zeno therefore knows what is under the pointer. A style names a
 theme color or gives a hex value.
 
-Pieces stack from top to bottom, and an entry that is `nil` or `false` is skipped. Nothing goes side by
+Pieces stack from top to bottom, and an entry that is `nil` or `false` is skipped. In a row such an
+entry is an empty part instead, so that those after it keep their columns. Nothing goes side by
 side inside a pane, since splits do that.
 
 | Piece | What it does |
@@ -360,8 +365,10 @@ handler sets the field.
   end, or with `cut = "start"`, for paths, its beginning, and shows `…` there.
 - **No two items of a list have one key.** `:set` and `:append` refuse them, since a field could not say
   which of the two is selected.
-- `source:get(key)` returns an item, and `source:items(from, count)` some of those the filter leaves, so
-  a type needs no copy of its own.
+- `source:get(key)` returns an item, so a type needs no copy of its own. It never waits. On a list of
+  files it looks among the items that the pane holds now, and gives nil for one that is not there.
+- `source:items(from, count)` returns some of the items the filter leaves. On a list of files it may have
+  to ask another machine, so it waits, and is allowed where other calls that wait are (4.3).
 
 ### 5.2 How it reaches the screen
 

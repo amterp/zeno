@@ -51,6 +51,7 @@ use crate::prompt::{Asking, Asks, MOST_WAITING, Prompt};
 use crate::sandbox;
 use crate::store::{Kept, SharedStore, StoredTimer};
 use crate::watch::Watch;
+use crate::{pane_source, pane_type, pane_ui};
 
 /// How often the instruction hook runs.
 const HOOK_EVERY: u32 = 10_000;
@@ -3149,7 +3150,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
         refuse_in_a_pane(&lua, &raw)?;
     }
     if !matches!(shared.role, Role::Plugin) {
-        crate::pane_type::refuse_while_read(&lua, &raw, shared)?;
+        pane_type::refuse_while_read(&lua, &raw, shared)?;
     }
     let prelude = lua.load(include_str!("prelude.lua")).set_name("=zeno").set_mode(ChunkMode::Text);
     let (pane_methods, live, given) = prelude.call::<(Table, Table, Table)>(&raw)?;
@@ -3157,7 +3158,8 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
         lua.set_named_registry_value("reference.pane_methods", pane_methods)?;
         lua.set_named_registry_value("reference.live", live)?;
     }
-    if shared.pane().is_some() {
+    if let Some(pane) = shared.pane() {
+        pane_source::register(&lua, pane)?;
         let view = lua.load(include_str!("pane_view.lua")).set_name("=zeno");
         let parts = (raw, given.get::<Function>("readonly")?, given.get::<Function>("call")?);
         let (view, scratch) = view.set_mode(ChunkMode::Text).call::<(Table, Table)>(parts)?;
@@ -3486,6 +3488,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     )?;
 
     let this = Arc::clone(shared);
+    raw.set("list", located(lua, move |lua, of: Value| pane_source::list(lua, &this, &of))?)?;
+
+    let this = Arc::clone(shared);
     let loaded = lua.create_table()?;
     raw.set(
         "require",
@@ -3502,6 +3507,11 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     return Err(wrong(format!("module `{name}` requires itself")));
                 }
                 already => return Ok(already),
+            }
+            if name == pane_ui::MODULE {
+                let ui = pane_ui::module(lua, &this)?;
+                loaded.raw_set(name.as_str(), &ui)?;
+                return Ok(Value::Table(ui));
             }
             let (path, text) = this.source.module(&name).map_err(wrong)?;
             loaded.raw_set(name.as_str(), false)?;

@@ -25,7 +25,7 @@ mod source;
 mod text;
 
 pub use bindings::{Bindings, Bound};
-pub use board::{Board, Outcome, RowsInput, Wanted};
+pub use board::{Board, Outcome, RowsInput, Wanted, check_command};
 pub use files::{EntryName, Search, line_text};
 pub use frame::{Cursor, Frame, FrameRow, Height, Listed, Part, Size};
 pub use layout::{Clusters, Laid, LaidRow, Placed, Under, one_cell_each};

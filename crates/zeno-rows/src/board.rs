@@ -130,6 +130,24 @@ impl Move {
     ];
 }
 
+/// Refuses a command that no list has. Which lists there are is known once the type has drawn.
+pub fn check_command(command: &str) -> Result<(), String> {
+    read_command(command).map(drop)
+}
+
+fn read_command(command: &str) -> Result<(Option<&str>, Move), String> {
+    let (id, verb) = match command.split_once('.') {
+        Some((id, verb)) => (Some(id), verb),
+        None => (None, command),
+    };
+    let found = Move::ALL.iter().find(|(_, name, _)| *name == verb);
+    let step = found.map(|(step, ..)| *step).ok_or_else(|| {
+        let known = Move::ALL.map(|(_, name, _)| name).join(", ");
+        format!("a list has no command `{verb}`, only {known}")
+    })?;
+    Ok((id, step))
+}
+
 impl Board {
     pub fn new(size: Size, clusters: Clusters) -> Board {
         Board {
@@ -159,6 +177,12 @@ impl Board {
         }
         self.give_keys(id);
         Ok(())
+    }
+
+    /// Lets the next [`Board::set_pieces`] choose who has the keys.
+    pub fn clear_focus(&mut self) {
+        self.focus = None;
+        self.filtering = false;
     }
 
     fn give_keys(&mut self, id: &str) {
@@ -242,15 +266,8 @@ impl Board {
 
     /// Runs a command: `down` for the list that has the keys, `files.down` for a list by its id.
     pub fn command(&mut self, command: &str, fields: &mut JsonMap) -> Result<(), String> {
-        let (id, verb) = match command.split_once('.') {
-            Some((id, verb)) => (Some(id), verb),
-            None => (None, command),
-        };
-        let Some((step, ..)) = Move::ALL.iter().find(|(_, name, _)| *name == verb) else {
-            let known = Move::ALL.map(|(_, name, _)| name).join(", ");
-            return Err(format!("a list has no command `{verb}`, only {known}"));
-        };
-        self.go(id, *step, fields)
+        let (id, step) = read_command(command)?;
+        self.go(id, step, fields)
     }
 
     /// Moves the list `id`, or the one that has the keys, or else the first.

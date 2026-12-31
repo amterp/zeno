@@ -58,6 +58,7 @@ const FUNCTIONS: &[Item] = items![
     V14 "zeno.fs.open_list" "(file)" "In a pane, a list of a directory's entries for the pane to show, directories first and then by name. It returns at once and loads on the file's machine. A directory of this machine is kept up to date. An item's key is its `file`.";
     V14 "zeno.fs.open_lines" "(file, [opts])" "In a pane, a list of a file's lines for the pane to show, read as they are needed. `follow = true` adds lines as a file of this machine grows. An item's key is the line's number.";
     V14 "zeno.fs.parent" "(file)" "The directory above a file, on the same machine, or nil at the root. Reads no disk.";
+    V14 "zeno.list" "([{ key, text, max_items }])" "In a pane, a list for the pane to show whose items the type gives it. `key` names the part of an item that tells it from the others, and without one items are numbered from 1 as they arrive. `text` names the part that a filter searches, which is otherwise the key. Past `max_items` the oldest go.";
     V09 "zeno.json" "" "Turn Lua values into JSON text and back, by the rules that carry records and events.";
     V09 "zeno.json.encode" "(value)" "Return JSON text for a value. A table with only a sequence is an array, `zeno.array({})` an empty one, and any other table an object with string keys; an empty table is `{}`. `nil` and `zeno.null` are `null`, and object keys come out sorted. Raises for a function, a table nested more than 32 deep or holding itself, a table mixing a sequence with named keys, NaN or infinity, text that is not UTF-8, or more than 100000 values or 4 MiB of text.";
     V09 "zeno.json.decode" "(text)" "Parse JSON text. Returns the value, or nil and a reason naming the line and column; text nested more than 128 deep is refused that way too. Arrays come back marked with `zeno.array`. A number written without a fraction or exponent and within the signed 64-bit range comes back an integer, and any other a float. It decodes `null` in an array as `zeno.null` and in an object as an absent key, and a document that is only `null` as `zeno.null`. Raises when text is not a string, or when what it holds passes the plugin's memory limit.";
@@ -296,7 +297,7 @@ const PANE_METHODS: &[Item] = items![
 
 /// What the file of a pane type returns.
 const PANE_TYPE: &[Item] = items![
-    V14 "content" "string" "What the pane holds. Only `shell` is taken so far. Required.";
+    V14 "content" "string" "What the pane holds. `shell` is a terminal, and `rows` what `draw` returns. Required.";
     V14 "title" "function(view)" "Returns the pane's title. It may read `view` and change nothing.";
     V14 "args" "table" "What the pane is made with, by name: a type's name, or a table that declares it as a command's parameter is declared.";
     V14 "run" "string or function(args)" "The first command of the pane's shell. A command the caller gives replaces it, and neither runs again when a pane is brought back.";
@@ -306,7 +307,36 @@ const PANE_TYPE: &[Item] = items![
     V14 "resized" "function(view)" "Runs once `view.size` has a new value, and not for the size at `open`. Of several in a row only the newest counts.";
     V14 "methods" "table" "What others may call, by name: `{ args, run = function(view, args) }`. `run` may wait, and returns plain data of at most 64 KiB.";
     V14 "events" "table" "What the pane sends with `view:emit`, by name, each with the fields of its value.";
-    V14 "keys" "table of function(view)" "By chord, what runs when it is pressed in the pane.";
+    V14 "keys" "table of function(view) or string" "By chord, what runs when it is pressed in the pane. In a pane that holds rows also a list's command, `down` for the list that has the keys or `files.down` for one by its id: `down`, `up`, `top`, `bottom`, `page_down`, `page_up`, `half_page_down` or `half_page_up`.";
+    V14 "draw" "function(view)" "Returns a list of the pane's pieces from the top, skipping nil and false. Runs after every other function of the type and when a list has something new. It may read `view` and change only `view.scratch`. Required with `rows`, and refused without.";
+];
+
+/// `local ui = require("zeno.ui")`.
+const UI: &[Item] = items![
+    V14 "ui.line" "(row)" "One row: a list of parts, each a table with its text first and any of `fg`, `bg`, `bold`, `dim`, `link` and `file`, such as `{ { \"M \", fg = \"yellow\" }, { path } }`. A color is one of the theme's, such as `red` or `bright_red`, or `#a42e80`. The row also takes `right`, a list of parts at the right edge, and `file` and `link` for all of it. A part that is nil or false is empty.";
+    V14 "ui.input" "(options)" "One line of text that a person edits. Options are `id`, `field`, the name of a `string` field, `prompt`, text or a list of parts, `submit`, a `function(view, text)` for Return, and `cancel`, a `function(view)` for Esc.";
+    V14 "ui.list" "(options)" "A row for each item of a list.";
+];
+
+const UI_LIST: &[Item] = items![
+    V14 "id" "string" "A name of its own in the pane. Required.";
+    V14 "source" "list" "What `zeno.list`, `zeno.fs.open_list` or `zeno.fs.open_lines` returned. Required.";
+    V14 "row" "function(item)" "Returns the row of an item, as `ui.line` takes it. Runs for the items on screen, and changes nothing. Required.";
+    V14 "selected" "string" "The field that holds the key of the selected item. It is `optional` or has a `default`. Without it the list only scrolls.";
+    V14 "filter" "string" "The `string` field that `/` edits, and that the items shown match.";
+    V14 "top" "string" "The field that holds the key of the first item on screen.";
+    V14 "follow" "string" "The `bool` field that keeps the list at its end while it is true.";
+    V14 "height" "integer" "How many rows the list has. Lists without one share what is left.";
+    V14 "wrap" "boolean" "Wrap long rows. Refused with `columns`.";
+    V14 "columns" "list" "One table for each part of a row: `width` in cells, or `min` for one that shares what is left; `drop`, to go in that order when there is no room, 1 first; `align`, `left` or `right`; and `cut`, `end` or `start`, for the side that text too long for it loses.";
+    V14 "empty" "string" "What the list says when it has no items.";
+];
+
+/// What `zeno.list`, `zeno.fs.open_list` and `zeno.fs.open_lines` return.
+const SOURCE: &[Item] = items![
+    V14 "source:get" "(key)" "Return the item with this key, or nil. Never waits: in a list of files it looks among the items that the pane holds now, which are those around the screen.";
+    V14 "source:set" "(items)" "Have a `zeno.list` hold these items and no others. Items that are there again keep their place on screen. Refused when two have one key.";
+    V14 "source:append" "(items)" "Add items at the end of a `zeno.list`.";
 ];
 
 /// `view`, the first argument of a pane type's functions.
@@ -897,6 +927,9 @@ pub fn render() -> String {
     table(&mut out, "Pane methods (Lua)", PANE_METHODS, "pane:");
     fields_table(&mut out, "Pane type", PANE_TYPE);
     table(&mut out, "In a pane type's functions", VIEW, "");
+    table(&mut out, "Pieces of a pane that holds rows (`local ui = require(\"zeno.ui\")`)", UI, "");
+    fields_table(&mut out, "`ui.list` options", UI_LIST);
+    table(&mut out, "Lists that a pane shows", SOURCE, "");
     fields_table(&mut out, "Common intent options", GUARDS);
     for verb in VERBS {
         if verb.options.is_empty() {
@@ -1014,6 +1047,14 @@ mod tests {
         assert!(!registered.is_empty());
         let methods = VIEW.iter().filter_map(|row| row.name.strip_prefix("view:")).collect();
         assert_eq!(registered, methods);
+        let added = |text: &'static str, before: &'static str| -> Vec<&str> {
+            let lines = text.lines().filter_map(move |line| line.trim().strip_prefix(before));
+            lines.filter_map(|rest| Some(rest.split_once('"')?.0)).collect()
+        };
+        let made = added(include_str!("pane_ui.rs"), "add(\"");
+        assert_eq!(made, ["line", "input", "list"]);
+        let described = UI.iter().filter_map(|row| row.name.strip_prefix("ui."));
+        assert_eq!(made, described.collect::<Vec<_>>());
     }
 
     fn table_fields(reference: &str, record: &str) -> BTreeSet<String> {

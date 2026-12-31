@@ -143,12 +143,18 @@ fn the_types_of_a_plugin_that_does_not_run_say_so() {
 #[test]
 fn a_mistake_in_a_type_is_named() {
     let shell = |rest: &str| format!("return {{ content = 'shell', {rest} }}");
+    let rows = |rest: &str| format!("return {{ content = 'rows', draw = print, {rest} }}");
     for (text, said) in [
         ("return 1".to_string(), "returns the type's table, and this one returned a"),
         ("return {}".to_string(), "`content` says what the type's panes hold"),
         ("return { content = 'grid' }".to_string(), "and is \"grid\""),
         ("return { content = 'conversation' }".to_string(), "and is \"conversation\""),
-        ("return { content = 'rows' }".to_string(), "no pane types that hold rows yet"),
+        ("return { content = 'rows' }".to_string(), "has a function `draw`"),
+        (rows("run = 'top'"), "a type that holds rows has none"),
+        (rows("keys = { j = 'dwon' }"), "a list has no command `dwon`, only down, up"),
+        (rows("keys = { j = 3 }"), "`keys[\"j\"]` is a function or a list's command"),
+        (rows("keys = { ['cmd+jj'] = print }"), "`jj` is not a key"),
+        (rows("titel = print"), "Did you mean `title`?"),
         ("return { content = 'web' }".to_string(), "no pane types that hold web yet"),
         (shell("draw = function() end"), "`draw` gives rows"),
         (shell("opened = print"), "the type has `opened`, and it takes only"),

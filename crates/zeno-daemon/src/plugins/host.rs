@@ -335,6 +335,10 @@ impl Host for DaemonHost {
         }
     }
 
+    fn clusters(&self) -> zeno_rows::Clusters {
+        zeno_vt::clusters
+    }
+
     fn pause_panes(&self, panes: &[String]) {
         if panes.is_empty() {
             return;

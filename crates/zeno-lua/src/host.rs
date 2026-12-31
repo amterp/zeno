@@ -278,6 +278,10 @@ pub trait Host: Send + Sync {
         Box::new(())
     }
 
+    /// How many cells text takes on the screen that shows a pane's rows.
+    fn clusters(&self) -> zeno_rows::Clusters {
+        zeno_rows::one_cell_each
+    }
     /// Opens a list of files for the state `asker`, on the machine of `file`, and returns at once.
     /// `wake` is called when the list has something newer to show, on a thread that must not be
     /// kept, and never from inside a call of the list. The list ends with the state, or once

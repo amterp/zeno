@@ -11,6 +11,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::input::Chord;
 use zeno_core::pane_type::Content;
+use zeno_rows::{Bindings, Bound, check_command};
 
 use crate::command::{Param, ParamType, valid_name};
 use crate::convert::{lua_to_json, map_to_lua};
@@ -19,13 +20,14 @@ use crate::declaration::{Declaration, Event, Method};
 use crate::duration;
 use crate::host::{Json, JsonMap, PluginId};
 use crate::loader::PluginSource;
+use crate::pane_ui::{named, refuse_unknown};
 use crate::plugin::{self, HandlerWorld, Phase, Role, Shared, located};
 use crate::runtime::describe;
 
 /// What a type's table may hold.
-pub(crate) const TAKES: [&str; 11] = [
+pub(crate) const TAKES: [&str; 12] = [
     "content", "title", "args", "run", "fields", "open", "changed", "resized", "methods", "events",
-    "keys",
+    "keys", "draw",
 ];
 
 /// What Lua may ask of Zeno while a type's file runs. The file runs again for each pane and once
@@ -81,6 +83,10 @@ pub(crate) struct Functions {
     pub(crate) methods: BTreeMap<String, Function>,
     /// By the chord as the file spells it.
     pub(crate) keys: BTreeMap<String, Function>,
+    /// In a type that holds rows, what each of its keys does, a function of `keys` or a command.
+    pub(crate) bindings: Bindings,
+    /// A type that holds rows has one, and no other does.
+    pub(crate) draw: Option<Function>,
 }
 
 impl Functions {
@@ -91,6 +97,7 @@ impl Functions {
             && self.resized.is_none()
             && self.methods.is_empty()
             && self.keys.is_empty()
+            && self.draw.is_none()
     }
 }
 
@@ -244,17 +251,29 @@ fn read(lua: &Lua, source: &PluginSource, path: &str) -> Result<TypeTable, Strin
 
 fn take_apart(table: &Table) -> Result<TypeTable, String> {
     let mut given = entries(table, "the type")?;
-    if given.contains_key("draw") {
-        return Err("`draw` gives rows, and this version has no pane types that hold rows".into());
-    }
     refuse_unknown(&given, &TAKES, "the type")?;
     let content = content_of(given.remove("content"))?;
     let mut functions = Functions {
         title: function(given.remove("title"), "`title`")?,
         open: function(given.remove("open"), "`open`")?,
         resized: function(given.remove("resized"), "`resized`")?,
+        draw: function(given.remove("draw"), "`draw`")?,
         ..Functions::default()
     };
+    let holds_rows = content == Content::Rows;
+    if holds_rows && functions.draw.is_none() {
+        return Err("a type that holds rows has a function `draw`, which returns them".into());
+    }
+    if !holds_rows && functions.draw.is_some() {
+        return Err(
+            "`draw` gives rows, and only a type with `content = \"rows\"` holds them".into()
+        );
+    }
+    if holds_rows && given.contains_key("run") {
+        return Err(
+            "`run` is the first command of a shell, and a type that holds rows has none".into()
+        );
+    }
     let run = match given.remove("run") {
         None => None,
         Some(Value::String(line)) => {
@@ -301,8 +320,25 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
         }
         events.push(Event { fields: params(Some(spec), &format!("events.{name}"))?, name });
     }
+    let keys = table_entries(given.remove("keys"), "`keys`")?;
+    let names = keys.keys().cloned().collect();
+    if holds_rows {
+        bind(keys, &mut functions)?;
+    } else {
+        functions.keys = key_functions(keys)?;
+    }
+    Ok(TypeTable {
+        declaration: Declaration { content, args, fields, methods, events, keys: names },
+        functions,
+        run,
+    })
+}
+
+/// The keys of a type whose panes hold no rows.
+fn key_functions(keys: BTreeMap<String, Value>) -> Result<BTreeMap<String, Function>, String> {
     let mut chords = BTreeSet::new();
-    for (key, run) in table_entries(given.remove("keys"), "`keys`")? {
+    let mut functions = BTreeMap::new();
+    for (key, run) in keys {
         let chord = Chord::parse(&key).map_err(|wrong| format!("`keys[\"{key}\"]`: {wrong}"))?;
         if !chords.insert(chord) {
             return Err(format!("`keys[\"{key}\"]` is there under another spelling too"));
@@ -313,14 +349,43 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
                  lists: give it a function"
             ));
         }
-        functions.keys.insert(key.clone(), function_of(&run, &format!("`keys[\"{key}\"]`"))?);
+        let function = function_of(&run, &format!("`keys[\"{key}\"]`"))?;
+        functions.insert(key, function);
     }
-    let keys = functions.keys.keys().cloned().collect();
-    Ok(TypeTable {
-        declaration: Declaration { content, args, fields, methods, events, keys },
-        functions,
-        run,
-    })
+    Ok(functions)
+}
+
+/// The keys of a type that holds rows: each runs a function, or stands for a list's command.
+fn bind(keys: BTreeMap<String, Value>, functions: &mut Functions) -> Result<(), String> {
+    let mut bound = Vec::new();
+    for (key, does) in keys {
+        let what = format!("`keys[\"{key}\"]`");
+        let does = match does {
+            Value::Function(function) => {
+                functions.keys.insert(key.clone(), function);
+                Bound::Function
+            }
+            Value::String(command) => {
+                let command = command.to_string_lossy();
+                check_command(&command).map_err(|wrong| format!("{what}: {wrong}"))?;
+                Bound::Command(command)
+            }
+            other => {
+                return Err(format!(
+                    "{what} is a function or a list's command, such as \"down\" or \"files.down\", \
+                     and was given {}",
+                    named(&other)
+                ));
+            }
+        };
+        bound.push((key, does));
+    }
+    let (bindings, refused) = Bindings::read(bound);
+    if let Some(wrong) = refused.first() {
+        return Err(format!("`keys`: {wrong}"));
+    }
+    functions.bindings = bindings;
+    Ok(())
 }
 
 /// The one place that says which contents a type in Lua may have.
@@ -329,9 +394,10 @@ fn content_of(given: Option<Value>) -> Result<Content, String> {
     let Some(Value::String(word)) = given else { return Err(wanted.to_string()) };
     let word = word.to_string_lossy();
     match Content::parse(&word) {
-        Some(Content::Shell) => Ok(Content::Shell),
-        Some(Content::Rows | Content::Web) => Err(format!(
-            "this version has no pane types that hold {word} yet: `content` can be \"shell\""
+        Some(content @ (Content::Shell | Content::Rows)) => Ok(content),
+        Some(Content::Web) => Err(format!(
+            "this version has no pane types that hold {word} yet: `content` can be \"shell\" or \
+             \"rows\""
         )),
         Some(Content::Conversation) | None => Err(format!("{wanted}, and is {word:?}")),
     }
@@ -457,19 +523,6 @@ fn table_entries(given: Option<Value>, what: &str) -> Result<BTreeMap<String, Va
     }
 }
 
-fn refuse_unknown(
-    given: &BTreeMap<String, Value>,
-    known: &[&str],
-    what: &str,
-) -> Result<(), String> {
-    match given.keys().find(|key| !known.contains(&key.as_str())) {
-        Some(unknown) => {
-            Err(format!("{what} has `{unknown}`, and it takes only {}", known.join(", ")))
-        }
-        None => Ok(()),
-    }
-}
-
 fn function(given: Option<Value>, what: &str) -> Result<Option<Function>, String> {
     given.map(|given| function_of(&given, what)).transpose()
 }
@@ -478,13 +531,6 @@ fn function_of(given: &Value, what: &str) -> Result<Function, String> {
     match given {
         Value::Function(function) => Ok(function.clone()),
         other => Err(format!("{what} is a function, and was given {}", named(other))),
-    }
-}
-
-fn named(value: &Value) -> String {
-    match value {
-        Value::Nil => "nothing".to_string(),
-        other => format!("a {}", other.type_name()),
     }
 }
 
