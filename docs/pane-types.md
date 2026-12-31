@@ -179,6 +179,13 @@ arguments. On the command line a `file` is a path from the caller's directory, o
 `zeno cp`. The command asks the daemon what the type declares, turns such a word into the file it names,
 and sends that.
 
+**`title` says what to call the pane**, whatever it holds. It is a function of the view that changes
+nothing, and Zeno runs it after each handler. The title is one line, drawn beside the pane's callsign. A
+name that a person gave the pane is drawn in its place, and a pane with an agent keeps the agent's own
+title and directory. The pane keeps the last title while the type's code does not run, through a handoff
+and a restart of the daemon. The CLI, the API and Lua give it as `type_title`, apart from `title`, which
+is what the program in the pane calls itself.
+
 ### 4.1 Fields
 
 **`view.fields` is public and saved. `view.scratch` is neither.** The daemon answers other panes from

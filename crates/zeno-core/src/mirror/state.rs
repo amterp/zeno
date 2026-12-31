@@ -17,8 +17,8 @@ use crate::composition::workspace::Workspace;
 use crate::input::TypeKeys;
 use crate::link_rules::PluginLinkRules;
 use crate::mirror::backend::{
-    CLOSED_PANES_KEPT, ClosedPane, Health, LayoutNode, Pane, PaneId, PaneKind, PluginAction,
-    Progress, Snapshot, Tab, TabId,
+    CLOSED_PANES_KEPT, ClosedPane, Health, LayoutNode, Pane, PaneId, PluginAction, Progress,
+    Snapshot, Tab, TabId,
 };
 use crate::mirror::event::{BackendEvent, Change};
 use crate::mirror::ordered::Ordered;
@@ -706,7 +706,6 @@ fn label_change(before: &Pane, now: &Pane) -> Option<Change> {
     }
     if before.cwd != now.cwd
         || canvas_caption(before) != canvas_caption(now)
-        || (now.kind == PaneKind::Rows && before.title != now.title)
         || before.parent != now.parent
         || before.parent_closed != now.parent_closed
         || before.agent != now.agent

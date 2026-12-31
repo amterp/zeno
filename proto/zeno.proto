@@ -5449,9 +5449,9 @@ message RosterPane {
   // can draw it in a style of its own. Empty only on a daemon from before callsigns.
   string callsign = 15;
 
-  // What a row drawing `callsign` on its own puts after it: the name somebody gave the pane, or
-  // else its directory and harness - `label` with the callsign taken out. The whole label for a
-  // pane with no callsign.
+  // What a row drawing `callsign` on its own puts after it: the name somebody gave the pane, the
+  // title its type gives one that runs no agent, or else its directory and harness - `label` with
+  // the callsign taken out. The whole label for a pane with no callsign.
   string beside_callsign = 16;
 
   // The id of the pane that made this one as its helper (MIP-7), as its daemon says, or empty
@@ -5508,6 +5508,8 @@ message RosterPane {
   bool has_type_keys = 35;
   // Whether the pane's type can be started again, for the menu items that do it.
   bool type_restarts = 36;
+  // What the pane's type calls it, whether or not `beside_callsign` says so.
+  string type_title = 37;
 }
 
 message TypeNotice {

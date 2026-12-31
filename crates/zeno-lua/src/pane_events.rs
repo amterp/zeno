@@ -79,6 +79,7 @@ pub fn changed(before: &api::Pane, after: &api::Pane, owned: bool, at_ms: u64) -
     let now = api::json::message_json("zeno.api.Pane", after);
     let mut fields = fields_changed(&old, &now);
     fields.remove("title");
+    fields.remove("type_title");
     fields.remove("last_input_at_ms");
     if fields.is_empty() {
         return Vec::new();
@@ -178,7 +179,7 @@ mod tests {
             let after = after.transcode_to::<api::Pane>().unwrap();
             let events = changed(&before, &after, false, 42);
             let narrower = match field.name() {
-                "title" | "last_input_at_ms" => {
+                "title" | "type_title" | "last_input_at_ms" => {
                     assert!(events.is_empty(), "{field:?}: {events:?}");
                     continue;
                 }

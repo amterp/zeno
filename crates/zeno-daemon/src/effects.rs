@@ -170,6 +170,8 @@ pub(crate) enum Reported {
     AgentEnded(Option<crate::command_status::Exit>),
     ProgramStatus(Vec<proto::ProgramStatus>),
     Title(String),
+    /// What the pane's type calls it.
+    TypeTitle(String),
     /// What the pane's type says in the header of a pane that has no row for it.
     TypeNotice(Option<proto::TypeNotice>),
     Cwd(PathBuf),

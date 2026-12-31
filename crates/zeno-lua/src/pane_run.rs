@@ -961,9 +961,11 @@ impl Instance {
         Ok(())
     }
 
+    /// What the pane is to be called, which is empty for a type with nothing to call it. None when
+    /// the function that says it is off, and the pane keeps the title it has.
     fn work_out_title(&mut self, ran: &mut Vec<Handler>) -> Result<Option<String>, AtFault> {
         let Some(run) = &self.pane else { return Ok(None) };
-        let Some(function) = run.functions.title.clone() else { return Ok(None) };
+        let Some(function) = run.functions.title.clone() else { return Ok(Some(String::new())) };
         let handler = Handler::of_pane("title".to_string(), Some(&function));
         if self.is_off(&handler) {
             return Ok(None);
@@ -973,7 +975,7 @@ impl Instance {
         let said = self.run_step(&handler, None, || function.call(view));
         pane.held().only_reads = false;
         let title = match said.map(|values| values.into_iter().next()) {
-            Ok(None | Some(Value::Nil)) => None,
+            Ok(None | Some(Value::Nil)) => Some(String::new()),
             Ok(Some(Value::String(title))) => Some(title.to_string_lossy()),
             Ok(Some(other)) => {
                 let error =

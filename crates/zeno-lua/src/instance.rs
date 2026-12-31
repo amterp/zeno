@@ -601,6 +601,7 @@ impl LinkedBatch {
                 && live.reopened_after == pane.record.reopened_after
             {
                 pane.record.title.clone_from(&live.title);
+                pane.record.type_title.clone_from(&live.type_title);
                 pane.record.last_input_at_ms = live.last_input_at_ms;
             }
             world.panes[position] = Arc::new(pane);

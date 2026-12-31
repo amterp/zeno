@@ -4614,6 +4614,9 @@ message Pane {
   // nothing does, a client sends each key without asking an input method first, so that `j` moves
   // in a list whatever language the person writes.
   bool takes_text = 71;
+  // Since 1.32. What the pane's type calls the pane, kept while its code does not run. `title` is
+  // only what the program in the pane says.
+  string type_title = 73;
 }
 
 // Since 1.32.

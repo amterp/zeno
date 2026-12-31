@@ -63,6 +63,7 @@ fn turn_ended(pane: &str, agent: Option<&str>, waiting: bool) {
 fn set_reported_field(record: &mut proto::Pane, what: Reported) -> Result<bool, Reported> {
     match what {
         Reported::Title(title) => Ok(replaced(&mut record.title, title)),
+        Reported::TypeTitle(title) => Ok(replaced(&mut record.type_title, title)),
         Reported::TypeNotice(notice) => Ok(replaced(&mut record.type_notice, notice)),
         Reported::Cwd(directory) => {
             let directory = directory.display().to_string();
@@ -1310,6 +1311,7 @@ impl Session {
         match what {
             // Applied above; and a settle is answered by the publisher, never applied here.
             Reported::Title(_)
+            | Reported::TypeTitle(_)
             | Reported::TypeNotice(_)
             | Reported::Cwd(_)
             | Reported::ShiftCapture(_)

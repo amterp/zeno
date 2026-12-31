@@ -2212,6 +2212,7 @@ fn with_pane(
     let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
     row["type"] = json!(said(&pane.r#type));
     row["type_source"] = json!(said(&pane.type_source));
+    row["type_title"] = json!(said(&pane.type_title));
     row["content"] = match &pane.kind {
         Some(Kind::Terminal(_)) => Content::Shell.as_str().into(),
         Some(Kind::Rows(_)) => Content::Rows.as_str().into(),
@@ -3002,8 +3003,12 @@ mod tests {
     #[test]
     fn a_pane_of_rows_is_listed_as_rows_where_a_state_would_be() {
         let kind = Some(zeno_proto::roster_pane::Kind::Rows(zeno_proto::Rows {}));
-        let pane = zeno_proto::RosterPane { pane_id: "p1".into(), kind, ..Default::default() };
+        let mut pane = zeno_proto::RosterPane { pane_id: "p1".into(), kind, ..Default::default() };
         assert_eq!(pane_state(Some(&pane), None), "rows");
+        let title = |pane: &_| with_pane(serde_json::json!({}), pane, None)["type_title"].clone();
+        assert!(title(&pane).is_null());
+        pane.type_title = "Files".into();
+        assert_eq!(title(&pane), "Files");
     }
 
     #[test]

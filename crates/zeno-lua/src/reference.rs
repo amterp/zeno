@@ -489,6 +489,7 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
     ("Pane.parent", V03),
     ("Pane.type", V14),
     ("Pane.type_source", V14),
+    ("Pane.type_title", V14),
     ("Pane.content", V14),
     ("Pane.body", V14),
     ("Pane.rows", V14),

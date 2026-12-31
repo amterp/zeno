@@ -410,6 +410,7 @@ fn type_facts(record: &mut proto::Pane) -> TypeFacts {
             .take()
             .map(|notice| TypeNotice { text: notice.text, fault: notice.fault }),
         restarts: record.type_restarts,
+        title: std::mem::take(&mut record.type_title),
     }
 }
 

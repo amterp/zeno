@@ -406,6 +406,7 @@ fn roster_pane(pane: &RosterPane, tab_press: u32, pane_press: u32) -> proto::Ros
             .as_ref()
             .map(|notice| proto::TypeNotice { text: notice.text.clone(), fault: notice.fault }),
         type_restarts: pane.type_restarts,
+        type_title: pane.type_title.clone().unwrap_or_default(),
     }
 }
 

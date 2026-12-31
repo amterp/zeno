@@ -68,7 +68,9 @@ impl Sink for Shown {
         if let Some(focus) = update.focus {
             held.focus = Some(focus).filter(|focus| !focus.is_empty());
         }
-        held.title = update.title.or(held.title.take());
+        if let Some(title) = update.title {
+            held.title = Some(title).filter(|title| !title.is_empty());
+        }
         held.notice = update.notice.or(held.notice.take());
         held.ended.extend(update.answers.into_iter().map(|answer| (answer.id, answer.end)));
         held.events.extend(

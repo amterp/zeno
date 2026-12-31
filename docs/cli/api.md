@@ -721,7 +721,7 @@ an SSH machine, refuses it as NEEDS_WINDOW too. Welcome advertises `workspace.sc
 directory, harness, the agent's state and since when, what the agent reports of itself, its parent
 and whether it is hidden or quiet. An event when a pane appears, when anything a client reads of
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
-The feed carries pane records. A title change arrives with the next pane update.
+The feed carries pane records. A change of `title` or `type_title` arrives with the next pane update.
 
 Since 0.18, `PaneTypeEvent` says what the type of a pane tells of: an event that the type declares,
 with its value, or the name of a field that changed. `revision` is the pane's as it was then. When a
@@ -730,7 +730,8 @@ field changes several times in quick succession, one event may stand for all of 
 Since 0.18, `Pane.type` names the pane's type: `terminal`, `canvas` or `conversation`, which Zeno
 ships, or a plugin's name and the type's, such as `files.browser`. `type_source` says where the type
 came from. `content` says what the pane holds: a shell, rows its type draws, a web page or document,
-or a conversation. A type can be built on any content, so read `content` to learn what a pane takes,
+or a conversation. `type_title` is what the type calls the pane, where `title` is what the program in
+the pane calls itself. A type can be built on any content, so read `content` to learn what a pane takes,
 and `type` to find the panes of one type. The oneof `body` holds the detail of a canvas or a
 conversation. A reader lists a pane whose content it does not know and refuses terminal commands for
 it. These replaced the oneof `kind`, and a client from before 0.18 is refused.

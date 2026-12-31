@@ -35,6 +35,7 @@ use crate::pane_history::{Happened, History, Look};
 use crate::pane_screen::PaneScreen;
 use crate::pane_types::TypeIdentity;
 use crate::persist::{self, Persister};
+use crate::program_status::display_text;
 use crate::pty::Grid;
 use crate::rows::Drawing;
 use crate::rows_input::{self, Over, Queue};
@@ -110,6 +111,7 @@ pub(crate) struct View {
 struct Held {
     fields: JsonMap,
     focus: Option<String>,
+    title: String,
     history: History,
     /// The pane's grid, of a pane that is on one.
     size: Option<Size>,
@@ -214,7 +216,7 @@ fn tell_latest(held: &mut Held) {
 impl View {
     /// A view with no code running yet.
     pub(crate) fn new(of: ViewOf) -> Arc<View> {
-        let persist::PaneType { identity, args, fields, focus } = of.saved;
+        let persist::PaneType { identity, args, fields, focus, title } = of.saved;
         let size = of.screen.as_ref().map(|screen| screen.grid().into());
         Arc::new(View {
             pane: of.pane,
@@ -228,6 +230,7 @@ impl View {
             held: Mutex::new(Held {
                 fields,
                 focus,
+                title,
                 size,
                 history: History::new(),
                 drawing: Drawing::of_daemon(of.daemon),
@@ -263,6 +266,7 @@ impl View {
             args: self.args.clone(),
             fields: held.fields.clone(),
             focus: held.focus.clone(),
+            title: held.title.clone(),
         }
     }
 
@@ -287,6 +291,9 @@ impl View {
             Ok(None) => {
                 let mut held = self.held();
                 held.waiting = None;
+                if self.call_pane(&mut held, "") {
+                    self.persister.changed();
+                }
                 self.say(&mut held);
                 return Ok(());
             }
@@ -651,6 +658,7 @@ impl View {
         let revision = held.history.revision();
         held.history.fields_changed(&before, &JsonMap::new());
         held.focus = None;
+        self.call_pane(held, "");
         if held.history.revision() != revision {
             self.reports.send(self.serial, Reported::TypeNews);
         }
@@ -693,9 +701,8 @@ impl View {
             self.say(&mut held);
         }
         self.tell_takes_text(&mut held);
-        // Under the lock, so that the titles of two updates arrive in the order they were applied.
         if let Some(title) = title {
-            self.reports.send(self.serial, Reported::Title(title));
+            changed |= self.call_pane(&mut held, &title);
         }
         if changed {
             self.persister.changed();
@@ -711,6 +718,16 @@ impl View {
             self.answer(&mut held, answer);
         }
         true
+    }
+
+    /// Gives the pane the title its type has for it, and says whether that is another. Under the
+    /// lock, so that two titles arrive in the order they were given.
+    fn call_pane(&self, held: &mut Held, title: &str) -> bool {
+        let title = display_text(title);
+        let changed = title != held.title;
+        held.title.clone_from(&title);
+        self.reports.send(self.serial, Reported::TypeTitle(title));
+        changed
     }
 
     fn emit(&self, held: &mut Held, event: Emitted) {
@@ -955,6 +972,7 @@ mod tests {
                 args: JsonMap::new(),
                 fields: JsonMap::new(),
                 focus: None,
+                title: String::new(),
             },
             screen,
             persister: Persister::new("/nonexistent/state.json".into(), true),
@@ -1196,6 +1214,7 @@ mod key_tests {
                     args: JsonMap::new(),
                     fields: JsonMap::from_iter([("draft".to_string(), json!("kept"))]),
                     focus: Some("editor".to_string()),
+                    title: "Draft".to_string(),
                 },
                 screen: None,
                 persister: Persister::new(PathBuf::from("/nonexistent/state.json"), true),
@@ -1325,14 +1344,27 @@ mod key_tests {
         assert_eq!(refused, Err("It does not start.".to_string()));
         assert_eq!(shell.view.saved().fields["draft"], "kept");
         assert_eq!(shell.view.saved().focus.as_deref(), Some("editor"));
+        assert_eq!(shell.view.saved().title, "Draft");
 
         shell.start(true).unwrap();
         assert!(shell.view.saved().fields.is_empty());
+        assert_eq!(shell.view.saved().title, "");
         let told = shell.told();
         assert!(
             matches!(&told[0], Told::Open { fields, focus: None, .. } if fields.is_empty()),
             "{told:?}"
         );
+    }
+
+    #[test]
+    fn a_title_is_saved_as_one_line() {
+        let shell = Shell::new(16);
+        shell.start(false).unwrap();
+        assert_eq!(shell.view.saved().title, "Draft", "the code has not said another");
+        shell.code().update(Update { title: Some("Two\n\u{1b}lines".into()), ..Update::default() });
+        assert_eq!(shell.view.saved().title, "Twolines");
+        let last = shell.reports.try_iter().last().expect("the title was told nobody");
+        assert_eq!(last.what, Reported::TypeTitle("Twolines".into()));
     }
 
     #[test]

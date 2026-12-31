@@ -291,6 +291,8 @@ pub struct RosterPane {
     pub type_notice: Option<crate::pane_type::TypeNotice>,
     /// What the menu items that start its type again are shown on.
     pub type_restarts: bool,
+    /// What its type calls it, whether or not `beside_callsign` says so.
+    pub type_title: Option<String>,
 }
 
 fn roster_kind(pane: &Pane) -> PaneKind<crate::canvas::CanvasInfo> {
@@ -963,6 +965,7 @@ fn pane_row(daemon: &DaemonId, pane: &Pane, place_in_tab: usize, on_screen: bool
         has_type_keys: pane.type_facts.takes_all_keys || !pane.type_facts.keys.is_empty(),
         type_notice: pane.type_facts.notice.clone(),
         type_restarts: pane.type_facts.restarts,
+        type_title: type_title(pane).map(str::to_string),
     }
 }
 
@@ -1259,15 +1262,22 @@ fn label_with_callsign(pane: &Pane, beside: &str) -> Option<String> {
     Some(if beside.is_empty() { callsign.to_string() } else { format!("{callsign} · {beside}") })
 }
 
-/// What a row draws beside the callsign. An unnamed pane uses its canvas title, conversation
-/// group, the title its type gives its rows, or its terminal's directory and harness, according to
-/// its kind.
+/// What a row draws beside the callsign. An unnamed pane uses the title its type gives it, or else
+/// its canvas title, conversation group, or its terminal's directory and harness, according to its
+/// kind.
+///
+/// An agent's pane says its directory and harness whatever its type is, since those tell agents
+/// apart.
 ///
 /// The label is built from this, so the two cannot come to disagree about anything but the
 /// callsign.
 pub fn pane_beside_callsign(pane: &Pane) -> String {
     if let Some(name) = given_name(pane.name.as_deref()) {
         return name;
+    }
+    let harness = pane.agent.as_deref().filter(|agent| !agent.is_empty());
+    if let (Some(title), None) = (type_title(pane), harness) {
+        return title.to_string();
     }
     if let Some(canvas) = pane.kind.canvas() {
         return canvas.info.title.clone();
@@ -1276,9 +1286,8 @@ pub fn pane_beside_callsign(pane: &Pane) -> String {
         return group.group.clone();
     }
     if pane.kind == PaneKind::Rows {
-        return pane.title.as_deref().unwrap_or_default().trim().to_string();
+        return String::new();
     }
-    let harness = pane.agent.as_deref().filter(|agent| !agent.is_empty());
     // With no directory, a callsign is enough to point at the pane by, where the id it would fall
     // back to says nothing a reader can use.
     if pane_callsign(pane).is_some() && pane.cwd.trim_end_matches('/').is_empty() {
@@ -1289,6 +1298,10 @@ pub fn pane_beside_callsign(pane: &Pane) -> String {
         Some(agent) => format!("{directory} · {agent}"),
         None => directory.to_string(),
     }
+}
+
+fn type_title(pane: &Pane) -> Option<&str> {
+    Some(pane.type_facts.title.trim()).filter(|title| !title.is_empty())
 }
 
 /// A pane's callsign, if it has one.

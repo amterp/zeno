@@ -2160,6 +2160,29 @@ struct SidebarTests {
     #expect(row(isRows: false)?.shownIcon != nil)
   }
 
+  @Test("a shell says its type's title on its task line, and an agent its own")
+  func aShellSaysTheTitleOfItsType() {
+    func row(agent: String = "", givenName: String = "", subtitle: String = "")
+      -> SidebarModel.Row
+    {
+      let beside =
+        !givenName.isEmpty ? givenName : agent.isEmpty ? "3 failed" : "gallery · \(agent)"
+      let pane = Roster.Pane(
+        key: PaneKey(daemon: "local", pane: "p1"), label: "prism · \(beside)", subtitle: subtitle,
+        givenName: givenName, onScreen: true, agent: agent, callsign: "prism",
+        besideCallsign: beside, directory: "/src/gallery", typeTitle: "3 failed")
+      return SidebarModel.paneRow(
+        pane, in: "t1", agent: PaneAgent(state: "idle"), now: Date(), presses: (0, 1),
+        onScreen: true)
+    }
+    #expect(row().taskLine == "3 failed")
+    #expect(row().namedDirectory == "gallery", "the title took the directory's place")
+    #expect(row(givenName: "Tests").taskLine == "Tests")
+    #expect(row(agent: "claude", subtitle: "Fix the build").taskLine == "Fix the build")
+    #expect(row(agent: "claude").taskLine == "")
+    #expect(row(agent: "claude").namedDirectory == "")
+  }
+
   @Test("a canvas entry has no agent state, open or in a folded tab")
   @MainActor func aCanvasHasNoState() {
     let key = PaneKey(daemon: "local", pane: "p1")

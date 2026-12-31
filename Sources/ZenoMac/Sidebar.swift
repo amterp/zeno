@@ -62,8 +62,9 @@ public struct Roster: Equatable {
     /// Drawn in a style of its own at the front of the row.
     public let callsign: String
 
-    /// What the row draws after `callsign`: the given name, or the directory and harness. The
-    /// core takes the callsign out of `label` for it, so the callsign is drawn once.
+    /// What the row draws after `callsign`: the given name, the title of its type, or the directory
+    /// and harness. The core takes the callsign out of `label` for it, so the callsign is drawn
+    /// once.
     public let besideCallsign: String
 
     /// The directory the pane is in, whole, as its daemon reports it; empty when it has none.
@@ -107,6 +108,9 @@ public struct Roster: Equatable {
     /// Whether its type can be started again. What shows the two menu items that do it.
     public let typeRestarts: Bool
 
+    /// What its type calls it, empty when it gives it no title.
+    public let typeTitle: String
+
     public init(
       key: PaneKey, place: Int = 0, tabPress: Int = 0, press: Int = 0, label: String,
       subtitle: String = "", givenName: String = "", onScreen: Bool, compactable: Bool = false,
@@ -117,7 +121,8 @@ public struct Roster: Equatable {
       canvas: CanvasInfo? = nil,
       conversationBody: ConversationGroup? = nil, isRows: Bool = false, color: String = "",
       floatingMinimized: Bool? = nil, zoomSelected: Bool = false, showInSidebar: Bool = true,
-      hasTypeKeys: Bool = false, typeNotice: TypeNotice? = nil, typeRestarts: Bool = false
+      hasTypeKeys: Bool = false, typeNotice: TypeNotice? = nil, typeRestarts: Bool = false,
+      typeTitle: String = ""
     ) {
       self.key = key
       self.place = place
@@ -150,6 +155,7 @@ public struct Roster: Equatable {
       self.hasTypeKeys = hasTypeKeys
       self.typeNotice = typeNotice
       self.typeRestarts = typeRestarts
+      self.typeTitle = typeTitle
     }
   }
 
@@ -619,23 +625,27 @@ public enum SidebarModel {
       agent.map(SidebarModel.saysItCloses) == true ? "" : directoryName
     }
 
+    /// Whether the title its type gives it is what is beside its callsign.
+    public var isTitledByType = false
+
     /// `shownDirectory` as a pane's header draws it beside the label: only for a pane
-    /// somebody named. An unnamed pane's label is already its directory and harness, which the core
+    /// somebody named, or whose type gave it a title. Any other pane's label is already its directory and harness, which the core
     /// builds it from, so repeating it would say the same thing twice.
     ///
     /// Not a comparison of the two strings: the label says `a` for the home directory where
     /// `directoryName` says `~`, and what decides it is whether the core built the label from the
-    /// directory, which is whether the pane has a given name. The root is the exception: the core
+    /// directory, which is whether the pane has a given name or a title. The root is the exception: the core
     /// leaves it out of the label as it does a missing directory, so the header keeps it.
     public var namedDirectory: String {
-      givenName.isEmpty && directoryName != "/" ? "" : shownDirectory
+      givenName.isEmpty && !isTitledByType && directoryName != "/" ? "" : shownDirectory
     }
 
-    /// What the pane's harness titles its session, as the core passed it on: empty for most panes
-    /// (`pane_subtitle`, in `crates/zeno-core/src/roster.rs`).
+    /// What the pane's harness titles its session, as the core passed it on (`pane_subtitle`, in
+    /// `crates/zeno-core/src/roster.rs`), or what its type calls a shell with no agent. Empty for
+    /// most panes.
     public var title = ""
 
-    /// What an entry's task line says: the name somebody gave the pane, or else its harness's title
+    /// What an entry's task line says: the name somebody gave the pane, or else its title
     /// (Fencil `agent-list-rows`). The other of the two is in the hover text. A pane with no
     /// callsign already draws its name on line one, so its task line is the title.
     public var taskLine: String {
@@ -1000,7 +1010,9 @@ public enum SidebarModel {
       tier: Tier(state: stated?.displayState ?? ""),
       stateLine: secondLine(of: pane, title: pageTitle, agent: agent, now: now),
       hasAgent: pane.holdsAgent && (!pane.agent.isEmpty || agent.unreadable))
-    row.title = pane.subtitle
+    let isPlainShell = pane.holdsAgent && pane.agent.isEmpty
+    row.title = isPlainShell && pane.subtitle.isEmpty ? pane.typeTitle : pane.subtitle
+    row.isTitledByType = !pane.typeTitle.isEmpty && pane.besideCallsign == pane.typeTitle
     row.paneColor = pane.color
     row.zoomSelected = pane.zoomSelected
     row.typeNotice = pane.typeNotice
@@ -1027,7 +1039,9 @@ public enum SidebarModel {
     // A URL canvas nobody gave a title is called what its page calls itself, which only the
     // window showing the page knows.
     let title =
-      if !canvas.title.isEmpty {
+      if !pane.typeTitle.isEmpty {
+        pane.typeTitle
+      } else if !canvas.title.isEmpty {
         canvas.title
       } else if canvas.kind == .url {
         page ?? ""

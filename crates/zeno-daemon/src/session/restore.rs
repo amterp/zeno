@@ -401,6 +401,7 @@ impl Programless {
             title: title.unwrap_or_default(),
             kind,
             r#type: saved.type_record(),
+            type_title: saved.type_title(),
             plugin_settings: persist::plugin_settings_record(&saved.plugin_settings),
             ..proto::Pane::default()
         };
@@ -943,6 +944,7 @@ impl Session {
         let Restarted { cwd, program, started, resumed } = restarted;
         let program = &program;
         let RestoringPane { saved, terminal } = pane;
+        let type_title = saved.type_title();
         let name = saved.name;
         let started = match started {
             Ok(started) => started,
@@ -970,6 +972,7 @@ impl Session {
         let record = proto::Pane {
             pane: name.clone(),
             r#type: saved.typed.as_ref().map(|typed| typed.identity.record()),
+            type_title,
             quick_terminal: saved.quick_terminal,
             show_in_sidebar: saved.show_in_sidebar,
             window_float: saved.window_float.map(|float| proto::WindowFloat {

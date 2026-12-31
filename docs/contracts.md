@@ -137,6 +137,7 @@ uses the name, and a dash means it lacks the fact.
 | raises nothing for the person | `quiet` | | | | |
 | what it holds | `content`: `shell`, `rows`, `web` or `conversation`, with the detail under `canvas` or `conversation` | - | the enum `content` and the oneof `body` | the oneof `kind` | `content` |
 | its type | `type` and `type_source` | - | | the message `type` | |
+| what its type calls it | `type_title` | | | | |
 | state | `state` | | | computed, not a field | |
 | what the state was read from | `state_source`: `hook`, `screen`, `process`, `osc7501`, `link` | | no `link`; unreachable is unspecified | no `link` | no `osc7501`; key removed when unreachable |
 | when the state began | `state_since_ms` | `since_ms`, 0 for unknown | `since_ms` | | `since`, float seconds |

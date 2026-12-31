@@ -274,7 +274,8 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   place, so that one read is enough to act on: this is how a pane finds its own tab, since
   nothing in its environment says which one holds it.
 - `label` - what to call it to somebody who did not open it: the name somebody gave it, or
-  failing that its callsign, then its directory and the harness detected in it.
+  failing that its callsign, then its directory and the harness detected in it. A pane that runs
+  no agent has the title its type gives it in place of the directory.
 - `color` - the pane's assigned palette hue or lowercase `#rrggbb`, or `null` when unset.
 - `parent` - the id of the pane that made it as its helper (`zeno docs agents`, "An agent's
   helpers"). Absent for a pane nobody made as one. The parent may be on another machine, or
@@ -282,7 +283,8 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
   is held.
 - `type` - the name of the pane's type: `terminal`, `canvas` or `conversation`, or a plugin's name
   and the type's, such as `files.browser`. `type_source` says where the type came from: `builtin`,
-  `local`, `user`, or `package:` and the package's repository.
+  `local`, `user`, or `package:` and the package's repository. `type_title` is what the type calls
+  the pane, or `null`. It is in `label` too, unless somebody named the pane or an agent runs in it.
 - `content` - what the pane holds: `shell`, a program on the terminal grid; `rows`, drawn by the
   pane's type; `web`, a document or a page; or `conversation`. It is `null` when Zeno does not know,
   and such a pane refuses terminal commands. Read `content` to learn whether you can type into a

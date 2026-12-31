@@ -2287,6 +2287,8 @@ fn roster_tab(
                     kind: record.and_then(|record| roster_kind(record)),
                     r#type: made_with.as_ref().map(|held| held.name.clone()).unwrap_or_default(),
                     type_source: made_with.map(|held| held.source).unwrap_or_default(),
+                    type_title: record
+                        .map_or_else(String::new, |record| record.type_title.trim().to_string()),
                     floating: floating.iter().find(|(id, _)| *id == pane).map(|(_, float)| *float),
                     pane_id: pane,
                     ..zeno_proto::RosterPane::default()
@@ -2578,20 +2580,24 @@ fn label_of(pane: &daemon_proto::Pane) -> String {
     let given = pane.name.as_deref().map(str::trim).filter(|label| !label.is_empty());
     match (given, pane.callsign.as_deref().filter(|word| !word.is_empty())) {
         (Some(given), _) => given.to_string(),
-        (None, Some(word)) => match directory_name(&pane.directory) {
-            directory if directory.is_empty() => word.to_string(),
-            directory => format!("{word} · {directory}"),
+        (None, Some(word)) => match beside_callsign(pane) {
+            beside if beside.is_empty() => word.to_string(),
+            beside => format!("{word} · {beside}"),
         },
-        (None, None) => directory_name(&pane.directory),
+        (None, None) => beside_callsign(pane),
     }
 }
 
-/// What follows a pane's callsign on its row: the name somebody gave it, or its directory.
+/// What follows a pane's callsign on its row: the name somebody gave it, the title its type gives
+/// one that runs no agent, or its directory.
 fn beside_callsign(pane: &daemon_proto::Pane) -> String {
-    match pane.name.as_deref().map(str::trim).filter(|label| !label.is_empty()) {
-        Some(given) => given.to_string(),
-        None => directory_name(&pane.directory),
-    }
+    let titled = pane.harness.is_none().then_some(pane.type_title.as_str());
+    [pane.name.as_deref(), titled]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|said| !said.is_empty())
+        .map_or_else(|| directory_name(&pane.directory), str::to_string)
 }
 
 /// The last part of a directory, which is what a window calls a pane nobody named.
@@ -2957,6 +2963,24 @@ mod tests {
         let [listed] = &window.panes[..] else { panic!("{:?}", window.panes) };
         assert_eq!((listed.pane_id.as_str(), listed.state.as_str()), ("p1", "blocked"));
         assert_eq!(listed.asks.as_ref().unwrap().title, "Delete notes.md?");
+    }
+
+    #[test]
+    fn a_pane_is_labelled_by_its_name_then_the_title_of_its_type() {
+        let shell = daemon_proto::Pane {
+            callsign: Some("otter".to_string()),
+            directory: "/src/zeno".to_string(),
+            title: "zsh".to_string(),
+            type_title: "3 failed".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(label_of(&shell), "otter · 3 failed");
+        let agent = daemon_proto::Pane { harness: Some("claude".to_string()), ..shell.clone() };
+        assert_eq!(label_of(&agent), "otter · zeno");
+        let named = daemon_proto::Pane { name: Some("Tests".to_string()), ..shell.clone() };
+        assert_eq!(label_of(&named), "Tests");
+        let untitled = daemon_proto::Pane { type_title: String::new(), ..shell };
+        assert_eq!(label_of(&untitled), "otter · zeno");
     }
 
     /// A pane is made with no window only on this machine: a window knows which machine its

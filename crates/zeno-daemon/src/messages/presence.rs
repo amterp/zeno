@@ -172,7 +172,10 @@ impl Panes {
             let given = record.name.as_deref().map(str::trim).filter(|given| !given.is_empty());
             let given = given.map(str::to_string);
             let callsign = record.callsign.clone().filter(|callsign| !callsign.is_empty());
-            let title = Some(record.title.clone()).filter(|title| !title.trim().is_empty());
+            let title = [&record.type_title, &record.title]
+                .into_iter()
+                .find(|title| !title.trim().is_empty())
+                .cloned();
             let young = terminal.is_some_and(|terminal| {
                 !loaded || restarting || terminal.io.since_agent_started() < AGENT_TO_COME
             });

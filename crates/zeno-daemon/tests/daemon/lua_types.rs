@@ -88,7 +88,7 @@ fn counter(says: &str) -> String {
 }
 
 fn until_called(pane: &mut Listening, title: &str) {
-    let called = || record(&snapshot(&mut pane.control), "keys").title == title;
+    let called = || record(&snapshot(&mut pane.control), "keys").type_title == title;
     until(&format!("the pane to be called {title}"), called, ());
 }
 
@@ -129,6 +129,29 @@ fn a_shell_runs_the_lua_of_its_type_and_outlives_its_mistakes() {
 
     pane.press('b', proto::KeyAction::Press);
     pane.until_heard(b"b");
+
+    let untitled = "return { content = 'shell' }";
+    pushed(&mut control, with_types(&[("counter", untitled)]), &Value::Null);
+    until_called(&mut pane, "");
+}
+
+#[test]
+fn the_program_in_a_shell_and_its_type_each_have_a_title() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("counter", &counter("pressed"))]), &Value::Null);
+    make_of_type(&mut control, "p1", "user.counter");
+    let titles = |control: &mut Control| {
+        let snapshot = snapshot(control);
+        let record = record(&snapshot, "p1");
+        (record.title.clone(), record.type_title.clone())
+    };
+    daemon.type_into("p1", "printf '\\033]2;%s\\007' the-program; cat");
+    until(
+        "both titles",
+        || titles(&mut control) == ("the-program".to_string(), "pressed 0".to_string()),
+        || format!("{:?}", titles(&mut daemon.connect())),
+    );
 }
 
 /// It is the new code's to do, and not the copy's that makes way.
@@ -216,7 +239,7 @@ fn a_type_opens_a_pane_beside_its_own_and_knows_its_id_at_once() {
 
     pane.take("cmd+j");
     let opened = || {
-        let title = record(&snapshot(&mut pane.control), "keys").title.clone();
+        let title = record(&snapshot(&mut pane.control), "keys").type_title.clone();
         title.strip_suffix(" known").map(str::to_string)
     };
     let id = until_some("the pane to name the one it opened", opened);
@@ -305,7 +328,7 @@ fn a_load_works_on_the_files_of_another_machine_as_on_its_own() {
         Input::connect(ssh.near.socket_path())
             .send(name, Event::TypeKey(input_event::TypeKey { chord: "cmd+j".to_string() }));
         let expected = format!("a note, a note {name}, no such thing, {name} streams, 0");
-        let worked = || record(&snapshot(&mut control), name).title == expected;
+        let worked = || record(&snapshot(&mut control), name).type_title == expected;
         until(&format!("the work on the {name} machine"), worked, ());
     }
 }

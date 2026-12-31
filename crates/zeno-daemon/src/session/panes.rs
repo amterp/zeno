@@ -550,6 +550,7 @@ impl Session {
             args,
             fields: serde_json::Map::new(),
             focus: None,
+            title: String::new(),
         });
         Ok((typed, known.declaration.content, known.first_command.clone()))
     }
@@ -2162,7 +2163,11 @@ impl Session {
         around.extend(cwd.map(|cwd| cwd.display().to_string()));
         for pane in &self.panes {
             let record = &pane.record;
-            around.extend([record.directory.clone(), record.title.clone()]);
+            around.extend([
+                record.directory.clone(),
+                record.title.clone(),
+                record.type_title.clone(),
+            ]);
             around.extend(record.name.clone());
         }
         around.extend(self.tabs.iter().filter_map(|tab| tab.label.text.clone()));

@@ -33,7 +33,7 @@ fn refusal(control: &mut Control, create: Create) -> String {
 fn until_drawn(control: &mut Control, name: &str, shown: &str) {
     until_text(control, name, shown);
     let title = shown.split(',').next().unwrap();
-    let titled = |control: &mut Control| record(&snapshot(control), name).title == title;
+    let titled = |control: &mut Control| record(&snapshot(control), name).type_title == title;
     until("the pane's title", || titled(control), ());
 }
 
@@ -247,6 +247,7 @@ fn a_pane_whose_type_is_gone_says_so_and_keeps_what_it_saved() {
     let mut control = daemon.connect();
     until_restored(&mut control, 1);
     until_text(&mut control, "rows", "No plugin provides the pane type test.row.");
+    assert_eq!(record(&snapshot(&mut control), "rows").type_title, "hello");
     make(&mut control, create("p1", in_new_tab("t2")));
     until_saved(&daemon, "\"p1\"");
     stop(&mut daemon, &mut control);

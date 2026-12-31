@@ -86,7 +86,7 @@ impl Provided {
 
     fn until_titled(&self, pane: &str, title: &str) {
         let mut control = self.daemon.connect();
-        let titled = |control: &mut Control| record(&snapshot(control), pane).title.clone();
+        let titled = |control: &mut Control| record(&snapshot(control), pane).type_title.clone();
         until(
             &format!("{pane} to be called {title:?}"),
             || titled(&mut control) == title,

@@ -511,13 +511,13 @@ fn of_calls_that_only_follow_a_pane_the_last_one_runs() {
 
 /// Presses `chord` in a pane of `hears.opens`, and returns the id of the pane it opens.
 fn opens(pane: &mut Listening, chord: &str) -> String {
-    let title = |control: &mut Control| record(&snapshot(control), "keys").title.clone();
+    let title = |control: &mut Control| record(&snapshot(control), "keys").type_title.clone();
     let seen = std::cell::RefCell::new(String::new());
     let starts = || {
         let snapshot = snapshot(&mut pane.control);
         let record = record(&snapshot, "keys");
-        *seen.borrow_mut() = format!("{:?} {:?}", record.title, record.type_notice);
-        record.title == "none"
+        *seen.borrow_mut() = format!("{:?} {:?}", record.type_title, record.type_notice);
+        record.type_title == "none"
     };
     until("the type to start", starts, || seen.borrow().clone());
     pane.take(chord);

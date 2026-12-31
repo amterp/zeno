@@ -2256,7 +2256,7 @@ message Pane {
   // What it is called: a name somebody gave it, or one it took from its agent's session
   // (`name_from_session`). Empty while it has neither.
   optional string name = 4;
-  // What the program in it last called itself.
+  // What the program in it last called itself. What the pane's type calls it is `type_title`.
   string title = 5;
   // Its program's working directory.
   string directory = 6;
@@ -2378,6 +2378,8 @@ message Pane {
   // Since 0.18. What the code of the pane's type asks the person, while a window has the question.
   // `state` stays the agent's own.
   PaneAsks asks = 52;
+  // Since 0.18. What the pane's type calls it. Empty while its type gives it no title.
+  string type_title = 53;
 }
 
 // Since 0.18.
