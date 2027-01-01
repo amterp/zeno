@@ -293,7 +293,12 @@ final class CanvasView: NSView, PaneContent {
   private let browser: any CanvasBrowser
   private let now: () -> ContinuousClock.Instant
   var openLink: (URL) -> Void
-  private let errorLabel = NSTextField(wrappingLabelWithString: "")
+  let errorLabel = NSTextField(wrappingLabelWithString: "")
+  /// What the pane's type says. The pane's header shows it over any page, cut to what fits, and
+  /// this view shows it whole for as long as there is no page.
+  var typeNotice: TypeNotice? {
+    didSet { if typeNotice != oldValue { showEmpty() } }
+  }
   let strip = CanvasStrip(frame: .zero)
   let errorBanner = CanvasErrorBanner(frame: .zero)
   /// What the scripts of the HTML page being loaded or shown have failed with, and the revision
@@ -615,9 +620,16 @@ final class CanvasView: NSView, PaneContent {
       return
     }
     latest = revision
+    showEmpty()
     pendingEvents.removeAll { $0.revision < revision }
     if loading { browser.cancelLoad() }
     fetchIfIdle()
+  }
+
+  private func showEmpty() {
+    guard !closed, latest == 0 else { return }
+    errorLabel.stringValue = typeNotice?.text ?? ""
+    errorLabel.isHidden = typeNotice == nil
   }
 
   /// A picture of the page this canvas shows, once it shows one.

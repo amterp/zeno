@@ -959,7 +959,8 @@ return {
 
 - **The pane is empty until the first write.** `zeno.pane(view.pane).canvas` is nil until then, so `open` can tell a new
   pane from one that a restart brought back with its page. `zeno canvas read` and `screenshot` refuse an empty pane.
-- **The page stays up while the type's code stops, starts again or fails.** A write that is refused leaves it too.
+- **The page stays up while the type's code stops, starts again or fails.** A write that is refused leaves it too. The
+  pane's header says what went wrong, as it shows `view:fail`. In a pane with nothing written yet its middle says it too.
 - **A type on a page has no `draw` and no `run`**, which are for rows and a shell. It has no `resized` and its
   `view.size` is nil, since a page is told its own size and has no columns.
 - Such a pane is made from its type by `zeno pane new --type`, `zeno.pane.new`, `view:open_pane` and the API. It runs no

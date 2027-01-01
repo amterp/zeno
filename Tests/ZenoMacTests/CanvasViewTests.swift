@@ -955,6 +955,30 @@ struct CanvasViewTests {
     await until("the page to show") { canvas.title == "Page 1" }
   }
 
+  @Test("a type's notice stands in its canvas until the first page shows")
+  func anEmptyCanvasSaysWhatItsTypeSays() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser, revision: 0)
+    defer { canvas.tearDown() }
+    #expect(canvas.errorLabel.isHidden)
+
+    canvas.typeNotice = TypeNotice(text: "preview.lua:3: no such command", isFault: true)
+    #expect(!canvas.errorLabel.isHidden)
+    #expect(canvas.errorLabel.stringValue == "preview.lua:3: no such command")
+    canvas.typeNotice = nil
+    #expect(canvas.errorLabel.isHidden)
+
+    canvas.typeNotice = TypeNotice(text: "preview.lua:3: no such command", isFault: true)
+    source.notify(1)
+    await until("the fetch") { !source.requested.isEmpty }
+    try source.answer(1, with: page(1, kind: .html))
+    await until("the page to show") { canvas.title == "Page 1" }
+    #expect(canvas.errorLabel.isHidden)
+    canvas.typeNotice = TypeNotice(text: "preview.lua:9: it failed again", isFault: true)
+    #expect(canvas.errorLabel.isHidden, "a page stays up under its type's fault")
+  }
+
   @Test("a scroll is refused until the page shows, then says where the browser's page is")
   func scrollWaitsForThePage() async throws {
     let source = TestCanvasSource()
