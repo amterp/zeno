@@ -440,8 +440,17 @@ fn a_test_ends_a_call_with_what_the_method_returned() {
           refused("is text, such as", call, "done", { revision = 3 })
           refused("`done`", call, "refused", { result = 3, revision = "a.1" })
           refused("no other detail field", call, "done", { result = 3, revision = "a.1", pane = "p" })
-          t.finish(call, "done", { result = { count = 3 }, revision = "a.1" })
-          t.eq(ended("add"), { result = { count = 3 }, revision = "a.1" })
+          refused("no other detail field", call, "done",
+            { result = 3, revision = "a.1", helpers = { "p" } })
+          local task = { id = "p1", callsign = "otter", title = "task" }
+          t.finish(call, "done", { result = { first = task, all = { task } }, revision = "a.1" })
+          t.eq(ended("add"), { result = { first = task, all = { task } }, revision = "a.1" })
+        end)
+        t.case("a call that returned what reads like a pane", function()
+          t.run_action("add", {}, { pane = t.pane{ callsign = "otter" } })
+          local task = { id = "p1", callsign = "otter", title = "task" }
+          t.finish("add", "done", { result = task, revision = "a.1" })
+          t.eq(ended("add"), { result = task, revision = "a.1" })
         end)
         t.case("a call that returned nothing", function()
           t.run_action("add", {}, { pane = t.pane{ callsign = "otter" } })
