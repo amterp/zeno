@@ -82,6 +82,8 @@ impl std::fmt::Debug for FixtureList {
 #[derive(Debug)]
 struct Held {
     items: Vec<Item>,
+    /// The items when they could last be read.
+    known: Vec<Item>,
     state: State,
     asked: Asked,
     generation: u64,
@@ -90,7 +92,8 @@ struct Held {
 impl Default for Held {
     fn default() -> Held {
         let asked = Asked { filter: String::new(), from: From::Index(0), count: 0 };
-        Held { items: Vec::new(), state: State::Loading, asked, generation: 0 }
+        let [items, known] = [Vec::new(), Vec::new()];
+        Held { items, known, state: State::Loading, asked, generation: 0 }
     }
 }
 
@@ -109,8 +112,10 @@ impl FixtureList {
             Err(why) => (Vec::new(), State::Failed(why.worded().error.unwrap_or_default())),
             Ok(items) => (items, State::Ready),
         };
-        let is_other = state == State::Ready && !has_lines_of(&items, &held.items);
-        held.generation += u64::from(is_other);
+        if state == State::Ready {
+            held.generation += u64::from(!has_lines_of(&items, &held.known));
+            held.known.clone_from(&items);
+        }
         (held.items, held.state) = (items, state);
     }
 
@@ -218,6 +223,9 @@ impl ListSource for FixtureList {
     }
 
     fn page(&self, asked: Asked, done: Paged) -> Ticket {
+        if self.of != (FileList::Lines { follow: false }) {
+            self.read();
+        }
         let page = {
             let held = self.held();
             match &held.state {

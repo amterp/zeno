@@ -522,6 +522,7 @@ impl RecordingHost {
                 let home = self.recorded().world.machine.home.clone();
                 let now_ms = self.clock.now_ms();
                 poison::lock(&self.files, "plugin.test.fs").make_directory(&path, &home, now_ms)?;
+                self.lists.files_changed();
             }
         }
         Ok(copy)
