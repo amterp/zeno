@@ -58,7 +58,9 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
         target.concludeDragOperation?(self)
       }
       target.draggingEnded?(self)
-    } else if let folder = Self.finder, !promises.isEmpty {
+    } else if Self.window(at: HeadlessScreen.shared.pointer) == nil, !promises.isEmpty,
+      let folder = Self.finder
+    {
       dropped = .copy
       for promise in promises { Self.keep(promise, in: folder) }
     }
@@ -96,12 +98,13 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
     }
   }
 
+  private static func window(at point: NSPoint) -> NSWindow? {
+    HeadlessScreen.shared.windows.last { $0.frame.contains(point) && !$0.ignoresMouseEvents }
+  }
+
   /// The innermost view under a point that takes what is dragged.
   private func destination(at point: NSPoint) -> NSView? {
-    let window = HeadlessScreen.shared.windows.last {
-      $0.frame.contains(point) && !$0.ignoresMouseEvents
-    }
-    guard let window else { return nil }
+    guard let window = Self.window(at: point) else { return nil }
     let carried = Set(draggingPasteboard.types ?? [])
     var view = HeadlessPointer.view(at: window.convertPoint(fromScreen: point), in: window)
     while let candidate = view {
