@@ -1810,6 +1810,8 @@ message TypeParam {
   string type = 2;
   // The words an enum may be.
   repeated string values = 3;
+  // Whoever gives the values has to give this one: it has no default and is not optional. A field
+  // like that gets its value from the type's own code.
   bool required = 4;
   Value default = 5;
   // It holds a list of values of `type`.

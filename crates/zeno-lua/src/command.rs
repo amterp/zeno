@@ -113,6 +113,7 @@ pub struct Param {
     pub kind: ParamType,
     /// The words an `enum` may be.
     pub values: Vec<String>,
+    /// It may not be nil. [`Param::has_to_be_given`] is what a caller wants to know.
     pub required: bool,
     pub default: Option<Json>,
     pub help: String,
@@ -278,6 +279,12 @@ impl Param {
             };
         }
         Ok(param)
+    }
+
+    /// Whether whoever gives the values has to give this one. One with a default need not, even when
+    /// it may not be nil.
+    pub fn has_to_be_given(&self) -> bool {
+        self.required && self.default.is_none()
     }
 
     fn takes_list(&self) -> bool {

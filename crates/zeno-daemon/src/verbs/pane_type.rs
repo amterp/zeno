@@ -358,10 +358,10 @@ impl Typed {
 
 fn param(param: Param) -> api::TypeParam {
     api::TypeParam {
+        required: param.has_to_be_given(),
         name: param.name,
         r#type: param.kind.as_str().to_string(),
         values: param.values,
-        required: param.required,
         default: param.default.as_ref().and_then(|value| api::Value::try_from(value).ok()),
         list: param.repeatable,
         help: param.help,

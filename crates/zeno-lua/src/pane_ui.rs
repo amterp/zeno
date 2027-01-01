@@ -157,7 +157,7 @@ impl Holds {
         if field.repeatable || !fits {
             return Err(format!("the field `{}` has to be a {wanted}", field.name));
         }
-        if matches!(self, Holds::Key) && field.required && field.default.is_none() {
+        if matches!(self, Holds::Key) && field.has_to_be_given() {
             return Err(format!(
                 "the field `{}` has no value while the list is empty: make it `optional`, or give \
                  it a `default`",

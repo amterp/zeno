@@ -326,7 +326,7 @@ fn takes(method: &Method) -> String {
         let kind =
             if arg.values.is_empty() { arg.kind.as_str().into() } else { arg.values.join("|") };
         let word = format!("{}={kind}", arg.name);
-        if arg.required { word } else { format!("[{word}]") }
+        if arg.has_to_be_given() { word } else { format!("[{word}]") }
     });
     let words: Vec<String> = words.collect();
     if words.is_empty() {
