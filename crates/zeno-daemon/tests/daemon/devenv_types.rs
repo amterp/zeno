@@ -15,7 +15,10 @@ use crate::copies::{cancel, newest};
 use crate::devenv_copies::{Fixture, noise};
 use crate::lua_types::press_in_rows;
 use crate::own_plugins::FILES;
-use crate::pane_calls::{answer_to, call};
+use crate::pane_calls::{answer_to, call, called};
+use crate::pane_programs::{COUNTER, DECLARES};
+use crate::pushed_plugins::{file, init_lua, pushed};
+use crate::reopen::close;
 use crate::support::*;
 use crate::workspace::put;
 
@@ -299,6 +302,58 @@ fn a_browser_opens_on_the_machine_of_its_directory() {
     let mut far = Control::connect(Path::new(&socket));
     let shown = until_text(&mut far, &made(&asked).pane, "on-there");
     assert!(!shown.contains("on-here"), "{shown}");
+    machines.fixture.end();
+}
+
+#[test]
+#[ignore = "needs a devenv container; run through ./dev --ssh"]
+fn a_program_runs_on_the_machine_of_its_pane() {
+    let (mut machines, _here) = Machines::start("program");
+    let (directory, counter) = (machines.path(""), machines.path("counter"));
+    machines.fixture.there(&format!("cat > {} <<'END'\n{COUNTER}\nEND", counter.display()));
+    let command = json!(["sh", counter, directory]);
+    let mut plugin = init_lua("");
+    plugin.files.push(file("panes/counter.toml", &format!("command = {command}\n{DECLARES}")));
+    let socket = machine_link(&mut machines.control, "devenv").local_socket;
+    let mut far = Control::connect(Path::new(&socket));
+    pushed(&mut far, vec![plugin], &Value::Null);
+
+    let mut client = machines.fixture.near.api();
+    let mut tries = 0;
+    let asked = until_some("a pane of the type to open", || {
+        tries += 1;
+        let asked = client.ask(new_pane(api::NewPane {
+            operation: format!("count-{tries}"),
+            machine: machines.there.clone(),
+            r#type: Some("user.counter".into()),
+            ..api::NewPane::default()
+        }));
+        (asked.outcome() == api::Outcome::Done).then_some(asked)
+    });
+    let pane = made(&asked).pane;
+    until_text(&mut far, &pane, "pressed 0");
+    let mut input = Input::connect(Path::new(&socket));
+    press_in_rows(&mut input, &pane, Key::Enter, "");
+    until_text(&mut far, &pane, "pressed 1");
+    let answer = called(&mut client, call(&pane, "count", &json!({}), "counted", 20_000));
+    assert_eq!((answer.0, answer.1), (api::Outcome::Done, json!(1)));
+
+    let asks = json!({ "type": "exec", "id": 1, "argv": ["uname", "-s"] });
+    let say = machines.path("say");
+    machines.fixture.there(&format!("echo '{asks}' > {}", say.display()));
+    press_in_rows(&mut input, &pane, Key::KeyA, "a");
+    let heard = format!("grep '\"answer\"' {} || true", machines.path("heard").display());
+    until(
+        "the program to hear what it ran",
+        || machines.fixture.there(&heard).contains("Linux"),
+        (),
+    );
+
+    let child = machines.path("child");
+    let runs = format!("kill -0 $(cat {}) 2>/dev/null && echo runs || true", child.display());
+    assert_eq!(machines.fixture.there(&runs), "runs\n");
+    close(&mut far, &pane);
+    until("what it started to end", || machines.fixture.there(&runs).is_empty(), ());
     machines.fixture.end();
 }
 

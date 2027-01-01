@@ -27,7 +27,7 @@ use crate::workspace;
 /// Counts in a field how often Return was pressed, and writes what it hears to `$1/heard`. `x` has
 /// it exit, `s` has it stop reading and `a` has it write the lines in `$1/say`. The pid of a child
 /// that it starts is in `$1/child`.
-const COUNTER: &str = r#"
+pub(crate) const COUNTER: &str = r#"
 dir=$1
 printf '%s %s\n' "$ZENO_PANE" "$ZENO_DAEMON_SOCKET" > "$dir/zeno"
 sleep 600 < /dev/null > /dev/null 2>&1 &
@@ -54,7 +54,7 @@ while IFS= read -r line; do
 done
 "#;
 
-const DECLARES: &str = "contract = '0.1'\ncontent = 'rows'\n\
+pub(crate) const DECLARES: &str = "contract = '0.1'\ncontent = 'rows'\n\
     fields.count = { type = 'int', default = 0 }\n\
     methods.count = { args = { note = { type = 'string', optional = true } } }\n\
     methods.hold = {}\n\
