@@ -97,6 +97,34 @@ fn until_called(pane: &mut Listening, title: &str) {
 }
 
 #[test]
+fn a_close_that_replaced_code_asked_for_by_the_id_of_its_pane_is_refused() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let leaves = "return { content = 'shell',
+       fields = { starts = { type = 'int', default = 0 } },
+       open = function(view) view.fields.starts = view.fields.starts + 1 end,
+       title = function(view) return 'start ' .. view.fields.starts end,
+       keys = {
+         ['cmd+j'] = function(view)
+           zeno.pane.restart_type(view.pane)
+           zeno.pane(view.pane):close()
+         end,
+         ['cmd+k'] = function(view) zeno.pane.rename(view.pane, 'later') end,
+       } }";
+    pushed(&mut control, with_types(&[("leaves", leaves)]), &Value::Null);
+    make_of_type(&mut control, "first", "user.leaves");
+    let mut pane = Listening::of_type(&daemon, "user.leaves", &serde_json::json!({}));
+    until_called(&mut pane, "start 1");
+    pane.take("cmd+j");
+    until_called(&mut pane, "start 2");
+    // A plugin's requests are carried out in order, so the close has had its turn once this has.
+    pane.take("cmd+k");
+    let is_renamed =
+        || record(&snapshot(&mut pane.control), "keys").name.as_deref() == Some("later");
+    until("the pane to have its new name", is_renamed, ());
+}
+
+#[test]
 fn a_shell_runs_the_lua_of_its_type_and_outlives_its_mistakes() {
     let daemon = daemon();
     let mut control = daemon.connect();
