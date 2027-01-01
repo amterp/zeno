@@ -855,3 +855,13 @@ a pane's right-click menu, the omni bar, and a `[keymap]` chord for `float_pane_
 over the helpers it holds and leaves those on other machines with their old parent, and the new
 parent has to be a pane this machine holds open: only a window can say whether a pane on another
 machine is.
+
+## A pane type's list leaves out names that are not UTF-8
+
+A file whose name is not valid UTF-8 is missing from the file browser and from every list that
+`zeno.fs.open_list` gives, because no other call could name it. `ls` in a shell pane shows it.
+
+## A program on another machine takes 2 MiB of arguments and environment
+
+A pane type that runs a program on another machine with more than that is refused `too_large`, and
+nothing runs there. Write a long input to the program's stdin, which has a limit of its own.

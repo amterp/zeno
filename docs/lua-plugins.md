@@ -1143,8 +1143,9 @@ Since Lua API 0.14, `cwd` may be a file, `{ daemon, path }`, such as a field of 
 `zeno.fs.file(path)` makes. The program then runs on that file's machine, in that directory, with the environment
 of a login shell there: it gets the `env` you pass and nothing else of this machine. `ZENO_PANE` is not set,
 because the pane is not there. Its failure may have the reason `unreachable`, when it was never sent, or
-`unknown`, when the connection was lost and it may have run. Zeno never sends a program twice. Such a program
-takes none of the eight places.
+`unknown`, when the connection was lost and it may have run. It is `peer_too_old` when the Zeno there is older
+than protocol 1.32, and `too_large` when the arguments and the environment pass 2 MiB. Zeno never sends a program
+twice. Such a program takes none of the eight places.
 
 The timeout kills the process group. Disabling, unloading or reloading a plugin, or handing its
 daemon to a successor, sends TERM to its active groups, then KILL after two seconds. The daemon

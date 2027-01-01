@@ -712,6 +712,15 @@ plugins read `reason` as "it did not start". One that ran out of time has `timed
 | `unreachable` | It was never sent. |
 | `unknown` | It was sent and the link went. It may have run. |
 | `timeout` | A file call took too long. Part of it may be done. |
+| `peer_too_old` | The Zeno on that machine is from before files and programs could be shared. Nothing was sent. |
+| `far_limit` | That machine does as much for this one as it will at a time. Nothing was done. |
+| `cancelled` | The pane, the load or the person stopped it. A write or a program that had begun may have done part. |
+| `not_found`, `permission_denied`, `not_regular`, `invalid_path`, `home_unavailable` | The path cannot be used, for the reason that the word gives. |
+| `too_large` | The file, the list, or a program's arguments and environment are past a limit. |
+| `not_supported` | It cannot be done from where it was asked, as with another machine's file in `init.lua`. |
+| `io_error` | Anything else. `error` has the system's words. |
+
+A daemon that gets a reason it does not know, from a newer one, hands on `io_error` with the same `error`.
 
 **Zeno never repeats a command or a write by itself.** Reads are safe to repeat, and it does so.
 
