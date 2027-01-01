@@ -217,6 +217,7 @@ fn a_step_reaches_the_window_drawing_the_url_canvas_and_no_other_pane() {
             canvas_target: Some(CanvasKeyTarget {
                 daemon_id: "local".into(),
                 pane_id: pane.into(),
+                ..CanvasKeyTarget::default()
             }),
             ..KeyDown::default()
         };

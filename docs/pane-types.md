@@ -605,7 +605,8 @@ than two seconds to come to it, the answer says that the send is still queued.
   or opened an editor, least of all over SSH. A type that wraps a program should bind chords, since a
   letter would be taken from the shell afterwards.
 - Text sent by `pane send`, a paste, composed text, a wake and an agent's restart never pass through the
-  type's keys.
+  type's keys. On a page that holds for what is typed into the address field. What the page itself is
+  composing does pass through them, because WebKit says only afterwards that it was composing.
 - In `keys`, a value is a function.
 
 ## 10. Where the code runs

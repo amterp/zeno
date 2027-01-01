@@ -964,6 +964,9 @@ return {
   `view.size` is nil, since a page is told its own size and has no columns.
 - Such a pane is made from its type by `zeno pane new --type`, `zeno.pane.new`, `view:open_pane` and the API. It runs no
   program, so it takes no directory, command, first prompt or parent.
+- **The type's `keys` come before the page**, after Zeno's own chords and the address strip's. Bind chords and not
+  letters, as over a shell: a letter that the type takes cannot be typed into a field of the page, nor complete an
+  accent there. The address field keeps what is typed into it.
 - The page itself cannot call the type's methods.
 
 ## HTML canvas events

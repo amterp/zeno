@@ -410,10 +410,13 @@ public enum Core {
     return send(request)
   }
 
-  static func sendCanvasKey(_ event: NSEvent, to pane: PaneKey) -> Bool {
+  static func sendCanvasKey(
+    _ event: NSEvent, to pane: PaneKey, inAddressField: Bool = false
+  ) -> Bool {
     var target = Zeno_CanvasKeyTarget()
     target.daemonID = pane.daemon
     target.paneID = pane.pane
+    target.inAddressField = inAddressField
     var request = Zeno_Request()
     switch event.type {
     case .keyDown:

@@ -355,6 +355,7 @@ final class CanvasView: NSView, PaneContent {
   /// Told the title a URL canvas's page gives itself while that is what `title` shows, and nil
   /// once it is not. Only this view knows it, and the agent list draws it too.
   var onPageTitleChanged: ((String?) -> Void)?
+  /// Offers Zeno a key before the page or the address field gets it, and says whether they do.
   var sendKey: ((NSEvent) -> Bool)?
   /// Carries out a call this canvas's page made through `window.zeno`.
   var onBridgeCall: ((PaneKey, CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
@@ -372,6 +373,8 @@ final class CanvasView: NSView, PaneContent {
   private(set) var title: String
   /// Whether `title` came from the page rather than from whoever opened the canvas.
   private(set) var titleIsFromPage = false
+
+  var isEditingAddress: Bool { strip.isEditing }
 
   /// Whether a URL canvas's page is shown, with its strip.
   var showsWebPage: Bool { !strip.isHidden }

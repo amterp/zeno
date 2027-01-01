@@ -1585,6 +1585,13 @@ impl Session {
         }
     }
 
+    /// The type of a pane that shows a page, which takes the chords it declares and no other input.
+    pub(crate) fn type_of_page(&self, name: &str) -> Option<Arc<crate::pane_view::View>> {
+        let pane = self.find_pane(name).ok()?;
+        pane.body.canvas()?;
+        pane.view.clone()
+    }
+
     /// The screen a pane's text is read from.
     fn screen_of(pane: &Pane) -> Result<&Arc<PaneScreen>, Reply> {
         match pane.body.screen() {

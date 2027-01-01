@@ -4270,6 +4270,8 @@ message KeyUp {
 message CanvasKeyTarget {
   string daemon_id = 1;
   string pane_id = 2;
+  // Whether the key was pressed in the address field, whose text the pane's type does not take.
+  bool in_address_field = 3;
 }
 
 message CanvasKeyHandled {

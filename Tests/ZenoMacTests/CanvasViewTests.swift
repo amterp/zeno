@@ -842,12 +842,15 @@ struct CanvasViewTests {
     Core.speaking(for: "window-2") {
       #expect(!Core.sendCanvasKey(down, to: canvasPane))
       #expect(Core.sendCanvasKey(up, to: canvasPane))
+      #expect(!Core.sendCanvasKey(down, to: canvasPane, inAddressField: true))
     }
 
     let requests = dispatcher.requests
-    #expect(requests.map(\.window) == ["window-2", "window-2"])
+    #expect(requests.map(\.window) == ["window-2", "window-2", "window-2"])
     let pressed = try #require(requests.first?.keyDown)
-    let released = try #require(requests.last?.keyUp)
+    let released = try #require(requests.dropFirst().first?.keyUp)
+    #expect(!pressed.canvasTarget.inAddressField)
+    #expect(requests.last?.keyDown.canvasTarget.inAddressField == true)
     #expect(pressed.canvasTarget.daemonID == canvasPane.daemon)
     #expect(pressed.canvasTarget.paneID == canvasPane.pane)
     #expect(released.canvasTarget == pressed.canvasTarget)
