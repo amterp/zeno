@@ -2114,7 +2114,7 @@ end)
 | `t.opened_urls()` | Read the URLs `zeno.open_url` opened, in order. A refused URL is left out. |
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |
 | `t.answer_post(operation, { answer \| reply })` | The person answers the tracked post under `operation` with an option or their own words. The runtime delivers `msg.answered`. |
-| `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard`, `step`, `message`, and on a `done` ending `pane`, `callsign` and `revision`, or `id`, `listen` and `url` for a forward. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |
+| `t.finish(which, outcome, [why])` | End a try, delivering `intent.ended`. `which` is an operation, a submission number or an intent `t.expect_intent` returned; `why` is a reason or a table of `reason`, `guard`, `step`, `message`, and on a `done` ending `pane`, `callsign` and `revision`, or `id`, `listen` and `url` for a forward. A `zeno.pane.call` ends with the method's `result` and with a `revision` that is text, such as `"a.4"`. A try that ended `no_answer` delivers no event; `pane:intent` then reads the ending given. |
 | `t.posted()`, `t.records()`, `t.decorations(pane)`, `t.logged()` | Read what the plugin published. |
 | `t.restart([downtime])` | Restart with the same store and a new daemon instance. The clock advances by the optional duration while the daemon is down. Each pane's `context_generation` rises once. |
 | `t.run_action(name, args)`, `t.run_command(argv)` | Invoke as a person would. |

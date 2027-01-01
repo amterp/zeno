@@ -1238,7 +1238,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             if let Some(unknown) = why.keys().find(|key| {
                 ![
                     "reason", "guard", "step", "pane", "callsign", "revision", "window", "tab",
-                    "helpers", "id", "listen", "url", "message",
+                    "helpers", "id", "listen", "url", "message", "result",
                 ]
                 .contains(&key.as_str())
             }) {
@@ -1246,8 +1246,8 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     lua,
                     format!(
                         "t.finish: `{unknown}` is not a field. The fields are reason, guard, \
-                         step, pane, callsign, revision, window, tab, helpers, id, listen, url \
-                         and message"
+                         step, pane, callsign, revision, window, tab, helpers, id, listen, \
+                         url, message and result"
                     ),
                 ));
             }
@@ -1279,8 +1279,20 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     return Err(failed(lua, "t.finish: `helpers` must be a list of pane ids"));
                 }
             };
+            let returned = match (why.get("result"), why.get("revision")) {
+                (result, Some(Json::String(revision))) => {
+                    Some((result.cloned().unwrap_or_default(), revision.as_str()))
+                }
+                (Some(_), _) => {
+                    return Err(failed(
+                        lua,
+                        "t.finish: a `result` takes a `revision` too, text such as \"a.4\"",
+                    ));
+                }
+                (None, _) => None,
+            };
             let revision = match why.get("revision") {
-                None => None,
+                None | Some(Json::String(_)) => None,
                 Some(Json::Number(number)) => match number.as_u64() {
                     Some(revision) => Some(revision),
                     None => {
@@ -1310,6 +1322,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     url,
                     message,
                     helpers,
+                    returned,
                 },
             )
             .map_err(|error| failed(lua, error))?;
