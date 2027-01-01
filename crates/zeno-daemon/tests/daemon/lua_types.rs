@@ -564,13 +564,14 @@ fn a_type_in_a_built_in_plugin_runs_its_code() {
 fn the_log_of_a_plugin_has_why_its_type_stopped() {
     let daemon = daemon();
     let mut control = daemon.connect();
-    let text = "return { content = 'rows', draw = function() error(('why '):rep(200)) end }";
+    let text =
+        "return { content = 'rows', draw = function() error(('why '):rep(200) .. 'not') end }";
     pushed(&mut control, with_types(&[("wrong", text)]), &Value::Null);
     make_of_type(&mut control, "wrong", "user.wrong");
     let logged = || {
         let records = plugin_log(&mut control, "user", "warn", 100);
         let mut stopped = records.iter().filter(|line| line.contains("daemon.type.failed"));
-        stopped.any(|line| line.contains(&"why ".repeat(200)))
+        stopped.any(|line| line.contains(&format!("{}not", "why ".repeat(200))))
     };
     until("the plugin's log to have the whole error", logged, ());
 }

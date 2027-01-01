@@ -1831,8 +1831,8 @@ likes, with everything the pane should now hold, and nothing in the daemon waits
 of the code has a number, and the daemon drops what an earlier start sends, so code that never
 returns can be left behind.
 
-When the code is missing or fails, the pane keeps its rows and its fields, and says why: on its
-bottom row when it holds rows, and in its header when it holds anything else. The code can put a
+When the code is missing or fails, the pane keeps its rows and its fields, and says why: at its
+bottom when it holds rows, and in its header when it holds anything else. The code can put a
 notice of its own in the same place, which goes at the next key. A pane remembers its type's source
 as well as its name. A type of the same name from another source does not run for it, since that
 code would not know the fields.

@@ -526,6 +526,7 @@ and is a good next thing to read.
 
 - **The type is not there.** `zeno plugin status desk` says whether the plugin loaded, and names the
   file and line of a mistake. While a file is broken, open panes keep their shells.
+- **An error is too long for the pane.** `zeno plugin logs desk` has all of it.
 - **A key does nothing.** Zeno's own shortcuts and those in your `config.toml` go first, so a key that one
   of them uses never reaches the type. `zeno pane describe otter` marks such a key and says what Zeno
   uses it for, while a Zeno window is open. Choose another key.

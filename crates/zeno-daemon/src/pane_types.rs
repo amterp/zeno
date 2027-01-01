@@ -31,6 +31,11 @@ pub(crate) struct TypeIdentity {
 }
 
 impl TypeIdentity {
+    /// The name of the plugin that it is a type of. None for one that is part of Zeno itself.
+    pub(crate) fn plugin(&self) -> Option<&str> {
+        self.name.split_once('.').map(|(plugin, _)| plugin)
+    }
+
     pub(crate) fn record(&self) -> proto::PaneType {
         proto::PaneType { name: self.name.clone(), source: self.source.clone() }
     }

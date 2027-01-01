@@ -38,7 +38,7 @@ use crate::pane_types::TypeIdentity;
 use crate::persist::{self, Persister};
 use crate::program_status::display_text;
 use crate::pty::Grid;
-use crate::rows::Drawing;
+use crate::rows::{Drawing, Notice};
 use crate::rows_input::{self, Over, Queue};
 use crate::stream::{Bridge, Refusal};
 use crate::writer::Scroll;
@@ -351,6 +351,7 @@ impl View {
                     "daemon.type.not_started",
                     fields! {
                         "pane" => &self.pane,
+                        "plugin" => self.identity.plugin().unwrap_or_default(),
                         "type" => &self.identity.name,
                         "source" => &self.identity.source,
                         "why" => &why,
@@ -372,7 +373,7 @@ impl View {
     fn say(&self, held: &mut Held) {
         let mut told = true;
         if let Some(screen) = &self.screen {
-            held.show_said();
+            held.show_said(self.identity.plugin());
             held.drawing.draw(screen);
         } else {
             let fault = held.notice.is_none();
@@ -607,6 +608,7 @@ impl View {
             "daemon.type.failed",
             fields! {
                 "pane" => &self.pane,
+                "plugin" => self.identity.plugin().unwrap_or_default(),
                 "type" => &self.identity.name,
                 "source" => &self.identity.source,
                 "run" => run,
@@ -988,14 +990,19 @@ impl Held {
         behind.or_else(|| self.notice.clone()).or_else(fault)
     }
 
-    /// Puts what there is to say in the bottom row, once it is drawn.
-    fn show_said(&mut self) {
-        let restarts = self.notice.is_none() && self.fault.as_ref().is_some_and(|it| it.restarts);
+    /// Puts what there is to say at the bottom of the pane, once it is drawn. `plugin` is whose log
+    /// has all of a fault.
+    fn show_said(&mut self, plugin: Option<&str>) {
+        let fault = self.fault.as_ref().filter(|_| self.notice.is_none());
+        let restarts = fault.is_some_and(|fault| fault.restarts);
+        let in_full = plugin.filter(|_| fault.is_some() && !self.queue.is_behind());
+        let in_full = in_full.map(|plugin| format!("zeno plugin logs {plugin}"));
         let said = self.said().map(|said| Row {
             right: if restarts { Row::dim(rows_input::RESTARTS).spans } else { Vec::new() },
-            ..Row::plain(said)
+            // Taken out as a control character otherwise, which would join two words.
+            ..Row::plain(said.replace('\n', " "))
         });
-        self.drawing.set_notice(said);
+        self.drawing.set_notice(said.map(|said| Notice { said, in_full }));
     }
 
     fn pause(&mut self, restarts: bool) {

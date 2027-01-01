@@ -268,7 +268,9 @@ end)
 
 **`view:fail(message)` ends a handler that could not do its work**, such as when `gh` is not logged in.
 It undoes what a raised error undoes and does not count as a fault in the type. The message shows until
-the next key, in the pane's bottom row for rows and in its header for a shell or a page.
+the next key, at the bottom of a pane that holds rows and in the header of a shell or a page. At the bottom
+it wraps, up to five rows and half the pane. When the type has stopped and its error is longer than that, the
+last of those rows names the command that prints all of it, `zeno plugin logs <plugin>`.
 
 These calls wait: `zeno.exec` without `on_exit`, `zeno.fs.read`, `write` and `stat`, a verb with
 `await = true`, `ui.pick`, `ui.input`, `ui.confirm`, and any other call that asks the app or another

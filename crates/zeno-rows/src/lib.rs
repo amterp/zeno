@@ -28,7 +28,7 @@ pub use bindings::{Bindings, Bound, with_shift};
 pub use board::{Board, Dropped, Outcome, RowsInput, Wanted, check_command};
 pub use files::{EntryName, Search, line_text};
 pub use frame::{Cursor, Frame, FrameRow, Height, Listed, Part, Size};
-pub use layout::{Clusters, Laid, LaidRow, Placed, Under, one_cell_each};
+pub use layout::{Clusters, Laid, LaidRow, Placed, Under, one_cell_each, wrapped};
 pub use memory::{Kept, ListOf, MemoryList, Room};
 pub use piece::{Align, Column, Cut, Input, List, Piece};
 pub use row::{Color, NamedColor, Row, Span, Style};

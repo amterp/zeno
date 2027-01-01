@@ -399,7 +399,7 @@ fn line_with_cursor(row: &Row, cursor: Cursor, cols: u16, clusters: Clusters) ->
 
 /// A row on as many rows as it needs, each beginning after its left part. That and its right part
 /// are on the first.
-fn wrapped(row: &Row, cols: u16, clusters: Clusters) -> Vec<LaidRow> {
+pub fn wrapped(row: &Row, cols: u16, clusters: Clusters) -> Vec<LaidRow> {
     let (mut placed, mut right) = (Vec::new(), Vec::new());
     let first = placed_right(row, cols, clusters, &mut right);
     let begin = placed_left(row, first, clusters, &mut placed);
