@@ -44,10 +44,13 @@ Zeno reads this file without running the program, so `zeno pane describe` and `z
 while it is stopped or missing. `fruit.lua` and `fruit.toml` in one directory are an error.
 
 **The program has to be on the machine its pane is on.** Zeno sends the `.toml` to each machine it
-attaches, and never the program. It looks for `command` on the `PATH` of that machine. A command that
-begins with `./` is a file in the plugin's directory, which only your own Mac has. For a pane on another
-machine, install the program on its `PATH`, or set `run_on = "workstation"` so that the pane opens on
-your Mac. A pane whose program is missing says so and names the machine.
+attaches, and never the file that `command` names. It looks for `command` on the `PATH` of that machine.
+A command that begins with `./` is a file in the plugin's directory, which only your own Mac has. For a
+pane on another machine, install the program on its `PATH`, or set `run_on = "workstation"` so that the
+pane opens on your Mac. A pane whose program is missing says so and names the machine.
+
+A plugin with a `plugin.toml` is sent with all its other files, each of 1 MiB at most. Keep a large one,
+such as a second program, outside the plugin's directory.
 
 ## The messages
 

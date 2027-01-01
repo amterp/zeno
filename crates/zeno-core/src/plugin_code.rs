@@ -3,10 +3,11 @@
 //! `config.toml`, and the `init.lua` and `panes/` beside it, which are the `user` plugin. A daemon
 //! reads no file of the app's machine, so the app reads them and sends their bytes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use crate::file_ref::normalized;
 use crate::plugin_manifest::Manifest;
 use crate::plugin_setting::SettingSpec;
 
@@ -34,7 +35,8 @@ pub struct Plugin {
     pub replaces: Vec<String>,
     /// Where it was read, on this machine.
     pub directory: PathBuf,
-    /// Each file by its path inside the plugin, with `/` between parts.
+    /// Each file by its path inside the plugin, with `/` between parts. Not the programs that its
+    /// pane types run from there, which run on this machine only.
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
@@ -162,7 +164,7 @@ impl PluginCode {
     fn read_plugin(&mut self, directory: &Path, source: Source, package: Option<String>) {
         let name = directory.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let mut files = BTreeMap::new();
-        match read_tree(directory, directory, &mut files) {
+        match read_tree(directory, directory, &programs_of(directory), &mut files) {
             Ok(()) => {
                 self.plugins.push(Plugin {
                     source,
@@ -264,11 +266,23 @@ fn files_in(directory: &Path, endings: &[&str]) -> (Vec<PathBuf>, Option<std::io
     (found, unlisted)
 }
 
-/// Every file under `directory`, by its path from `root`. Hidden files and directories, an
-/// editor's swap file among them, are left out.
+/// The programs inside the plugin in `directory` that its pane types run, by their paths there.
+fn programs_of(directory: &Path) -> BTreeSet<String> {
+    let (types, _) = files_in(&directory.join("panes"), &[".toml"]);
+    let program = |path: &PathBuf| {
+        let read: toml::Table = std::fs::read_to_string(path).ok()?.parse().ok()?;
+        let beside = read.get("command")?.as_array()?.first()?.as_str()?.strip_prefix("./")?;
+        Some(normalized(beside).trim_start_matches('/').to_string())
+    };
+    types.iter().filter_map(program).collect()
+}
+
+/// Every file under `directory` but `left_out`, by its path from `root`. Hidden files and
+/// directories, an editor's swap file among them, are left out too.
 fn read_tree(
     root: &Path,
     directory: &Path,
+    left_out: &BTreeSet<String>,
     files: &mut BTreeMap<String, Vec<u8>>,
 ) -> std::io::Result<()> {
     for entry in std::fs::read_dir(directory)? {
@@ -278,14 +292,17 @@ fn read_tree(
         }
         let path = entry.path();
         if entry.file_type()?.is_dir() {
-            read_tree(root, &path, files)?;
+            read_tree(root, &path, left_out, files)?;
         } else {
             let relative = path.strip_prefix(root).unwrap_or(&path);
             let parts: Vec<String> = relative
                 .components()
                 .map(|part| part.as_os_str().to_string_lossy().into_owned())
                 .collect();
-            files.insert(parts.join("/"), std::fs::read(&path)?);
+            let name = parts.join("/");
+            if !left_out.contains(&name) {
+                files.insert(name, std::fs::read(&path)?);
+            }
         }
     }
     Ok(())
