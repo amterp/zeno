@@ -120,6 +120,35 @@ fn asking_again_gives_the_same_pane_wherever_its_type_opens_by_then() {
     }
 }
 
+/// The daemon that keeps the windows places the pane, whichever machine it is on. An SSH machine
+/// knows that daemon only by the name its link gave until it has read its identity.
+#[test]
+fn a_pane_with_a_place_goes_to_the_machine_named_by_identity_or_by_its_link() {
+    let machines = Machines::start();
+    let (near, far) = (&machines.ssh.near, &machines.ssh.far);
+    let _logs = LogsOnFailure(&[near, far]);
+    let mut control = near.connect();
+    make(&mut control, create("first", in_new_tab("t1")));
+    put(&mut control, "window-1", &["t1"]);
+    let seen = far.api().subscribe(&[api::Topic::Machines]).snapshot().machines.clone();
+    let is_near = |machine: &&api::Machine| {
+        machine.source.as_ref().is_some_and(|source| source.daemon == machines.near_machine)
+    };
+    let by_its_link = seen.iter().find(is_near).expect("the far daemon knows the near one");
+    for (named, holder) in
+        [(&machines.far_machine, far), (&machines.near_machine, near), (&by_its_link.name, near)]
+    {
+        let asked = near.api().ask(new_pane(api::NewPane {
+            operation: named.clone(),
+            machine: named.clone(),
+            tab: Some("first".into()),
+            ..api::NewPane::default()
+        }));
+        assert_eq!(asked.outcome(), api::Outcome::Done, "{named}: {:?}", asked.answer);
+        assert!(holds(holder, &made(&asked).pane), "{named}");
+    }
+}
+
 #[test]
 fn a_pane_that_a_type_opens_goes_to_the_machine_of_its_file() {
     let machines = Machines::start();
