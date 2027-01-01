@@ -17,10 +17,8 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
   private var promises: [NSFilePromiseProvider] = []
 
   static func begin(_ items: [NSDraggingItem], source: NSDraggingSource) -> NSDraggingSession {
-    let pasteboard = NSPasteboard(name: .drag)
-    pasteboard.clearContents()
-    pasteboard.writeObjects(items.compactMap { $0.item as? NSPasteboardWriting })
-    let session = HeadlessDraggingSession(pasteboard, items: items)
+    let carried = HeadlessDragboard.holding(items.compactMap { $0.item as? NSPasteboardWriting })
+    let session = HeadlessDraggingSession(carried, items: items)
     let drag = HeadlessDrag(session, from: source)
     drag.promises = items.compactMap { $0.item as? NSFilePromiseProvider }
     current = drag
@@ -144,6 +142,49 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
     searchOptions: [NSPasteboard.ReadingOptionKey: Any],
     using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
   ) {}
+}
+
+/// What a drag carries, kept in this process. macOS keeps every other pasteboard in a service beside
+/// the person's clipboard, and a sandbox that guards the clipboard refuses all of it.
+private final class HeadlessDragboard: NSPasteboard {
+  /// An object rather than a Swift array, since it has to be valid before anything sets it.
+  private var held: NSArray?
+  private var items: [NSPasteboardItem] { held as? [NSPasteboardItem] ?? [] }
+
+  static func holding(_ writers: [any NSPasteboardWriting]) -> HeadlessDragboard {
+    // AppKit refuses to allocate a subclass of its pasteboard.
+    guard let board = class_createInstance(HeadlessDragboard.self, 0) as? HeadlessDragboard
+    else { fatalError("the runtime makes an instance of any class") }
+    board.held = writers.map { board.item(from: $0) } as NSArray
+    return board
+  }
+
+  private func item(from writer: any NSPasteboardWriting) -> NSPasteboardItem {
+    let item = NSPasteboardItem()
+    for type in writer.writableTypes(for: self) {
+      switch writer.pasteboardPropertyList(forType: type) {
+      case let data as Data: item.setData(data, forType: type)
+      case let list?: item.setPropertyList(list, forType: type)
+      case nil: break
+      }
+    }
+    return item
+  }
+
+  /// WebKit finds a pasteboard again by its name, and finds this one empty.
+  override var name: NSPasteboard.Name { .init("zeno.headless-drag") }
+  override var changeCount: Int { 1 }
+  override var pasteboardItems: [NSPasteboardItem]? { items }
+  override var types: [PasteboardType]? { items.flatMap(\.types) }
+  override func data(forType type: PasteboardType) -> Data? {
+    items.lazy.compactMap { $0.data(forType: type) }.first
+  }
+  override func string(forType type: PasteboardType) -> String? {
+    items.lazy.compactMap { $0.string(forType: type) }.first
+  }
+  override func propertyList(forType type: PasteboardType) -> Any? {
+    items.lazy.compactMap { $0.propertyList(forType: type) }.first
+  }
 }
 
 /// What a view that begins a drag is handed.

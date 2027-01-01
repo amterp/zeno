@@ -70,7 +70,8 @@ zeno input menu 'Split Right'              # from the open menu, or from the men
 A drag may end outside the window, where letting go of a pane opens it in a window of its own. A
 file on an SSH machine, dragged out by its link or its row, is copied to `dropped-outside/` in the
 instance's home, as it would be to a Finder window. A file on this machine is not, since the Finder
-would copy it by itself.
+would copy it by itself. What is dragged never touches a pasteboard of the Mac's, so a drag works in a
+sandbox that refuses them too.
 
 A click lands on whatever is in front there: a sheet, a card or a menu before the window under it.
 One that opens a menu prints its items, a line each, and `--json` adds the class of the view that
@@ -122,7 +123,8 @@ These need the window server or the person, so check them in a Zeno that is show
 - panes on an SSH machine
 - coming to the front, and the keyboard moving between Zeno and other apps
 - full screen, Spaces, and more than one display
-- files dragged from the Finder
+- files dragged from the Finder, and what another app finds on the pasteboard of a drag
+- files dropped on the page in a canvas, which gets nothing
 - input methods, such as those for Chinese and Japanese, and dictation
 - macOS notifications and global shortcuts
 - how smooth an animation is
