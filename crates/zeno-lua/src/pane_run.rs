@@ -822,10 +822,10 @@ impl Instance {
                 pane.sink.update(Update { answers, ..Update::default() });
             }
             Told::CancelCall { id } => self.cancel_call(id),
-            Told::Key { chord, came } if stopped.is_none() => {
+            Told::Key { chord, came, place: _until_done } if stopped.is_none() => {
                 self.time_key(Some(came), |it| it.pane_key(&chord));
             }
-            Told::Drop { files } if stopped.is_none() => self.pane_drop(&files),
+            Told::Drop { files, place: _until_done } if stopped.is_none() => self.pane_drop(&files),
             Told::Input(queued) if stopped.is_none() => self.pane_input(queued),
             Told::Focused => {
                 if let Some(board) = pane.held().board.as_ref().filter(|_| stopped.is_none()) {

@@ -633,7 +633,8 @@ own.** Each state has a queue and runs one handler at a time. A pool of threads 
   declared keys and drops that the type takes enter it. A state takes input before anything else it has
   queued, and a free thread takes input before other work.
 - **A queue holds 1,000 inputs.** Past that, new input is dropped until the code has done half of them, and
-  the bottom row says so, as a terminal does when its program stops reading. It takes input again with half
+  the bottom row says so, as a terminal does when its program stops reading. A pane with no rows says it in
+  its header, and what is typed for its shell or page still gets there. It takes input again with half
   left because 500 keys may wait for a list, and the next key is what ends that wait. Dropping the oldest
   instead would turn Down, Down, Return into Return on the wrong row. A `pane send` goes in whole or is
   refused.

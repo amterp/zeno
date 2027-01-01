@@ -8,7 +8,7 @@ use zeno_core::file_ref::FileRef;
 use zeno_core::input::Chord;
 use zeno_lua::Limits;
 use zeno_lua::host::{Host, JsonMap, OutputStream, SpawnExit, WriteFile};
-use zeno_lua::pane_code::{Behavior, Ended, Sink, Told, Update};
+use zeno_lua::pane_code::{Behavior, Ended, Place, Sink, Told, Update};
 use zeno_lua::testing::{RecordingHost, SpawnFixtureEvent};
 use zeno_lua::workspace::Window;
 use zeno_rows::{Color, Dropped, Frame, NamedColor, RowsInput, Size, Under, one_cell_each};
@@ -1302,7 +1302,7 @@ fn files_are_not_lost_in_silence_once_drop_is_off() {
     };
     let shell = Typed::new(&format!("return {{ content = 'shell', {fails} }}"));
     let on_shell = || {
-        shell.code.tell(Told::Drop { files: files(&["/one"]) });
+        shell.code.tell(Told::Drop { files: files(&["/one"]), place: Place::default() });
         shell.shown().notice.take()
     };
     for drop_files in [&on_rows as &dyn Fn() -> Option<String>, &on_shell] {

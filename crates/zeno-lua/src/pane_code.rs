@@ -102,9 +102,9 @@ pub enum Told {
     Resized(Size),
     /// A key the type declares was pressed in the pane, or repeated. Spelled as declared, by a
     /// declaration that a reload may have replaced since.
-    Key { chord: String, came: CameAt },
+    Key { chord: String, came: CameAt, place: Place },
     /// Files were dropped on a pane that holds no rows. In one that does they are an input.
-    Drop { files: Vec<FileRef> },
+    Drop { files: Vec<FileRef>, place: Place },
     /// What a person or a program did in a pane that holds rows, for its [`zeno_rows::Board`].
     Input(Queued),
     /// The pane has the keyboard, so its lists read again what may have changed.
@@ -123,19 +123,42 @@ pub enum Told {
     Closing { restarts: bool },
 }
 
-/// One input in the queue of a pane that holds rows. It has left the queue once the last copy is
-/// dropped, which is when the code has done what it asks.
+/// What an input takes of its pane's queue. It has left the queue once the last copy is dropped,
+/// which is when the code has done what it asks.
+#[derive(Clone, Default)]
+pub struct Place {
+    _held: Option<Arc<dyn Any + Send + Sync>>,
+}
+
+impl Place {
+    /// Drops `held` once the input has left the queue.
+    pub fn holding(held: impl Any + Send + Sync) -> Place {
+        Place { _held: Some(Arc::new(held)) }
+    }
+}
+
+/// An input is the same one wherever it waits.
+impl PartialEq for Place {
+    fn eq(&self, _other: &Place) -> bool {
+        true
+    }
+}
+
+impl Debug for Place {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Place")
+    }
+}
+
+/// One input in the queue of a pane that holds rows.
 #[derive(Debug, Clone)]
 pub struct Queued {
     input: RowsInput,
     came: CameAt,
     /// Dropped before `sent`, so that the queue has room again when the sender hears.
-    _place: Option<Place>,
+    _place: Place,
     sent: Arc<Sent>,
 }
-
-/// What an input holds until it has left the queue.
-type Place = Arc<dyn Any + Send + Sync>;
 
 /// What became of the inputs that were sent together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,14 +202,15 @@ impl Queued {
     ) -> Vec<Queued> {
         let sent = Arc::new(Sent { state: SentState::of(inputs.len()), over: Box::new(over) });
         let came = CameAt::now();
-        let queued = |input| Queued { input, came, _place: None, sent: Arc::clone(&sent) };
+        let queued =
+            |input| Queued { input, came, _place: Place::default(), sent: Arc::clone(&sent) };
         inputs.into_iter().map(queued).collect()
     }
 
     /// Drops `place` once this input has left the queue, whatever became of those sent with it.
     #[must_use]
-    pub fn holding(self, place: impl Any + Send + Sync) -> Queued {
-        Queued { _place: Some(Arc::new(place)), ..self }
+    pub fn at(self, place: Place) -> Queued {
+        Queued { _place: place, ..self }
     }
 
     /// The same input, when it came earlier than it was put in the queue.
@@ -252,7 +276,7 @@ impl Queued {
 impl From<RowsInput> for Queued {
     fn from(input: RowsInput) -> Queued {
         let sent = Sent { state: SentState::of(1), over: Box::new(|_| ()) };
-        Queued { input, came: CameAt::now(), _place: None, sent: Arc::new(sent) }
+        Queued { input, came: CameAt::now(), _place: Place::default(), sent: Arc::new(sent) }
     }
 }
 

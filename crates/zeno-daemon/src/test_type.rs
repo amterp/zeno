@@ -326,7 +326,7 @@ fn take_keys(hears: &Receiver<Told>, view: &ViewHandle) {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }
             }
-            Told::Drop { files } => {
+            Told::Drop { files, .. } => {
                 let notice = Some(format!("took {}", places(&files)));
                 view.update(Update { notice, ..Update::default() });
             }

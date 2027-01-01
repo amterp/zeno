@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use zeno_core::input::{ChordSet, Key, KeyAction, KeyEvent, Modifiers, TEXT_EDITING};
 use zeno_daemon_proto::input_event;
-use zeno_lua::pane_code::{Ended, Queued};
+use zeno_lua::pane_code::{Ended, Place, Queued};
 use zeno_rows::RowsInput;
 use zeno_vt::{MouseAction, MouseButton};
 
@@ -28,6 +28,10 @@ const MOST_KEPT: usize = MOST / 2;
 /// What the bottom row says while input is dropped.
 pub(crate) const BEHIND: &str =
     "This pane is behind. What you type is dropped until it catches up.";
+
+/// What the header of a pane with no rows says then. What is typed goes to its program or page.
+pub(crate) const TYPE_BEHIND: &str = "The type of this pane is behind. Its keys and the files you \
+                                      drop are ignored until it catches up.";
 
 /// What the bottom row says after why the type is broken, and [`restarts`] reads.
 pub(crate) const RESTARTS: &str = "Enter restarts, r starts over";
@@ -59,37 +63,44 @@ impl Queue {
             && self.behind.swap(false, Ordering::AcqRel)
     }
 
-    /// Gives all of `inputs` a place, or none. `emptied` is called once a queue that had been full
+    /// Places for `count` inputs, or for none. `emptied` is called once a queue that had been full
     /// has room again.
-    pub(crate) fn enter(
+    pub(crate) fn places(
         self: &Arc<Self>,
-        inputs: Vec<RowsInput>,
-        over: Option<Over>,
+        count: usize,
         emptied: impl Fn() + Send + Sync + 'static,
-    ) -> Option<Vec<Queued>> {
-        let count = inputs.len();
+    ) -> Option<Vec<Place>> {
         if self.is_behind() || self.waiting.load(Ordering::Acquire) + count > MOST {
             return None;
         }
         self.waiting.fetch_add(count, Ordering::AcqRel);
         let emptied: Arc<dyn Fn() + Send + Sync> = Arc::new(emptied);
-        let place = || Place { queue: Arc::clone(self), emptied: Arc::clone(&emptied) };
-        let queued = Queued::together(inputs, move |ended| {
-            if let Some(over) = &over {
-                over(ended);
-            }
-        });
-        Some(queued.into_iter().map(|input| input.holding(place())).collect())
+        let taken = || Taken { queue: Arc::clone(self), emptied: Arc::clone(&emptied) };
+        Some((0..count).map(|_| Place::holding(taken())).collect())
     }
 }
 
+/// The inputs of one event, each at its place.
+pub(crate) fn queued(
+    inputs: Vec<RowsInput>,
+    places: Vec<Place>,
+    over: Option<Over>,
+) -> Vec<Queued> {
+    let queued = Queued::together(inputs, move |ended| {
+        if let Some(over) = &over {
+            over(ended);
+        }
+    });
+    queued.into_iter().zip(places).map(|(input, place)| input.at(place)).collect()
+}
+
 /// What one input takes of a queue until the code has done it.
-struct Place {
+struct Taken {
     queue: Arc<Queue>,
     emptied: Arc<dyn Fn() + Send + Sync>,
 }
 
-impl Drop for Place {
+impl Drop for Taken {
     fn drop(&mut self) {
         let were = self.queue.waiting.fetch_sub(1, Ordering::AcqRel);
         if were == MOST_KEPT + 1 && self.queue.is_behind() {
@@ -274,8 +285,7 @@ mod tests {
         let told = Arc::new(AtomicUsize::new(0));
         let enter = || {
             let told = Arc::clone(&told);
-            let key = RowsInput::Key(KeyEvent::press(Key::Enter));
-            queue.enter(vec![key], None, move || {
+            queue.places(1, move || {
                 told.fetch_add(1, Ordering::Relaxed);
             })
         };
@@ -294,10 +304,7 @@ mod tests {
     #[test]
     fn what_the_code_has_done_of_a_send_leaves_room_in_the_queue() {
         let queue = Arc::new(Queue::default());
-        let enter = |count| {
-            let key = RowsInput::Key(KeyEvent::press(Key::Enter));
-            queue.enter(vec![key; count], None, || ()).unwrap()
-        };
+        let enter = |count| queue.places(count, || ()).unwrap();
         let mut pair = enter(2);
         let mut single = enter(MOST - 2);
         queue.fall_behind();

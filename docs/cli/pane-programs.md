@@ -411,5 +411,5 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
   wait their turn. The last `read_list` for the screen of each open list stops counting toward the 8 once
   it has begun. A program may have 32 `spawn` commands and 16 lists open, and one more is refused with
   `too_many`.
-- **1,000 inputs may wait for the program.** Past that new ones are dropped until it has caught up, and
-  the pane says so.
+- **1,000 inputs may wait for the program.** Past that new ones are dropped until it has read half of
+  them, and the pane says so. In a shell only the type's keys and dropped files count.

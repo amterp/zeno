@@ -11,7 +11,7 @@ use zeno_lua::command::ParamType;
 use zeno_lua::declaration::{Declaration, check_message};
 use zeno_lua::host::{Clock, IoFailure, OutputStream, SpawnBatch};
 use zeno_lua::kept_inputs::{Came, KeptInputs};
-use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Queued, Told, Update};
+use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Place, Queued, Told, Update};
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
     Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MemoryList,
@@ -253,13 +253,13 @@ impl Driver {
                 }
                 return self.input(Came { queued, at });
             }
-            Told::Key { chord, came } => {
+            Told::Key { chord, came, place } => {
                 if let Some(name) = self.program.keys.get(&chord).cloned() {
-                    self.waiting.push(ToProgram::Key { name, chord, came, queued: None });
+                    self.waiting.push(ToProgram::Key { name, chord, came, place });
                 }
             }
-            Told::Drop { files } => {
-                let drop = ToProgram::Drop { files, list: None, item: None, queued: None };
+            Told::Drop { files, place } => {
+                let drop = ToProgram::Drop { files, list: None, item: None, place };
                 self.waiting.push(drop);
             }
             Told::Resized(size) => {
@@ -360,7 +360,12 @@ impl Driver {
             Outcome::Run { chord } => {
                 let came = queued.came();
                 if let Some(name) = self.program.keys.get(&chord).cloned() {
-                    self.waiting.push(ToProgram::Key { name, chord, came, queued: Some(queued) });
+                    self.waiting.push(ToProgram::Key {
+                        name,
+                        chord,
+                        came,
+                        place: Place::holding(queued),
+                    });
                 }
             }
             Outcome::Submit { id, text } => {
@@ -371,7 +376,12 @@ impl Driver {
             }
             Outcome::Drop(Dropped { files, list, item }) => {
                 let item = item.map(|item| item.key());
-                self.waiting.push(ToProgram::Drop { files, list, item, queued: Some(queued) });
+                self.waiting.push(ToProgram::Drop {
+                    files,
+                    list,
+                    item,
+                    place: Place::holding(queued),
+                });
             }
         }
     }

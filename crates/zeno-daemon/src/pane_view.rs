@@ -26,7 +26,7 @@ use zeno_daemon_proto as proto;
 use zeno_daemon_proto::input_event::{self, Input as Event};
 use zeno_lua::declaration::check_message;
 pub(crate) use zeno_lua::pane_code::{
-    Answer, Behavior, Call, CallEnd, CameAt, Emitted, Ended, KeySteps, Sink, Told, Update,
+    Answer, Behavior, Call, CallEnd, CameAt, Emitted, Ended, KeySteps, Place, Sink, Told, Update,
 };
 use zeno_lua::pane_run::TypeCode;
 use zeno_rows::{ListSource, Row, RowsInput, Size};
@@ -167,7 +167,7 @@ struct Held {
     waiting: Option<Vec<Waiting>>,
     /// Whether it waits on, after the start, for what the daemon handing over still holds.
     behind_predecessor: bool,
-    /// What the running code has not finished, in a pane that holds rows.
+    /// The input that the running code has not finished.
     queue: Arc<Queue>,
     scroll: Scroll,
     pressed: Option<PressedRow>,
@@ -205,6 +205,9 @@ struct Waiting {
 }
 
 struct OnOver(Over);
+
+/// Why dropped files were refused, when too much input waits.
+const IS_BEHIND: &str = "the pane's type is behind, so drop them again in a moment";
 
 /// Why an input never reaches the type's code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -422,8 +425,9 @@ impl View {
             held.show_said(self.identity.plugin());
             held.drawing.draw(screen);
         } else {
-            let fault = held.notice.is_none() && held.fault.is_some();
-            let said = held.said().map(|text| proto::TypeNotice { text, fault });
+            let fault = held.notice.is_none() && held.fault.is_some() && !held.queue.is_behind();
+            let said =
+                held.said(rows_input::TYPE_BEHIND).map(|text| proto::TypeNotice { text, fault });
             told = self.reports.send(self.serial, Reported::TypeNotice(said));
         }
         self.key_has_work.store(held.notice.is_some() || !told, Ordering::Relaxed);
@@ -473,7 +477,8 @@ impl View {
         let Some(code) = held.code.clone() else { return Err(Dropped::NotRunning) };
         let (event, screen) = match (event, &self.screen) {
             (Event::TypeKey(key), _) => {
-                code.tell(Told::Key { chord: key.chord, came });
+                let place = self.place(held)?;
+                code.tell(Told::Key { chord: key.chord, came, place });
                 return Ok(());
             }
             (Event::Focus(focus), Some(_)) => {
@@ -508,6 +513,20 @@ impl View {
         came: CameAt,
         over: Option<Over>,
     ) -> Result<(), Dropped> {
+        let places = self.places(held, asked.len())?;
+        for queued in rows_input::queued(asked, places, over) {
+            code.tell(Told::Input(queued.since(came)));
+        }
+        Ok(())
+    }
+
+    /// A place for one input.
+    fn place(&self, held: &mut Held) -> Result<Place, Dropped> {
+        Ok(self.places(held, 1)?.pop().unwrap_or_default())
+    }
+
+    /// Places for `count` inputs in the queue of the code, which the pane says when it is full.
+    fn places(&self, held: &mut Held, count: usize) -> Result<Vec<Place>, Dropped> {
         if held.queue.catches_up() {
             self.say(held);
         }
@@ -515,7 +534,7 @@ impl View {
         let emptied = move || {
             reports.send(serial, Reported::TypeCaughtUp);
         };
-        let Some(queued) = held.queue.enter(asked, over, emptied) else {
+        let Some(places) = held.queue.places(count, emptied) else {
             if !held.queue.is_behind() {
                 held.queue.fall_behind();
                 log::warn(
@@ -534,10 +553,7 @@ impl View {
             }
             return Err(Dropped::Behind);
         };
-        for queued in queued {
-            code.tell(Told::Input(queued.since(came)));
-        }
-        Ok(())
+        Ok(places)
     }
 
     /// The keys that a pane of rows takes while its type is broken: Return starts the type again,
@@ -597,7 +613,8 @@ impl View {
         let code = running.ok_or("the pane's type is not running yet, so drop them again")?;
         let Some(screen) = &self.screen else {
             self.forget_notice(&mut held);
-            code.tell(Told::Drop { files });
+            let place = self.place(&mut held).map_err(|_| IS_BEHIND)?;
+            code.tell(Told::Drop { files, place });
             return Ok(());
         };
         // Found while the notice is there, since nothing behind it was dropped on.
@@ -607,7 +624,7 @@ impl View {
             .ok_or("the list has changed under the pointer, so drop them again")?;
         self.forget_notice(&mut held);
         self.enter(&mut held, &*code, vec![RowsInput::Drop(dropped)], CameAt::now(), None)
-            .map_err(|_| "the pane's type is behind, so drop them again in a moment".into())
+            .map_err(|_| IS_BEHIND.into())
     }
 
     /// Takes away what the pane says of dropped input, once the code has done all that waited.
@@ -1128,8 +1145,9 @@ fn presses(event: &Event) -> bool {
 }
 
 impl Held {
-    fn said(&self) -> Option<String> {
-        let behind = self.queue.is_behind().then(|| rows_input::BEHIND.to_string());
+    /// What there is to say in the pane, which is `behind` while the code has too much to do.
+    fn said(&self, behind: &str) -> Option<String> {
+        let behind = self.queue.is_behind().then(|| behind.to_string());
         let fault = || self.fault.as_ref().map(|fault| fault.why.clone());
         let said = behind.or_else(|| self.notice.clone()).or_else(fault);
         said.or_else(|| self.waits_for.clone())
@@ -1142,7 +1160,7 @@ impl Held {
         let restarts = fault.is_some_and(|fault| fault.restarts);
         let in_full = plugin.filter(|_| fault.is_some() && !self.queue.is_behind());
         let in_full = in_full.map(|plugin| format!("zeno plugin logs {plugin}"));
-        let said = self.said().map(|said| Row {
+        let said = self.said(rows_input::BEHIND).map(|said| Row {
             right: if restarts { Row::dim(rows_input::RESTARTS).spans } else { Vec::new() },
             // Taken out as a control character otherwise, which would join two words.
             ..Row::plain(said.replace('\n', " "))
@@ -1549,8 +1567,11 @@ mod key_tests {
         shell.start(false).unwrap();
         let told = shell.told();
         assert!(matches!(told[0], Told::Open { .. }), "{told:?}");
-        let keys =
-            ["cmd+j", "cmd+k"].map(|chord| Told::Key { chord: chord.into(), came: CameAt::now() });
+        let keys = ["cmd+j", "cmd+k"].map(|chord| Told::Key {
+            chord: chord.into(),
+            came: CameAt::now(),
+            place: Place::default(),
+        });
         assert_eq!(told[1..], keys);
         shell.press("cmd+l").unwrap();
         assert_eq!(shell.keys(), ["cmd+l"], "a key that waited was told twice");

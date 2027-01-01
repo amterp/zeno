@@ -9,7 +9,7 @@ use zeno_core::input::Chord;
 use zeno_lua::command::Param;
 use zeno_lua::declaration::Event;
 use zeno_lua::host::FakeClock;
-use zeno_lua::pane_code::{CameAt, Ended};
+use zeno_lua::pane_code::{CameAt, Ended, Place};
 use zeno_rows::{Asked, From, Page, RowsInput};
 
 use super::*;
@@ -561,7 +561,9 @@ fn a_shell_has_keys_and_fields_and_no_pieces() {
     let size = Some(Size { cols: 80, rows: 24 });
     let (mut run, _) = Run::of(Content::Shell, opening(json!({}), size));
     assert_eq!(run.hears()[0]["size"], json!({ "cols": 80, "rows": 24 }));
-    run.driver.tell(Told::Key { chord: "enter".into(), came: CameAt::now() }).unwrap();
+    run.driver
+        .tell(Told::Key { chord: "enter".into(), came: CameAt::now(), place: Place::default() })
+        .unwrap();
     let key = json!({ "type": "key", "seq": 2, "name": "eat", "chord": "enter" });
     assert_eq!(run.hears(), [key]);
     run.says(json!({ "type": "update", "handled": 2, "fields": { "count": 1 } }));
@@ -768,7 +770,7 @@ fn a_program_hears_of_dropped_files_and_the_item_under_them() {
 
     let (mut shell, _) = Run::of(Content::Shell, opening(json!({}), None));
     shell.hears();
-    shell.driver.tell(Told::Drop { files: a_file() }).unwrap();
+    shell.driver.tell(Told::Drop { files: a_file(), place: Place::default() }).unwrap();
     assert_eq!(shell.hears(), [json!({ "type": "drop", "seq": 2, "files": files })]);
 }
 
@@ -778,7 +780,7 @@ fn the_person_can_be_asked_about_what_they_dropped() {
     run.says(showing(1, &["fig", "plum"]));
     run.takes_a_file_on(1);
     let (mut shell, _) = Run::of(Content::Shell, opening(json!({}), None));
-    shell.driver.tell(Told::Drop { files: a_file() }).unwrap();
+    shell.driver.tell(Told::Drop { files: a_file(), place: Place::default() }).unwrap();
     for mut run in [run, shell] {
         let drop = run.hears().pop().unwrap();
         assert_eq!(drop["type"], "drop");
