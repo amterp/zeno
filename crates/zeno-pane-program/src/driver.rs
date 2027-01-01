@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Value as Json, json};
 use zeno_core::pane_type::Content;
@@ -10,10 +11,11 @@ use zeno_lua::command::ParamType;
 use zeno_lua::declaration::{Declaration, check_message};
 use zeno_lua::host::{Clock, IoFailure, OutputStream, SpawnBatch};
 use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Queued, Told, Update};
+use zeno_lua::pane_run::INPUT_WAIT;
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
     Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MemoryList,
-    Outcome, Piece, Room, Size,
+    Outcome, Piece, Room, RowsInput, Size,
 };
 
 use crate::asking::{Answered, AskedList};
@@ -93,7 +95,6 @@ pub struct Driver {
     limits: Limits,
     bindings: Bindings,
     wake: Wake,
-    #[expect(dead_code, reason = "the next commit reads it")]
     clock: Waits,
     room: Room,
     state: Pane,
@@ -113,6 +114,8 @@ pub struct Driver {
     due: Option<(Outcome, Queued)>,
     /// The inputs after that one.
     kept_inputs: VecDeque<Queued>,
+    /// When the first of them came, on the clock.
+    waiting_since: Option<Duration>,
     /// What is wrong with one of those, found as it was done.
     wrong_input: Option<String>,
     /// What the pane has yet to hear.
@@ -205,6 +208,7 @@ impl Driver {
             under_way: UnderWay::default(),
             due: None,
             kept_inputs: VecDeque::new(),
+            waiting_since: None,
             wrong_input: None,
             news: Update::default(),
             is_changed: false,
@@ -224,7 +228,12 @@ impl Driver {
 
     fn take(&mut self, told: Told) -> Result<(), String> {
         match told {
-            Told::Input(queued) => return self.input(queued),
+            Told::Input(queued) => {
+                if matches!(queued.input(), Some(RowsInput::Key(_))) {
+                    self.end_a_long_wait();
+                }
+                return self.input(queued);
+            }
             Told::Key { chord } => {
                 if let Some(name) = self.program.keys.get(&chord).cloned() {
                     self.waiting.push(ToProgram::Key { name, chord, queued: None });
@@ -253,10 +262,7 @@ impl Driver {
             Told::CancelCall { id } => self.cancel(id),
             Told::OnScreen(on_screen) => self.waiting.push(ToProgram::Shown { on_screen }),
             Told::Closing { restarts } => {
-                let due = self.due.take().map(|(_, queued)| queued);
-                for queued in due.into_iter().chain(std::mem::take(&mut self.kept_inputs)) {
-                    queued.ignored();
-                }
+                self.drop_inputs();
                 self.waiting.push(ToProgram::Close { restarts });
             }
             Told::Open { .. } => {}
@@ -270,6 +276,27 @@ impl Driver {
             self.news.answers.push(Answer { id, end });
         } else if self.calls.values().any(|(call, _)| *call == id) {
             self.waiting.push(ToProgram::Cancel { id });
+        }
+    }
+
+    /// Drops the move that the inputs have waited for too long, and them with it. Without the move
+    /// they would act on the item that the person has left.
+    fn end_a_long_wait(&mut self) {
+        let now = self.clock.0.monotonic();
+        if self.waiting_since.is_none_or(|since| now.saturating_sub(since) < INPUT_WAIT) {
+            return;
+        }
+        self.drop_inputs();
+        if let Some(board) = &mut self.state.board {
+            board.drop_moves();
+        }
+    }
+
+    fn drop_inputs(&mut self) {
+        self.waiting_since = None;
+        let due = self.due.take().map(|(_, queued)| queued);
+        for queued in due.into_iter().chain(std::mem::take(&mut self.kept_inputs)) {
+            queued.ignored();
         }
     }
 
@@ -287,6 +314,9 @@ impl Driver {
             if let Err(wrong) = self.input(queued) {
                 self.wrong_input.get_or_insert(wrong);
             }
+        }
+        if self.due.is_none() {
+            self.waiting_since = None;
         }
     }
 
@@ -327,6 +357,7 @@ impl Driver {
         }
         if waits {
             self.due = Some((outcome, queued));
+            self.waiting_since.get_or_insert_with(|| self.clock.0.monotonic());
         } else {
             self.tell_of_input(outcome, queued);
         }

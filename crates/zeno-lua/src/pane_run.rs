@@ -638,7 +638,7 @@ pub(crate) struct PaneRun {
 }
 
 /// How long an input waits for a list before the next key ends the wait.
-const INPUT_WAIT: Duration = Duration::from_secs(2);
+pub const INPUT_WAIT: Duration = Duration::from_secs(2);
 
 /// Makes the state of one pane, and runs its type's file in it.
 fn make(shared: &Arc<Shared>) -> Option<Instance> {

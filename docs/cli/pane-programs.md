@@ -226,7 +226,8 @@ was pressed after it, so your copy of the fields is right for each key. When a l
 `page` to know where a move ends, the `key`, `submit`, `input_canceled` or `drop` after the move waits for that
 page. A `call` or a `resize` does not wait, so it may come before such a key. When your `update` gives
 the keys to another piece meanwhile, the first of them still comes, and what was pressed after it is
-dropped.
+dropped. **A list that does not answer holds up nobody for long.** Once a key has waited for 2 seconds,
+the next one drops the move and everything that waited for it, and comes at once.
 
 **A `drop` has the files that a person dropped on the pane**, when the type's `.toml` says `drops = true`.
 Each file is on the machine it was dragged from, and nothing has been copied. `list` and `item` name what
