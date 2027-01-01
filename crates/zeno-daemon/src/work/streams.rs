@@ -624,8 +624,10 @@ fn following(last: Option<&mut WorkListAsk>, mut ask: WorkListAsk) -> Option<Wor
     };
     if ask.number == 0 {
         last.reload |= ask.reload;
+        last.on_clock |= ask.on_clock;
     } else {
         ask.reload |= last.reload;
+        ask.on_clock |= last.on_clock;
         *last = ask;
     }
     None
