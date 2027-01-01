@@ -305,6 +305,57 @@ fn a_browser_opens_on_the_machine_of_its_directory() {
     machines.fixture.end();
 }
 
+/// Lines of `name`, which say the machine they are on.
+fn lines_of(name: &str) -> String {
+    format!("seq -f \"%g of {name} $here\" 1 3000 > {name}")
+}
+
+#[test]
+#[ignore = "needs a devenv container; run through ./dev --ssh"]
+fn a_viewer_here_shows_the_files_of_the_machine_that_they_name() {
+    let (mut machines, _here) = Machines::start("viewer");
+    machines.on_both(&format!("{}; {}", lines_of("one"), lines_of("two")));
+    machines.open("viewer", "files.viewer", &json!({ "file": machines.file("one") }));
+    let shown = until_text(&mut machines.control, "viewer", "1 of one there");
+    assert!(!shown.contains("one here"), "{shown}");
+    let mut input = Input::connect(machines.fixture.near.socket_path());
+    press_in_rows(&mut input, "viewer", Key::End, "");
+    until_text(&mut machines.control, "viewer", "3000 of one there");
+
+    let two = json!({ "file": machines.file("two"), "line": 1500 });
+    let asked = call("viewer", "show", &two, "show two", 20_000);
+    let answer = called(&mut machines.fixture.near.api(), asked);
+    assert_eq!(answer.0, api::Outcome::Done, "{answer:?}");
+    until_text(&mut machines.control, "viewer", "1500 of two there");
+    machines.fixture.end();
+}
+
+/// The viewer that a browser opens is on the machine of its file, and the browser here still leads it.
+#[test]
+#[ignore = "needs a devenv container; run through ./dev --ssh"]
+fn a_browser_here_leads_the_viewer_that_it_opened_there() {
+    let (mut machines, _here) = Machines::start("leads");
+    machines.on_both(&format!("{}; {}", lines_of("one"), lines_of("two")));
+    machines.open("browser", "files.browser", &json!({ "root": machines.file("") }));
+    put(&mut machines.control, "window-1", &["t-home", "t-browser"]);
+    until_text(&mut machines.control, "browser", "two");
+    let mut input = Input::connect(machines.fixture.near.socket_path());
+    press_in_rows(&mut input, "browser", Key::Enter, "");
+
+    let socket = machine_link(&mut machines.control, "devenv").local_socket;
+    let mut far = Control::connect(Path::new(&socket));
+    let viewer = until_some("the viewer to open there", || {
+        let of_type = |pane: &proto::Pane| {
+            pane.r#type.as_ref().is_some_and(|r#type| r#type.name == "files.viewer")
+        };
+        snapshot(&mut far).panes.into_iter().find(of_type).map(|pane| pane.pane)
+    });
+    until_text(&mut far, &viewer, "1 of one there");
+    press_in_rows(&mut input, "browser", Key::KeyJ, "j");
+    until_text(&mut far, &viewer, "1 of two there");
+    machines.fixture.end();
+}
+
 #[test]
 #[ignore = "needs a devenv container; run through ./dev --ssh"]
 fn a_program_runs_on_the_machine_of_its_pane() {
