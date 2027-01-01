@@ -455,3 +455,28 @@ fn what_is_typed_during_a_handoff_is_done_once() {
         list.until_selected(3);
     }
 }
+
+/// It may be more than one message between the daemons can hold.
+#[test]
+fn however_much_is_pasted_during_a_handoff_all_of_it_reaches_the_new_daemon() {
+    let mut daemon = daemon_with(&[TYPES, ("ZENO_DAEMON_HANDOFF_FAULT", "pause-before-hold")]);
+    let mut list = Listed::made(&daemon);
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    // No input of the list has the keyboard, so it drops a paste when its turn comes.
+    let text = "x".repeat(60 << 10);
+    list.press(Key::KeyJ, "j");
+    for _ in 0..300 {
+        let text = text.clone();
+        list.give(Event::Paste(input_event::Paste { text, confirmed: false }));
+    }
+    list.press(Key::KeyJ, "j");
+    list.until_read();
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), Outcome::Done, "{}", answer.reason);
+
+    list.control = daemon.connect();
+    list.input = input_to(&daemon);
+    list.until_selected(3);
+}
