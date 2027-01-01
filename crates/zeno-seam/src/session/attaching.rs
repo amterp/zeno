@@ -92,6 +92,7 @@ pub(crate) fn follow_changed(config: &Config) -> Vec<Daemon> {
         let backend = poison::lock(&SESSION, "session").let_go_of(daemon);
         drop(backend);
         super::overlays::detached(daemon);
+        crate::copies::detached(daemon);
         unconfirmed_panes::let_go(daemon);
         clear_problem(&reconnect::key(daemon.as_str()), "removed from configuration");
         crate::watchdog::link_ended(daemon);
@@ -606,6 +607,7 @@ pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Un
         // part way through connecting, and every other daemon's events need the lock meanwhile.
         drop(removed);
         super::overlays::detached(&daemon.id);
+        crate::copies::detached(&daemon.id);
         unconfirmed_panes::let_go(&daemon.id);
         return Err(match failure {
             SnapshotFailure::Unsupported(detail) => Unattached::Failed(detail),

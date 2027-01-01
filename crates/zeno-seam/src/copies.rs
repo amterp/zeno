@@ -51,6 +51,11 @@ pub(crate) fn changed(daemon: &DaemonId, is_remote: bool, copies: Vec<daemon_pro
     ffi::emit(&Event::new(event::Payload::CopiesChanged(proto::CopiesChanged { copies })));
 }
 
+/// Forgets the copies of a machine that this app is no longer attached to. They go on there.
+pub(crate) fn detached(daemon: &DaemonId) {
+    changed(daemon, true, Vec::new());
+}
+
 impl Shown {
     /// Whether there is anything to tell.
     fn take(
