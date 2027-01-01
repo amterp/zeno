@@ -6,7 +6,7 @@
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use mlua::thread::ThreadStatus;
@@ -30,6 +30,9 @@ use crate::prompt::MOST_WAITING;
 
 /// How many loads and tasks a pane may have at once, waiting ones included.
 pub(crate) const MOST_JOBS: usize = 100;
+
+/// How long a file call takes before the pane says what it waits for.
+const TELLS_OF_A_WAIT_AFTER: Duration = Duration::from_secs(5);
 
 const ENDED_WITH_ITS_CODE: &str = "the pane's code was stopped or started again";
 
@@ -92,6 +95,8 @@ pub(crate) struct Waits {
     pages: Vec<(u64, Ticket)>,
     /// Calls that were canceled and whose turn has not come yet.
     pub(crate) canceled: BTreeSet<u64>,
+    /// Whether the pane says which file it waits for.
+    tells_of_a_wait: bool,
 }
 
 struct FileInLine {
@@ -104,6 +109,11 @@ struct FileInLine {
 struct FileUnderWay {
     wait: u64,
     writes: bool,
+    /// False once whoever asked was canceled.
+    is_wanted: bool,
+    /// What the pane says when this takes long.
+    waits_to: String,
+    began_at: Duration,
     /// Cancels the call when it is dropped.
     ticket: Option<Box<dyn Any + Send>>,
 }
@@ -129,25 +139,61 @@ impl Waits {
         Some(self.verbs.remove(at).wait)
     }
 
-    fn next_file_call(&mut self) -> Option<(u64, FileCall)> {
+    fn next_file_call(&mut self, now: Duration) -> Option<(u64, FileCall)> {
         if self.file.is_some() {
             return None;
         }
         let canceled = &self.canceled;
         self.files.retain(|each| each.asked_by.is_none_or(|id| !canceled.contains(&id)));
         let FileInLine { wait, call, .. } = self.files.pop_front()?;
-        let writes = matches!(call, FileCall::Write { .. });
-        self.file = Some(FileUnderWay { wait, writes, ticket: None });
+        let does = match call {
+            FileCall::Read { .. } => "read",
+            FileCall::Write { .. } => "write",
+            FileCall::Stat { .. } => "look at",
+        };
+        self.file = Some(FileUnderWay {
+            wait,
+            writes: matches!(call, FileCall::Write { .. }),
+            is_wanted: true,
+            waits_to: format!("Still waiting to {does} {}.", call.file().path),
+            began_at: now,
+            ticket: None,
+        });
         Some((wait, call))
     }
 
-    fn forget(&mut self, wait: u64) {
+    /// The file call that somebody waits for, for itself or for its turn.
+    fn waited_for(&self) -> Option<&FileUnderWay> {
+        self.file.as_ref().filter(|under_way| under_way.is_wanted || !self.files.is_empty())
+    }
+
+    /// When the pane is to say what it waits for, unless it does.
+    pub(crate) fn tells_at(&self) -> Option<Duration> {
+        let waited_for = self.waited_for().filter(|_| !self.tells_of_a_wait)?;
+        Some(waited_for.began_at + TELLS_OF_A_WAIT_AFTER)
+    }
+
+    /// What the pane is to say that it waits for now, if that has changed. Empty for nothing.
+    fn news_of_a_wait(&mut self, now: Duration) -> Option<String> {
+        let late = self.waited_for().filter(|file| now >= file.began_at + TELLS_OF_A_WAIT_AFTER);
+        let waits_to = late.map(|file| file.waits_to.clone());
+        let told = std::mem::replace(&mut self.tells_of_a_wait, waits_to.is_some());
+        (told != waits_to.is_some()).then(|| waits_to.unwrap_or_default())
+    }
+
+    /// Forgets that anybody waits for `wait`. What is returned cancels its file call when it is
+    /// dropped.
+    fn forget(&mut self, wait: u64) -> Option<Box<dyn Any + Send>> {
         self.verbs.retain(|verb| verb.wait != wait);
         self.files.retain(|each| each.wait != wait);
         self.copies.remove(&wait);
         self.pages.retain(|(of, _)| *of != wait);
-        // A write goes on without whoever asked for it, and must land before the next one does.
-        self.file.take_if(|under_way| under_way.wait == wait && !under_way.writes);
+        // It keeps its turn until the disk has answered: no thread that waits for a disk can be
+        // ended, so each call that took its place could hold one more.
+        let under_way = self.file.as_mut().filter(|under_way| under_way.wait == wait)?;
+        under_way.is_wanted = false;
+        // A write goes on without whoever asked for it.
+        if under_way.writes { None } else { under_way.ticket.take() }
     }
 
     fn answered(&mut self, wait: u64) {
@@ -280,6 +326,35 @@ impl Stretch {
     }
 }
 
+/// Answers a file call once, if only when it is dropped: the next one waits for its turn to end.
+struct FileAnswerer {
+    // The call is held by the state it answers, so it may not hold the state.
+    asked_by: Weak<Shared>,
+    wait: u64,
+    writes: bool,
+    is_answered: bool,
+}
+
+impl FileAnswerer {
+    fn answer(&mut self, answer: Result<FileAnswer, IoFailure>) {
+        self.is_answered = true;
+        let failure = answer.as_ref().err().filter(|_| self.writes);
+        let unknown = failure.and_then(unknown_failure);
+        let values: GivesValues = Box::new(move |lua| plugin_io::file_answer(lua, answer));
+        if let Some(asked_by) = self.asked_by.upgrade() {
+            asked_by.answered(Answered { wait: self.wait, values, unknown });
+        }
+    }
+}
+
+impl Drop for FileAnswerer {
+    fn drop(&mut self) {
+        if !self.is_answered {
+            self.answer(Err(IoFailure::new("cancelled").worded()));
+        }
+    }
+}
+
 impl Shared {
     /// The number of a new wait of the job that runs, for a call that Zeno answers later. Refused
     /// where nothing may wait.
@@ -311,23 +386,28 @@ impl Shared {
     /// Makes the pane's next file call, when none is under way.
     pub(crate) fn make_file_call(self: &Arc<Shared>) {
         let Some(pane) = self.pane() else { return };
-        let Some((wait, call)) = pane.waits().next_file_call() else { return };
-        // The call is held by the state it answers, so it may not hold the state.
-        let this = Arc::downgrade(self);
-        let writes = matches!(call, FileCall::Write { .. });
-        let done = Box::new(move |answer: Result<FileAnswer, IoFailure>| {
-            let failure = answer.as_ref().err().filter(|_| writes);
-            let unknown = failure.and_then(unknown_failure);
-            let values: GivesValues = Box::new(move |lua| plugin_io::file_answer(lua, answer));
-            if let Some(this) = this.upgrade() {
-                this.answered(Answered { wait, values, unknown });
+        let next = pane.waits().next_file_call(self.env.clock.monotonic());
+        if let Some((wait, call)) = next {
+            let writes = matches!(call, FileCall::Write { .. });
+            let asked_by = Arc::downgrade(self);
+            let mut answerer = FileAnswerer { asked_by, wait, writes, is_answered: false };
+            let done = Box::new(move |answer| answerer.answer(answer));
+            let ticket = self.env.host().on_file(self.identity(), self.state_id(), call, done);
+            if let Some(under_way) = &mut pane.waits().file
+                && under_way.wait == wait
+            {
+                under_way.ticket = Some(ticket);
             }
-        });
-        let ticket = self.env.host().on_file(self.state_id(), call, done);
-        if let Some(under_way) = &mut pane.waits().file
-            && under_way.wait == wait
-        {
-            under_way.ticket = Some(ticket);
+        }
+        self.tell_of_a_wait();
+    }
+
+    /// Has the pane say which file it waits for once that takes long, and no longer than it does.
+    pub(crate) fn tell_of_a_wait(&self) {
+        let Some(pane) = self.pane() else { return };
+        let news = pane.waits().news_of_a_wait(self.env.clock.monotonic());
+        if news.is_some() {
+            pane.sink.update(Update { waits_for: news, ..Update::default() });
         }
     }
 }
@@ -358,7 +438,8 @@ impl Shared {
                 this.answered(Answered { wait, values, unknown });
             }
         });
-        let ticket = self.env.host().copy_files(self.state_id(), files, directory, done);
+        let ticket =
+            self.env.host().copy_files(self.identity(), self.state_id(), files, directory, done);
         if let Some(under_way) = pane.waits().copies.get_mut(&wait) {
             *under_way = Some(ticket);
         }
@@ -456,9 +537,7 @@ impl Instance {
             Some(Wait::Exec(id)) => self.shared.cancel_exec(*id),
             Some(Wait::Spawn(id)) => self.shared.stop_spawn(*id, "cancelled"),
             Some(Wait::Answer(wait)) => {
-                if let Some(pane) = self.shared.pane() {
-                    pane.waits().forget(*wait);
-                }
+                drop(self.shared.pane().and_then(|pane| pane.waits().forget(*wait)));
                 self.env.host().withdraw_question(*wait);
                 self.shared.make_file_call();
             }
@@ -752,6 +831,8 @@ mod tests {
     use super::*;
     use crate::host::WriteFile;
 
+    const NOW: Duration = Duration::ZERO;
+
     #[test]
     fn a_write_that_nobody_waits_for_still_goes_before_the_next_file_call() {
         let write = || FileCall::Write {
@@ -762,11 +843,11 @@ mod tests {
         let mut waits = Waits::default();
         waits.add_file_call(1, None, write());
         waits.add_file_call(2, None, write());
-        assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(1));
-        waits.forget(1);
-        assert!(waits.next_file_call().is_none(), "the first write is still under way");
+        assert_eq!(waits.next_file_call(NOW).map(|(wait, _)| wait), Some(1));
+        assert!(waits.forget(1).is_none());
+        assert!(waits.next_file_call(NOW).is_none(), "the first write is still under way");
         waits.answered(1);
-        assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(2));
+        assert_eq!(waits.next_file_call(NOW).map(|(wait, _)| wait), Some(2));
     }
 
     #[test]
@@ -777,6 +858,6 @@ mod tests {
         waits.add_file_call(2, Some(20), stat());
         waits.add_file_call(3, None, stat());
         waits.canceled.extend([10, 20]);
-        assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(3));
+        assert_eq!(waits.next_file_call(NOW).map(|(wait, _)| wait), Some(3));
     }
 }

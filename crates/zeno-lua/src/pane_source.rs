@@ -358,7 +358,7 @@ pub(crate) fn open_list(
             pane_run::source_changed(&state);
         }
     });
-    let list = shared.env.host().open_list(shared.state_id(), file, of, wake);
+    let list = shared.env.host().open_list(shared.identity(), shared.state_id(), file, of, wake);
     let list = list.map_err(|why| wrong(&why.worded().error.unwrap_or_default()))?;
     pane.lists().opened.push(Arc::downgrade(&list));
     source_value(lua, list)
@@ -368,7 +368,7 @@ pub(crate) fn open_list(
 mod tests {
     use super::*;
     use crate::crew::StateId;
-    use crate::host::Host;
+    use crate::host::{Host, PluginIdentity};
     use crate::testing::RecordingHost;
 
     /// No piece shows the list any more, so nothing would ask it for that again.
@@ -377,7 +377,15 @@ mod tests {
         let host = RecordingHost::default();
         let wake = Box::new(|| ());
         let file = FileRef { path: "/".to_string(), ..FileRef::default() };
-        let list = host.open_list(StateId::for_test(1), &file, FileList::Entries, wake).unwrap();
+        let list = host
+            .open_list(
+                &PluginIdentity::for_test(),
+                StateId::for_test(1),
+                &file,
+                FileList::Entries,
+                wake,
+            )
+            .unwrap();
         let asked = |filter: &str| Asked { filter: filter.to_string(), ..Asked::default() };
         list.ask(asked("a"));
         host.hold_list_answers(true);

@@ -16,6 +16,11 @@ pub struct PluginIdentity {
 }
 
 impl PluginIdentity {
+    #[doc(hidden)]
+    pub fn for_test() -> PluginIdentity {
+        PluginIdentity::named(PluginId::new("test").expect("a plugin's name"))
+    }
+
     /// A plugin known by its name alone.
     pub fn named(name: PluginId) -> PluginIdentity {
         PluginIdentity { name, source: String::new() }

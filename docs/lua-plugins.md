@@ -753,7 +753,8 @@ keys = {
   do what the person asked for. The two share their names. `fn` gets no arguments.
 - **Each stretch between two waits is kept or undone by itself**, and `changed` and `title` follow each. The other
   functions of the type run while it waits, so read `view.fields` again afterwards.
-- Eight may wait at a time, and a pane may hold 100 loads and tasks. File calls are made one at a time.
+- Eight may wait at a time, and a pane may hold 100 loads and tasks. File calls are made one at a time, and a
+  canceled read keeps its turn until the disk has answered. After 5 s the pane says which file it waits for.
 - A load or a task that a key started may ask the person, and so may what it starts. The
   question is shown over the pane.
 - A load, a task or a method has the CPU of one handler between two waits, and 1 s over all of them.

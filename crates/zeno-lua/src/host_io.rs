@@ -270,6 +270,9 @@ impl IoFailure {
                 "exec_limit" => "Too many programs of this plugin are waiting already.",
                 "exec_unavailable" | "spawn_unavailable" => "Programs cannot be run here.",
                 "far_limit" => "That machine is doing too much for this one already.",
+                "file_limit" => {
+                    "Too many file calls that this plugin gave up still wait for their disk."
+                }
                 "home_unavailable" => "The home directory is not known.",
                 "invalid_match" => "The pattern is not a regular expression.",
                 "invalid_path" => "The path is not one a file can have.",

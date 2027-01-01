@@ -597,6 +597,8 @@ fn canceled_reads_that_still_wait_for_the_disk_are_limited() {
     }
     let refused = door.ask("read", &this, &healthy, &json!({ "run": 17 }));
     assert_eq!(reason(&refused), "file_limit");
+    let other = json!({ "plugin": "other", "run": 18 });
+    assert_eq!(door.ask("read", &this, &healthy, &other)["done"], "content");
 
     fs::remove_file(&hold).unwrap();
     until_some("the limit to be over", || {

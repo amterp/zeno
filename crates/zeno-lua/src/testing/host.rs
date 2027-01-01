@@ -821,7 +821,13 @@ impl Host for RecordingHost {
         )
     }
 
-    fn on_file(&self, _: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
+    fn on_file(
+        &self,
+        _: &PluginIdentity,
+        _: StateId,
+        call: FileCall,
+        done: FileDone,
+    ) -> Box<dyn Any + Send> {
         if let Some(held) = &mut *poison::lock(&self.held_file_calls, "plugin.test.file_calls") {
             let wanted = Arc::new(());
             held.push(HeldFileCall { call, done, wanted: Arc::downgrade(&wanted) });
@@ -841,6 +847,7 @@ impl Host for RecordingHost {
 
     fn copy_files(
         &self,
+        _: &PluginIdentity,
         _: StateId,
         files: Vec<FileRef>,
         directory: FileRef,
@@ -870,6 +877,7 @@ impl Host for RecordingHost {
 
     fn open_list(
         &self,
+        _: &PluginIdentity,
         _: StateId,
         file: &FileRef,
         of: FileList,

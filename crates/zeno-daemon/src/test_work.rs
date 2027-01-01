@@ -12,7 +12,8 @@ use std::time::Duration;
 use serde_json::{Value as Json, json};
 use zeno_core::file_ref::{FileKind, FileRef};
 use zeno_lua::host::{
-    Exec, ExecResult, FileList, FilesCopied, IoFailure, Spawn, SpawnExit, SpawnStreams, WriteFile,
+    Exec, ExecResult, FileList, FilesCopied, IoFailure, PluginId, PluginIdentity, Spawn, SpawnExit,
+    SpawnStreams, WriteFile,
 };
 use zeno_rows::{Asked, From, Item, Key, ListSource, Page, State};
 
@@ -93,7 +94,12 @@ fn serve(client: &UnixStream, shared: &Arc<Shared>) {
 }
 
 fn run(asked: &Json) -> Run {
-    Run { owner: "test".into(), number: asked["run"].as_u64().unwrap_or_default() }
+    let plugin = PluginId::new(asked["plugin"].as_str().unwrap_or("test"));
+    Run {
+        plugin: PluginIdentity::named(plugin.expect("a plugin's name")),
+        owner: "test".into(),
+        number: asked["run"].as_u64().unwrap_or_default(),
+    }
 }
 
 fn file_of(asked: &Json) -> FileRef {

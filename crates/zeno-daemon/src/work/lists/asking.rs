@@ -53,7 +53,7 @@ impl Work {
     ) -> Result<Arc<dyn ListSource>, IoFailure> {
         let bell = Arc::new(Bell::default());
         let closed = Arc::new(Cancel::telling(bell.ringer()));
-        let held = self.hold(run, [Arc::clone(&closed)]).ok_or_else(failure::cancelled)?;
+        let held = self.hold(run, [Arc::clone(&closed)], false)?;
         let wanted = Arc::new(Wanted { state: Mutex::new(Asking::new()), bell, wake });
         let list = FarList { wanted: Arc::clone(&wanted), closed: Arc::clone(&closed) };
         let follower = Follower {

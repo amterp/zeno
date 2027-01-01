@@ -546,6 +546,8 @@ enum Due {
     /// A run of one of the plugin's watches has come due by the clock.
     Watches,
     Save,
+    /// The pane has waited long enough for a file to say so.
+    TellOfAWait,
 }
 
 #[derive(Default)]
@@ -2010,6 +2012,9 @@ impl Instance {
         if state.stopped.is_some() {
             return;
         }
+        if let Some(at) = self.shared.pane().and_then(|pane| pane.waits().tells_at()) {
+            consider(At::Monotonic(at), Due::TellOfAWait);
+        }
         for ticker in &state.tickers {
             consider(At::Monotonic(ticker.due), Due::Ticker(ticker.id));
         }
@@ -2043,6 +2048,7 @@ impl Instance {
         self.chain = 0;
         match due {
             Due::Save => drop(save_own(&self.shared)),
+            Due::TellOfAWait => self.shared.tell_of_a_wait(),
             Due::Ticker(id) => self.run_ticker(id),
             Due::Durable(key) => self.fire_durable(&key),
             Due::Watches => {

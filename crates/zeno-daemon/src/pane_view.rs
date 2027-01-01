@@ -143,6 +143,9 @@ struct Held {
     notice: Option<String>,
     /// Whether the pane is gone, and no code is to follow.
     is_closed: bool,
+    /// The file that the type's code has waited for a long time, in words. Shown when there is
+    /// nothing else to say, for as long as it waits.
+    waits_for: Option<String>,
     /// Which start of the code may update the view.
     run: u64,
     code: Option<Arc<dyn Behavior>>,
@@ -277,6 +280,7 @@ impl View {
                 fault: None,
                 notice: None,
                 is_closed: false,
+                waits_for: None,
                 run: 0,
                 code: None,
                 calls: OpenCalls::default(),
@@ -402,7 +406,7 @@ impl View {
             held.show_said(self.identity.plugin());
             held.drawing.draw(screen);
         } else {
-            let fault = held.notice.is_none();
+            let fault = held.notice.is_none() && held.fault.is_some();
             let said = held.said().map(|text| proto::TypeNotice { text, fault });
             told = self.reports.send(self.serial, Reported::TypeNotice(said));
         }
@@ -411,7 +415,7 @@ impl View {
 
     /// Forgets what an earlier start said. Rows stay as drawn until the code gives its first ones.
     fn nothing_said(&self, held: &mut Held) {
-        (held.fault, held.notice) = (None, None);
+        (held.fault, held.notice, held.waits_for) = (None, None, None);
         if self.screen.is_some() {
             self.key_has_work.store(false, Ordering::Relaxed);
             held.drawing.set_notice(None);
@@ -772,7 +776,7 @@ impl View {
     }
 
     fn update(&self, run: u64, update: Update) -> bool {
-        let Update { fields, focus, frame, title, events, answers, notice } = update;
+        let Update { fields, focus, frame, title, events, answers, notice, waits_for } = update;
         let Some(mut held) = self.held_by(run) else { return false };
         let revision = held.history.revision();
         let mut changed = false;
@@ -789,7 +793,7 @@ impl View {
             changed = true;
         }
         let drawn = frame.filter(|_| self.screen.is_some());
-        let says = drawn.is_some() || notice.is_some();
+        let says = drawn.is_some() || notice.is_some() || waits_for.is_some();
         if let Some(frame) = drawn {
             let before = held.drawing.lists();
             held.drawing.set_frame(frame);
@@ -809,6 +813,9 @@ impl View {
         }
         if notice.is_some() {
             held.notice = notice.map(kept_to_show);
+        }
+        if let Some(waits_for) = waits_for {
+            held.waits_for = Some(waits_for).filter(|words| !words.is_empty()).map(kept_to_show);
         }
         if says {
             self.say(&mut held);
@@ -1044,7 +1051,8 @@ impl Held {
     fn said(&self) -> Option<String> {
         let behind = self.queue.is_behind().then(|| rows_input::BEHIND.to_string());
         let fault = || self.fault.as_ref().map(|fault| fault.why.clone());
-        behind.or_else(|| self.notice.clone()).or_else(fault)
+        let said = behind.or_else(|| self.notice.clone()).or_else(fault);
+        said.or_else(|| self.waits_for.clone())
     }
 
     /// Puts what there is to say at the bottom of the pane, once it is drawn. `plugin` is whose log
@@ -1573,6 +1581,23 @@ mod key_tests {
         assert_eq!(shell.says(), Some(("Saved.".into(), false)));
         shell.code().failed("It broke.".into());
         assert_eq!(shell.says(), Some(("It broke.".into(), true)));
+    }
+
+    #[test]
+    fn a_long_wait_is_said_until_it_is_over_when_there_is_nothing_else_to_say() {
+        let shell = Shell::new(16);
+        shell.start(false).unwrap();
+        let waits_for = |words: &str| {
+            shell.code().update(Update { waits_for: Some(words.into()), ..Update::default() });
+        };
+        waits_for("Still waiting.");
+        assert_eq!(shell.says(), Some(("Still waiting.".into(), false)));
+        shell.code().update(Update { notice: Some("Saved.".into()), ..Update::default() });
+        assert_eq!(shell.says(), Some(("Saved.".into(), false)));
+        shell.view.key_pressed();
+        assert_eq!(shell.says(), Some(("Still waiting.".into(), false)));
+        waits_for("");
+        assert_eq!(shell.says(), None);
     }
 
     #[test]

@@ -281,6 +281,11 @@ or a click started may ask the person. A pane can have 8 of them waiting, as a p
 machine's, a type would work until somebody opened it there. A pane makes one file call at a time, and the
 rest queue. In a plugin's `init.lua` they work as they do today.
 
+**A canceled read keeps its turn until the disk has answered.** Zeno cannot end a thread that waits for a
+disk, so a load that replaces another waits for its turn, and of several only the newest does. Once a file
+call has taken 5 s and a handler waits for it or for its turn, the pane says which file that is, where a
+notice would be.
+
 ### 4.4 What else a type can call
 
 | On `view` | |
@@ -640,7 +645,8 @@ waiting is refused the next, with `exec_limit`.
 **A call that waits gives up its place in the pool.** Another thread takes that place, so a plugin
 stuck on a dead network disk costs the others nothing. The spike paused the Lua code itself instead, which
 took up to twice as long with 50 states waiting. Only file calls hold a thread while they wait,
-and a state makes one at a time, so the number of waiting threads is bounded by the number of states.
+and a state makes one at a time. A state that ends may leave its thread behind, waiting for a disk. Once 16
+file calls and copies of a plugin were canceled and still wait, it is refused the next, with `file_limit`.
 
 **A handoff does not wait for a stuck state.** A listener stuck on a dead disk would otherwise keep the
 daemon from handing over, and so from being upgraded, until the disk came back. After 5 s the daemon
@@ -721,6 +727,7 @@ plugins read `reason` as "it did not start". One that ran out of time has `timed
 | `timeout` | A file call took too long. Part of it may be done. |
 | `peer_too_old` | The Zeno on that machine is from before files and programs could be shared. Nothing was sent. |
 | `far_limit` | That machine does as much for this one as it will at a time. Nothing was done. |
+| `file_limit` | 16 file calls and copies of this plugin were canceled and still wait for a disk. Nothing was done. |
 | `cancelled` | The pane, the load or the person stopped it. A write or a program that had begun may have done part. |
 | `not_found`, `permission_denied`, `not_regular`, `invalid_path`, `home_unavailable` | The path cannot be used, for the reason that the word gives. |
 | `too_large` | The file, the list, or a program's arguments and environment are past a limit. |

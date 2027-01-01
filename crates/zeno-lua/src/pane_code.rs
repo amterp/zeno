@@ -265,6 +265,8 @@ pub struct Update {
     pub answers: Vec<Answer>,
     /// What the type tells the person, until the next key.
     pub notice: Option<String>,
+    /// Which file the code has waited for a long time, or empty once it waits no more.
+    pub waits_for: Option<String>,
 }
 
 #[cfg(test)]

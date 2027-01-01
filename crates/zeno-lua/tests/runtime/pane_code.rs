@@ -25,6 +25,7 @@ pub(crate) struct Shown {
     pub(crate) focus: Option<String>,
     pub(crate) title: Option<String>,
     pub(crate) notice: Option<String>,
+    pub(crate) waits_for: Option<String>,
     pub(crate) fault: Option<String>,
     pub(crate) events: Vec<(String, Json)>,
     pub(crate) answers: Vec<Answer>,
@@ -56,6 +57,9 @@ impl Sink for Recorder {
         }
         shown.title = update.title.or(shown.title.take());
         shown.notice = update.notice.or(shown.notice.take());
+        if let Some(waits_for) = update.waits_for {
+            shown.waits_for = Some(waits_for).filter(|waits_for| !waits_for.is_empty());
+        }
         shown.answers.extend(update.answers);
         let events = update.events.into_iter();
         shown.events.extend(events.map(|event| (event.name, Json::Object(event.value))));

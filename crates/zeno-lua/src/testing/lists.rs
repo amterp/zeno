@@ -278,7 +278,7 @@ mod tests {
 
     use super::*;
     use crate::crew::StateId;
-    use crate::host::{FilesCopied, Host};
+    use crate::host::{FilesCopied, Host, PluginIdentity};
 
     struct Opened {
         list: Arc<dyn ListSource>,
@@ -295,7 +295,9 @@ mod tests {
         let wake = Box::new(move || {
             woken.fetch_add(1, Ordering::Relaxed);
         });
-        let list = host.open_list(StateId::for_test(1), file, of, wake).unwrap();
+        let list = host
+            .open_list(&PluginIdentity::for_test(), StateId::for_test(1), file, of, wake)
+            .unwrap();
         list.ask(asked("", From::Index(0)));
         Opened { list, wakes }
     }
@@ -456,7 +458,13 @@ mod tests {
         }
         let copy = |from: &str, into: &str| {
             let done = Box::new(|copied: FilesCopied| assert_eq!(copied.failure, None));
-            host.copy_files(StateId::for_test(1), vec![file("", from)], file("", into), done);
+            host.copy_files(
+                &PluginIdentity::for_test(),
+                StateId::for_test(1),
+                vec![file("", from)],
+                file("", into),
+                done,
+            );
         };
         copy("/from/folder", "/once");
         // Only a folder that was copied is there without a file in it.
