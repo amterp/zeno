@@ -790,7 +790,12 @@ return {
         selected = "selected",
         filter = "filter",
         row = function(entry)
-          return { { entry.name, fg = entry.directory and "blue" }, file = entry.file }
+          local bytes = view.size.cols >= 40 and entry.file.size_bytes
+          return {
+            { entry.name, fg = entry.directory and "blue" },
+            right = bytes and { { bytes .. " B", dim = true } },
+            file = entry.file,
+          }
         end,
       }),
     }
@@ -813,6 +818,9 @@ return {
 **`draw` runs after every handler, and when a list has something new.** So a handler only sets fields and fills
 lists, and never says what to draw again. `draw` and `row` may read `view` and keep what they worked out in
 `view.scratch`, and change nothing else. An entry of what `draw` returns that is `nil` or `false` is skipped.
+
+**A narrow pane shows less when `draw` and `row` look at `view.size`.** They run again when the pane gets a new size,
+so this example shows the size of each file only while the pane has 40 columns or more.
 
 | Piece | What it shows |
 |---|---|

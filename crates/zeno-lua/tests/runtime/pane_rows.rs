@@ -749,6 +749,8 @@ fn the_type_in_the_guide_goes_through_directories() {
     let args = json!({ "directory": { "daemon": machine, "path": format!("{home}/work") } });
     let typed = Typed::in_bench(bench, text, args, json!({}));
     assert_eq!(typed.fault(), None);
+    let resize = |cols| typed.code.tell(Told::Resized(Size { cols, rows: 24 }));
+    resize(39);
     let work = format!("{home}/work");
     assert_eq!(typed.rows(), [work.as_str(), ">src", "notes.md"]);
     let spans = |row: usize| typed.shown().frame.parts[1].rows[row].row.spans[0].clone();
@@ -762,4 +764,7 @@ fn the_type_in_the_guide_goes_through_directories() {
         typed.press(chord);
     }
     assert_eq!(typed.rows()[1], ">notes.md");
+
+    resize(40);
+    assert!(typed.rows()[1].ends_with("  0 B"), "{:?}", typed.rows());
 }
