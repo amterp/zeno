@@ -4389,7 +4389,9 @@ fn placed_by_type(
     };
     let opens_on = session::type_opens_on(window, &from.daemon, asked)
         .map_err(|why| Box::new(Response::failure(why)))?;
+    // Naming the machine it would open on anyway would lose the directory of the pane it is from.
     Ok(opens_on
+        .filter(|daemon| *daemon != from.daemon)
         .map(|daemon| proto::SplitPane { new_pane_daemon_id: daemon.to_string(), ..split.clone() }))
 }
 
