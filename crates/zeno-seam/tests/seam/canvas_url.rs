@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use prost::Message;
 use zeno::proto::{
     CanvasDocument, CanvasForward, CanvasForwarded, CanvasKeyTarget, CanvasKind, CanvasNavigate,
-    CanvasStep, CanvasStepRequested, Event, KeyDown, KeyEvent, OpenCanvas, OpenWindow,
+    CanvasStep, CanvasStepRequested, ClosePane, Event, KeyDown, KeyEvent, OpenCanvas, OpenWindow,
     ReloadConfig, Request, Response, RunAction, Startup, WriteCanvas, event, open_canvas, request,
     response,
 };
@@ -269,6 +269,7 @@ fn a_canvas_on_this_machine_forwards_nothing() {
             daemon_id: "local".into(),
             pane_id: pane.into(),
             url: url.into(),
+            ..CanvasForward::default()
         })
     };
     for url in ["http://localhost:3000/app", "https://example.com/"] {
@@ -315,23 +316,104 @@ fn a_forwarded_page(page_port: u16) -> (String, u16) {
 }
 
 fn forwarded_port(canvas: &str, url: &str) -> u16 {
+    forwarded_on("devenv", canvas, url).expect("the page is on the SSH machine")
+}
+
+/// The port here that reaches `url` of the canvas's page, or None for a page on this machine.
+fn forwarded_on(daemon: &str, canvas: &str, url: &str) -> Option<u16> {
     FORWARDED.lock().unwrap().clear();
-    let asked =
-        CanvasForward { daemon_id: "devenv".into(), pane_id: canvas.into(), url: url.into() };
-    let answered = answer(request::Payload::CanvasForward(asked), "");
-    assert!(
-        matches!(&answered, response::Payload::CanvasForwarding(answer) if answer.forwarding),
-        "{answered:?}"
-    );
-    let forwarded =
-        until_some("the canvas's forward", || FORWARDED.lock().unwrap().first().cloned());
+    if !starts_forwarding(daemon, canvas, url) {
+        return None;
+    }
+    let forwarded = next_forwarded();
     assert_eq!((forwarded.pane_id.as_str(), forwarded.error.as_str()), (canvas, ""));
+    assert_eq!(forwarded.page_id, PAGE_ID);
     let port = forwarded.url.strip_prefix("http://localhost:").expect("the host is kept");
-    port.trim_end_matches('/').parse().unwrap()
+    Some(port.trim_end_matches('/').parse().unwrap())
+}
+
+const PAGE_ID: u64 = 7;
+
+fn starts_forwarding(daemon: &str, canvas: &str, url: &str) -> bool {
+    let asked = CanvasForward {
+        daemon_id: daemon.into(),
+        pane_id: canvas.into(),
+        url: url.into(),
+        page_id: PAGE_ID,
+    };
+    match answer(request::Payload::CanvasForward(asked), "") {
+        response::Payload::CanvasForwarding(answered) => answered.forwarding,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn next_forwarded() -> CanvasForwarded {
+    until_some("the canvas's forward", || FORWARDED.lock().unwrap().first().cloned())
 }
 
 fn listening(port: u16) -> bool {
     std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_ok()
+}
+
+/// A canvas here can show what a server on the SSH machine serves. The forward is that machine's,
+/// and goes when the page is another machine's or the canvas closes.
+#[test]
+fn a_canvas_here_shows_the_loopback_of_the_machine_its_document_names() {
+    let _turn = zeno::testing::fresh_session();
+    let _machines = Machines::start("");
+    zeno::ffi::zeno_set_event_callback(Some(record_forwards));
+    let unused = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://localhost:{}/", unused.local_addr().unwrap().port());
+    drop(unused);
+    let on =
+        |machine: &str| CanvasDocument { machine: machine.into(), ..self::url(url.as_bytes()) };
+    let write = |pane: &str, document| {
+        let pane_id = pane.to_string();
+        let asked = WriteCanvas { pane_id, document: Some(document), ..WriteCanvas::default() };
+        answer(request::Payload::WriteCanvas(asked), "")
+    };
+
+    // The laptop's first pane. The keyboard can be in the other machine's.
+    let canvas = made(answer(open_url("p1", url.as_bytes(), false), "")).pane_id;
+    let why = refusal(write(&canvas, on("nowhere")));
+    assert!(why.contains("not connected to a machine called nowhere"), "{why}");
+    let text = CanvasDocument { machine: "devenv".into(), ..document(b"text") };
+    let why = refusal(write(&canvas, text));
+    assert!(why.contains("only a URL canvas"), "{why}");
+
+    assert!(matches!(write(&canvas, on("devenv")), response::Payload::CanvasWritten(_)));
+    let held = answer(read(&canvas), "");
+    let response::Payload::CanvasRead(held) = held else { panic!("{held:?}") };
+    assert_eq!(held.document.unwrap().machine, "devenv");
+    let forwarded = || forwarded_on("laptop", &canvas, &url);
+    let port = until_some("the window to hear of the page's machine", forwarded);
+    assert!(listening(port));
+    assert!(matches!(write(&canvas, on("")), response::Payload::CanvasWritten(_)));
+    until("the forward to close with the page", || !listening(port), ());
+    assert_eq!(forwarded(), None, "the page is on this machine now");
+
+    // The page leaves while its forward is being made.
+    assert!(matches!(write(&canvas, on("devenv")), response::Payload::CanvasWritten(_)));
+    FORWARDED.lock().unwrap().clear();
+    until(
+        "the window to hear of the page's machine",
+        || starts_forwarding("laptop", &canvas, &url),
+        (),
+    );
+    assert!(matches!(write(&canvas, on("")), response::Payload::CanvasWritten(_)));
+    let late = next_forwarded();
+    if late.error.is_empty() {
+        let port = late.url.trim_end_matches('/').rsplit_once(':').unwrap().1.parse().unwrap();
+        until("the forward that came too late to close", || !listening(port), ());
+    }
+
+    assert!(matches!(write(&canvas, on("devenv")), response::Payload::CanvasWritten(_)));
+    let port = until_some("the window to hear of the page's machine", forwarded);
+    let close = ClosePane { pane_id: canvas.clone(), ..ClosePane::default() };
+    let closed = answer(request::Payload::ClosePane(close), "");
+    assert!(matches!(closed, response::Payload::Ok(_)), "{closed:?}");
+    until("the forward to close with the canvas", || !listening(port), ());
+    zeno::ffi::zeno_set_event_callback(None);
 }
 
 #[test]

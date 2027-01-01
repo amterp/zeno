@@ -281,6 +281,11 @@ or a click started may ask the person. A pane can have 8 of them waiting, as a p
 machine's, a type would work until somebody opened it there. A pane makes one file call at a time, and the
 rest queue. In a plugin's `init.lua` they work as they do today.
 
+**A canceled read keeps its turn until the disk has answered.** Zeno cannot end a thread that waits for a
+disk, so a load that replaces another waits for its turn, and of several only the newest does. Once a file
+call has taken 5 s and a handler waits for it or for its turn, the pane says which file that is, where a
+notice would be.
+
 ### 4.4 What else a type can call
 
 | On `view` | |
@@ -373,7 +378,11 @@ handler sets the field.
   machine is away, or the type sets `selected`, the move is dropped and the keys behind it go on.
 - **A load that does not end holds nobody up.** Once a key has waited for 2 s, the next key drops the move and
   the keys that waited for it, and runs at once. So does the next one once 500 keys wait, whatever the time.
-  `zeno pane send` says so of a key that was dropped.
+- **A key that waits keeps its meaning.** When something else, such as a timer, gives the keys to another
+  piece meanwhile, that key still does what it was pressed for. What was pressed or typed after it is dropped,
+  and files that were dropped on the pane stay. What is typed after a key that itself moves the focus goes
+  where that key takes it.
+- **`zeno pane send` says so of a key that was dropped.**
 - **If the item is not there once it has loaded**, because it was deleted or the filter hides it, the
   list selects the item that took its place, and sets the field.
 - `height` is a number of rows. Lists without one share what is left.
@@ -591,7 +600,9 @@ language a person writes. The pane's record says which it is, in `takes_text`.
 
 **`pane send` types its text as one paste, and presses its keys after that.** Where no input or filter has
 the keys, it is refused and nothing of it is done, its keys and Return included. The refusal names
-`--key`. That is decided once the send reaches the front of the pane's queue. When the type takes longer
+`--key`. When a part of it has to be undone, because the fields get too large or `draw` fails, what comes
+after that part is not done, and the sender is told. Return would otherwise act on the row that Down was
+to leave. All this is decided once the send reaches the front of the pane's queue. When the type takes longer
 than two seconds to come to it, the answer says that the send is still queued.
 
 ### 9.2 In a pane that holds a shell or a page
@@ -624,7 +635,8 @@ own.** Each state has a queue and runs one handler at a time. A pool of threads 
   declared keys and drops that the type takes enter it. A state takes input before anything else it has
   queued, and a free thread takes input before other work.
 - **A queue holds 1,000 inputs.** Past that, new input is dropped until the code has done half of them, and
-  the bottom row says so, as a terminal does when its program stops reading. It takes input again with half
+  the bottom row says so, as a terminal does when its program stops reading. A pane with no rows says it in
+  its header, and what is typed for its shell or page still gets there. It takes input again with half
   left because 500 keys may wait for a list, and the next key is what ends that wait. Dropping the oldest
   instead would turn Down, Down, Return into Return on the wrong row. A `pane send` goes in whole or is
   refused.
@@ -640,7 +652,8 @@ waiting is refused the next, with `exec_limit`.
 **A call that waits gives up its place in the pool.** Another thread takes that place, so a plugin
 stuck on a dead network disk costs the others nothing. The spike paused the Lua code itself instead, which
 took up to twice as long with 50 states waiting. Only file calls hold a thread while they wait,
-and a state makes one at a time, so the number of waiting threads is bounded by the number of states.
+and a state makes one at a time. A state that ends may leave its thread behind, waiting for a disk. Once 16
+file calls and copies of a plugin were canceled and still wait, it is refused the next, with `file_limit`.
 
 **A handoff does not wait for a stuck state.** A listener stuck on a dead disk would otherwise keep the
 daemon from handing over, and so from being upgraded, until the disk came back. After 5 s the daemon
@@ -721,6 +734,7 @@ plugins read `reason` as "it did not start". One that ran out of time has `timed
 | `timeout` | A file call took too long. Part of it may be done. |
 | `peer_too_old` | The Zeno on that machine is from before files and programs could be shared. Nothing was sent. |
 | `far_limit` | That machine does as much for this one as it will at a time. Nothing was done. |
+| `file_limit` | 16 file calls and copies of this plugin were canceled and still wait for a disk. Nothing was done. |
 | `cancelled` | The pane, the load or the person stopped it. A write or a program that had begun may have done part. |
 | `not_found`, `permission_denied`, `not_regular`, `invalid_path`, `home_unavailable` | The path cannot be used, for the reason that the word gives. |
 | `too_large` | The file, the list, or a program's arguments and environment are past a limit. |
@@ -961,7 +975,10 @@ among them says the same.
 
 What `draw` returns, the rows on screen, and the pieces that one function makes may take 16 MiB each in Rust,
 which no setting changes. One Lua table given a thousand times over would otherwise be copied a thousand
-times.
+times. So would a field that a thousand inputs show, so its text counts for each of them that is on the
+screen, and is left out of those that are not. For a program, the rows on screen have the same limit.
+Each list also keeps copies of its filter and of the keys in its `selected` and `top` fields, whether or
+not it is on the screen, so a pane has 64 lists at most.
 
 **The run log** gets an event when a type opens, fails, restarts or is stopped, and one for any key that
 takes over 50 ms, with the time of each step. It never holds a key, a row or a field's value. Usage

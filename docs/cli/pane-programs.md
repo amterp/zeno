@@ -229,7 +229,8 @@ page. A `call` or a `resize` does not wait, so it may come before such a key. Wh
 the keys to another piece meanwhile, the first of them still comes, as do files that were dropped, and
 what was pressed or typed after it is lost. **A list that does not answer holds up nobody for long.**
 Once a key or a `drop` has waited for 2 seconds, the next key ends the move, comes at once, and
-everything that waited is lost.
+everything that waited is lost. So does the next one once 500 wait, whatever the time. `zeno pane send`
+says so of what it sent.
 
 **A `drop` has the files that a person dropped on the pane**, when the type's `.toml` says `drops = true`.
 Each file is on the machine it was dragged from, and nothing has been copied. `list` and `item` name what
@@ -405,10 +406,13 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
   under `[plugins]` changes.
 - **A line from the program may be 8 MiB long.** A longer one is dropped with an error. Lines from Zeno
   may be longer, when they answer a request for that much, so read them with something that has no limit.
+- **The rows on screen may take 16 MiB.** Past that the pane keeps its last rows and says so. The fields of
+  your update are kept.
+- **A pane has 64 lists at most.** An update that draws more is refused.
 - **256 requests may wait for an answer.** The next is refused with `too_many`. Zeno does 8 `exec`, 8
   requests for files or lists, 4 `copy`, 32 `call` or `open_pane` and 8 questions at once, and the others
   wait their turn. The last `read_list` for the screen of each open list stops counting toward the 8 once
   it has begun. A program may have 32 `spawn` commands and 16 lists open, and one more is refused with
   `too_many`.
-- **1,000 inputs may wait for the program.** Past that new ones are dropped until it has caught up, and
-  the pane says so.
+- **1,000 inputs may wait for the program.** Past that new ones are dropped until it has read half of
+  them, and the pane says so. In a shell only the type's keys and dropped files count.

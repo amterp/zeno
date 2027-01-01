@@ -1874,6 +1874,11 @@ fn canvas_document(
     document: Option<zeno_proto::CanvasDocument>,
 ) -> Result<daemon_proto::CanvasDocument, Trouble> {
     let document = document.ok_or_else(|| Trouble::Refused("a canvas needs a document".into()))?;
+    if !document.machine.is_empty() {
+        return Err(Trouble::Refused(
+            "--machine needs a Zeno window, which is what knows the other machines".into(),
+        ));
+    }
     let kind = match document.kind() {
         zeno_proto::CanvasKind::Unspecified => CanvasKind::Unknown,
         zeno_proto::CanvasKind::Markdown => CanvasKind::Markdown,
@@ -1881,7 +1886,8 @@ fn canvas_document(
         zeno_proto::CanvasKind::Image => CanvasKind::Image,
         zeno_proto::CanvasKind::Url => CanvasKind::Url,
     };
-    CanvasDocument::from_parts(kind, document.body, document.title, &document.image_type)
+    let (body, title) = (document.body, document.title);
+    CanvasDocument::from_parts(kind, body, title, &document.image_type, String::new())
         .map(daemon_proto::canvas::encode)
         .map_err(Trouble::Refused)
 }
@@ -1988,6 +1994,7 @@ fn read_canvas(socket: &Path, pane: String) -> Result<Response, Trouble> {
                 body: document.body,
                 title: document.title,
                 image_type: document.image_type,
+                machine: document.daemon,
             }),
             script_errors: read.script_errors.map(roster_script_errors),
         })),

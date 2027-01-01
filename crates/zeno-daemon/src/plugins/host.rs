@@ -214,16 +214,23 @@ impl Host for DaemonHost {
         }
     }
 
-    fn on_file(&self, asker: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
+    fn on_file(
+        &self,
+        plugin: &PluginIdentity,
+        asker: StateId,
+        call: FileCall,
+        done: FileDone,
+    ) -> Box<dyn Any + Send> {
         let Some(shared) = self.shared.upgrade() else {
             done(Err(IoFailure::new("fs_unavailable")));
             return Box::new(());
         };
-        Box::new(shared.work.file_call(&Run::of_state(asker), call, done))
+        Box::new(shared.work.file_call(&Run::of_state(plugin, asker), call, done))
     }
 
     fn copy_files(
         &self,
+        plugin: &PluginIdentity,
         asker: StateId,
         files: Vec<FileRef>,
         directory: FileRef,
@@ -234,18 +241,19 @@ impl Host for DaemonHost {
             done(FilesCopied { files: Vec::new(), failure });
             return Box::new(());
         };
-        Box::new(shared.work.copy(&Run::of_state(asker), files, directory, done))
+        Box::new(shared.work.copy(&Run::of_state(plugin, asker), files, directory, done))
     }
 
     fn open_list(
         &self,
+        plugin: &PluginIdentity,
         asker: StateId,
         file: &FileRef,
         of: FileList,
         wake: Wake,
     ) -> Result<Arc<dyn ListSource>, IoFailure> {
         let shared = self.shared.upgrade().ok_or_else(|| IoFailure::new("fs_unavailable"))?;
-        shared.work.open_list(&Run::of_state(asker), file, of, wake)
+        shared.work.open_list(&Run::of_state(plugin, asker), file, of, wake)
     }
 
     fn beside(&self, work: Box<dyn FnOnce() + Send>) {

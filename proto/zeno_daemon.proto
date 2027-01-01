@@ -3811,6 +3811,9 @@ message CanvasDocument {
   // Shown in the pane's header. REFUSED if it exceeds 256 UTF-8 bytes or contains a control
   // character. May be empty.
   string title = 4;
+  // Since 1.32. For CANVAS_KIND_URL, the identity of the daemon whose machine a loopback address
+  // means, such as `localhost`. Empty for the canvas's own. REFUSED with any other kind.
+  string daemon = 5;
 }
 
 enum CanvasKind {
@@ -5017,6 +5020,8 @@ message Canvas {
   // without naming it, and nothing else: a canvas is nobody's helper, and stays open when this
   // pane closes.
   optional string opened_by = 5;
+  // Since 1.32. As `CanvasDocument.daemon`.
+  string daemon = 6;
 }
 
 // The compaction thresholds applying to one pane (`Pane.compaction`).
@@ -5953,8 +5958,9 @@ message Handoff {
     // Since 1.23. What the workstation's windows hold, sent after the forward table when
     // Session.has_workspace is set.
     WorkspaceSnapshot workspace = 13;
-    // Since 1.32. Sent once the successor serves and has the trailing logs, and again for input that
-    // reaches the predecessor before it exits.
+    // Since 1.32. Sent once the successor serves and has the trailing logs, and the predecessor's
+    // clients have ended their input connections or had their time to. The successor's own input
+    // for the panes' types waits for it.
     TypeKeys type_keys = 14;
   }
 
@@ -5965,6 +5971,9 @@ message Handoff {
   // The input for the panes' types since the predecessor stopped the types' code.
   message TypeKeys {
     repeated PaneKeys panes = 1;
+    // More of it follows in the next TypeKeys, as it can be more than one message holds. A pane can
+    // be in several of them.
+    bool more = 2;
 
     message PaneKeys {
       string pane = 1;
@@ -6749,6 +6758,8 @@ message VerbTry {
     bytes image = 4;
     // Since 1.28. An image's media type, as `CanvasDocument.image_type` has it.
     string image_type = 5;
+    // Since 1.32. As `CanvasDocument.daemon`.
+    string daemon = 6;
   }
   // A canvas pane to make on the receiving daemon, holding `document`.
   message CanvasOpen {

@@ -57,7 +57,7 @@ always holds every part in full.
 |---|---|
 | `action` | each action by how it was run (`chord`, `menu`, `omni_bar`, `api`, `plugin`), then every action of Zeno's own with no record |
 | `cli` | each command, who ran it, and how often it exited with anything but 0 |
-| `feature` | commands by their first word, each plugin's actions and commands together, and what happened to panes |
+| `feature` | commands by their first word, each plugin's actions and commands together, what happened to panes, and the panes made with each type that Zeno ships, with all other types counted as `other` |
 | `failure` | what Zeno failed to do, such as load a plugin, then the commands that failed, the highest rate first |
 | `harness` | commands run by each harness's agents, and how many panes it was seen in |
 

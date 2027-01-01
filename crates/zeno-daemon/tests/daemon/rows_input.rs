@@ -4,6 +4,7 @@
 
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use proto::Outcome;
 use proto::connection;
@@ -13,7 +14,7 @@ use zeno_core::input::Key;
 use zeno_vt::FormatOptions;
 
 use crate::api_driving::refused_as;
-use crate::pane_types::TYPES;
+use crate::pane_types::{FAULT, TYPES};
 use crate::persistence::record;
 use crate::support::*;
 use crate::terminal::set_palette;
@@ -433,7 +434,7 @@ fn what_is_typed_during_a_handoff_is_done_once() {
         ("pause-before-ready", Outcome::Done),
         ("pause-before-ready,exit-before-ready", Outcome::Refused),
     ] {
-        let mut daemon = daemon_with(&[TYPES, ("ZENO_DAEMON_HANDOFF_FAULT", faults)]);
+        let mut daemon = daemon_with(&[TYPES, (FAULT, faults)]);
         let mut list = Listed::made(&daemon);
         list.press(Key::KeyJ, "j");
         list.until_selected(2);
@@ -454,4 +455,82 @@ fn what_is_typed_during_a_handoff_is_done_once() {
         list.press(Key::Tab, "");
         list.until_selected(3);
     }
+}
+
+/// It may be more than one message between the daemons can hold.
+#[test]
+fn however_much_is_pasted_during_a_handoff_all_of_it_reaches_the_new_daemon() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "pause-before-hold")]);
+    let mut list = Listed::made(&daemon);
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    // No input of the list has the keyboard, so it drops a paste when its turn comes.
+    let text = "x".repeat(60 << 10);
+    list.press(Key::KeyJ, "j");
+    for _ in 0..300 {
+        let text = text.clone();
+        list.give(Event::Paste(input_event::Paste { text, confirmed: false }));
+    }
+    list.press(Key::KeyJ, "j");
+    list.until_read();
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), Outcome::Done, "{}", answer.reason);
+
+    list.control = daemon.connect();
+    list.input = input_to(&daemon);
+    list.until_selected(3);
+}
+
+/// A paste can be as large as a message to the daemon, and says to the next one whose it is too.
+#[test]
+fn a_paste_of_the_largest_message_reaches_the_new_daemon_with_what_follows_it() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "pause-before-hold")]);
+    let mut list = Listed::made(&daemon);
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    // Less the 16 bytes that name the pane and say that this is a paste.
+    let text = "x".repeat(connection::LARGEST_MESSAGE as usize - 16);
+    list.give(Event::Paste(input_event::Paste { text, confirmed: false }));
+    list.press(Key::KeyJ, "j");
+    list.until_read();
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), Outcome::Done, "{}", answer.reason);
+
+    list.control = daemon.connect();
+    list.input = input_to(&daemon);
+    list.until_selected(2);
+}
+
+#[test]
+fn what_a_daemon_on_its_way_out_was_sent_comes_before_what_the_new_one_is() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "pause-handing-keys")]);
+    let mut list = Listed::made(&daemon);
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    list.press(Key::KeyJ, "j");
+    list.input = input_to(&daemon);
+    list.press(Key::Enter, "");
+    list.until_read();
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), Outcome::Done, "{}", answer.reason);
+
+    list.control = daemon.connect();
+    list.until("selected 2");
+}
+
+#[test]
+fn a_daemon_on_its_way_out_has_its_clients_take_their_input_to_the_new_one() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "pause-handing-keys")]);
+    let mut list = Listed::made(&daemon);
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    list.input.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let heard = connection::receive::<proto::InputWritten>(&mut list.input);
+    assert!(matches!(heard, Ok(None)), "{heard:?}");
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), Outcome::Done, "{}", answer.reason);
 }

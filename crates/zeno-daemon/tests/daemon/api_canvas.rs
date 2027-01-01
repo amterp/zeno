@@ -109,6 +109,7 @@ fn the_api_opens_a_canvas_and_both_protocols_see_its_edits() {
             kind: api::CanvasKind::Markdown.into(),
             bytes: 8,
             opened_by: Some("p1".into()),
+            daemon: String::new()
         })
     );
 
@@ -391,6 +392,7 @@ fn the_api_refuses_new_canvas_urls_when_open_urls_is_denied() {
     };
     let url = api::CanvasDocument {
         kind: api::CanvasKind::Url.into(),
+        daemon: "another".into(),
         ..document("Docs", "https://example.com/docs")
     };
     let open_url = |id| new_canvas(api::NewCanvas { document: Some(url.clone()), ..opening(id) });
@@ -405,7 +407,8 @@ fn the_api_refuses_new_canvas_urls_when_open_urls_is_denied() {
     }
     let replay = client.ask(open_url("opened"));
     assert_eq!(made(&replay.answer, Outcome::AlreadySo).pane, web);
-    assert_eq!(read(&mut client, &web).revision, 1);
+    let held = read(&mut client, &web);
+    assert_eq!((held.revision, held.document), (1, Some(url.clone())));
     let note = client.ask(new_canvas(opening("note")));
     assert_eq!(note.outcome(), Outcome::Done, "{:?}", note.answer);
     let written = client.ask(write_canvas(&web, Some(document("Next", "new"))));

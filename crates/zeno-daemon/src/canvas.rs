@@ -89,6 +89,7 @@ impl Document {
             title: self.content.title.clone(),
             bytes: self.content.body.len() as u64,
             opened_by,
+            daemon: self.content.daemon.clone(),
         }
     }
 }
@@ -115,6 +116,8 @@ struct Header {
     image_type: String,
     #[prost(uint32, tag = "5")]
     length: u32,
+    #[prost(string, tag = "6")]
+    daemon: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,6 +306,7 @@ impl Store {
             image_type: document.content.image_type.clone(),
             length: u32::try_from(document.content.body.len())
                 .map_err(|error| before(io::Error::other(error)))?,
+            daemon: document.content.daemon.clone(),
         };
         let header_bytes = header.encode_to_vec();
         let length = u32::try_from(header_bytes.len())
@@ -519,6 +523,7 @@ fn read_document(mut file: File) -> io::Result<Document> {
         body,
         title: header.title,
         image_type: header.image_type,
+        daemon: header.daemon,
     };
     validate(&content).map_err(|why| invalid(&why))?;
     Ok(Document { revision: header.revision, content })
@@ -529,6 +534,7 @@ pub(crate) fn validate(document: &proto::CanvasDocument) -> Result<(), String> {
         return Err("a canvas document is at most 12 MiB".to_string());
     }
     validate_title(&document.title)?;
+    zeno_core::canvas::validate_machine(proto::canvas::kind(document.kind()), &document.daemon)?;
     match document.kind() {
         proto::CanvasKind::Markdown | proto::CanvasKind::Html => {
             if !document.image_type.is_empty() {
@@ -578,8 +584,7 @@ mod tests {
             content: proto::CanvasDocument {
                 kind: proto::CanvasKind::Markdown.into(),
                 body: body.as_bytes().to_vec(),
-                title: String::new(),
-                image_type: String::new(),
+                ..proto::CanvasDocument::default()
             },
         }
     }
@@ -694,6 +699,7 @@ mod tests {
                 body,
                 image_type: kind.to_string(),
                 title: String::new(),
+                daemon: String::new(),
             };
             assert!(validate(&document).is_ok(), "{kind}");
             let mut mislabeled = document.clone();

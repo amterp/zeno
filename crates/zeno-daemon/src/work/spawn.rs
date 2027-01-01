@@ -125,9 +125,7 @@ impl Work {
         let bell = Arc::new(Bell::default());
         let ringing = || Arc::new(Cancel::telling(bell.ringer()));
         let control = Arc::new(Control { stopped: ringing(), dropped: ringing(), bell });
-        let held = self
-            .hold(run, [&control.stopped, &control.dropped].map(Arc::clone))
-            .ok_or_else(failure::cancelled)?;
+        let held = self.hold(run, [&control.stopped, &control.dropped].map(Arc::clone), false)?;
         let program = Program { reports: Arc::clone(&reports), control: Arc::clone(&control) };
         let follower = Follower {
             shared: self.shared.clone(),

@@ -274,6 +274,26 @@ fn a_reopen_names_the_closed_pane_as_it_was_given_and_takes_no_guard() {
 }
 
 #[test]
+fn a_closed_pane_with_no_directory_has_none_in_lua() {
+    let mut bench = Bench::running(
+        "zeno.on('resync', function()
+           for _, row in ipairs(zeno.pane.reopenable()) do print(row.pane, row.directory) end
+         end)",
+    );
+    let shell = bench.pane_like(Pane {
+        callsign: "shell".into(),
+        directory: "/work".into(),
+        ..Pane::default()
+    });
+    let page = bench.pane_like(Pane { callsign: "page".into(), ..Pane::default() });
+    bench.close(&page);
+    bench.advance(Duration::from_secs(1));
+    bench.close(&shell);
+    bench.tell(Kind::Resync);
+    assert_eq!(bench.printed(), ["id-shell\t/work", "id-page\tnil"]);
+}
+
+#[test]
 fn closed_panes_read_newest_first_and_a_reopen_goes_to_the_daemon_one_names() {
     let mut bench = Bench::running(
         "zeno.on('resync', function()
@@ -465,6 +485,7 @@ fn a_canvas_is_opened_once_and_written_and_each_ending_carries_its_revision() {
             kind: CanvasDocumentKind::Markdown,
             bytes: "# Hi".into(),
             title: "Report".into(),
+            daemon: String::new(),
         },
         beside: Some(Beside {
             pane: "id-otter".into(),
@@ -489,6 +510,7 @@ fn a_canvas_is_opened_once_and_written_and_each_ending_carries_its_revision() {
             kind: CanvasDocumentKind::Html,
             bytes: "<p>done</p>".into(),
             title: String::new(),
+            daemon: String::new(),
         },
         guards: Guards::default(),
     };
@@ -599,7 +621,8 @@ fn a_canvas_call_that_cannot_be_carried_out_raises_before_anything_is_asked() {
 fn a_canvas_can_hold_a_web_page_or_an_images_bytes() {
     let mut bench = Bench::running(
         "zeno.action('draw', { title = 'Draw' }, function()
-           zeno.canvas.open{ operation = 'page', kind = 'url', url = 'https://example.com/a' }
+           zeno.canvas.open{ operation = 'page', kind = 'url', url = 'https://example.com/a',
+             daemon = 'd2' }
            zeno.canvas.write('otter', { kind = 'image', image_type = 'image/png',
              body = '\\x89PNG\\r\\n\\x1a\\n\\xff\\0' })
          end)",
@@ -613,6 +636,7 @@ fn a_canvas_can_hold_a_web_page_or_an_images_bytes() {
             kind: CanvasDocumentKind::Url,
             bytes: b"https://example.com/a".to_vec(),
             title: String::new(),
+            daemon: "d2".into(),
         },
         beside: None,
         guards: Guards::default(),
@@ -623,6 +647,7 @@ fn a_canvas_can_hold_a_web_page_or_an_images_bytes() {
             kind: CanvasDocumentKind::Image(CanvasImageType::Png),
             bytes: b"\x89PNG\r\n\x1a\n\xff\0".to_vec(),
             title: String::new(),
+            daemon: String::new(),
         },
         guards: Guards::default(),
     };
@@ -635,8 +660,9 @@ fn a_canvas_is_read_with_its_revision_and_a_pane_with_none_gives_a_reason() {
         "zeno.action('read', { title = 'Read' }, function()
            local doc = zeno.canvas.read('otter')
            local none, why = zeno.canvas.read('heron')
-           return table.concat({ doc.revision, doc.kind, doc.body, doc.title, tostring(none), why },
-             '|')
+           local _, gone = zeno.canvas.read('closed')
+           return table.concat({ doc.revision, doc.kind, doc.body, doc.title, tostring(none), why,
+             gone }, '|')
          end)",
     );
     let otter = bench.pane("otter");
@@ -650,10 +676,11 @@ fn a_canvas_is_read_with_its_revision_and_a_pane_with_none_gives_a_reason() {
             image_type: String::new(),
             title: "Report".into(),
             script_errors: None,
+            daemon: String::new(),
         },
     );
     let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
-    assert_eq!(outcome.stdout.trim(), "3|markdown|# Hi|Report|nil|no_pane", "{outcome:?}");
+    assert_eq!(outcome.stdout.trim(), "3|markdown|# Hi|Report|nil|cannot|no_pane", "{outcome:?}");
 }
 
 #[test]
@@ -799,6 +826,7 @@ end)
             revision: 1,
             image_type: String::new(),
             script_errors: None,
+            daemon: String::new(),
         },
     );
     recorded.canvases.insert(
@@ -819,6 +847,7 @@ end)
                 }],
                 truncated: true,
             }),
+            daemon: String::new(),
         },
     );
     drop(recorded);

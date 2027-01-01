@@ -22,7 +22,7 @@ use zeno_core::file_ref::FileRef;
 use zeno_daemon_proto::work_request::{ReadFile, Request, StatFile};
 use zeno_daemon_proto::{WorkAnswer, WorkRequest, work_answer, work_request};
 use zeno_lua::crew::StateId;
-use zeno_lua::host::{FileAnswer, FileCall, FileStat, IoFailure, WriteFile};
+use zeno_lua::host::{FileAnswer, FileCall, FileStat, IoFailure, PluginIdentity, WriteFile};
 
 use crate::clock;
 use crate::plugins::files;
@@ -60,11 +60,16 @@ const ENDED_RUNS: usize = 4096;
 /// How long a request may be without its content. It crosses in one piece, and everything else on
 /// the connection waits for it. Linux takes this much for a program's arguments and environment.
 const MOST_REQUEST_BYTES: usize = 2 << 20;
+/// How many canceled file calls and copies of one plugin may still wait for a disk. Each has a
+/// thread, which nothing can end before the disk answers.
+const MOST_GIVEN_UP: usize = 16;
 
 /// One run of a pane's code, or of a plugin. All that was started for it ends with
 /// [`Work::end_run`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Run {
+    /// The plugin whose code it is. What it gives up counts against it, whatever run it was for.
+    pub(crate) plugin: PluginIdentity,
     /// The pane or the plugin.
     pub(crate) owner: String,
     pub(crate) number: u64,
@@ -72,8 +77,8 @@ pub(crate) struct Run {
 
 impl Run {
     /// The run of a Lua state, which cancels by itself what it no longer waits for.
-    pub(crate) fn of_state(state: StateId) -> Run {
-        Run { owner: "lua".to_string(), number: state.number() }
+    pub(crate) fn of_state(plugin: &PluginIdentity, state: StateId) -> Run {
+        Run { plugin: plugin.clone(), owner: "lua".to_string(), number: state.number() }
     }
 }
 
@@ -99,10 +104,26 @@ pub(crate) struct Work {
 
 #[derive(Debug, Default)]
 struct Runs {
-    under_way: HashMap<Run, HashMap<u64, Arc<Cancel>>>,
+    /// What was started for each run and has not ended, also once it was canceled.
+    under_way: HashMap<Run, HashMap<u64, UnderWay>>,
     ended: HashSet<Run>,
     /// The ended runs, oldest first.
     ended_in_order: VecDeque<Run>,
+}
+
+#[derive(Debug)]
+struct UnderWay {
+    cancel: Arc<Cancel>,
+    may_wait_for_a_disk: bool,
+}
+
+impl Runs {
+    /// How many file calls and copies of `plugin` were canceled and have not ended.
+    fn given_up(&self, plugin: &PluginIdentity) -> usize {
+        let of_plugin = self.under_way.iter().filter(|(run, _)| run.plugin == *plugin);
+        let each = of_plugin.flat_map(|(_, under_way)| under_way.values());
+        each.filter(|each| each.may_wait_for_a_disk && each.cancel.is_cancelled()).count()
+    }
 }
 
 /// A call under way. Dropping it cancels the call and does not wait: its answer may still come
@@ -258,9 +279,10 @@ impl Work {
                 runs.ended.remove(&oldest);
             }
         }
-        let under_way = runs.under_way.remove(run);
+        let under_way = runs.under_way.get(run).into_iter().flat_map(HashMap::values);
+        let cancels: Vec<_> = under_way.map(|each| Arc::clone(&each.cancel)).collect();
         drop(runs);
-        for cancel in under_way.into_iter().flatten().map(|(_, cancel)| cancel) {
+        for cancel in cancels {
             cancel.cancel();
         }
     }
@@ -317,22 +339,30 @@ impl Work {
         poison::lock(&self.runs, "work.runs")
     }
 
-    /// Has `run` hold what each of `cancels` ends, until the result is dropped. None when it has
-    /// ended.
-    fn hold<const COUNT: usize>(&self, run: &Run, cancels: [Arc<Cancel>; COUNT]) -> Option<Held> {
+    /// Has `run` hold what each of `cancels` ends, until the result is dropped. Err when it has
+    /// ended, or when its plugin may not wait for one more disk.
+    fn hold<const COUNT: usize>(
+        &self,
+        run: &Run,
+        cancels: [Arc<Cancel>; COUNT],
+        may_wait_for_a_disk: bool,
+    ) -> Result<Held, IoFailure> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let mut runs = self.runs();
         if runs.ended.contains(run) {
-            return None;
+            return Err(failure::cancelled());
+        }
+        if may_wait_for_a_disk && runs.given_up(&run.plugin) >= MOST_GIVEN_UP {
+            return Err(IoFailure::new("file_limit").worded());
         }
         let under_way = runs.under_way.entry(run.clone()).or_default();
         let mut numbers = Vec::with_capacity(COUNT);
         for cancel in cancels {
             let number = NEXT.fetch_add(1, Ordering::Relaxed);
-            under_way.insert(number, cancel);
+            under_way.insert(number, UnderWay { cancel, may_wait_for_a_disk });
             numbers.push(number);
         }
-        Some(Held { runs: Arc::clone(&self.runs), run: run.clone(), numbers })
+        Ok(Held { runs: Arc::clone(&self.runs), run: run.clone(), numbers })
     }
 
     /// Starts a call on a thread of its own, for the machine that `on` gives. `here` does it on this
@@ -350,9 +380,13 @@ impl Work {
         let cancel = Arc::new(Cancel::default());
         let ticket = Ticket { cancel: Arc::clone(&cancel) };
         let answers = Arc::clone(&self.answers);
-        let Some(held) = self.hold(run, [Arc::clone(&cancel)]) else {
-            answers.give(cancel, move || done(Err(failure::cancelled())));
-            return ticket;
+        let may_wait_for_a_disk = !matches!(asked.lasts, Lasts::ProgramOf(_));
+        let held = match self.hold(run, [Arc::clone(&cancel)], may_wait_for_a_disk) {
+            Ok(held) => held,
+            Err(why) => {
+                answers.give(cancel, move || done(Err(why)));
+                return ticket;
+            }
         };
         let call = {
             let shared = self.shared.clone();
@@ -826,7 +860,8 @@ mod tests {
         let (tell, told) = mpsc::channel();
         let read = |owner: &str, answered: usize| {
             let tell = tell.clone();
-            let run = Run { owner: owner.to_string(), number: 1 };
+            let plugin = PluginIdentity::for_test();
+            let run = Run { plugin, owner: owner.to_string(), number: 1 };
             let to = owner.to_string();
             let ticket = work.read(&run, &file, 1, Box::new(move |_| tell.send(to).unwrap()));
             while work.answers.lock().answers.len() < answered {

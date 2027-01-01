@@ -3,19 +3,19 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::Instant;
 
 use serde_json::{Value as Json, json};
 use zeno_core::pane_type::Content;
 use zeno_lua::command::ParamType;
 use zeno_lua::declaration::{Declaration, check_message};
 use zeno_lua::host::{Clock, IoFailure, OutputStream, SpawnBatch};
+use zeno_lua::kept_inputs::{Came, KeptInputs};
 use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Queued, Told, Update};
-use zeno_lua::pane_run::INPUT_WAIT;
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
     Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MemoryList,
-    Outcome, Piece, Room, Size,
+    Outcome, Piece, Room, Row, Size, check_frame_bytes,
 };
 
 use crate::asking::{Answered, AskedList};
@@ -24,7 +24,7 @@ use crate::read::Unknown;
 use crate::reply::Reply;
 use crate::request::{Asker, Request, Work};
 use crate::under_way::{MOST_WAITING, UnderWay};
-use crate::waiting::{Changed, ToProgram, Waiting, size_json};
+use crate::waiting::{Changed, Held, ToProgram, Waiting, size_json};
 
 /// Has the driver looked at again, since somebody asked a list of the program's for items. It may
 /// be called from any thread, and neither waits nor calls the driver.
@@ -35,13 +35,6 @@ impl Debug for Wake {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         to.write_str("Wake")
     }
-}
-
-/// An input, and when it came on the clock.
-#[derive(Debug)]
-struct Came {
-    queued: Queued,
-    at: Duration,
 }
 
 /// The clock that waits are measured on.
@@ -94,6 +87,25 @@ pub struct Limits {
     pub lists_bytes: usize,
 }
 
+/// When a key came and when the program was told of it.
+#[derive(Debug, Clone, Copy)]
+struct ToldKey {
+    seq: u64,
+    came: Instant,
+    told: Instant,
+}
+
+/// A key that the program has handled, or that needed none of it.
+#[derive(Debug, Clone, Copy)]
+pub struct HandledKey {
+    pub came: Instant,
+    pub told: Instant,
+    pub handled: Instant,
+}
+
+/// The most keys that are remembered for a program that handles none.
+const MOST_TIMED: usize = 1_000;
+
 /// Zeno's end of the messages with one run of a program.
 #[derive(Debug)]
 pub struct Driver {
@@ -116,13 +128,15 @@ pub struct Driver {
     /// The calls that the program has heard of and not answered, by the number of the message.
     calls: BTreeMap<u64, (u64, Call)>,
     under_way: UnderWay,
-    /// What an input means to the program, which hears of it once the lists are where their moves
-    /// take them.
-    due: Option<(Outcome, Came)>,
-    /// The inputs after that one.
-    kept_inputs: VecDeque<Came>,
+    /// The keys that the program was told of and has not handled, in order.
+    told_keys: VecDeque<ToldKey>,
+    handled_key: Option<HandledKey>,
+    kept_inputs: KeptInputs,
+    /// The input that the last line is about, until all of it is written.
+    on_its_way: Option<Held>,
     /// What is wrong with one of those, found as it was done.
     wrong_input: Option<String>,
+    wrong_frame: Option<String>,
     /// What the pane has yet to hear.
     news: Update,
     is_changed: bool,
@@ -207,13 +221,16 @@ impl Driver {
             saved_focus: opening.focus,
             waiting,
             seq: 0,
+            told_keys: VecDeque::new(),
+            handled_key: None,
             field_told: BTreeMap::new(),
             focus_told: 0,
             calls: BTreeMap::new(),
             under_way: UnderWay::default(),
-            due: None,
-            kept_inputs: VecDeque::new(),
+            kept_inputs: KeptInputs::default(),
+            on_its_way: None,
             wrong_input: None,
+            wrong_frame: None,
             news: Update::default(),
             is_changed: false,
             is_closed: false,
@@ -233,19 +250,32 @@ impl Driver {
     fn take(&mut self, told: Told) -> Result<(), String> {
         match told {
             Told::Input(queued) => {
-                if queued.is_key() {
-                    self.end_a_long_wait();
-                }
                 let at = self.clock.0.monotonic();
-                return self.input(Came { queued, at });
+                if self.kept_inputs.end_a_long_wait(at, queued.is_key())
+                    && let Some(board) = &mut self.state.board
+                {
+                    board.drop_moves();
+                }
+                let came = Came { queued, at };
+                if self.kept_inputs.is_waiting() {
+                    self.kept_inputs.add(came);
+                    return Ok(());
+                }
+                return self.input(came);
             }
-            Told::Key { chord } => {
+            Told::Key { chord, came, place } => {
                 if let Some(name) = self.program.keys.get(&chord).cloned() {
-                    self.waiting.push(ToProgram::Key { name, chord, queued: None });
+                    self.waiting.push(ToProgram::Key {
+                        name,
+                        chord,
+                        came,
+                        held: Held::Place(place),
+                    });
                 }
             }
-            Told::Drop { files } => {
-                let drop = ToProgram::Drop { files, list: None, item: None, queued: None };
+            Told::Drop { files, place } => {
+                let drop =
+                    ToProgram::Drop { files, list: None, item: None, held: Held::Place(place) };
                 self.waiting.push(drop);
             }
             Told::Resized(size) => {
@@ -267,7 +297,7 @@ impl Driver {
             Told::CancelCall { id } => self.cancel(id),
             Told::OnScreen(on_screen) => self.waiting.push(ToProgram::Shown { on_screen }),
             Told::Closing { restarts } => {
-                self.drop_inputs();
+                self.kept_inputs.clear();
                 self.waiting.push(ToProgram::Close { restarts });
             }
             Told::Open { .. } => {}
@@ -284,37 +314,15 @@ impl Driver {
         }
     }
 
-    /// Drops the move that the inputs have waited for too long, and them with it. Without the move
-    /// they would act on the item that the person has left.
-    fn end_a_long_wait(&mut self) {
-        let Some((_, first)) = &self.due else { return };
-        if self.clock.0.monotonic().saturating_sub(first.at) < INPUT_WAIT {
-            return;
-        }
-        self.drop_inputs();
-        if let Some(board) = &mut self.state.board {
-            board.drop_moves();
-        }
-    }
-
-    fn drop_inputs(&mut self) {
-        let due = self.due.take().map(|(_, came)| came);
-        for came in due.into_iter().chain(std::mem::take(&mut self.kept_inputs)) {
-            came.queued.ignored();
-        }
-    }
-
     /// Goes on with the inputs that wait, as far as the lists have come.
     fn take_kept_inputs(&mut self) {
         if self.state.board.as_ref().is_some_and(Board::is_moving) {
             return;
         }
-        if let Some((outcome, came)) = self.due.take() {
-            self.tell_of_input(outcome, came.queued);
+        if let Some((outcome, queued)) = self.kept_inputs.take_first() {
+            self.tell_of_input(outcome, queued);
         }
-        while self.due.is_none()
-            && let Some(came) = self.kept_inputs.pop_front()
-        {
+        while let Some(came) = self.kept_inputs.take_next() {
             if let Err(wrong) = self.input(came) {
                 self.wrong_input.get_or_insert(wrong);
             }
@@ -329,10 +337,6 @@ impl Driver {
     /// Does what an input asks. One that the program is told of waits while a list moves, so that
     /// Down and then Return act on one row, and those after it wait in turn.
     fn input(&mut self, came: Came) -> Result<(), String> {
-        if self.due.is_some() {
-            self.kept_inputs.push_back(came);
-            return Ok(());
-        }
         let Some(input) = came.queued.input().cloned() else { return Ok(()) };
         let mut outcome = Outcome::Ignored;
         let mut waits = false;
@@ -340,48 +344,54 @@ impl Driver {
         let done = self.changing(|Pane { board, fields, .. }| {
             if let Some(board) = board {
                 outcome = board.input(input, &bindings, fields)?;
-                let is_told = matches!(
-                    outcome,
-                    Outcome::Run { .. }
-                        | Outcome::Submit { .. }
-                        | Outcome::Cancel { .. }
-                        | Outcome::Drop(_)
-                );
-                waits = is_told && board.is_moving();
+                waits = KeptInputs::has_to_wait(&outcome, board);
             }
             Ok(())
         });
         if let Err(wrong) = done {
-            // So that a Return sent with a text that does not fit is not done either.
-            came.queued.ignored();
+            came.queued.undone();
             return Err(wrong);
         }
-        if waits {
-            self.due = Some((outcome, came));
-        } else {
-            self.tell_of_input(outcome, came.queued);
+        match &self.state.board {
+            Some(board) if waits => self.kept_inputs.keep(outcome, came, board),
+            _ => self.tell_of_input(outcome, came.queued),
         }
         Ok(())
     }
 
     fn tell_of_input(&mut self, outcome: Outcome, queued: Queued) {
+        let came = queued.came();
         match outcome {
             Outcome::Ignored => queued.ignored(),
-            Outcome::Done => {}
+            Outcome::Done => {
+                if let Some(came) = queued.typed_at() {
+                    let now = Instant::now();
+                    self.time_handled(HandledKey { came: came.at(), told: now, handled: now });
+                }
+            }
             Outcome::Run { chord } => {
                 if let Some(name) = self.program.keys.get(&chord).cloned() {
-                    self.waiting.push(ToProgram::Key { name, chord, queued: Some(queued) });
+                    self.waiting.push(ToProgram::Key { name, chord, came, held: Held::of(queued) });
                 }
             }
             Outcome::Submit { id, text } => {
-                self.waiting.push(ToProgram::Submit { input: id, text, queued });
+                self.waiting.push(ToProgram::Submit {
+                    input: id,
+                    text,
+                    came,
+                    held: Held::of(queued),
+                });
             }
             Outcome::Cancel { id } => {
-                self.waiting.push(ToProgram::InputCanceled { input: id, queued });
+                self.waiting.push(ToProgram::InputCanceled {
+                    input: id,
+                    came,
+                    held: Held::of(queued),
+                });
             }
             Outcome::Drop(Dropped { files, list, item }) => {
                 let item = item.map(|item| item.key());
-                self.waiting.push(ToProgram::Drop { files, list, item, queued: Some(queued) });
+                self.waiting.push(ToProgram::Drop { files, list, item, held: Held::of(queued) });
             }
         }
     }
@@ -469,7 +479,9 @@ impl Driver {
         }
         let seq = self.seq + 1;
         let message = if let Some(message) = self.waiting.pop() {
-            self.left(&message, seq)
+            let written = self.left(&message, seq);
+            self.on_its_way = message.into_held();
+            written
         } else {
             let mut asked = self.state.sources.iter().filter_map(|(name, source)| match source {
                 Source::Asked(list) => list.next_ask(seq, name),
@@ -483,8 +495,27 @@ impl Driver {
         Some(message.to_string())
     }
 
+    /// The program can read all of the last [`Driver::next_line`].
+    pub fn line_is_written(&mut self) {
+        if let Some(held) = self.on_its_way.take() {
+            held.finish();
+        }
+    }
+
     /// Remembers what a message told the program.
     fn left(&mut self, message: &ToProgram, seq: u64) -> Json {
+        let came = match message {
+            ToProgram::Key { came, .. }
+            | ToProgram::Submit { came, .. }
+            | ToProgram::InputCanceled { came, .. } => Some(*came),
+            _ => None,
+        };
+        if let Some(came) = came {
+            if self.told_keys.len() == MOST_TIMED {
+                self.told_keys.pop_front();
+            }
+            self.told_keys.push_back(ToldKey { seq, came: came.at(), told: Instant::now() });
+        }
         let mut call_seq = None;
         match message {
             ToProgram::Changed(Changed { fields, focus }) => {
@@ -665,12 +696,12 @@ impl Driver {
     }
 
     fn update(&mut self, update: message::Update, kept: &mut KeptLists) -> Result<(), String> {
+        let received = Instant::now();
         let message::Update { handled, fields, focus, pieces, items, act, .. } = update;
         if handled > self.seq {
             return Err(format!("`handled` is {handled}, and the last message was {}", self.seq));
         }
         let was = self.state.fields.clone();
-        let keys_went_to = self.state.takes_keys();
         self.set_fields(fields, handled)?;
         let set = self.state.fields.clone();
         let mut focus_known = self.state.focus().map(str::to_string);
@@ -704,21 +735,18 @@ impl Driver {
         let answers = self.answers(update.answers)?;
 
         // Nothing past here can fail.
+        while let Some(ToldKey { came, told, .. }) =
+            self.told_keys.pop_front_if(|key| key.seq <= handled)
+        {
+            self.time_handled(HandledKey { came, told, handled: received });
+        }
         self.news.events.extend(events);
         self.news.answers.extend(answers);
         self.news.title = update.title.or(self.news.title.take());
         self.news.notice = update.notice.or(self.news.notice.take());
         self.tell_changed(&set, focus_known.as_deref());
-        if self.state.takes_keys() != keys_went_to {
-            // They were meant for the piece that had the keys, except for files, which were dropped
-            // on what was under the pointer.
-            self.kept_inputs.retain(|came| {
-                let stays = came.queued.is_drop();
-                if !stays {
-                    came.queued.ignored();
-                }
-                stays
-            });
+        if let Some(board) = &self.state.board {
+            self.kept_inputs.see_where_keys_go(board);
         }
         self.is_changed = true;
         Ok(())
@@ -872,16 +900,38 @@ impl Driver {
         let Pane { board, fields, .. } = &mut self.state;
         if let Some(board) = board {
             let wanted = board.wanted();
-            let made =
-                wanted.iter().map(|wanted| wanted.item.made_row().cloned().unwrap_or_default());
-            let made = made.collect();
-            update.frame = Some(board.frame(fields, wanted, made));
+            let made = || wanted.iter().map(|wanted| wanted.item.made_row());
+            let fits = check_frame_bytes(made().flatten().map(Row::size_bytes).sum());
+            let rows = fits.map(|()| made().map(|row| row.cloned().unwrap_or_default()).collect());
+            match rows.and_then(|rows| board.frame(fields, wanted, rows)) {
+                Ok(frame) => update.frame = Some(frame),
+                Err(wrong) => {
+                    self.wrong_frame = Some(format!("{wrong}, so the pane keeps its last ones"));
+                }
+            }
             update.focus = Some(board.focus().unwrap_or_default().to_string());
         }
         update.fields = Some(fields.clone());
         let focus = self.state.focus().map(str::to_string);
         self.tell_changed(&was, focus.as_deref());
         Some(update)
+    }
+
+    fn time_handled(&mut self, key: HandledKey) {
+        if self.handled_key.is_none_or(|first| key.came < first.came) {
+            self.handled_key = Some(key);
+        }
+    }
+
+    /// The first to come of the keys that were handled since this was last asked. One update can
+    /// say that it handled many, and the first waited longest.
+    pub fn handled_key(&mut self) -> Option<HandledKey> {
+        self.handled_key.take()
+    }
+
+    /// Why [`Driver::update_pane`] gave no rows, since this was last asked.
+    pub fn wrong_frame(&mut self) -> Option<String> {
+        self.wrong_frame.take()
     }
 
     /// The names in the program's messages that Zeno has not known since this was last asked.
@@ -923,12 +973,6 @@ const NO_ROWS: &str = "the pane is a shell, so it has no `pieces`, `items`, `foc
 impl Pane {
     fn focus(&self) -> Option<&str> {
         self.board.as_ref().and_then(Board::focus)
-    }
-
-    /// The piece that has the keys, and whether it is an input, as an input can take the id of a list.
-    fn takes_keys(&self) -> Option<(String, bool)> {
-        let board = self.board.as_ref()?;
-        Some((board.focus()?.to_string(), board.is_input_focused()))
     }
 
     /// Moves the lists to what the fields say.

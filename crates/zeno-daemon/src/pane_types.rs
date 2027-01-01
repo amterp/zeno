@@ -209,7 +209,7 @@ impl Types {
 
     /// The type of a pane made with none.
     pub(crate) fn unnamed() -> &'static str {
-        crate::test_type::unnamed().unwrap_or("terminal")
+        crate::test_type::unnamed(Content::Shell).unwrap_or("terminal")
     }
 
     pub(crate) fn find(&self, name: &str) -> Option<&PaneType> {

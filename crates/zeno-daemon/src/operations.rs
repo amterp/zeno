@@ -31,6 +31,9 @@ pub(crate) struct Record<R> {
     /// mean the same in a restarted daemon.
     at_ms: u64,
     state: State<R>,
+    /// The daemon of another machine that it was sent on to, which carries it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sent_to: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,6 +44,14 @@ enum State<R> {
     Done(R),
     /// It may have been carried out, and nothing can say whether it was.
     Uncertain,
+}
+
+/// Who carries out an operation that a store remembers.
+#[derive(Debug, PartialEq)]
+pub(crate) enum CarriedOut {
+    Here,
+    /// The daemon of another machine, by its identity.
+    By(String),
 }
 
 /// What a store said of an operation about to be carried out.
@@ -54,6 +65,9 @@ pub(crate) enum Begun<R> {
     Done(R),
     /// The same operation, whose fate is not known.
     Uncertain,
+    /// The same operation, sent on to this daemon, which alone knows what it came to. It is under
+    /// way again, and the caller asks that daemon.
+    SentTo(String),
     /// The id named another operation.
     Reused,
     /// The store is full, and nothing was begun.
@@ -104,6 +118,38 @@ impl<R: Clone> Operations<R> {
     /// Begins the operation `client` calls `id`, which asks what `asked` fingerprints, unless it
     /// was seen within the retention period.
     pub(crate) fn begin(&mut self, client: &str, id: &str, asked: u64, now_ms: u64) -> Begun<R> {
+        self.begin_by(client, id, asked, None, now_ms)
+    }
+
+    /// [`begin`](Self::begin) for an operation about to be sent on to the daemon `to`. One of
+    /// unknown fate can be sent again, to the daemon it went to first, by one caller at a time.
+    pub(crate) fn send(
+        &mut self,
+        client: &str,
+        id: &str,
+        asked: u64,
+        to: &str,
+        now_ms: u64,
+    ) -> Begun<R> {
+        let begun = self.begin_by(client, id, asked, Some(to.to_string()), now_ms);
+        let sent_to = self.find(client, id).and_then(|record| record.sent_to.clone());
+        match (begun, sent_to) {
+            (Begun::Uncertain, Some(daemon)) => {
+                self.settle(client, id, State::UnderWay);
+                Begun::SentTo(daemon)
+            }
+            (begun, _) => begun,
+        }
+    }
+
+    fn begin_by(
+        &mut self,
+        client: &str,
+        id: &str,
+        asked: u64,
+        sent_to: Option<String>,
+        now_ms: u64,
+    ) -> Begun<R> {
         // One under way is never forgotten, however long its start takes: a retry would begin it
         // again under the same id, and the first, finishing late, would settle the second's record.
         self.records.retain(|record| record.is_kept(now_ms));
@@ -112,8 +158,8 @@ impl<R: Clone> Operations<R> {
                 return Begun::Reused;
             }
             return match &record.state {
-                State::UnderWay => Begun::UnderWay,
                 State::Done(result) => Begun::Done(result.clone()),
+                State::UnderWay => Begun::UnderWay,
                 State::Uncertain => Begun::Uncertain,
             };
         }
@@ -126,13 +172,15 @@ impl<R: Clone> Operations<R> {
             asked,
             at_ms: now_ms,
             state: State::UnderWay,
+            sent_to,
         });
         Begun::New
     }
 
-    /// Whether the operation was begun here within the retention period.
-    pub(crate) fn remembers(&self, client: &str, id: &str, now_ms: u64) -> bool {
-        self.find(client, id).is_some_and(|record| record.is_kept(now_ms))
+    /// Who carries the operation out, when it was asked for here within the retention period.
+    pub(crate) fn carried_out(&self, client: &str, id: &str, now_ms: u64) -> Option<CarriedOut> {
+        let record = self.find(client, id).filter(|record| record.is_kept(now_ms))?;
+        Some(record.sent_to.clone().map_or(CarriedOut::Here, CarriedOut::By))
     }
 
     /// The operation was carried out, and came to `result`.
@@ -262,6 +310,35 @@ mod tests {
         let mut loaded = Operations::<String>::from_saved(serde_json::from_slice(&saved).unwrap());
         assert_eq!(loaded.begin("lookout", "a", 1, NOW), Begun::Uncertain);
         assert_eq!(loaded.begin("lookout", "b", 1, NOW), Begun::Done("p1".to_string()));
+    }
+
+    #[test]
+    fn an_operation_sent_on_is_remembered_with_where_it_went() {
+        let mut store = store();
+        assert_eq!(store.send("lookout", "a", 1, "far", NOW), Begun::New);
+        assert_eq!(store.send("lookout", "a", 2, "far", NOW), Begun::Reused);
+        let saved = serde_json::to_vec(&store.saved()).unwrap();
+        let mut store = Operations::<String>::from_saved(serde_json::from_slice(&saved).unwrap());
+        let by = |daemon: &str| Some(CarriedOut::By(daemon.to_string()));
+        assert_eq!(store.carried_out("lookout", "a", NOW), by("far"));
+        let begun = store.send("lookout", "a", 1, "elsewhere", NOW);
+        assert_eq!(begun, Begun::SentTo("far".to_string()));
+        store.done("lookout", "a", "p1".to_string());
+        assert_eq!(store.begin("lookout", "a", 1, NOW), Begun::Done("p1".to_string()));
+        assert_eq!(store.carried_out("lookout", "a", NOW + RETENTION_MS), None);
+    }
+
+    /// Two tries at once would each settle the record, and the one refused could erase what the
+    /// other made.
+    #[test]
+    fn an_operation_sent_on_is_sent_by_one_caller_at_a_time() {
+        let mut store = store();
+        assert_eq!(store.send("lookout", "a", 1, "far", NOW), Begun::New);
+        assert_eq!(store.send("lookout", "a", 1, "far", NOW), Begun::UnderWay);
+        store.uncertain("lookout", "a");
+        assert_eq!(store.begin("lookout", "a", 1, NOW), Begun::Uncertain);
+        assert_eq!(store.send("lookout", "a", 1, "far", NOW), Begun::SentTo("far".to_string()));
+        assert_eq!(store.send("lookout", "a", 1, "far", NOW), Begun::UnderWay);
     }
 
     #[test]

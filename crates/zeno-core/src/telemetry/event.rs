@@ -64,6 +64,9 @@ pub enum TelemetryEvent {
         event: PaneEvent,
         pane_id: MintedPaneId,
         pane_kind: PaneKind,
+        /// Absent from what a Zeno before 0.41 wrote, and for a pane whose type nobody knows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane_type: Option<PaneTypeName>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         harness: Option<HarnessName>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -303,8 +306,18 @@ names! {
     /// The id Zeno drew for a pane. **Take it from the pane, never from an argument**: some
     /// names a person could give one, such as `pagebreaks`, are spelled as an id is.
     MintedPaneId: is_minted_pane;
+    /// A pane type that Zeno ships, such as `canvas` or `files.browser`, or
+    /// [`PaneTypeName::other`] for every other one.
+    PaneTypeName: is_type;
     /// A release's number, or a development build's such as `0.40.1-dev`.
     ZenoVersion: is_version;
+}
+
+impl PaneTypeName {
+    /// A type Zeno does not ship, whose name a person gave.
+    pub fn other() -> PaneTypeName {
+        PaneTypeName("other".to_string())
+    }
 }
 
 impl ZenoVersion {
@@ -317,6 +330,11 @@ fn is_word(text: &str) -> bool {
     text.len() <= 32
         && text.starts_with(|first: char| first.is_ascii_lowercase())
         && text.bytes().all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+}
+
+fn is_type(text: &str) -> bool {
+    text.split_once('.')
+        .map_or_else(|| is_word(text), |(plugin, name)| is_word(plugin) && is_word(name))
 }
 
 fn is_minted_pane(text: &str) -> bool {
@@ -345,6 +363,37 @@ mod tests {
     }
 
     /// One of each event, and the line it is.
+    fn pane_lines() -> Vec<(TelemetryEvent, &'static str)> {
+        vec![
+            (
+                TelemetryEvent::PaneLifecycle {
+                    event: PaneEvent::Crashed,
+                    pane_id: pane(),
+                    pane_kind: PaneKind::Terminal,
+                    pane_type: None,
+                    harness: None,
+                    duration_ms: Some(5),
+                    exit_code: None,
+                    signal: Some(11),
+                },
+                r#"{"kind":"pane_lifecycle","event":"crashed","pane_id":"p1w3r07bsd","pane_kind":"terminal","duration_ms":5,"signal":11}"#,
+            ),
+            (
+                TelemetryEvent::PaneLifecycle {
+                    event: PaneEvent::Created,
+                    pane_id: pane(),
+                    pane_kind: PaneKind::Rows,
+                    pane_type: Some(word(PaneTypeName::new, "files.browser")),
+                    harness: None,
+                    duration_ms: None,
+                    exit_code: None,
+                    signal: None,
+                },
+                r#"{"kind":"pane_lifecycle","event":"created","pane_id":"p1w3r07bsd","pane_kind":"rows","pane_type":"files.browser"}"#,
+            ),
+        ]
+    }
+
     fn lines() -> Vec<(TelemetryEvent, &'static str)> {
         vec![
             (
@@ -414,18 +463,6 @@ mod tests {
                 r#"{"kind":"config_snapshot","trigger":"launch","zeno_version":"0.40.1-dev","canvas_policy":"no_scripts","open_urls":"allow","include_count":0}"#,
             ),
             (
-                TelemetryEvent::PaneLifecycle {
-                    event: PaneEvent::Crashed,
-                    pane_id: pane(),
-                    pane_kind: PaneKind::Terminal,
-                    harness: None,
-                    duration_ms: Some(5),
-                    exit_code: None,
-                    signal: Some(11),
-                },
-                r#"{"kind":"pane_lifecycle","event":"crashed","pane_id":"p1w3r07bsd","pane_kind":"terminal","duration_ms":5,"signal":11}"#,
-            ),
-            (
                 TelemetryEvent::FeatureError {
                     subsystem: Subsystem::SshTunnel,
                     code: ErrorCode::TimedOut,
@@ -437,7 +474,7 @@ mod tests {
 
     #[test]
     fn every_event_is_written_as_its_line_and_read_back() {
-        for (event, line) in lines() {
+        for (event, line) in lines().into_iter().chain(pane_lines()) {
             let envelope = Envelope::new(7, event);
             let written = serde_json::to_string(&envelope).unwrap();
             assert_eq!(written, format!(r#"{{"v":1,"ts_ms":7,"event":{line}}}"#));
@@ -466,9 +503,11 @@ mod tests {
             assert_eq!(PluginName::new(text), None, "{text:?}");
             assert_eq!(FlagName::new(text), None, "{text:?}");
             assert_eq!(MintedPaneId::new(text), None, "{text:?}");
+            assert_eq!(PaneTypeName::new(text), None, "{text:?}");
             let read = serde_json::from_value::<HarnessName>(text.into());
             assert!(read.is_err(), "{text:?} was read back as a name");
         }
+        assert_eq!(PaneTypeName::new("files.browser.extra"), None);
         assert_eq!(MintedPaneId::new("my_pane"), None);
         assert_eq!(MintedPaneId::new("t1w3r07bsd"), None, "a tab's name");
     }

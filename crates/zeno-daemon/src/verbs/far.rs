@@ -1091,7 +1091,9 @@ fn document_out(document: &CanvasDocument) -> verb_try::Document {
     match document.kind {
         CanvasDocumentKind::Markdown => text(MARKDOWN),
         CanvasDocumentKind::Html => text(HTML),
-        CanvasDocumentKind::Url => text(URL),
+        CanvasDocumentKind::Url => {
+            verb_try::Document { daemon: document.daemon.clone(), ..text(URL) }
+        }
         CanvasDocumentKind::Image(image) => verb_try::Document {
             kind: IMAGE.to_string(),
             title,
@@ -1114,7 +1116,7 @@ fn document_in(document: Option<verb_try::Document>) -> Option<CanvasDocument> {
         }
         _ => return None,
     };
-    Some(CanvasDocument { kind, bytes, title: document.title })
+    Some(CanvasDocument { kind, bytes, title: document.title, daemon: document.daemon })
 }
 
 #[expect(clippy::too_many_lines, reason = "one mapping per verb in the protocol")]
@@ -1560,6 +1562,7 @@ mod tests {
             kind,
             bytes: bytes.to_vec(),
             title: "Report".into(),
+            daemon: if kind == CanvasDocumentKind::Url { "d2" } else { "" }.into(),
         };
         let open = |beside| Intent::CanvasOpen {
             show_in_sidebar: None,
@@ -1749,8 +1752,9 @@ mod tests {
 
     #[test]
     fn a_web_page_or_an_image_needs_a_daemon_that_reads_one_from_a_verb() {
-        let needed = |kind, bytes: &[u8]| {
-            let document = CanvasDocument { kind, bytes: bytes.to_vec(), title: String::new() };
+        let needed_from = |kind, bytes: &[u8], daemon: &str| {
+            let (bytes, title, daemon) = (bytes.to_vec(), String::new(), daemon.to_string());
+            let document = CanvasDocument { kind, bytes, title, daemon };
             let write = verb_try::CanvasWrite {
                 pane: "p1".into(),
                 document: Some(document_out(&document)),
@@ -1764,6 +1768,7 @@ mod tests {
             assert_eq!(of(verb_try::Verb::CanvasOpen(open)), needed);
             needed
         };
+        let needed = |kind, bytes: &[u8]| needed_from(kind, bytes, "");
         let png = CanvasDocumentKind::Image(CanvasImageType::Png);
         assert_eq!(needed(CanvasDocumentKind::Html, b"<p>"), 23);
         assert_eq!(
@@ -1771,6 +1776,10 @@ mod tests {
             proto::version::CANVAS_VERB_KINDS
         );
         assert_eq!(needed(png, b"\x89PNG"), proto::version::CANVAS_VERB_KINDS);
+        assert_eq!(
+            needed_from(CanvasDocumentKind::Url, b"http://localhost/", "d2"),
+            proto::version::CANVAS_MACHINES
+        );
     }
 
     #[test]

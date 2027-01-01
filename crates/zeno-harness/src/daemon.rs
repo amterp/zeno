@@ -44,12 +44,16 @@ pub const TEST_TYPES: &str = "ZENO_DAEMON_TEST_TYPES";
 /// ones has: the built-in terminal over again, written as a person would write it.
 pub const LUA_TERMINAL: &str = "copy.terminal";
 
-const LUA_TERMINAL_PLUGIN: (&str, &[(&str, &str)]) = (
+/// As [`LUA_TERMINAL`], for every canvas that something is opened in.
+pub const LUA_CANVAS: &str = "copy.canvas";
+
+const COPIES_PLUGIN: (&str, &[(&str, &str)]) = (
     "copy",
     &[
         ("plugin.toml", "name = \"copy\"\nversion = \"1.0.0\"\napi = \"0.14\"\n"),
         ("init.lua", ""),
         ("panes/terminal.lua", "return { content = 'shell', open = function() end }\n"),
+        ("panes/canvas.lua", "return { content = 'web', open = function() end }\n"),
     ],
 );
 
@@ -422,7 +426,7 @@ impl Daemon {
         self.data = self.root.join("data");
         std::fs::create_dir_all(self.data.join("plugins")).expect("the test root is writable");
         link_entries(Path::new(STAGED_DATA), &self.data, "plugins");
-        let copy = self.has_lua_terminal().then_some(&LUA_TERMINAL_PLUGIN);
+        let copy = self.has_lua_copies().then_some(&COPIES_PLUGIN);
         for (name, files) in plugins.iter().chain(copy) {
             for (path, text) in *files {
                 let file = self.data.join("plugins").join(name).join(path);
@@ -433,8 +437,9 @@ impl Daemon {
         }
     }
 
-    fn has_lua_terminal(&self) -> bool {
-        self.environment.iter().any(|(name, value)| name == TEST_TYPES && value == LUA_TERMINAL)
+    fn has_lua_copies(&self) -> bool {
+        let is_copy = |value: &str| [LUA_TERMINAL, LUA_CANVAS].contains(&value);
+        self.environment.iter().any(|(name, value)| name == TEST_TYPES && is_copy(value))
     }
 
     /// The daemon at `binary`, charged by macOS to the app bundle it is in, as Launch Services
@@ -461,7 +466,7 @@ impl Daemon {
     ) -> Daemon {
         let mut daemon = Daemon::prepare(binary, environment, arguments, prepare_home);
         daemon.data = PathBuf::from(daemon_data());
-        if daemon.has_lua_terminal() {
+        if daemon.has_lua_copies() {
             daemon.with_own_data(&[]);
             let builtin = Path::new(daemon_data()).join("plugins");
             link_entries(&builtin, &daemon.data.join("plugins"), "");

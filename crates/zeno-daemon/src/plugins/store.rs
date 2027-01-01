@@ -11,7 +11,7 @@ use zeno_core::diagnostics::poison;
 use zeno_lua::host::{PluginId, PluginIdentity, PluginStore};
 use zeno_lua::store::{StoreError, Stored};
 
-use crate::persist;
+use crate::{persist, test_hold};
 
 const FILES: &str = "daemon.plugins.files";
 
@@ -62,6 +62,7 @@ impl FilePluginStore {
     }
 
     fn write(&self, plugin: &PluginIdentity, bytes: &[u8]) -> Result<(), StoreError> {
+        test_hold::mark_and_wait(&self.path(plugin).with_added_extension("hold"));
         std::fs::create_dir_all(&self.directory)
             .and_then(|()| persist::replace(&self.path(plugin), bytes))
             .map_err(|error| StoreError::Io(format!("{}: {error}", self.path(plugin).display())))

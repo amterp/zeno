@@ -14,6 +14,7 @@ use zeno_core::input::Key;
 use zeno_harness::{Input, write_script};
 
 use crate::core_actions::app;
+use crate::lua_types::{BEHIND, make_of_type, slow_key, step_ms, until_called};
 use crate::pane_calls::{call, called};
 use crate::pane_questions::{shown, withdrawn};
 use crate::pane_types::{Listening, TYPES, keys_of, restart_type, taken_over_with, until_says};
@@ -105,8 +106,12 @@ impl Counter {
 
     /// The same, after a push with these plugin settings.
     fn made_with(daemon: &Daemon, settings: &Value) -> Counter {
+        Counter::made_of(daemon, COUNTER, settings)
+    }
+
+    fn made_of(daemon: &Daemon, script: &str, settings: &Value) -> Counter {
         let directory = plugin_directory(daemon);
-        write_script(&directory.join("counter"), COUNTER);
+        write_script(&directory.join("counter"), script);
         let mut control = daemon.connect();
         pushed(&mut control, vec![plugin_in(&directory)], settings);
         make_counter(&mut control);
@@ -223,6 +228,20 @@ fn a_program_powers_a_pane_and_its_fields_outlast_it() {
     close(&mut counter.control, NAME);
     counter.until_told_to_close("closed");
     until_gone(second);
+}
+
+#[test]
+fn the_log_has_how_long_a_program_took_over_a_key() {
+    let daemon = daemon();
+    let slow =
+        COUNTER.replace("count=$((count + 1)); show", "sleep 0.1; count=$((count + 1)); show");
+    assert_ne!(slow, COUNTER);
+    let mut counter = Counter::made_of(&daemon, &slow, &Value::Null);
+    counter.press(Key::Enter, "");
+    counter.until("pressed 1");
+    let record =
+        slow_key(&daemon, "the program's slow key", |record| step_ms(record, "handler_ms") >= 100);
+    assert_eq!((&record["pane"], &record["type"]), (&json!(NAME), &json!("user.counter")));
 }
 
 #[test]
@@ -654,6 +673,49 @@ fn a_program_adds_keys_fields_and_methods_to_a_shell() {
     until_says(&mut pane.control, None);
     pane.take("cmd+j");
     until_titled(&mut pane, "sum 12");
+}
+
+/// Reads nothing after `open` until `$1/go` is there. Its title is `again` once `cmd+k` has come.
+const STALLED: &str = r#"
+say() {
+    seq=$(printf '%s' "$line" | sed 's/.*"seq":\([0-9]*\).*/\1/')
+    printf '{"type": "update", "handled": %s, "title": "%s"}\n' "$seq" "$1"
+}
+IFS= read -r line
+say stalled
+until [ -e "$1/go" ]; do sleep 0.05; done
+while IFS= read -r line; do
+    case $line in *'"chord":"cmd+k"'*) say again ;; esac
+done
+"#;
+
+#[test]
+fn a_shell_says_when_its_program_cannot_follow_a_held_key() {
+    let daemon = daemon();
+    let directory = plugin_directory(&daemon);
+    write_script(&directory.join("stalled"), STALLED);
+    let mut plugin = init_lua("");
+    let command = json!(["./stalled", directory]);
+    let declares = format!(
+        "contract = '0.1'\ncontent = 'shell'\ncommand = {command}\n\
+         keys = {{ 'cmd+j' = 'more', 'cmd+k' = 'again' }}\n"
+    );
+    plugin.files.push(file("panes/stalled.toml", &declares));
+    plugin.directory = directory.display().to_string();
+    let mut control = daemon.connect();
+    pushed(&mut control, vec![plugin], &Value::Null);
+    make_of_type(&mut control, "first", "user.stalled");
+    let mut pane = Listening::of_type(&daemon, "user.stalled", &json!({}));
+    until_called(&mut pane, "stalled");
+    // Those that the program's pipe has room for count as read.
+    for _ in 0..5_000 {
+        pane.take("cmd+j");
+    }
+    pane.until_says(BEHIND, false);
+    std::fs::write(directory.join("go"), "").unwrap();
+    until_says(&mut pane.control, None);
+    pane.take("cmd+k");
+    until_called(&mut pane, "again");
 }
 
 #[test]

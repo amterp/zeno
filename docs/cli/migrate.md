@@ -172,6 +172,26 @@ error that names the new method.
     -- after
     pane:type_line("/status", { operation = "status" })
 
+### In Lua, a pane with no directory has `directory` nil
+
+**What changed:** a pane that runs no program, such as a canvas, has no directory, and its
+`directory` is nil in Lua. It was an empty string. This holds wherever Lua has a pane: `zeno.pane`,
+`zeno.panes`, `zeno.pane.reopenable`, and the `from`, `to` and `last` of events. In a plugin's tests,
+`t.pane{ content = "web" }` without a `directory` has none either. A filter for `directory = "/"` no
+longer matches such a pane. The API and `zeno events --json` still say an empty string.
+
+**Who is affected:** plugins and `init.lua` files that compare a pane's `directory` with `""`, or use
+it as text without a check. Joining nil to a string raises an error.
+
+**What to do:** treat it as any other field that can be nil.
+
+    -- before
+    local directory = pane.directory
+    if directory == "" then directory = "~" end
+
+    -- after
+    local directory = pane.directory or "~"
+
 ### File drops over SSH and `zeno cp` need `tar`
 
 **What changed:** files dropped on an SSH pane, and `zeno cp`, are copied with `tar` by the Mac's

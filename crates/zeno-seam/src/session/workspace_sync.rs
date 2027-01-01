@@ -767,6 +767,9 @@ pub(super) fn note(session: &mut Session, window: WindowId, saved: &Saved) {
             })
             .unwrap_or(true),
     );
+    if let Some(last) = session.workspace.mirrored.iter().find(|last| last.name == held.name) {
+        held.composition.keep_missing(&mut record, last);
+    }
     record.floating.clone_from(&held.floating);
     record.focused_float = held.float_with_keyboard().cloned();
     let part = WorkspaceShared {
@@ -1414,6 +1417,7 @@ fn take_account(session: &mut Session) {
         opened.iter().map(|id| session.windows[*id].name.clone()).collect();
     session.workspace.records.retain(|name, _| open.contains(name));
     session.workspace.parts.retain(|name, _| open.contains(name));
+    session.workspace.mirrored.clone_from(&confirmed.windows);
     for id in opened {
         let saved = publish::arrangement_of(session, id);
         note(session, id, &saved);
@@ -1466,7 +1470,6 @@ fn take_account(session: &mut Session) {
     sync.known.extend(open.iter().cloned());
     sync.reopened.retain(|name| !open.contains(name));
     sync.adopted = open;
-    sync.mirrored.clone_from(&confirmed.windows);
 }
 
 /// Lets a window the daemon makes have the name of one it has forgotten. The daemon gives out the

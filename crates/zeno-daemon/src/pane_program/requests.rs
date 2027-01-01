@@ -174,7 +174,11 @@ impl Requests {
         on_screen: bool,
     ) -> Requests {
         static RUNS: AtomicU64 = AtomicU64::new(1);
-        let run = work::Run { owner: pane.clone(), number: RUNS.fetch_add(1, Ordering::Relaxed) };
+        let run = work::Run {
+            plugin: plugin.clone(),
+            owner: pane.clone(),
+            number: RUNS.fetch_add(1, Ordering::Relaxed),
+        };
         let (words, hears) = mpsc::channel();
         Requests {
             shared,

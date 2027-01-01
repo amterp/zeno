@@ -10,7 +10,8 @@
 //! An operation id is kept by the daemon that carries the operation out, under the name of the
 //! client that chose it. Every request from this daemon reaches the other under one name, its
 //! own, so the id goes there prefixed with the client's name here, and two programs' ids never
-//! meet.
+//! meet. A new pane that only its type puts there is remembered here too
+//! ([`super::pane::sent_where_its_type_opens`]).
 
 use zeno_api as api;
 

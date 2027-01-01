@@ -48,6 +48,15 @@ struct LoopbackServerTests {
     try await eventually("what already happened", within: .zero) { true }
   }
 
+  @Test func aWaitKeepsAskingWhenTheMainActorWasHeldPastItsDeadline() async throws {
+    var asked = 0
+    try await eventually("the fifth ask", within: .milliseconds(200)) {
+      asked += 1
+      if asked == 1 { usleep(300_000) }
+      return asked == 5
+    }
+  }
+
   private func connect(to port: UInt16) throws -> Int32 {
     let descriptor = socket(AF_INET, SOCK_STREAM, 0)
     guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }

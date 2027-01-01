@@ -546,6 +546,8 @@ enum Due {
     /// A run of one of the plugin's watches has come due by the clock.
     Watches,
     Save,
+    /// The pane has waited long enough for a file to say so.
+    TellOfAWait,
 }
 
 #[derive(Default)]
@@ -2010,6 +2012,9 @@ impl Instance {
         if state.stopped.is_some() {
             return;
         }
+        if let Some(at) = self.shared.pane().and_then(|pane| pane.waits().tells_at()) {
+            consider(At::Monotonic(at), Due::TellOfAWait);
+        }
         for ticker in &state.tickers {
             consider(At::Monotonic(ticker.due), Due::Ticker(ticker.id));
         }
@@ -2043,6 +2048,7 @@ impl Instance {
         self.chain = 0;
         match due {
             Due::Save => drop(save_own(&self.shared)),
+            Due::TellOfAWait => self.shared.tell_of_a_wait(),
             Due::Ticker(id) => self.run_ticker(id),
             Due::Durable(key) => self.fire_durable(&key),
             Due::Watches => {
@@ -2181,17 +2187,15 @@ impl Instance {
         }
     }
 
-    /// Cancels what the plugin has running for a handoff, and writes its store. A handler waiting
-    /// on an intent would be resumed by the successor's runtime, which does not have it. The
-    /// intent itself is untouched and ends as any other.
+    /// Cancels what the plugin has running for a handoff. A handler waiting on an intent would be
+    /// resumed by the successor's runtime, which does not have it. The intent itself is untouched
+    /// and ends as any other.
+    ///
+    /// It writes no store, since the crew may hold its own lock meanwhile.
     pub(crate) fn quiesce(&mut self) {
         self.cancel_io("handoff");
         for run in self.unpark_intents() {
             self.finished(run, Ran::failed(75, HANDING_OVER));
-        }
-        // Not `save_own`, which would wait: a state with work it never came to counts as stuck.
-        if self.shared.kept().is_dirty() {
-            save_now(&self.shared);
         }
     }
 

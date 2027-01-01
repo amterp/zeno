@@ -2,7 +2,7 @@
 
 use zeno_api as api;
 use zeno_core::telemetry::TelemetryEvent;
-use zeno_core::telemetry::event::{HarnessName, MintedPaneId, PaneEvent, PaneKind};
+use zeno_core::telemetry::event::{HarnessName, MintedPaneId, PaneEvent, PaneKind, PaneTypeName};
 
 use super::Session;
 use super::handoff::Replacing;
@@ -44,11 +44,21 @@ pub(super) fn record(pane: &api::Pane, event: PaneEvent, end: End) -> Option<Tel
             api::PaneContent::Web => PaneKind::Canvas,
             api::PaneContent::Conversation => PaneKind::Conversation,
         },
+        pane_type: type_of(pane),
         harness: harness.and_then(HarnessName::new),
         duration_ms: None,
         exit_code: end.exit_code,
         signal: end.signal,
     })
+}
+
+/// The name of a type that Zeno ships. A person names their own types, so those are all one.
+fn type_of(pane: &api::Pane) -> Option<PaneTypeName> {
+    if pane.r#type.is_empty() {
+        return None;
+    }
+    let shipped = (pane.type_source == "builtin").then(|| PaneTypeName::new(&pane.r#type));
+    Some(shipped.flatten().unwrap_or_else(PaneTypeName::other))
 }
 
 /// What happened to a pane between two accounts of it.

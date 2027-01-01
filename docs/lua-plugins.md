@@ -753,7 +753,8 @@ keys = {
   do what the person asked for. The two share their names. `fn` gets no arguments.
 - **Each stretch between two waits is kept or undone by itself**, and `changed` and `title` follow each. The other
   functions of the type run while it waits, so read `view.fields` again afterwards.
-- Eight may wait at a time, and a pane may hold 100 loads and tasks. File calls are made one at a time.
+- Eight may wait at a time, and a pane may hold 100 loads and tasks. File calls are made one at a time, and a
+  canceled read keeps its turn until the disk has answered. After 5 s the pane says which file it waits for.
 - A load or a task that a key started may ask the person, and so may what it starts. The
   question is shown over the pane.
 - A load, a task or a method has the CPU of one handler between two waits, and 1 s over all of them.
@@ -903,7 +904,7 @@ arrive. Two items with one key are refused. `text` names what a filter searches,
 `max_items` the oldest go. It says that it loads until the first `:set(items)`, which replaces what it holds, or `:append(items)`, which adds to it. All such lists of a
 pane hold at most 64 MiB together, which `pane_lists_mib` under `[plugins]` sets, and none of it counts as the
 plugin's memory. One call gives no more than that either, also to a list with `max_items`. What `draw` returns may
-take 16 MiB, and so may the rows on screen, and the pieces that one function makes.
+take 16 MiB, and so may the rows on screen, and the pieces that one function makes. A pane has 64 lists at most.
 
 **`source:get(key)` returns the item with that key**, and never waits. On a list of files it looks among the items
 that the pane holds now, which are those around the screen, and returns nil for any other.
@@ -959,6 +960,9 @@ return {
 
 - **The pane is empty until the first write.** `zeno.pane(view.pane).canvas` is nil until then, so `open` can tell a new
   pane from one that a restart brought back with its page. `zeno canvas read` and `screenshot` refuse an empty pane.
+- **`daemon` in a document says which machine a `url` with `localhost` is on**, by the identity that a file carries.
+  Pass it when the server runs where a directory is: `daemon = view.fields.directory.daemon`. Without it, that is the
+  machine of the pane.
 - **The page stays up while the type's code stops, starts again or fails.** A write that is refused leaves it too. The
   pane's header says what went wrong, as it shows `view:fail`. In a pane with nothing written yet its middle says it too.
 - **A type on a page has no `draw` and no `run`**, which are for rows and a shell. It has no `resized` and its
@@ -2088,7 +2092,7 @@ end)
 
 | Call | |
 |---|---|
-| `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane and adds `devenv` to `zeno.machines()`. `directory = ""` is what a pane with no shell has. |
+| `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane and adds `devenv` to `zeno.machines()`. `directory = ""` is a shell whose directory is not known, which reads as nil. Left out, a shell is in `~/project` and any other pane has none. |
 | `t.pane_text(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })` | Set what `zeno.pane.read` finds in a pane. `rows` is a list of strings, oldest first, numbered from `oldest_row` (0 when left out). Without `turn_row`, a read of the turn returns `cannot`. |
 | `t.pane_type(pane, { [description], [fields], [revision], [items] })` | Set what `zeno.pane.describe`, `zeno.pane.get` and `zeno.pane.items` find for a pane. `description` has any fields that `zeno.pane.describe` returns, and lists left out are empty. `items` is a table of lists by their ids. |
 | `t.latest_calls()` | List what `zeno.pane.call_latest` was asked for, oldest first, each as `{ pane, method, args }`. |
@@ -2398,6 +2402,26 @@ other warnings do.
 | `plugin.store.corrupt`, `.write_failed` | warn | `path`, `error` |
 | `plugin.push.accepted`, `.refused` | info, warn | `pushed_by`, `plugins`, `bytes`, `reason` |
 | `plugin.print`, `plugin.<id>.<event>` | info or as called | What the plugin wrote. |
+
+The code of a pane's type logs these, in Lua or as a program. Each has `pane`, `type` and `run`, a number
+that goes up whenever the code stops:
+
+| Event | Level | More fields |
+|---|---|---|
+| `daemon.type.started` | info | |
+| `daemon.type.restarted` | info | |
+| `daemon.type.stopped` | info | `pane_closed` |
+| `daemon.type.failed` | warn | `plugin`, `source`, `why` |
+| `daemon.type.slow_key` | warn | `total_ms`, `waiting_ms`, `handler_ms`, `draw_ms`, `sending_ms` |
+
+`daemon.type.started` is the first start since the daemon began or the pane was made. Code that failed logs
+`daemon.type.stopped` only when it is started again or its pane closes.
+
+`daemon.type.slow_key` is for a key that took over 50 ms, and never says which key. `waiting_ms` is the time
+before the code came to it, `handler_ms` the time in the key's function, `draw_ms` the time in `draw`, and
+`sending_ms` the time to give the pane its rows. A program is not asked to draw, so its `handler_ms` ends with
+its first `update` whose `handled` covers the key, and `draw_ms` is the time Zeno took over that update.
+When one update handles several keys, only the first of them is logged.
 
 An exec that times out produces both a timeout record and an ending with the same `exec_id`.
 Exec records describe the job's timing and result without recording its arguments, environment,

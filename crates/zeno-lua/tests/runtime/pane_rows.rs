@@ -1,6 +1,6 @@
 //! A pane type that holds rows (`docs/pane-types.md`, section 5).
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
@@ -8,7 +8,7 @@ use zeno_core::file_ref::FileRef;
 use zeno_core::input::Chord;
 use zeno_lua::Limits;
 use zeno_lua::host::{Host, JsonMap, OutputStream, SpawnExit, WriteFile};
-use zeno_lua::pane_code::{Behavior, Ended, Queued, Sink, Told, Update};
+use zeno_lua::pane_code::{Behavior, Ended, Place, Sink, Told, Update};
 use zeno_lua::testing::{RecordingHost, SpawnFixtureEvent};
 use zeno_lua::workspace::Window;
 use zeno_rows::{Color, Dropped, Frame, NamedColor, RowsInput, Size, Under, one_cell_each};
@@ -517,6 +517,10 @@ fn an_item_is_found_by_its_key() {
     assert_eq!(typed.press("d"), None, "the item is a copy");
 }
 
+fn key(chord: &str) -> RowsInput {
+    RowsInput::Key(Chord::parse(chord).unwrap().pressed())
+}
+
 /// A list that has its items five seconds after the pane opened, and keys that say what they act on.
 const SLOW: &str = "return { content = 'rows',
   fields = { file = { type = 'string', optional = true }, said = { type = 'string', default = '' } },
@@ -593,20 +597,141 @@ fn keys_that_wait_for_a_list_never_fill_the_pane_s_queue() {
 fn a_key_that_waited_and_was_dropped_is_not_said_to_be_done() {
     let mut typed = Typed::new(SLOW);
     typed.press("j");
-    let became = Arc::new(Mutex::new(None));
-    let over = {
-        let became = Arc::clone(&became);
-        move |ended| *became.lock().unwrap() = Some(ended)
-    };
-    let enter = RowsInput::Key(Chord::parse("enter").unwrap().pressed());
-    for queued in Queued::together(vec![enter], over) {
-        typed.code.tell(Told::Input(queued));
-    }
+    let became = typed.sends(vec![key("enter")]);
     typed.bench.advance(Duration::from_secs(2));
     assert_eq!(*became.lock().unwrap(), None, "it waits");
     typed.press("h");
-    let ended = became.lock().unwrap().expect("it has left the queue");
-    assert_ne!(ended, Ended::Done);
+    assert_eq!(*became.lock().unwrap(), Some(Ended::Dropped));
+}
+
+#[test]
+fn a_return_sent_with_a_move_that_is_undone_is_not_done() {
+    let typed = Typed::new(&picker(
+        "title = function(view) if view.fields.file == 'b.rs' then error('boom', 0) end end,
+         keys = { enter = function(view) view.fields.said = view.fields.file end },",
+        "",
+    ));
+    let became = typed.sends(vec![key("down"), key("enter")]);
+    assert_eq!((&typed.fields()["file"], &typed.fields()["said"]), (&json!("a.rs"), &json!("")));
+    assert_eq!(*became.lock().unwrap(), Some(Ended::Undone));
+}
+
+#[test]
+fn a_return_sent_with_a_text_that_fails_is_not_done() {
+    let typed = Typed::new(&picker(
+        "title = function(view) if view.fields.text == 'bad' then error('boom', 0) end end,
+         open = function(view)
+           view.scratch.files = zeno.list()
+           view.focus = 'say'
+         end,",
+        "ui.input({ id = 'say', field = 'text',
+           submit = function(view, text) view.fields.said = 'sent ' .. text end }),",
+    ));
+    let became = typed.sends(vec![RowsInput::Text("bad".to_string()), key("enter")]);
+    assert_eq!((&typed.fields()["text"], &typed.fields()["said"]), (&json!(""), &json!("")));
+    assert_eq!(*became.lock().unwrap(), Some(Ended::Undone));
+}
+
+/// As `SLOW`, with an input above the list. A timer gives that the keys a second after the pane
+/// opened, and so does `i`.
+const SLOW_BELOW_AN_INPUT: &str = "local ui, files = require('zeno.ui'), nil
+  local function say(view, what) view.fields.said = view.fields.said .. what .. ';' end
+  return { content = 'rows',
+    fields = {
+      file = { type = 'string', optional = true },
+      said = { type = 'string', default = '' },
+      text = { type = 'string', default = '' },
+    },
+    open = function(view)
+      files = zeno.list({ key = 'path' })
+      zeno.after('1s', function() view.focus = 'say' end)
+      zeno.after('5s', function() files:set({ { path = 'a' }, { path = 'b' } }) end)
+    end,
+    keys = {
+      enter = function(view) say(view, view.fields.file) end,
+      i = function(view) view.focus = 'say' end,
+    },
+    drop = function(view, files) say(view, files[1].path) end,
+    draw = function(view) return {
+      ui.input({ id = 'say', field = 'text',
+        submit = function(view, text) say(view, 'sent ' .. text) end }),
+      ui.list({ id = 'files', source = files, selected = 'file',
+        row = function(file) return { { file.path } } end }),
+    } end }";
+
+#[test]
+fn a_key_that_waits_keeps_its_meaning_when_an_input_gets_the_keys() {
+    let mut typed = Typed::new(SLOW_BELOW_AN_INPUT);
+    for key in ["j", "enter"] {
+        typed.press(key);
+    }
+    let later = typed.sends(vec![key("enter"), RowsInput::Text("not this".to_string())]);
+    typed.input(RowsInput::Drop(Dropped { files: files(&["/one"]), list: None, item: None }));
+    typed.bench.advance(Duration::from_secs(1));
+    assert_eq!(typed.shown().focus.as_deref(), Some("say"));
+    assert_eq!(*later.lock().unwrap(), Some(Ended::Dropped), "they were meant for the list");
+    typed.input(RowsInput::Text("this".to_string()));
+    typed.bench.advance(Duration::from_secs(4));
+    assert_eq!(
+        (&typed.fields()["said"], &typed.fields()["text"]),
+        (&json!("b;/one;"), &json!("this"))
+    );
+}
+
+#[test]
+fn what_is_typed_after_a_key_that_waits_goes_where_that_key_takes_it() {
+    let mut typed = Typed::new(&SLOW_BELOW_AN_INPUT.replace("'1s'", "'1h'"));
+    typed.press("j");
+    typed.press("i");
+    typed.input(RowsInput::Text("fig".to_string()));
+    typed.bench.advance(Duration::from_secs(5));
+    assert_eq!((&typed.fields()["file"], &typed.fields()["text"]), (&json!("b"), &json!("fig")));
+}
+
+#[test]
+fn a_return_that_waits_is_dropped_with_its_input() {
+    let text = SLOW_BELOW_AN_INPUT
+        .replace("enter = function", "e = function")
+        .replace("view.focus = 'say' end)\n", "view.fields.text = 'no input' end)\n")
+        .replace(
+            "draw = function(view) return {",
+            "draw = function(view)
+               if view.fields.text == 'no input' then
+                 return { ui.list({ id = 'files', source = files, selected = 'file',
+                   row = function(file) return { { file.path } } end }) }
+               end
+               return {",
+        );
+    let mut typed = Typed::new(&text);
+    typed.press("j");
+    typed.press("tab");
+    assert_eq!(typed.shown().focus.as_deref(), Some("say"));
+    let ended = typed.sends(vec![key("enter")]);
+    typed.bench.advance(Duration::from_secs(1));
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::Dropped));
+    typed.bench.advance(Duration::from_secs(4));
+    assert_eq!((&typed.fields()["file"], &typed.fields()["said"]), (&json!("b"), &json!("")));
+}
+
+#[test]
+fn each_key_that_waits_has_its_own_two_seconds() {
+    let another = "keys = {
+      r = function(view)
+        view.scratch.files = zeno.list({ key = 'path' })
+        zeno.after('3s', function() view.scratch.files:set({ { path = 'b' }, { path = 'c' } }) end)
+      end,";
+    let text = SLOW.replace("'5s'", "'1500ms'").replace("keys = {", another);
+    let mut typed = Typed::new(&text);
+    typed.press("j");
+    typed.press("r");
+    typed.bench.advance(Duration::from_secs(1));
+    typed.press("j");
+    typed.press("enter");
+    typed.bench.advance(Duration::from_millis(1_500));
+    typed.press("h");
+    assert_eq!(typed.fields()["said"], "", "Return has waited for 1.5 seconds");
+    typed.bench.advance(Duration::from_secs(2));
+    assert_eq!(typed.fields()["said"], "c;up;");
 }
 
 #[test]
@@ -1059,6 +1184,24 @@ fn what_is_given_many_times_over_counts_each_time() {
 }
 
 #[test]
+fn a_field_that_fills_a_very_tall_pane_counts_for_each_row() {
+    let typed = Typed::new(
+        "local ui = require('zeno.ui')
+         return { content = 'rows',
+           fields = { text = { type = 'string', default = ('x'):rep(60 * 1024) } },
+           draw = function()
+             local inputs = {}
+             for at = 1, 400 do inputs[at] = ui.input({ id = 'i' .. at, field = 'text' }) end
+             return inputs
+           end }",
+    );
+    assert_eq!(typed.rows().len(), 24);
+    typed.code.tell(Told::Resized(Size { cols: 80, rows: 400 }));
+    let said = typed.shown().notice.clone().expect("23 MiB of text is too much");
+    assert!(said.contains("take more than 16 MiB"), "{said}");
+}
+
+#[test]
 fn each_function_may_make_as_much() {
     let typed = Typed::new(
         "local ui, long = require('zeno.ui'), ('x'):rep(1024 * 1024)
@@ -1214,7 +1357,7 @@ fn files_are_not_lost_in_silence_once_drop_is_off() {
     };
     let shell = Typed::new(&format!("return {{ content = 'shell', {fails} }}"));
     let on_shell = || {
-        shell.code.tell(Told::Drop { files: files(&["/one"]) });
+        shell.code.tell(Told::Drop { files: files(&["/one"]), place: Place::default() });
         shell.shown().notice.take()
     };
     for drop_files in [&on_rows as &dyn Fn() -> Option<String>, &on_shell] {

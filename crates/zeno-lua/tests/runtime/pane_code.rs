@@ -9,7 +9,7 @@ use zeno_core::input::Chord;
 use zeno_lua::Limits;
 use zeno_lua::host::{Intent, Json, JsonMap};
 use zeno_lua::loader::{Layer, PluginSource};
-use zeno_lua::pane_code::{Answer, Behavior, Sink, Told, Update};
+use zeno_lua::pane_code::{Answer, Behavior, CameAt, Ended, Place, Queued, Sink, Told, Update};
 use zeno_lua::pane_run::PaneCode;
 use zeno_lua::store::MemoryStore;
 use zeno_lua::testing::FixturePane;
@@ -25,6 +25,7 @@ pub(crate) struct Shown {
     pub(crate) focus: Option<String>,
     pub(crate) title: Option<String>,
     pub(crate) notice: Option<String>,
+    pub(crate) waits_for: Option<String>,
     pub(crate) fault: Option<String>,
     pub(crate) events: Vec<(String, Json)>,
     pub(crate) answers: Vec<Answer>,
@@ -56,6 +57,9 @@ impl Sink for Recorder {
         }
         shown.title = update.title.or(shown.title.take());
         shown.notice = update.notice.or(shown.notice.take());
+        if let Some(waits_for) = update.waits_for {
+            shown.waits_for = Some(waits_for).filter(|waits_for| !waits_for.is_empty());
+        }
         shown.answers.extend(update.answers);
         let events = update.events.into_iter();
         shown.events.extend(events.map(|event| (event.name, Json::Object(event.value))));
@@ -122,7 +126,11 @@ impl Typed {
     /// tells them now.
     pub(crate) fn key(&self, chord: &str) -> Option<String> {
         self.shown().notice = None;
-        self.code.tell(Told::Key { chord: chord.to_string() });
+        self.code.tell(Told::Key {
+            chord: chord.to_string(),
+            came: CameAt::now(),
+            place: Place::default(),
+        });
         self.shown().notice.clone()
     }
 
@@ -135,6 +143,16 @@ impl Typed {
         self.shown().notice = None;
         self.code.tell(Told::Input(input.into()));
         self.shown().notice.clone()
+    }
+
+    /// Sends inputs together, and gives what becomes of them once that is known.
+    pub(crate) fn sends(&self, inputs: Vec<RowsInput>) -> Arc<Mutex<Option<Ended>>> {
+        let became = Arc::new(Mutex::new(None));
+        let over = Arc::clone(&became);
+        for queued in Queued::together(inputs, move |ended| *over.lock().unwrap() = Some(ended)) {
+            self.code.tell(Told::Input(queued));
+        }
+        became
     }
 
     /// The pane's rows down to the last that is not blank, with `>` before a selected one.
@@ -259,7 +277,11 @@ fn of_several_sizes_in_a_row_only_the_newest_is_told() {
     let (args, fields) = (JsonMap::new(), JsonMap::new());
     let size = Some(Size { cols: 80, rows: 24 });
     code.tell(Told::Open { args, fields, focus: None, size, on_screen: true });
-    code.tell(Told::Key { chord: "cmd+j".to_string() });
+    code.tell(Told::Key {
+        chord: "cmd+j".to_string(),
+        came: CameAt::now(),
+        place: Place::default(),
+    });
     assert_eq!(dragged.shown.0.lock().unwrap().fields, json!({ "sizes": "begins;100;" }));
 }
 
@@ -620,7 +642,11 @@ fn two_panes_of_a_type_share_nothing_but_the_plugin_s_store() {
     );
     let (other, shown) = start(&typed.bench, &typed.pane, json!({}), json!({}));
     typed.key("cmd+j");
-    other.tell(Told::Key { chord: "cmd+j".to_string() });
+    other.tell(Told::Key {
+        chord: "cmd+j".to_string(),
+        came: CameAt::now(),
+        place: Place::default(),
+    });
     assert_eq!(typed.fields(), json!({ "said": "1 of 1" }));
     assert_eq!(shown.0.lock().unwrap().fields, json!({ "said": "1 of 2" }));
 }
@@ -828,7 +854,9 @@ fn a_shell_s_type_takes_files_and_has_no_target() {
     );
     let drop_files = |paths: &[&str]| {
         let file = |path: &&str| FileRef { path: (*path).to_string(), ..FileRef::default() };
-        typed.code.tell(Told::Drop { files: paths.iter().map(file).collect() });
+        typed
+            .code
+            .tell(Told::Drop { files: paths.iter().map(file).collect(), place: Place::default() });
         typed.shown().notice.take()
     };
     assert_eq!(drop_files(&["/a", "/b"]), None);

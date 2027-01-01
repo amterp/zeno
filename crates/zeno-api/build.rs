@@ -41,6 +41,7 @@ fn main() {
             "#[expect(clippy::struct_excessive_bools, reason = \"each field is independent\")]",
         );
     }
-    config.btree_map([".zeno.api.Places.places"]);
+    // A repeat of a request is known by its bytes, which a map without an order would change.
+    config.btree_map([".zeno.api.Places.places", ".zeno.api.NewPane.env"]);
     config.compile_fds(descriptors).expect("the schema generates");
 }

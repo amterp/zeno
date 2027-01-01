@@ -392,6 +392,7 @@ fn from_proto(read: proto::CanvasRead) -> Result<CanvasRead, Reason> {
         body: document.body,
         image_type: document.image_type,
         title: document.title,
+        daemon: document.daemon,
         script_errors: read.script_errors.map(proto::canvas::decode_script_errors),
     })
 }

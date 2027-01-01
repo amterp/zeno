@@ -9,10 +9,21 @@ use zeno_core::canvas::{CanvasDocument, CanvasDocumentKind, CanvasImageType};
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Written {
-    Markdown { body: String },
-    Html { body: String },
-    Url { url: String },
-    Image { image_type: String, body_base64: String },
+    Markdown {
+        body: String,
+    },
+    Html {
+        body: String,
+    },
+    Url {
+        url: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        daemon: String,
+    },
+    Image {
+        image_type: String,
+        body_base64: String,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -31,7 +42,7 @@ pub(crate) fn serialize<S: Serializer>(
     let content = match document.kind {
         CanvasDocumentKind::Markdown => Written::Markdown { body: text()? },
         CanvasDocumentKind::Html => Written::Html { body: text()? },
-        CanvasDocumentKind::Url => Written::Url { url: text()? },
+        CanvasDocumentKind::Url => Written::Url { url: text()?, daemon: document.daemon.clone() },
         CanvasDocumentKind::Image(image) => Written::Image {
             image_type: image.media_type().to_string(),
             body_base64: STANDARD.encode(&document.bytes),
@@ -44,10 +55,14 @@ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<CanvasDocument, D::Error> {
     let Titled { content, title } = Titled::deserialize(deserializer)?;
+    let mut named = String::new();
     let (kind, bytes) = match content {
         Written::Markdown { body } => (CanvasDocumentKind::Markdown, body.into_bytes()),
         Written::Html { body } => (CanvasDocumentKind::Html, body.into_bytes()),
-        Written::Url { url } => (CanvasDocumentKind::Url, url.into_bytes()),
+        Written::Url { url, daemon } => {
+            named = daemon;
+            (CanvasDocumentKind::Url, url.into_bytes())
+        }
         Written::Image { image_type, body_base64 } => {
             let image = CanvasImageType::from_media_type(&image_type).ok_or_else(|| {
                 serde::de::Error::custom(format!("`{image_type}` is not a canvas image type"))
@@ -56,7 +71,7 @@ pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
             (CanvasDocumentKind::Image(image), bytes)
         }
     };
-    Ok(CanvasDocument { kind, bytes, title })
+    Ok(CanvasDocument { kind, bytes, title, daemon: named })
 }
 
 #[cfg(test)]
@@ -67,7 +82,12 @@ mod tests {
     fn writing(kind: CanvasDocumentKind, bytes: &[u8]) -> Intent {
         Intent::CanvasWrite {
             pane: "p1".into(),
-            document: CanvasDocument { kind, bytes: bytes.to_vec(), title: "T".into() },
+            document: CanvasDocument {
+                kind,
+                bytes: bytes.to_vec(),
+                title: "T".into(),
+                daemon: if kind == CanvasDocumentKind::Url { "d2" } else { "" }.into(),
+            },
             guards: Guards::default(),
         }
     }

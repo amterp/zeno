@@ -549,13 +549,8 @@ impl Session {
                  shows"
             )));
         }
-        let typed = (!identity.record().is_native()).then(|| persist::PaneType {
-            identity,
-            args,
-            fields: serde_json::Map::new(),
-            focus: None,
-            title: String::new(),
-        });
+        let typed =
+            (!identity.record().is_native()).then(|| persist::PaneType::new(identity, args));
         Ok((typed, known.declaration.content, known.first_command.clone()))
     }
 
@@ -697,8 +692,14 @@ impl Session {
         }
         let created = proto::Created { callsign: record.callsign.clone().unwrap_or_default() };
         let kind = proto::pane::Kind::Canvas(document.metadata(opened_by));
-        self.open_programless(Programless::made(record, kind))
-            .map_err(|why| CanvasFailure::unavailable(&why))?;
+        let mut opening = Programless::made(record, kind);
+        if let Some(copy) = crate::test_type::unnamed(Content::Web) {
+            let known = self.types.usable(copy).map_err(CanvasFailure::invalid)?;
+            opening.record.r#type = Some(known.identity.record());
+            let args = serde_json::Map::new();
+            opening.typed = Some(persist::PaneType::new(known.identity.clone(), args));
+        }
+        self.open_programless(opening).map_err(|why| CanvasFailure::unavailable(&why))?;
         self.place(&name, target);
         self.record_pane(&name, PaneEvent::Created);
         Ok(Reply { detail: Some(Box::new(Detail::Created(created))), ..Reply::done() })
@@ -814,6 +815,10 @@ impl Session {
     /// Starts what the type of a pane runs, if anything, with what it saved or, to start `over`,
     /// without.
     pub(super) fn start_view(&mut self, index: usize, over: bool) -> Result<(), String> {
+        // The new daemon starts them all, and this one does if the handoff fails.
+        if self.views_stopped {
+            return Err(HANDING_OVER.to_string());
+        }
         self.describe_type(index);
         let pane = &self.panes[index];
         let Some((view, content)) = pane.view.clone().zip(pane.record.content()) else {

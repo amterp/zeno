@@ -1051,6 +1051,7 @@ fn a_url_canvas_on_the_devenv_reaches_its_loopback_page_through_a_forward() {
             daemon_id: "devenv".into(),
             pane_id: canvas.pane_id.clone(),
             url: url.into(),
+            ..Default::default()
         }))
     };
     let asked = ask(&url);

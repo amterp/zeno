@@ -84,7 +84,7 @@ fn run(hears: &Receiver<Told>, view: &ViewHandle) {
         let mut fields = JsonMap::new();
         board.settle(&mut fields);
         let wanted = board.wanted();
-        let frame = board.frame(&mut fields, wanted, Vec::new());
+        let frame = board.frame(&mut fields, wanted, Vec::new()).expect("the row is short");
         view.update(Update { frame: Some(frame), ..Update::default() });
     }
 }

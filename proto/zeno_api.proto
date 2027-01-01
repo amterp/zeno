@@ -98,6 +98,11 @@
 //   it again could do twice what it did; a new id carries it out anew;
 // - an id used for a different request is refused OPERATION_REUSED.
 //
+// A `pane.new` that names no machine can open on a linked one, because of its type. The daemon
+// asked then remembers the id as well, with where it sent the request, and sends a repeat there,
+// whatever the type says by then. While that machine cannot be asked and the first answer was
+// lost, the repeat is answered UNKNOWN.
+//
 // A request refused before anything happened is forgotten, so the client can put the cause
 // right and ask again with the same id. A daemon holding 4096 operations refuses a new one as
 // UNAVAILABLE rather than forget one early. A daemon that is killed or crashes may forget the
@@ -1316,6 +1321,9 @@ message CanvasDocument {
   // match their declared type. Empty for text and for a URL.
   string image_type = 3;
   string title = 4;
+  // Since 0.18. For a URL, the identity of the daemon whose machine a loopback address means, such
+  // as `localhost`. Empty for the canvas's own. The daemon refuses it with any other kind.
+  string daemon = 5;
 }
 
 enum CanvasKind {
@@ -2609,6 +2617,8 @@ message Canvas {
   string title = 3;
   uint64 bytes = 4;
   optional string opened_by = 5;
+  // Since 0.18. As `CanvasDocument.daemon`.
+  string daemon = 6;
 }
 
 // One change to an agent's context, which its harness told its daemon of.

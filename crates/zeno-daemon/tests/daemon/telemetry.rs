@@ -5,12 +5,15 @@ use std::io::BufReader;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use crate::lua_types::{make_of_type, with_types};
 use crate::persistence::stop;
+use crate::pushed_plugins::pushed;
 use crate::support::*;
 use proto::CoreActionEnding as Ending;
 use proto::pane_request::{self, Request as P};
 use proto::session_request::{self, Request as S};
 use proto::tab_request;
+use serde_json::Value;
 use zeno_core::telemetry::event::{
     ActionRef, ActionSource, CommandRef, ConfigSnapshot, ErrorCode, FlagName, MintedPaneId,
     Outcome, PaneEvent, PaneKind, SnapshotTrigger, Subsystem,
@@ -492,6 +495,35 @@ fn what_happens_to_a_pane_is_recorded_once_each() {
             (Reopened, PANE, Terminal),
         ],
     );
+}
+
+/// A person names their own types, so the records say only that it was one of those.
+#[test]
+fn a_pane_is_recorded_with_its_type_by_name_only_when_zeno_ships_it() {
+    let source = "return { content = 'rows', draw = function() return { 'hello' } end }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    expect(&mut control, set(true), proto::Outcome::Done);
+    pushed(&mut control, with_types(&[("swordfish", source)]), &Value::Null);
+    expect(&mut control, pane(P::Create(create(PANE, in_new_tab("t1")))), proto::Outcome::Done);
+    expect(&mut control, canvas("p1w3r07bsf", in_new_tab("t2")), proto::Outcome::Done);
+    make_of_type(&mut control, "p1w3r07bsg", "files.browser");
+    make_of_type(&mut control, "p1w3r07bsh", "user.swordfish");
+    let types = || -> Vec<String> {
+        let events = contents(&daemon).events.into_iter();
+        events
+            .filter_map(|envelope| match envelope.event {
+                TelemetryEvent::PaneLifecycle { event: PaneEvent::Created, pane_type, .. } => {
+                    Some(pane_type.map(|name| name.to_string()).unwrap_or_default())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    until("four panes to be recorded", || types().len() >= 4, ());
+    assert_eq!(types(), ["terminal", "canvas", "files.browser", "other"]);
+    let text = fs::read_to_string(file(&daemon).unwrap()).unwrap();
+    assert!(!text.contains("swordfish"), "{text}");
 }
 
 /// The pane comes back under a new daemon, so it was neither closed nor made again.

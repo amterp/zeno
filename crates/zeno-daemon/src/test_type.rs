@@ -30,13 +30,19 @@ use crate::session::Shared;
 
 /// Set in the environment of a daemon that is to know the types: a debug build's, or one with the
 /// feature `test-types`. Set to one of [`COPIES`], it also makes every shell that names no type one
-/// of that type.
+/// of that type, or every canvas.
 const WANTED: &str = "ZENO_DAEMON_TEST_TYPES";
 
-const COPY: &str = "test.terminal";
+const COPIED_TERMINAL: &str = "test.terminal";
+const COPIED_CANVAS: &str = "test.canvas";
 
-/// The built-in terminal over again: here, and in a plugin the test gives the daemon.
-const COPIES: [&str; 2] = [COPY, "copy.terminal"];
+/// A built-in type over again: here, and in a plugin the test gives the daemon.
+const COPIES: [(Content, &str); 4] = [
+    (Content::Shell, COPIED_TERMINAL),
+    (Content::Shell, "copy.terminal"),
+    (Content::Web, COPIED_CANVAS),
+    (Content::Web, "copy.canvas"),
+];
 
 pub(crate) fn wanted() -> Vec<PaneType> {
     if said().is_none() {
@@ -48,7 +54,8 @@ pub(crate) fn wanted() -> Vec<PaneType> {
         on_screen::on_screen(),
         counter(),
         shell_with_keys(),
-        copied_terminal(),
+        plain(COPIED_TERMINAL, Content::Shell),
+        plain(COPIED_CANVAS, Content::Web),
         asks(),
     ]
 }
@@ -60,10 +67,14 @@ pub(crate) fn start(shared: &Arc<Shared>) {
 
 static SHARED: OnceLock<Weak<Shared>> = OnceLock::new();
 
-/// The type of a pane made with none, when that is not the built-in terminal.
-pub(crate) fn unnamed() -> Option<&'static str> {
+/// The type of a pane that holds `content` and is made with none, when that is not the built-in
+/// one.
+pub(crate) fn unnamed(content: Content) -> Option<&'static str> {
     let said = said()?;
-    COPIES.into_iter().find(|copy| said == *copy)
+    COPIES
+        .into_iter()
+        .find(|(holds, copy)| *holds == content && said == *copy)
+        .map(|(_, copy)| copy)
 }
 
 fn said() -> Option<std::ffi::OsString> {
@@ -302,20 +313,20 @@ fn take_keys(hears: &Receiver<Told>, view: &ViewHandle) {
                     view.failed("Broken on purpose.".to_string());
                 }
             }
-            Told::Key { chord } if chord == COUNT => {
+            Told::Key { chord, .. } if chord == COUNT => {
                 let pressed = add_one(&mut fields, "pressed");
                 let notice = Some(format!("pressed {pressed}, opened {opens}"));
                 view.update(Update { fields: Some(fields.clone()), notice, ..Update::default() });
             }
-            Told::Key { chord } if chord == FAIL => {
+            Told::Key { chord, .. } if chord == FAIL => {
                 view.failed("Failed on purpose.".to_string());
             }
-            Told::Key { chord } if chord == HANG => {
+            Told::Key { chord, .. } if chord == HANG => {
                 while view.update(Update::default()) {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }
             }
-            Told::Drop { files } => {
+            Told::Drop { files, .. } => {
                 let notice = Some(format!("took {}", places(&files)));
                 view.update(Update { notice, ..Update::default() });
             }
@@ -352,9 +363,9 @@ fn add_one(fields: &mut JsonMap, name: &str) -> u64 {
     count
 }
 
-/// `test.terminal`: the built-in terminal over again, as a plugin would write it.
-fn copied_terminal() -> PaneType {
-    test_type(COPY, Declaration::plain(Content::Shell), |hears, _| {
+/// The built-in type that holds `content` over again, as a plugin would write it.
+fn plain(name: &'static str, content: Content) -> PaneType {
+    test_type(name, Declaration::plain(content), |hears, _| {
         hears.iter().find(|told| matches!(told, Told::Closing { .. }));
     })
 }

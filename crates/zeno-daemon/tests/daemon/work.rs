@@ -23,6 +23,7 @@ use zeno_harness::{Control, Daemon, HeldCopies, PATIENCE, Pump, Relay, until, un
 use crate::api_linked::{LogsOnFailure, identity};
 use crate::copies::{cancel, newest};
 use crate::machine_links::{Ssh, set};
+use crate::support::daemon_with;
 
 pub(crate) const DOOR: (&str, &str) = ("ZENO_DAEMON_TEST_WORK", "1");
 
@@ -195,7 +196,10 @@ impl Machines {
         Machines::start_with(&[], &[])
     }
 
-    fn start_with(near_environment: &[(&str, &str)], far_environment: &[(&str, &str)]) -> Machines {
+    pub(crate) fn start_with(
+        near_environment: &[(&str, &str)],
+        far_environment: &[(&str, &str)],
+    ) -> Machines {
         let machines = Machines::connect(near_environment, far_environment);
         let ssh = &machines.ssh;
         for (daemon, other) in
@@ -573,6 +577,37 @@ fn what_is_dropped_is_not_answered_and_an_ended_run_is_refused() {
     let refused = machines.ask("read", &path, &json!({ "run": 2 }));
     assert_eq!(reason(&refused), "cancelled");
     assert_eq!(machines.ask("read", &path, &json!({}))["done"], "content");
+}
+
+/// Each has a thread that nothing can end before the disk answers, whichever pane asked.
+#[test]
+fn canceled_reads_that_still_wait_for_the_disk_are_limited() {
+    let daemon = daemon_with(&[DOOR]);
+    let _logs = LogsOnFailure(&[&daemon]);
+    let (stuck, healthy) = (daemon.root().join("stuck"), daemon.root().join("healthy"));
+    fs::write(&stuck, "late").unwrap();
+    fs::write(&healthy, "content").unwrap();
+    let hold = stuck.with_added_extension("hold");
+    fs::write(&hold, "").unwrap();
+    let this = identity(&daemon);
+    let mut door = Door::of(&daemon);
+    for run in 1..=16 {
+        let of_run = json!({ "run": run });
+        assert_eq!(door.ask("read", &this, &healthy, &of_run)["done"], "content");
+        let read = door.send("read", &this, &stuck, &of_run);
+        door.say(&json!({ "call": "drop", "id": read }));
+        door.say(&json!({ "call": "end_run", "run": run }));
+    }
+    let refused = door.ask("read", &this, &healthy, &json!({ "run": 17 }));
+    assert_eq!(reason(&refused), "file_limit");
+    let other = json!({ "plugin": "other", "run": 18 });
+    assert_eq!(door.ask("read", &this, &healthy, &other)["done"], "content");
+
+    fs::remove_file(&hold).unwrap();
+    until_some("the limit to be over", || {
+        let answer = door.ask("read", &this, &healthy, &json!({ "run": 17 }));
+        (answer["done"] == "content").then_some(())
+    });
 }
 
 pub(crate) fn sh(script: &str) -> Json {

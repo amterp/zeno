@@ -9,7 +9,7 @@ use zeno_core::input::Chord;
 use zeno_lua::command::Param;
 use zeno_lua::declaration::Event;
 use zeno_lua::host::FakeClock;
-use zeno_lua::pane_code::Ended;
+use zeno_lua::pane_code::{CameAt, Ended, Place};
 use zeno_rows::{Asked, From, Page, RowsInput};
 
 use super::*;
@@ -77,6 +77,10 @@ const LIMITS: Limits = Limits { fields_bytes: 1000, lists_bytes: 1 << 20 };
 
 impl Run {
     fn of(content: Content, opening: Opening) -> (Run, Vec<String>) {
+        Run::within(LIMITS, content, opening)
+    }
+
+    fn within(limits: Limits, content: Content, opening: Opening) -> (Run, Vec<String>) {
         let woken = Arc::new(AtomicUsize::new(0));
         let count = Arc::clone(&woken);
         let wake = Wake(Arc::new(move || {
@@ -85,7 +89,7 @@ impl Run {
         let clock = Arc::new(FakeClock::new());
         let time = Arc::clone(&clock) as Arc<dyn Clock>;
         let (driver, dropped) =
-            Driver::new(fruit(content), LIMITS, wake, time, zeno_vt::clusters, opening);
+            Driver::new(fruit(content), limits, wake, time, zeno_vt::clusters, opening);
         (Run { driver, clock, woken }, dropped)
     }
 
@@ -99,9 +103,12 @@ impl Run {
 
     /// Everything that the program has to read now.
     fn hears(&mut self) -> Vec<Json> {
-        std::iter::from_fn(|| self.driver.next_line())
-            .map(|line| serde_json::from_str(&line).expect("a line is JSON"))
-            .collect()
+        let next = || {
+            let line = self.driver.next_line()?;
+            self.driver.line_is_written();
+            Some(serde_json::from_str(&line).expect("a line is JSON"))
+        };
+        std::iter::from_fn(next).collect()
     }
 
     fn says(&mut self, message: Json) {
@@ -141,6 +148,16 @@ impl Run {
     fn presses(&mut self, chord: &str) {
         let key = Chord::parse(chord).expect("a chord").pressed();
         self.driver.tell(Told::Input(RowsInput::Key(key).into())).expect("the type is right");
+    }
+
+    /// Sends inputs together, and gives what becomes of them once that is known.
+    fn sends(&mut self, inputs: Vec<RowsInput>) -> Arc<Mutex<Option<Ended>>> {
+        let ended = Arc::new(Mutex::new(None));
+        let over = Arc::clone(&ended);
+        for one in Queued::together(inputs, move |how| *over.lock().unwrap() = Some(how)) {
+            self.driver.tell(Told::Input(one)).expect("the type is right");
+        }
+        ended
     }
 
     /// The text of each row of each part.
@@ -547,11 +564,90 @@ fn a_list_drops_its_oldest_items_and_another_source_starts_at_its_top() {
 }
 
 #[test]
+fn rows_that_are_too_much_to_show_leave_the_last_ones() {
+    let limits = Limits { lists_bytes: 64 << 20, ..LIMITS };
+    let size = Some(Size { cols: 20, rows: 6 });
+    let (mut run, _) = Run::within(limits, Content::Rows, opening(json!({}), size));
+    run.hears();
+    run.says(showing(1, &["fig"]));
+    assert_eq!(run.shows(), ["> fig"]);
+    let long = "x".repeat(3 << 20);
+    let fruit =
+        |at: usize| json!({ "key": at.to_string(), "row": { "spans": [{ "text": long }] } });
+    let set = |count: usize| {
+        let items: Vec<_> = (0..count).map(fruit).collect();
+        json!({ "type": "update", "handled": 1, "items": [{ "source": "s", "set": items }] })
+    };
+    run.says(set(6));
+    assert!(run.driver.update_pane().unwrap().frame.is_none(), "18 MiB of rows");
+    let wrong = run.driver.wrong_frame().expect("the program hears why");
+    assert!(wrong.contains("more than 16 MiB"), "{wrong}");
+    run.says(set(5));
+    assert_eq!(run.shows().len(), 5);
+}
+
+/// As much as the fields of a pane may take by default.
+const LONG_FIELDS: Limits = Limits { fields_bytes: 64 << 10, ..LIMITS };
+
+#[test]
+fn a_field_that_the_layout_of_a_list_changes_counts_as_it_is_then() {
+    let size = Some(Size { cols: 20, rows: 302 });
+    let (mut run, _) = Run::within(LONG_FIELDS, Content::Rows, opening(json!({}), size));
+    run.hears();
+    let first = json!({
+        "type": "list", "id": "fruit", "source": "s", "top": "draft", "wrap": true, "height": 2,
+    });
+    let input = |at| json!({ "type": "input", "id": format!("i{at}"), "field": "draft" });
+    let pieces: Vec<_> = std::iter::once(first).chain((0..300).map(input)).collect();
+    let row = json!({ "spans": [{ "text": "a" }] });
+    let items = json!([{ "key": "x".repeat(60 << 10), "row": row }, { "key": "b", "row": row }]);
+    run.says(json!({
+        "type": "update", "handled": 1, "fields": { "draft": "b" }, "pieces": pieces,
+        "items": [{ "source": "s", "set": items }],
+    }));
+    let update = run.driver.update_pane().unwrap();
+    let top = update.fields.unwrap()["draft"].as_str().map(str::len);
+    assert_eq!(top, Some(60 << 10), "both items fit, so the first is at the top");
+    assert!(update.frame.is_none(), "300 inputs show it, which is 17 MiB");
+    assert!(run.driver.wrong_frame().unwrap().contains("more than 16 MiB"));
+}
+
+#[test]
+fn a_long_filter_or_key_is_kept_by_no_more_than_64_lists() {
+    for field in ["filter", "selected"] {
+        let size = Some(Size { cols: 20, rows: 6 });
+        let (mut run, _) = Run::within(LONG_FIELDS, Content::Rows, opening(json!({}), size));
+        run.hears();
+        let list = |at| {
+            json!({
+                "type": "list", "id": format!("l{at}"), "source": format!("s{at}"), "asks": true,
+                field: field,
+            })
+        };
+        let pieces = |count| (0..count).map(list).collect::<Vec<_>>();
+        let long = json!({ field: "x".repeat(60 << 10) });
+        let wrong = run.says_wrong(json!({
+            "type": "update", "handled": 1, "fields": long, "pieces": pieces(65),
+        }));
+        assert!(wrong.contains("65 lists"), "{wrong}");
+        assert_eq!(run.hears(), [] as [Json; 0], "nothing was asked");
+        run.says(json!({
+            "type": "update", "handled": 1, "fields": long, "pieces": pieces(64),
+        }));
+        let asks = run.hears().into_iter().filter(|told| told["type"] == "ask").count();
+        assert_eq!(asks, 64);
+        run.presses("j");
+    }
+}
+
+#[test]
 fn a_shell_has_keys_and_fields_and_no_pieces() {
     let size = Some(Size { cols: 80, rows: 24 });
     let (mut run, _) = Run::of(Content::Shell, opening(json!({}), size));
     assert_eq!(run.hears()[0]["size"], json!({ "cols": 80, "rows": 24 }));
-    run.driver.tell(Told::Key { chord: "enter".into() }).unwrap();
+    run.driver
+        .tell(Told::Key { chord: "enter".into(), came: CameAt::now(), place: Place::default() })
+        .unwrap();
     let key = json!({ "type": "key", "seq": 2, "name": "eat", "chord": "enter" });
     assert_eq!(run.hears(), [key]);
     run.says(json!({ "type": "update", "handled": 2, "fields": { "count": 1 } }));
@@ -758,7 +854,7 @@ fn a_program_hears_of_dropped_files_and_the_item_under_them() {
 
     let (mut shell, _) = Run::of(Content::Shell, opening(json!({}), None));
     shell.hears();
-    shell.driver.tell(Told::Drop { files: a_file() }).unwrap();
+    shell.driver.tell(Told::Drop { files: a_file(), place: Place::default() }).unwrap();
     assert_eq!(shell.hears(), [json!({ "type": "drop", "seq": 2, "files": files })]);
 }
 
@@ -768,7 +864,7 @@ fn the_person_can_be_asked_about_what_they_dropped() {
     run.says(showing(1, &["fig", "plum"]));
     run.takes_a_file_on(1);
     let (mut shell, _) = Run::of(Content::Shell, opening(json!({}), None));
-    shell.driver.tell(Told::Drop { files: a_file() }).unwrap();
+    shell.driver.tell(Told::Drop { files: a_file(), place: Place::default() }).unwrap();
     for mut run in [run, shell] {
         let drop = run.hears().pop().unwrap();
         assert_eq!(drop["type"], "drop");
@@ -841,6 +937,21 @@ fn a_key_that_the_program_hears_waits_for_the_list_to_move() {
             (&key, &Json::Null),
         ]
     );
+}
+
+#[test]
+fn an_update_that_handles_many_keys_gives_the_one_that_came_first() {
+    let mut run = Run::opened();
+    run.says(showing(1, &["fig", "pear"]));
+    run.presses("enter");
+    let between = Instant::now();
+    run.presses("enter");
+    let last = run.hears().pop().unwrap()["seq"].clone();
+    assert!(run.driver.handled_key().is_none(), "the program has handled none");
+    run.says(json!({ "type": "update", "handled": last }));
+    let key = run.driver.handled_key().unwrap();
+    assert!(key.came < between && between < key.told && key.told <= key.handled, "{key:?}");
+    assert!(run.driver.handled_key().is_none(), "a key is given once");
 }
 
 #[test]
@@ -1020,7 +1131,7 @@ fn a_return_sent_with_a_text_that_does_not_fit_is_not_done() {
     let told: Vec<_> = sent.into_iter().map(|one| run.driver.tell(Told::Input(one))).collect();
     assert!(told[0].as_ref().unwrap_err().contains("the pane's fields would be 1"), "{told:?}");
     assert_eq!(run.hears(), [] as [Json; 0]);
-    assert_eq!(*ended.lock().unwrap(), Some(Ended::NoText));
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::Undone));
 }
 
 #[test]
@@ -1042,13 +1153,8 @@ fn a_key_that_waits_does_not_go_to_a_piece_that_gets_the_keys_later() {
     let mut run = at_the_first_of_many();
     run.presses("end");
     run.presses("enter");
-    let ended = Arc::new(Mutex::new(None));
-    let over = Arc::clone(&ended);
     let enter = RowsInput::Key(Chord::parse("enter").unwrap().pressed());
-    let inputs = vec![enter, RowsInput::Text("fig".into())];
-    for later in Queued::together(inputs, move |how| *over.lock().unwrap() = Some(how)) {
-        run.driver.tell(Told::Input(later)).unwrap();
-    }
+    let ended = run.sends(vec![enter, RowsInput::Text("fig".into())]);
     let ask = run.hears().pop().unwrap();
     run.says(json!({
         "type": "update", "handled": ask["seq"], "focus": "add",
@@ -1059,23 +1165,102 @@ fn a_key_that_waits_does_not_go_to_a_piece_that_gets_the_keys_later() {
     let told: Vec<_> =
         heard.iter().map(|told| &told["type"]).filter(|kind| *kind != "ask").collect();
     assert_eq!(told, ["changed", "key"], "{heard:?}");
-    assert_eq!(*ended.lock().unwrap(), Some(Ended::NoText));
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::Dropped));
 }
 
 #[test]
-fn the_sender_of_a_key_that_is_dropped_hears_that_nothing_came_to_it() {
+fn the_sender_of_a_key_that_waited_hears_what_became_of_it() {
+    let enter = || vec![RowsInput::Key(Chord::parse("enter").unwrap().pressed())];
+    let what_becomes = |then: &dyn Fn(&mut Run, Json)| {
+        let mut run = at_the_first_of_many();
+        run.presses("end");
+        let first = run.sends(enter());
+        let second = run.sends(enter());
+        let ask = run.hears().pop().unwrap();
+        then(&mut run, ask);
+        (*first.lock().unwrap(), *second.lock().unwrap())
+    };
+    let waited_long = what_becomes(&|run, _| {
+        run.clock.advance(Duration::from_secs(2));
+        run.presses("ctrl+e");
+    });
+    assert_eq!(waited_long, (Some(Ended::Dropped), Some(Ended::Dropped)));
+    let closed = what_becomes(&|run, _| {
+        run.driver.tell(Told::Closing { restarts: false }).unwrap();
+    });
+    assert_eq!(closed, (Some(Ended::Unread), Some(Ended::Unread)));
+    let elsewhere = what_becomes(&|run, ask| run.says(gives_the_keys_to_add(&ask)));
+    assert_eq!(elsewhere, (None, Some(Ended::Dropped)));
+    let loaded = what_becomes(&|run, ask| {
+        run.loads(&ask);
+    });
+    assert_eq!(loaded, (Some(Ended::Done), Some(Ended::Done)));
+}
+
+#[test]
+fn a_key_that_never_leaves_for_the_program_is_not_done() {
+    let enter = || vec![RowsInput::Key(Chord::parse("enter").unwrap().pressed())];
     let mut run = at_the_first_of_many();
     run.presses("end");
-    run.presses("enter");
+    let waited = run.sends(enter());
+    let ask = run.hears().pop().unwrap();
+    run.says(page(&ask, 982));
+    let at_once = run.sends(enter());
+    let is_key = |line: String| line.contains(r#""type":"key""#);
+    assert!(std::iter::from_fn(|| run.driver.next_line()).any(is_key));
+    assert_eq!(*waited.lock().unwrap(), None, "the pipe to the program may be full");
+    run.driver.end("the program stopped");
+    let ends = (*waited.lock().unwrap(), *at_once.lock().unwrap());
+    assert_eq!(ends, (Some(Ended::Unread), Some(Ended::Unread)));
+}
+
+#[test]
+fn an_escape_that_waits_is_dropped_with_its_input() {
+    let drawn = |pieces| json!({ "type": "update", "handled": 1, "pieces": pieces });
+    let fruit = list(json!({ "asks": true }));
+    let a_list = json!({ "type": "list", "id": "add", "source": "other" });
+    for after in [json!([fruit]), json!([fruit, a_list])] {
+        let mut run = at_the_first_of_many();
+        run.says(drawn(json!([fruit, add()])));
+        let ask = run.hears().pop().unwrap();
+        run.loads(&ask);
+        run.presses("end");
+        run.presses("tab");
+        let ended = run.sends(vec![RowsInput::Key(Chord::parse("esc").unwrap().pressed())]);
+        let ask = run.hears().into_iter().find(|told| told["type"] == "ask").unwrap();
+        run.says(drawn(after));
+        assert_eq!(*ended.lock().unwrap(), Some(Ended::Dropped));
+        let heard = run.loads(&ask);
+        assert!(heard.iter().all(|told| told["type"] != "input_canceled"), "{heard:?}");
+    }
+}
+
+#[test]
+fn a_return_sent_with_a_move_that_is_undone_is_not_done() {
+    let mut run = Run::opened();
+    let long = "x".repeat(1000);
+    run.says(showing(1, &["fig", &long]));
+    run.hears();
+    let keys = ["down", "enter"].map(|key| RowsInput::Key(Chord::parse(key).unwrap().pressed()));
     let ended = Arc::new(Mutex::new(None));
     let over = Arc::clone(&ended);
-    let enter = RowsInput::Key(Chord::parse("enter").unwrap().pressed());
-    for later in Queued::together(vec![enter], move |how| *over.lock().unwrap() = Some(how)) {
-        run.driver.tell(Told::Input(later)).unwrap();
+    let sent = Queued::together(keys.into(), move |how| *over.lock().unwrap() = Some(how));
+    let told: Vec<_> = sent.into_iter().map(|one| run.driver.tell(Told::Input(one))).collect();
+    assert!(told[0].is_err(), "the key of the item is more than the fields may take");
+    assert_eq!(run.hears(), [] as [Json; 0], "Return was meant for the other item");
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::Undone));
+}
+
+#[test]
+fn keys_that_wait_for_a_list_never_fill_the_pane_s_queue() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    for _ in 0..500 {
+        run.presses("enter");
     }
-    let ask = run.hears().pop().unwrap();
-    run.says(gives_the_keys_to_add(&ask));
-    assert_eq!(*ended.lock().unwrap(), Some(Ended::Unread));
+    run.presses("ctrl+e");
+    let heard = run.hears();
+    assert_eq!(keys_in(&heard), ["edit"], "they stopped waiting, whatever the clock says");
 }
 
 #[test]

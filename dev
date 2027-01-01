@@ -681,7 +681,7 @@ SKIPPED_SUITES = [
       "note": "need the devenv container; ./dev --ssh runs them" },
     { "language": "Rust", "suite": "zeno-daemon-client's devenv test", "skipped": 1,
       "note": "needs the devenv container; ./dev --ssh runs it" },
-    { "language": "Rust", "suite": "zeno-daemon's ssh, sudo, forwarding, copy, file, type and Lua devenv tests", "skipped": 22,
+    { "language": "Rust", "suite": "zeno-daemon's ssh, sudo, forwarding, copy, file, type and Lua devenv tests", "skipped": 24,
       "note": "need the devenv container; ./dev --ssh runs them" },
     { "language": "Rust", "suite": "zeno-seam's remote handover", "skipped": 1,
       "note": "needs the devenv container; ./dev --ssh runs it" },

@@ -43,9 +43,7 @@ case "$mode" in
         slow=$(cat "$state/slow" 2>/dev/null || echo 0)
         if [ "$slow" -gt 0 ]; then echo $((slow - 1)) > "$state/slow"; exec sleep 30; fi
         if [ -e "$state/foreign" ]; then echo "foreign check" >> "$state/log"; exit 0; fi
-        if [ -e "$ctl" ] && kill -0 "$(cat "$state/master")" 2>/dev/null; then
-          echo "check answered" >> "$state/log"; exit 0
-        fi
+        if [ -e "$ctl" ] && kill -0 "$(cat "$state/master")" 2>/dev/null; then exit 0; fi
         echo "Control socket connect($ctl): No such file or directory" >&2
         exit 255 ;;
       exit)

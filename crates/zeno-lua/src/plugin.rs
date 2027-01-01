@@ -1828,7 +1828,16 @@ impl Opts {
         if !matches!(kind, CanvasDocumentKind::Image(_)) && std::str::from_utf8(&bytes).is_err() {
             return Err(wrong(format!("{}: `body` must be UTF-8 text", self.what)));
         }
-        Ok(CanvasDocument { kind, bytes, title: self.string("title")?.unwrap_or_default() })
+        let daemon = self.string("daemon")?.unwrap_or_default();
+        if kind != CanvasDocumentKind::Url && !daemon.is_empty() {
+            return Err(wrong(format!(
+                "{}: `daemon` says which machine a `url` is on, so only a canvas of kind \"url\" \
+                 takes it",
+                self.what
+            )));
+        }
+        let title = self.string("title")?.unwrap_or_default();
+        Ok(CanvasDocument { kind, bytes, title, daemon })
     }
 
     fn image_type(&mut self) -> mlua::Result<CanvasImageType> {
@@ -4634,6 +4643,9 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     let body = lua.create_string(&read.body)?;
                     if read.kind == "url" {
                         document.set("url", body.clone())?;
+                    }
+                    if !read.daemon.is_empty() {
+                        document.set("daemon", read.daemon)?;
                     }
                     document.set("body", body)?;
                     if !read.image_type.is_empty() {

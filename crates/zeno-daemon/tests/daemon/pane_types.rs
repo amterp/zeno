@@ -8,7 +8,7 @@ use proto::Outcome;
 use proto::input_event::{self, Input as Event};
 use proto::pane_request::{self, Create};
 use proto::session_request;
-use zeno_harness::{Input, LUA_TERMINAL, TEST_TYPES, until_some, write_script};
+use zeno_harness::{Input, LUA_CANVAS, LUA_TERMINAL, TEST_TYPES, until_some, write_script};
 
 use crate::persistence::{record, state_file, stop, until_restored, until_saved};
 use crate::reopen::{close, reopened};
@@ -379,7 +379,8 @@ fn a_daemon_that_dies_before_it_serves_has_started_no_type() {
 
     let started = |pid| {
         let logged = crate::plugins::logged_by(&daemon, pid);
-        logged.iter().filter(|record| record["event"] == "daemon.type.started").count()
+        let is_start = |event| matches!(event, "daemon.type.started" | "daemon.type.restarted");
+        logged.iter().filter(|record| record["event"].as_str().is_some_and(is_start)).count()
     };
     assert_eq!((started(Some(daemon.pid().cast_signed())), started(None)), (2, 2));
 }
@@ -651,6 +652,24 @@ fn a_types_key_pressed_during_a_handoff_is_told_once() {
     }
 }
 
+/// Return restarts a broken type, and may have been pressed just before the handoff stopped them.
+#[test]
+fn a_type_restarted_as_a_handoff_stops_it_does_not_run_in_the_old_daemon() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "pause-before-hold,restart-before-settle")]);
+    let mut pane = Listening::made(&daemon, "");
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    pane.take(COUNT);
+    pane.press('a', proto::KeyAction::Press);
+    pane.until_heard(b"a");
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), Outcome::Done, "{}", answer.reason);
+
+    pane.reconnect(&daemon);
+    pane.until_says("pressed 1, opened 2", false);
+}
+
 /// The daemon handing over is sent keys until it is gone, and until then the new one can neither
 /// hand over in turn nor end the run they were pressed for.
 #[test]
@@ -732,6 +751,36 @@ fn a_restarted_type_keeps_what_it_saved_and_its_program() {
     pane.until_says("pressed 1, opened 1", false);
     pane.press('b', proto::KeyAction::Press);
     pane.until_heard(b"b");
+}
+
+#[test]
+fn the_log_tells_a_types_start_its_restart_and_its_stop_apart() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+    restart_type(&mut control, "rows", false, Outcome::Done);
+    until_text(&mut control, "rows", "hello, opened 2");
+    close(&mut control, "rows");
+
+    let said = || -> Vec<(String, serde_json::Value, serde_json::Value)> {
+        let logged = crate::plugins::logged_by(&daemon, None).into_iter();
+        logged
+            .filter_map(|record| {
+                let event = record["event"].as_str()?.strip_prefix("daemon.type.")?;
+                assert_eq!(record["pane"], "rows", "{record}");
+                assert_eq!(record["type"], "test.row", "{record}");
+                Some((event.to_string(), record["run"].clone(), record["pane_closed"].clone()))
+            })
+            .collect()
+    };
+    until("the type's last stop to be logged", || said().len() >= 4, ());
+    let said = said();
+    let events: Vec<&str> = said.iter().map(|(event, ..)| event.as_str()).collect();
+    assert_eq!(events, ["started", "stopped", "restarted", "stopped"]);
+    let run = |index: usize| &said[index].1;
+    assert!(run(0) == run(1) && run(1) != run(2) && run(2) == run(3), "{said:?}");
+    assert_eq!((&said[1].2, &said[3].2), (&"false".into(), &"true".into()));
 }
 
 #[test]
@@ -900,7 +949,11 @@ fn passes_on_a_copy_of_the_terminal(copy: &str, module: &str) {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     assert_eq!(record(&snapshot(&mut control), "p1").r#type.as_ref().unwrap().name, copy);
+    passes_on_a_copy(copy, module);
+}
 
+/// Runs the tests of `module` again with `copy` for the built-in type it is a copy of.
+fn passes_on_a_copy(copy: &str, module: &str) {
     let run = std::process::Command::new(std::env::current_exe().unwrap())
         .args([module, "--skip", &format!("_{module}"), "--skip", TO_AN_OLDER_DAEMON])
         .env(TEST_TYPES, copy)
@@ -909,6 +962,36 @@ fn passes_on_a_copy_of_the_terminal(copy: &str, module: &str) {
     let said = String::from_utf8_lossy(&run.stdout);
     assert!(run.status.success(), "{said}{}", String::from_utf8_lossy(&run.stderr));
     assert!(!said.contains("running 0 tests"), "{module} has no tests: {said}");
+}
+
+/// The same for the tests of a canvas.
+fn passes_on_a_copy_of_the_canvas(copy: &str) {
+    let daemon = daemon_with(&[(TEST_TYPES, copy)]);
+    let mut control = daemon.connect();
+    let document = proto::CanvasDocument {
+        kind: proto::CanvasKind::Markdown.into(),
+        body: b"text".to_vec(),
+        ..proto::CanvasDocument::default()
+    };
+    let canvas = pane_request::CreateCanvas {
+        pane: "p1".into(),
+        placement: Some(in_new_tab("t1")),
+        document: Some(document),
+        ..pane_request::CreateCanvas::default()
+    };
+    expect(&mut control, pane(pane_request::Request::CreateCanvas(canvas)), Outcome::Done);
+    assert_eq!(record(&snapshot(&mut control), "p1").r#type.as_ref().unwrap().name, copy);
+    passes_on_a_copy(copy, "canvas::");
+}
+
+#[test]
+fn the_canvas_tests_pass_on_a_copy_of_the_canvas() {
+    passes_on_a_copy_of_the_canvas("test.canvas");
+}
+
+#[test]
+fn the_canvas_tests_pass_on_a_copy_of_the_canvas_in_lua() {
+    passes_on_a_copy_of_the_canvas(LUA_CANVAS);
 }
 
 macro_rules! passes_on_a_copy_of_the_terminal {

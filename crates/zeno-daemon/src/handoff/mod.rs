@@ -23,6 +23,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use prost::Message as _;
 use serde::{Deserialize, Serialize};
 
 use zeno_core::diagnostics::log;
@@ -63,6 +64,17 @@ const LAUNCH: Duration = zeno_daemon_proto::launch::LAUNCH_PATIENCE;
 /// A replay goes in pieces of this, each well inside the largest frame.
 const PIECE: usize = 1 << 20;
 
+/// The waiting input of the panes' types goes in messages of about this.
+const KEYS_PIECE: usize = 4 << 20;
+
+/// The most that a message of waiting input may be: one event that came in the largest message a
+/// client can send, and what says whose it is.
+const LARGEST_KEYS: u32 = connection::LARGEST_MESSAGE + (1 << 10);
+
+/// How long the clients have to end their input connections once they are told to. One over ssh
+/// hears it half a round trip later.
+const INPUT_ENDS: Duration = Duration::from_millis(500);
+
 /// The descriptor the successor finds its end of the socket pair on.
 const LINK: RawFd = 3;
 
@@ -74,11 +86,12 @@ const FLUSH: Duration = Duration::from_secs(1);
 /// daemon taking over `refuse`, `exit-before-ready`, `exit-after-commit`, `pause-after-accept`,
 /// `pause-before-ready` and `pause-before-serving`, and the daemon handing over
 /// `pause-before-freeze`, `pause-plugins-frozen`, `pause-before-hold`, `pause-after-serving`,
-/// `pause-before-refusal`, `legacy-session-state` to omit live JSON fields, and
-/// `report-before-settle`, which queues a report just before it waits
-/// for the reports, as a reader does that reports as it parks, `short-launch`, which gives the
-/// successor one second rather than [`LAUNCH`] to answer `--version`, and `slow-detach`, which
-/// makes a stream's writer wait before writing a bridge's detach, as a loaded machine can.
+/// `pause-handing-keys`, `pause-before-refusal`, `legacy-session-state` to omit live JSON fields, and
+/// `report-before-settle`, which queues a report just before it waits for the reports, as a reader
+/// does that reports as it parks, `restart-before-settle`, which queues a restart of each shell's
+/// type there, as Return does in a broken one, `short-launch`, which gives the successor one second
+/// rather than [`LAUNCH`] to answer `--version`, and `slow-detach`, which makes a stream's writer
+/// wait before writing a bridge's detach, as a loaded machine can.
 const FAULT: &str = "ZENO_DAEMON_HANDOFF_FAULT";
 
 /// The faults this daemon was started with. Read only by a debug build, which is what every test
@@ -121,12 +134,16 @@ impl Faults {
 }
 
 fn send(link: &mut UnixStream, message: handoff::Message) -> Result<(), String> {
-    connection::send(link, &proto::Handoff { message: Some(message) })
+    let most = match message {
+        handoff::Message::TypeKeys(_) => LARGEST_KEYS,
+        _ => connection::LARGEST_MESSAGE,
+    };
+    connection::send_within(link, &proto::Handoff { message: Some(message) }, most)
         .map_err(|error| format!("could not send to the other daemon: {error}"))
 }
 
 fn receive(link: &mut UnixStream, awaited: &str) -> Result<handoff::Message, String> {
-    match connection::receive::<proto::Handoff>(link) {
+    match connection::receive_within::<proto::Handoff>(link, LARGEST_KEYS) {
         Ok(Some(proto::Handoff { message: Some(message) })) => Ok(message),
         Ok(Some(_)) => Err(format!("an empty message came instead of {awaited}")),
         Ok(None) => Err(format!("the other daemon hung up before {awaited}")),
@@ -224,8 +241,8 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
         return Handoff::Refused(failed(shared, replacement, why.into()));
     }
     faults.pause("after-launch", &shared.socket.path);
-    if let Err(reply) = drain_restarts(shared, replacement) {
-        return Handoff::Refused(reply);
+    if let Err(refused) = checked_and_drained(shared, replacement) {
+        return refused;
     }
     // Refused as the request would have been had it come now: nothing failed, and whatever the
     // daemon is doing instead goes on.
@@ -313,16 +330,71 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
             handing.persister.resume();
             if let Some(log) = &handing.log {
                 log.write_file();
-                let records = log.take_in_handed_over();
-                if records > 0 {
-                    log::info("daemon.handoff.successor_log", fields! { "records" => records });
-                }
+                take_in_log(log);
             }
             let reply = failed(shared, replacement, why);
             resume_after_failure(shared);
             faults.pause("before-refusal", &shared.socket.path);
             Handoff::RolledBack(reply)
         }
+    }
+}
+
+/// What can be refused while the daemon still does everything, but for new agent restarts.
+fn checked_and_drained(shared: &Arc<Shared>, replacement: &Replacement) -> Result<(), Handoff> {
+    drain_restarts(shared, replacement).map_err(Handoff::Refused)?;
+    check_types_can_go(shared, replacement).map_err(|why| {
+        let log = shared.lock().log();
+        if let Some(log) = log {
+            take_in_log(&log);
+        }
+        let reply = failed(shared, replacement, why.into());
+        log_resumed(shared);
+        Handoff::RolledBack(reply)
+    })
+}
+
+/// Writes into the log what a new daemon that failed to take over logged.
+fn take_in_log(log: &DaemonLog) {
+    let records = log.take_in_handed_over();
+    if records > 0 {
+        log::info("daemon.handoff.successor_log", fields! { "records" => records });
+    }
+}
+
+/// Whether the program can hold the panes of plugins' types that are open or can be reopened, asked
+/// before a copy is ended or a machine left for it.
+///
+/// It is started for the question alone: one that has answered waits only so long for the session,
+/// and leaving a machine can wait on ssh. The handoff itself looks again at what it sends.
+fn check_types_can_go(shared: &Shared, replacement: &Replacement) -> Result<(), String> {
+    let state = shared.lock().persisted();
+    if !state.recorded_panes().any(persist::Pane::needs_types) {
+        return Ok(());
+    }
+    let log = shared.lock().log();
+    if let Some(log) = log {
+        log.forget_handed_over();
+    }
+    let (mut link, mut program) = start(replacement, &shared.socket.path)?;
+    let accepted = offered(&mut link, 0);
+    let _ = program.kill();
+    let _ = program.wait();
+    check_document_protocol(&state, accepted?.protocol.unwrap_or_default())
+}
+
+/// Offers `panes` panes to the daemon at the other end of `link`, and returns what it accepts.
+fn offered(link: &mut UnixStream, panes: usize) -> Result<handoff::Accept, String> {
+    let offer = handoff::Offer {
+        protocol: Some(PROTOCOL),
+        daemon_version: env!("CARGO_PKG_VERSION").to_string(),
+        pid: std::process::id(),
+        panes: u32::try_from(panes).map_err(|error| error.to_string())?,
+    };
+    send(link, handoff::Message::Offer(offer))?;
+    match receive(link, "an accept")? {
+        handoff::Message::Accept(accept) => Ok(accept),
+        other => Err(unexpected("an accept", &other)),
     }
 }
 
@@ -359,27 +431,81 @@ fn leave_machines(shared: &Shared) {
     shared.machine_links.pause();
 }
 
-/// Hands over the keys that wait here for the panes' types, and then each that still comes. A
-/// retiring daemon can go on for seconds after its last answer, with its clients' input still open.
-fn send_type_keys(mut link: UnixStream, shared: &Arc<Shared>, protocol: proto::Version) {
+/// Hands over the keys that wait here for the panes' types, once the clients have ended their
+/// input. The new daemon does none of its own before, and a retiring daemon can go on for seconds
+/// after its last answer, so a client that kept its connection would be typing into nothing.
+fn send_type_keys(mut link: UnixStream, shared: &Shared, protocol: proto::Version) {
     if protocol.minor < PANE_TYPES {
         return;
     }
-    let keys = shared.lock().take_type_keys();
-    if send(&mut link, handoff::Message::TypeKeys(keys)).is_err() {
-        return;
+    let any_types = shared.lock().has_views();
+    if any_types {
+        shared.inputs.hang_up();
+        Faults::read().pause("handing-keys", &shared.socket.path);
+        shared.inputs.wait_until_ended(INPUT_ENDS);
     }
-    let shared = Arc::clone(shared);
-    let _ = std::thread::Builder::new().name("handoff-keys".to_string()).spawn(move || {
-        loop {
-            std::thread::sleep(Duration::from_millis(10));
-            let keys = shared.lock().take_type_keys();
-            if !keys.panes.is_empty() && send(&mut link, handoff::Message::TypeKeys(keys)).is_err()
-            {
-                return;
-            }
+    let keys = shared.lock().take_type_keys();
+    send_in_pieces(&mut link, keys);
+}
+
+/// Sends input that waited here for the panes' types, or logs what is lost.
+fn send_in_pieces(link: &mut UnixStream, keys: handoff::TypeKeys) {
+    let events = |keys: &handoff::TypeKeys| -> usize {
+        keys.panes.iter().map(|pane| pane.events.len()).sum()
+    };
+    let mut left = events(&keys);
+    for piece in in_pieces(keys, KEYS_PIECE) {
+        let of_piece = events(&piece);
+        if let Err(error) = send(link, handoff::Message::TypeKeys(piece)) {
+            crate::daemon_log::warn_after_seal(
+                "daemon.handoff.input_lost",
+                fields! {
+                    "events" => left,
+                    "error" => error,
+                    "impact" => "keys, pastes and drops that were given to panes of plugins' types \
+                                 during the handoff were not done",
+                    "check" => "whether the new daemon still runs; what was typed has to be typed \
+                                again",
+                },
+            );
+            return;
         }
-    });
+        left -= of_piece;
+    }
+}
+
+/// `keys` as messages that hold about `most_bytes` each, or one event that is larger. There is
+/// always one, and each but the last says that more follows.
+fn in_pieces(keys: handoff::TypeKeys, most_bytes: usize) -> Vec<handoff::TypeKeys> {
+    /// The most that a field costs beside what it holds.
+    const FIELD: usize = 12;
+    let mut pieces = Vec::new();
+    let mut piece = handoff::TypeKeys::default();
+    let mut bytes = 0;
+    for handoff::type_keys::PaneKeys { pane, events } in keys.panes {
+        let names_pane = pane.len() + FIELD;
+        let mut of_pane = Vec::new();
+        for event in events {
+            let costs = event.encoded_len() + FIELD;
+            if bytes > 0 && bytes + costs + names_pane > most_bytes {
+                if !of_pane.is_empty() {
+                    let events = std::mem::take(&mut of_pane);
+                    piece.panes.push(handoff::type_keys::PaneKeys { pane: pane.clone(), events });
+                }
+                piece.more = true;
+                pieces.push(std::mem::take(&mut piece));
+                bytes = 0;
+            }
+            bytes += costs;
+            of_pane.push(event);
+        }
+        if !of_pane.is_empty() {
+            bytes += names_pane;
+            piece.panes.push(handoff::type_keys::PaneKeys { pane, events: of_pane });
+        }
+    }
+    pieces.push(piece);
+    pieces
 }
 
 fn finish_trailing_logs(link: &mut UnixStream, log: Option<&DaemonLog>, protocol: proto::Version) {
@@ -390,12 +516,16 @@ fn finish_trailing_logs(link: &mut UnixStream, log: Option<&DaemonLog>, protocol
     }
 }
 
-fn resume_after_failure(shared: &Arc<Shared>) {
-    shared.lock().resume_after_failed_handoff();
+fn log_resumed(shared: &Shared) {
     crate::daemon_log::lifecycle(
         "daemon.handoff.resumed",
         fields! { "socket" => shared.socket.path.display() },
     );
+}
+
+fn resume_after_failure(shared: &Arc<Shared>) {
+    shared.lock().resume_after_failed_handoff();
+    log_resumed(shared);
     shared.messages().handing_over(false);
     // Plugins only once messages and the session take changes again, or the intents they held
     // frozen would be refused as a handoff's.
@@ -455,17 +585,7 @@ fn handed(
     }
     let (mut link, child) = start(replacement, &shared.socket.path)?;
     *successor = Some(child);
-    let offer = handoff::Offer {
-        protocol: Some(PROTOCOL),
-        daemon_version: env!("CARGO_PKG_VERSION").to_string(),
-        pid: std::process::id(),
-        panes: u32::try_from(handing.pane_count()).map_err(|error| error.to_string())?,
-    };
-    send(&mut link, handoff::Message::Offer(offer))?;
-    let accepted = match receive(&mut link, "an accept")? {
-        handoff::Message::Accept(accept) => accept,
-        other => return Err(unexpected("an accept", &other).into()),
-    };
+    let accepted = offered(&mut link, handing.pane_count())?;
 
     let protocol = accepted.protocol.unwrap_or_default();
     if !compatible(&PROTOCOL, &protocol) {
@@ -502,6 +622,11 @@ fn handed(
     let reports = shared.lock().reports();
     if Faults::read().has("report-before-settle") {
         reports.send(0, Reported::Title(String::new()));
+    }
+    if Faults::read().has("restart-before-settle") {
+        for pane in &handing.panes {
+            reports.send(pane.io.serial, Reported::RestartType { start_over: false });
+        }
     }
     if !reports.settle(STEP) {
         return ours("what the panes reported was not applied in time");
@@ -1003,9 +1128,7 @@ fn confirm_and_receive_last(
                             between committing and exiting on its own",
             },
         );
-        let mut session = shared.lock();
-        session.follow_type_keys(handoff::TypeKeys::default());
-        session.predecessor_gone();
+        shared.lock().follow_type_keys(handoff::TypeKeys::default());
     } else if protocol.minor >= TRAILING_LOGS && theirs.minor >= TRAILING_LOGS {
         receive_last(link, shared, predecessor);
     }
@@ -1065,20 +1188,31 @@ fn receive_last(mut link: UnixStream, shared: &Arc<Shared>, predecessor: u32) {
             );
             last = receive(&mut link, "the types' keys");
         }
-        let keys = match last {
-            Ok(handoff::Message::TypeKeys(keys)) => keys,
-            _ => handoff::TypeKeys::default(),
-        };
-        receiving.lock().follow_type_keys(keys);
-        while let Ok(handoff::Message::TypeKeys(late)) = receive(&mut link, "a late key") {
-            receiving.lock().type_keys_pressed(late);
+        let mut keys = handoff::TypeKeys::default();
+        while let Ok(handoff::Message::TypeKeys(piece)) = last {
+            keys.panes.extend(piece.panes);
+            keys.more = piece.more;
+            if !piece.more {
+                break;
+            }
+            last = receive(&mut link, "the rest of the types' keys");
         }
-        receiving.lock().predecessor_gone();
+        if keys.more {
+            log::warn(
+                "daemon.handoff.input_cut_short",
+                fields! {
+                    "from_pid" => predecessor,
+                    "impact" => "some of the keys, pastes and drops that were given to panes of \
+                                 plugins' types during the handoff were not done",
+                    "check" => "`daemon.handoff.input_lost` from the daemon that handed over, or \
+                                how it ended; what was typed has to be typed again",
+                },
+            );
+        }
+        receiving.lock().follow_type_keys(keys);
     });
     if spawned.is_err() {
-        let mut session = shared.lock();
-        session.follow_type_keys(handoff::TypeKeys::default());
-        session.predecessor_gone();
+        shared.lock().follow_type_keys(handoff::TypeKeys::default());
     }
 }
 
@@ -1565,5 +1699,46 @@ mod tests {
         assert!(live.helper_groups.is_empty());
         assert!(live.prompt_inputs.is_empty());
         assert!(live.doorbell.is_none());
+    }
+
+    #[test]
+    fn waiting_input_goes_in_pieces_that_keep_each_panes_order() {
+        let paste = |text: String| proto::InputEvent {
+            input: Some(proto::input_event::Input::Paste(proto::input_event::Paste {
+                text,
+                confirmed: false,
+            })),
+            ..Default::default()
+        };
+        let of = |pane: &str, lengths: &[usize]| handoff::type_keys::PaneKeys {
+            pane: pane.to_string(),
+            events: lengths.iter().map(|length| paste("x".repeat(*length))).collect(),
+        };
+        let lengths = |pieces: &[handoff::TypeKeys], of: &str| -> Vec<usize> {
+            let panes = pieces.iter().flat_map(|piece| &piece.panes).filter(|keys| keys.pane == of);
+            let events = panes.flat_map(|keys| &keys.events);
+            events
+                .map(|event| match &event.input {
+                    Some(proto::input_event::Input::Paste(paste)) => paste.text.len(),
+                    _ => 0,
+                })
+                .collect()
+        };
+        let (first, second) = ([400, 300, 200, 5000, 1], [10, 900]);
+        let keys = handoff::TypeKeys {
+            panes: vec![of("p1", &first), of("p2", &second)],
+            ..Default::default()
+        };
+        let pieces = in_pieces(keys, 1000);
+        assert_eq!((lengths(&pieces, "p1"), lengths(&pieces, "p2")), (first.into(), second.into()));
+        let (last, before) = pieces.split_last().unwrap();
+        assert!(!last.more && before.iter().all(|piece| piece.more));
+        for piece in &pieces {
+            let events: usize = piece.panes.iter().map(|keys| keys.events.len()).sum();
+            assert!(events == 1 || piece.encoded_len() <= 1000, "{}", piece.encoded_len());
+        }
+
+        let none = in_pieces(handoff::TypeKeys::default(), 1000);
+        assert_eq!(none, [handoff::TypeKeys::default()], "the new daemon waits for one");
     }
 }

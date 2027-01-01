@@ -9,7 +9,7 @@ use zeno_core::input::KeyEvent;
 
 use crate::JsonMap;
 use crate::bindings::{self, Bindings, Bound, Edit};
-use crate::frame::{Cursor, Frame, FrameRow, Listed, Part, Size, shared_out};
+use crate::frame::{Cursor, Frame, FrameRow, Listed, Part, Size, check_frame_bytes, shared_out};
 use crate::layout::{Clusters, Under, fitting, printed_bytes, said_below};
 use crate::piece::{Input, List, Piece};
 use crate::row::{Row, Span};
@@ -96,6 +96,10 @@ struct End {
 /// The most moves that wait for one list to load, which is half a minute of a key held down.
 const MOST_KEPT: usize = 1_000;
 
+/// The most lists of one pane. Each keeps copies of its filter and its keys, and any number of them
+/// can name one long field. It is far more than a screen has room for.
+const MOST_LISTS: usize = 64;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Target {
     Index(usize),
@@ -156,8 +160,8 @@ pub enum Outcome {
 /// An item on screen that needs a row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wanted {
-    /// The id of its list.
-    pub list: String,
+    /// The id of its list, which all items of that list share.
+    pub list: Arc<str>,
     pub item: Item,
     /// Its place among the items that the filter leaves, from 0.
     pub at: usize,
@@ -242,6 +246,10 @@ impl Board {
         matches!(self.focused(), Some(Piece::Input(_)))
     }
 
+    pub fn has_input(&self, id: &str) -> bool {
+        self.pieces.iter().any(|piece| matches!(piece, Piece::Input(input) if input.id == id))
+    }
+
     pub fn set_focus(&mut self, id: &str) -> Result<(), String> {
         if !self.pieces.iter().any(|piece| piece.id() == Some(id)) {
             return Err(format!("there is no list or input `{id}`"));
@@ -304,6 +312,10 @@ impl Board {
             Piece::List(list) => Some(list),
             Piece::Line(_) | Piece::Input(_) => None,
         });
+        let count = lists.clone().count();
+        if count > MOST_LISTS {
+            return Err(format!("there are {count} lists, and a pane has {MOST_LISTS} at most"));
+        }
         for (at, list) in lists.clone().enumerate() {
             let same = |other: &&List| Arc::ptr_eq(&other.source, &list.source);
             if let Some(List { id, .. }) = lists.clone().take(at).find(same) {
@@ -627,8 +639,9 @@ impl Board {
             let Some(place) = self.places.get(&list.id) else { continue };
             let shown = list.source.shown();
             let (from, items) = place.on_screen(list, &shown, height);
+            let id: Arc<str> = list.id.as_str().into();
             wanted.extend(items.iter().zip(from..).map(|(item, at)| Wanted {
-                list: list.id.clone(),
+                list: Arc::clone(&id),
                 at,
                 selected: list.selected.is_some() && place.seen.as_ref() == Some(&item.key()),
                 item: item.clone(),
@@ -637,12 +650,47 @@ impl Board {
         wanted
     }
 
+    /// How much text of the fields a frame copies.
+    fn field_text_bytes(&self, fields: &JsonMap) -> usize {
+        let texts = self.pieces.iter().zip(self.heights()).map(|(piece, height)| match piece {
+            Piece::Line(_) => 0,
+            Piece::Input(input) => self.shown_text(&input.id, &input.field, height, fields).len(),
+            Piece::List(list) => {
+                let field = self.shown_filter(list);
+                field.map_or(0, |field| self.shown_text(&list.id, field, height, fields).len())
+            }
+        });
+        texts.sum()
+    }
+
+    /// The text of the field in the row of a piece. None for a piece with no row on the screen, as
+    /// any number of them can show one field, unless it has the keys and so the cursor.
+    fn shown_text<'a>(&self, id: &str, field: &str, height: usize, fields: &'a JsonMap) -> &'a str {
+        let is_shown = height > 0 || self.focus.as_deref() == Some(id);
+        if is_shown { text_in(fields, field) } else { "" }
+    }
+
+    /// The field that the filter's row of a list shows, when it has one.
+    fn shown_filter<'a>(&self, list: &'a List) -> Option<&'a String> {
+        let shows = self.places.get(&list.id).is_some_and(|place| place.shows_filter);
+        list.filter.as_ref().filter(|_| shows)
+    }
+
     /// Puts the pane together. `made` has a row for each of `wanted`, in its order. In a list that
     /// wraps, only the rows say what fits on the screen, so this may still move one and set the
-    /// field that holds its first item.
-    pub fn frame(&mut self, fields: &mut JsonMap, wanted: Vec<Wanted>, made: Vec<Row>) -> Frame {
+    /// field that holds its first item. An error says that the frame would be too large, and the
+    /// lists have moved then all the same.
+    pub fn frame(
+        &mut self,
+        fields: &mut JsonMap,
+        wanted: Vec<Wanted>,
+        made: Vec<Row>,
+    ) -> Result<Frame, String> {
+        let rows_bytes: usize = made.iter().map(Row::size_bytes).sum();
+        let mut listed = self.fit_lists(fields, wanted, made).into_iter();
+        // Only now, as fitting a list can set a field that other pieces show.
+        check_frame_bytes(rows_bytes + self.field_text_bytes(fields))?;
         let mut frame = Frame::default();
-        let mut made = wanted.into_iter().zip(made).peekable();
         let pieces = Arc::clone(&self.pieces);
         for (piece, height) in pieces.iter().zip(self.heights()) {
             let part = match piece {
@@ -651,28 +699,12 @@ impl Board {
                     if self.focus.as_ref() == Some(&input.id) {
                         frame.cursor = Some(self.cursor(frame.parts.len(), input, fields));
                     }
-                    Part { id: Some(input.id.clone()), ..Part::from(input.row(fields)) }
+                    let text = self.shown_text(&input.id, &input.field, height, fields);
+                    Part { id: Some(input.id.clone()), ..Part::from(input.row(text)) }
                 }
                 Piece::List(list) => {
-                    let mut rows = Vec::with_capacity(height);
-                    let from = made.peek().map_or(0, |(item, _)| item.at);
-                    while let Some((wanted, row)) = made.next_if(|(item, _)| item.list == list.id) {
-                        let item = Some(wanted.item.key());
-                        rows.push(FrameRow { row, selected: wanted.selected, item });
-                    }
-                    let place = self.places.get_mut(&list.id);
-                    if let Some(place) = place.filter(|_| list.wrap) {
-                        let (cols, clusters) = (self.size.cols, self.clusters);
-                        place.fit(
-                            list,
-                            &mut rows,
-                            from,
-                            height,
-                            fields,
-                            |others, first, height| fitting(others, first, height, cols, clusters),
-                        );
-                    }
-                    let part = self.list_part(list, rows, fields);
+                    let rows = listed.next().unwrap_or_default();
+                    let part = self.list_part(list, rows, height, fields);
                     if self.filtering && self.focus == part.id && part.filter.is_some() {
                         let input = filter_input(list, list.filter.as_deref().unwrap_or_default());
                         let cursor = self.cursor(frame.parts.len(), &input, fields);
@@ -683,19 +715,55 @@ impl Board {
             };
             frame.parts.push(part);
         }
-        frame
+        Ok(frame)
     }
 
-    fn list_part(&self, list: &List, mut rows: Vec<FrameRow>, fields: &JsonMap) -> Part {
+    /// The rows of each list, in order. One that wraps moves to where they put it.
+    fn fit_lists(
+        &mut self,
+        fields: &mut JsonMap,
+        wanted: Vec<Wanted>,
+        made: Vec<Row>,
+    ) -> Vec<Vec<FrameRow>> {
+        let mut made = wanted.into_iter().zip(made).peekable();
+        let pieces = Arc::clone(&self.pieces);
+        let mut listed = Vec::new();
+        for (piece, height) in pieces.iter().zip(self.heights()) {
+            let Piece::List(list) = piece else { continue };
+            let mut rows = Vec::with_capacity(height);
+            let from = made.peek().map_or(0, |(item, _)| item.at);
+            while let Some((wanted, row)) = made.next_if(|(item, _)| *item.list == *list.id) {
+                let item = Some(wanted.item.key());
+                rows.push(FrameRow { row, selected: wanted.selected, item });
+            }
+            let place = self.places.get_mut(&list.id);
+            if let Some(place) = place.filter(|_| list.wrap) {
+                let (cols, clusters) = (self.size.cols, self.clusters);
+                place.fit(list, &mut rows, from, height, fields, |others, first, height| {
+                    fitting(others, first, height, cols, clusters)
+                });
+            }
+            listed.push(rows);
+        }
+        listed
+    }
+
+    fn list_part(
+        &self,
+        list: &List,
+        mut rows: Vec<FrameRow>,
+        height: usize,
+        fields: &JsonMap,
+    ) -> Part {
         let said = if rows.is_empty() {
             rows.extend(said_in(list).map(|said| Row::dim(said).into()));
             None
         } else {
             said_under(list)
         };
-        let shows_filter = self.places.get(&list.id).is_some_and(|place| place.shows_filter);
-        let filter = list.filter.as_ref().filter(|_| shows_filter);
-        let filter = filter.map(|field| filter_input(list, field).row(fields));
+        let filter = self.shown_filter(list).map(|field| {
+            filter_input(list, field).row(self.shown_text(&list.id, field, height, fields))
+        });
         let listed = Listed {
             source: Arc::clone(&list.source),
             wrap: list.wrap,
@@ -1166,9 +1234,9 @@ impl List {
 }
 
 impl Input {
-    fn row(&self, fields: &JsonMap) -> Row {
+    fn row(&self, text: &str) -> Row {
         let mut spans = self.prompt.clone();
-        spans.push(Span::plain(text_in(fields, &self.field)));
+        spans.push(Span::plain(text));
         Row { spans, ..Row::default() }
     }
 }

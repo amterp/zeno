@@ -1246,8 +1246,9 @@ cancellation callback has finished, independently of whether a restart warning i
 keeps its processes and does not cancel on that account. An upload's own connection can reach a restarted daemon
 before that callback runs, so the operation remembers which run of the daemon it began on. An upload that reaches
 another run asks it for a snapshot first. If that run began with a restart, the image is not stored and the hold
-is discarded. When the daemon closes only the input connection, the window opens another, and asks the same of a
-different run there. After a restart, or with no answer, it reconnects in full, so the callback runs before any input.
+is discarded. When the daemon closes only the input connection, as one that has handed over panes of plugins' types
+does, the window sends what it had queued there, opens another, and asks the same of a different run. After a restart,
+or with no answer, it reconnects in full, so the callback runs before any input.
 
 The pane shows `Pasting image…` while input is held. Conversion has ten seconds to finish; each upload write
 has ten seconds without progress. After the last upload write, Zeno waits up to 120 seconds for the daemon's
@@ -2096,7 +2097,9 @@ time rather than a count because a program can plan its retries around a time, w
 depend on other programs' traffic. The records are saved in the state file, so they ride a handoff with the tabs, and
 they are read before a restarted daemon answers anything rather than with the tabs it brings back. A repeat of a done
 operation gets the first answer's result. One whose command started and whose result was then lost is answered unknown
-every time, never run again. A daemon holding 4096 records refuses new operations rather than forget one early. A daemon
+every time, never run again. A new pane whose type opens it on another machine is recorded by both daemons: the one that
+was asked keeps where it sent the request, since the type's code can change before the program asks again and would
+then name another machine. A daemon holding 4096 records refuses new operations rather than forget one early. A daemon
 that is killed may forget its last second, since the file is written about a second after a change. A post is kept more
 strictly: it is a verb, whose use the daemon asked writes to its journal before it posts (`docs/contracts.md`, section
 4.4), with no cap. The group's home writes the use's id into the post's own log entry, and into what a deleted group's
@@ -2395,6 +2398,7 @@ How Zeno is used is recorded apart from the diagnostic log, as typed events in `
 `local-usage-telemetry`). The log says what one run did and may name a path. A usage record is kept for a year, so
 no event has a field that could hold free text: each is a number, an enum, or a name checked against a short grammar
 when it is built and again when it is read. Names a person gives are left out, except those of plugins and harnesses.
+A pane's type is named only when Zeno ships it, and is `other` when it does not.
 
 Each writer has a file of its own for each UTC month, `<role>-YYYY-MM.jsonl`. Its header carries the
 format version, a random `file_id`, and the writer's role. Readers also accept older headers that

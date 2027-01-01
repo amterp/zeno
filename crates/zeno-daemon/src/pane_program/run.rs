@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use zeno_core::diagnostics::log;
 use zeno_core::fields;
-use zeno_lua::pane_code::{Answer, Told, Update};
-use zeno_pane_program::{Driver, Machine};
+use zeno_lua::pane_code::{Answer, KeySteps, Told, Update};
+use zeno_pane_program::{Driver, HandledKey, Machine};
 use zeno_rows::{JsonMap, Size};
 
 use super::lines::{Line, Lines};
@@ -235,17 +235,32 @@ impl<'a> Run<'a> {
 
     /// Gives the pane what the program said, unless it was given something just now.
     fn draw(&mut self) {
-        if self.until_drawn() != Some(Duration::ZERO) {
-            return;
+        match self.until_drawn() {
+            Some(Duration::ZERO) => {}
+            Some(_) => return,
+            None => return self.time_key(clock::machine_now()),
         }
         if let Some(update) = self.driver.update_pane() {
-            self.drawn_at = Some(clock::machine_now());
+            let drawn = clock::machine_now();
+            self.drawn_at = Some(drawn);
             self.keeper.view.update(update);
+            self.time_key(drawn);
             if self.is_silent {
                 self.say_silent();
             } else {
                 self.keeper.view.works_again();
             }
+        }
+        if let Some(wrong) = self.driver.wrong_frame() {
+            self.complain(wrong);
+        }
+    }
+
+    /// Says how long the last key took, whose rows were made at `drawn`.
+    fn time_key(&mut self, drawn: Instant) {
+        if let Some(HandledKey { came, told, handled }) = self.driver.handled_key() {
+            let done = clock::machine_now();
+            self.keeper.view.key_done(KeySteps::between([came, told, handled, drawn, done]));
         }
     }
 
@@ -286,6 +301,7 @@ impl<'a> Run<'a> {
                 if self.written == self.writing.len() {
                     self.writing.clear();
                     self.written = 0;
+                    self.driver.line_is_written();
                 }
                 if std::mem::take(&mut self.is_silent) {
                     self.driver.draw_again();
@@ -363,8 +379,8 @@ impl<'a> Run<'a> {
                 "type" => &self.keeper.code.program.pane_type,
                 "pane" => &self.keeper.pane,
                 "error" => &wrong,
-                "impact" => "the message or the input that this is about changed nothing, and the \
-                             pane says so",
+                "impact" => "the message or the input that this is about changed nothing, or the \
+                             rows stay as they were, and the pane says so",
                 "check" => "`zeno docs pane-programs`, and its `--schema`",
             },
         );

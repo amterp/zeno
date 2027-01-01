@@ -454,6 +454,7 @@ fn canvas_metadata(record: proto::Canvas) -> zeno_core::canvas::CanvasMetadata {
         },
         bytes: record.bytes,
         opened_by: record.opened_by.filter(|id| !id.is_empty()).map(PaneId::new),
+        daemon: record.daemon,
     }
 }
 

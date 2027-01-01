@@ -276,8 +276,15 @@ pub trait Host: Send + Sync {
     fn stop_watching_pid(&self, _id: ProcessId) {}
 
     /// Makes a call on a file for the state `asker`, beside the states. `done` is called once, on a
-    /// thread that must not be kept. Dropping what is returned cancels the call.
-    fn on_file(&self, _asker: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
+    /// thread that must not be kept. Dropping what is returned cancels the call, and then `done` is
+    /// only dropped, once nothing works on the call any more.
+    fn on_file(
+        &self,
+        _plugin: &PluginIdentity,
+        _asker: StateId,
+        call: FileCall,
+        done: FileDone,
+    ) -> Box<dyn Any + Send> {
         done(call.make_here(self));
         Box::new(())
     }
@@ -292,6 +299,7 @@ pub trait Host: Send + Sync {
     /// returned ends the copy.
     fn copy_files(
         &self,
+        _plugin: &PluginIdentity,
         _asker: StateId,
         _files: Vec<FileRef>,
         _directory: FileRef,
@@ -308,6 +316,7 @@ pub trait Host: Send + Sync {
     /// nothing holds it.
     fn open_list(
         &self,
+        _plugin: &PluginIdentity,
         _asker: StateId,
         _file: &FileRef,
         _of: FileList,
@@ -1586,6 +1595,9 @@ pub struct CanvasRead {
     /// An image's media type. Empty otherwise.
     pub image_type: String,
     pub title: String,
+    /// The identity of the daemon whose machine a `url`'s loopback address means, or empty for the
+    /// canvas's own.
+    pub daemon: String,
     pub script_errors: Option<zeno_core::canvas::ScriptErrors>,
 }
 

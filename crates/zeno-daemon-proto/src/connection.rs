@@ -25,14 +25,20 @@ pub const LARGEST_MESSAGE: u32 = 16 << 20;
 /// written, since the reader would refuse it and end the connection, taking with it everything
 /// else that was using it.
 pub fn send(stream: &mut impl Write, message: &impl Message) -> std::io::Result<()> {
+    send_within(stream, message, LARGEST_MESSAGE)
+}
+
+/// [`send`], to a reader that takes messages of up to `most` bytes.
+pub fn send_within(
+    stream: &mut impl Write,
+    message: &impl Message,
+    most: u32,
+) -> std::io::Result<()> {
     let bytes = message.encode_to_vec();
-    if bytes.len() > LARGEST_MESSAGE as usize {
+    if bytes.len() > most as usize {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            format!(
-                "a message of {} bytes is past the {LARGEST_MESSAGE}-byte ceiling",
-                bytes.len()
-            ),
+            format!("a message of {} bytes is past the {most}-byte ceiling", bytes.len()),
         ));
     }
     zeno_frame::write_frame(stream, &bytes)
@@ -40,7 +46,15 @@ pub fn send(stream: &mut impl Write, message: &impl Message) -> std::io::Result<
 
 /// Reads one message, or `None` when the other end hung up between messages.
 pub fn receive<M: Message + Default>(stream: &mut impl Read) -> Result<Option<M>, String> {
-    let Some(frame) = zeno_frame::read_frame_or_end(stream, LARGEST_MESSAGE)? else {
+    receive_within(stream, LARGEST_MESSAGE)
+}
+
+/// [`receive`], of messages of up to `most` bytes.
+pub fn receive_within<M: Message + Default>(
+    stream: &mut impl Read,
+    most: u32,
+) -> Result<Option<M>, String> {
+    let Some(frame) = zeno_frame::read_frame_or_end(stream, most)? else {
         return Ok(None);
     };
     M::decode(frame.as_slice()).map(Some).map_err(|error| {

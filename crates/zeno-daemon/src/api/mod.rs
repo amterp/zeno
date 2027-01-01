@@ -452,9 +452,9 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         let answer = refused(request.correlation, api::Refusal::Unsupported, why);
         return shared.api.answer(caller.connection, answer);
     }
-    let request = pane::placed_by_type(shared, caller, request);
     if request.correlation.len() <= LONGEST_CORRELATION
-        && carrying::carried(shared, caller, &request)
+        && (pane::sent_where_its_type_opens(shared, caller, &request)
+            || carrying::carried(shared, caller, &request))
     {
         return;
     }

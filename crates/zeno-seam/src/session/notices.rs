@@ -467,7 +467,10 @@ fn canvas_change(daemon: &DaemonId, change: &Change) -> Option<Event> {
     canvas_change_with(
         daemon,
         change,
-        pane_is_url_canvas,
+        |daemon, pane| {
+            let is_url = pane_is_url_canvas(daemon, pane);
+            super::canvas_navigation::keeps_its_forwards(daemon, pane, is_url)
+        },
         super::canvas_navigation::release_page_forwards,
     )
 }
@@ -486,13 +489,14 @@ fn pane_is_url_canvas(daemon: &DaemonId, pane: &PaneId) -> bool {
 fn canvas_change_with(
     daemon: &DaemonId,
     change: &Change,
-    is_url: impl FnOnce(&DaemonId, &PaneId) -> bool,
+    keeps_forwards: impl FnOnce(&DaemonId, &PaneId) -> bool,
     release: impl FnOnce(&DaemonId, &PaneId),
 ) -> Option<Event> {
     let Change::CanvasChanged { pane, revision, reset } = change else { return None };
     // A daemon-side write (such as a plugin's zeno.canvas.write) bypasses the window's write
-    // handler; if the canvas is no longer a URL canvas, release any page forwards it held.
-    if !is_url(daemon, pane) {
+    // handler; release the page forwards it held if the canvas is no longer a URL canvas, or its
+    // page is on another machine now.
+    if !keeps_forwards(daemon, pane) {
         release(daemon, pane);
     }
     Some(Event::new(event::Payload::CanvasChanged(crate::proto::CanvasChanged {

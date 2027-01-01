@@ -1247,29 +1247,34 @@ pub(crate) fn forward_pane_port(
 /// answers there on either loopback, since a server's origin checks often name its port, and on
 /// one the system picks otherwise.
 pub(crate) fn forward_link_port(
-    daemon: &DaemonId,
-    pane: Option<&PaneId>,
+    machine: &DaemonId,
+    pane: Option<&PaneKey>,
     host: LoopbackHost,
     port: u16,
     used_by: ForwardUse,
 ) -> Result<u16, String> {
     let socket = {
         let state = poison::lock(&SESSION, "session");
-        if !state.remote(daemon) {
+        if !state.remote(machine) {
             return Err("the machine's SSH link is no longer attached".into());
         }
-        state.daemon_socket(daemon).ok_or("the machine's SSH link is no longer attached")?
+        state.daemon_socket(machine).ok_or("the machine's SSH link is no longer attached")?
     };
-    let target = link_target(daemon, pane, host, port);
+    let on_it = pane.filter(|key| key.daemon == *machine).map(|key| &key.pane);
+    let target = link_target(machine, on_it, host, port);
+    if let Some(key) = pane {
+        canvas_navigation::forwarded_from(key, machine);
+    }
+    let named = pane.map(|key| &key.pane);
     let prepare = || {
         if answered_here(port) {
-            return machine_links::prepare_forward(daemon, pane, socket, target, 0);
+            return machine_links::prepare_forward(machine, named, socket, target, 0);
         }
-        machine_links::prepare_forward(daemon, pane, socket.clone(), target, port)
-            .or_else(|_| machine_links::prepare_forward(daemon, pane, socket, target, 0))
+        machine_links::prepare_forward(machine, named, socket.clone(), target, port)
+            .or_else(|_| machine_links::prepare_forward(machine, named, socket, target, 0))
     };
     let forward = machine_links::for_a_link(used_by, prepare)?;
-    let Some(pane) = pane else { return Ok(forward.local_port) };
+    let Some(canvas @ PaneKey { daemon, pane }) = pane else { return Ok(forward.local_port) };
     let forward = kept_while_pane_open(daemon, pane, forward)?;
     if used_by == ForwardUse::Page {
         // `canvas_policy` can turn URL canvases off while the forward is made, and the release
@@ -1279,6 +1284,10 @@ pub(crate) fn forward_link_port(
                 remove_forward(made);
             }
         })?;
+        if !canvas_navigation::still_wants(canvas, machine) {
+            canvas_navigation::release_late_forward(canvas, machine);
+            return Err("the page went elsewhere while its port was being forwarded".into());
+        }
     }
     Ok(forward.local_port)
 }
@@ -1463,27 +1472,33 @@ pub(crate) fn remove_forward(id: &str) {
 }
 
 /// Lets go of the forwards opened for panes of `daemon` that have closed: `closed`, or with none
-/// named, every one the daemon's mirror no longer holds. Only for a daemon on an SSH machine,
-/// the only kind a forward is made for, and only from a mirror that holds all of its panes.
+/// named, every one the daemon's mirror no longer holds. Only from a mirror that holds all of its
+/// panes.
 pub(super) fn release_closed_forwards(daemon: &DaemonId, closed: Option<&PaneId>) {
-    let live: BTreeSet<PaneId> = {
+    let (live, is_remote): (BTreeSet<PaneId>, bool) = {
         let state = poison::lock(&SESSION, "session");
-        if !state.remote(daemon) {
-            return;
-        }
         let Some(backend) = state.backends.get(daemon) else { return };
         let mirror = poison::lock(&backend.mirror, "mirror");
         if !mirror.is_complete() {
             return;
         }
-        mirror.panes().map(|pane| pane.id.clone()).collect()
+        (mirror.panes().map(|pane| pane.id.clone()).collect(), state.remote(daemon))
     };
-    match closed {
-        Some(closed) => {
-            let closed = closed.clone();
-            machine_links::release_forwards(daemon, move |pane| *pane == closed);
-        }
-        None => machine_links::release_forwards(daemon, move |pane| !live.contains(pane)),
+    let gone = |pane: &PaneId| closed.map_or(!live.contains(pane), |closed| pane == closed);
+    for (machine, pane) in canvas_navigation::take_forwarded_elsewhere(daemon, gone) {
+        machine_links::release_forwards(&machine, move |closed| *closed == pane);
+    }
+    // A forward is only made from an SSH machine.
+    if !is_remote {
+        return;
+    }
+    if let Some(closed) = closed.cloned() {
+        machine_links::release_forwards(daemon, move |pane| *pane == closed);
+    } else {
+        let machine = daemon.clone();
+        machine_links::release_forwards(daemon, move |pane| {
+            !live.contains(pane) && !canvas_navigation::is_forwarded_elsewhere(&machine, pane)
+        });
     }
 }
 

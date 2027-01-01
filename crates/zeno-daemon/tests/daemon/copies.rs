@@ -7,10 +7,13 @@ use std::time::Duration;
 
 use zeno_daemon_proto as proto;
 use zeno_daemon_proto::run_copy::Target;
-use zeno_harness::requests::{events_until, machine_link, session, subscribe_request};
+use zeno_harness::requests::{
+    events_until, in_new_tab, machine_link, make, session, subscribe_request,
+};
 use zeno_harness::{Control, until};
 
 use crate::machine_links::{Ssh, set};
+use crate::pane_types::{FAULT, TYPES, row};
 
 struct Machines {
     ssh: Ssh,
@@ -20,8 +23,15 @@ struct Machines {
 impl Machines {
     /// `devenv` and `other` are linked, and both keep their files where this machine does.
     fn start() -> Machines {
+        Machines::start_with(&[])
+    }
+
+    /// [`Machines::start`], with more in the near daemon's environment.
+    fn start_with(environment: &[(&str, &str)]) -> Machines {
         let home = std::env::temp_dir();
-        let ssh = Ssh::start_with(&[("ZENO_TEST_FAR_HOME", home.to_str().unwrap())]);
+        let mut environment = environment.to_vec();
+        environment.push(("ZENO_TEST_FAR_HOME", home.to_str().unwrap()));
+        let ssh = Ssh::start_with(&environment);
         let mut control = ssh.near.connect();
         set(&mut control, vec![ssh.machine("devenv"), ssh.machine("other")], false);
         machine_link(&mut control, "devenv");
@@ -312,4 +322,37 @@ fn a_daemon_replaced_during_a_copy_says_so_and_the_next_one_copies() {
     let (answer, _) = machines.copy(&[at("", &from)], Target::Into(at("devenv", &to)));
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{answer:?}");
     assert_eq!(names(&to), ["large.bin"]);
+}
+
+/// What a daemon from before pane types is refused for is known before anything stops for it.
+#[test]
+fn a_copy_goes_on_when_an_older_daemon_is_refused() {
+    goes_on_through_a_refused_handoff("accept-1.31", "protocol 1.32");
+}
+
+#[test]
+fn a_copy_goes_on_when_the_new_daemon_refuses() {
+    goes_on_through_a_refused_handoff("refuse", "it refused");
+}
+
+fn goes_on_through_a_refused_handoff(fault: &str, why: &str) {
+    let mut machines = Machines::start_with(&[TYPES, (FAULT, fault)]);
+    make(&mut machines.control, row("rows", in_new_tab("t1"), "hello"));
+    let (mut asking, to) = hung(&machines, "kept");
+    let began = || machines.logins_for_copies() == 1;
+    until("the copy to begin", began, || fs::read_to_string(&machines.ssh.log).unwrap());
+
+    let refused = machines.ssh.near.replace(None);
+    assert_eq!(refused.outcome(), proto::Outcome::Refused, "{refused:?}");
+    assert!(refused.reason.contains(why), "{}", refused.reason);
+
+    fs::remove_file(machines.marker("stall")).unwrap();
+    let (answer, _) = copied(answered(&mut asking));
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{answer:?}");
+    assert_eq!(names(&to), ["large.bin"]);
+
+    // The refusal leaves the daemon as it was, to be replaced by one that takes its panes.
+    let again = machines.ssh.near.replace(None);
+    assert_eq!(again.outcome(), proto::Outcome::Refused, "{again:?}");
+    assert!(again.reason.contains(why), "{}", again.reason);
 }

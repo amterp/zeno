@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use serde_json::{Value as Json, json};
 use zeno_core::file_ref::FileRef;
 use zeno_lua::host::OutputStream;
-use zeno_lua::pane_code::{Call, Queued};
+use zeno_lua::pane_code::{Call, CameAt, Place, Queued};
 use zeno_rows::{JsonMap, Key, Size};
 
 use crate::reply::Reply;
@@ -16,29 +16,28 @@ use crate::reply::Reply;
 pub(crate) enum ToProgram {
     Open(JsonMap),
     Changed(Changed),
-    /// An input holds the place it has in the pane's queue until its message leaves.
     Key {
         name: String,
         chord: String,
-        queued: Option<Queued>,
+        came: CameAt,
+        held: Held,
     },
     Submit {
         input: String,
         text: String,
-        #[expect(dead_code, reason = "dropping it frees its place")]
-        queued: Queued,
+        came: CameAt,
+        held: Held,
     },
     InputCanceled {
         input: String,
-        #[expect(dead_code, reason = "dropping it frees its place")]
-        queued: Queued,
+        came: CameAt,
+        held: Held,
     },
     Drop {
         files: Vec<FileRef>,
         list: Option<String>,
         item: Option<Key>,
-        #[expect(dead_code, reason = "dropping it frees its place")]
-        queued: Option<Queued>,
+        held: Held,
     },
     Call {
         id: u64,
@@ -74,6 +73,27 @@ pub(crate) enum ToProgram {
     },
 }
 
+/// An input whose message is for the program. It keeps its place in the pane's queue until the
+/// message is written, and only then is it done.
+#[derive(Debug)]
+pub(crate) enum Held {
+    Place(#[expect(dead_code, reason = "dropping it frees it")] Place),
+    Input(Box<Queued>),
+}
+
+impl Held {
+    pub(crate) fn of(queued: Queued) -> Held {
+        queued.waits();
+        Held::Input(Box::new(queued))
+    }
+
+    pub(crate) fn finish(self) {
+        if let Held::Input(queued) = self {
+            queued.done();
+        }
+    }
+}
+
 /// What Zeno changed since the program last heard.
 #[derive(Debug, Default)]
 pub(crate) struct Changed {
@@ -81,9 +101,6 @@ pub(crate) struct Changed {
     pub(crate) fields: JsonMap,
     pub(crate) focus: Option<String>,
 }
-
-/// How many keys may wait that hold no place in the pane's queue, as those of a shell.
-const MOST_KEYS: usize = 1_000;
 
 /// The messages in the order things happened. How many there can be follows from what they are:
 /// inputs, calls and requests have limits of their own, a command waits while its output is not
@@ -93,6 +110,11 @@ pub(crate) struct Waiting(VecDeque<ToProgram>);
 
 impl Waiting {
     pub(crate) fn push(&mut self, message: ToProgram) {
+        if let ToProgram::ListChanged { id } = &message
+            && self.tells_of_list(*id)
+        {
+            return;
+        }
         match (&message, self.0.back_mut()) {
             (ToProgram::Changed(_), Some(ToProgram::Changed(waits))) => {
                 let ToProgram::Changed(changed) = message else { return };
@@ -105,17 +127,6 @@ impl Waiting {
             }
             (ToProgram::Shown { .. }, _) => {
                 self.0.retain(|waits| !matches!(waits, ToProgram::Shown { .. }));
-            }
-            (ToProgram::ListChanged { id }, _) => {
-                if self.tells_of_list(*id) {
-                    return;
-                }
-            }
-            (ToProgram::Key { queued: None, .. }, _) => {
-                let is_key = |waits: &&ToProgram| matches!(waits, ToProgram::Key { .. });
-                if self.0.iter().filter(is_key).count() >= MOST_KEYS {
-                    return;
-                }
             }
             _ => {}
         }
@@ -186,6 +197,16 @@ impl Waiting {
 }
 
 impl ToProgram {
+    pub(crate) fn into_held(self) -> Option<Held> {
+        match self {
+            ToProgram::Key { held, .. }
+            | ToProgram::Submit { held, .. }
+            | ToProgram::InputCanceled { held, .. }
+            | ToProgram::Drop { held, .. } => Some(held),
+            _ => None,
+        }
+    }
+
     /// The message with its number, but for `call_seq`, which a `cancel` names its call by.
     pub(crate) fn written(&self, seq: u64, call_seq: Option<u64>) -> Json {
         match self {

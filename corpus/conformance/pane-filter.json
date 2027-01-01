@@ -337,6 +337,37 @@
       }
     },
     {
+      "name": "a pane with no directory is under none, `/` included",
+      "why": "A pane that runs no program has no directory, and a filter that names one is not about it.",
+      "given": {
+        "filter": {
+          "directory": "/"
+        },
+        "pane": {
+          "directory": "",
+          "content": "web"
+        }
+      },
+      "expect": {
+        "matches": false
+      }
+    },
+    {
+      "name": "every directory is under `/`",
+      "why": "The root is a directory like any other.",
+      "given": {
+        "filter": {
+          "directory": "/"
+        },
+        "pane": {
+          "directory": "/home/test/src/zeno"
+        }
+      },
+      "expect": {
+        "matches": true
+      }
+    },
+    {
       "name": "~/ is the home of the plugin's machine",
       "why": "One plugin's code runs on machines whose homes differ.",
       "given": {

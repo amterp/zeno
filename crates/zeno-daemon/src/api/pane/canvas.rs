@@ -318,6 +318,7 @@ fn internal_document(document: api::CanvasDocument) -> proto::CanvasDocument {
         body: document.body,
         image_type: document.image_type,
         title: document.title,
+        daemon: document.daemon,
     }
 }
 
@@ -327,6 +328,7 @@ fn public_document(document: proto::CanvasDocument) -> api::CanvasDocument {
         body: document.body,
         image_type: document.image_type,
         title: document.title,
+        daemon: document.daemon,
     }
 }
 

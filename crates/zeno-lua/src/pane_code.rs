@@ -6,6 +6,7 @@
 use std::any::Any;
 use std::fmt::{self, Debug};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::FileRef;
@@ -29,6 +30,58 @@ pub trait Sink: Send + Sync {
     /// Says in the pane that the code went wrong, until the code next gives rows, or in a pane that
     /// holds none until it is started again. The rows and the fields stay as they were.
     fn failed(&self, why: String) -> bool;
+
+    /// The code is done with a key, and how long each step of it took.
+    fn key_done(&self, _took: KeySteps) {}
+}
+
+/// When an input came. Two that differ only in this are the same.
+#[derive(Debug, Clone, Copy)]
+pub struct CameAt(Instant);
+
+impl CameAt {
+    pub fn now() -> CameAt {
+        CameAt(Instant::now())
+    }
+
+    pub fn at(self) -> Instant {
+        self.0
+    }
+}
+
+impl PartialEq for CameAt {
+    fn eq(&self, _: &CameAt) -> bool {
+        true
+    }
+}
+
+/// How long a key took, step by step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeySteps {
+    /// Before the code came to it.
+    pub waiting: Duration,
+    /// In what the key runs, or in the program.
+    pub handler: Duration,
+    /// Making the rows.
+    pub draw: Duration,
+    /// Giving the pane what came of it.
+    pub sending: Duration,
+}
+
+impl KeySteps {
+    /// The steps between moments in this order.
+    pub fn between([came, started, handled, drawn, done]: [Instant; 5]) -> KeySteps {
+        KeySteps {
+            waiting: started.saturating_duration_since(came),
+            handler: handled.saturating_duration_since(started),
+            draw: drawn.saturating_duration_since(handled),
+            sending: done.saturating_duration_since(drawn),
+        }
+    }
+
+    pub fn total(&self) -> Duration {
+        self.waiting + self.handler + self.draw + self.sending
+    }
 }
 
 /// What the code of a type is told.
@@ -49,9 +102,9 @@ pub enum Told {
     Resized(Size),
     /// A key the type declares was pressed in the pane, or repeated. Spelled as declared, by a
     /// declaration that a reload may have replaced since.
-    Key { chord: String },
+    Key { chord: String, came: CameAt, place: Place },
     /// Files were dropped on a pane that holds no rows. In one that does they are an input.
-    Drop { files: Vec<FileRef> },
+    Drop { files: Vec<FileRef>, place: Place },
     /// What a person or a program did in a pane that holds rows, for its [`zeno_rows::Board`].
     Input(Queued),
     /// The pane has the keyboard, so its lists read again what may have changed.
@@ -70,18 +123,42 @@ pub enum Told {
     Closing { restarts: bool },
 }
 
-/// One input in the queue of a pane that holds rows. It has left the queue once the last copy is
-/// dropped, which is when the code has done what it asks.
+/// What an input takes of its pane's queue. It has left the queue once the last copy is dropped,
+/// which is when the code has done what it asks.
+#[derive(Clone, Default)]
+pub struct Place {
+    _held: Option<Arc<dyn Any + Send + Sync>>,
+}
+
+impl Place {
+    /// Drops `held` once the input has left the queue.
+    pub fn holding(held: impl Any + Send + Sync) -> Place {
+        Place { _held: Some(Arc::new(held)) }
+    }
+}
+
+/// An input is the same one wherever it waits.
+impl PartialEq for Place {
+    fn eq(&self, _other: &Place) -> bool {
+        true
+    }
+}
+
+impl Debug for Place {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Place")
+    }
+}
+
+/// One input in the queue of a pane that holds rows.
 #[derive(Debug, Clone)]
 pub struct Queued {
     input: RowsInput,
+    came: CameAt,
     /// Dropped before `sent`, so that the queue has room again when the sender hears.
-    _place: Option<Place>,
+    _place: Place,
     sent: Arc<Sent>,
 }
-
-/// What an input holds until it has left the queue.
-type Place = Arc<dyn Any + Send + Sync>;
 
 /// What became of the inputs that were sent together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,8 +167,11 @@ pub enum Ended {
     Done,
     /// Nothing took their text, so the ones after it were not done either.
     NoText,
-    /// One of them waited for a list that took too long to load, so it and the ones after it were
-    /// not done.
+    /// What one of them led to could not be kept or shown, so it was undone. The ones after it were
+    /// not done, as they were meant for what it would have left.
+    Undone,
+    /// One of them waited for a list, and was dropped with the ones after it. The list took too long
+    /// to load, or the code gave the keys to something else.
     Dropped,
     /// The code was stopped before it had done them all.
     Unread,
@@ -124,14 +204,22 @@ impl Queued {
         over: impl Fn(Ended) + Send + Sync + 'static,
     ) -> Vec<Queued> {
         let sent = Arc::new(Sent { state: SentState::of(inputs.len()), over: Box::new(over) });
-        let queued = |input| Queued { input, _place: None, sent: Arc::clone(&sent) };
+        let came = CameAt::now();
+        let queued =
+            |input| Queued { input, came, _place: Place::default(), sent: Arc::clone(&sent) };
         inputs.into_iter().map(queued).collect()
     }
 
     /// Drops `place` once this input has left the queue, whatever became of those sent with it.
     #[must_use]
-    pub fn holding(self, place: impl Any + Send + Sync) -> Queued {
-        Queued { _place: Some(Arc::new(place)), ..self }
+    pub fn at(self, place: Place) -> Queued {
+        Queued { _place: place, ..self }
+    }
+
+    /// The same input, when it came earlier than it was put in the queue.
+    #[must_use]
+    pub fn since(self, came: CameAt) -> Queued {
+        Queued { came, ..self }
     }
 
     /// What to do now, which the code asks once for each. None when nothing took the text it was
@@ -151,24 +239,46 @@ impl Queued {
 
     /// Whether it is a key that is still to be done. Asking does not count as coming to it.
     pub fn is_key(&self) -> bool {
-        let is_over = matches!(self.sent.state().ended, Ended::NoText | Ended::Dropped);
+        let is_over =
+            matches!(self.sent.state().ended, Ended::NoText | Ended::Undone | Ended::Dropped);
         !is_over && matches!(self.input, RowsInput::Key(_))
     }
 
-    pub fn is_drop(&self) -> bool {
+    pub fn came(&self) -> CameAt {
+        self.came
+    }
+
+    /// When it came, for a key or the text that an input method made of some.
+    pub fn typed_at(&self) -> Option<CameAt> {
+        matches!(self.input, RowsInput::Key(_) | RowsInput::Text(_)).then_some(self.came)
+    }
+
+    pub(crate) fn is_drop(&self) -> bool {
         matches!(self.input, RowsInput::Drop(_))
     }
 
-    /// It is not done yet, and [`Queued::input`] gives it again later.
-    pub(crate) fn waits(&self) {
+    /// The code has come to it and has not done it yet. [`Queued::done`] says when it has.
+    pub fn waits(&self) {
         let mut state = self.sent.state();
-        state.ended = Ended::Unread;
-        state.left += 1;
+        if matches!(state.ended, Ended::Done | Ended::Unread) {
+            state.ended = Ended::Unread;
+            state.left += 1;
+        }
     }
 
-    /// It waited too long, and is not done.
+    /// It waited, and is done, whatever became of those sent with it.
+    pub fn done(&self) {
+        let _ = self.input();
+    }
+
+    /// It waited, and is not done.
     pub(crate) fn dropped(&self) {
         self.sent.state().ended = Ended::Dropped;
+    }
+
+    /// The pane is as it was before this input, and says why.
+    pub fn undone(&self) {
+        self.sent.state().ended = Ended::Undone;
     }
 
     /// Nothing in the pane took the input, and it changed nothing.
@@ -182,7 +292,7 @@ impl Queued {
 impl From<RowsInput> for Queued {
     fn from(input: RowsInput) -> Queued {
         let sent = Sent { state: SentState::of(1), over: Box::new(|_| ()) };
-        Queued { input, _place: None, sent: Arc::new(sent) }
+        Queued { input, came: CameAt::now(), _place: Place::default(), sent: Arc::new(sent) }
     }
 }
 
@@ -265,6 +375,8 @@ pub struct Update {
     pub answers: Vec<Answer>,
     /// What the type tells the person, until the next key.
     pub notice: Option<String>,
+    /// Which file the code has waited for a long time, or empty once it waits no more.
+    pub waits_for: Option<String>,
 }
 
 #[cfg(test)]

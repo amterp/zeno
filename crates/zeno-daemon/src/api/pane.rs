@@ -24,7 +24,7 @@ use super::hub::Reach;
 use super::{Caller, refused};
 use crate::api::Cause;
 use crate::clock;
-use crate::operations::{self, Begun};
+use crate::operations::{self, Begun, CarriedOut};
 use crate::persist::Made;
 use crate::session::{self, Handled, Session, Shared, Starting};
 use crate::test_hold;
@@ -61,33 +61,129 @@ pub(super) fn new(shared: &Shared, caller: &Caller, correlation: String, asked: 
     shared.api.answer(caller.connection, answer);
 }
 
-/// `request` with the machine that a new pane's type opens on, when that is another one and nobody
-/// named any. A pane with a place in the workspace is a verb's to make, which finds its machine
-/// itself. A request that was carried out here before is answered here, wherever the type opens now.
-pub(super) fn placed_by_type(
+/// Sends a request for a new pane on to the other machine that its type opens on, and answers the
+/// caller. False, having done nothing, for a request that names its machine or its parent, for a
+/// pane that opens here, and for one with a place in the workspace, whose verb finds its machine.
+///
+/// What a type says can change before a program asks again, so where the request went is remembered
+/// here, and a repeat goes there.
+pub(super) fn sent_where_its_type_opens(
     shared: &Shared,
     caller: &Caller,
-    mut request: api::Request,
-) -> api::Request {
-    if caller.reach == Reach::Linked
-        && let Some(api::request::Request::Pane(api::PaneRequest {
-            request: Some(api::pane_request::Request::New(asked)),
-        })) = &mut request.request
-        && !has_placement(asked)
-        && !is_repeat(shared, caller, asked)
-        && let Ok(typed) = NewPaneType::read(asked.r#type.clone(), &asked.args_json)
-        && let Some(machine) =
-            opens_on::machine_for(shared, Some(&asked.machine), Some(&asked.helper_of), &typed)
-        && machine != shared.api.source().daemon
+    request: &api::Request,
+) -> bool {
+    let Some(api::request::Request::Pane(api::PaneRequest {
+        request: Some(api::pane_request::Request::New(asked)),
+    })) = &request.request
+    else {
+        return false;
+    };
+    if caller.reach != Reach::Linked
+        || has_placement(asked)
+        || !asked.machine.is_empty()
+        || !asked.helper_of.is_empty()
     {
-        asked.machine = machine;
+        return false;
     }
-    request
+    let remembered = {
+        let session = shared.lock();
+        session.pane_operations.carried_out(&caller.client, &asked.operation, clock::now_ms())
+    };
+    let to = match remembered {
+        Some(CarriedOut::Here) => return false,
+        Some(CarriedOut::By(daemon)) => daemon,
+        None => {
+            let typed = NewPaneType::read(asked.r#type.clone(), &asked.args_json).ok();
+            let opens_on =
+                typed.and_then(|typed| opens_on::machine_for(shared, None, None, &typed));
+            match opens_on.filter(|daemon| *daemon != shared.api.source().daemon) {
+                Some(daemon) => daemon,
+                None => return false,
+            }
+        }
+    };
+    let operation = Operation {
+        client: &caller.client,
+        id: &asked.operation,
+        cause: Cause { connection: caller.connection, correlation: request.correlation.clone() },
+    };
+    let answer = sent(shared, &operation, asked, to).unwrap_or_else(|answer| *answer);
+    shared.api.answer(caller.connection, answer);
+    true
 }
 
-fn is_repeat(shared: &Shared, caller: &Caller, asked: &api::NewPane) -> bool {
-    let session = shared.lock();
-    session.pane_operations.remembers(&caller.client, &asked.operation, clock::now_ms())
+/// Has the daemon `to` make the pane `asked` for, or the one that an earlier request with this
+/// operation id was sent to.
+fn sent(
+    shared: &Shared,
+    operation: &Operation<'_>,
+    asked: &api::NewPane,
+    to: String,
+) -> Result<api::Answer, Box<api::Answer>> {
+    operation.check_id("a new pane", "nothing was made")?;
+    let (to, repeats) = {
+        let mut session = shared.lock();
+        let asked_for = operations::fingerprint(&asked.encode_to_vec());
+        let (client, id) = (operation.client, operation.id);
+        match session.pane_operations.send(client, id, asked_for, &to, clock::now_ms()) {
+            Begun::SentTo(earlier) => (earlier, true),
+            begun => {
+                let undone = "nothing was made";
+                answered(&mut session, operation, begun, undone, UNCERTAIN_STARTED_PANE)?;
+                // Nothing is saved until the panes are back, so a stop before then would forget it.
+                if session.restoring() {
+                    operation.forget(&mut session);
+                    let why = format!("the daemon is still restoring its panes; {undone}");
+                    return Err(Box::new(operation.refused(api::Refusal::Unavailable, why)));
+                }
+                session.state_changed();
+                (to, false)
+            }
+        }
+    };
+    let request = api::Request {
+        correlation: operation.cause.correlation.clone(),
+        request: Some(api::request::Request::Pane(api::PaneRequest {
+            request: Some(api::pane_request::Request::New(api::NewPane {
+                machine: to.clone(),
+                ..asked.clone()
+            })),
+        })),
+    };
+    let connection = operation.cause.connection;
+    let answer = shared.api.linked.machine(&to).map(|reaching| {
+        super::carrying::carry(connection, operation.client, request, "pane.new", &reaching)
+    });
+    let answer = match answer {
+        Some(answer) if !repeats || answer.outcome() != api::Outcome::NotSent => answer,
+        None if !repeats => operation.refused(api::Refusal::NotFound, no_such_machine(shared, &to)),
+        _ => unknown(
+            operation.cause.correlation.clone(),
+            &format!(
+                "an earlier request with this operation id was sent to the machine {to}, which \
+                 cannot be asked now, so whether it made the pane is unknown; ask again with the \
+                 same id once that machine is connected"
+            ),
+        ),
+    };
+    let mut session = shared.lock();
+    match &answer.detail {
+        _ if answer.outcome() == api::Outcome::Unknown => {
+            session.pane_operations.uncertain(operation.client, operation.id);
+        }
+        Some(api::answer::Detail::Made(made)) => {
+            let made = Made { pane: made.pane.clone(), callsign: made.callsign.clone() };
+            session.pane_operations.done(operation.client, operation.id, made);
+        }
+        _ => operation.forget(&mut session),
+    }
+    session.state_changed();
+    Ok(answer)
+}
+
+fn no_such_machine(shared: &Shared, machine: &str) -> String {
+    let this = shared.api.source().daemon;
+    format!("this daemon is {this} and answers for no machine {machine}; nothing was made")
 }
 
 pub(super) fn has_placement(asked: &api::NewPane) -> bool {
@@ -171,13 +267,7 @@ fn checked(
     operation.check_id("a new pane", "nothing was made")?;
     let this = shared.api.source().daemon;
     if !asked.machine.is_empty() && asked.machine != this {
-        return refuse(
-            api::Refusal::NotFound,
-            format!(
-                "this daemon is {this} and answers for no machine {}; nothing was made",
-                asked.machine
-            ),
-        );
+        return refuse(api::Refusal::NotFound, no_such_machine(shared, &asked.machine));
     }
     if !asked.directory.is_empty() && !Path::new(&asked.directory).is_absolute() {
         return refuse(
@@ -201,18 +291,31 @@ fn begun(
     undone: &str,
     uncertain: &str,
 ) -> Result<(), Box<api::Answer>> {
-    let now = clock::now_ms();
+    let (client, id, now) = (operation.client, operation.id, clock::now_ms());
+    let begun = session.pane_operations.begin(client, id, asked_for, now);
+    answered(session, operation, begun, undone, uncertain)
+}
+
+/// Goes on with an operation that is new, or answers what was asked before.
+fn answered(
+    session: &mut Session,
+    operation: &Operation<'_>,
+    begun: Begun<Made>,
+    undone: &str,
+    uncertain: &str,
+) -> Result<(), Box<api::Answer>> {
     let correlation = operation.cause.correlation.clone();
     // A repeat is answered from its record whatever the session is doing: refusing it while the
     // daemon hands over would say nothing happened of an operation that did.
-    Err(Box::new(match session.pane_operations.begin(operation.client, operation.id, asked_for, now) {
+    Err(Box::new(match begun {
         Begun::New => {
             let Some(why) = session.unavailable() else { return Ok(()) };
             operation.forget(session);
             operation.refused(api::Refusal::Unavailable, format!("{why}; {undone}"))
         }
         Begun::Done(made) => made_answer(correlation, api::Outcome::AlreadySo, made),
-        Begun::UnderWay => unknown(
+        // `sent` asks for one that was sent on, and never comes here with it.
+        Begun::UnderWay | Begun::SentTo(_) => unknown(
             correlation,
             "a request with this operation id is still being carried out; ask again with the \
              same id for what it came to",
@@ -458,7 +561,7 @@ fn composed(asked: &api::NewPane) -> making::NewPane {
         cwd: said(&asked.directory),
         run: said(&asked.run),
         name: said(&asked.name),
-        env: asked.env.clone(),
+        env: asked.env.clone().into_iter().collect(),
         parent,
         pane_type: asked.r#type.clone(),
         args_json: asked.args_json.clone(),

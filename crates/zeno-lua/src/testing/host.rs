@@ -6,13 +6,14 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use zeno_api::pane_request::Request as PaneTypeAsked;
+use zeno_core::canvas::{CanvasDocument, CanvasDocumentKind};
 use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::{FileKind, FileRef, numbered_parts};
 use zeno_core::input::{Chord, check_key_count};
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode, Scope};
 use zeno_rows::{Item, ListSource};
 use zeno_verbs::asked::{self, Bindings, Change, Effect, Standing};
-use zeno_verbs::{Ending, Reason, Rules, UseId, lines};
+use zeno_verbs::{Detail, Ending, Outcome, Reason, Rules, UseId, lines};
 
 use super::fixtures::Tag;
 use super::io::{Execs, Files, MACHINES, Processes, SpawnFixtureEvent};
@@ -128,6 +129,8 @@ pub struct Recorded {
     pub refuse_with: Option<Reason>,
     /// The canvas documents a read finds, by pane id.
     pub canvases: BTreeMap<String, crate::host::CanvasRead>,
+    /// What the last write that ended `done` left in each page, by pane ID.
+    pub written: BTreeMap<String, CanvasDocument>,
     /// The rows `zeno.pane.read` finds, by pane ID. A pane with none is blank.
     pub pane_rows: BTreeMap<String, super::pane_text::PaneRows>,
     /// What `zeno.pane.describe`, `zeno.pane.get` and `zeno.pane.items` find, by pane ID.
@@ -212,6 +215,7 @@ impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
             canvases: BTreeMap::new(),
+            written: BTreeMap::new(),
             pane_rows: BTreeMap::new(),
             pane_types: BTreeMap::new(),
             latest_calls: Vec::new(),
@@ -268,12 +272,20 @@ impl Recorded {
     /// Carries out what a change to the bindings asks for. Only an ending is this host's to
     /// carry: nothing listens for a try or a cancel that is sent.
     fn carry_out(&mut self, change: Change) {
+        let mut written = Vec::new();
         for effect in change.effects {
             let Effect::Tell { operation, submission, ending, .. } = effect else { continue };
             let Some(told) = self.submissions.iter_mut().find(|told| told.id == submission) else {
                 continue;
             };
             told.ending = Some(ending.clone());
+            if let (
+                Intent::CanvasWrite { pane, document, .. },
+                Some(Detail::CanvasWritten { revision }),
+            ) = (&told.intent, &ending.detail)
+            {
+                written.push((pane.clone(), document.clone(), *revision));
+            }
             let ended = intent_ended(
                 &told.plugin,
                 &operation,
@@ -284,17 +296,62 @@ impl Recorded {
             );
             self.completions.push_back(ended);
         }
+        for (pane, document, revision) in written {
+            self.write_page(&pane, document, revision);
+        }
+    }
+
+    /// The revision of the next document written to a page.
+    fn next_revision(&self, pane: &str) -> u64 {
+        let canvas = self.world.pane(pane).and_then(|pane| pane.body_fields.get("canvas"));
+        1 + canvas.and_then(|canvas| canvas["revision"].as_u64()).unwrap_or_default()
+    }
+
+    /// Puts a document in a page, as the daemon that carried the write out has.
+    fn write_page(&mut self, pane: &str, document: CanvasDocument, revision: u64) {
+        let Some(fixture) = self.world.panes.iter_mut().find(|fixture| fixture.id == pane) else {
+            return;
+        };
+        let (kind, image_type) = match document.kind {
+            CanvasDocumentKind::Markdown => ("markdown", ""),
+            CanvasDocumentKind::Html => ("html", ""),
+            CanvasDocumentKind::Url => ("url", ""),
+            CanvasDocumentKind::Image(image) => ("image", image.media_type()),
+        };
+        let held = serde_json::json!({
+            "revision": revision, "kind": kind, "title": document.title,
+            "bytes": document.bytes.len(), "daemon": document.daemon,
+        });
+        fixture.body_fields.insert("canvas".to_string(), held);
+        let read = crate::host::CanvasRead {
+            revision,
+            kind,
+            body: document.bytes.clone(),
+            image_type: image_type.to_string(),
+            title: document.title.clone(),
+            daemon: document.daemon.clone(),
+            script_errors: None,
+        };
+        self.canvases.insert(pane.to_string(), read);
+        self.written.insert(pane.to_string(), document);
     }
 
     /// Ends a try as the daemon that acts would, and queues its `intent.ended`. The ending of one
     /// that ended unanswered is only kept, to be read and to answer the next try. A try that was
-    /// never sent, or has ended otherwise, is not that daemon's to end, and nothing happens.
-    pub fn finish(&mut self, id: u64, ending: Ending) {
+    /// never sent, or has ended otherwise, is not that daemon's to end, and nothing happens. A
+    /// write to a page that is done without a revision has the next one.
+    pub fn finish(&mut self, id: u64, mut ending: Ending) {
         let Some(submission) = self.submissions.iter().find(|submission| submission.id == id)
         else {
             return;
         };
         let (use_id, try_number) = (submission.use_id.clone(), submission.try_number);
+        if let Intent::CanvasWrite { pane, .. } = &submission.intent
+            && ending.outcome == Outcome::Done
+            && ending.detail.is_none()
+        {
+            ending.detail = Some(Detail::CanvasWritten { revision: self.next_revision(pane) });
+        }
         if self.is_unanswered(id) {
             self.late.insert(id, ending);
             return;
@@ -430,6 +487,21 @@ pub struct RecordingHost {
     pub(super) lists: Lists,
     /// What tells of each copy whether it is still under way, once a test holds them.
     held_copies: Arc<Mutex<Option<Vec<Weak<()>>>>>,
+    /// The file calls that were made and not answered, once a test holds them.
+    held_file_calls: Arc<Mutex<Option<Vec<HeldFileCall>>>>,
+}
+
+struct HeldFileCall {
+    call: FileCall,
+    done: FileDone,
+    /// Gone once the call is canceled.
+    wanted: Weak<()>,
+}
+
+impl std::fmt::Debug for HeldFileCall {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("HeldFileCall").field("call", &self.call).finish_non_exhaustive()
+    }
 }
 
 impl RecordingHost {
@@ -457,6 +529,32 @@ impl RecordingHost {
     pub fn copies_under_way(&self) -> usize {
         let held = poison::lock(&self.held_copies, "plugin.test.copies");
         held.iter().flatten().filter(|copy| copy.strong_count() > 0).count()
+    }
+
+    /// Has every file call of a pane from now on wait, as on a disk that does not answer, until
+    /// [`answer_file_calls`](Self::answer_file_calls).
+    pub fn hold_file_calls(&self) {
+        poison::lock(&self.held_file_calls, "plugin.test.file_calls").get_or_insert_default();
+    }
+
+    /// The paths of the file calls that wait, canceled ones included.
+    pub fn file_calls_under_way(&self) -> Vec<String> {
+        let held = poison::lock(&self.held_file_calls, "plugin.test.file_calls");
+        held.iter().flatten().map(|held| held.call.file().path.clone()).collect()
+    }
+
+    /// Has the disk answer the file calls that wait now. As in a daemon, nobody is told of a
+    /// canceled one.
+    pub fn answer_file_calls(&self) {
+        let held = {
+            let mut held = poison::lock(&self.held_file_calls, "plugin.test.file_calls");
+            held.as_mut().map(std::mem::take).unwrap_or_default()
+        };
+        for HeldFileCall { call, done, wanted } in held {
+            if wanted.strong_count() > 0 {
+                done(call.make_here(self));
+            }
+        }
     }
 
     /// Whether `file` is one of this machine.
@@ -780,7 +878,18 @@ impl Host for RecordingHost {
         )
     }
 
-    fn on_file(&self, _: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
+    fn on_file(
+        &self,
+        _: &PluginIdentity,
+        _: StateId,
+        call: FileCall,
+        done: FileDone,
+    ) -> Box<dyn Any + Send> {
+        if let Some(held) = &mut *poison::lock(&self.held_file_calls, "plugin.test.file_calls") {
+            let wanted = Arc::new(());
+            held.push(HeldFileCall { call, done, wanted: Arc::downgrade(&wanted) });
+            return Box::new(wanted);
+        }
         let mut call = call;
         let (FileCall::Read { file, .. } | FileCall::Write { file, .. } | FileCall::Stat { file }) =
             &mut call;
@@ -795,6 +904,7 @@ impl Host for RecordingHost {
 
     fn copy_files(
         &self,
+        _: &PluginIdentity,
         _: StateId,
         files: Vec<FileRef>,
         directory: FileRef,
@@ -824,6 +934,7 @@ impl Host for RecordingHost {
 
     fn open_list(
         &self,
+        _: &PluginIdentity,
         _: StateId,
         file: &FileRef,
         of: FileList,
@@ -923,7 +1034,9 @@ impl Host for RecordingHost {
     }
 
     fn read_canvas(&self, pane: &str) -> Result<crate::host::CanvasRead, Reason> {
-        self.recorded().canvases.get(pane).cloned().ok_or(Reason::NoPane)
+        let recorded = self.recorded();
+        recorded.world.pane(pane).ok_or(Reason::NoPane)?;
+        recorded.canvases.get(pane).cloned().ok_or(Reason::Cannot)
     }
 
     fn screenshot_canvas(

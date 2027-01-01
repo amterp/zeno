@@ -47,6 +47,13 @@ private func webPage(_ revision: UInt64, _ url: String) -> CanvasPage {
   CanvasPage(revision: revision, kind: .url, title: nil, html: "", url: url, policy: webPolicy)
 }
 
+extension CanvasView {
+  /// An answer about the page the canvas shows now.
+  fileprivate func forwarded(asked: String, reached: String, error: String) {
+    forwarded(pageID: pageID, asked: asked, reached: reached, error: error)
+  }
+}
+
 private func address(_ text: String) throws -> URL {
   try #require(URL(string: text))
 }
@@ -1260,6 +1267,30 @@ struct CanvasViewTests {
     }
   }
 
+  @Test("a page may take the keyboard for a click on it, and not for one beside it")
+  func onlyAClickOnThePageGivesItTheKeyboard() throws {
+    let canvas = makeCanvas(TestCanvasSource(), TestCanvasBrowser())
+    defer { canvas.tearDown() }
+    let window = KeyboardWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    try #require(window.contentView).addSubview(canvas)
+    let page = WKWebView(frame: NSRect(x: 200, y: 0, width: 200, height: 300))
+    canvas.addSubview(page)
+    var granted: [Bool] = []
+    canvas.onClick = { granted.append(window.makeFirstResponder(page)) }
+    for x in [100, 300] {
+      let click = try #require(
+        NSEvent.mouseEvent(
+          with: .leftMouseDown, location: NSPoint(x: x, y: 150), modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+          pressure: 1))
+      window.sendEvent(click)
+    }
+    #expect(granted == [false, true])
+  }
+
   @Test("window key routing follows the canvas's actual first responder")
   func keysFollowAppKitFocus() async throws {
     let source = TestCanvasSource()
@@ -1562,7 +1593,7 @@ struct CanvasViewTests {
     let canvas = makeCanvas(source, browser, title: "")
     defer { canvas.tearDown() }
     var asked: [String] = []
-    canvas.forward = { url, answered in
+    canvas.forward = { url, _, answered in
       asked.append(url.absoluteString)
       answered(.forwarding)
     }
@@ -1637,7 +1668,7 @@ struct CanvasViewTests {
     let canvas = makeCanvas(source, browser)
     defer { canvas.tearDown() }
     var asked: [String] = []
-    canvas.forward = { url, answered in
+    canvas.forward = { url, _, answered in
       asked.append(url.absoluteString)
       answered(.forwarding)
     }
@@ -1662,6 +1693,87 @@ struct CanvasViewTests {
     #expect(browser.opened.last?.absoluteString == "http://localhost:51234/app")
   }
 
+  @Test("a page of another machine uses no forward of the last one, and asks whose loopback it is")
+  func forwardsAreOfOneMachine() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    var asked: [String] = []
+    var answers: [CanvasForwardAnswer] = [.forwarding, .direct, .forwarding]
+    canvas.forward = { url, _, answered in
+      asked.append(url.absoluteString)
+      answered(answers.removeFirst())
+    }
+    let page = "http://localhost:3000/app"
+    for (revision, daemon) in [(1, "d1"), (2, ""), (3, "d1")] as [(UInt64, String)] {
+      if revision > 1 { source.notify(revision) }
+      await until("the page's request") { source.requested.last == revision }
+      var shown = webPage(revision, page)
+      shown.daemon = daemon
+      try source.answer(revision, with: shown)
+      await until("the page") { browser.loads.count == Int(revision) }
+      #expect(asked.count == Int(revision))
+      if revision == 1 {
+        canvas.forwarded(asked: page, reached: "http://localhost:51234/app", error: "")
+      }
+    }
+  }
+
+  @Test("an answer about the last machine's port takes no page of another machine there")
+  func ignoresAnAnswerAboutAnEarlierPage() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    var askedBy: [UInt64] = []
+    canvas.forward = { _, pageID, answered in
+      askedBy.append(pageID)
+      answered(.forwarding)
+    }
+    let page = "http://localhost:3000/app"
+    for (revision, daemon) in [(1, "d1"), (2, "d2")] as [(UInt64, String)] {
+      if revision > 1 { source.notify(revision) }
+      await until("the page's request") { source.requested.last == revision }
+      var shown = webPage(revision, page)
+      shown.daemon = daemon
+      try source.answer(revision, with: shown)
+      await until("the page") { browser.loads.count == Int(revision) }
+    }
+    try #require(askedBy.count == 2)
+    canvas.forwarded(
+      pageID: askedBy[0], asked: page, reached: "http://localhost:51111/app", error: "")
+    #expect(browser.opened.isEmpty)
+    #expect(canvas.strip.notice.stringValue == "Forwarding localhost:3000…")
+    canvas.forwarded(
+      pageID: askedBy[1], asked: page, reached: "http://localhost:52222/app", error: "")
+    #expect(browser.opened.map(\.absoluteString) == ["http://localhost:52222/app"])
+  }
+
+  @Test("a page asks for its forward again when a document before it was never shown")
+  func asksAgainAfterADocumentItNeverShowed() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    var asks = 0
+    canvas.forward = { _, _, answered in
+      asks += 1
+      answered(.forwarding)
+    }
+    let page = "http://localhost:3000/app"
+    for (shown, revision) in ([1, 2, 4] as [UInt64]).enumerated() {
+      if revision > 1 { source.notify(revision) }
+      await until("the page's request") { source.requested.last == revision }
+      try source.answer(revision, with: webPage(revision, page))
+      await until("the page") { browser.loads.count == shown + 1 }
+      if revision == 1 {
+        canvas.forwarded(asked: page, reached: "http://localhost:51234/app", error: "")
+      }
+      #expect(asks == (revision == 4 ? 2 : 1), "revision \(revision)")
+    }
+  }
+
   @Test(
     "a canvas gives its forwards back once a page somewhere else has replaced the forwarded one")
   func givesForwardsBackOnLeaving() async throws {
@@ -1670,7 +1782,7 @@ struct CanvasViewTests {
     let canvas = makeCanvas(source, browser)
     defer { canvas.tearDown() }
     var asked: [String] = []
-    canvas.forward = { url, answered in
+    canvas.forward = { url, _, answered in
       asked.append(url.absoluteString)
       answered(.forwarding)
     }
@@ -1716,7 +1828,7 @@ struct CanvasViewTests {
     let canvas = makeCanvas(source, browser)
     defer { canvas.tearDown() }
     var asked: [String] = []
-    canvas.forward = { url, answered in
+    canvas.forward = { url, _, answered in
       asked.append(url.absoluteString)
       answered(.forwarding)
     }
@@ -1748,7 +1860,7 @@ struct CanvasViewTests {
     let canvas = makeCanvas(source, browser)
     defer { canvas.tearDown() }
     var asked: [String] = []
-    canvas.forward = { url, answered in
+    canvas.forward = { url, _, answered in
       asked.append(url.absoluteString)
       answered(.forwarding)
     }
@@ -1780,7 +1892,7 @@ struct CanvasViewTests {
     var outside: [String] = []
     let canvas = makeCanvas(source, browser, open: { outside.append($0.absoluteString) })
     defer { canvas.tearDown() }
-    canvas.forward = { _, answered in answered(.forwarding) }
+    canvas.forward = { _, _, answered in answered(.forwarding) }
     await until("the page request") { source.requested == [1] }
     try source.answer(1, with: webPage(1, "http://localhost:3000/app"))
     await until("the page") { browser.loads.count == 1 }
@@ -1807,7 +1919,7 @@ struct CanvasViewTests {
     let canvas = makeCanvas(source, browser)
     defer { canvas.tearDown() }
     var asked = 0
-    canvas.forward = { _, answered in
+    canvas.forward = { _, _, answered in
       asked += 1
       answered(.direct)
     }

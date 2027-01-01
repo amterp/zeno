@@ -2516,6 +2516,10 @@ struct CanvasInput {
     /// Show the web page at this http:// or https:// URL
     #[arg(long, value_name = "URL", conflicts_with_all = ["file", "kind"])]
     url: Option<String>,
+    /// The machine a web page's `localhost` means, by its name in `zeno window`. Defaults to the
+    /// canvas's own
+    #[arg(long, value_name = "MACHINE", conflicts_with = "kind")]
+    machine: Option<String>,
     /// Document kind. Defaults to the file extension, then Markdown
     #[arg(long, value_enum)]
     kind: Option<CanvasFormat>,
@@ -2558,9 +2562,15 @@ impl CanvasInput {
                 kind: CanvasKind::Url.into(),
                 body: url.as_bytes().to_vec(),
                 title: self.title.clone(),
+                machine: self.machine.clone().unwrap_or_default(),
                 ..CanvasDocument::default()
             };
             return Ok((None, document));
+        }
+        if self.machine.is_some() {
+            return Err(Failure::Refused(
+                "--machine says which machine a web page is on, so it needs a URL".to_string(),
+            ));
         }
         let file = self.file.as_deref().filter(|file| *file != "-");
         let from = match file {
@@ -3495,7 +3505,7 @@ fn pane(
                         hidden: false,
                         quiet: (*quiet).then_some(true),
                         show_in_sidebar: no_sidebar.then_some(false),
-                        env: HashMap::new(),
+                        env: BTreeMap::new(),
                         tab: None,
                         window: None,
                         split: None,

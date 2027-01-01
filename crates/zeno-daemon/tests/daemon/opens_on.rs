@@ -10,7 +10,7 @@ use crate::api_linked::{LogsOnFailure, identity, made, until_machine};
 use crate::lua_types::{make_of_type, with_types};
 use crate::machine_links::set;
 use crate::pane_types::Listening;
-use crate::persistence::record;
+use crate::persistence::{record, until_saved};
 use crate::pushed_plugins::{file, pushed};
 use crate::support::*;
 use crate::work::Machines;
@@ -137,24 +137,113 @@ fn asking_again_gives_the_same_pane_wherever_its_type_opens_by_then() {
     let machines = Machines::start();
     let (near, far) = (&machines.ssh.near, &machines.ssh.far);
     let _logs = LogsOnFailure(&[near, far]);
-    let workstation = machines.near_machine.as_str();
-    for (asked, first, then) in
-        [(near, (HOME, workstation), (VIEWER, "")), (far, (VIEWER, ""), (HOME, workstation))]
-    {
+    let (at_home, with_files) = ((HOME, machines.near_machine.as_str()), (VIEWER, ""));
+    let there = json!([{ "daemon": machines.far_machine, "path": "/tmp/notes" }]);
+    for (operation, asked, files, holder, first, then) in [
+        ("near-stays", near, &json!([]), near, at_home, with_files),
+        ("far-stays", far, &json!([]), far, with_files, at_home),
+        ("near-to-far", near, &there, far, with_files, at_home),
+        ("far-to-near", far, &json!([]), near, at_home, with_files),
+    ] {
         let ask = |outcome: api::Outcome| {
             let asked = asked.api().ask(new_pane(api::NewPane {
-                operation: "once".into(),
+                operation: operation.into(),
                 r#type: Some("user.moves".into()),
+                args_json: json!({ "files": files }).to_string(),
                 ..api::NewPane::default()
             }));
-            assert_eq!(asked.outcome(), outcome, "{:?}", asked.answer);
+            assert_eq!(asked.outcome(), outcome, "{operation}: {:?}", asked.answer);
             made(&asked).pane
         };
-        says(asked, first.0, first.1);
+        let says = |now: (&str, &str)| [near, far].map(|daemon| says(daemon, now.0, now.1));
+        says(first);
         let pane = ask(api::Outcome::Done);
-        says(asked, then.0, then.1);
-        assert_eq!(ask(api::Outcome::AlreadySo), pane);
+        assert!(holds(holder, &pane), "{operation}");
+        says(then);
+        assert_eq!(ask(api::Outcome::AlreadySo), pane, "{operation}");
     }
+}
+
+fn opening_there(machines: &Machines, operation: &str) -> api::request::Request {
+    let there = json!([{ "daemon": machines.far_machine, "path": "/tmp/notes" }]);
+    new_pane(api::NewPane {
+        operation: operation.into(),
+        r#type: Some("user.moves".into()),
+        args_json: json!({ "files": there }).to_string(),
+        ..api::NewPane::default()
+    })
+}
+
+/// The daemon asked may be killed while the other machine makes the pane, and only its file can
+/// tell the next one where the request went.
+#[test]
+fn where_an_open_was_sent_is_saved_before_its_answer_comes() {
+    let machines = Machines::start_with(&[], &[("ZENO_DAEMON_API_HOLD_STARTED_PANE", "1")]);
+    let (near, far) = (&machines.ssh.near, &machines.ssh.far);
+    let _logs = LogsOnFailure(&[near, far]);
+    for daemon in [near, far] {
+        says(daemon, VIEWER, "");
+    }
+    let hold = far.socket_path().with_extension("api-started.hold");
+    std::fs::write(&hold, "").unwrap();
+    let mut first = near.api();
+    first.send(opening_there(&machines, "slow-open"));
+    until(
+        "the other machine to start the pane",
+        || std::fs::read(&hold).is_ok_and(|mark| mark == b"held"),
+        (),
+    );
+    until_saved(near, "slow-open");
+    let meanwhile = near.api().ask(opening_there(&machines, "slow-open"));
+    assert_eq!(meanwhile.outcome(), api::Outcome::Unknown, "{:?}", meanwhile.answer);
+
+    std::fs::remove_file(&hold).unwrap();
+    until("the pane to be made", || snapshot(&mut far.connect()).panes.len() == 1, ());
+    let again = until_some("the first answer", || {
+        let again = near.api().ask(opening_there(&machines, "slow-open"));
+        (again.outcome() != api::Outcome::Unknown).then_some(again)
+    });
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert!(holds(far, &made(&again).pane));
+}
+
+/// A daemon that stops before its panes are back keeps the file it read, without what it was
+/// asked since.
+#[test]
+fn a_daemon_bringing_its_panes_back_sends_no_open_to_another_machine() {
+    let mut machines = Machines::start();
+    says(&machines.ssh.far, VIEWER, "");
+    let near = &mut machines.ssh.near;
+    make(&mut near.connect(), create("kept", in_new_tab("t1")));
+    until_saved(near, "kept");
+    near.kill();
+    let hold = near.root().join("restore.hold");
+    std::fs::write(&hold, "").unwrap();
+    near.set_environment("ZENO_DAEMON_RESTORE_HOLD", hold.to_str());
+    let mut control = near.restart_restoring();
+    set(&mut control, vec![machines.ssh.machine("devenv")], false);
+    let near = &machines.ssh.near;
+    let _logs = LogsOnFailure(&[near, &machines.ssh.far]);
+    until(
+        "the far machine to be read",
+        || {
+            let seen = near.api().subscribe(&[api::Topic::Machines]).snapshot().machines.clone();
+            seen.iter().any(|machine| {
+                machine.source.as_ref().is_some_and(|at| at.daemon == machines.far_machine)
+            })
+        },
+        (),
+    );
+    says(near, VIEWER, "");
+    let early = near.api().ask(opening_there(&machines, "early"));
+    assert_eq!(early.outcome(), api::Outcome::Refused, "{:?}", early.answer);
+    assert_eq!(early.answer.refusal(), api::Refusal::Unavailable, "{:?}", early.answer);
+
+    std::fs::remove_file(&hold).unwrap();
+    until("the panes to be back", || !snapshot(&mut control).restoring, ());
+    let asked = near.api().ask(opening_there(&machines, "early"));
+    assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+    assert!(holds(&machines.ssh.far, &made(&asked).pane));
 }
 
 fn name_of_near_on_its_link(machines: &Machines) -> String {

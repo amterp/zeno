@@ -500,6 +500,9 @@ fn canvas_metadata(read: &zeno_proto::CanvasRead) -> Result<String, Trouble> {
     if document.kind() == zeno_proto::CanvasKind::Image {
         metadata["image_type"] = json!(document.image_type);
     }
+    if !document.machine.is_empty() {
+        metadata["machine"] = json!(document.machine);
+    }
     if document.kind() == zeno_proto::CanvasKind::Html {
         // `null` until a window has drawn this revision's page and said how its scripts went.
         metadata["script_errors"] = json!(

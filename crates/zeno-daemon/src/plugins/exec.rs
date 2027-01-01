@@ -158,7 +158,7 @@ impl Pool {
                 }
             })
         };
-        let run = Run::of_state(id.state());
+        let run = Run::of_state(plugin, id.state());
         elsewhere.insert(id, (plugin.clone(), work.exec(&run, directory, request, ended)));
         Ok(())
     }

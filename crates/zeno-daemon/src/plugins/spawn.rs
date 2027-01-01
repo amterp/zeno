@@ -112,7 +112,7 @@ impl Spawns {
     ) -> Result<(), IoFailure> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
         state.has_room(plugin)?;
-        let run = Run::of_state(id.state());
+        let run = Run::of_state(plugin, id.state());
         let awaits_start = request.await_start;
         let program = work.spawn(&run, directory, request, self.ready(id))?;
         let elsewhere = Elsewhere { plugin: plugin.clone(), program, awaits_start };

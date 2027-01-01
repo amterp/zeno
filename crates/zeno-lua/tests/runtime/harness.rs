@@ -249,16 +249,32 @@ const REMEMBERS: &str = "zeno.on('pane.opened', function(ev)
 /// A pane with no harness - a shell, a canvas, a pane whose agent exited - has no `can`, in a
 /// test as in a daemon, so a plugin that reads it unguarded fails its test rather than only live.
 #[test]
-fn a_test_can_give_a_pane_with_no_directory() {
+fn a_pane_with_no_directory_has_none_in_lua() {
     passes(
         "zeno.on('pane.opened', function(ev)
            zeno.emit('test', 'opened', { directory = zeno.pane(ev.pane).directory })
+         end)
+         zeno.on('pane.moved', function(ev)
+           zeno.emit('test', 'moved', { from = ev.from, to = ev.to })
+         end)
+         zeno.on('pane.closed', function(ev)
+           zeno.emit('test', 'closed', { directory = ev.last.directory })
          end)",
-        "t.case('no shell', function()
-           t.pane{ directory = '' }
-           t.pane{}
-           t.eq(t.emitted()[1].value.directory, '')
-           t.eq(t.emitted()[2].value.directory, '/home/test/project')
+        "local function last() return t.emitted()[#t.emitted()].value end
+         t.case('read and heard', function()
+           local pane = t.pane{ directory = '' }
+           t.eq({ pane.directory, last().directory }, {})
+           t.update_pane(pane, { directory = '/work' })
+           t.eq(last(), { to = '/work' })
+           t.update_pane(pane, { directory = t.null })
+           t.eq(last(), { from = '/work' })
+           t.close(pane)
+           t.eq(last().directory, nil)
+         end)
+         t.case('left out', function()
+           t.eq(t.pane{}.directory, '/home/test/project')
+           t.eq(t.pane{ content = 'web' }.directory, nil)
+           t.eq(t.pane{ content = 'rows', directory = '/work' }.directory, '/work')
          end)",
     );
 }

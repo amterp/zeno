@@ -16,7 +16,7 @@ use crate::pane_calls::{call, called, known};
 use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
 use crate::plugin_isolation::HeldFile;
-use crate::plugins::plugin_log;
+use crate::plugins::{logged_by, plugin_log};
 use crate::pushed_plugins::{
     answer_to, before_it_reads_the_code, file, init_lua, pushed, set_plugins,
 };
@@ -91,7 +91,7 @@ fn counter(says: &str) -> String {
     )
 }
 
-fn until_called(pane: &mut Listening, title: &str) {
+pub(crate) fn until_called(pane: &mut Listening, title: &str) {
     let called = || record(&snapshot(&mut pane.control), "keys").type_title == title;
     until(&format!("the pane to be called {title}"), called, ());
 }
@@ -122,6 +122,33 @@ fn a_close_that_replaced_code_asked_for_by_the_id_of_its_pane_is_refused() {
     let is_renamed =
         || record(&snapshot(&mut pane.control), "keys").name.as_deref() == Some("later");
     until("the pane to have its new name", is_renamed, ());
+}
+
+/// What the header of a shell says while its type has too much to do.
+pub(crate) const BEHIND: &str = "The type of this pane is behind. Its keys and the files you drop \
+                                 are ignored until it catches up.";
+
+#[test]
+fn a_shell_says_when_the_lua_of_its_type_cannot_follow_a_held_key() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let slow = "return { content = 'shell',
+       keys = {
+         ['cmd+j'] = function() for _ = 1, 200000 do end end,
+         ['cmd+k'] = function(view) view.scratch.title = 'again' end,
+       },
+       title = function(view) return view.scratch.title or 'slow' end }";
+    pushed(&mut control, with_types(&[("slow", slow)]), &Value::Null);
+    make_of_type(&mut control, "first", "user.slow");
+    let mut pane = Listening::of_type(&daemon, "user.slow", &serde_json::json!({}));
+    until_called(&mut pane, "slow");
+    for _ in 0..3_000 {
+        pane.take("cmd+j");
+    }
+    pane.until_says(BEHIND, false);
+    until_says(&mut pane.control, None);
+    pane.take("cmd+k");
+    until_called(&mut pane, "again");
 }
 
 #[test]
@@ -785,6 +812,132 @@ fn a_type_in_a_built_in_plugin_runs_its_code() {
     let mut pane = Listening::of_type(&daemon, "shipped.counter", &serde_json::json!({}));
     pane.take("cmd+j");
     until_called(&mut pane, "pressed 1");
+}
+
+/// How long a step of a slow key took. The log has each field as text.
+pub(crate) fn step_ms(record: &Value, step: &str) -> u64 {
+    record[step].as_str().and_then(|ms| ms.parse().ok()).unwrap_or_else(|| panic!("{record}"))
+}
+
+/// The run log's first record of a slow key for which `is_it` holds.
+pub(crate) fn slow_key(daemon: &Daemon, what: &str, is_it: impl Fn(&Value) -> bool) -> Value {
+    until_some(what, || {
+        let logged = logged_by(daemon, None).into_iter();
+        let slow: Vec<Value> =
+            logged.filter(|record| record["event"] == "daemon.type.slow_key").collect();
+        for record in &slow {
+            assert!(step_ms(record, "total_ms") >= 50, "a quick key: {record}");
+        }
+        slow.into_iter().find(&is_it)
+    })
+}
+
+#[test]
+fn the_log_has_the_slow_step_of_a_key_and_not_the_key() {
+    const BURNS: &str = "local function burn()
+        local done = os.clock() + 0.08
+        while os.clock() < done do end
+      end\n";
+    let rows = "local ui = require('zeno.ui')
+      return { content = 'rows',
+        fields = { pressed = { type = 'int', default = 0 } },
+        draw = function(view)
+          if view.fields.pressed == 3 then burn() end
+          return { ui.line({ { 'pressed ' .. view.fields.pressed } }) }
+        end,
+        keys = {
+          q = function(view) view.fields.pressed = 1 end,
+          h = function(view) burn() view.fields.pressed = 2 end,
+          d = function(view) view.fields.pressed = 3 end,
+          b = function(view) burn() end,
+        } }";
+    let shell = "return { content = 'shell',
+        fields = { said = { type = 'string', default = 'nothing' } },
+        title = function(view) return view.fields.said end,
+        keys = { ['cmd+j'] = function(view) burn() view.fields.said = 'swordfish' end } }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let (rows, shell) = (format!("{BURNS}{rows}"), format!("{BURNS}{shell}"));
+    pushed(&mut control, with_types(&[("rows", &rows), ("shell", &shell)]), &Value::Null);
+    make_of_type(&mut control, "rows", "user.rows");
+    until_text(&mut control, "rows", "pressed 0");
+    let mut input = Input::connect(daemon.socket_path());
+    for (key, text, shown) in [
+        (Key::KeyQ, "q", "pressed 1"),
+        (Key::KeyH, "h", "pressed 2"),
+        (Key::KeyD, "d", "pressed 3"),
+    ] {
+        press_in_rows(&mut input, "rows", key, text);
+        until_text(&mut control, "rows", shown);
+    }
+    let took = |record: &Value, step: &str| step_ms(record, step) >= 80;
+    let of_rows = |step: &'static str| {
+        move |record: &Value| record["type"] == "user.rows" && took(record, step)
+    };
+    slow_key(&daemon, "the slow handler", of_rows("handler_ms"));
+    slow_key(&daemon, "the slow draw", of_rows("draw_ms"));
+
+    // `z` does nothing, so nobody waits for it, and `q` waits for the whole of `b`.
+    for (key, text) in [(Key::KeyB, "b"), (Key::KeyZ, "z"), (Key::KeyQ, "q")] {
+        press_in_rows(&mut input, "rows", key, text);
+    }
+    slow_key(&daemon, "the key that waited", |record| step_ms(record, "waiting_ms") >= 50);
+    let waited = logged_by(&daemon, None).into_iter().filter(|record| {
+        record["event"] == "daemon.type.slow_key" && step_ms(record, "waiting_ms") >= 50
+    });
+    assert_eq!(waited.count(), 1, "the key that does nothing was logged");
+
+    let mut pane = Listening::of_type(&daemon, "user.shell", &serde_json::json!({}));
+    pane.take("cmd+j");
+    until_called(&mut pane, "swordfish");
+    let record = slow_key(&daemon, "the shell's slow key", |record| {
+        record["type"] == "user.shell" && took(record, "handler_ms")
+    });
+    let said = record.to_string();
+    assert!(!said.contains("cmd+j") && !said.contains("swordfish"), "{said}");
+}
+
+/// Nothing tells a list of another machine's directory that it changed, so it is read again when a
+/// person comes back to its pane.
+#[test]
+fn a_list_from_another_machine_loads_again_when_its_pane_gets_the_keyboard() {
+    let text = "local ui = require('zeno.ui')
+      return { content = 'rows',
+        args = { dir = 'file' },
+        fields = { dir = { type = 'file' } },
+        open = function(view, args)
+          view.fields.dir = view.fields.dir or args.dir
+          view.scratch.files = zeno.fs.open_list(view.fields.dir)
+        end,
+        draw = function(view) return {
+          ui.list({ id = 'files', source = view.scratch.files,
+            row = function(file) return { { file.name } } end }),
+        } end }";
+    let ssh = Ssh::start_between(&[], &[]);
+    let _logs = LogsOnFailure(&[&ssh.near, &ssh.far]);
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    machine_link(&mut control, "devenv");
+    pushed(&mut control, with_types(&[("list", text)]), &Value::Null);
+    let directory = ssh.far.root().join("listed");
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join("before"), "").unwrap();
+    let args = serde_json::json!({
+        "dir": { "daemon": identity(&ssh.far), "machine": "devenv", "path": directory },
+    });
+    let open = || {
+        let asked = Create { args_json: args.to_string(), ..of_type("list", "user.list") };
+        control.ask(create_request(asked)).answer.outcome() == Outcome::Done
+    };
+    until("the pane to be made", open, ());
+    until_text(&mut control, "list", "before");
+
+    std::fs::write(directory.join("later"), "").unwrap();
+    let mut input = Input::connect(ssh.near.socket_path());
+    for focused in [false, true] {
+        input.send("list", Event::Focus(input_event::Focus { focused }));
+    }
+    until_text(&mut control, "list", "later");
 }
 
 #[test]

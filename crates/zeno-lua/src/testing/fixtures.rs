@@ -21,6 +21,7 @@ pub struct FixturePane {
     #[serde(with = "optional_word")]
     pub name: String,
     pub title: String,
+    #[serde(with = "optional_word")]
     pub directory: String,
     pub machine: String,
     pub source_instance: u64,

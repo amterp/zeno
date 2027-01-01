@@ -669,9 +669,9 @@ public final class ZenoWindow: NSObject {
         }
       }
     }
-    canvas.forward = { [weak self] url, answered in
+    canvas.forward = { [weak self] url, pageID, answered in
       guard let self else { return answered(.refused("this canvas's window has closed")) }
-      Core.canvasForward(url, from: pane, window: self.name, then: answered)
+      Core.canvasForward(url, from: pane, pageID: pageID, window: self.name, then: answered)
     }
   }
 
@@ -1453,9 +1453,11 @@ extension ZenoWindow: CanvasWindow {
     (surfaces.chrome(for: pane)?.content as? CanvasView)?.perform(step: step)
   }
 
-  func forwarded(canvas pane: PaneKey, asked: String, reached: String, error: String) {
+  func forwarded(
+    canvas pane: PaneKey, pageID: UInt64, asked: String, reached: String, error: String
+  ) {
     (surfaces.chrome(for: pane)?.content as? CanvasView)?
-      .forwarded(asked: asked, reached: reached, error: error)
+      .forwarded(pageID: pageID, asked: asked, reached: reached, error: error)
   }
 
   /// Clear Website Data, at the foot of the menu of a URL canvas and of its row. Every URL

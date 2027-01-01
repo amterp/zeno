@@ -127,7 +127,7 @@ uses the name, and a dash means it lacks the fact.
 | name a person or a session gave, absent when unnamed | `name` | `""` when none | `""` when none | `label` | `given_name`; `name` falls back to the callsign |
 | the session named it | `name_from_session` | - | | `label_from_session` | - |
 | terminal title | `title` | | | | - |
-| working directory | `directory` | | | `cwd` | - |
+| working directory, nil in Lua and `""` in the API when none | `directory` | | | `cwd` | - |
 | daemon that runs it | `source { daemon, instance }` | `machine`, which is the machine id for an owned pane and the link's name for any other | | - | `daemon` |
 | harness, absent when none | `harness` | | `""` when none | `agent` | - |
 | session, absent when none | `session` | | `""` when none | `session_id` | |
@@ -1229,7 +1229,7 @@ on its own.
 | `pane.facts` | a fact changes | `changed`: the facts' names |
 | `pane.session` | `session`, `context_generation` or `compacting_itself` changes | `from` and `to`, the session ids, equal when the session stayed; `change`: `new`, `cleared` or `compacted`, absent when only `compacting_itself` changed |
 | `pane.harness` | `harness` or `can` changes | `from`, `to` |
-| `pane.moved` | `directory` changes | `from`, `to` |
+| `pane.moved` | `directory` changes | `from`, `to`; either is nil where the pane had none |
 | `pane.unread_input` | `unread_input` appears, changes or clears | |
 | `pane.turn` | `turn` or `work` changes | `by` |
 | `pane.parent` | `parent` or `orphan` changes | |

@@ -180,6 +180,7 @@ fn body(record: &proto::Pane) -> Option<api::pane::Body> {
             title: canvas.title.clone(),
             bytes: canvas.bytes,
             opened_by: canvas.opened_by.clone(),
+            daemon: canvas.daemon.clone(),
         }),
         proto::pane::Kind::Conversation(conversation) => {
             Body::Conversation(api::ConversationTarget {

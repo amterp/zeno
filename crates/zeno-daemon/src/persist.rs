@@ -570,6 +570,17 @@ pub(crate) struct PaneType {
     pub(crate) title: String,
 }
 
+impl PaneType {
+    /// The type of a pane being made with `args`, before its code has run.
+    pub(crate) fn new(
+        identity: TypeIdentity,
+        args: serde_json::Map<String, serde_json::Value>,
+    ) -> Self {
+        let (fields, focus, title) = (serde_json::Map::new(), None, String::new());
+        PaneType { identity, args, fields, focus, title }
+    }
+}
+
 /// The window a pane floats over. Its rev is the pane's `window_float_rev`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WindowFloat {

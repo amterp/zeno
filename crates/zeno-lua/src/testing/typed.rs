@@ -15,10 +15,12 @@ use super::FixturePane;
 use super::harness::Harness;
 use crate::command::read_params;
 use crate::host::{Json, JsonMap};
-use crate::pane_code::{Behavior, Call, CallEnd, Ended, Queued, Sink, Told, Update};
+use crate::pane_code::{Behavior, Call, CallEnd, CameAt, Ended, Place, Queued, Sink, Told, Update};
 use crate::pane_run::{PaneCode, TypeCode};
 use crate::pane_type::whole_name;
 use crate::runtime::{FirstCommand, PluginType};
+
+const NO_SIZE: &str = "a page has no size in cells";
 
 /// The size of a pane that a test opens without one.
 const SIZE: GivenSize = GivenSize { cols: 80, rows: 24 };
@@ -28,7 +30,8 @@ const SIZE: GivenSize = GivenSize { cols: 80, rows: 24 };
 pub(super) struct TypedPane {
     type_name: String,
     args: JsonMap,
-    size: Size,
+    /// None for a page, which has no cells.
+    size: Option<Size>,
     of: Arc<TypeCode>,
     code: PaneCode,
     shown: Arc<Shown>,
@@ -134,19 +137,13 @@ impl TypedPane {
         of: Arc<TypeCode>,
         type_name: String,
         args: JsonMap,
-        size: Size,
+        size: Option<Size>,
         held: Held,
     ) -> TypedPane {
         let (fields, focus) = (held.fields.clone(), held.focus.clone());
         let shown = Arc::new(Shown(Mutex::new(held)));
         let code = of.start(pane, Arc::clone(&shown) as Arc<dyn Sink>);
-        code.tell(Told::Open {
-            args: args.clone(),
-            fields,
-            focus,
-            size: Some(size),
-            on_screen: true,
-        });
+        code.tell(Told::Open { args: args.clone(), fields, focus, size, on_screen: true });
         TypedPane { type_name, args, size, of, code, shown }
     }
 
@@ -190,11 +187,14 @@ impl Harness {
             code.first_command(&args).map_err(wrong)?;
         }
         let fields = named("fields", given.remove("fields"))?;
-        let size: GivenSize = match given.remove("size") {
+        let is_page = said.declaration.content == Content::Web;
+        let size: Option<GivenSize> = match given.remove("size") {
+            Some(_) if is_page => return Err(wrong(NO_SIZE.to_string())),
             Some(size) => serde_json::from_value(size)
                 .map_err(|error| wrong(format!("`size` has `cols` and `rows`: {error}")))?,
-            None => SIZE,
+            None => (!is_page).then_some(SIZE),
         };
+        let size = size.map(Size::from);
         let Some(code) = found.code else {
             return Err(wrong(format!("`{name}` runs no code, so there is nothing to test")));
         };
@@ -202,7 +202,7 @@ impl Harness {
         given.insert("content".to_string(), said.declaration.content.as_str().into());
         let pane = self.pane(&given)?;
         let held = Held { fields, ..Held::default() };
-        let typed = TypedPane::start(&pane.id, code, name.to_string(), args, size.into(), held);
+        let typed = TypedPane::start(&pane.id, code, name.to_string(), args, size, held);
         self.typed.insert(pane.id.clone(), typed);
         self.settle();
         Ok(pane)
@@ -223,13 +223,13 @@ impl Harness {
     ) -> Result<Vec<LaidRow>, String> {
         let typed = self.typed_pane(what, reference)?;
         let held = typed.shown.held();
-        let Some(frame) = &held.frame else {
+        let (Some(frame), Some(size)) = (&held.frame, typed.size) else {
             return Err(match &held.failed {
                 Some(why) => format!("{what}: the pane shows no rows, since its type broke: {why}"),
                 None => format!("{what}: the pane's type does not draw rows"),
             });
         };
-        let mut rows = frame.laid_out(typed.size, one_cell_each).rows;
+        let mut rows = frame.laid_out(size, one_cell_each).rows;
         while rows.last().is_some_and(|row| !row.selected && row.text().trim_end().is_empty()) {
             rows.pop();
         }
@@ -252,12 +252,13 @@ impl Harness {
         self.settle();
         let ended = *poison::lock(&became, "plugin.test.input");
         match ended {
-            Some(Ended::NoText) => {
-                Err(format!("{what}: no input or filter of the pane has the keys, to take text"))
-            }
-            Some(Ended::Dropped) => {
-                Err(format!("{what}: a list took too long to load, so this was dropped"))
-            }
+            Some(Ended::NoText) => Err(format!("{what}: no input or filter has the keys")),
+            Some(Ended::Undone) => Err(format!(
+                "{what}: the pane could not keep or show what came of it, and undid it"
+            )),
+            Some(Ended::Dropped) => Err(format!(
+                "{what}: it waited for a list that took too long, or the keys went elsewhere"
+            )),
             Some(Ended::Unread) => Err(format!("{what}: the code of the pane's type has stopped")),
             Some(Ended::Done) | None => Ok(()),
         }
@@ -275,7 +276,7 @@ impl Harness {
         let typed = self.typed_pane(WHAT, reference)?;
         let cell = at.row.checked_sub(1).zip(at.col.checked_sub(1));
         let under = cell.and_then(|cell| {
-            typed.shown.held().frame.as_ref()?.under(cell, typed.size, one_cell_each)
+            typed.shown.held().frame.as_ref()?.under(cell, typed.size?, one_cell_each)
         });
         let under = under.ok_or_else(|| {
             let GivenCell { row, col } = at;
@@ -309,7 +310,7 @@ impl Harness {
             let typed = self.typed_pane(WHAT, reference)?;
             let cell = at.and_then(|at| at.row.checked_sub(1).zip(at.col.checked_sub(1)));
             let dropped = typed.shown.held().frame.as_ref().and_then(|frame| {
-                let under = cell.and_then(|cell| frame.under(cell, typed.size, one_cell_each));
+                let under = cell.and_then(|cell| frame.under(cell, typed.size?, one_cell_each));
                 frame.dropped(files, under)
             });
             let dropped =
@@ -319,7 +320,7 @@ impl Harness {
         let typed = self.typed_pane(WHAT, reference)?;
         // The person has read it.
         typed.shown.held().notice = None;
-        typed.code.tell(Told::Drop { files });
+        typed.code.tell(Told::Drop { files, place: Place::default() });
         self.settle();
         Ok(())
     }
@@ -341,15 +342,17 @@ impl Harness {
         let typed = self.typed_pane("t.key", reference)?;
         // The person has read it.
         typed.shown.held().notice = None;
-        typed.code.tell(Told::Key { chord });
+        typed.code.tell(Told::Key { chord, came: CameAt::now(), place: Place::default() });
         self.settle();
         Ok(())
     }
 
     pub(super) fn resize(&mut self, reference: &str, size: GivenSize) -> Result<(), String> {
         let typed = self.typed_pane("t.resize", reference)?;
-        typed.size = size.into();
-        typed.code.tell(Told::Resized(typed.size));
+        let held = typed.size.as_mut().ok_or_else(|| format!("t.resize: {NO_SIZE}"))?;
+        *held = size.into();
+        let size = *held;
+        typed.code.tell(Told::Resized(size));
         self.settle();
         Ok(())
     }
@@ -402,6 +405,11 @@ impl Harness {
         let rows = rows.map(|rows| {
             rows.iter().map(|row| row.text().trim_end().to_string()).collect::<Vec<_>>()
         });
+        let pane = self.pane_id(reference)?;
+        let document = self.host.recorded().written.get(&pane).map(|document| {
+            crate::canvas_document::serialize(document, serde_json::value::Serializer)
+        });
+        let document = document.transpose().map_err(|error| format!("t.view: {error}"))?;
         let typed = self.typed_pane("t.view", reference)?;
         let held = typed.shown.held();
         Ok(serde_json::json!({
@@ -412,6 +420,7 @@ impl Harness {
             "failed": held.failed,
             "events": held.events,
             "rows": rows,
+            "document": document,
         }))
     }
 

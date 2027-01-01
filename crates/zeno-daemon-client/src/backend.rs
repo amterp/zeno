@@ -404,6 +404,12 @@ impl DaemonBackend {
                 if document.kind == CanvasDocumentKind::Url {
                     self.speaks_since(proto::version::URL_CANVASES, "open a URL canvas")?;
                 }
+                if !document.daemon.is_empty() {
+                    self.speaks_since(
+                        proto::version::CANVAS_MACHINES,
+                        "open a page of another machine",
+                    )?;
+                }
                 pane_request::Request::CreateCanvas(pane_request::CreateCanvas {
                     pane: pane.to_string(),
                     placement,
@@ -571,6 +577,12 @@ impl BackendChannel for DaemonBackend {
                 self.speaks_since(proto::version::CANVASES, "write a canvas")?;
                 if document.kind == CanvasDocumentKind::Url {
                     self.speaks_since(proto::version::URL_CANVASES, "write a URL canvas")?;
+                }
+                if !document.daemon.is_empty() {
+                    self.speaks_since(
+                        proto::version::CANVAS_MACHINES,
+                        "write a page of another machine",
+                    )?;
                 }
                 let answer = self.pane_request(pane_request::Request::WriteCanvas(
                     pane_request::WriteCanvas {
