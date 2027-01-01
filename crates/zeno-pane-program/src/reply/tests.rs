@@ -1,3 +1,4 @@
+use zeno_core::file_ref::FileRef;
 use zeno_core::plugin_prompt::PluginReply;
 use zeno_lua::host::FileStat;
 use zeno_lua::prompt::Asking;
@@ -80,6 +81,22 @@ fn a_file_answers_with_its_content_or_its_facts() {
         gone,
         json!({
             "ok": false, "reason": "not_found", "error": "No such file or directory.",
+        })
+    );
+}
+
+#[test]
+fn a_copy_that_failed_names_the_files_that_arrived() {
+    let fig = FileRef { daemon: "d1".into(), path: "/srv/fig".into(), ..FileRef::default() };
+    let named = json!({ "files": [{ "daemon": "d1", "machine": "", "path": "/srv/fig" }] });
+    let done = read(&Reply::of_copy(FilesCopied { files: vec![fig.clone()], failure: None }));
+    assert_eq!(done, json!({ "ok": true, "result": named }));
+    let failure = Some(IoFailure { reason: "io_error", error: Some("the disk is full".into()) });
+    let failed = read(&Reply::of_copy(FilesCopied { files: vec![fig], failure }));
+    assert_eq!(
+        failed,
+        json!({
+            "ok": false, "result": named, "reason": "io_error", "error": "the disk is full",
         })
     );
 }

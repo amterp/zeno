@@ -265,6 +265,7 @@ Give each request an `id`. The `answer` repeats it, with the parts that the same
 | `exec` | Runs a command to its end. |
 | `spawn` | Starts a command. Its output arrives as `lines`, and the answer when it ends. |
 | `read`, `write`, `stat` | A file's content, up to 4 MiB, or its facts. |
+| `copy` | Copies `files`, folders too, into a `directory`, between any machines. A name that is taken there gets a number. |
 | `open_list`, `open_lines` | Has Zeno read a directory or a file's lines, and keep them up to date. |
 | `read_list` | Reads some items of a list that Zeno opened, with a filter. |
 | `cancel` | Ends a request, which answers `cancelled`, or closes a list that Zeno opened. |
@@ -290,6 +291,12 @@ command runs in the home directory.
     Zeno: {"type": "answer", "seq": 34, "id": 6, "ok": true}
     Zeno: {"type": "list_changed", "seq": 35, "id": 6}
     Program: {"type": "read_list", "id": 7, "list": 6, "from": {"index": 0}, "count": 50}
+
+A `copy` may take minutes, and the window shows one that takes over a second. Its result has `files`, where
+each one is now. After a failure those are the ones that arrived:
+
+    Program: {"type": "copy", "id": 11, "files": [{"daemon": "d4k2m9x7q1", "path": "/Users/kim/fig.png"}], "directory": {"daemon": "d8n5v2c6t3", "path": "/srv/shop"}}
+    Zeno: {"type": "answer", "seq": 39, "id": 11, "ok": true, "result": {"files": [{"daemon": "d8n5v2c6t3", "machine": "devenv", "path": "/srv/shop/fig.png"}]}}
 
 **`read_list` takes the parts of an `ask` as they are**, so a pane that shows a directory on another
 machine can pass each `ask` on, and make a `page` of the answer with a row for each item. When what the
@@ -319,6 +326,30 @@ and nothing is lost. A line longer than 64 KiB is cut, and `truncated` says so.
 **Bytes that are not UTF-8 come as `content_base64`, `stdout_base64` or `stderr_base64`** in place of the
 plain name. `write` takes `content_base64` too. In `lines` such bytes are replaced with `�`.
 
+### Everything else that Zeno does
+
+**Run the `zeno` command as any program would**, without `exec`. It is on your `PATH`, and your process has
+`ZENO_PANE` and `ZENO_DAEMON_SOCKET`, so it speaks to the Zeno of your pane, about your pane:
+
+```python
+subprocess.run(["zeno", "canvas", "open", "recipe.md"])
+```
+
+**`zeno msg post` posts as you**, so an agent takes what your program says as your words. When an agent runs
+in a `shell` pane, it posts as that agent.
+
+This is where each thing is that the code of a type in Lua can call:
+
+| In Lua | In a program |
+|---|---|
+| The pane's own functions, such as `view:emit` and `view:fail` | A part of `update`, or `open_pane` and `close` |
+| `zeno.exec`, `zeno.spawn`, `zeno.fs.read`, `write`, `stat`, `copy`, `open_list` and `open_lines`, `zeno.pane.call`, `zeno.ui.pick`, `input` and `confirm` | The request of that name |
+| `zeno.list` | `items` |
+| `zeno.log` | A line on stderr |
+| `zeno.after`, tasks, `zeno.json`, `zeno.fs.file` and `parent` | Your own language |
+| `zeno.store` | A field, or a file of your own |
+| Panes, tabs, windows, messages, canvases, ports and the rest of `zeno` | The `zeno` command, or the API for a program that follows events (`zeno docs api`) |
+
 ## Test it
 
 A program reads lines and writes lines, so a test needs no Zeno. Feed it the ones that you want it to
@@ -347,7 +378,7 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
 - **A line from the program may be 8 MiB long.** A longer one is dropped with an error. Lines from Zeno
   may be longer, when they answer a request for that much, so read them with something that has no limit.
 - **256 requests may wait for an answer.** The next is refused with `too_many`. Zeno does 8 `exec`, 8 file
-  or list reads and 8 questions at once, and the others wait their turn. A program may have 32 `spawn`
-  commands and 16 lists open, and one more is refused with `too_many`.
+  or list reads, 4 `copy` and 8 questions at once, and the others wait their turn. A program may have 32
+  `spawn` commands and 16 lists open, and one more is refused with `too_many`.
 - **1,000 inputs may wait for the program.** Past that new ones are dropped until it has caught up, and
   the pane says so.

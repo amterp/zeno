@@ -42,6 +42,10 @@ pub enum Work {
     Exec(Box<Exec>),
     Spawn(Box<Spawn>),
     File(FileCall),
+    Copy {
+        files: Vec<FileRef>,
+        directory: FileRef,
+    },
     OpenList {
         file: FileRef,
         of: FileList,
@@ -97,6 +101,7 @@ pub(crate) fn read(
         "exec" => exec,
         "spawn" => spawn,
         "read" | "write" | "stat" => file_call,
+        "copy" => copy,
         "open_list" | "open_lines" => open_list,
         "read_list" => read_list,
         _ => return None,
@@ -342,6 +347,14 @@ fn file_call(kind: &str, parts: &mut Parts<'_>, _: &Asker) -> Result<Work, Strin
         }
         _ => FileCall::Stat { file },
     }))
+}
+
+fn copy(_: &str, parts: &mut Parts<'_>, _: &Asker) -> Result<Work, String> {
+    let files = parts.must("files", many(file))?;
+    if files.is_empty() {
+        return Err("`files` is empty, and there is nothing to copy".to_string());
+    }
+    Ok(Work::Copy { files, directory: parts.must("directory", file)? })
 }
 
 fn open_list(kind: &str, parts: &mut Parts<'_>, _: &Asker) -> Result<Work, String> {

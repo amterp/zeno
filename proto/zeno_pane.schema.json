@@ -894,6 +894,17 @@
         },
         {
           "type": "object",
+          "description": "Copies files and folders into a directory, each from and to any machine. The result has `files`, where each is now. After a failure it has those that arrived.",
+          "properties": {
+            "type": {"const": "copy"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "files": {"type": "array", "items": {"$ref": "#/$defs/File"}, "minItems": 1},
+            "directory": {"$ref": "#/$defs/File"}
+          },
+          "required": ["type", "id", "files", "directory"]
+        },
+        {
+          "type": "object",
           "description": "Has Zeno read a directory, and keep it up to date where it can. The answer says that it began, and `list_changed` that there is more.",
           "properties": {
             "type": {"const": "open_list"},

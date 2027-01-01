@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value as Json, json};
 use zeno_core::plugin_prompt::PluginAsks;
-use zeno_lua::host::{ExecResult, FileAnswer, IoFailure, PaneAnswer, SpawnExit};
+use zeno_lua::host::{ExecResult, FileAnswer, FilesCopied, IoFailure, PaneAnswer, SpawnExit};
 use zeno_lua::prompt::{Accepted, Asks};
 use zeno_rows::{JsonMap, Page};
 use zeno_verbs::{Detail, Ending, Outcome, Reason};
@@ -23,6 +23,13 @@ struct Wrong {
     error: String,
 }
 
+impl Wrong {
+    fn of(failure: IoFailure) -> Wrong {
+        let IoFailure { reason, error } = failure.worded();
+        Wrong { reason: Some(reason.to_string()), error: error.unwrap_or_default() }
+    }
+}
+
 impl Reply {
     pub fn done(result: JsonMap) -> Reply {
         Reply { result: Some(result), wrong: None }
@@ -35,8 +42,7 @@ impl Reply {
     }
 
     pub fn of_failure(failure: IoFailure) -> Reply {
-        let IoFailure { reason, error } = failure.worded();
-        Reply::failed(reason, error.unwrap_or_default())
+        Reply { result: None, wrong: Some(Wrong::of(failure)) }
     }
 
     fn ran(result: JsonMap, error: Option<String>) -> Reply {
@@ -95,6 +101,13 @@ impl Reply {
             }
         }
         Reply::done(result)
+    }
+
+    /// A copy that failed says which files arrived before that.
+    pub fn of_copy(copied: FilesCopied) -> Reply {
+        let FilesCopied { files, failure } = copied;
+        let result = JsonMap::from_iter([("files".to_string(), json!(files))]);
+        Reply { result: Some(result), wrong: failure.map(Wrong::of) }
     }
 
     pub fn of_page(page: Result<Page, String>) -> Reply {

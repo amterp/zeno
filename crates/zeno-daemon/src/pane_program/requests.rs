@@ -29,6 +29,7 @@ use crate::work::{self, Program};
 /// How many pieces of work of each kind are done at once for one pane. Others wait their turn.
 const MOST_EXECS: usize = 8;
 const MOST_FILE_CALLS: usize = 8;
+const MOST_COPIES: usize = 4;
 const MOST_VERBS: usize = 32;
 const MOST_QUESTIONS: usize = prompt::MOST_WAITING;
 /// How many commands and lists may be open. One more is refused, since these may never end.
@@ -70,6 +71,9 @@ struct Begun {
 /// Dropping one ends the work as far as that can be done.
 enum Doing {
     Exec {
+        _ticket: work::Ticket,
+    },
+    Copy {
         _ticket: work::Ticket,
     },
     /// A call on a file, or a read of a list that is not for the screen.
@@ -282,6 +286,7 @@ impl Requests {
             Work::File(_) | Work::ReadList { .. } => {
                 count(|work| matches!(work, Doing::File { .. })) < MOST_FILE_CALLS && is_read
             }
+            Work::Copy { .. } => count(|work| matches!(work, Doing::Copy { .. })) < MOST_COPIES,
             Work::OpenPane(_) | Work::Call { latest: false, .. } => {
                 count(|work| matches!(work, Doing::Verb)) < MOST_VERBS
             }
@@ -314,6 +319,10 @@ impl Requests {
         Ok(Some(match work {
             Work::Exec(exec) => self.exec(&shared, number, *exec),
             Work::File(call) => self.file(&shared, number, call),
+            Work::Copy { files, directory } => {
+                let copied = self.ends(number, Reply::of_copy);
+                Doing::Copy { _ticket: shared.work.copy(&self.run, files, directory, copied) }
+            }
             Work::ReadList { list, asked, is_for_screen, reloads } => {
                 self.read_list(number, list, asked, is_for_screen, reloads)?
             }

@@ -1,6 +1,6 @@
 //! One run of a pane's program.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::AsRawFd as _;
 use std::process::{ChildStderr, ChildStdin, ChildStdout, ExitStatus, Stdio};
@@ -48,7 +48,7 @@ pub(super) struct Process {
 }
 
 /// Starts the program, or says why it cannot be.
-pub(super) fn start(code: &ProgramCode, machine: &Machine) -> Result<Process, String> {
+pub(super) fn start(code: &ProgramCode, pane: &str, machine: &Machine) -> Result<Process, String> {
     let mut argv = code.file.command.clone();
     if let Some(beside) = argv[0].strip_prefix("./") {
         let Some(directory) = &code.directory else {
@@ -61,13 +61,13 @@ pub(super) fn start(code: &ProgramCode, machine: &Machine) -> Result<Process, St
         argv[0] = directory.join(beside).to_string_lossy().into_owned();
     }
     let environment = code.programs.environment().ok_or("The daemon is stopping")?;
-    let none = BTreeMap::new();
+    let own = code.programs.names_zeno(pane);
     let home = Some(machine.home.as_str()).filter(|home| !home.is_empty());
-    let mut command = programs::command(&argv, home, &none, &environment);
+    let mut command = programs::command(&argv, home, &own, &environment);
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let started = clock::machine_now();
     let child = command.spawn().map_err(|error| {
-        let why = programs::launch_error(&error, &argv, home, &none, &environment);
+        let why = programs::launch_error(&error, &argv, home, &own, &environment);
         format!("On {}: {why}", machine.name)
     })?;
     let mut group = Group::new(child);

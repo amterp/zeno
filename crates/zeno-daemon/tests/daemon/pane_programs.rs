@@ -29,6 +29,7 @@ use crate::workspace;
 /// that it starts is in `$1/child`.
 const COUNTER: &str = r#"
 dir=$1
+printf '%s %s\n' "$ZENO_PANE" "$ZENO_DAEMON_SOCKET" > "$dir/zeno"
 sleep 600 < /dev/null > /dev/null 2>&1 &
 echo $! > "$dir/child"
 show() {
@@ -103,6 +104,8 @@ impl Counter {
         pushed(&mut control, vec![plugin_in(&directory)], &Value::Null);
         make_counter(&mut control);
         until_text(&mut control, NAME, "pressed 0");
+        let named = format!("{NAME} {}\n", daemon.socket_path().display());
+        assert_eq!(written(&directory.join("zeno")), named, "its own `zeno` finds the pane");
         Counter { control, input: Input::connect(daemon.socket_path()), directory }
     }
 
@@ -308,6 +311,22 @@ fn a_program_has_zeno_run_commands_and_read_and_write_files() {
     assert_eq!((&stat["kind"], &stat["size_bytes"]), (&json!("file"), &json!(3)));
     assert_eq!(counter.result(8), json!({ "exists": false }));
     assert_eq!(counter.answer(9)["reason"], "not_found");
+
+    let copies = |id: u64, files: &[&str]| {
+        let files: Vec<Value> = files.iter().map(|name| counter.file(name)).collect();
+        json!({ "type": "copy", "id": id, "files": files, "directory": counter.file("notes") })
+    };
+    let copies = [copies(10, &["counter", "notes/fig"]), copies(11, &["counter", "no-such-fruit"])];
+    counter.say(&copies);
+    let done = counter.result(10);
+    let arrived = [&done["files"][0]["path"], &done["files"][1]["path"]];
+    let there = |name: &str| counter.file(&format!("notes/{name}"))["path"].take();
+    assert_eq!(arrived, [&there("counter"), &there("fig 2")], "{done}");
+    let fig = std::fs::read_to_string(counter.directory.join("notes/fig 2"));
+    assert_eq!(fig.unwrap(), "fig");
+    let failed = counter.answer(11);
+    assert_eq!(failed["ok"], false, "{failed}");
+    assert!(failed["result"]["files"].is_array() && failed["error"].is_string(), "{failed}");
 }
 
 /// The program here reads nothing while it starts a command that prints far more than a pipe holds.

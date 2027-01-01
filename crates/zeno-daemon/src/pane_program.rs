@@ -1,7 +1,7 @@
 //! The programs that power panes (`docs/cli/pane-programs.md`): one process for each open pane, on
 //! a thread that starts it, writes to it, reads it and starts it again when it ends.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::{self, Debug};
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd as _;
@@ -23,6 +23,7 @@ use crate::clock;
 use crate::pane_view::{Code, Sink as _, ViewHandle};
 use crate::programs::{Environment, wait_pipes};
 use crate::session::Shared;
+use crate::spawn;
 
 mod lines;
 mod requests;
@@ -94,6 +95,15 @@ impl PanePrograms {
 
     fn environment(&self) -> Option<Arc<Environment>> {
         Some(self.shared.upgrade()?.plugins.login().environment())
+    }
+
+    /// What has a `zeno` that the program of `pane` runs speak to this daemon about that pane.
+    fn names_zeno(&self, pane: &str) -> BTreeMap<String, String> {
+        let socket =
+            self.shared.upgrade().map(|shared| shared.lock().socket_path().display().to_string());
+        let socket = socket.map(|socket| (spawn::DAEMON_SOCKET.to_string(), socket));
+        let pane = (spawn::PANE_NAME.to_string(), pane.to_string());
+        socket.into_iter().chain([pane]).collect()
     }
 
     fn machine(&self) -> Machine {
@@ -313,7 +323,7 @@ impl Keeper {
 
     fn start(&self, between: &Between) -> Result<Run<'_>, String> {
         let machine = self.code.programs.machine();
-        let process = run::start(&self.code, &machine)?;
+        let process = run::start(&self.code, &self.pane, &machine)?;
         let mail = Arc::clone(&self.mail);
         let wake = Wake(Arc::new(move || {
             let mut told = mail.told();
