@@ -249,6 +249,21 @@ const REMEMBERS: &str = "zeno.on('pane.opened', function(ev)
 /// A pane with no harness - a shell, a canvas, a pane whose agent exited - has no `can`, in a
 /// test as in a daemon, so a plugin that reads it unguarded fails its test rather than only live.
 #[test]
+fn a_test_can_give_a_pane_with_no_directory() {
+    passes(
+        "zeno.on('pane.opened', function(ev)
+           zeno.emit('test', 'opened', { directory = zeno.pane(ev.pane).directory })
+         end)",
+        "t.case('no shell', function()
+           t.pane{ directory = '' }
+           t.pane{}
+           t.eq(t.emitted()[1].value.directory, '')
+           t.eq(t.emitted()[2].value.directory, '/home/test/project')
+         end)",
+    );
+}
+
+#[test]
 fn a_pane_without_a_harness_has_no_can() {
     passes(
         "zeno.watch_panes({ 'pane.harness' }, {}, function(pane)
