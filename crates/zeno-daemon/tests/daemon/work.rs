@@ -196,7 +196,10 @@ impl Machines {
         Machines::start_with(&[], &[])
     }
 
-    fn start_with(near_environment: &[(&str, &str)], far_environment: &[(&str, &str)]) -> Machines {
+    pub(crate) fn start_with(
+        near_environment: &[(&str, &str)],
+        far_environment: &[(&str, &str)],
+    ) -> Machines {
         let machines = Machines::connect(near_environment, far_environment);
         let ssh = &machines.ssh;
         for (daemon, other) in

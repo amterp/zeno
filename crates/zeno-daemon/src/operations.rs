@@ -319,6 +319,19 @@ mod tests {
         assert_eq!(store.carried_out("lookout", "a", NOW + RETENTION_MS), None);
     }
 
+    /// Two tries at once would each settle the record, and the one refused could erase what the
+    /// other made.
+    #[test]
+    fn an_operation_sent_on_is_sent_by_one_caller_at_a_time() {
+        let mut store = store();
+        assert_eq!(store.send("lookout", "a", 1, "far", NOW), Begun::New);
+        assert_eq!(store.send("lookout", "a", 1, "far", NOW), Begun::UnderWay);
+        store.uncertain("lookout", "a");
+        assert_eq!(store.begin("lookout", "a", 1, NOW), Begun::Uncertain);
+        assert_eq!(store.send("lookout", "a", 1, "far", NOW), Begun::SentTo("far".to_string()));
+        assert_eq!(store.send("lookout", "a", 1, "far", NOW), Begun::UnderWay);
+    }
+
     #[test]
     fn a_fingerprint_is_fnv_1a() {
         assert_eq!(fingerprint(b""), 0xcbf2_9ce4_8422_2325);

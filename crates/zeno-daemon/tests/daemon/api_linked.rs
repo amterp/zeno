@@ -639,7 +639,8 @@ fn a_link_catching_up_reopens_the_helpers_after_two_parent_reopens() {
 /// and then the link is cut before anything comes back, the first time only.
 struct CutAfterCarriedNewPane {
     cut: AtomicBool,
-    pane_name: &'static str,
+    /// The pane to wait for before the cut, or `None` to lose the request with the link.
+    pane_name: Option<&'static str>,
 }
 
 impl zeno_harness::Pump for CutAfterCarriedNewPane {
@@ -677,6 +678,9 @@ impl zeno_harness::Pump for CutAfterCarriedNewPane {
             let cut_now = carries_a_new_pane && !self.cut.swap(true, Ordering::SeqCst);
             if cut_now {
                 cutting.store(true, Ordering::SeqCst);
+                if self.pane_name.is_none() {
+                    break;
+                }
             }
             if send(&mut upstream, &frame).is_err() {
                 break;
@@ -692,9 +696,9 @@ impl zeno_harness::Pump for CutAfterCarriedNewPane {
                             .snapshot()
                             .panes
                             .iter()
-                            .any(|pane| pane.name.as_deref() == Some(self.pane_name))
+                            .any(|pane| pane.name.as_deref() == self.pane_name)
                     },
-                    || format!("far daemon never created pane {}", self.pane_name),
+                    || format!("far daemon never created pane {:?}", self.pane_name),
                 );
                 break;
             }
@@ -714,7 +718,10 @@ fn a_link_dropped_mid_request_answers_unknown_and_a_retry_makes_nothing_twice() 
     let relay = zeno_harness::Relay::start(
         far.root(),
         far.socket_path(),
-        Arc::new(CutAfterCarriedNewPane { cut: AtomicBool::new(false), pane_name: "lost-answer" }),
+        Arc::new(CutAfterCarriedNewPane {
+            cut: AtomicBool::new(false),
+            pane_name: Some("lost-answer"),
+        }),
     );
     let mut client = near.api();
     client.subscribe(&[api::Topic::Panes]);
@@ -760,7 +767,10 @@ fn a_typed_pane_whose_answer_was_lost_is_asked_for_where_it_was_first_sent() {
     let relay = zeno_harness::Relay::start(
         far.root(),
         far.socket_path(),
-        Arc::new(CutAfterCarriedNewPane { cut: AtomicBool::new(false), pane_name: "lost-typed" }),
+        Arc::new(CutAfterCarriedNewPane {
+            cut: AtomicBool::new(false),
+            pane_name: Some("lost-typed"),
+        }),
     );
     let mut control = near.connect();
     make(&mut control, create("first", in_new_tab("t1")));
@@ -792,6 +802,8 @@ fn a_typed_pane_whose_answer_was_lost_is_asked_for_where_it_was_first_sent() {
             r#type: Some("user.moves".to_string()),
             args_json: serde_json::json!({ "file": file }).to_string(),
             name: "lost-typed".to_string(),
+            // Enough that two readings of one request seldom hold them in the same order.
+            env: (0..8).map(|n| (format!("NUMBER_{n}"), n.to_string())).collect(),
             ..api::NewPane::default()
         })
     };
@@ -822,6 +834,52 @@ fn a_typed_pane_whose_answer_was_lost_is_asked_for_where_it_was_first_sent() {
         named.map(|pane| pane.pane).collect::<Vec<_>>()
     };
     assert_eq!((named(&near), named(&far)), (Vec::new(), vec![made(&again).pane]));
+}
+
+/// A refusal of a repeat says that no pane was made, so the program may put the cause right and
+/// ask under the same id, as after any refusal.
+#[test]
+fn an_open_refused_when_it_is_asked_for_again_can_be_put_right_under_the_same_id() {
+    let (near, far) = (daemon(), daemon());
+    let far_machine = identity(&far);
+    let relay = zeno_harness::Relay::start(
+        far.root(),
+        far.socket_path(),
+        Arc::new(CutAfterCarriedNewPane { cut: AtomicBool::new(false), pane_name: None }),
+    );
+    let (newer, older) = (
+        "return { content = 'shell', args = { file = 'file',
+            note = { type = 'string', optional = true } } }",
+        "return { content = 'shell', args = { file = 'file' } }",
+    );
+    for (daemon, text) in [(&near, newer), (&far, older)] {
+        let types = with_types(&[("noted", text), ("read", "return { content = 'shell' }")]);
+        pushed(&mut daemon.connect(), types, &serde_json::Value::Null);
+        make_of_type(&mut daemon.connect(), "read", "user.read");
+    }
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes]);
+    let mut near_log = following(&near);
+    let _holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
+
+    let file = serde_json::json!({ "daemon": far_machine, "path": "/tmp/notes" });
+    let open = |arguments: serde_json::Value| {
+        new_pane(api::NewPane {
+            operation: "put-right".to_string(),
+            r#type: Some("user.noted".to_string()),
+            args_json: arguments.to_string(),
+            ..api::NewPane::default()
+        })
+    };
+    let with_note = || open(serde_json::json!({ "file": file, "note": "hello" }));
+    let lost = client.ask(with_note());
+    assert_eq!(lost.outcome(), api::Outcome::Unknown, "{:?}", lost.answer);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
+    let refused = client.ask(with_note());
+    assert_eq!(refused.outcome(), api::Outcome::Refused, "{:?}", refused.answer);
+    let put_right = client.ask(open(serde_json::json!({ "file": file })));
+    assert_eq!(put_right.outcome(), api::Outcome::Done, "{:?}", put_right.answer);
 }
 
 /// A pane request carried to the far daemon reaches it under the near daemon's name, so the far
