@@ -1014,12 +1014,15 @@ fn a_key_waits_while_the_page_says_that_it_loads() {
 #[test]
 fn a_list_that_is_gone_holds_up_no_input() {
     let mut run = at_the_first_of_many();
-    run.presses("end");
-    run.presses("enter");
+    for chord in ["end", "enter", "enter"] {
+        run.presses(chord);
+    }
     let ask = run.hears().pop().unwrap();
     let instead = json!({ "type": "input", "id": "fruit", "field": "draft" });
     run.says(json!({ "type": "update", "handled": ask["seq"], "pieces": [instead] }));
-    assert_eq!(run.hears()[0]["type"], "key");
+    let heard = run.hears();
+    let told: Vec<_> = heard.iter().map(|told| &told["type"]).collect();
+    assert_eq!(told, ["key"], "the second was not for the input either");
     run.presses("p");
     assert_eq!(run.hears()[0]["fields"]["draft"], "p");
 }

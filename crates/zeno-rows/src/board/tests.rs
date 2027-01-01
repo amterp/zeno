@@ -216,10 +216,10 @@ fn a_filter_that_hides_the_selected_item_selects_its_neighbor() {
 #[test]
 fn a_list_that_loads_again_moves_from_where_it_was() {
     let list = lines(100);
-    let loading = Shown {
+    let loading = |total: usize| Shown {
         asked: Asked::default(),
         state: State::Loading,
-        page: Page::default(),
+        page: Page { total, ..Page::default() },
         generation: 0,
     };
     let wheel = || RowsInput::Wheel { piece: "lines".into(), rows: 10 };
@@ -230,7 +230,8 @@ fn a_list_that_loads_again_moves_from_where_it_was() {
         vec![key("end"), key("up")],
         vec![wheel()],
     ];
-    for inputs in moves {
+    let both = |inputs: Vec<RowsInput>| [(inputs.clone(), 0), (inputs, 100)];
+    for (inputs, total) in moves.into_iter().flat_map(both) {
         let mut fields = map(json!({ "selected": 50 }));
         let mut ready = board(vec![Piece::List(selecting("lines", &list))], &mut fields);
         for input in inputs.clone() {
@@ -249,7 +250,7 @@ fn a_list_that_loads_again_moves_from_where_it_was() {
         board.settle(&mut fields);
         assert_eq!((&fields["selected"], board.is_moving()), (&json!(50), false));
 
-        *slow.shown.lock().unwrap() = Arc::new(loading.clone());
+        *slow.shown.lock().unwrap() = Arc::new(loading(total));
         board.settle(&mut fields);
         for input in inputs.clone() {
             board.input(input, &Bindings::default(), &mut fields).unwrap();
