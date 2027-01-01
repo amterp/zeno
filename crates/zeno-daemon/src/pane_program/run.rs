@@ -301,6 +301,7 @@ impl<'a> Run<'a> {
                 if self.written == self.writing.len() {
                     self.writing.clear();
                     self.written = 0;
+                    self.driver.line_is_written();
                 }
                 if std::mem::take(&mut self.is_silent) {
                     self.driver.draw_again();

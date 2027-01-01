@@ -247,8 +247,13 @@ impl Board {
         matches!(self.focused(), Some(Piece::Input(_)))
     }
 
+    /// Whether a list or an input has this id.
+    pub fn has(&self, id: &str) -> bool {
+        self.pieces.iter().any(|piece| piece.id() == Some(id))
+    }
+
     pub fn set_focus(&mut self, id: &str) -> Result<(), String> {
-        if !self.pieces.iter().any(|piece| piece.id() == Some(id)) {
+        if !self.has(id) {
             return Err(format!("there is no list or input `{id}`"));
         }
         self.give_keys(id);

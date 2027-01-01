@@ -56,7 +56,7 @@ impl KeptInputs {
 
     /// Whether an input that comes now has to be added to those that wait.
     pub fn is_waiting(&self) -> bool {
-        self.first.is_some()
+        self.first.is_some() || !self.later.is_empty()
     }
 
     pub fn add(&mut self, came: Came) {
@@ -68,9 +68,11 @@ impl KeptInputs {
     /// that the person has left.
     #[must_use]
     pub fn end_a_long_wait(&mut self, now: Duration, is_key: bool) -> bool {
-        let Some((_, first)) = &self.first else { return false };
-        let is_long = now.saturating_sub(first.at) >= MOST_WAIT;
-        if !(is_key && is_long) && self.later.len() + 1 < MOST_KEPT {
+        let first = self.first.as_ref().map(|(_, came)| came);
+        let Some(oldest) = first.or(self.later.front()) else { return false };
+        let is_long = now.saturating_sub(oldest.at) >= MOST_WAIT;
+        let count = usize::from(first.is_some()) + self.later.len();
+        if !(is_key && is_long) && count < MOST_KEPT {
             return false;
         }
         let first = self.first.take().map(|(_, came)| came);
@@ -82,9 +84,17 @@ impl KeptInputs {
 
     /// Drops what came after the first when the code has given the keys to something else since,
     /// which it was not meant for. Files stay, as they were dropped on what was under the pointer.
+    /// The first is dropped too when it is the Return or Escape of an input that is gone.
     pub fn see_where_keys_go(&mut self, board: &Board) {
         if !self.is_waiting() {
             return;
+        }
+        let is_gone = |(outcome, _): &mut (Outcome, Came)| match outcome {
+            Outcome::Submit { id, .. } | Outcome::Cancel { id } => !board.has(id),
+            _ => false,
+        };
+        if let Some((_, came)) = self.first.take_if(is_gone) {
+            came.queued.dropped();
         }
         let keys_go_to = keys_go_to(board);
         if self.keys_went_to == keys_go_to {
@@ -103,14 +113,13 @@ impl KeptInputs {
     /// The first, once the lists are where it waited for them to be.
     pub fn take_first(&mut self) -> Option<(Outcome, Queued)> {
         let (outcome, came) = self.first.take()?;
-        // So that it counts as done. It is, whatever became of those sent with it.
-        let _ = came.queued.input();
+        came.queued.done();
         Some((outcome, came.queued))
     }
 
     /// The next of those after it, unless one waits again.
     pub fn take_next(&mut self) -> Option<Came> {
-        if self.is_waiting() { None } else { self.later.pop_front() }
+        if self.first.is_some() { None } else { self.later.pop_front() }
     }
 
     /// Lets go of them all, since the code comes to no more.

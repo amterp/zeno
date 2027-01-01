@@ -11,7 +11,7 @@ use zeno_lua::command::ParamType;
 use zeno_lua::declaration::{Declaration, check_message};
 use zeno_lua::host::{Clock, IoFailure, OutputStream, SpawnBatch};
 use zeno_lua::kept_inputs::{Came, KeptInputs};
-use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Place, Queued, Told, Update};
+use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Queued, Told, Update};
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
     Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MemoryList,
@@ -24,7 +24,7 @@ use crate::read::Unknown;
 use crate::reply::Reply;
 use crate::request::{Asker, Request, Work};
 use crate::under_way::{MOST_WAITING, UnderWay};
-use crate::waiting::{Changed, ToProgram, Waiting, size_json};
+use crate::waiting::{Changed, Held, ToProgram, Waiting, size_json};
 
 /// Has the driver looked at again, since somebody asked a list of the program's for items. It may
 /// be called from any thread, and neither waits nor calls the driver.
@@ -132,6 +132,8 @@ pub struct Driver {
     told_keys: VecDeque<ToldKey>,
     handled_key: Option<HandledKey>,
     kept_inputs: KeptInputs,
+    /// The input that the last line is about, until all of it is written.
+    on_its_way: Option<Held>,
     /// What is wrong with one of those, found as it was done.
     wrong_input: Option<String>,
     wrong_frame: Option<String>,
@@ -226,6 +228,7 @@ impl Driver {
             calls: BTreeMap::new(),
             under_way: UnderWay::default(),
             kept_inputs: KeptInputs::default(),
+            on_its_way: None,
             wrong_input: None,
             wrong_frame: None,
             news: Update::default(),
@@ -253,15 +256,26 @@ impl Driver {
                 {
                     board.drop_moves();
                 }
-                return self.input(Came { queued, at });
+                let came = Came { queued, at };
+                if self.kept_inputs.is_waiting() {
+                    self.kept_inputs.add(came);
+                    return Ok(());
+                }
+                return self.input(came);
             }
             Told::Key { chord, came, place } => {
                 if let Some(name) = self.program.keys.get(&chord).cloned() {
-                    self.waiting.push(ToProgram::Key { name, chord, came, place });
+                    self.waiting.push(ToProgram::Key {
+                        name,
+                        chord,
+                        came,
+                        held: Held::Place(place),
+                    });
                 }
             }
             Told::Drop { files, place } => {
-                let drop = ToProgram::Drop { files, list: None, item: None, place };
+                let drop =
+                    ToProgram::Drop { files, list: None, item: None, held: Held::Place(place) };
                 self.waiting.push(drop);
             }
             Told::Resized(size) => {
@@ -323,10 +337,6 @@ impl Driver {
     /// Does what an input asks. One that the program is told of waits while a list moves, so that
     /// Down and then Return act on one row, and those after it wait in turn.
     fn input(&mut self, came: Came) -> Result<(), String> {
-        if self.kept_inputs.is_waiting() {
-            self.kept_inputs.add(came);
-            return Ok(());
-        }
         let Some(input) = came.queued.input().cloned() else { return Ok(()) };
         let mut outcome = Outcome::Ignored;
         let mut waits = false;
@@ -351,6 +361,7 @@ impl Driver {
     }
 
     fn tell_of_input(&mut self, outcome: Outcome, queued: Queued) {
+        let came = queued.came();
         match outcome {
             Outcome::Ignored => queued.ignored(),
             Outcome::Done => {
@@ -360,30 +371,28 @@ impl Driver {
                 }
             }
             Outcome::Run { chord } => {
-                let came = queued.came();
                 if let Some(name) = self.program.keys.get(&chord).cloned() {
-                    self.waiting.push(ToProgram::Key {
-                        name,
-                        chord,
-                        came,
-                        place: Place::holding(queued),
-                    });
+                    self.waiting.push(ToProgram::Key { name, chord, came, held: Held::of(queued) });
                 }
             }
             Outcome::Submit { id, text } => {
-                self.waiting.push(ToProgram::Submit { input: id, text, queued });
+                self.waiting.push(ToProgram::Submit {
+                    input: id,
+                    text,
+                    came,
+                    held: Held::of(queued),
+                });
             }
             Outcome::Cancel { id } => {
-                self.waiting.push(ToProgram::InputCanceled { input: id, queued });
+                self.waiting.push(ToProgram::InputCanceled {
+                    input: id,
+                    came,
+                    held: Held::of(queued),
+                });
             }
             Outcome::Drop(Dropped { files, list, item }) => {
                 let item = item.map(|item| item.key());
-                self.waiting.push(ToProgram::Drop {
-                    files,
-                    list,
-                    item,
-                    place: Place::holding(queued),
-                });
+                self.waiting.push(ToProgram::Drop { files, list, item, held: Held::of(queued) });
             }
         }
     }
@@ -471,7 +480,9 @@ impl Driver {
         }
         let seq = self.seq + 1;
         let message = if let Some(message) = self.waiting.pop() {
-            self.left(&message, seq)
+            let written = self.left(&message, seq);
+            self.on_its_way = message.into_held();
+            written
         } else {
             let mut asked = self.state.sources.iter().filter_map(|(name, source)| match source {
                 Source::Asked(list) => list.next_ask(seq, name),
@@ -485,13 +496,19 @@ impl Driver {
         Some(message.to_string())
     }
 
+    /// The program can read all of the last [`Driver::next_line`].
+    pub fn line_is_written(&mut self) {
+        if let Some(held) = self.on_its_way.take() {
+            held.finish();
+        }
+    }
+
     /// Remembers what a message told the program.
     fn left(&mut self, message: &ToProgram, seq: u64) -> Json {
         let came = match message {
-            ToProgram::Key { came, .. } => Some(*came),
-            ToProgram::Submit { queued, .. } | ToProgram::InputCanceled { queued, .. } => {
-                Some(queued.came())
-            }
+            ToProgram::Key { came, .. }
+            | ToProgram::Submit { came, .. }
+            | ToProgram::InputCanceled { came, .. } => Some(*came),
             _ => None,
         };
         if let Some(came) = came {

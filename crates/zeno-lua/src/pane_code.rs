@@ -253,11 +253,18 @@ impl Queued {
         matches!(self.input, RowsInput::Drop(_))
     }
 
-    /// It is not done yet, and [`Queued::input`] gives it again later.
-    pub(crate) fn waits(&self) {
+    /// The code has come to it and has not done it yet. [`Queued::done`] says when it has.
+    pub fn waits(&self) {
         let mut state = self.sent.state();
-        state.ended = Ended::Unread;
-        state.left += 1;
+        if matches!(state.ended, Ended::Done | Ended::Unread) {
+            state.ended = Ended::Unread;
+            state.left += 1;
+        }
+    }
+
+    /// It waited, and is done, whatever became of those sent with it.
+    pub fn done(&self) {
+        let _ = self.input();
     }
 
     /// It waited, and is not done.

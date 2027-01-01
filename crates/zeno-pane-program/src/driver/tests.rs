@@ -103,9 +103,12 @@ impl Run {
 
     /// Everything that the program has to read now.
     fn hears(&mut self) -> Vec<Json> {
-        std::iter::from_fn(|| self.driver.next_line())
-            .map(|line| serde_json::from_str(&line).expect("a line is JSON"))
-            .collect()
+        let next = || {
+            let line = self.driver.next_line()?;
+            self.driver.line_is_written();
+            Some(serde_json::from_str(&line).expect("a line is JSON"))
+        };
+        std::iter::from_fn(next).collect()
     }
 
     fn says(&mut self, message: Json) {
@@ -1202,6 +1205,9 @@ fn a_key_that_never_leaves_for_the_program_is_not_done() {
     let ask = run.hears().pop().unwrap();
     run.says(page(&ask, 982));
     let at_once = run.sends(enter());
+    let is_key = |line: String| line.contains(r#""type":"key""#);
+    assert!(std::iter::from_fn(|| run.driver.next_line()).any(is_key));
+    assert_eq!(*waited.lock().unwrap(), None, "the pipe to the program may be full");
     run.driver.end("the program stopped");
     let ends = (*waited.lock().unwrap(), *at_once.lock().unwrap());
     assert_eq!(ends, (Some(Ended::Unread), Some(Ended::Unread)));
