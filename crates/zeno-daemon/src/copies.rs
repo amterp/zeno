@@ -579,6 +579,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_folder_is_not_copied_into_itself_or_a_folder_inside_it() {
+        let refused = |sources: &[&str], target| {
+            Copy::checked(asked("c1", sources, Some(target))).err().map(|why| match why {
+                Failure::Failed(why) => why,
+                other => panic!("{other:?}"),
+            })
+        };
+        let into = |path| Target::Into(place(path));
+        let words = Some("tree cannot be copied into itself".to_string());
+        assert_eq!(refused(&["/a/tree"], into("/a/tree")), words);
+        assert_eq!(refused(&["/a/tree/"], into("/a/tree/deep/er")), words);
+        assert_eq!(refused(&["/a/one", "/a/tree"], into("/a/tree")), words);
+        assert_eq!(refused(&["/a/tree"], Target::Replacing(place("/a/tree/one"))), words);
+
+        assert_eq!(refused(&["/a/tree"], into("/a")), None);
+        assert_eq!(refused(&["/a/tree"], into("/a/tree-2")), None);
+        assert_eq!(refused(&["/a/tree"], Target::Replacing(place("/a/tree"))), None);
+        let there = proto::CopyPlace { machine: "devenv".into(), ..place("/a/tree") };
+        assert_eq!(refused(&["/a/tree"], Target::Into(there)), None);
+    }
+
     fn state(began: Instant) -> (State, Arc<Watch>) {
         let copies = Copies::default();
         let copy = Copy::checked(asked("c1", &["/from/a.txt"], Some(Target::Into(place("/to")))));
