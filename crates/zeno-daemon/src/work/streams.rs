@@ -1150,7 +1150,10 @@ pub(super) mod tests {
     /// Code that types a filter asks faster than a slow link carries.
     #[test]
     fn of_the_asks_that_wait_only_the_last_is_kept_at_both_ends() {
-        let ask = |number| WorkListAsk { number, reload: number == 0, ..WorkListAsk::default() };
+        let ask = |number| {
+            let is_look = number == 0;
+            WorkListAsk { number, reload: is_look, on_clock: is_look, ..WorkListAsk::default() }
+        };
         let asks = [1, 2, 0, 3, 4].map(ask);
         let (near, mut far) = UnixStream::pair().unwrap();
         let near = end(near, terms(true, LONG_BYTES));
@@ -1168,7 +1171,7 @@ pub(super) mod tests {
         else {
             panic!("something else was sent");
         };
-        assert_eq!((sent.number, sent.reload), (4, true));
+        assert_eq!((sent.number, sent.reload, sent.on_clock), (4, true, true));
 
         for frame in asks.map(Frame::ListAsk).into_iter().chain([Frame::End(WorkEnd {})]) {
             connection::send(&mut far, &WorkFrame { stream: 1, frame: Some(frame) }).unwrap();
@@ -1180,7 +1183,7 @@ pub(super) mod tests {
         let Next::Heard(Heard::ListAsk(heard)) = list.next(Some(soon()), &Cancel::default()) else {
             panic!("no ask was heard");
         };
-        assert_eq!((heard.number, heard.reload), (4, true));
+        assert_eq!((heard.number, heard.reload, heard.on_clock), (4, true, true));
         assert!(matches!(list.next(Some(soon()), &Cancel::default()), Next::Heard(Heard::End)));
     }
 
