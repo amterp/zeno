@@ -133,7 +133,7 @@ impl Input {
     }
 
     /// Reads what the daemon says of the input, until it ends its side. A daemon that has handed
-    /// its panes over does, and reads on until this hangs up too.
+    /// its panes over does, perhaps part way through a message, and reads on until this hangs up too.
     fn hear_written(&mut self, on_written: OnWritten) -> std::io::Result<()> {
         let answers = Arc::clone(&self.answers);
         let open = Arc::clone(&self.open);
@@ -143,12 +143,7 @@ impl Input {
         let writer_ended = self.writer_ended.take();
         let mut stream = self.socket.try_clone()?;
         std::thread::Builder::new().name("zeno-daemon-input-receipts".into()).spawn(move || {
-            let ended = loop {
-                let written = match connection::receive::<proto::InputWritten>(&mut stream) {
-                    Ok(Some(written)) => written,
-                    Ok(None) => break true,
-                    Err(_) => break false,
-                };
+            while let Ok(Some(written)) = connection::receive::<proto::InputWritten>(&mut stream) {
                 if let Some(answer) = written.send_answer {
                     let waiting = poison::lock(&answers, "input answers")
                         .as_mut()
@@ -159,25 +154,17 @@ impl Input {
                 } else {
                     on_written(written);
                 }
-            };
+            }
             poison::lock(&answers, "input answers").take();
-            let was_open = open.swap(false, Ordering::Relaxed);
-            let finishes = was_open && ended;
-            if finishes {
+            if open.swap(false, Ordering::Relaxed) {
                 finishing.store(true, Ordering::Relaxed);
                 poison::lock(&events, "daemon.input.events").take();
-            } else {
-                hang_up(&stream);
-            }
-            if was_open {
                 on_closed();
-            }
-            if finishes {
                 if let Some(writer_ended) = writer_ended {
                     let _ = writer_ended.recv_timeout(LAST_WRITES);
                 }
-                hang_up(&stream);
             }
+            hang_up(&stream);
         })?;
         Ok(())
     }
