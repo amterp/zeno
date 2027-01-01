@@ -298,7 +298,10 @@ impl Driver {
                 outcome = board.input(input, &bindings, fields)?;
                 let is_told = matches!(
                     outcome,
-                    Outcome::Run { .. } | Outcome::Submit { .. } | Outcome::Cancel { .. }
+                    Outcome::Run { .. }
+                        | Outcome::Submit { .. }
+                        | Outcome::Cancel { .. }
+                        | Outcome::Drop(_)
                 );
                 waits = is_told && board.is_moving();
             }
@@ -453,7 +456,10 @@ impl Driver {
                 let call = self.calls.iter().find(|(_, (call, _))| call == id);
                 call_seq = call.map(|(seq, _)| *seq);
             }
-            ToProgram::Key { .. } | ToProgram::Submit { .. } | ToProgram::InputCanceled { .. } => {
+            ToProgram::Key { .. }
+            | ToProgram::Submit { .. }
+            | ToProgram::InputCanceled { .. }
+            | ToProgram::Drop { .. } => {
                 self.under_way.did(seq);
             }
             ToProgram::Answer { id, .. } => self.under_way.told(*id),

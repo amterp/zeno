@@ -219,7 +219,7 @@ the few that it needs, and the program answers with a `page`:
 
 Messages come in the order things happened. A `changed` for a list that moved comes before the key that
 was pressed after it, so your copy of the fields is right for each key. When a list with `asks` needs a
-`page` to know where a move ends, the `key`, `submit` or `input_canceled` after the move waits for that
+`page` to know where a move ends, the `key`, `submit`, `input_canceled` or `drop` after the move waits for that
 page. A `call` or a `resize` does not wait, so it may come before such a key. When your `update` gives
 the keys to another piece meanwhile, the first of them still comes, and what was pressed after it is
 dropped.
