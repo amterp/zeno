@@ -624,6 +624,7 @@ Since Lua API 0.14, a file in a plugin's `panes/` defines a type of pane (`docs/
 are there to be required. A person's own types go in the `panes/` beside `config.toml` and are named
 `user.<file>`. In `zeno.pane.new`, `view:open_pane` and `t.open_type` a dot in front stands for the plugin that asks:
 `type = ".viewer"` is `files.viewer` in the plugin `files`. A plugin with a type needs no `init.lua`.
+`zeno docs pane-type-guide` builds a file browser step by step, for somebody writing a first type.
 
 **A `.toml` in place of the `.lua` has a program power the type**, in any language (`zeno docs pane-programs`).
 Zeno reads what the type declares from that file and runs nothing to do so. A type has a file of one

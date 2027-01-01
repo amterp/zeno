@@ -24,8 +24,9 @@ Supports Antigravity, Claude Code, Codex and OpenCode.
 - **Sessions that outlive the app.** Quit Zeno or lose your SSH connection, and your agents keep
   running.
 - **A CLI your agents can drive.** They can open panes, start helper agents, and message each other.
-- **Yours to reshape.** Change the shortcuts and themes, or script Zeno in
-  [Lua](docs/cli/plugins.md).
+- **Yours to reshape.** Change the shortcuts and themes, script Zeno in
+  [Lua](docs/cli/plugins.md), or [build a pane of your own](docs/cli/pane-type-guide.md), as the
+  file browser is built.
 
 ## Install
 

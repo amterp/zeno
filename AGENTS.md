@@ -173,7 +173,10 @@ decides when an agent's context is compacted and when it is told to compact itse
 machine or another. The app pushes the user's `init.lua` and `panes/`, the `plugins/` beside `config.toml`, the installed packages'
 plugins and the `[plugins]` settings to every daemon it attaches, which keeps the last push under
 `<socket>.plugins/code/` (`docs/lua-plugins.md`, section 10.2). `zeno plugin check` and `zeno plugin test` run a
-plugin with no daemon. `zeno docs plugins` includes the Lua API reference for the running build.
+plugin with no daemon. `zeno docs plugins` includes the Lua API reference for the running build. A plugin's
+`panes/` defines types of pane (`docs/pane-types.md`). The file browser and viewer are the built-in plugin `files`,
+which uses only what any plugin may. Outside the list of built-in plugins, no code in the daemon or the app knows its
+name.
 
 ## Driving Zeno
 
