@@ -137,7 +137,8 @@ after the point, such as `1500.0`, still is.
 **Who is affected:** scripts, plugins and API clients that run a plugin's action with such a number.
 The action is refused, and the message names the argument.
 
-**What to do:** round the number, or give the time as a person types it, such as `"2s"`.
+**What to do:** give a whole number that is not negative, or the text a person would type: `"2s"` for
+a `duration`, `"17:15"` for a `time`.
 
 ### A linked machine from before this release shares nothing until it is upgraded
 
