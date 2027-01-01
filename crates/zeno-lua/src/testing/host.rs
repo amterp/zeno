@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
+use zeno_api::pane_request::Request as PaneTypeAsked;
 use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::{FileKind, FileRef, numbered_parts};
 use zeno_core::input::{Chord, check_key_count};
@@ -13,10 +14,10 @@ use zeno_rows::{Item, ListSource};
 use zeno_verbs::asked::{self, Bindings, Change, Effect, Standing};
 use zeno_verbs::{Ending, Reason, Rules, UseId, lines};
 
-use super::FixtureWorld;
 use super::fixtures::Tag;
 use super::io::{Execs, Files, MACHINES, Processes, SpawnFixtureEvent};
 use super::lists::Lists;
+use super::{FixturePane, FixtureWorld};
 use crate::crew::StateId;
 use crate::host::{
     Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap,
@@ -869,8 +870,25 @@ impl Host for RecordingHost {
         rows.read(asked.rows.as_ref())
     }
 
-    fn describe_pane(&self, pane: &str) -> Result<Json, Reason> {
-        Ok(self.typed(pane)?.described(pane))
+    fn read_pane_type(&self, asked: &PaneTypeAsked) -> Result<Json, Reason> {
+        match asked {
+            PaneTypeAsked::Describe(asked) => Ok(self.typed(&asked.pane)?.described(&asked.pane)),
+            PaneTypeAsked::Get(asked) => self.typed(&asked.pane)?.read(asked.field.as_deref()),
+            PaneTypeAsked::Items(asked) => self.typed(&asked.pane)?.items(asked),
+            _ => Err(Reason::Cannot),
+        }
+    }
+
+    fn read_pane_type_at_once(&self, asked: &PaneTypeAsked) -> Option<Result<Json, Reason>> {
+        let pane = match asked {
+            PaneTypeAsked::Describe(asked) => &asked.pane,
+            PaneTypeAsked::Get(asked) => &asked.pane,
+            PaneTypeAsked::Items(asked) => &asked.pane,
+            _ => return None,
+        };
+        let is_far = |fixture: &FixturePane| fixture.id == *pane && !fixture.owned;
+        let is_far = self.recorded().world.panes.iter().any(is_far);
+        (!is_far).then(|| self.read_pane_type(asked))
     }
 
     fn call_latest(&self, call: crate::host::LatestCall) -> Result<(), Reason> {
@@ -879,14 +897,6 @@ impl Host for RecordingHost {
         }
         self.recorded().latest_calls.push(call);
         Ok(())
-    }
-
-    fn pane_fields(&self, pane: &str, field: Option<&str>) -> Result<Json, Reason> {
-        self.typed(pane)?.read(field)
-    }
-
-    fn pane_items(&self, asked: zeno_api::ListPaneItems) -> Result<Json, Reason> {
-        self.typed(&asked.pane)?.items(&asked)
     }
 
     fn history(&self, asked: &crate::host::HistoryAsked) -> Result<zeno_api::Page, Reason> {

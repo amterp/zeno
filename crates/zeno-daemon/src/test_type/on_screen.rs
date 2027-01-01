@@ -48,6 +48,10 @@ impl ListSource for Overheard {
         let _ = self.told.send(is_on_screen);
     }
 
+    fn pages_at_once(&self) -> bool {
+        self.list.pages_at_once()
+    }
+
     fn page(&self, asked: Asked, done: Paged) -> Ticket {
         self.list.page(asked, done)
     }

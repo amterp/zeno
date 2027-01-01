@@ -1497,7 +1497,8 @@ no failure. Their reasons are `no_pane`, `invalid` for a field the type does not
 the result does not fit the plugin's memory, `unreachable` and `peer_too_old`.
 `zeno.pane.items(pane, list, opts)` reads the items of a list in a pane of rows in the same way, but
 waits up to 5 seconds for the list, which may come from another machine. It is `invalid` when the pane
-has no such list.
+has no such list. In a pane type these three wait, as `zeno.pane.read` does, unless this daemon holds
+the answer ([`lua-plugins.md`](lua-plugins.md) says when it does).
 
 `zeno.canvas.reload(pane)`, `zeno.canvas.back(pane)`, `zeno.canvas.forward(pane)` and
 `zeno.open_url(url)` are no verbs either. Each asks the attached window once, is never retried, and

@@ -13,6 +13,7 @@ use mlua::debug::Debug as LuaDebug;
 use mlua::{
     Function, HookTriggers, IntoLuaMulti, Lua, MultiValue, Table, Thread, Value, Variadic, VmState,
 };
+use zeno_api::pane_request::Request as PaneTypeAsked;
 use zeno_core::diagnostics::LogLevel;
 use zeno_core::diagnostics::poison;
 use zeno_core::diagnostics::sink::RECORD_KEYS;
@@ -3391,6 +3392,23 @@ fn ask_host<T: Send + 'static>(
     Ok((Value::Boolean(true), Value::Nil))
 }
 
+/// Reads a pane's type, its fields or its lists. Any of a pane's functions may read what this daemon
+/// holds, and only one that may wait reads the rest.
+fn read_pane_type(
+    lua: &Lua,
+    shared: &Arc<Shared>,
+    what: &str,
+    asked: PaneTypeAsked,
+) -> mlua::Result<(Value, Value)> {
+    if shared.pane().is_some()
+        && let Some(read) = shared.env.host().read_pane_type_at_once(&asked)
+    {
+        return read_json(lua, shared, read);
+    }
+    let ask = move |host: &dyn Host| host.read_pane_type(&asked);
+    ask_host(lua, shared, what, ask, read_json)
+}
+
 /// What a call returns that a reason stopped.
 fn stopped_by(lua: &Lua, reason: zeno_verbs::Reason) -> mlua::Result<(Value, Value)> {
     Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?)))
@@ -4537,7 +4555,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "describe_pane",
         located(lua, move |lua, pane: String| {
-            read_json(lua, &this, this.env.host().describe_pane(&pane))
+            let asked = zeno_api::DescribePane { pane, r#type: None };
+            read_pane_type(lua, &this, "zeno.pane.describe", PaneTypeAsked::Describe(asked))
         })?,
     )?;
 
@@ -4545,7 +4564,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "pane_fields",
         located(lua, move |lua, (pane, field): (String, Option<String>)| {
-            read_json(lua, &this, this.env.host().pane_fields(&pane, field.as_deref()))
+            let asked = zeno_api::GetPaneFields { pane, field };
+            read_pane_type(lua, &this, "zeno.pane.get", PaneTypeAsked::Get(asked))
         })?,
     )?;
 
@@ -4553,12 +4573,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set(
         "pane_items",
         located(lua, move |lua, (pane, list, opts): (String, Option<String>, Value)| {
-            let mut opts = Opts::new("zeno.pane.items", &opts)?;
+            let what = "zeno.pane.items";
+            let mut opts = Opts::new(what, &opts)?;
             let from = opts.whole("from")?.unwrap_or_default();
             let limit = opts.count("limit")?.unwrap_or_default();
             opts.done()?;
             let asked = zeno_api::ListPaneItems { pane, list, from, limit };
-            read_json(lua, &this, this.env.host().pane_items(asked))
+            read_pane_type(lua, &this, what, PaneTypeAsked::Items(asked))
         })?,
     )?;
 

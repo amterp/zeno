@@ -17,6 +17,7 @@ use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
 use crate::prompt::Prompt;
 use crate::store::{StoreError, Stored};
+use zeno_api::pane_request::Request as PaneTypeAsked;
 use zeno_core::file_ref::FileRef;
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode};
 use zeno_rows::ListSource;
@@ -91,22 +92,17 @@ pub trait Host: Send + Sync {
     fn read_pane(&self, _asked: &zeno_api::ReadPane) -> Result<PaneRead, Reason> {
         Err(Reason::NoPane)
     }
-    /// What the type of a pane declares, as the API's `PaneDescription`. The reason is `no_pane`
-    /// for a pane nobody knows, and `unreachable` or `peer_too_old` for one on another machine.
-    fn describe_pane(&self, _pane: &str) -> Result<Json, Reason> {
+    /// What the type of a pane declares, its fields, or items of a list in it, as the JSON of the
+    /// API's answer to `asked`. The reason is `no_pane` for a pane nobody knows, `unreachable` or
+    /// `peer_too_old` for one on another machine, `invalid` for a field or a list it does not have,
+    /// and `cannot` for a list that cannot be read.
+    fn read_pane_type(&self, _asked: &PaneTypeAsked) -> Result<Json, Reason> {
         Err(Reason::NoPane)
     }
-    /// The fields of a pane and its revision, as the API's `PaneFields`, or only `field`. The
-    /// reason is `invalid` for a field its type does not have, and otherwise those of
-    /// [`Host::describe_pane`].
-    fn pane_fields(&self, _pane: &str, _field: Option<&str>) -> Result<Json, Reason> {
-        Err(Reason::NoPane)
-    }
-    /// Items of a list in a pane, as the API's `PaneItems`. The reason is `invalid` when there is no
-    /// such list, `cannot` for one that cannot be read, and otherwise those of
-    /// [`Host::describe_pane`].
-    fn pane_items(&self, _asked: zeno_api::ListPaneItems) -> Result<Json, Reason> {
-        Err(Reason::NoPane)
+    /// The same when this daemon holds the answer, and None when it may have to wait for a disk or
+    /// for another machine.
+    fn read_pane_type_at_once(&self, asked: &PaneTypeAsked) -> Option<Result<Json, Reason>> {
+        Some(self.read_pane_type(asked))
     }
     /// Has what is pressed in these panes, whose code makes way for what their plugin loads next,
     /// wait for the code that is started then.

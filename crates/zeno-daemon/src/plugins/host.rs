@@ -324,14 +324,19 @@ impl Host for DaemonHost {
         aside(|| crate::verbs::pane_text::read(&shared, asked))
     }
 
-    fn describe_pane(&self, pane: &str) -> Result<serde_json::Value, zeno_verbs::Reason> {
-        let asked = zeno_api::DescribePane { pane: pane.to_string(), r#type: None };
-        match self.read_pane_type(&Asked::Describe(asked))? {
-            Detail::PaneDescription(described) => {
-                Ok(zeno_api::json::message_json("zeno.api.PaneDescription", &described))
-            }
-            _ => Err(zeno_verbs::Reason::Cannot),
-        }
+    fn read_pane_type(&self, asked: &Asked) -> Result<serde_json::Value, zeno_verbs::Reason> {
+        let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
+        type_read(aside(|| crate::verbs::pane_type::read(&shared, asked)))
+    }
+
+    fn read_pane_type_at_once(
+        &self,
+        asked: &Asked,
+    ) -> Option<Result<serde_json::Value, zeno_verbs::Reason>> {
+        let Some(shared) = self.shared.upgrade() else {
+            return Some(Err(zeno_verbs::Reason::Cannot));
+        };
+        crate::verbs::pane_type::read_at_once(&shared, asked).map(type_read)
     }
 
     fn clusters(&self) -> zeno_rows::Clusters {
@@ -352,33 +357,6 @@ impl Host for DaemonHost {
         let zeno_lua::host::LatestCall { pane, method, args, caller, through } = call;
         let call = crate::pane_view::Call { method, args, caller, through };
         crate::verbs::calling::latest(&shared, &pane, call)
-    }
-
-    fn pane_fields(
-        &self,
-        pane: &str,
-        field: Option<&str>,
-    ) -> Result<serde_json::Value, zeno_verbs::Reason> {
-        let field = field.map(str::to_string);
-        let asked = zeno_api::GetPaneFields { pane: pane.to_string(), field };
-        match self.read_pane_type(&Asked::Get(asked))? {
-            Detail::PaneFields(held) => {
-                Ok(zeno_api::json::message_json("zeno.api.PaneFields", &held))
-            }
-            _ => Err(zeno_verbs::Reason::Cannot),
-        }
-    }
-
-    fn pane_items(
-        &self,
-        asked: zeno_api::ListPaneItems,
-    ) -> Result<serde_json::Value, zeno_verbs::Reason> {
-        match self.read_pane_type(&Asked::Items(asked))? {
-            Detail::PaneItems(page) => {
-                Ok(zeno_api::json::message_json("zeno.api.PaneItems", &page))
-            }
-            _ => Err(zeno_verbs::Reason::Cannot),
-        }
     }
 
     fn history(
@@ -611,18 +589,28 @@ pub(crate) fn banner_answer(
     Some((plugin, told))
 }
 
-impl DaemonHost {
-    fn read_pane_type(&self, asked: &Asked) -> Result<Detail, zeno_verbs::Reason> {
-        let shared = self.shared.upgrade().ok_or(zeno_verbs::Reason::Cannot)?;
-        aside(|| crate::verbs::pane_type::read(&shared, asked)).map_err(|(reason, why)| {
+/// What a plugin gets of what was read of a pane's type.
+fn type_read(read: crate::verbs::pane_type::Read) -> Result<serde_json::Value, zeno_verbs::Reason> {
+    use zeno_api::json::message_json;
+
+    match read {
+        Ok(Detail::PaneDescription(described)) => {
+            Ok(message_json("zeno.api.PaneDescription", &described))
+        }
+        Ok(Detail::PaneFields(held)) => Ok(message_json("zeno.api.PaneFields", &held)),
+        Ok(Detail::PaneItems(page)) => Ok(message_json("zeno.api.PaneItems", &page)),
+        Ok(_) => Err(zeno_verbs::Reason::Cannot),
+        Err((reason, why)) => {
             log::info(
                 "plugin.pane_type_not_read",
                 fields! { "reason" => reason.as_str(), "why" => why },
             );
-            reason
-        })
+            Err(reason)
+        }
     }
+}
 
+impl DaemonHost {
     fn publish_record_or_event(
         &self,
         plugin: &PluginId,

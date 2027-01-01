@@ -81,6 +81,24 @@ pub(crate) fn read(shared: &Shared, asked: &Request) -> Read {
     crate::messages::read_pane_type(shared, &reaching.peer.name, asked.clone())
 }
 
+/// What [`read`] says when this daemon holds the answer. None when it may have to wait for a disk or
+/// for another machine.
+pub(crate) fn read_at_once(shared: &Shared, asked: &Request) -> Option<Read> {
+    let pane = pane_of(asked);
+    if !shared.lock().runs(pane) {
+        let is_far = shared.api.linked.holding(pane).is_some();
+        return (!is_far).then(|| Err((Reason::NoPane, format!("no pane {pane} is open"))));
+    }
+    if let Request::Items(asked) = asked {
+        let typed = shared.lock().typed(pane);
+        let list = typed.map(|typed| typed.list(asked.list.as_deref()));
+        if matches!(list, Some(Ok((_, source))) if !source.pages_at_once()) {
+            return None;
+        }
+    }
+    Some(read_here(shared, asked))
+}
+
 /// Answers a linked daemon's `PeerCall.read_type` from panes this daemon runs. Never forwards
 /// across links.
 pub(crate) fn read_for(shared: &Shared, asked: &peer_call::ReadType) -> peer_reply::Reply {

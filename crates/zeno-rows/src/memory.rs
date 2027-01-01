@@ -460,6 +460,10 @@ impl ListSource for MemoryList {
 
     fn reload(&self) {}
 
+    fn pages_at_once(&self) -> bool {
+        true
+    }
+
     fn page(&self, asked: Asked, done: Paged) -> Ticket {
         done(Ok(self.read(&asked)));
         Box::new(())

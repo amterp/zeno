@@ -732,7 +732,9 @@ A change of the plugin's settings loads it again, its panes too, unless its `ini
 **Only a load, a task or a method may wait.** These calls wait there, and raise in any other function of the
 type: `zeno.exec` without `on_exit`, `zeno.spawn` with `await = true`, a verb with `await = true`,
 `zeno.fs.read`, `write` and `stat`, a question of `zeno.ui`, and what asks the app or a group's log, such as
-`zeno.pane.read` and `zeno.canvas.screenshot`.
+`zeno.pane.read` and `zeno.canvas.screenshot`. `zeno.pane.describe`, `get` and `items` wait for a pane on another
+machine, and `items` also for a list of files or of a program. Of this daemon's own panes the rest is in its memory, so
+any function may read it: what the type declares, its fields, and the items of a `zeno.list`.
 
 ```lua
 keys = {

@@ -35,6 +35,11 @@ pub trait ListSource: Debug + Send + Sync {
     /// meanwhile, and once when it is shown again. It counts as shown until this is called.
     fn on_screen(&self, _is_on_screen: bool) {}
 
+    /// Whether [`ListSource::page`] has always answered by the time it returns.
+    fn pages_at_once(&self) -> bool {
+        false
+    }
+
     /// Reads items without changing what the screen asked for. `done` is called at most once, from
     /// any thread, and can be called before this returns.
     fn page(&self, asked: Asked, done: Paged) -> Ticket;

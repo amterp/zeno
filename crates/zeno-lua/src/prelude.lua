@@ -44,8 +44,8 @@ if raw.view then
       end
     end
   end
-  waiting(raw, { "forwards", "history", "read_canvas", "read_pane", "screenshot_canvas",
-    "screenshot_window", "scroll_canvas" })
+  waiting(raw, { "describe_pane", "forwards", "history", "pane_fields", "pane_items", "read_canvas",
+    "read_pane", "screenshot_canvas", "screenshot_window", "scroll_canvas" })
   waiting(raw.fs, { "copy", "read", "stat", "write" })
   waiting(raw.list_methods, { "items" })
 end
