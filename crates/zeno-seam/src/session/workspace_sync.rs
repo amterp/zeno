@@ -662,6 +662,14 @@ fn take_answer(
         }
         session.workspace.queue.settle_later();
     }
+    if taken
+        && let Owed::Change { change: WorkspaceChange::ForgetWindow(name), .. } = owed
+        && session.holding.holders().window(name).is_none()
+    {
+        // Whatever the answer's revision: a later workspace, heard first, may hold a new window
+        // of this name, and then `free_forgotten_names` cannot tell it from the forgotten one.
+        session.workspace.known.remove(name);
+    }
     if taken && let Some(sizes) = sizes_sent {
         // So that a pane put back to its old size while this was on its way reads as sized since.
         session.workspace.sizes_agreed = sizes;
