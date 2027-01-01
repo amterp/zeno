@@ -82,7 +82,9 @@ enum Doing {
     },
     /// A read that [`Requests::look`] answers.
     ScreenRead,
-    Verb,
+    Verb {
+        operation: String,
+    },
     Question {
         prompt: u64,
     },
@@ -288,7 +290,7 @@ impl Requests {
             }
             Work::Copy { .. } => count(|work| matches!(work, Doing::Copy { .. })) < MOST_COPIES,
             Work::OpenPane(_) | Work::Call { latest: false, .. } => {
-                count(|work| matches!(work, Doing::Verb)) < MOST_VERBS
+                count(|work| matches!(work, Doing::Verb { .. })) < MOST_VERBS
             }
             Work::Ask(_) => count(|work| matches!(work, Doing::Question { .. })) < MOST_QUESTIONS,
             Work::Call { latest: true, .. } | Work::Spawn(_) | Work::OpenList { .. } => true,
@@ -456,11 +458,9 @@ impl Requests {
             // Drawn here, so that the newest call to the pane can wait for it to open.
             *pane = Some(Minter::new(Mint::Drawn).pane().to_string());
         }
-        let calling = shared.plugins.verbs().call_for_program(
-            self.plugin.name.as_str(),
-            &verbs::fresh_operation(),
-            intent,
-        );
+        let operation = verbs::fresh_operation();
+        let verbs = shared.plugins.verbs();
+        let calling = verbs.call_for_program(self.plugin.name.as_str(), &operation, intent);
         if let Some(ending) = calling.called.ending {
             return Err(Reply::of_ending(ending));
         }
@@ -476,7 +476,7 @@ impl Requests {
         };
         let thread = std::thread::Builder::new().name("pane-program-verb".into()).spawn(hears);
         thread.map_err(|_| Reply::of_ending(unheard()))?;
-        Ok(Doing::Verb)
+        Ok(Doing::Verb { operation })
     }
 
     fn close_pane(&self) {
@@ -497,22 +497,35 @@ impl Requests {
 
     /// Ends a request that has its answer already, or closes the list that it opened.
     fn cancel(&mut self, driver: &mut Driver, id: u64) {
+        let cancelled = || Reply::of_failure(IoFailure::new("cancelled"));
         let read = self.lists.remove(&id).and_then(|list| list.screen?.waits);
         if let Some(read) = read.and_then(|number| self.begun.remove(&number)) {
-            driver.answer(read.id, Reply::of_failure(IoFailure::new("cancelled")));
+            driver.answer(read.id, cancelled());
         }
-        self.waiting.retain(|(waiting, _)| *waiting != id);
+        // The program may open another list under this number.
+        self.waiting.retain(|(waiting, work)| {
+            let reads_it = matches!(work, Work::ReadList { list, .. } if *list == id);
+            if reads_it {
+                driver.answer(*waiting, cancelled());
+            }
+            !reads_it && *waiting != id
+        });
         let gone: Vec<Begun> =
             self.begun.extract_if(.., |_, begun| begun.id == id).map(|(_, begun)| begun).collect();
-        self.withdraw(&gone);
+        self.take_back(&gone);
     }
 
-    /// Takes back the questions among these from the person.
-    fn withdraw(&self, gone: &[Begun]) {
+    /// Takes back the questions among these from the person, and the calls from other panes.
+    fn take_back(&self, gone: &[Begun]) {
         let Some(shared) = self.shared.upgrade() else { return };
         for begun in gone {
-            if let Doing::Question { prompt } = begun.work {
-                shared.lock().withdraw_question(prompt);
+            match &begun.work {
+                Doing::Question { prompt } => shared.lock().withdraw_question(*prompt),
+                Doing::Verb { operation } => {
+                    let verbs = shared.plugins.verbs();
+                    verbs.cancel_for_program(self.plugin.name.as_str(), operation);
+                }
+                _ => {}
             }
         }
     }
@@ -525,7 +538,7 @@ impl Requests {
         self.waiting.clear();
         self.lists.clear();
         let gone: Vec<Begun> = std::mem::take(&mut self.begun).into_values().collect();
-        self.withdraw(&gone);
+        self.take_back(&gone);
     }
 }
 

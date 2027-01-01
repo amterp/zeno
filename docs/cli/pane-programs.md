@@ -278,6 +278,9 @@ Give each request an `id`. The `answer` repeats it, with the parts that the same
 before you `read` the same file. Calls of methods are the exception: they are sent in the order you ask,
 but for one with `"latest": true`, which waits for no other.
 
+**What has not ended when the pane closes is canceled**, calls of other panes included. Wait for the
+answer to one that matters before you send `close`.
+
 **These work on any machine Zeno is attached to**, when they are given a file that is there. A program
 that opens a file itself sees its own machine's disk. A `file` in a message is
 `{"daemon": ..., "path": ...}`, and `machine.daemon` in `open` makes one for the pane's own machine. The
@@ -381,8 +384,9 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
   under `[plugins]` changes.
 - **A line from the program may be 8 MiB long.** A longer one is dropped with an error. Lines from Zeno
   may be longer, when they answer a request for that much, so read them with something that has no limit.
-- **256 requests may wait for an answer.** The next is refused with `too_many`. Zeno does 8 `exec`, 8 file
-  or list reads, 4 `copy` and 8 questions at once, and the others wait their turn. A program may have 32
-  `spawn` commands and 16 lists open, and one more is refused with `too_many`.
+- **256 requests may wait for an answer.** The next is refused with `too_many`. Zeno does 8 `exec`, 8
+  requests for files or lists, 4 `copy`, 32 `call` or `open_pane` and 8 questions at once, and the others
+  wait their turn. The `read_list` for the screen of each open list comes on top of the 8. A program may
+  have 32 `spawn` commands and 16 lists open, and one more is refused with `too_many`.
 - **1,000 inputs may wait for the program.** Past that new ones are dropped until it has caught up, and
   the pane says so.
