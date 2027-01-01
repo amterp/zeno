@@ -308,7 +308,7 @@ final class LoopbackServer {
 ///
 /// Other tests can hold the main actor for longer than `within`. What is waited for often needs
 /// the main actor too, as each step of a page's load does, so time in which nothing ran there is
-/// no reason to give up. Twenty times `within` is the end of it however few asks there were.
+/// no reason to give up.
 @MainActor
 func eventually(
   _ what: String, within: Duration = .seconds(15), _ ready: @MainActor () async -> Bool
@@ -320,7 +320,7 @@ func eventually(
     // Read before asking, so that only an ask made after the deadline can time out.
     let waited = ContinuousClock.now - started
     if await ready() { return }
-    if waited >= within * 20 || (waited >= within && asksLeft <= 0) { break }
+    if waited >= within && asksLeft <= 0 { break }
     asksLeft -= 1
     try await Task.sleep(for: interval)
   }
