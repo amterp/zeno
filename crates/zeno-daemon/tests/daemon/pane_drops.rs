@@ -1,13 +1,16 @@
 //! Files dropped on a pane whose type takes them (`docs/pane-types.md`, section 13).
 
 use proto::Outcome;
+use proto::input_event::{self, Input as Event};
 use proto::pane_request::{self, Create};
 use proto::session_request::{self, Request as S};
 use serde_json::Value;
+use zeno_core::input::Key;
+use zeno_harness::Input;
 use zeno_harness::requests::session;
 
 use crate::api_linked::identity;
-use crate::lua_types::{make_of_type, with_types};
+use crate::lua_types::{make_of_type, press_in_rows, with_types};
 use crate::pane_types::{Listening, TYPES};
 use crate::persistence::record;
 use crate::pushed_plugins::{init_lua, pushed};
@@ -132,4 +135,77 @@ fn a_shell_takes_files_for_as_long_as_its_type_is_there() {
 
     pushed(&mut control, vec![init_lua("")], &Value::Null);
     gone(&mut control);
+}
+
+/// More items than the pane has rows. One that is selected has a line above the list.
+const ITEMS: &str = "local ui = require('zeno.ui')
+    return { content = 'rows',
+      fields = { selected = { type = 'string', optional = true } },
+      open = function(view)
+        local items = {}
+        for at = 1, 50 do items[at] = { name = 'n' .. at } end
+        view.scratch.items = zeno.list({ key = 'name' })
+        view.scratch.items:append(items)
+      end,
+      draw = function(view) return {
+        view.fields.selected == 'n2' and ui.line({ { 'more' } }),
+        ui.list({ id = 'items', source = view.scratch.items, selected = 'selected',
+          row = function(item)
+            return { { item.name }, file = { daemon = 'd1', path = '/' .. item.name } }
+          end }),
+      } end,
+      keys = { f = function(view) view:fail('Said before.') end },
+      drop = function(view, files, target)
+        view:fail('took on ' .. (target and target.name or 'nothing'))
+      end }";
+
+fn with_items(daemon: &Daemon) -> Control {
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("items", ITEMS)]), &Value::Null);
+    make_of_type(&mut control, "items", "user.items");
+    until_text(&mut control, "items", "n1\nn2\nn3\n");
+    control
+}
+
+#[test]
+fn files_dropped_on_what_a_pane_says_go_to_no_item_behind_it() {
+    let daemon = daemon();
+    let mut control = with_items(&daemon);
+    press_in_rows(&mut Input::connect(daemon.socket_path()), "items", Key::KeyF, "f");
+    let shown = until_text(&mut control, "items", "Said before.");
+    let said_at = shown.lines().position(|row| row.contains("Said before.")).unwrap();
+    let cell = Some((u32::try_from(said_at).unwrap(), 0));
+    drop_on(&mut control, "items", "d9", "/a", cell, Outcome::Done);
+    until_text(&mut control, "items", "took on nothing");
+}
+
+#[test]
+fn a_pressed_row_keeps_its_file_while_the_click_moves_the_rows() {
+    let daemon = daemon();
+    let mut control = with_items(&daemon);
+    let mut input = Input::connect(daemon.socket_path());
+    let mut button = |action: proto::MouseAction| {
+        let mouse = input_event::Mouse {
+            action: action.into(),
+            button: proto::MouseButton::Left.into(),
+            // In the second row, where a cell is 16 pixels high.
+            y: 24.0,
+            ..input_event::Mouse::default()
+        };
+        input.send("items", Event::Mouse(mouse));
+    };
+    let second_row = |control: &mut Control| {
+        let asked = pane_request::FileAt { pane: "items".into(), row: 1 };
+        let said = expect(control, pane(pane_request::Request::FileAt(asked)), Outcome::Done);
+        match said.answer.detail {
+            Some(proto::answer::Detail::RowFile(said)) => said.file.map(|file| file.path),
+            other => panic!("a row's file was answered with {other:?}"),
+        }
+    };
+    button(proto::MouseAction::Press);
+    until_text(&mut control, "items", "more\nn1\nn2\n");
+    assert_eq!(second_row(&mut control).as_deref(), Some("/n2"));
+    button(proto::MouseAction::Release);
+    let is_drawn = || second_row(&mut control).as_deref() == Some("/n1");
+    until("the row to stand for what it shows again", is_drawn, ());
 }
