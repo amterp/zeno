@@ -395,3 +395,20 @@ pub fn expand_home(path: &str, home: &str) -> String {
         path.to_owned()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Error, ErrorKind};
+
+    use super::*;
+
+    #[test]
+    fn an_error_of_the_system_is_said_in_words_and_without_its_number() {
+        let said = |error: Error| IoFailure::from_error(&error).error.unwrap();
+        assert_eq!(said(Error::from_raw_os_error(libc::EACCES)), "Permission denied.");
+        assert_eq!(said(Error::from_raw_os_error(libc::ENOENT)), "No such file or directory.");
+        assert_eq!(said(Error::from_raw_os_error(libc::EISDIR)), "Is a directory.");
+        let named = "could not start `tool`: No such file or directory (os error 2)";
+        assert_eq!(said(Error::new(ErrorKind::NotFound, named)), named);
+    }
+}
