@@ -17,6 +17,7 @@ mod harness;
 mod left_running;
 mod lua;
 mod messaging;
+mod one_zeno;
 mod open_url;
 mod packages;
 mod plugins;
