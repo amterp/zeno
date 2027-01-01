@@ -588,7 +588,7 @@
             "seq": {"$ref": "#/$defs/Seq"},
             "reason": {
               "enum": ["closed", "restart"],
-              "description": "`closed` when the pane is, for good unless somebody reopens it. `restart` when the program starts again with its fields, as after an upgrade of Zeno."
+              "description": "`closed` only when the pane is, for good unless somebody reopens it. `restart` whenever the pane stays. The program starts again with its fields: at once, as after an upgrade of Zeno, or later, such as when a person has repaired its type's file or turned its plugin on again."
             }
           },
           "required": ["type", "seq", "reason"]

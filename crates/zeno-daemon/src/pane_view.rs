@@ -141,6 +141,8 @@ struct Held {
     fault: Option<Fault>,
     /// What the type told the person. Shown over a fault, which is there again once this goes.
     notice: Option<String>,
+    /// Whether the pane is gone, and no code is to follow.
+    is_closed: bool,
     /// Which start of the code may update the view.
     run: u64,
     code: Option<Arc<dyn Behavior>>,
@@ -274,6 +276,7 @@ impl View {
                 is_on_screen: of.is_on_screen,
                 fault: None,
                 notice: None,
+                is_closed: false,
                 run: 0,
                 code: None,
                 calls: OpenCalls::default(),
@@ -318,7 +321,7 @@ impl View {
     ) -> Result<(), String> {
         let run = {
             let mut held = self.held();
-            held.pause(matches!(code, Ok(Some(_))));
+            held.pause();
             // Before the code can say anything, which may be before its start returns.
             self.nothing_said(&mut held);
             held.run
@@ -342,7 +345,7 @@ impl View {
         if held.run != run {
             // Stopped or started again while this start was still under way.
             if let Ok(code) = started {
-                code.tell(Told::Closing { restarts: false });
+                code.tell(Told::Closing { restarts: !held.is_closed });
             }
             return Err("The type was stopped or started again meanwhile.".to_string());
         }
@@ -692,23 +695,25 @@ impl View {
         }
     }
 
-    /// Leaves the running code behind: nothing it sends from here on is applied, whether or not
-    /// it ever hears so.
-    pub(crate) fn stop(&self) {
-        self.held().stop(false);
+    /// The pane closes. This leaves the running code behind: nothing it sends from here on is
+    /// applied, whether or not it ever hears so.
+    pub(crate) fn close(&self) {
+        let mut held = self.held();
+        held.is_closed = true;
+        held.stop();
     }
 
-    /// Stops the running code, as [`View::stop`] does, for a start that is to follow. The type's
+    /// Stops the running code, as [`View::close`] does, for a start that is to follow. The type's
     /// keys wait for it.
     pub(crate) fn pause(&self) {
-        self.held().pause(true);
+        self.held().pause();
     }
 
     /// Pauses only code that runs: nothing is sure to start what is stopped or did not start.
     pub(crate) fn pause_running(&self) {
         let mut held = self.held();
         if held.code.is_some() {
-            held.pause(true);
+            held.pause();
         }
     }
 
@@ -1057,17 +1062,17 @@ impl Held {
         self.drawing.set_notice(said.map(|said| Notice { said, in_full }));
     }
 
-    fn pause(&mut self, restarts: bool) {
-        self.stop(restarts);
+    fn pause(&mut self) {
+        self.stop();
         self.waiting.get_or_insert_default();
     }
 
-    fn stop(&mut self, restarts: bool) {
+    fn stop(&mut self) {
         self.run += 1;
         self.latest.running = None;
         self.queue = Arc::default();
         if let Some(code) = self.code.take() {
-            code.tell(Told::Closing { restarts });
+            code.tell(Told::Closing { restarts: !self.is_closed });
         }
         let revision = self.history.revision();
         for answered in std::mem::take(&mut self.calls.waiting).into_values() {
@@ -1239,7 +1244,7 @@ mod tests {
         assert_eq!(last.iter().map(|(_, call)| call.clone()).collect::<Vec<_>>(), [shows(199)]);
 
         heard.view.call_latest(shows(200));
-        heard.view.stop();
+        heard.view.close();
         assert_eq!(told(), [], "it waits for the code to run again");
         assert_eq!(heard.ends(), [], "nobody is told how one ended");
     }
@@ -1285,8 +1290,35 @@ mod tests {
         heard.view.start(Ok(Some(Arc::new(code))), false).unwrap();
         let second = starts.recv().unwrap();
         assert!(!first.is_current() && second.is_current());
-        heard.view.stop();
+        heard.view.close();
         assert!(!second.is_current());
+    }
+
+    #[test]
+    fn code_whose_start_is_overtaken_hears_whether_the_pane_is_gone() {
+        type Overtakes = fn(&View);
+
+        #[derive(Debug)]
+        struct Overtaken {
+            by: Overtakes,
+            view: Arc<View>,
+            told: Sender<Told>,
+        }
+
+        impl Code for Overtaken {
+            fn start(&self, _pane: &str, _: ViewHandle) -> Result<Arc<dyn Behavior>, String> {
+                (self.by)(&self.view);
+                Ok(Arc::new(Overheard { started: channel().0, told: self.told.clone() }))
+            }
+        }
+
+        let cases: [(Overtakes, bool); 2] = [(View::pause, true), (View::close, false)];
+        for (by, restarts) in cases {
+            let (view, (told, hears)) = (view(None), channel());
+            let code = Overtaken { by, view: Arc::clone(&view), told };
+            assert!(view.start(Ok(Some(Arc::new(code))), false).is_err());
+            assert_eq!(hears.try_iter().collect::<Vec<_>>(), [Told::Closing { restarts }]);
+        }
     }
 
     #[test]
@@ -1294,7 +1326,7 @@ mod tests {
         let heard = Heard::start();
         let code = heard.started.recv().unwrap();
         let id = heard.call();
-        heard.view.stop();
+        heard.view.close();
         assert!(matches!(heard.ends()[..], [CallEnd::Unknown(_)]));
         assert!(!code.update(answer(id, CallEnd::Done(1.into()))), "it was left behind");
         assert_eq!(heard.ends(), []);

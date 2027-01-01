@@ -825,7 +825,8 @@ they fit together:
   message carries each field it set and the new value. A process's browser drives its viewer with it.
 - **Zeno asks for work with `open`, `key`, `submit`, `input_canceled`, `ask`, `call`, `cancel`, `drop`,
   `resize`, `shown` and `close`.** `close` has a `reason`, so that a program removes its temporary files when
-  the pane is closed, and not when Zeno is about to start it again. A process asks for `open_pane`, `call`,
+  the pane is closed, and not when the pane stays and the program is to start again. That may be later, once
+  a person has repaired the type's file or turned its plugin on. A process asks for `open_pane`, `call`,
   `close`, a question for the person, and the file and command calls of section 11, and gets an answer. That
   is how it works on another machine's files. A question is refused unless a key, a drop or an input that
   the person gave began it.

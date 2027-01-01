@@ -393,9 +393,12 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
   exits, each within 10 seconds of its start, the pane shows the error and waits for you: Enter starts it
   again.
 - **`close` is the last message, and two seconds later Zeno ends the process and whatever it started.** Its
-  `reason` is `closed` when the pane is closed, which is the time to remove temporary files or tell a
-  server. It is `restart` when Zeno is about to start the program again with its fields, as in an upgrade
-  of Zeno, so leave alone what the next run will use. A program that crashes gets no `close`.
+  `reason` is `closed` only when the pane is closed, which is the time to remove temporary files or tell a
+  server. It is `restart` whenever the pane stays. The program starts again with its fields, so leave alone
+  what the next run will use. That run begins at once, as in an upgrade of Zeno, or later, such as when you
+  have repaired the type's file or turned its plugin on again.
+- **Some runs end without a `close`.** A program that crashes gets none, and a pane that is closed while
+  its program is not running has nobody to tell.
 - **After an upgrade of Zeno the next run may start before the last one has ended**, for up to 2 seconds.
   Otherwise a pane never has two at once.
 - **Keep in fields what must outlast the process.** They may take 64 KiB in all, which `pane_fields_kib`

@@ -64,8 +64,9 @@ pub enum Told {
     /// Somebody asked for this call to be canceled. A caller that only stops waiting for its
     /// answer does not ask. The call still needs an answer.
     CancelCall { id: u64 },
-    /// Nothing the code sends from here on is used. The pane is closing, or this daemon is handing
-    /// it over. Code of the same type is to follow with the pane's fields when it `restarts`.
+    /// Nothing the code sends from here on is used. The pane closes, or else it `restarts`: it stays,
+    /// and the next code of its type has its fields. That follows at once, from the next daemon, or
+    /// when the type can run again, such as after a person has repaired its file.
     Closing { restarts: bool },
 }
 
