@@ -5,7 +5,7 @@ use zeno_api as api;
 use zeno_harness::new_pane;
 use zeno_harness::requests::machine_link;
 
-use crate::api_linked::{LogsOnFailure, identity, made};
+use crate::api_linked::{LogsOnFailure, identity, made, until_machine};
 use crate::lua_types::{make_of_type, with_types};
 use crate::machine_links::set;
 use crate::pane_types::Listening;
@@ -177,6 +177,33 @@ fn a_linked_machine_with_the_name_of_this_one_gets_the_panes_that_name_it() {
     }));
     assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
     assert!(holds(far, &made(&asked).pane));
+}
+
+/// What became of the first request is written down where it was made.
+#[test]
+fn a_pane_asked_for_again_is_answered_with_the_link_to_the_windows_daemon_down() {
+    let machines = Machines::start();
+    let (near, far) = (&machines.ssh.near, &machines.ssh.far);
+    let _logs = LogsOnFailure(&[near, far]);
+    let mut control = near.connect();
+    make(&mut control, create("first", in_new_tab("t1")));
+    put(&mut control, "window-1", &["t1"]);
+    let ask = |outcome: api::Outcome| {
+        let asked = far.api().ask(new_pane(api::NewPane {
+            operation: "once".into(),
+            tab: Some("first".into()),
+            ..api::NewPane::default()
+        }));
+        assert_eq!(asked.outcome(), outcome, "{:?}", asked.answer);
+        made(&asked).pane
+    };
+    let pane = ask(api::Outcome::Done);
+    let mut watching = far.api();
+    watching.subscribe(&[api::Topic::Machines]);
+    set(&mut control, Vec::new(), false);
+    let gone = api::SourceState::Unreachable;
+    until_machine(&[near, far], &mut watching, &machines.near_machine, gone);
+    assert_eq!(ask(api::Outcome::AlreadySo), pane);
 }
 
 #[test]
