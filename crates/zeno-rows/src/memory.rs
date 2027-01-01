@@ -338,7 +338,8 @@ fn item_bytes(item: &Item) -> usize {
     let holds = match item {
         Item::Given { value, .. } => fields_bytes(value),
         Item::Made(made) => {
-            let Made { key, row: Row { spans, right, file, link }, text, value } = &**made;
+            let Made { key, row, text, value } = &**made;
+            let Row { spans, left, right, cut: _, file, link } = row;
             let leads_to = |file: &Option<FileRef>, link: &Option<String>| {
                 file.as_ref().map_or(0, file_bytes) + link.as_ref().map_or(0, String::len)
             };
@@ -347,9 +348,10 @@ fn item_bytes(item: &Item) -> usize {
                 Key::Text(text) => text.len(),
                 Key::Number(_) => 0,
             };
-            let spans = spans.iter().chain(right).map(|Span { text, file, link, .. }| {
-                size_of::<Span>() + text.len() + leads_to(file, link)
-            });
+            let spans =
+                spans.iter().chain(left).chain(right).map(|Span { text, file, link, .. }| {
+                    size_of::<Span>() + text.len() + leads_to(file, link)
+                });
             let row = spans.sum::<usize>() + leads_to(file, link);
             let value = value.as_deref().map_or(0, fields_bytes);
             let text = text.as_ref().map_or(0, String::len);
@@ -523,12 +525,14 @@ mod tests {
         let span = Span { link: Some(long.clone()), file: Some(file.clone()), ..Span::default() };
         let row = Row {
             spans: vec![span.clone()],
+            left: vec![span.clone()],
             right: vec![span],
             file: Some(file),
             link: Some(long),
+            ..Row::default()
         };
         let item = Item::Made(Arc::new(Made { key: Key::Number(1), row, text: None, value: None }));
-        assert!(item_bytes(&item) > 6 * 1024, "{}", item_bytes(&item));
+        assert!(item_bytes(&item) > 8 * 1024, "{}", item_bytes(&item));
 
         let long = "x".repeat(1024);
         let file = FileRef {
