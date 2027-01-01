@@ -16,6 +16,12 @@ local function paths(pane)
   return { fields.root.path, fields.selected and fields.selected.path }
 end
 
+local function names(pane)
+  local names = {}
+  for _, row in ipairs(t.rows(pane)) do names[#names + 1] = row.text end
+  return names
+end
+
 local function shown()
   local files = {}
   for _, call in ipairs(t.latest_calls()) do
@@ -67,6 +73,14 @@ t.case("a file that is dropped in the directory it is in stays one file", functi
   t.drop(pane, { file("/work/a.txt") }, { row = 2 })
   reveal(pane, "/work/src/a.txt")
   t.eq(paths(pane)[1], "/work/src")
+end)
+
+t.case("a test may drop a file of this machine by its path alone", function()
+  t.file_fixture("/work/a.txt", "here\n")
+  local root = { daemon = "local", path = "/work" }
+  local pane = t.open_type(".browser", { args = { root = root } })
+  t.drop(pane, { "/work/./a.txt" })
+  t.eq(names(pane), { "/work", "a.txt" })
 end)
 
 t.case("Return opens a viewer beside the browser, which then follows the selection", function()

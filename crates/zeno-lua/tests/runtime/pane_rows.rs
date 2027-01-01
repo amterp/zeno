@@ -914,3 +914,23 @@ fn a_line_can_lose_its_beginning_rather_than_its_end() {
     );
     assert!(drawn("cut = 'middle'").contains("`cut` is"), "{}", drawn("cut = 'middle'"));
 }
+
+#[test]
+fn files_are_not_lost_in_silence_once_drop_is_off() {
+    let fails = "drop = function() error('boom', 0) end,";
+    let rows = Typed::new(&picker(fails, ""));
+    let on_rows = || {
+        let dropped = on_row(&rows.shown().frame, 1).expect("the item is there");
+        rows.input(RowsInput::Drop(dropped))
+    };
+    let shell = Typed::new(&format!("return {{ content = 'shell', {fails} }}"));
+    let on_shell = || {
+        shell.code.tell(Told::Drop { files: files(&["/one"]) });
+        shell.shown().notice.take()
+    };
+    for drop_files in [&on_rows as &dyn Fn() -> Option<String>, &on_shell] {
+        assert_eq!(drop_files().as_deref(), Some("boom"));
+        let said: Vec<_> = (0..6).map(|_| drop_files().unwrap_or_default()).collect();
+        assert!(said[5].contains("`drop` is off since it kept failing"), "{said:?}");
+    }
+}
