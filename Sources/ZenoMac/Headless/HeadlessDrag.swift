@@ -104,13 +104,14 @@ final class HeadlessDrag: NSObject, @preconcurrency NSDraggingInfo {
     guard let window else { return nil }
     let carried = Set(draggingPasteboard.types ?? [])
     var view = HeadlessPointer.view(at: window.convertPoint(fromScreen: point), in: window)
-    // WebKit answers for a web view itself, and takes a drag of any type.
-    while let candidate = view, !(candidate is WKWebView),
-      carried.isDisjoint(with: candidate.registeredDraggedTypes)
-    {
+    while let candidate = view {
+      // WebKit takes a drag of any type over a web view, and looks for its pasteboard by name in the
+      // Mac's own. Only a pane is Zeno's to take there.
+      if candidate is WKWebView { return carried.contains(PaneDrop.type) ? candidate : nil }
+      if !carried.isDisjoint(with: candidate.registeredDraggedTypes) { return candidate }
       view = candidate.superview
     }
-    return view
+    return nil
   }
 
   // MARK: What the view dropped on asks
@@ -171,8 +172,7 @@ private final class HeadlessDragboard: NSPasteboard {
     return item
   }
 
-  /// WebKit finds a pasteboard again by its name, and finds this one empty.
-  override var name: NSPasteboard.Name { .init("zeno.headless-drag") }
+  override var name: NSPasteboard.Name { .drag }
   override var changeCount: Int { 1 }
   override var pasteboardItems: [NSPasteboardItem]? { items }
   override var types: [PasteboardType]? { items.flatMap(\.types) }
