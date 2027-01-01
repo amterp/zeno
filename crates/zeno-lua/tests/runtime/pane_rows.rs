@@ -387,6 +387,55 @@ fn an_item_is_found_by_its_key() {
     assert_eq!(typed.press("d"), None, "the item is a copy");
 }
 
+/// A list that has its items five seconds after the pane opened, and keys that say what they act on.
+const SLOW: &str = "return { content = 'rows',
+  fields = { file = { type = 'string', optional = true }, said = { type = 'string', default = '' } },
+  open = function(view)
+    view.scratch.files = zeno.list({ key = 'path' })
+    zeno.after('5s', function()
+      view.scratch.files:set({ { path = 'a' }, { path = 'b' }, { path = 'c' } })
+    end)
+  end,
+  keys = {
+    enter = function(view) view.fields.said = view.fields.said .. tostring(view.fields.file) .. ';' end,
+    h = function(view) view.fields.said = view.fields.said .. 'up;' end,
+  },
+  draw = function(view)
+    return { require('zeno.ui').list({
+      id = 'files', source = view.scratch.files, selected = 'file',
+      row = function(file) return { { file.path } } end,
+    }) }
+  end }";
+
+#[test]
+fn a_key_after_a_move_waits_until_the_list_has_loaded() {
+    let mut typed = Typed::new(SLOW);
+    typed.press("h");
+    assert_eq!(typed.fields()["said"], "up;", "no move went before it");
+    for key in ["j", "enter", "j", "enter"] {
+        typed.press(key);
+    }
+    assert_eq!(typed.fields()["said"], "up;");
+    typed.bench.advance(Duration::from_secs(5));
+    assert_eq!(typed.fields()["said"], "up;b;c;");
+}
+
+#[test]
+fn a_key_gets_through_when_the_one_before_it_has_waited_long() {
+    let mut typed = Typed::new(SLOW);
+    typed.press("j");
+    typed.press("enter");
+    typed.bench.advance(Duration::from_millis(1_900));
+    typed.press("h");
+    assert_eq!(typed.fields()["said"], "");
+    typed.bench.advance(Duration::from_millis(100));
+    typed.press("h");
+    assert_eq!(typed.fields()["said"], "up;", "those that waited are dropped");
+    typed.bench.advance(Duration::from_secs(5));
+    assert_eq!(typed.fields()["said"], "up;");
+    assert_eq!(typed.fields()["file"], "a", "and so is the move");
+}
+
 #[test]
 fn a_list_gives_its_items_by_position() {
     let typed = Typed::new(

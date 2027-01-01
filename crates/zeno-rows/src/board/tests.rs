@@ -6,7 +6,7 @@ use zeno_core::input::Chord;
 use super::*;
 use crate::layout::{LaidRow, one_cell_each};
 use crate::memory::{ListOf, MemoryList, Room};
-use crate::source::{Paged, Ticket};
+use crate::source::{Page, Paged, Ticket};
 
 const SIZE: Size = Size { cols: 20, rows: 4 };
 
@@ -213,18 +213,69 @@ fn a_filter_that_hides_the_selected_item_selects_its_neighbor() {
     assert!(!fields.contains_key("selected"));
 }
 
-#[test]
-fn a_list_that_is_still_loading_leaves_its_field_alone() {
-    let files = Arc::new(MemoryList::new(
-        ListOf { key: Some("path".into()), ..ListOf::default() },
-        Room::default(),
-    ));
+/// A list by its items' `path` that has nothing yet, in a board where `b` is selected.
+fn loading() -> (Arc<MemoryList>, Board, JsonMap) {
+    let of = ListOf { key: Some("path".into()), ..ListOf::default() };
+    let files = Arc::new(MemoryList::new(of, Room::default()));
     let mut fields = map(json!({ "selected": "b" }));
-    let mut board = board(vec![Piece::List(selecting("files", &files))], &mut fields);
-    assert_eq!(fields["selected"], "b");
+    let board = board(vec![Piece::List(selecting("files", &files))], &mut fields);
+    (files, board, fields)
+}
+
+fn four() -> Vec<JsonMap> {
+    ["a", "b", "c", "d"].map(|path| map(json!({ "path": path }))).to_vec()
+}
+
+#[test]
+fn a_list_that_is_still_loading_leaves_its_field_alone_and_keeps_its_moves() {
+    let (files, mut board, mut fields) = loading();
     assert_eq!(screen(&mut board, &fields), ["Loading", "", "", ""]);
+    assert!(!board.is_moving());
+    for key in ["down", "down", "k"] {
+        press(&mut board, key, &mut fields);
+    }
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!("b"), true));
+
+    files.set(four()).unwrap();
+    board.settle(&mut fields);
+    assert_eq!((&fields["selected"], board.is_moving()), (&json!("c"), false));
+    board.settle(&mut fields);
+    assert_eq!(fields["selected"], "c");
+}
+
+#[test]
+fn a_move_that_waits_for_a_list_ends_when_the_type_selects_an_item() {
+    let (files, mut board, mut fields) = loading();
     press(&mut board, "down", &mut fields);
-    assert_eq!(fields["selected"], "b");
+    fields.insert("selected".into(), json!("a"));
+    board.settle(&mut fields);
+    assert!(!board.is_moving());
+    files.set(four()).unwrap();
+    board.settle(&mut fields);
+    assert_eq!(fields["selected"], "a");
+}
+
+#[test]
+fn a_move_that_waits_for_a_list_ends_when_the_list_fails() {
+    for state in [State::Failed("no".into()), State::NotConnected("devenv".into())] {
+        let list = lines(9);
+        let shown =
+            |state| Arc::new(Shown { state, page: Page::default(), ..(*list.shown()).clone() });
+        let slow =
+            Arc::new(Slow { shown: Mutex::new(shown(State::Loading)), list: Arc::clone(&list) });
+        let source: Arc<dyn ListSource> = Arc::clone(&slow) as _;
+        let pieces = vec![Piece::List(List { source, ..selecting("lines", &list) })];
+        let mut fields = map(json!({ "selected": 4 }));
+        let mut board = board(pieces, &mut fields);
+        press(&mut board, "down", &mut fields);
+        assert!(board.is_moving());
+        *slow.shown.lock().unwrap() = shown(state);
+        board.settle(&mut fields);
+        assert!(!board.is_moving());
+        slow.answer();
+        board.settle(&mut fields);
+        assert_eq!(fields["selected"], 4);
+    }
 }
 
 #[test]
