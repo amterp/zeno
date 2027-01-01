@@ -79,6 +79,22 @@ fn a_pane_opens_where_its_caller_its_type_or_its_files_say_whichever_daemon_is_a
     }
 }
 
+/// A caller that took "nowhere of its own" for an answer would make the pane in the wrong place,
+/// should the type be read a moment later.
+#[test]
+fn a_daemon_refuses_to_say_where_a_type_opens_that_it_cannot_make_a_pane_of() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let mut ask = |name: &str| {
+        let asked = proto::TypeOpensOn { r#type: name.into(), ..Default::default() };
+        control.ask(session(proto::session_request::Request::TypeOpensOn(asked))).answer
+    };
+    assert_eq!(ask("terminal").outcome(), proto::Outcome::Done);
+    let unknown = ask("user.none");
+    assert_eq!(unknown.outcome(), proto::Outcome::Refused, "{unknown:?}");
+    assert!(unknown.reason.contains("user.none"), "{}", unknown.reason);
+}
+
 /// Gives `daemon` the type `user.moves`, and waits until it opens on `machine`, or nowhere of its
 /// own for an empty one.
 fn says(daemon: &Daemon, text: &str, machine: &str) {
