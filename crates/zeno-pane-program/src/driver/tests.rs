@@ -102,6 +102,21 @@ impl Run {
         assert_eq!(self.driver.read(message.to_string().as_bytes()), Ok(Wants::Nothing));
     }
 
+    /// Answers an ask and those that come of it. Gives what else the program hears.
+    fn loads(&mut self, ask: &Json) -> Vec<Json> {
+        let mut ask = ask.clone();
+        let mut others = Vec::new();
+        for _ in 0..4 {
+            self.says(answer(&ask));
+            let (asks, rest): (Vec<_>, Vec<_>) =
+                self.hears().into_iter().partition(|told| told["type"] == "ask");
+            others.extend(rest);
+            let Some(next) = asks.into_iter().next_back() else { return others };
+            ask = next;
+        }
+        panic!("the list still asks: {ask}");
+    }
+
     fn says_wrong(&mut self, message: Json) -> String {
         self.driver.read(message.to_string().as_bytes()).expect_err("it is not valid")
     }
@@ -172,6 +187,22 @@ fn page(ask: &Json, from: usize) -> Json {
         "type": "page", "ask": ask["seq"], "total": 1000, "matching": 1000, "from": from,
         "items": keys.map(|key| item(format!("n{key}"))).collect::<Vec<_>>(),
     })
+}
+
+/// The page that an ask is for, of the same list.
+fn answer(ask: &Json) -> Json {
+    let count = usize::try_from(ask["count"].as_u64().unwrap()).unwrap();
+    let from = &ask["from"];
+    if let Some(key) = from["around"].as_str() {
+        let index: usize = key.trim_start_matches('n').parse().unwrap();
+        let mut around = page(ask, index.saturating_sub(count / 2));
+        around["at"] = json!({ "index": index, "exact": true });
+        around
+    } else if let Some(index) = from["index"].as_u64() {
+        page(ask, usize::try_from(index).unwrap())
+    } else {
+        page(ask, 1000 - count)
+    }
 }
 
 #[test]
@@ -970,7 +1001,7 @@ fn a_key_that_waits_does_not_go_to_a_piece_that_gets_the_keys_later() {
 
 #[test]
 fn a_key_waits_for_a_move_in_a_list_that_loads_again() {
-    for (moves, from, lands_on) in [("end", 982, "n999"), ("down", 0, "n1")] {
+    for (moves, lands_on) in [("end", "n999"), ("down", "n1")] {
         let mut run = at_the_first_of_many();
         run.driver.tell(Told::Focused).unwrap();
         let again = run.hears().pop().unwrap();
@@ -982,8 +1013,7 @@ fn a_key_waits_for_a_move_in_a_list_that_loads_again() {
         run.presses("enter");
         let heard = run.hears();
         assert!(heard.iter().all(|told| told["type"] == "ask"), "{moves}: {heard:?}");
-        run.says(page(heard.last().unwrap_or(&again), from));
-        let heard = run.hears();
+        let heard = run.loads(heard.last().unwrap_or(&again));
         assert_eq!(
             (&heard[0]["fields"]["selected"], &heard[1]["name"]),
             (&json!(lands_on), &json!("eat")),

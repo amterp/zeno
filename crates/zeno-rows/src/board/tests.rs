@@ -257,8 +257,11 @@ fn a_list_that_loads_again_moves_from_where_it_was() {
             board.settle(&mut fields);
         }
         assert_eq!((&fields["selected"], board.is_moving()), (&json!(50), true), "{inputs:?}");
-        slow.answer();
-        board.settle(&mut fields);
+        // Once for the item it was at, and once for the one that the moves end on.
+        for _ in 0..2 {
+            slow.answer();
+            board.settle(&mut fields);
+        }
         assert_eq!((&fields["selected"], board.is_moving()), (&lands_on, false), "{inputs:?}");
     }
 }
