@@ -21,7 +21,10 @@ fn typed(rest: &str) -> Typed {
     let text = format!(
         "local function note(view, text) view.fields.log = view.fields.log .. text .. ';' end
          local function run(name) return zeno.exec({{ name }}) end
-         return {{ content = 'shell', fields = {{ log = {{ type = 'string', default = '' }} }},
+         return {{ content = 'shell', fields = {{
+             log = {{ type = 'string', default = '' }},
+             command = {{ type = 'list', of = 'string', optional = true }},
+           }},
            {rest} }}",
     );
     Typed::in_bench(bench, &text, json!({}), json!({}))
@@ -522,4 +525,28 @@ fn a_full_pane_may_still_replace_a_load() {
     assert!(full.contains("100 loads and tasks already"), "{full}");
     assert_eq!(typed.key("cmd+l"), None);
     assert_eq!(typed.log(), "instead;");
+}
+
+#[test]
+fn a_list_in_a_field_can_be_the_arguments_of_a_program() {
+    let typed = typed(
+        "open = function(view)
+           view.fields.command = { 'kubectl', 'logs' }
+           zeno.exec(view.fields.command, { on_exit = function() end })
+         end,",
+    );
+    assert_eq!(typed.fault(), None);
+    assert_eq!(typed.programs(), ["kubectl logs"]);
+}
+
+/// The guide puts `ran.error` into what it says to the person.
+#[test]
+fn a_program_that_was_not_started_says_why() {
+    let mut typed = typed(
+        "open = function(view)
+           view:task('it', function() note(view, 'it: ' .. run('git').error) end)
+         end,",
+    );
+    typed.end_program(0, &failed("exec_limit"));
+    assert_eq!(typed.log(), "it: Too many programs of this plugin are waiting already.;");
 }

@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use zeno_lua::host::{ExecResult, JsonMap, PluginId};
+use serde_json::json;
+use zeno_lua::host::{ExecResult, JsonMap, Kind, PluginId, PluginSettings};
+use zeno_lua::loader::PluginSource;
 use zeno_lua::prompt::MOST_WAITING;
 use zeno_lua::runtime::{Call, Caller, Outcome, Ran};
 use zeno_lua::testing::{FixturePane, Harness};
@@ -363,4 +365,22 @@ end)
     let [(finished, ended)] = bench.runtime.take_finished().try_into().unwrap();
     assert_eq!(finished, run);
     assert_eq!(done(ended).stdout, "continued");
+}
+
+#[test]
+fn a_program_s_arguments_and_environment_may_be_settings() {
+    let init = "zeno.on('resync', function()
+      zeno.exec(zeno.config.argv, { env = zeno.config.env, on_exit = function() end })
+    end)";
+    let mut bench = Bench::new();
+    bench.host.expect_exec(Duration::ZERO, ExecResult::default());
+    let mut given = PluginSettings::default();
+    given.root.insert("argv".to_string(), json!(["make", "all"]));
+    given.root.insert("env".to_string(), json!({ "MODE": "fast" }));
+    bench.settings.plugins.insert("user".to_string(), given);
+    bench.load(&[PluginSource::user(&[("init.lua", init)]).unwrap()]);
+    bench.tell(Kind::Resync);
+    let (_, asked) = bench.host.exec_requests().pop().expect("one program");
+    assert_eq!(asked.argv, ["make", "all"]);
+    assert_eq!(asked.env.into_iter().collect::<Vec<_>>(), [("MODE".into(), "fast".into())]);
 }

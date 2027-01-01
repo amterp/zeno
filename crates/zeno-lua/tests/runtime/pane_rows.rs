@@ -8,6 +8,7 @@ use zeno_lua::Limits;
 use zeno_lua::host::{Host, JsonMap, OutputStream, SpawnExit, WriteFile};
 use zeno_lua::pane_code::{Behavior, Sink, Told, Update};
 use zeno_lua::testing::{RecordingHost, SpawnFixtureEvent};
+use zeno_lua::workspace::Window;
 use zeno_rows::{Color, NamedColor, RowsInput, Size, Under};
 
 use crate::bench::Bench;
@@ -430,6 +431,40 @@ fn a_list_gives_its_items_by_position() {
         let said = typed.press(key).expect("a number is wrong");
         assert!(said.contains(&format!("source:items: {wrong}")), "{said}");
     }
+}
+
+/// What Zeno hands out to read, such as its windows, is read-only.
+#[test]
+fn a_list_takes_items_that_are_read_only() {
+    let bench = Bench::new();
+    let window = |id: &str| Window {
+        id: id.to_string(),
+        title: None,
+        open: true,
+        active_tab: None,
+        frame: None,
+        display: None,
+        full_screen: false,
+        sidebar: true,
+        sidebar_width_points: None,
+        floating: Vec::new(),
+        tabs: Vec::new(),
+    };
+    bench.host.recorded().world.workspace.windows = vec![window("window-1"), window("window-2")];
+    let text = "return { content = 'rows',
+      open = function(view)
+        view.scratch.windows = zeno.list({ key = 'id' })
+        view.scratch.windows:set(zeno.windows())
+      end,
+      draw = function(view)
+        return { require('zeno.ui').list({
+          id = 'windows', source = view.scratch.windows,
+          row = function(window) return { { window.id } } end,
+        }) }
+      end }";
+    let typed = Typed::in_bench(bench, text, json!({}), json!({}));
+    assert_eq!(typed.fault(), None);
+    assert_eq!(typed.rows(), ["window-1", "window-2"]);
 }
 
 #[test]
