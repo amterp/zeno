@@ -77,6 +77,10 @@ const LIMITS: Limits = Limits { fields_bytes: 1000, lists_bytes: 1 << 20 };
 
 impl Run {
     fn of(content: Content, opening: Opening) -> (Run, Vec<String>) {
+        Run::within(LIMITS, content, opening)
+    }
+
+    fn within(limits: Limits, content: Content, opening: Opening) -> (Run, Vec<String>) {
         let woken = Arc::new(AtomicUsize::new(0));
         let count = Arc::clone(&woken);
         let wake = Wake(Arc::new(move || {
@@ -85,7 +89,7 @@ impl Run {
         let clock = Arc::new(FakeClock::new());
         let time = Arc::clone(&clock) as Arc<dyn Clock>;
         let (driver, dropped) =
-            Driver::new(fruit(content), LIMITS, wake, time, zeno_vt::clusters, opening);
+            Driver::new(fruit(content), limits, wake, time, zeno_vt::clusters, opening);
         (Run { driver, clock, woken }, dropped)
     }
 
@@ -554,6 +558,27 @@ fn a_list_drops_its_oldest_items_and_another_source_starts_at_its_top() {
         json!({ "type": "update", "handled": 1, "items": [{ "source": "a", "append": [] }] }),
     );
     assert!(gone.contains("no list has the source `a`"), "{gone}");
+}
+
+#[test]
+fn rows_that_are_too_much_to_show_leave_the_last_ones() {
+    let limits = Limits { lists_bytes: 64 << 20, ..LIMITS };
+    let size = Some(Size { cols: 20, rows: 6 });
+    let (mut run, _) = Run::within(limits, Content::Rows, opening(json!({}), size));
+    run.hears();
+    run.says(showing(1, &["fig"]));
+    assert_eq!(run.shows(), ["> fig"]);
+    let long = "x".repeat(3 << 20);
+    let fruit =
+        |at: usize| json!({ "key": at.to_string(), "row": { "spans": [{ "text": long }] } });
+    let set = |count: usize| {
+        let items: Vec<_> = (0..count).map(fruit).collect();
+        json!({ "type": "update", "handled": 1, "items": [{ "source": "s", "set": items }] })
+    };
+    run.says(set(6));
+    assert!(run.driver.update_pane().unwrap().frame.is_none(), "18 MiB of rows");
+    run.says(set(5));
+    assert_eq!(run.shows().len(), 5);
 }
 
 #[test]

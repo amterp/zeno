@@ -610,6 +610,30 @@ fn a_slash_edits_the_filter_of_the_list_that_has_the_keys() {
 }
 
 #[test]
+fn a_field_that_many_pieces_share_is_copied_only_for_those_that_show_it() {
+    const LONG: usize = 60 * 1024;
+    let input = |at| {
+        let prompt = vec![Span::plain("> ")];
+        Piece::Input(Input { id: format!("i{at}"), field: "text".into(), prompt })
+    };
+    let list = |at| {
+        Piece::List(List { filter: Some("text".into()), ..selecting(&format!("l{at}"), &lines(1)) })
+    };
+    let pieces = (0..300).map(input).chain((0..100).map(list)).collect();
+    let mut fields = map(json!({ "text": "x".repeat(LONG) }));
+    let mut board = board(pieces, &mut fields);
+    board.set_focus("i200").unwrap();
+    let frame = drawn(&mut board, &mut fields);
+    let rows = frame.parts.iter().flat_map(|part| {
+        part.rows.iter().map(|row| &row.row).chain(&part.filter).flat_map(|row| &row.spans)
+    });
+    let long = rows.filter(|span| span.text.len() == LONG).count();
+    assert_eq!(long, 5, "the 4 on screen and the one that has the keys");
+    let cursor = frame.cursor.expect("text goes to an input off the screen too");
+    assert_eq!((cursor.part, cursor.at_byte), (200, LONG + 2));
+}
+
+#[test]
 fn a_slash_goes_to_the_input_that_shows_the_filter() {
     let mut fields = map(json!({ "filter": "" }));
     let list = List { filter: Some("filter".into()), ..selecting("text", &lines(30)) };

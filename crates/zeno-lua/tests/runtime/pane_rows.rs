@@ -1147,6 +1147,24 @@ fn what_is_given_many_times_over_counts_each_time() {
 }
 
 #[test]
+fn a_field_that_fills_a_very_tall_pane_counts_for_each_row() {
+    let typed = Typed::new(
+        "local ui = require('zeno.ui')
+         return { content = 'rows',
+           fields = { text = { type = 'string', default = ('x'):rep(60 * 1024) } },
+           draw = function()
+             local inputs = {}
+             for at = 1, 400 do inputs[at] = ui.input({ id = 'i' .. at, field = 'text' }) end
+             return inputs
+           end }",
+    );
+    assert_eq!(typed.rows().len(), 24);
+    typed.code.tell(Told::Resized(Size { cols: 80, rows: 400 }));
+    let said = typed.shown().notice.clone().expect("23 MiB of text is too much");
+    assert!(said.contains("take more than 16 MiB"), "{said}");
+}
+
+#[test]
 fn each_function_may_make_as_much() {
     let typed = Typed::new(
         "local ui, long = require('zeno.ui'), ('x'):rep(1024 * 1024)
