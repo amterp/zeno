@@ -636,10 +636,11 @@ plugins. If it refused the ninth, one pane with 8 stuck `git`s would stop every 
 waiting is refused the next, with `exec_limit`.
 
 **A call that waits gives up its place in the pool.** Another thread takes that place, so a plugin
-stuck on a dead network disk costs the others nothing. Only file calls hold a thread while they wait,
+stuck on a dead network disk costs the others nothing. The spike paused the Lua code itself instead, which
+took up to twice as long with 50 states waiting. Only file calls hold a thread while they wait,
 and a state makes one at a time, so the number of waiting threads is bounded by the number of states.
 
-**A handoff does not wait for a stuck state.** Today a listener stuck on a dead disk would keep the
+**A handoff does not wait for a stuck state.** A listener stuck on a dead disk would otherwise keep the
 daemon from handing over, and so from being upgraded, until the disk came back. After 5 s the daemon
 leaves that state behind and sends its store and its panes' saved fields, which are both kept outside
 Lua.
@@ -657,7 +658,7 @@ no code depends on their order.
 - Settings that turn a plugin off apply before its next handler starts. In the spike they waited
   behind a queued answer, and the plugin still heard it.
 - `zeno.panes()` and the other reads of the workspace come from one copy, made again only after a
-  change. Today each handler takes the session lock and copies everything.
+  change. Before, each handler took the session lock and copied everything.
 
 **A plugin's store is one object in Rust, used by all its states.** `zeno.store:update(key, fn)` is
 new. It reads, runs `fn` and writes with nobody in between, and `fn` may not call Zeno. Without it, two
@@ -740,11 +741,11 @@ it then calls `view:fail`. An agent that is told `refused` would ask again and p
 - **If a second connection cannot be made**, such as to a machine that asks for a key touch at each login,
   this traffic uses the shared one, in pages of 32 KiB with one in flight for each machine.
 - **Each program, list and read is a stream** with messages to open, send data, give credit and close, and
-  a limit in both directions. The daemon's link has nothing like it today.
+  a limit in both directions.
 - **A list's source stays on the file's machine**, with its line index and its filter. Only the rows on
   screen travel, so `/` and `G` on a large log do not fetch the log.
-- **A list on another machine does not follow changes at first.** It loads again when the pane gets the
-  keyboard and when the type asks.
+- **A list on another machine does not follow changes.** It loads again when the pane gets the keyboard, and
+  the type can open it anew.
 - **The far daemon holds the work to its own limits**, with one bound on how much runs for each machine
   that asks.
 - An SSH machine gains no new power over the Mac. Zeno already trusts an attached machine fully: a pane
@@ -892,10 +893,10 @@ pane and `zeno cp` used SFTP on the connection that the panes share. This change
 
 ## 14. In the daemon
 
-- **A pane's screen is separated from its program.** Today one struct, `PaneIo`, holds the terminal grid
-  and the PTY, and the spike gave its panes `/dev/null` for a PTY. Afterwards, code that needs a program
-  cannot be handed a pane without one. This comes first and changes no behavior.
-- **`PaneBody` is what a pane holds**: `Terminal`, `Canvas` and `Conversation` as today, and a new `Rows`.
+- **A pane's screen is separated from its program.** `PaneScreen` holds the terminal grid, and `PaneIo` adds
+  the PTY of a pane that has a program, so code that needs a program cannot be handed a pane without one. The
+  spike had one struct for both, and gave its panes `/dev/null` for a PTY.
+- **`PaneBody` is what a pane holds**: `Terminal`, `Rows`, `Canvas` or `Conversation`.
   They are exclusive, as `pane-body` ruled. The pane's record also names its type and the type's source.
 - **A type's code is told what happened, and answers with what the pane should now hold.** Being told
   only queues, so the daemon never waits for the code. The pane's id and a number for each start of the
@@ -911,8 +912,8 @@ pane and `zeno cp` used SFTP on the connection that the panes share. This change
 - **A handoff moves each shell live, as today, and each type as its saved fields.** Lua states and type
   processes stop before the daemon takes its final copy, and their input is held from then on. If the
   handoff fails, they start again.
-- **Zeno sends `panes/` beside `init.lua` to each machine**, also when there is no `init.lua`. Today it
-  sends only the `.lua` files beside one. A plugin directory is already sent whole.
+- **Zeno sends `panes/` beside `init.lua` to each machine**, also when there is no `init.lua`. A plugin
+  directory is sent whole.
 
 **Versions:**
 
@@ -932,7 +933,8 @@ pane and `zeno cp` used SFTP on the connection that the panes share. This change
 **When a type is broken**, a pane that holds rows keeps its last rows and shows the error in its bottom
 row. One with a shell or a page works on, and its header shows the error. Failures are counted for each
 handler, as they are for plugins today (`contracts.md` 5.13), so a refresh that keeps failing is turned
-off alone. Only `open` and `draw` stop the whole type, after five failures in a row. In a pane with rows,
+off alone. Two things stop the whole type: an `open` that fails once (4.2), and on rows a `draw` or `row`
+that fails five times in a row, or ten times in ten minutes. In a pane with rows,
 Enter then starts it again with its fields, and `r` starts it over from its first arguments, for fields
 that the type can no longer draw. No other key does anything there, and `pane send` is refused and names
 `zeno pane restart-type`, since an agent's `r` is meant for the type. A pane in which one handler failed
@@ -981,7 +983,7 @@ We build nothing else for it now.
 **Terminals look and act the same:** keys, speed, scrollback, agent state, resume and the layout. So do
 canvases and conversations. Panes that are open during the upgrade stay open with their agents running.
 
-**What can break for somebody:**
+**What can break for somebody** (`docs/cli/migrate.md` has every such change, and what to do about it):
 
 - A script that reads `kind` from `zeno window --json`, or a plugin or API client that reads it, has to
   read `content` or `type`.
@@ -1109,10 +1111,9 @@ that work happens where the file is.
 
 ## 21. Not known yet
 
-- **Whether handing a waiting thread's place to another works as well as the spike's way**, which was to
-  pause the Lua code itself. Stage 1 starts by measuring it.
-- **What sources, loads and `changed` cost for each key.** The spike's latency is from before them.
-- **What the key lookup in the app costs a terminal.**
+- **What sources, loads and `changed` cost for each key, and what the key lookup in the app costs a
+  terminal.** The spike's latency is from before them. `./dev --latency` times both, and holds a list to the
+  limits in section 17 and the lookup of 100 declared keys to 0.1 ms.
 - **Why a key is slower when the Mac is idle.** Every step takes about twice as long, the bare PTY's
   too. We have only a guess, that the CPU slows down between keys.
 - **Rows on an SSH machine.** The spike ran them on the Mac alone. Stage 4 cannot end without it.
