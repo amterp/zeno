@@ -16,7 +16,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::{LogLevel, poison};
 use zeno_core::file_ref::FileRef;
 use zeno_core::names::{Mint, Minter};
-use zeno_rows::{Board, Dropped, Frame, Item, List, MOST_FRAME_BYTES, Outcome, Piece, Room, Size};
+use zeno_rows::{Board, Dropped, Frame, Item, List, Outcome, Piece, Room, Size, check_frame_bytes};
 
 use crate::breaker::Breaker;
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
@@ -1449,7 +1449,7 @@ impl Instance {
         let asked = focus.as_deref().filter(|_| *asked_focus);
         let lost_focus = asked.and_then(|id| board.set_focus(id).err());
         let before = fields.clone();
-        board.settle(fields);
+        board.settle(fields).map_err(wrong)?;
         for made in &made {
             if let Piece::List(list) = &made.piece {
                 pane.check_keys(list, fields).map_err(wrong)?;
@@ -1485,23 +1485,12 @@ impl Instance {
         let Some(run) = &self.pane else { return Ok(None) };
         let Some(handler) = run.functions.draws() else { return Ok(None) };
         let (pane, made, lua) = (Arc::clone(&run.shared), Arc::clone(&run.made), self.lua.clone());
-        let (wanted, mut rows_bytes) = {
-            let held = pane.held();
-            let Some(board) = &held.board else { return Ok(None) };
-            (board.wanted(), board.field_text_bytes(&held.fields))
-        };
-        let mut rows = Vec::with_capacity(wanted.len());
-        let fits = |rows_bytes| {
-            if rows_bytes > MOST_FRAME_BYTES {
-                return Err("the rows on screen take more than 16 MiB".to_string());
-            }
-            Ok(())
-        };
+        let Some(wanted) = pane.held().board.as_ref().map(Board::wanted) else { return Ok(None) };
+        let (mut rows, mut rows_bytes) = (Vec::with_capacity(wanted.len()), 0);
         pane.held().only_reads = Some("row");
         let ran = self.run_step(&handler, None, || {
-            fits(rows_bytes).map_err(mlua::Error::runtime)?;
             for wanted in &wanted {
-                let Some(row) = made.get(&wanted.list).and_then(|made| made.row.as_ref()) else {
+                let Some(row) = made.get(&*wanted.list).and_then(|made| made.row.as_ref()) else {
                     continue;
                 };
                 let gave = pane_ui::item_value(&lua, &wanted.item).and_then(|item| row.call(item));
@@ -1513,7 +1502,7 @@ impl Instance {
                 };
                 let read = read.and_then(|row| {
                     rows_bytes += row.size_bytes();
-                    fits(rows_bytes).map(|()| row)
+                    check_frame_bytes(rows_bytes).map(|()| row)
                 });
                 rows.push(read.map_err(|why| {
                     let key = wanted.item.key().to_json();
@@ -1526,10 +1515,13 @@ impl Instance {
             Ok(MultiValue::new())
         });
         pane.held().only_reads = None;
-        ran.map_err(|fault| Box::new((handler, fault)))?;
+        if let Err(fault) = ran {
+            return Err(Box::new((handler, fault)));
+        }
         let mut held = pane.held();
         let Held { board: Some(board), fields, .. } = &mut *held else { return Ok(None) };
-        Ok(Some(board.frame(fields, wanted, rows)))
+        let frame = board.frame(fields, wanted, rows);
+        frame.map(Some).map_err(|wrong| Box::new((handler, Fault::wrong(wrong))))
     }
 
     /// Gives the pane what the handler made of it, and sends what the handler had to send.

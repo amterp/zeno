@@ -9,8 +9,9 @@ use zeno_core::input::KeyEvent;
 
 use crate::JsonMap;
 use crate::bindings::{self, Bindings, Bound, Edit};
-use crate::frame::{Cursor, Frame, FrameRow, Listed, Part, Size, shared_out};
+use crate::frame::{Cursor, Frame, FrameRow, Listed, Part, Size, check_frame_bytes, shared_out};
 use crate::layout::{Clusters, Under, fitting, printed_bytes, said_below};
+use crate::memory;
 use crate::piece::{Input, List, Piece};
 use crate::row::{Row, Span};
 use crate::source::{Asked, From, Item, Key, ListSource, Page, Shown, State};
@@ -96,6 +97,10 @@ struct End {
 /// The most moves that wait for one list to load, which is half a minute of a key held down.
 const MOST_KEPT: usize = 1_000;
 
+/// The most text of filters and selected keys that the lists of a pane may copy, counted once for
+/// each list. Any number of lists can name one field, and a list and its source keep a few copies.
+const MOST_COPIED_BYTES: usize = 1024 * 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Target {
     Index(usize),
@@ -156,8 +161,8 @@ pub enum Outcome {
 /// An item on screen that needs a row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wanted {
-    /// The id of its list.
-    pub list: String,
+    /// The id of its list, which all items of that list share.
+    pub list: Arc<str>,
     pub item: Item,
     /// Its place among the items that the filter leaves, from 0.
     pub at: usize,
@@ -331,8 +336,9 @@ impl Board {
 
     /// Moves each list to what its fields say, or sets the field when no item is what it says.
     /// A list whose source has not finished leaves its fields alone. Settling twice is settling
-    /// once.
-    pub fn settle(&mut self, fields: &mut JsonMap) {
+    /// once. An error says that the lists would copy too much, and leaves some of them settled.
+    pub fn settle(&mut self, fields: &mut JsonMap) -> Result<(), String> {
+        let mut copied_bytes = 0;
         let pieces = Arc::clone(&self.pieces);
         for (piece, height) in pieces.iter().zip(self.heights()) {
             if let Piece::List(list) = piece {
@@ -340,11 +346,21 @@ impl Board {
                 let for_items = height.saturating_sub(shows_filter.into());
                 let said = said_under(list);
                 let said = said_below(said.as_ref(), for_items, self.size.cols, self.clusters);
+                let before_bytes = list.copied_bytes(fields);
+                if copied_bytes + before_bytes > MOST_COPIED_BYTES {
+                    let mib = MOST_COPIED_BYTES / 1024 / 1024;
+                    return Err(format!(
+                        "the filters and the selected keys of the lists take more than {mib} MiB, \
+                         counted for each list"
+                    ));
+                }
                 let place = self.places.entry(list.id.clone()).or_default();
                 (place.shows_filter, place.said_rows) = (shows_filter, said.len());
                 place.settle(list, height, fields);
+                copied_bytes += before_bytes.max(list.copied_bytes(fields));
             }
         }
+        Ok(())
     }
 
     /// Whether a list has still to hear where a move or a filter takes it. Until then its field
@@ -627,8 +643,9 @@ impl Board {
             let Some(place) = self.places.get(&list.id) else { continue };
             let shown = list.source.shown();
             let (from, items) = place.on_screen(list, &shown, height);
+            let id: Arc<str> = list.id.as_str().into();
             wanted.extend(items.iter().zip(from..).map(|(item, at)| Wanted {
-                list: list.id.clone(),
+                list: Arc::clone(&id),
                 at,
                 selected: list.selected.is_some() && place.seen.as_ref() == Some(&item.key()),
                 item: item.clone(),
@@ -637,9 +654,8 @@ impl Board {
         wanted
     }
 
-    /// How much text of the fields [`Board::frame`] would copy. With the rows that are made for it
-    /// this may not be over [`crate::MOST_FRAME_BYTES`], which the caller sees to before anything is copied.
-    pub fn field_text_bytes(&self, fields: &JsonMap) -> usize {
+    /// How much text of the fields a frame copies.
+    fn field_text_bytes(&self, fields: &JsonMap) -> usize {
         let texts = self.pieces.iter().zip(self.heights()).map(|(piece, height)| match piece {
             Piece::Line(_) => 0,
             Piece::Input(input) => self.shown_text(&input.id, &input.field, height, fields).len(),
@@ -666,10 +682,19 @@ impl Board {
 
     /// Puts the pane together. `made` has a row for each of `wanted`, in its order. In a list that
     /// wraps, only the rows say what fits on the screen, so this may still move one and set the
-    /// field that holds its first item.
-    pub fn frame(&mut self, fields: &mut JsonMap, wanted: Vec<Wanted>, made: Vec<Row>) -> Frame {
+    /// field that holds its first item. An error says that the frame would be too large, and the
+    /// lists have moved then all the same.
+    pub fn frame(
+        &mut self,
+        fields: &mut JsonMap,
+        wanted: Vec<Wanted>,
+        made: Vec<Row>,
+    ) -> Result<Frame, String> {
+        let rows_bytes: usize = made.iter().map(Row::size_bytes).sum();
+        let mut listed = self.fit_lists(fields, wanted, made).into_iter();
+        // Only now, as fitting a list can set a field that other pieces show.
+        check_frame_bytes(rows_bytes + self.field_text_bytes(fields))?;
         let mut frame = Frame::default();
-        let mut made = wanted.into_iter().zip(made).peekable();
         let pieces = Arc::clone(&self.pieces);
         for (piece, height) in pieces.iter().zip(self.heights()) {
             let part = match piece {
@@ -682,24 +707,7 @@ impl Board {
                     Part { id: Some(input.id.clone()), ..Part::from(input.row(text)) }
                 }
                 Piece::List(list) => {
-                    let mut rows = Vec::with_capacity(height);
-                    let from = made.peek().map_or(0, |(item, _)| item.at);
-                    while let Some((wanted, row)) = made.next_if(|(item, _)| item.list == list.id) {
-                        let item = Some(wanted.item.key());
-                        rows.push(FrameRow { row, selected: wanted.selected, item });
-                    }
-                    let place = self.places.get_mut(&list.id);
-                    if let Some(place) = place.filter(|_| list.wrap) {
-                        let (cols, clusters) = (self.size.cols, self.clusters);
-                        place.fit(
-                            list,
-                            &mut rows,
-                            from,
-                            height,
-                            fields,
-                            |others, first, height| fitting(others, first, height, cols, clusters),
-                        );
-                    }
+                    let rows = listed.next().unwrap_or_default();
                     let part = self.list_part(list, rows, height, fields);
                     if self.filtering && self.focus == part.id && part.filter.is_some() {
                         let input = filter_input(list, list.filter.as_deref().unwrap_or_default());
@@ -711,7 +719,37 @@ impl Board {
             };
             frame.parts.push(part);
         }
-        frame
+        Ok(frame)
+    }
+
+    /// The rows of each list, in order. One that wraps moves to where they put it.
+    fn fit_lists(
+        &mut self,
+        fields: &mut JsonMap,
+        wanted: Vec<Wanted>,
+        made: Vec<Row>,
+    ) -> Vec<Vec<FrameRow>> {
+        let mut made = wanted.into_iter().zip(made).peekable();
+        let pieces = Arc::clone(&self.pieces);
+        let mut listed = Vec::new();
+        for (piece, height) in pieces.iter().zip(self.heights()) {
+            let Piece::List(list) = piece else { continue };
+            let mut rows = Vec::with_capacity(height);
+            let from = made.peek().map_or(0, |(item, _)| item.at);
+            while let Some((wanted, row)) = made.next_if(|(item, _)| *item.list == *list.id) {
+                let item = Some(wanted.item.key());
+                rows.push(FrameRow { row, selected: wanted.selected, item });
+            }
+            let place = self.places.get_mut(&list.id);
+            if let Some(place) = place.filter(|_| list.wrap) {
+                let (cols, clusters) = (self.size.cols, self.clusters);
+                place.fit(list, &mut rows, from, height, fields, |others, first, height| {
+                    fitting(others, first, height, cols, clusters)
+                });
+            }
+            listed.push(rows);
+        }
+        listed
     }
 
     fn list_part(
@@ -1185,6 +1223,12 @@ impl List {
     /// Whether only the rows say which item is first on screen when the last one shows.
     fn ends_by_its_rows(&self) -> bool {
         self.wrap && self.selected.is_none()
+    }
+
+    /// How much text of the fields its place and its source each keep a copy of.
+    fn copied_bytes(&self, fields: &JsonMap) -> usize {
+        let held = [&self.filter, &self.selected, &self.top].into_iter().flatten();
+        held.filter_map(|field| fields.get(field)).map(memory::bytes).sum()
     }
 
     fn filter_text<'a>(&self, fields: &'a JsonMap) -> &'a str {

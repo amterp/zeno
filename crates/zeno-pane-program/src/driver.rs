@@ -14,8 +14,8 @@ use zeno_lua::kept_inputs::{Came, KeptInputs};
 use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Place, Queued, Told, Update};
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
-    Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MOST_FRAME_BYTES,
-    MemoryList, Outcome, Piece, Room, Row, Size,
+    Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MemoryList,
+    Outcome, Piece, Room, Row, Size, check_frame_bytes,
 };
 
 use crate::asking::{Answered, AskedList};
@@ -396,7 +396,7 @@ impl Driver {
     ) -> Result<(), String> {
         let was = self.state.clone();
         let done = change(&mut self.state).and_then(|()| {
-            self.state.settle();
+            self.state.settle()?;
             self.still_fits(&was.fields)
         });
         if let Err(wrong) = done {
@@ -446,7 +446,7 @@ impl Driver {
         self.state = was;
         // What an ask of the change replaced is asked again.
         if let Some(board) = &mut self.state.board {
-            board.settle(&mut self.state.fields.clone());
+            let _ = board.settle(&mut self.state.fields.clone());
         }
     }
 
@@ -706,13 +706,13 @@ impl Driver {
             board.set_focus(&focus).map_err(|wrong| format!("`focus`: {wrong}"))?;
             focus_known = Some(focus);
         }
-        self.state.settle();
+        self.state.settle()?;
         for (at, command) in act.iter().enumerate() {
             let Pane { board, fields, .. } = &mut self.state;
             let board = board.as_mut().ok_or(NO_ROWS)?;
             board.command(command, fields).map_err(|wrong| format!("`act[{at}]`: {wrong}"))?;
         }
-        self.state.settle();
+        self.state.settle()?;
         self.state.check_all_there(&self.program)?;
         self.check_values(&was)?;
         let events = self.events(update.events)?;
@@ -885,15 +885,13 @@ impl Driver {
         if let Some(board) = board {
             let wanted = board.wanted();
             let made = || wanted.iter().map(|wanted| wanted.item.made_row());
-            let rows_bytes: usize = made().flatten().map(Row::size_bytes).sum();
-            if rows_bytes + board.field_text_bytes(fields) > MOST_FRAME_BYTES {
-                let mib = MOST_FRAME_BYTES / 1024 / 1024;
-                self.wrong_frame = Some(format!(
-                    "the rows on screen take more than {mib} MiB, so the pane keeps its last ones"
-                ));
-            } else {
-                let made = made().map(|row| row.cloned().unwrap_or_default()).collect();
-                update.frame = Some(board.frame(fields, wanted, made));
+            let fits = check_frame_bytes(made().flatten().map(Row::size_bytes).sum());
+            let rows = fits.map(|()| made().map(|row| row.cloned().unwrap_or_default()).collect());
+            match rows.and_then(|rows| board.frame(fields, wanted, rows)) {
+                Ok(frame) => update.frame = Some(frame),
+                Err(wrong) => {
+                    self.wrong_frame = Some(format!("{wrong}, so the pane keeps its last ones"));
+                }
             }
             update.focus = Some(board.focus().unwrap_or_default().to_string());
         }
@@ -962,10 +960,8 @@ impl Pane {
     }
 
     /// Moves the lists to what the fields say.
-    fn settle(&mut self) {
-        if let Some(board) = &mut self.board {
-            board.settle(&mut self.fields);
-        }
+    fn settle(&mut self) -> Result<(), String> {
+        self.board.as_mut().map_or(Ok(()), |board| board.settle(&mut self.fields))
     }
 
     fn check_all_there(&self, program: &Program) -> Result<(), String> {

@@ -975,6 +975,8 @@ What `draw` returns, the rows on screen, and the pieces that one function makes 
 which no setting changes. One Lua table given a thousand times over would otherwise be copied a thousand
 times. So would a field that a thousand inputs show, so its text counts for each of them that is on the
 screen, and is left out of those that are not. For a program, the rows on screen have the same limit.
+Each list also keeps copies of its filter and of the keys in its `selected` and `top` fields, whether or
+not it is on the screen. Those may take 1 MiB for all lists of a pane together.
 
 **The run log** gets an event when a type opens, fails, restarts or is stopped, and one for any key that
 takes over 50 ms, with the time of each step. It never holds a key, a row or a field's value. Usage

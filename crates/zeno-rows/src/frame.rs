@@ -19,7 +19,16 @@ pub struct Size {
 
 /// The most that the rows of one frame may take. Zeno copies the same text for every row that shows
 /// it, so a type could fill the memory of all panes with little of its own.
-pub const MOST_FRAME_BYTES: usize = 16 * 1024 * 1024;
+const MOST_FRAME_BYTES: usize = 16 * 1024 * 1024;
+
+/// Says so when a frame that takes this much is too large.
+pub fn check_frame_bytes(frame_bytes: usize) -> Result<(), String> {
+    if frame_bytes > MOST_FRAME_BYTES {
+        let mib = MOST_FRAME_BYTES / 1024 / 1024;
+        return Err(format!("the rows on screen take more than {mib} MiB"));
+    }
+    Ok(())
+}
 
 /// Every part of a pane from the top. It holds enough to be laid out at another size at once,
 /// before the type has drawn for that size. Only the text of a field is missing from a part that had

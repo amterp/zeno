@@ -192,7 +192,7 @@ impl Pane {
             }),
         ];
         self.board.set_pieces(pieces).expect("the pieces are right");
-        self.board.settle(&mut self.fields);
+        self.board.settle(&mut self.fields).expect("the fields are short");
     }
 
     fn shown(&mut self, notice: Option<String>) -> Update {
@@ -207,8 +207,9 @@ impl Pane {
             other => panic!("{other:?} is not in a list in memory"),
         };
         let made = wanted.iter().map(|wanted| row(&wanted.item)).collect();
+        let frame = self.board.frame(&mut self.fields, wanted, made);
         Update {
-            frame: Some(self.board.frame(&mut self.fields, wanted, made)),
+            frame: Some(frame.expect("the rows are short")),
             fields: Some(self.fields.clone()),
             focus: self.board.focus().map(str::to_string),
             notice,

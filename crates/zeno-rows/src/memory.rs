@@ -390,7 +390,7 @@ fn fields_bytes(fields: &JsonMap) -> usize {
     fields.iter().map(field).sum()
 }
 
-fn bytes(value: &Json) -> usize {
+pub(crate) fn bytes(value: &Json) -> usize {
     let holds = match value {
         Json::Null | Json::Bool(_) | Json::Number(_) => 0,
         Json::String(text) => text.len(),

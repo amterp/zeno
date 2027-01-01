@@ -82,9 +82,9 @@ fn run(hears: &Receiver<Told>, view: &ViewHandle) {
         }
         board.set_pieces(pieces).expect("the pieces are right");
         let mut fields = JsonMap::new();
-        board.settle(&mut fields);
+        board.settle(&mut fields).expect("there are no fields");
         let wanted = board.wanted();
-        let frame = board.frame(&mut fields, wanted, Vec::new());
+        let frame = board.frame(&mut fields, wanted, Vec::new()).expect("the row is short");
         view.update(Update { frame: Some(frame), ..Update::default() });
     }
 }
