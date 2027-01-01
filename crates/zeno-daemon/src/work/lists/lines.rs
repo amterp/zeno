@@ -484,6 +484,25 @@ mod tests {
     }
 
     #[test]
+    fn a_look_at_a_file_that_is_still_being_read_goes_on_with_it() {
+        let scratch = Scratch::new("still-read");
+        let path = scratch.0.join("log");
+        fs::write(&path, "x\n".repeat(STEP_BYTES)).unwrap();
+        let mut lines = Lines::new(path.clone());
+        assert_eq!(lines.look().unwrap(), Now::Again { other: false });
+        assert!(!lines.load().unwrap());
+        assert_eq!(lines.look().unwrap(), Now::Same);
+        assert!(opened(&path).has_lines_of(&lines.mark()), "what was read of it is still there");
+
+        let mut log = OpenOptions::new().append(true).open(&path).unwrap();
+        log.write_all(b"last\n").unwrap();
+        assert_eq!(lines.look().unwrap(), Now::Longer);
+        assert!(!lines.load().unwrap(), "it had the second half and a line left");
+        read_on(&mut lines);
+        assert_eq!(lines.total(), STEP_BYTES + 1);
+    }
+
+    #[test]
     fn a_line_that_grew_is_shown_as_it_was_when_the_file_was_read() {
         let scratch = Scratch::new("grew");
         let path = scratch.0.join("log");
