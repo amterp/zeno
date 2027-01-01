@@ -39,6 +39,9 @@ struct CanvasPage: Sendable {
   /// callsign, and the pane that opened it, which is empty when no pane did.
   var callsign = ""
   var opener = ""
+  /// The identity of the daemon whose machine the page's `localhost` means, or empty for the
+  /// canvas's own.
+  var daemon = ""
 }
 
 /// What a canvas's page asks for through `window.zeno`.
@@ -335,6 +338,8 @@ final class CanvasView: NSView, PaneContent {
   private var released: [CanvasAuthority: CanvasAuthority] = [:]
   /// Set once the core has said this canvas's loopback addresses are this Mac's own.
   private var loadsLoopbackDirectly = false
+  /// The `daemon` of the page that the forwards are for.
+  private var pageDaemon = ""
   private var stopObserving: (@MainActor () -> Void)?
   private var work: Task<Void, Never>?
   private var loading = false
@@ -815,6 +820,14 @@ final class CanvasView: NSView, PaneContent {
       titled.title = title(for: page)
       let showsWeb = page.url != nil && page.policy.allowNavigation
       if showsWeb {
+        if pageDaemon != page.daemon {
+          // The core lets go of the forwards of the last page's machine, and the same port on
+          // this one's is another server.
+          pageDaemon = page.daemon
+          forwards = [:]
+          released = [:]
+          loadsLoopbackDirectly = false
+        }
         startWebPage(at: page.url.flatMap(URL.init(string:)))
       } else {
         // The core let go of the forwards when the canvas stopped being a URL canvas.

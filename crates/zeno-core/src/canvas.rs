@@ -53,6 +53,8 @@ pub struct CanvasMetadata {
     pub info: CanvasInfo,
     pub bytes: u64,
     pub opened_by: Option<PaneId>,
+    /// As [`CanvasDocument::daemon`].
+    pub daemon: String,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -60,6 +62,9 @@ pub struct CanvasDocument {
     pub kind: CanvasDocumentKind,
     pub bytes: Vec<u8>,
     pub title: String,
+    /// The identity of the daemon whose machine a URL's loopback address means, or empty for the
+    /// canvas's own.
+    pub daemon: String,
 }
 
 impl CanvasDocument {
@@ -68,7 +73,9 @@ impl CanvasDocument {
         bytes: Vec<u8>,
         title: String,
         media_type: &str,
+        daemon: String,
     ) -> Result<Self, String> {
+        validate_machine(kind, &daemon)?;
         let kind = match kind {
             CanvasKind::Markdown if media_type.is_empty() => CanvasDocumentKind::Markdown,
             CanvasKind::Html if media_type.is_empty() => CanvasDocumentKind::Html,
@@ -85,8 +92,22 @@ impl CanvasDocument {
             ),
             CanvasKind::Unknown => return Err("a canvas document needs a kind".to_string()),
         };
-        Ok(Self { kind, bytes, title })
+        Ok(Self { kind, bytes, title, daemon })
     }
+}
+
+/// Checks the daemon a document names for its address.
+pub fn validate_machine(kind: CanvasKind, daemon: &str) -> Result<(), String> {
+    if daemon.is_empty() {
+        return Ok(());
+    }
+    if kind != CanvasKind::Url {
+        return Err("only a URL canvas's document names the machine of its address".to_string());
+    }
+    if daemon.len() > MAX_TITLE || daemon.chars().any(char::is_control) {
+        return Err("the machine of a canvas's address is a daemon's identity".to_string());
+    }
+    Ok(())
 }
 
 /// The URL a URL canvas's body holds, or why the body is not one a canvas loads. The refusal

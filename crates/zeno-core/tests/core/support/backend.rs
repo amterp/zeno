@@ -201,6 +201,7 @@ fn read_kind(given: &Value) -> PaneKind<zeno_core::canvas::CanvasMetadata> {
             },
             bytes: canvas["bytes"].as_u64().unwrap_or_default(),
             opened_by: optional(canvas, "openedBy").map(PaneId::new),
+            daemon: String::new(),
         })
     } else if let Some(target) = given.get("conversation") {
         PaneKind::Conversation(zeno_core::attention::ConversationTarget {

@@ -510,7 +510,9 @@ fn a_url_canvas_keeps_its_url_through_a_restart_and_a_reopen() {
         read(&mut control, "web"),
         proto::CanvasRead { revision: 1, document: Some(first), script_errors: None }
     );
-    let latest = url("http://localhost:3000/app?tab=2#top");
+    let on = |document| proto::CanvasDocument { daemon: "another".into(), ..document };
+    expect(&mut control, writing("web", on(markdown("", "text"))), Outcome::Refused);
+    let latest = on(url("http://localhost:3000/app?tab=2#top"));
     expect(&mut control, writing("web", latest.clone()), Outcome::Done);
     let callsign = record(&snapshot(&mut control), "web").callsign.clone().unwrap();
 
@@ -518,10 +520,8 @@ fn a_url_canvas_keeps_its_url_through_a_restart_and_a_reopen() {
     daemon.restart();
     let mut control = daemon.connect();
     let after = until_restored(&mut control, 2);
-    assert_eq!(
-        record(&after, "web").canvas().map(proto::Canvas::kind),
-        Some(proto::CanvasKind::Url)
-    );
+    let canvas = record(&after, "web").canvas().cloned().unwrap();
+    assert_eq!((canvas.kind(), &*canvas.daemon), (proto::CanvasKind::Url, "another"));
     let kept = proto::CanvasRead { revision: 2, document: Some(latest), script_errors: None };
     assert_eq!(read(&mut control, "web"), kept);
 

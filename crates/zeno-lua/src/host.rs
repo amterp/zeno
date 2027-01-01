@@ -1595,6 +1595,9 @@ pub struct CanvasRead {
     /// An image's media type. Empty otherwise.
     pub image_type: String,
     pub title: String,
+    /// The identity of the daemon whose machine a `url`'s loopback address means, or empty for the
+    /// canvas's own.
+    pub daemon: String,
     pub script_errors: Option<zeno_core::canvas::ScriptErrors>,
 }
 

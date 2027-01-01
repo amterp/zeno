@@ -1,7 +1,7 @@
 //! What a URL canvas's page is asked to do from outside it: a step through what it has shown,
 //! and the forwards that carry a page on an SSH machine's loopback to this one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use zeno_core::canvas::{self, CanvasKind};
@@ -72,8 +72,35 @@ pub(crate) fn action_for_key(key: &KeyEvent) -> Option<Action> {
     })
 }
 
-/// How many times each canvas has asked for a forward for its page, and whether it currently has
-/// an unreleased page forward ask.
+/// The identity of the daemon whose machine this window calls `machine`. Empty for no name.
+pub(crate) fn named_machine(machine: &str) -> Result<String, String> {
+    if machine.is_empty() {
+        return Ok(String::new());
+    }
+    super::identity(&DaemonId::new(machine)).ok_or_else(|| {
+        format!(
+            "this window is not connected to a machine called {machine}; `zeno window` names them"
+        )
+    })
+}
+
+/// The machine that a loopback address means in `pane`: the one its document names, else the
+/// pane's own.
+pub(crate) fn machine_of_page(daemon: &DaemonId, pane: &PaneId) -> Result<DaemonId, String> {
+    let held = poison::lock(&SESSION, "session").backends.get(daemon).and_then(|backend| {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        mirror.pane(pane)?.kind.canvas().map(|canvas| canvas.daemon.clone())
+    });
+    let Some(identity) = held.filter(|identity| !identity.is_empty()) else {
+        return Ok(daemon.clone());
+    };
+    // Asked with the session let go of: the overlays are locked before it elsewhere.
+    super::attached_as(&identity)
+        .filter(|machine| poison::lock(&SESSION, "session").backends.contains_key(machine))
+        .ok_or_else(|| "the page is on a machine that this window is not connected to".to_string())
+}
+
+/// What the page of a canvas has asked to have forwarded, and where from.
 ///
 /// A release runs on a thread of its own, so a page that leaves its machine's loopback and comes
 /// straight back, as one signing in somewhere does, can ask before the release has run. Asking
@@ -81,79 +108,146 @@ pub(crate) fn action_for_key(key: &KeyEvent) -> Option<Action> {
 #[derive(Default)]
 struct PageForwardTrack {
     asks: u64,
-    active: bool,
+    /// The machine of the forwards that the page holds now.
+    from: Option<DaemonId>,
+    /// The machines besides the canvas's own that a forward was made from, for its page or for a
+    /// link in it.
+    elsewhere: BTreeSet<DaemonId>,
 }
 
 static PAGE_ASKS: Mutex<BTreeMap<PaneKey, PageForwardTrack>> = Mutex::new(BTreeMap::new());
 
-/// Notes that the canvas `pane` wants its page's port forwarded, which calls off a release asked
-/// for before this. Called before the forward is made or shared.
-pub(crate) fn page_forward_asked(daemon: &DaemonId, pane: &PaneId) {
+/// Notes that `canvas` wants its page's port on `machine` forwarded, which calls off a release
+/// asked for before this. Called before the forward is made or shared.
+pub(crate) fn page_forward_asked(canvas: &PaneKey, machine: &DaemonId) {
     let mut asks = poison::lock(&PAGE_ASKS, "page forwards asked for");
-    let entry = asks.entry(PaneKey::new(daemon, pane)).or_default();
+    let entry = asks.entry(canvas.clone()).or_default();
     entry.asks += 1;
-    entry.active = true;
+    entry.from = Some(machine.clone());
 }
 
-fn page_asks(canvas: &PaneKey) -> u64 {
-    poison::lock(&PAGE_ASKS, "page forwards asked for").get(canvas).map_or(0, |entry| entry.asks)
+/// Notes that a port of `machine` is forwarded for `pane`, which has to be let go of on that
+/// machine when the pane closes. Called before the forward is made.
+pub(super) fn forwarded_from(pane: &PaneKey, machine: &DaemonId) {
+    if pane.daemon != *machine {
+        let mut asks = poison::lock(&PAGE_ASKS, "page forwards asked for");
+        asks.entry(pane.clone()).or_default().elsewhere.insert(machine.clone());
+    }
 }
 
-/// Clears the active flag for `canvas` and returns whether it had an active page-forward ask.
-fn take_active_page_forward(canvas: &PaneKey) -> bool {
+/// Whether `pane`, of another machine, has forwards from `machine`.
+pub(super) fn is_forwarded_elsewhere(machine: &DaemonId, pane: &PaneId) -> bool {
+    poison::lock(&PAGE_ASKS, "page forwards asked for")
+        .iter()
+        .any(|(key, entry)| key.pane == *pane && entry.elsewhere.contains(machine))
+}
+
+/// The other machines that panes of `daemon` which `closed` names had forwards from. Asked once
+/// for each pane, as its forwards are let go of.
+pub(super) fn take_forwarded_elsewhere(
+    daemon: &DaemonId,
+    closed: impl Fn(&PaneId) -> bool,
+) -> Vec<(DaemonId, PaneId)> {
     let mut asks = poison::lock(&PAGE_ASKS, "page forwards asked for");
-    let Some(entry) = asks.get_mut(canvas) else { return false };
-    std::mem::take(&mut entry.active)
+    let closed = asks.iter_mut().filter(|(key, _)| key.daemon == *daemon && closed(&key.pane));
+    closed
+        .flat_map(|(key, entry)| {
+            let machines = std::mem::take(&mut entry.elsewhere);
+            machines.into_iter().map(|machine| (machine, key.pane.clone()))
+        })
+        .collect()
+}
+
+fn page_asks(canvas: &PaneKey) -> (u64, Option<DaemonId>) {
+    let asks = poison::lock(&PAGE_ASKS, "page forwards asked for");
+    asks.get(canvas).map_or((0, None), |entry| (entry.asks, entry.from.clone()))
+}
+
+/// Forgets the forwards that `canvas` holds for its page, and returns their machine.
+fn take_active_page_forward(canvas: &PaneKey) -> Option<DaemonId> {
+    poison::lock(&PAGE_ASKS, "page forwards asked for").get_mut(canvas)?.from.take()
+}
+
+/// Whether a canvas that changed still wants the forwards it holds: its page is still one of the
+/// web, and on the same machine.
+pub(super) fn keeps_its_forwards(daemon: &DaemonId, pane: &PaneId, is_url: bool) -> bool {
+    let from = page_asks(&PaneKey::new(daemon, pane)).1;
+    is_url && from.is_none_or(|from| machine_of_page(daemon, pane).is_ok_and(|now| now == from))
 }
 
 /// Lets go of the forwards made for the page of the canvas `pane`, which no longer shows one on
-/// its machine's loopback. One a link from the canvas opened in the browser stays until the
+/// that machine's loopback. One a link from the canvas opened in the browser stays until the
 /// canvas closes, and so does another pane's.
 pub(crate) fn release_page_forwards(daemon: &DaemonId, pane: &PaneId) {
-    if !poison::lock(&SESSION, "session").remote(daemon) {
-        return;
-    }
     let key = PaneKey::new(daemon, pane);
-    if !take_active_page_forward(&key) {
-        return;
+    if let Some(machine) = take_active_page_forward(&key) {
+        machine_links::release_page_forwards(&machine, left_its_page(key, machine.clone()));
     }
-    machine_links::release_page_forwards(daemon, left_its_page(key));
 }
 
-/// Whether a pane is `canvas`, with no forward asked for its page since this was called.
-fn left_its_page(canvas: PaneKey) -> impl Fn(&PaneId) -> bool + Send + 'static {
-    let asks = page_asks(&canvas);
-    move |pane| *pane == canvas.pane && page_asks(&canvas) == asks
+/// Whether a pane is `canvas`, with no forward from `machine` asked for its page since this was
+/// called.
+fn left_its_page(canvas: PaneKey, machine: DaemonId) -> impl Fn(&PaneId) -> bool + Send + 'static {
+    let (asks, _) = page_asks(&canvas);
+    move |pane| {
+        let (now, from) = page_asks(&canvas);
+        *pane == canvas.pane && (now == asks || from.as_ref() != Some(&machine))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn canvas(name: &str) -> PaneKey {
+        PaneKey::new(&DaemonId::new("devenv"), &PaneId::new(name))
+    }
+
     #[test]
     fn a_page_that_comes_back_before_its_release_has_run_calls_it_off() {
-        let daemon = DaemonId::new("devenv");
-        let canvas = PaneKey::new(&daemon, &PaneId::new("returning"));
-        page_forward_asked(&daemon, &canvas.pane);
-        let left = left_its_page(canvas.clone());
-        assert!(left(&canvas.pane));
+        let (page, devenv) = (canvas("returning"), DaemonId::new("devenv"));
+        page_forward_asked(&page, &devenv);
+        let left = left_its_page(page.clone(), devenv.clone());
+        assert!(left(&page.pane));
         assert!(!left(&PaneId::new("another")));
-        page_forward_asked(&daemon, &PaneId::new("another"));
-        assert!(left(&canvas.pane), "another canvas's page is not this one's");
-        page_forward_asked(&daemon, &canvas.pane);
-        assert!(!left(&canvas.pane));
-        assert!(left_its_page(canvas.clone())(&canvas.pane), "it can leave again");
+        page_forward_asked(&canvas("another"), &devenv);
+        assert!(left(&page.pane), "another canvas's page is not this one's");
+        page_forward_asked(&page, &devenv);
+        assert!(!left(&page.pane));
+        assert!(left_its_page(page.clone(), devenv)(&page.pane), "it can leave again");
+    }
+
+    #[test]
+    fn a_page_that_went_to_another_machine_has_left_the_first_one() {
+        let (page, devenv) = (canvas("moving"), DaemonId::new("devenv"));
+        page_forward_asked(&page, &devenv);
+        let left = left_its_page(page.clone(), devenv);
+        page_forward_asked(&page, &DaemonId::new("second"));
+        assert!(left(&page.pane));
+        assert_eq!(take_active_page_forward(&page), Some(DaemonId::new("second")));
     }
 
     #[test]
     fn release_skips_panes_with_no_active_page_forward_ask() {
-        let daemon = DaemonId::new("devenv");
-        let never_asked = PaneKey::new(&daemon, &PaneId::new("never-asked"));
-        assert!(!take_active_page_forward(&never_asked));
+        assert_eq!(take_active_page_forward(&canvas("never-asked")), None);
 
-        let asked = PaneKey::new(&daemon, &PaneId::new("asked-once"));
-        page_forward_asked(&daemon, &asked.pane);
-        assert!(take_active_page_forward(&asked));
-        assert!(!take_active_page_forward(&asked), "a second release is a no-op");
+        let (asked, devenv) = (canvas("asked-once"), DaemonId::new("devenv"));
+        page_forward_asked(&asked, &devenv);
+        assert_eq!(take_active_page_forward(&asked), Some(devenv));
+        assert_eq!(take_active_page_forward(&asked), None, "a second release is a no-op");
+    }
+
+    #[test]
+    fn a_forward_from_another_machine_is_let_go_of_there_when_its_pane_closes() {
+        let (pane, second) = (canvas("closing"), DaemonId::new("second"));
+        forwarded_from(&pane, &pane.daemon);
+        assert!(!is_forwarded_elsewhere(&pane.daemon, &pane.pane));
+        forwarded_from(&pane, &second);
+        assert!(is_forwarded_elsewhere(&second, &pane.pane), "the pane is not of that machine");
+        let closed = |name: &PaneId| *name == pane.pane;
+        assert_eq!(take_forwarded_elsewhere(&second, closed), []);
+        let let_go = take_forwarded_elsewhere(&pane.daemon, closed);
+        assert_eq!(let_go, [(second.clone(), pane.pane.clone())]);
+        assert!(!is_forwarded_elsewhere(&second, &pane.pane));
     }
 }

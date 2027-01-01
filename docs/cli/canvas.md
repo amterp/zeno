@@ -324,6 +324,14 @@ that machine does not reach it, and `zeno forward` is how to forward that port y
 posted to a loopback address whose forward is not made yet is sent, with its body, once the
 forward is.
 
+**A page on another machine than its canvas.** `--machine NAME`, on `open` and `write`, says which
+machine `localhost` means, by its name in `zeno window`: `zeno canvas open http://localhost:5173
+--machine devenv` shows in a canvas on the Mac what a server on `devenv` serves, and `--machine
+local` the other way around. Zeno keeps it with the URL, and `zeno canvas read --json` prints it as
+`machine`. Addresses that are not loopback load as they always do. There `localhost` is IPv4, so
+write `[::1]` for a server that listens on IPv6 alone. A plugin passes the same as `daemon`, the
+identity that a file carries.
+
 A `localhost` link you open in your browser, from a canvas of any kind on an SSH machine, is
 forwarded too (`zeno docs ssh`). Its port stays reachable until the canvas closes, whatever the
 canvas shows next.

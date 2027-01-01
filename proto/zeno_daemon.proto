@@ -3811,6 +3811,9 @@ message CanvasDocument {
   // Shown in the pane's header. REFUSED if it exceeds 256 UTF-8 bytes or contains a control
   // character. May be empty.
   string title = 4;
+  // Since 1.32. For CANVAS_KIND_URL, the identity of the daemon whose machine a loopback address
+  // means, such as `localhost`. Empty for the canvas's own. REFUSED with any other kind.
+  string daemon = 5;
 }
 
 enum CanvasKind {
@@ -5017,6 +5020,8 @@ message Canvas {
   // without naming it, and nothing else: a canvas is nobody's helper, and stays open when this
   // pane closes.
   optional string opened_by = 5;
+  // Since 1.32. As `CanvasDocument.daemon`.
+  string daemon = 6;
 }
 
 // The compaction thresholds applying to one pane (`Pane.compaction`).
@@ -6753,6 +6758,8 @@ message VerbTry {
     bytes image = 4;
     // Since 1.28. An image's media type, as `CanvasDocument.image_type` has it.
     string image_type = 5;
+    // Since 1.32. As `CanvasDocument.daemon`.
+    string daemon = 6;
   }
   // A canvas pane to make on the receiving daemon, holding `document`.
   message CanvasOpen {

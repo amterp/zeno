@@ -1197,7 +1197,11 @@ fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
     if let Err(refused) = session::require_links(&daemon, &pane) {
         return Response::failure(refused);
     }
-    if !session::is_remote(&daemon) {
+    let machine = match session::canvas_navigation::machine_of_page(&daemon, &pane) {
+        Ok(machine) => machine,
+        Err(refused) => return Response::failure(refused),
+    };
+    if !session::is_remote(&machine) {
         return not_forwarding;
     }
     let window_name = session::window_name(window);
@@ -1212,7 +1216,8 @@ fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
             .for_window(&window_name),
         );
     };
-    let forwarding = move || match forward_link(&daemon, Some(&pane), &link, ForwardUse::Browser) {
+    let pane = PaneKey::new(&daemon, &pane);
+    let forwarding = move || match forward_link(&machine, Some(&pane), &link, ForwardUse::Browser) {
         Ok(url) => opened(url, String::new()),
         Err(why) => opened(String::new(), why),
     };
@@ -1228,20 +1233,22 @@ fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
     }
 }
 
+/// Forwards a loopback link of `pane` to `machine`, which is the pane's own or the one its page
+/// is on.
 fn forward_link(
-    daemon: &DaemonId,
-    pane: Option<&PaneId>,
+    machine: &DaemonId,
+    pane: Option<&PaneKey>,
     link: &zeno_core::open_url::LoopbackLink,
     used_by: ForwardUse,
 ) -> Result<String, String> {
-    match session::forward_link_port(daemon, pane, link.host, link.port, used_by) {
+    match session::forward_link_port(machine, pane, link.host, link.port, used_by) {
         Ok(local_port) => Ok(link.here(local_port)),
         Err(why) => {
             log::warn(
                 "pane_link.forward_failed",
                 fields! {
-                    "daemon" => daemon.to_string(),
-                    "pane" => pane.map(ToString::to_string).unwrap_or_default(),
+                    "daemon" => machine.to_string(),
+                    "pane" => pane.map(|key| key.pane.to_string()).unwrap_or_default(),
                     "port" => link.port,
                     "why" => why.as_str(),
                     "impact" => "a link to a port on the pane's machine did not open here",
@@ -4745,6 +4752,7 @@ fn open_in_browser(
         && let Some((daemon, pane)) = &context.remote
         && let Some(link) = zeno_core::open_url::loopback_link(&valid.url)
     {
+        let pane = pane.as_ref().map(|pane| PaneKey::new(daemon, pane));
         valid = forward_link(daemon, pane.as_ref(), &link, ForwardUse::Browser)
             .and_then(|url| zeno_core::open_url::validate(&url))
             .map_err(|reason| (ProgramRefusal::Unspecified, reason))?;
@@ -4966,7 +4974,8 @@ fn canvas_document(document: Option<proto::CanvasDocument>) -> Result<CanvasDocu
         proto::CanvasKind::Url => CanvasKind::Url,
         proto::CanvasKind::Unspecified => CanvasKind::Unknown,
     };
-    CanvasDocument::from_parts(kind, document.body, document.title, &document.image_type)
+    let daemon = session::canvas_navigation::named_machine(&document.machine)?;
+    CanvasDocument::from_parts(kind, document.body, document.title, &document.image_type, daemon)
 }
 
 fn original_canvas(document: CanvasDocument) -> proto::CanvasDocument {
@@ -4980,6 +4989,8 @@ fn original_canvas(document: CanvasDocument) -> proto::CanvasDocument {
         image_type,
         title: document.title,
         body: document.bytes,
+        machine: session::attached_as(&document.daemon)
+            .map_or(document.daemon, |machine| machine.to_string()),
     }
 }
 
@@ -5168,13 +5179,18 @@ fn canvas_forward(forward: proto::CanvasForward) -> Response {
     if let Err(refusal) = canvas::validate_url(forward.url.as_bytes()) {
         return Response::failure(refusal);
     }
+    let machine = match session::canvas_navigation::machine_of_page(&daemon, &pane) {
+        Ok(machine) => machine,
+        Err(refusal) => return Response::failure(refusal),
+    };
     let link =
-        zeno_core::open_url::loopback_link(&forward.url).filter(|_| session::is_remote(&daemon));
+        zeno_core::open_url::loopback_link(&forward.url).filter(|_| session::is_remote(&machine));
     let Some(link) = link else {
         session::canvas_navigation::release_page_forwards(&daemon, &pane);
         return answer(false, forward.url);
     };
-    session::canvas_navigation::page_forward_asked(&daemon, &pane);
+    let pane = PaneKey::new(&daemon, &pane);
+    session::canvas_navigation::page_forward_asked(&pane, &machine);
     let forwarded = move |url: String, error: String| {
         crate::ffi::emit(&proto::Event::new(event::Payload::CanvasForwarded(
             proto::CanvasForwarded {
@@ -5186,7 +5202,7 @@ fn canvas_forward(forward: proto::CanvasForward) -> Response {
             },
         )));
     };
-    let forwarding = move || match forward_link(&daemon, Some(&pane), &link, ForwardUse::Page) {
+    let forwarding = move || match forward_link(&machine, Some(&pane), &link, ForwardUse::Page) {
         Ok(url) => forwarded(url, String::new()),
         Err(why) => forwarded(String::new(), why),
     };
@@ -5430,6 +5446,7 @@ fn canvas_page(page: &proto::CanvasPage) -> Response {
                 persistent_store: page.policy.persistent_store,
                 callsign: identity.callsign,
                 opener: identity.opener,
+                daemon: read.document.daemon,
             })),
         })
     }))

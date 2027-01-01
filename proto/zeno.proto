@@ -2046,6 +2046,10 @@ message CanvasDocument {
   // For images, the canonical media type. Empty for text and for a URL.
   string image_type = 3;
   string title = 4;
+  // For a URL, the machine that a loopback address means, such as `localhost`, by the name the
+  // window has for it. Empty for the canvas's own. A read of a page whose machine no window here
+  // is attached to gives the identity of its daemon.
+  string machine = 5;
 }
 
 // Opens a canvas and answers Made. Request.from_pane identifies its opener.
@@ -2442,6 +2446,9 @@ message CanvasRendered {
   // Empty for every other page, and for a URL canvas while `canvas_policy` keeps it from
   // loading: `html` is then a page saying so, held to what a Markdown page gets.
   string url = 14;
+  // The identity of the daemon whose machine the page's loopback addresses mean. Empty for the
+  // canvas's own. The forwards of a page on one machine are of no use to a page on another.
+  string daemon = 15;
 }
 
 // Moves a URL canvas's page, or puts the keyboard in its URL field. Answered Ok once the window

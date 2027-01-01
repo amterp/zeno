@@ -19,14 +19,14 @@ pub fn kind(kind: WireKind) -> CanvasKind {
 }
 
 pub fn encode(document: CanvasDocument) -> WireDocument {
-    let CanvasDocument { kind, bytes, title } = document;
+    let CanvasDocument { kind, bytes, title, daemon } = document;
     let (kind, image_type) = match kind {
         CanvasDocumentKind::Markdown => (WireKind::Markdown, ""),
         CanvasDocumentKind::Html => (WireKind::Html, ""),
         CanvasDocumentKind::Image(image) => (WireKind::Image, image.media_type()),
         CanvasDocumentKind::Url => (WireKind::Url, ""),
     };
-    WireDocument { kind: kind.into(), body: bytes, image_type: image_type.into(), title }
+    WireDocument { kind: kind.into(), body: bytes, image_type: image_type.into(), title, daemon }
 }
 
 pub fn decode(document: WireDocument) -> Result<CanvasDocument, String> {
@@ -35,6 +35,7 @@ pub fn decode(document: WireDocument) -> Result<CanvasDocument, String> {
         document.body,
         document.title,
         &document.image_type,
+        document.daemon,
     )
 }
 

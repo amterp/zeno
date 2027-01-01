@@ -16,6 +16,7 @@ fn markdown_page(source: &str) -> String {
         kind: CanvasDocumentKind::Markdown,
         bytes: source.into(),
         title: "Plan".into(),
+        daemon: String::new(),
     };
     canvas::render(&document, CanvasPolicyMode::default()).unwrap().html
 }
@@ -139,10 +140,11 @@ fn render_case(given: &Value) -> Outcome {
             .and_then(CanvasPolicyMode::from_name)
             .ok_or_else(|| CaseError::new("canvas_policy must be one of its three values"))?,
     };
-    let page = match canvas::render(&CanvasDocument { kind, bytes, title }, mode) {
-        Ok(page) => page,
-        Err(error) => return Ok(json!({ "invalid_utf8_at": error.valid_up_to() })),
-    };
+    let page =
+        match canvas::render(&CanvasDocument { kind, bytes, title, daemon: String::new() }, mode) {
+            Ok(page) => page,
+            Err(error) => return Ok(json!({ "invalid_utf8_at": error.valid_up_to() })),
+        };
     let html = if kind == CanvasDocumentKind::Html || page.url.is_some() {
         page.html
     } else {
@@ -186,6 +188,7 @@ fn theme_and_image_controls_are_defined_in_the_page() {
             kind: CanvasDocumentKind::Markdown,
             bytes: Vec::new(),
             title: String::new(),
+            daemon: String::new(),
         },
         CanvasPolicyMode::default(),
     )
@@ -215,6 +218,7 @@ fn theme_and_image_controls_are_defined_in_the_page() {
             kind: CanvasDocumentKind::Image(CanvasImageType::Svg),
             bytes: b"<svg/>".to_vec(),
             title: String::new(),
+            daemon: String::new(),
         },
         CanvasPolicyMode::default(),
     )
@@ -360,6 +364,7 @@ fn html(body: &str) -> CanvasDocument {
         kind: CanvasDocumentKind::Html,
         bytes: body.as_bytes().to_vec(),
         title: String::new(),
+        daemon: String::new(),
     }
 }
 
@@ -405,10 +410,29 @@ fn remote_resources_note_is_only_for_an_html_page_kept_off_the_network() {
 }
 
 #[test]
+fn only_a_url_canvas_names_the_machine_of_its_address() {
+    use zeno_core::canvas::CanvasKind;
+    let on = |kind, body: &str, daemon: &str| {
+        CanvasDocument::from_parts(kind, body.into(), String::new(), "", daemon.to_string())
+    };
+    let url = "http://localhost:3000/";
+    assert_eq!(on(CanvasKind::Url, url, "d2").unwrap().daemon, "d2");
+    for (kind, body, daemon) in [
+        (CanvasKind::Markdown, "# Hi", "d2"),
+        (CanvasKind::Html, "<p>", "d2"),
+        (CanvasKind::Url, url, "d\n2"),
+        (CanvasKind::Url, url, &"d".repeat(257)),
+    ] {
+        assert!(on(kind, body, daemon).is_err(), "{kind:?} on {daemon:?}");
+    }
+}
+
+#[test]
 fn a_url_canvas_takes_only_a_url_zeno_open_would_take() {
     use zeno_core::canvas::CanvasKind;
     let url = |body: &[u8], media_type: &str| {
-        CanvasDocument::from_parts(CanvasKind::Url, body.to_vec(), String::new(), media_type)
+        let (body, title, daemon) = (body.to_vec(), String::new(), String::new());
+        CanvasDocument::from_parts(CanvasKind::Url, body, title, media_type, daemon)
     };
     let document = url(b"https://example.com/a?b=1#c", "").unwrap();
     assert_eq!(document.kind, CanvasDocumentKind::Url);
@@ -451,6 +475,7 @@ fn a_refused_url_canvas_draws_no_url_and_names_the_setting() {
         kind: CanvasDocumentKind::Url,
         bytes: b"https://example.com/private?token=abc".to_vec(),
         title: "Docs".into(),
+        daemon: String::new(),
     };
     for mode in [CanvasPolicyMode::Offline, CanvasPolicyMode::NoScripts] {
         let page = canvas::render(&document, mode).unwrap();
@@ -559,6 +584,7 @@ fn markdown_keeps_generic_types_and_known_html_tags() {
             kind: CanvasDocumentKind::Markdown,
             bytes: source.as_bytes().to_vec(),
             title: "Types".into(),
+            daemon: String::new(),
         },
         CanvasPolicyMode::default(),
     )

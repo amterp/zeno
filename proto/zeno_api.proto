@@ -1321,6 +1321,9 @@ message CanvasDocument {
   // match their declared type. Empty for text and for a URL.
   string image_type = 3;
   string title = 4;
+  // Since 0.18. For a URL, the identity of the daemon whose machine a loopback address means, such
+  // as `localhost`. Empty for the canvas's own. The daemon refuses it with any other kind.
+  string daemon = 5;
 }
 
 enum CanvasKind {
@@ -2614,6 +2617,8 @@ message Canvas {
   string title = 3;
   uint64 bytes = 4;
   optional string opened_by = 5;
+  // Since 0.18. As `CanvasDocument.daemon`.
+  string daemon = 6;
 }
 
 // One change to an agent's context, which its harness told its daemon of.

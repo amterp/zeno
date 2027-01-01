@@ -1662,6 +1662,33 @@ struct CanvasViewTests {
     #expect(browser.opened.last?.absoluteString == "http://localhost:51234/app")
   }
 
+  @Test("a page of another machine uses no forward of the last one, and asks whose loopback it is")
+  func forwardsAreOfOneMachine() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    var asked: [String] = []
+    var answers: [CanvasForwardAnswer] = [.forwarding, .direct, .forwarding]
+    canvas.forward = { url, answered in
+      asked.append(url.absoluteString)
+      answered(answers.removeFirst())
+    }
+    let page = "http://localhost:3000/app"
+    for (revision, daemon) in [(1, "d1"), (2, ""), (3, "d1")] as [(UInt64, String)] {
+      if revision > 1 { source.notify(revision) }
+      await until("the page's request") { source.requested.last == revision }
+      var shown = webPage(revision, page)
+      shown.daemon = daemon
+      try source.answer(revision, with: shown)
+      await until("the page") { browser.loads.count == Int(revision) }
+      #expect(asked.count == Int(revision))
+      if revision == 1 {
+        canvas.forwarded(asked: page, reached: "http://localhost:51234/app", error: "")
+      }
+    }
+  }
+
   @Test(
     "a canvas gives its forwards back once a page somewhere else has replaced the forwarded one")
   func givesForwardsBackOnLeaving() async throws {

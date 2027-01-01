@@ -457,7 +457,7 @@ public enum Core {
         externalLinkSchemes: rendered.externalLinkSchemes, allowNetwork: rendered.allowNetwork,
         lockdownMode: rendered.lockdownMode, bridgeEnabled: rendered.bridgeEnabled,
         allowNavigation: rendered.allowNavigation, persistentStore: rendered.persistentStore),
-      callsign: rendered.callsign, opener: rendered.opener)
+      callsign: rendered.callsign, opener: rendered.opener, daemon: rendered.daemon)
   }
 
   /// Carries out what a canvas's page asked for through `window.zeno`, off the main thread:

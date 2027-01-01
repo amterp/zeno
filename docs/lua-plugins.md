@@ -960,6 +960,9 @@ return {
 
 - **The pane is empty until the first write.** `zeno.pane(view.pane).canvas` is nil until then, so `open` can tell a new
   pane from one that a restart brought back with its page. `zeno canvas read` and `screenshot` refuse an empty pane.
+- **`daemon` in a document says which machine a `url` with `localhost` is on**, by the identity that a file carries.
+  Pass it when the server runs where a directory is: `daemon = view.fields.directory.daemon`. Without it, that is the
+  machine of the pane.
 - **The page stays up while the type's code stops, starts again or fails.** A write that is refused leaves it too. The
   pane's header says what went wrong, as it shows `view:fail`. In a pane with nothing written yet its middle says it too.
 - **A type on a page has no `draw` and no `run`**, which are for rows and a shell. It has no `resized` and its

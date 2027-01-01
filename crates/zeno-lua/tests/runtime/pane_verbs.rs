@@ -465,6 +465,7 @@ fn a_canvas_is_opened_once_and_written_and_each_ending_carries_its_revision() {
             kind: CanvasDocumentKind::Markdown,
             bytes: "# Hi".into(),
             title: "Report".into(),
+            daemon: String::new(),
         },
         beside: Some(Beside {
             pane: "id-otter".into(),
@@ -489,6 +490,7 @@ fn a_canvas_is_opened_once_and_written_and_each_ending_carries_its_revision() {
             kind: CanvasDocumentKind::Html,
             bytes: "<p>done</p>".into(),
             title: String::new(),
+            daemon: String::new(),
         },
         guards: Guards::default(),
     };
@@ -599,7 +601,8 @@ fn a_canvas_call_that_cannot_be_carried_out_raises_before_anything_is_asked() {
 fn a_canvas_can_hold_a_web_page_or_an_images_bytes() {
     let mut bench = Bench::running(
         "zeno.action('draw', { title = 'Draw' }, function()
-           zeno.canvas.open{ operation = 'page', kind = 'url', url = 'https://example.com/a' }
+           zeno.canvas.open{ operation = 'page', kind = 'url', url = 'https://example.com/a',
+             daemon = 'd2' }
            zeno.canvas.write('otter', { kind = 'image', image_type = 'image/png',
              body = '\\x89PNG\\r\\n\\x1a\\n\\xff\\0' })
          end)",
@@ -613,6 +616,7 @@ fn a_canvas_can_hold_a_web_page_or_an_images_bytes() {
             kind: CanvasDocumentKind::Url,
             bytes: b"https://example.com/a".to_vec(),
             title: String::new(),
+            daemon: "d2".into(),
         },
         beside: None,
         guards: Guards::default(),
@@ -623,6 +627,7 @@ fn a_canvas_can_hold_a_web_page_or_an_images_bytes() {
             kind: CanvasDocumentKind::Image(CanvasImageType::Png),
             bytes: b"\x89PNG\r\n\x1a\n\xff\0".to_vec(),
             title: String::new(),
+            daemon: String::new(),
         },
         guards: Guards::default(),
     };
@@ -650,6 +655,7 @@ fn a_canvas_is_read_with_its_revision_and_a_pane_with_none_gives_a_reason() {
             image_type: String::new(),
             title: "Report".into(),
             script_errors: None,
+            daemon: String::new(),
         },
     );
     let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
@@ -799,6 +805,7 @@ end)
             revision: 1,
             image_type: String::new(),
             script_errors: None,
+            daemon: String::new(),
         },
     );
     recorded.canvases.insert(
@@ -819,6 +826,7 @@ end)
                 }],
                 truncated: true,
             }),
+            daemon: String::new(),
         },
     );
     drop(recorded);
