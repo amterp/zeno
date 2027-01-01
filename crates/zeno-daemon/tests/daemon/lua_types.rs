@@ -15,6 +15,7 @@ use crate::pane_calls::call;
 use crate::pane_types::{Listening, keys_of, until_says};
 use crate::persistence::record;
 use crate::plugin_isolation::HeldFile;
+use crate::plugins::plugin_log;
 use crate::pushed_plugins::{
     answer_to, before_it_reads_the_code, file, init_lua, pushed, set_plugins,
 };
@@ -557,4 +558,19 @@ fn a_type_in_a_built_in_plugin_runs_its_code() {
     let mut pane = Listening::of_type(&daemon, "shipped.counter", &serde_json::json!({}));
     pane.take("cmd+j");
     until_called(&mut pane, "pressed 1");
+}
+
+#[test]
+fn the_log_of_a_plugin_has_why_its_type_stopped() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let text = "return { content = 'rows', draw = function() error(('why '):rep(200)) end }";
+    pushed(&mut control, with_types(&[("wrong", text)]), &Value::Null);
+    make_of_type(&mut control, "wrong", "user.wrong");
+    let logged = || {
+        let records = plugin_log(&mut control, "user", "warn", 100);
+        let mut stopped = records.iter().filter(|line| line.contains("daemon.type.failed"));
+        stopped.any(|line| line.contains(&"why ".repeat(200)))
+    };
+    until("the plugin's log to have the whole error", logged, ());
 }

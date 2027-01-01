@@ -428,6 +428,21 @@ mod tests {
     }
 
     #[test]
+    fn a_long_notice_goes_on_below() {
+        let grid = Grid { cols: 20, rows: 10, ..GRID };
+        let mut screen = Screen::for_tests(grid);
+        let mut drawing = Drawing::default();
+        let right = Row::dim("Enter restarts").spans;
+        let why = "a part of a row is a list of parts itself: it has one level";
+        drawing.set_notice(Some(Row { right, ..Row::plain(why) }));
+        drawing.draw_locked(&mut screen, grid);
+        let rows = screen.rows(screen.oldest_row(), grid.rows.into()).lines;
+        let said = ["a part of a row is a", " list of parts itsel", "f: it has one level"];
+        assert_eq!(rows[6..9], said);
+        assert_eq!(rows[9], "Enter restarts");
+    }
+
+    #[test]
     fn a_row_keeps_its_right_side_and_is_highlighted_without_spaces() {
         let row = Row { right: vec![Span::plain("9")], ..Row::plain("abcdef") };
         let mut frame = framed([row.clone(), Row { spans: Vec::new(), ..row }]);
