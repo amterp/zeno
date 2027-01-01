@@ -299,14 +299,16 @@ command runs in the home directory.
     Program: {"type": "cancel", "id": 5}
     Program: {"type": "open_list", "id": 6, "file": {"daemon": "d8n5v2c6t3", "path": "/srv/shop"}}
     Zeno: {"type": "answer", "seq": 34, "id": 6, "ok": true}
-    Zeno: {"type": "list_changed", "seq": 35, "id": 6}
     Program: {"type": "read_list", "id": 7, "list": 6, "from": {"index": 0}, "count": 50}
+    Zeno: {"type": "answer", "seq": 35, "id": 7, "ok": true, "result": {"total": 0, "matching": 0, "from": 0, "items": []}}
+    Zeno: {"type": "list_changed", "seq": 36, "id": 6}
+    Program: {"type": "read_list", "id": 12, "list": 6, "from": {"index": 0}, "count": 50}
 
 A `copy` may take minutes, and the window shows one that takes over a second. Its result has `files`, where
 each one is now. After a failure those are the ones that arrived:
 
     Program: {"type": "copy", "id": 11, "files": [{"daemon": "d4k2m9x7q1", "path": "/Users/kim/fig.png"}], "directory": {"daemon": "d8n5v2c6t3", "path": "/srv/shop"}}
-    Zeno: {"type": "answer", "seq": 39, "id": 11, "ok": true, "result": {"files": [{"daemon": "d8n5v2c6t3", "machine": "devenv", "path": "/srv/shop/fig.png"}]}}
+    Zeno: {"type": "answer", "seq": 40, "id": 11, "ok": true, "result": {"files": [{"daemon": "d8n5v2c6t3", "machine": "devenv", "path": "/srv/shop/fig.png"}]}}
 
 **`read_list` takes the parts of an `ask` as they are**, so a pane that shows a directory on another
 machine can pass each `ask` on, and make a `page` of the answer with a row for each item. When what the
@@ -315,16 +317,16 @@ last `read_list` gave is not so any more, `list_changed` says so, and you read a
 directory on another machine only when a read has `"reload": true`.
 
 **Zeno asks the person only for what they began.** `pick`, `input` and `confirm` name in `during` the `seq`
-of the `key`, `submit`, `input_canceled` or `drop` they are for, and are refused without one. The result
-has `picked`, `text` or `confirmed`. When the person dismisses the question, the first two are `null` and
-the last is `false`:
+of the `key`, `submit`, `input_canceled` or `drop` they are for, and are refused without one. What
+`zeno pane send` types counts as theirs. The result has `picked`, `text` or `confirmed`. When the person
+dismisses the question, the first two are `null` and the last is `false`:
 
     Program: {"type": "confirm", "id": 8, "during": 14, "title": "Eat the last fig?", "body": {"markdown": "There are **no more** until June."}, "confirm": "Eat", "tone": "warning"}
-    Zeno: {"type": "answer", "seq": 36, "id": 8, "ok": true, "result": {"confirmed": true}}
+    Zeno: {"type": "answer", "seq": 37, "id": 8, "ok": true, "result": {"confirmed": true}}
     Program: {"type": "pick", "id": 9, "during": 14, "title": "Eat it with", "options": ["cheese", {"id": "ham", "detail": "2 slices left"}]}
-    Zeno: {"type": "answer", "seq": 37, "id": 9, "ok": true, "result": {"picked": null}}
+    Zeno: {"type": "answer", "seq": 38, "id": 9, "ok": true, "result": {"picked": null}}
     Program: {"type": "input", "id": 10, "during": 14, "title": "Name the dish", "placeholder": "Figs"}
-    Zeno: {"type": "answer", "seq": 38, "id": 10, "ok": true, "result": {"text": "Figs and ham"}}
+    Zeno: {"type": "answer", "seq": 39, "id": 10, "ok": true, "result": {"text": "Figs and ham"}}
 
 **An answer with `"ok": false` has an `error` to show, and a `reason` when Zeno could not do it.**
 `unreachable` means that it was never sent, and `unknown` that it may have happened. After `cancelled` part
@@ -390,7 +392,8 @@ printf '%s\n' "$open" "$key" | ./fruit-pane
   may be longer, when they answer a request for that much, so read them with something that has no limit.
 - **256 requests may wait for an answer.** The next is refused with `too_many`. Zeno does 8 `exec`, 8
   requests for files or lists, 4 `copy`, 32 `call` or `open_pane` and 8 questions at once, and the others
-  wait their turn. The `read_list` for the screen of each open list comes on top of the 8. A program may
-  have 32 `spawn` commands and 16 lists open, and one more is refused with `too_many`.
+  wait their turn. The last `read_list` for the screen of each open list stops counting toward the 8 once
+  it has begun. A program may have 32 `spawn` commands and 16 lists open, and one more is refused with
+  `too_many`.
 - **1,000 inputs may wait for the program.** Past that new ones are dropped until it has caught up, and
   the pane says so.
