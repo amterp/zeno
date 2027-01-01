@@ -234,12 +234,12 @@ impl Sent {
         match self.ended.recv_timeout(COMES_WITHIN) {
             Ok(Ended::Done) => Ok(()),
             Ok(Ended::NoText) => Err(NotDone::Refused(format!(
-                "nothing in pane {pane} takes text now, so nothing was sent. `--key` presses a \
-                 key there, such as `--key j` or `--key /`."
+                "nothing in pane {pane} takes text now, or the pane refused this text, so nothing \
+                 was sent. `--key` presses a key there, such as `--key j` or `--key /`."
             ))),
             Ok(Ended::Dropped) => Err(NotDone::Refused(format!(
-                "this waited for a list in pane {pane} that took too long to load, and was dropped \
-                 when another key came"
+                "this waited for a list in pane {pane} and was dropped, because the list took too \
+                 long to load or something else in the pane got the keys"
             ))),
             Ok(Ended::Unread) | Err(RecvTimeoutError::Disconnected) => Err(NotDone::Refused(
                 format!("the code of pane {pane}'s type was stopped before it had done this"),

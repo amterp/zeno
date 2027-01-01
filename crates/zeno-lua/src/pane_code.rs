@@ -144,8 +144,8 @@ pub enum Ended {
     Done,
     /// Nothing took their text, so the ones after it were not done either.
     NoText,
-    /// One of them waited for a list that took too long to load, so it and the ones after it were
-    /// not done.
+    /// One of them waited for a list, and was dropped with the ones after it. The list took too long
+    /// to load, or the code gave the keys to something else.
     Dropped,
     /// The code was stopped before it had done them all.
     Unread,
@@ -225,7 +225,7 @@ impl Queued {
         matches!(self.input, RowsInput::Key(_) | RowsInput::Text(_)).then_some(self.came)
     }
 
-    pub fn is_drop(&self) -> bool {
+    pub(crate) fn is_drop(&self) -> bool {
         matches!(self.input, RowsInput::Drop(_))
     }
 
@@ -236,7 +236,7 @@ impl Queued {
         state.left += 1;
     }
 
-    /// It waited too long, and is not done.
+    /// It waited, and is not done.
     pub(crate) fn dropped(&self) {
         self.sent.state().ended = Ended::Dropped;
     }

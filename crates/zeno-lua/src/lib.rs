@@ -20,6 +20,7 @@ pub mod host;
 mod host_io;
 pub mod identity;
 pub mod instance;
+pub mod kept_inputs;
 mod link_rule;
 pub mod loader;
 pub mod operations;

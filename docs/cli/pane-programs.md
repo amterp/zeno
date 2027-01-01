@@ -229,7 +229,8 @@ page. A `call` or a `resize` does not wait, so it may come before such a key. Wh
 the keys to another piece meanwhile, the first of them still comes, as do files that were dropped, and
 what was pressed or typed after it is lost. **A list that does not answer holds up nobody for long.**
 Once a key or a `drop` has waited for 2 seconds, the next key ends the move, comes at once, and
-everything that waited is lost.
+everything that waited is lost. So does the next one once 500 wait, whatever the time. `zeno pane send`
+says so of what it sent.
 
 **A `drop` has the files that a person dropped on the pane**, when the type's `.toml` says `drops = true`.
 Each file is on the machine it was dragged from, and nothing has been copied. `list` and `item` name what

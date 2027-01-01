@@ -252,12 +252,12 @@ impl Harness {
         self.settle();
         let ended = *poison::lock(&became, "plugin.test.input");
         match ended {
-            Some(Ended::NoText) => {
-                Err(format!("{what}: no input or filter of the pane has the keys, to take text"))
-            }
-            Some(Ended::Dropped) => {
-                Err(format!("{what}: a list took too long to load, so this was dropped"))
-            }
+            Some(Ended::NoText) => Err(format!(
+                "{what}: no input or filter has the keys, or the pane refused the text"
+            )),
+            Some(Ended::Dropped) => Err(format!(
+                "{what}: it waited for a list that took too long, or the keys went elsewhere"
+            )),
             Some(Ended::Unread) => Err(format!("{what}: the code of the pane's type has stopped")),
             Some(Ended::Done) | None => Ok(()),
         }

@@ -7,10 +7,10 @@
 //! it failed, the fields, the focus and the entries of `scratch` go back to what they were, and
 //! nothing has left the state.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use mlua::{Function, Lua, MultiValue, Table, Value};
 use zeno_core::diagnostics::{LogLevel, poison};
@@ -25,6 +25,7 @@ use crate::declaration::Declaration;
 use crate::given::GivenTable;
 use crate::host::{Json, JsonMap};
 use crate::instance::{Fault, Handler, Instance, Task};
+use crate::kept_inputs::{Came, KeptInputs};
 use crate::pane_code::{
     Answer, Behavior, Call, CallEnd, CameAt, Emitted, KeySteps, Queued, Sink, Told, Update,
 };
@@ -655,10 +656,7 @@ pub(crate) struct PaneRun {
     /// What `draw` last gave, by the id of each piece that has one.
     made: Arc<BTreeMap<String, Made>>,
     pub(crate) jobs: Jobs,
-    /// The inputs that wait for a list to have moved, in order.
-    kept_inputs: VecDeque<Queued>,
-    /// When the first of them came, on the monotonic clock.
-    waiting_since: Option<Duration>,
+    kept_inputs: KeptInputs,
     /// How far the key that the code is at has come.
     key: Option<KeyAt>,
 }
@@ -680,13 +678,6 @@ impl KeyAt {
         KeySteps::between([self.came, self.started, handled, drawn, done])
     }
 }
-
-/// How long an input waits for a list before the next key ends the wait.
-pub const INPUT_WAIT: Duration = Duration::from_secs(2);
-
-/// How many inputs wait for a list before the next one ends the wait. The daemon holds no more than
-/// twice as many that are not done, and once that is full it takes the next when half are done.
-const MOST_KEPT_INPUTS: usize = 500;
 
 /// Makes the state of one pane, and runs its type's file in it.
 fn make(shared: &Arc<Shared>) -> Option<Instance> {
@@ -712,8 +703,7 @@ fn make(shared: &Arc<Shared>) -> Option<Instance> {
             title: None,
             made: Arc::default(),
             jobs: Jobs::default(),
-            kept_inputs: VecDeque::new(),
-            waiting_since: None,
+            kept_inputs: KeptInputs::default(),
             key: None,
         };
         Ok::<_, String>(Instance::of_pane(lua, Arc::clone(shared), run))
@@ -953,33 +943,18 @@ impl Instance {
     /// Does what an input asks. One that runs a function waits while a list moves, so that Down and
     /// then Return act on one row, and those after it wait in turn.
     fn pane_input(&mut self, queued: Queued) {
-        self.end_a_long_wait(queued.is_key());
-        self.take_in_turn(queued);
-    }
-
-    /// Drops the move that the inputs have waited for too long, and them with it. Without the move
-    /// they would act on the item that the person has left.
-    fn end_a_long_wait(&mut self, is_key: bool) {
-        let now = self.env.clock.monotonic();
+        let at = self.env.clock.monotonic();
         let Some(run) = &mut self.pane else { return };
-        let is_long =
-            run.waiting_since.is_some_and(|since| now.saturating_sub(since) >= INPUT_WAIT);
-        if !(is_key && is_long) && run.kept_inputs.len() < MOST_KEPT_INPUTS {
-            return;
-        }
-        run.waiting_since = None;
-        for queued in std::mem::take(&mut run.kept_inputs) {
-            queued.dropped();
-        }
-        if let Some(board) = &mut run.shared.held().board {
+        if run.kept_inputs.end_a_long_wait(at, queued.is_key())
+            && let Some(board) = &mut run.shared.held().board
+        {
             board.drop_moves();
         }
-    }
-
-    fn take_in_turn(&mut self, queued: Queued) {
-        match &mut self.pane {
-            Some(run) if !run.kept_inputs.is_empty() => run.kept_inputs.push_back(queued),
-            _ => self.time_key(queued.typed_at(), |it| it.take_input(queued)),
+        let came = Came { queued, at };
+        if run.kept_inputs.is_waiting() {
+            run.kept_inputs.add(came);
+        } else {
+            self.time_key(came.queued.typed_at(), |it| it.take_input(came));
         }
     }
 
@@ -1001,55 +976,81 @@ impl Instance {
 
     /// Goes on with the inputs that wait, as far as the lists have come.
     pub(crate) fn take_kept_inputs(&mut self) {
-        let Some(run) = &mut self.pane else { return };
-        for queued in std::mem::take(&mut run.kept_inputs) {
-            if self.shared.state().stopped.is_none() {
-                self.take_in_turn(queued);
+        let Some(run) = self.pane.as_mut().filter(|run| run.kept_inputs.is_waiting()) else {
+            return;
+        };
+        if let Some(board) = &run.shared.held().board {
+            run.kept_inputs.see_where_keys_go(board);
+            if board.is_moving() && self.shared.state().stopped.is_none() {
+                return;
             }
         }
-        if let Some(run) = self.pane.as_mut().filter(|run| run.kept_inputs.is_empty()) {
-            run.waiting_since = None;
+        if let Some((outcome, queued)) = self.next_kept(KeptInputs::take_first)
+            && let Some(before) = self.remember()
+        {
+            self.time_key(queued.typed_at(), |it| it.do_outcome(before, Ok(outcome), &queued));
+        }
+        while let Some(came) = self.next_kept(KeptInputs::take_next) {
+            self.time_key(came.queued.typed_at(), |it| it.take_input(came));
         }
     }
 
-    fn take_input(&mut self, queued: Queued) {
-        let Some(run) = &mut self.pane else { return };
-        let Some(input) = queued.input().cloned() else {
+    /// Takes one of the inputs that waited, while the pane's code runs.
+    fn next_kept<T>(&mut self, take: impl FnOnce(&mut KeptInputs) -> Option<T>) -> Option<T> {
+        let run = self.pane.as_mut()?;
+        if self.shared.state().stopped.is_some() {
+            run.kept_inputs.clear();
+        }
+        take(&mut run.kept_inputs)
+    }
+
+    /// What an input is undone to. None once it has said in the pane why there is nothing.
+    fn remember(&mut self) -> Option<Before> {
+        let before = Before::remember(self.pane.as_ref()?, &self.shared);
+        before.map_err(|error| self.say_in_pane(&Fault::raised(error))).ok()
+    }
+
+    fn forget_key(&mut self) {
+        if let Some(run) = &mut self.pane {
             run.key = None;
+        }
+    }
+
+    fn take_input(&mut self, came: Came) {
+        let Some(input) = came.queued.input().cloned() else {
+            self.forget_key();
             return;
         };
         // Before the board takes the input, which is undone with whatever follows from it.
-        let before = match Before::remember(run, &self.shared) {
-            Ok(before) => before,
-            Err(error) => return self.say_in_pane(&Fault::raised(error)),
-        };
-        let pane = Arc::clone(&run.shared);
+        let Some(before) = self.remember() else { return };
+        let Some(run) = &mut self.pane else { return };
         let outcome = {
-            let mut held = pane.held();
-            let Held { board: Some(board), fields, focus, .. } = &mut *held else {
-                return queued.ignored();
+            let mut held = run.shared.held();
+            let Held { board: Some(board), fields, .. } = &mut *held else {
+                return came.queued.ignored();
             };
-            let outcome = board.input(input, &run.functions.bindings, fields);
-            let runs = matches!(
-                outcome,
-                Ok(Outcome::Run { .. }
-                    | Outcome::Submit { .. }
-                    | Outcome::Cancel { .. }
-                    | Outcome::Drop(_))
-            );
-            if runs && board.is_moving() {
-                queued.waits();
-                // It is timed once it is done.
-                run.key = None;
-                run.kept_inputs.push_back(queued);
-                run.waiting_since.get_or_insert_with(|| self.env.clock.monotonic());
-                return;
+            match board.input(input, &run.functions.bindings, fields) {
+                Ok(outcome) if KeptInputs::has_to_wait(&outcome, board) => {
+                    // It is timed once it is done.
+                    run.key = None;
+                    return run.kept_inputs.keep(outcome, came, board);
+                }
+                outcome => outcome,
             }
+        };
+        self.do_outcome(before, outcome, &came.queued);
+    }
+
+    /// Does what the board made of an input.
+    fn do_outcome(&mut self, before: Before, outcome: Result<Outcome, String>, queued: &Queued) {
+        let Some(run) = &mut self.pane else { return };
+        {
+            let mut held = run.shared.held();
+            let Held { board: Some(board), focus, .. } = &mut *held else { return };
             if focus.as_deref() != board.focus() {
                 *focus = board.focus().map(str::to_string);
             }
-            outcome
-        };
+        }
         let of_input = |id: &str| run.made.get(id).cloned();
         let nothing = || Ok(MultiValue::new());
         let (handler, function, given) = match outcome {
@@ -1063,6 +1064,8 @@ impl Instance {
                 if let Err(fault) =
                     self.transact_from(before, &handler, Doing::Handler, |_| nothing())
                 {
+                    // So that a Return sent with a text that is undone is not done either.
+                    queued.ignored();
                     self.say_in_pane(&fault);
                 }
                 return;
@@ -1090,12 +1093,18 @@ impl Instance {
                 return;
             }
         };
-        let Some(function) = function else { return };
-        let handler = Handler::of_pane(handler, Some(&function));
+        if let Some(function) = function {
+            self.run_for_input(before, handler, &function, given);
+        }
+    }
+
+    fn run_for_input(&mut self, before: Before, label: String, function: &Function, given: Given) {
+        let handler = Handler::of_pane(label, Some(function));
         if self.is_off(&handler) {
             self.say_off(&handler);
             return;
         }
+        let Some(pane) = self.pane.as_ref().map(|run| Arc::clone(&run.shared)) else { return };
         let lua = self.lua.clone();
         pane.begin_stretch(None, true);
         let ran = self.transact_from(before, &handler, Doing::Handler, |view| match given {

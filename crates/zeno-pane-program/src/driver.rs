@@ -3,15 +3,15 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{self, Debug};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::{Value as Json, json};
 use zeno_core::pane_type::Content;
 use zeno_lua::command::ParamType;
 use zeno_lua::declaration::{Declaration, check_message};
 use zeno_lua::host::{Clock, IoFailure, OutputStream, SpawnBatch};
+use zeno_lua::kept_inputs::{Came, KeptInputs};
 use zeno_lua::pane_code::{Answer, Call, CallEnd, Emitted, Queued, Told, Update};
-use zeno_lua::pane_run::INPUT_WAIT;
 use zeno_lua::program_type::CONTRACT;
 use zeno_rows::{
     Bindings, Board, Bound, Clusters, Dropped, JsonMap, Kept, ListOf, ListSource, MemoryList,
@@ -35,13 +35,6 @@ impl Debug for Wake {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         to.write_str("Wake")
     }
-}
-
-/// An input, and when it came on the clock.
-#[derive(Debug)]
-struct Came {
-    queued: Queued,
-    at: Duration,
 }
 
 /// The clock that waits are measured on.
@@ -138,11 +131,7 @@ pub struct Driver {
     /// The keys that the program was told of and has not handled, in order.
     told_keys: VecDeque<ToldKey>,
     handled_key: Option<HandledKey>,
-    /// What an input means to the program, which hears of it once the lists are where their moves
-    /// take them.
-    due: Option<(Outcome, Came)>,
-    /// The inputs after that one.
-    kept_inputs: VecDeque<Came>,
+    kept_inputs: KeptInputs,
     /// What is wrong with one of those, found as it was done.
     wrong_input: Option<String>,
     /// What the pane has yet to hear.
@@ -235,8 +224,7 @@ impl Driver {
             focus_told: 0,
             calls: BTreeMap::new(),
             under_way: UnderWay::default(),
-            due: None,
-            kept_inputs: VecDeque::new(),
+            kept_inputs: KeptInputs::default(),
             wrong_input: None,
             news: Update::default(),
             is_changed: false,
@@ -257,10 +245,12 @@ impl Driver {
     fn take(&mut self, told: Told) -> Result<(), String> {
         match told {
             Told::Input(queued) => {
-                if queued.is_key() {
-                    self.end_a_long_wait();
-                }
                 let at = self.clock.0.monotonic();
+                if self.kept_inputs.end_a_long_wait(at, queued.is_key())
+                    && let Some(board) = &mut self.state.board
+                {
+                    board.drop_moves();
+                }
                 return self.input(Came { queued, at });
             }
             Told::Key { chord, came } => {
@@ -291,7 +281,7 @@ impl Driver {
             Told::CancelCall { id } => self.cancel(id),
             Told::OnScreen(on_screen) => self.waiting.push(ToProgram::Shown { on_screen }),
             Told::Closing { restarts } => {
-                self.drop_inputs();
+                self.kept_inputs.clear();
                 self.waiting.push(ToProgram::Close { restarts });
             }
             Told::Open { .. } => {}
@@ -308,37 +298,15 @@ impl Driver {
         }
     }
 
-    /// Drops the move that the inputs have waited for too long, and them with it. Without the move
-    /// they would act on the item that the person has left.
-    fn end_a_long_wait(&mut self) {
-        let Some((_, first)) = &self.due else { return };
-        if self.clock.0.monotonic().saturating_sub(first.at) < INPUT_WAIT {
-            return;
-        }
-        self.drop_inputs();
-        if let Some(board) = &mut self.state.board {
-            board.drop_moves();
-        }
-    }
-
-    fn drop_inputs(&mut self) {
-        let due = self.due.take().map(|(_, came)| came);
-        for came in due.into_iter().chain(std::mem::take(&mut self.kept_inputs)) {
-            came.queued.ignored();
-        }
-    }
-
     /// Goes on with the inputs that wait, as far as the lists have come.
     fn take_kept_inputs(&mut self) {
         if self.state.board.as_ref().is_some_and(Board::is_moving) {
             return;
         }
-        if let Some((outcome, came)) = self.due.take() {
-            self.tell_of_input(outcome, came.queued);
+        if let Some((outcome, queued)) = self.kept_inputs.take_first() {
+            self.tell_of_input(outcome, queued);
         }
-        while self.due.is_none()
-            && let Some(came) = self.kept_inputs.pop_front()
-        {
+        while let Some(came) = self.kept_inputs.take_next() {
             if let Err(wrong) = self.input(came) {
                 self.wrong_input.get_or_insert(wrong);
             }
@@ -353,8 +321,8 @@ impl Driver {
     /// Does what an input asks. One that the program is told of waits while a list moves, so that
     /// Down and then Return act on one row, and those after it wait in turn.
     fn input(&mut self, came: Came) -> Result<(), String> {
-        if self.due.is_some() {
-            self.kept_inputs.push_back(came);
+        if self.kept_inputs.is_waiting() {
+            self.kept_inputs.add(came);
             return Ok(());
         }
         let Some(input) = came.queued.input().cloned() else { return Ok(()) };
@@ -364,14 +332,7 @@ impl Driver {
         let done = self.changing(|Pane { board, fields, .. }| {
             if let Some(board) = board {
                 outcome = board.input(input, &bindings, fields)?;
-                let is_told = matches!(
-                    outcome,
-                    Outcome::Run { .. }
-                        | Outcome::Submit { .. }
-                        | Outcome::Cancel { .. }
-                        | Outcome::Drop(_)
-                );
-                waits = is_told && board.is_moving();
+                waits = KeptInputs::has_to_wait(&outcome, board);
             }
             Ok(())
         });
@@ -380,10 +341,9 @@ impl Driver {
             came.queued.ignored();
             return Err(wrong);
         }
-        if waits {
-            self.due = Some((outcome, came));
-        } else {
-            self.tell_of_input(outcome, came.queued);
+        match &self.state.board {
+            Some(board) if waits => self.kept_inputs.keep(outcome, came, board),
+            _ => self.tell_of_input(outcome, came.queued),
         }
         Ok(())
     }
@@ -714,7 +674,6 @@ impl Driver {
             return Err(format!("`handled` is {handled}, and the last message was {}", self.seq));
         }
         let was = self.state.fields.clone();
-        let keys_went_to = self.state.takes_keys();
         self.set_fields(fields, handled)?;
         let set = self.state.fields.clone();
         let mut focus_known = self.state.focus().map(str::to_string);
@@ -758,16 +717,8 @@ impl Driver {
         self.news.title = update.title.or(self.news.title.take());
         self.news.notice = update.notice.or(self.news.notice.take());
         self.tell_changed(&set, focus_known.as_deref());
-        if self.state.takes_keys() != keys_went_to {
-            // They were meant for the piece that had the keys, except for files, which were dropped
-            // on what was under the pointer.
-            self.kept_inputs.retain(|came| {
-                let stays = came.queued.is_drop();
-                if !stays {
-                    came.queued.ignored();
-                }
-                stays
-            });
+        if let Some(board) = &self.state.board {
+            self.kept_inputs.see_where_keys_go(board);
         }
         self.is_changed = true;
         Ok(())
@@ -984,12 +935,6 @@ const NO_ROWS: &str = "the pane is a shell, so it has no `pieces`, `items`, `foc
 impl Pane {
     fn focus(&self) -> Option<&str> {
         self.board.as_ref().and_then(Board::focus)
-    }
-
-    /// The piece that has the keys, and whether it is an input, as an input can take the id of a list.
-    fn takes_keys(&self) -> Option<(String, bool)> {
-        let board = self.board.as_ref()?;
-        Some((board.focus()?.to_string(), board.is_input_focused()))
     }
 
     /// Moves the lists to what the fields say.
