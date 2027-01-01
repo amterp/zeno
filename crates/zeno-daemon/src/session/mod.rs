@@ -750,29 +750,35 @@ impl Tab {
 pub(crate) struct Reply {
     pub(crate) outcome: Outcome,
     pub(crate) reason: String,
+    /// What a client of the API is told of a refusal besides its reason.
+    pub(crate) refusal: zeno_api::Refusal,
     pub(crate) detail: Option<Box<Detail>>,
 }
 
 impl Reply {
+    fn with(outcome: Outcome, reason: String) -> Reply {
+        Reply { outcome, reason, refusal: zeno_api::Refusal::Unspecified, detail: None }
+    }
+
     pub(crate) fn done() -> Reply {
-        Reply { outcome: Outcome::Done, reason: String::new(), detail: None }
+        Reply::with(Outcome::Done, String::new())
     }
 
     fn already() -> Reply {
-        Reply { outcome: Outcome::AlreadySo, reason: String::new(), detail: None }
+        Reply::with(Outcome::AlreadySo, String::new())
     }
 
     pub(crate) fn not_there(what: impl Into<String>) -> Reply {
-        Reply { outcome: Outcome::NotThere, reason: what.into(), detail: None }
+        Reply::with(Outcome::NotThere, what.into())
     }
 
     pub(crate) fn refused(why: impl Into<String>) -> Reply {
-        Reply { outcome: Outcome::Refused, reason: why.into(), detail: None }
+        Reply::with(Outcome::Refused, why.into())
     }
 
     /// Taken, and `why` it is not done yet.
     pub(crate) fn queued(why: String) -> Reply {
-        Reply { outcome: Outcome::Queued, reason: why, detail: None }
+        Reply::with(Outcome::Queued, why)
     }
 
     fn ended(result: Result<(), String>) -> Reply {

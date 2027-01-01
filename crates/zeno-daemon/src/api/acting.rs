@@ -207,7 +207,7 @@ mod tests {
     use super::*;
 
     fn reply(outcome: proto::Outcome) -> Reply {
-        Reply { outcome, reason: "why".to_string(), detail: None }
+        Reply { outcome, ..Reply::refused("why") }
     }
 
     fn said(answer: &api::Answer) -> (api::Outcome, api::Refusal) {

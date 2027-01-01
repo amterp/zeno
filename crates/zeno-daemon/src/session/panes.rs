@@ -10,6 +10,7 @@ use proto::answer::Detail;
 use proto::event::Event as Payload;
 use proto::request::Service;
 use proto::{pane_request, session_request, tab_request};
+use zeno_api::Refusal;
 use zeno_core::color::parse_color;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
@@ -318,9 +319,12 @@ fn check_what_starts(create: &pane_request::Create, content: Content) -> Result<
         .find_map(|(what, given)| given.then_some(what))
     {
         let name = create.r#type.as_deref().unwrap_or_default();
-        return Err(Reply::refused(format!(
-            "a {name} pane runs no program, so it takes no {what}; nothing was made"
-        )));
+        return Err(Reply {
+            refusal: Refusal::Invalid,
+            ..Reply::refused(format!(
+                "a {name} pane runs no program, so it takes no {what}; nothing was made"
+            ))
+        });
     }
     if create.command.as_deref() == Some("") {
         return Err(Reply::refused("the command is empty; leave it out to start a shell"));
@@ -510,30 +514,41 @@ impl Session {
         &self,
         create: &pane_request::Create,
     ) -> Result<(Option<persist::PaneType>, Content, Option<FirstCommand>), Reply> {
-        let nothing_made = |why: String| Reply::refused(format!("{why}; nothing was made"));
+        let refused = |refusal, why: String| Reply {
+            refusal,
+            ..Reply::refused(format!("{why}; nothing was made"))
+        };
+        let invalid = |why: String| refused(Refusal::Invalid, why);
         let name = create.r#type.as_deref().unwrap_or(Types::unnamed());
-        let known = self.types.usable(name).map_err(nothing_made)?;
+        let known = self.types.usable(name).map_err(|why| {
+            let refusal = match self.types.refusal(name) {
+                Some(_) => Refusal::Unspecified,
+                None => Refusal::NotFound,
+            };
+            refused(refusal, why)
+        })?;
         let given = match create.args_json.as_str() {
             "" => serde_json::Map::new(),
             json => serde_json::from_str(json).map_err(|error| {
-                nothing_made(format!("the type's arguments are not a JSON object: {error}"))
+                invalid(format!("the type's arguments are not a JSON object: {error}"))
             })?,
         };
-        let args = known.read_args(&given, &PluginClock::new()).map_err(nothing_made)?;
+        let args = known.read_args(&given, &PluginClock::new()).map_err(invalid)?;
         if known.code.is_some()
             && self.panes_with_code() + self.starting_with_code.len() >= self.types.max_panes
         {
-            return Err(nothing_made(format!(
+            let why = format!(
                 "this machine has {} panes whose type runs code, and `max_typed_panes` in \
                  `[plugins]` allows no more",
                 self.panes_with_code()
-            )));
+            );
+            return Err(refused(Refusal::Limit, why));
         }
         let identity = known.identity.clone();
         let needs_what_it_shows =
             matches!(known.declaration.content, Content::Web | Content::Conversation);
         if needs_what_it_shows && identity.record().is_native() {
-            return Err(nothing_made(format!(
+            return Err(invalid(format!(
                 "a {name} is not made from its type: `zeno canvas open` opens one with what it \
                  shows"
             )));
