@@ -39,6 +39,7 @@ mod delegation;
 mod detection;
 mod devenv_copies;
 mod devenv_terminfo;
+mod devenv_types;
 mod devenv_work;
 mod doorbell;
 mod environment;

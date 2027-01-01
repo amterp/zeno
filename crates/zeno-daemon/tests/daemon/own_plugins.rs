@@ -250,7 +250,7 @@ fn a_pane_and_the_one_that_it_drives_survive_in_a_shipped_plugin_and_in_a_copy()
 }
 
 /// The plugin that Zeno ships.
-const FILES: &[(&str, &str)] = &[
+pub(crate) const FILES: &[(&str, &str)] = &[
     ("plugin.toml", include_str!("../../../../plugins/files/plugin.toml")),
     ("init.lua", include_str!("../../../../plugins/files/init.lua")),
     ("panes/browser.lua", include_str!("../../../../plugins/files/panes/browser.lua")),

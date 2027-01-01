@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use zeno_daemon_proto as proto;
@@ -17,6 +18,9 @@ use zeno_harness::{Control, Daemon, Input, Stream, built_daemon, until_some};
 use crate::copies::{answered, at, cancel, copied, newest, run};
 use crate::machine_links::{devenv_assets, devenv_machine};
 use crate::slow_link::SlowLink;
+
+/// Held while a daemon is installed there. Ten at once take longer than any of them may wait.
+static INSTALLING: Mutex<()> = Mutex::new(());
 
 pub(crate) struct Fixture {
     pub(crate) near: Daemon,
@@ -35,7 +39,11 @@ impl Fixture {
 
     /// The same, with more in the environment of the daemon here.
     pub(crate) fn start_with(test: &str, names: &[&str], environment: &[(&str, &str)]) -> Fixture {
-        let near = Daemon::start_with(built_daemon(), environment);
+        Fixture::of(Daemon::start_with(built_daemon(), environment), test, names)
+    }
+
+    /// The same, from a daemon here that a test has started.
+    pub(crate) fn of(near: Daemon, test: &str, names: &[&str]) -> Fixture {
         let mut control = near.connect();
         let far = format!("/tmp/zeno-copy-{test}-{}", std::process::id());
         let links: BTreeMap<String, SlowLink> =
@@ -44,6 +52,7 @@ impl Fixture {
             .iter()
             .map(|name| devenv_machine(name, &format!("{far}/{name}"), Some(links[*name].port)))
             .collect();
+        let installing = INSTALLING.lock().unwrap_or_else(PoisonError::into_inner);
         expect(
             &mut control,
             session(proto::session_request::Request::SetMachineLinks(proto::SetMachineLinks {
@@ -56,6 +65,7 @@ impl Fixture {
         for name in names {
             machine_link(&mut control, name);
         }
+        drop(installing);
         let fixture = Fixture { near, control, links, far };
         fixture.there(&format!("mkdir -p {}/files", fixture.far));
         fixture

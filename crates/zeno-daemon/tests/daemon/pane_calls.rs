@@ -195,7 +195,7 @@ fn known(client: &mut Api, pane: &str) {
     until("the daemon to know the pane", || found(client) == api::Outcome::Done, ());
 }
 
-fn answer_to(client: &mut Api, correlation: &str) -> api::Answer {
+pub(crate) fn answer_to(client: &mut Api, correlation: &str) -> api::Answer {
     until_some("the answer", || match client.next_message(zeno_harness::PATIENCE)? {
         api::daemon_message::Message::Answer(answer) if answer.correlation == correlation => {
             Some(answer)
