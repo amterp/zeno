@@ -320,6 +320,36 @@ fn key_over(pane: &str, action: &str, key: &str, held: &[&str], in_address_field
     }
 }
 
+#[test]
+fn reading_a_page_that_is_not_written_yet_says_only_that() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.zeno_config();
+    let panes = config.parent().unwrap().join("panes");
+    std::fs::create_dir_all(&panes).unwrap();
+    std::fs::write(panes.join("blank.lua"), "return { content = 'web' }").unwrap();
+    let opener = start(&config);
+    let split = SplitPane {
+        pane_id: opener.clone(),
+        side: "right".into(),
+        r#type: "user.blank".into(),
+        ..SplitPane::default()
+    };
+    // The daemon may not have read the person's types yet.
+    let blank = until_some("the pane to be made", || {
+        match answer(request::Payload::SplitPane(split.clone()), &opener) {
+            response::Payload::Made(made) => Some(made.pane_id),
+            _ => None,
+        }
+    });
+    let says = || match answer(read(&blank), &opener) {
+        response::Payload::Failure(failure) => failure.reason,
+        other => format!("{other:?}"),
+    };
+    let expected = format!("nothing is written to canvas {blank} yet");
+    until(&format!("the read to say {expected:?}"), || says() == expected, says);
+}
+
 /// The keymap comes first, then the address strip's chords, then the type's, then the page.
 #[test]
 fn a_type_on_a_page_takes_its_chords_before_the_page_does() {
