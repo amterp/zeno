@@ -1898,7 +1898,7 @@ impl Instance {
                     ("at", at),
                     ("cpu_us", cpu.as_micros().to_string()),
                     ("slow_handler_ms", threshold.as_millis().to_string()),
-                    ("impact", "the handler kept other plugins waiting".into()),
+                    ("impact", "the plugin's other work in this pane waited".into()),
                     ("check", "the handler's work and its slow_handler_ms setting".into()),
                 ]),
             );

@@ -2,7 +2,7 @@
 //! it (`docs/pane-types.md`, sections 3.1 and 4).
 //!
 //! The daemon owns everything here except the code. The code is handed what happened
-//! ([`Told`]) and answers, when it likes and from its own thread, with what the pane should now
+//! ([`Told`]) and answers, when it likes and from another thread, with what the pane should now
 //! hold ([`Update`]). It can therefore be slow, stuck, replaced or missing, and the pane keeps its
 //! content and its fields.
 //!
