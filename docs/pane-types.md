@@ -378,8 +378,8 @@ handler sets the field.
 - `height` is a number of rows. Lists without one share what is left.
 - **`wrap = true` wraps long rows**, which a list with `columns` cannot do. What a row has in `left`, such as
   a line's number, stays at the left, and its text goes on under its text. Only the finished rows say how
-  many items fit, so a list that wraps and selects nothing finds its end, and how far a page goes, once it
-  has them. It then sets `top`, and `changed` runs for that as for any move.
+  many items fit, so a list that wraps finds its end, how far a page goes, and which item the wheel leaves
+  selected once it has them. It then sets `top` or `selected`, and `changed` runs for that as for any move.
 - **What a list says for itself wraps too**: that it is empty, that it loads, or why it failed. Below items that
   it still has, that takes at most half of its rows.
 - **`columns` lines up the rows**, one span to a column:
@@ -387,6 +387,8 @@ handler sets the field.
   what is left. When one that shares would get less than its `min`, the columns with `drop` go, 1 first.
   `align = "right"` puts the text at the column's right edge. Text too long for its column loses its
   end, or with `cut = "start"`, for paths, its beginning, and shows `…` there.
+- **A source belongs to one list of the pane.** Two that show the same one are refused, since a source has
+  one filter and keeps the items around one place.
 - **No two items of a list have one key.** `:set` and `:append` refuse them, since a field could not say
   which of the two is selected.
 - `source:get(key)` returns an item, so a type needs no copy of its own. It never waits. On a list of

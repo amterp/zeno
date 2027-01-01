@@ -327,7 +327,7 @@ const UI: &[Item] = items![
 
 const UI_LIST: &[Item] = items![
     V14 "id" "string" "A name of its own in the pane. Required.";
-    V14 "source" "list" "What `zeno.list`, `zeno.fs.open_list` or `zeno.fs.open_lines` returned. Required.";
+    V14 "source" "list" "What `zeno.list`, `zeno.fs.open_list` or `zeno.fs.open_lines` returned. Each list of a pane needs one of its own. Required.";
     V14 "row" "function(item)" "Returns the row of an item, as `ui.line` takes it. Runs for the items on screen, and changes nothing. Required.";
     V14 "selected" "string" "The field that holds the key of the selected item. It is `optional` or has a `default`. Without it the list only scrolls.";
     V14 "filter" "string" "The `string` field that `/` edits, and that the items shown match.";

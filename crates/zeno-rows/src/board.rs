@@ -13,7 +13,7 @@ use crate::frame::{Cursor, Frame, FrameRow, Listed, Part, Size, shared_out};
 use crate::layout::{Clusters, Under, fitting, printed_bytes, said_below};
 use crate::piece::{Input, List, Piece};
 use crate::row::{Row, Span};
-use crate::source::{Asked, From, Item, Key, ListSource, Shown, State};
+use crate::source::{Asked, From, Item, Key, ListSource, Page, Shown, State};
 use crate::text::Caret;
 
 /// What a pane of rows holds between two handlers. Copying it is cheap, and putting a copy back
@@ -37,6 +37,8 @@ pub struct Board {
 struct Place {
     /// Another source is another list, wherever this one was.
     source: Option<Arc<dyn ListSource>>,
+    /// What it asked its source for last.
+    asked: Option<Asked>,
     /// The position of the item that the list's field names.
     at: Option<usize>,
     /// How many items matched when the source last had them.
@@ -62,6 +64,9 @@ struct Place {
     end: Option<End>,
     /// Whether it was last moved to its end, wherever its rows turn out to put that.
     to_end: bool,
+    /// Where the selected item was before the wheel turned, in a list that wraps. Its rows say which
+    /// of the items on screen is nearest to that.
+    wheeled: Option<usize>,
     /// The source has still to say where a move or a filter takes the list.
     is_moving: bool,
 }
@@ -159,8 +164,8 @@ pub(crate) enum Step {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Move {
     By(isize),
-    /// So many halves of what the list shows.
-    Pages(isize),
+    Page(isize),
+    HalfPage(isize),
     Top,
     Bottom,
 }
@@ -172,10 +177,10 @@ impl Move {
         (Move::By(-1), "up", &["up", "k"]),
         (Move::Top, "top", &["g", "home"]),
         (Move::Bottom, "bottom", &["G", "end"]),
-        (Move::Pages(2), "page_down", &["pagedown"]),
-        (Move::Pages(-2), "page_up", &["pageup"]),
-        (Move::Pages(1), "half_page_down", &["ctrl+d"]),
-        (Move::Pages(-1), "half_page_up", &["ctrl+u"]),
+        (Move::Page(1), "page_down", &["pagedown"]),
+        (Move::Page(-1), "page_up", &["pageup"]),
+        (Move::HalfPage(1), "half_page_down", &["ctrl+d"]),
+        (Move::HalfPage(-1), "half_page_up", &["ctrl+u"]),
     ];
 }
 
@@ -269,6 +274,17 @@ impl Board {
             }
             if ids[..at].contains(id) {
                 return Err(format!("two pieces have the id `{id}`"));
+            }
+        }
+        let lists = pieces.iter().filter_map(|piece| match piece {
+            Piece::List(list) => Some(list),
+            Piece::Line(_) | Piece::Input(_) => None,
+        });
+        for (at, list) in lists.clone().enumerate() {
+            let same = |other: &&List| Arc::ptr_eq(&other.source, &list.source);
+            if let Some(List { id, .. }) = lists.clone().take(at).find(same) {
+                let both = format!("the lists `{id}` and `{}` show one source", list.id);
+                return Err(format!("{both}: give each a list of its own"));
             }
         }
         if let Some(list) = pieces.iter().find_map(Piece::wraps_columns) {
@@ -618,9 +634,11 @@ impl Board {
                     }
                     let place = self.places.get_mut(&list.id);
                     if let Some(place) = place.filter(|_| list.wrap) {
+                        let (cols, clusters) = (self.size.cols, self.clusters);
                         place.fit(list, &mut rows, from, height, |others, first, height| {
-                            fitting(others, first, height, self.size.cols, self.clusters)
+                            fitting(others, first, height, cols, clusters)
                         });
+                        place.select_after_wheel(list, &mut rows, fields);
                         place.keep_top(list, rows.first(), fields);
                     }
                     let part = self.list_part(list, rows, fields);
@@ -710,7 +728,7 @@ impl Place {
     /// Moves the list, once its source has the item it moves to.
     fn go(&mut self, list: &List, step: Move, height: usize, fields: &mut JsonMap) {
         let shown = list.source.shown();
-        if shown.state == State::Loading {
+        if shown.state == State::Loading || list.filters_anew(&shown, fields) {
             if self.kept.len() < MOST_KEPT {
                 self.kept.push(step);
             }
@@ -726,10 +744,13 @@ impl Place {
         };
         let by = |rows: isize| Target::Index(at.saturating_add_signed(rows).min(furthest));
         let page = self.fitted.filter(|_| list.wrap).unwrap_or(height);
-        let half = isize::try_from((page / 2).max(1)).unwrap_or(1);
+        let pages = |pages: isize, page: usize| {
+            by(pages.saturating_mul(isize::try_from(page.max(1)).unwrap_or(isize::MAX)))
+        };
         let target = match step {
             Move::By(rows) => by(rows),
-            Move::Pages(halves) => by(halves * half),
+            Move::Page(by) => pages(by, page),
+            Move::HalfPage(by) => pages(by, page / 2),
             Move::Top => Target::Index(0),
             Move::Bottom => Target::End,
         };
@@ -755,11 +776,18 @@ impl Place {
         if list.selected.is_none() {
             return self.go(list, Move::By(rows), height, fields);
         }
+        let shown = list.source.shown();
+        if list.filters_anew(&shown, fields) {
+            return;
+        }
         let height = self.rows_for_items(height).max(1);
         let matching = self.matching(list);
-        self.top = self.top.saturating_add_signed(rows).min(matching.saturating_sub(height));
         let furthest = matching.saturating_sub(1);
+        // Where a list that wraps ends shows once it has its rows.
+        let lowest = if list.wrap { furthest } else { matching.saturating_sub(height) };
+        self.top = self.top.saturating_add_signed(rows).min(lowest);
         let was = self.at.unwrap_or(0);
+        self.wheeled = self.at.filter(|_| list.wrap);
         let at = was.clamp(self.top, self.top + height - 1).min(furthest);
         if at != furthest {
             list.unfollow(fields);
@@ -795,19 +823,39 @@ impl Place {
         let Some(final_row) = rows.len().checked_sub(1) else { return };
         let first_with =
             |at: usize| from + at - fitting(&mut rows[..at].iter().rev(), &rows[at], height);
-        if list.ends_by_its_rows() {
-            let matching = list.source.shown().page.matching;
-            if from + rows.len() >= matching {
-                let end = first_with(final_row);
-                self.end = Some(End { matching, height, at: end });
-                self.top = if self.to_end { end } else { self.top.min(end) };
-            }
-            self.at = Some(self.top);
-        } else if let Some(selected) = rows.iter().position(|row| row.selected) {
+        if let Some(selected) = rows.iter().position(|row| row.selected)
+            && self.wheeled.is_none()
+        {
             self.top = self.top.max(first_with(selected));
+        }
+        let matching = list.source.shown().page.matching;
+        if from + rows.len() >= matching {
+            let end = first_with(final_row);
+            self.end = Some(End { matching, height, at: end });
+            let is_at_end = self.to_end && list.ends_by_its_rows();
+            self.top = if is_at_end { end } else { self.top.min(end) };
+        }
+        if list.ends_by_its_rows() {
+            self.at = Some(self.top);
         }
         rows.drain(..self.top.saturating_sub(from).min(final_row));
         self.fitted = Some(1 + fitting(&mut rows[1..].iter(), &rows[0], height));
+    }
+
+    /// Takes the selection along with the wheel, to the nearest of the items that fit on screen.
+    fn select_after_wheel(&mut self, list: &List, rows: &mut [FrameRow], fields: &mut JsonMap) {
+        let Some((was, field)) = self.wheeled.take().zip(list.selected.as_ref()) else { return };
+        let fitted = self.fitted.unwrap_or(1).clamp(1, rows.len().max(1));
+        let at = was.clamp(self.top, self.top + fitted - 1);
+        let Some(item) = rows.get(at - self.top).and_then(|row| row.item.clone()) else { return };
+        if at + 1 < list.source.shown().page.matching {
+            list.unfollow(fields);
+        }
+        for (index, row) in rows.iter_mut().enumerate() {
+            row.selected = self.top + index == at;
+        }
+        keep_key(fields, field, Some(&item));
+        (self.at, self.seen) = (Some(at), Some(item));
     }
 
     /// Sets the field that holds the first item on screen.
@@ -836,10 +884,14 @@ impl Place {
             self.kept.clear();
             self.seen.clone_from(&key);
         }
+        let filter = list.filter_text(fields);
+        if self.asked.as_ref().is_some_and(|asked| asked.filter != filter) {
+            // It was going to one of the items before the filter.
+            self.moving = None;
+        }
         if list.follow.as_ref().and_then(|name| fields.get(name)) == Some(&Json::Bool(true)) {
             self.moving = Some(Target::End);
         }
-        let filter = list.filter.as_ref().and_then(|name| fields.get(name)).and_then(Json::as_str);
         let count = height.saturating_mul(3).clamp(1, Asked::MOST);
         let to_end = self.moving == Some(Target::End);
         // Asked again when the item turns out to be outside what the first ask gave.
@@ -852,9 +904,9 @@ impl Place {
                 (None, None) if field.is_some() => From::Index(0),
                 (None, None) => around(self.at.unwrap_or(0)),
             };
-            let filter = filter.unwrap_or_default().to_string();
-            let asked = Asked { filter, from, count, ..Asked::default() };
+            let asked = Asked { filter: filter.to_string(), from, count, ..Asked::default() };
             list.source.ask(asked.clone());
+            self.asked = Some(asked.clone());
             let shown = list.source.shown();
             let page = &shown.page;
             let same_items = shown.asked.filter == asked.filter;
@@ -872,6 +924,7 @@ impl Place {
                     // A list that begins to load again has no items for a moment.
                     State::Loading => page.total > 0 || was_moving || self.at.is_some(),
                     State::NotConnected(_) | State::Failed(_) => {
+                        self.moving = None;
                         self.kept.clear();
                         false
                     }
@@ -905,14 +958,7 @@ impl Place {
             self.moving = None;
             self.to_end = to_end;
             self.at = item.map(|_| index);
-            let top_key = |fields: &JsonMap| {
-                let named = list.top.as_ref().filter(|_| list.selected.is_some())?;
-                fields.get(named).and_then(Key::from_json)
-            };
-            if let Some(top) = top_key(fields).filter(|top| self.seen_top.as_ref() != Some(top)) {
-                let at = page.items.iter().position(|item| item.key() == top);
-                self.top = at.map_or(self.top, |at| page.from + at);
-            }
+            self.top = self.top_set(list, page, fields).unwrap_or(self.top);
             self.scroll(list, index, height, page.matching);
             if let Some(field) = field {
                 self.seen = item.map(Item::key);
@@ -925,6 +971,16 @@ impl Place {
             self.make_kept_moves(list, whole_height, fields);
             return;
         }
+    }
+
+    /// Where the type put the first item on screen of a list that selects, when it just did.
+    fn top_set(&self, list: &List, page: &Page, fields: &JsonMap) -> Option<usize> {
+        let field = list.top.as_ref().filter(|_| list.selected.is_some())?;
+        let top = Key::from_json(fields.get(field)?)?;
+        if self.seen_top.as_ref() == Some(&top) {
+            return None;
+        }
+        Some(page.from + page.items.iter().position(|item| item.key() == top)?)
     }
 
     fn make_kept_moves(&mut self, list: &List, height: usize, fields: &mut JsonMap) {
@@ -946,7 +1002,10 @@ impl Place {
         // A list that other pieces leave no row still has a place, as one with a single row has.
         let height = height.max(1);
         let highest = (index + 1).saturating_sub(height);
-        self.top = self.top.clamp(highest, index).min(matching.saturating_sub(height));
+        self.top = self.top.clamp(highest, index);
+        if !list.wrap {
+            self.top = self.top.min(matching.saturating_sub(height));
+        }
     }
 
     /// The items that show, and the place of the first of them. In a list that wraps, as many again
@@ -955,10 +1014,10 @@ impl Place {
     fn on_screen<'a>(&self, list: &List, shown: &'a Shown, height: usize) -> (usize, &'a [Item]) {
         let height = self.rows_for_items(height);
         let page = &shown.page;
-        let (top, count) = if list.ends_by_its_rows() {
+        let (top, count) = if list.wrap {
             (self.top.min(page.matching.saturating_sub(height)), height * 2)
         } else {
-            (self.top, if list.wrap { height * 2 } else { height })
+            (self.top, height)
         };
         let from = top.saturating_sub(page.from);
         let from = if from < page.items.len() { from } else { 0 };
@@ -992,6 +1051,16 @@ impl List {
     /// Whether only the rows say which item is first on screen when the last one shows.
     fn ends_by_its_rows(&self) -> bool {
         self.wrap && self.selected.is_none()
+    }
+
+    fn filter_text<'a>(&self, fields: &'a JsonMap) -> &'a str {
+        self.filter.as_ref().map_or("", |field| text_in(fields, field))
+    }
+
+    /// Whether the items of `shown` are those of another filter, so that the list has still to hear
+    /// where it stands.
+    fn filters_anew(&self, shown: &Shown, fields: &JsonMap) -> bool {
+        shown.asked.filter != self.filter_text(fields)
     }
 
     /// The list is no longer held at its end.

@@ -869,7 +869,7 @@ does, and so does one that starts with a second click.
 | Option of `ui.list` | |
 |---|---|
 | `id` | A name of its own in the pane. |
-| `source` | What `zeno.list`, `zeno.fs.open_list` or `zeno.fs.open_lines` returned. |
+| `source` | What `zeno.list`, `zeno.fs.open_list` or `zeno.fs.open_lines` returned. Each list of a pane needs one of its own. |
 | `row` | `row(item)` returns the row of an item. It runs only for items on screen. |
 | `selected` | The field with the key of the selected item. It has no value while the list is empty, so it is `optional` or has a `default`. Without this option the list only scrolls. |
 | `filter` | The `string` field that `/` edits. The list shows the items that match it. |
