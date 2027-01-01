@@ -263,17 +263,29 @@ pub(crate) fn new_pane(
     explicit_pane: bool,
 ) -> Result<Response, Trouble> {
     let socket = daemon::socket_or_refusal(environment)?;
-    let (mut stream, _) = events::connect(&socket)?;
+    let (mut stream, welcome) = events::connect(&socket)?;
     if let Some(reference) = from_pane {
+        let mut refused = None;
         // First, since the daemon takes the machine of the pane `reference` for one that the
         // caller chose.
         if request.machine.is_empty()
             && let Some(r#type) = &request.r#type
-            && let Some(opens_on) = windowless::type_opens_on(&socket, r#type, &request.args_json)?
         {
-            request.machine = opens_on.daemon;
+            match windowless::type_opens_on(&socket, r#type, &request.args_json) {
+                Ok(Some(opens_on)) => request.machine = opens_on.daemon,
+                Ok(None) => {}
+                Err(Trouble::Refused(why)) => refused = Some(why),
+                Err(trouble) => return Err(trouble),
+            }
         }
         resolve_new_pane_context(&mut stream, &mut request, reference, explicit_pane)?;
+        // The machine of the pane `reference` can have a type that this one lacks, and says so
+        // itself when it has not.
+        let here = welcome.machine.and_then(|machine| machine.source).map(|source| source.daemon);
+        let is_here = request.machine.is_empty() || Some(&request.machine) == here.as_ref();
+        if let Some(why) = refused.filter(|_| is_here) {
+            return Err(Trouble::Refused(why));
+        }
     }
     if request.operation.is_empty() {
         let now = std::time::SystemTime::now()
