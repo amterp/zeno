@@ -29,7 +29,7 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   agent, helper and canvas when you leave their step, pause, or close the window.
 
 A plugin can also define kinds of pane, in its `panes/`. `zeno docs pane-type-guide` builds one from an
-empty directory.
+empty directory, and `zeno docs pane-programs` says how to write one in a language other than Lua.
 
 Your own plugins are the `init.lua` beside `config.toml`, which is the plugin named `user` and can
 `require` any other `.lua` file beside it by its name (`require("helpers")` for `helpers.lua`), and

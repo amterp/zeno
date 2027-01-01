@@ -771,7 +771,7 @@ only there. A pane whose files are on several machines, or that takes none, open
 
 ## 12. A type in any language
 
-`files/panes/browser.toml` in place of `browser.lua` names a command that powers the type. It also
+`panes/browser.toml` in place of `browser.lua` names a command that powers the type. It also
 declares the contract's version and the type's content, arguments, fields, methods, events and keys, so
 `pane describe` and `zeno plugin check` work while the process is stopped or missing.
 
@@ -782,13 +782,14 @@ command = ["files-go"]
 args.root = { type = "file", optional = true }
 fields.root = { type = "file" }
 fields.selected = { type = "file", optional = true }
-keys = { enter = "open", h = "parent" }
+keys = { enter = "enter", h = "go_up" }
 ```
 
 The daemon starts one process for each open pane, on the pane's machine, in the environment
-`zeno.spawn` gives. The process has no terminal. It reads messages on stdin and writes them on stdout,
-one JSON object to a line. What it writes to stderr goes to the plugin's log. It is the type's code, as
-Lua is in other types. It is not what a shell runs.
+`zeno.spawn` gives. `ZENO_PANE` and `ZENO_DAEMON_SOCKET` are set too, so a `zeno` command that it runs acts
+on its own pane and daemon. The process has no terminal. It reads messages on stdin and writes them on
+stdout, one JSON object to a line. What it writes to stderr goes to the plugin's log. It is the type's
+code, as Lua is in other types. It is not what a shell runs.
 
 **A type's code is Lua or a process, never both.** Two of them could set one field or answer one call
 differently.
@@ -796,30 +797,40 @@ differently.
 **For rows, a process sends the pieces of section 5, and Zeno does the rest.** It gives a list's items
 with their rows already made, and Zeno scrolls, filters, wraps and selects. The spike had processes send
 screen rows, so each had to write its own scrolling, and rows made for the old size could arrive after
-a resize. For a page it sends the document or URL. For a shell it has keys, fields and methods alone.
+a resize. For a shell it has keys, fields, methods and a title alone. A program for a page comes after
+those: `content = "web"` is refused until then.
 
-These parts are settled, and the exact messages are not:
+**A list's items may stay in the program.** A list says `asks`, Zeno asks for the items that it needs as
+the person moves, and the program answers with a page. A directory on another machine is read the same way,
+since the program passes each such `ask` on to the list that it had Zeno open.
 
-- **One `update` message** may carry changed fields, pieces, changes to a list's items, a document,
-  events, a title and the answer to a call. Zeno applies all of it at once, so an agent whose call has
-  returned reads the fields the call left.
+`docs/cli/pane-programs.md` has every message, and `proto/zeno_pane.schema.json` describes them. This is how
+they fit together:
+
+- **One `update` message** may carry changed fields, pieces, changes to a list's items, events, a title, a
+  notice and the answer to a call. Zeno applies all of it at once, so an agent whose call has returned
+  reads the fields the call left.
 - **When a process writes faster than the pane is drawn**, newer pieces replace older ones, and changes
   to items are applied in order. None is skipped.
 - **Each message to the process has a number, and an `update` repeats the last one it has handled.** If
   Zeno has changed a field since then, Zeno's value stays.
 - **Zeno tells a process what it changed.** Zeno moves the lists and edits the inputs, so a `changed`
   message carries each field it set and the new value. A process's browser drives its viewer with it.
-- **Zeno asks for work with `open`, `key`, `submit`, `input_cancelled`, `call`, `cancel`, `drop`, `resize`,
-  `shown` and `close`.** A process asks for `open_pane`, `call`, `close`, and the file and command calls of
-  section 11, and gets an answer. That is how it works on another machine's files.
+- **Zeno asks for work with `open`, `key`, `submit`, `input_canceled`, `ask`, `call`, `cancel`, `drop`,
+  `resize`, `shown` and `close`.** `close` has a `reason`, so that a program removes its temporary files when
+  the pane is closed, and not when Zeno is about to start it again. A process asks for `open_pane`, `call`,
+  `close`, a question for the person, and the file and command calls of section 11, and gets an answer. That
+  is how it works on another machine's files. A question is refused unless a key, a drop or an input that
+  the person gave began it.
 - **Both sides ignore a message or a field they do not know.** The daemon refuses a contract version it
   does not serve, and says which it does.
 - **Values follow `contracts.md` 5.12**, so a whole number keeps all 64 bits. Names are written as they
   are in Lua. A JSON Schema describes the messages, since protobuf's JSON form would rename
   `size_bytes` to `sizeBytes` and write its value as a string.
 
-We publish the messages as a contract of their own, 0.x like the others, once two Lua types run on the
-same Rust code. Until then they would only describe a guess.
+The messages are a contract of their own, 0.1, and may still change. One recording holds three browsers to
+the same rows, fields and events: the one in Lua that Zeno ships, one in Rust, and one in Go, which is the
+example in `extras/pane-type-go`.
 
 - **A process that exits is started again** after 1, 2, 4 and 8 s, with its saved fields. After five
   exits, each within 10 s of its start, the pane shows the error and waits for the person.

@@ -1,0 +1,12 @@
+contract = "0.1"
+content = "rows"
+command = ["./pane-type-go"]
+
+args.root = { type = "file", optional = true }
+fields.root = { type = "file" }
+fields.filter = { type = "string", default = "" }
+fields.selected = { type = "file", optional = true }
+fields.viewer = { type = "pane", optional = true }
+events.opened = { file = "file" }
+methods.reveal = { args = { file = "file" } }
+keys = { h = "go_up", left = "go_up", l = "enter", right = "enter", enter = "enter" }

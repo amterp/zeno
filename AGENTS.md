@@ -579,8 +579,9 @@ regenerates on demand; a normal build does it only when the schema's hash change
   `zeno docs`, each harness's wiring that reports a session's state and its context to the daemon that owns
   its pane - `extras/harnesses/`, the harnesses Zeno ships as directories in the format a person's
   `~/.zeno/harnesses/` uses, Claude Code, Codex, Antigravity and OpenCode among them (Fencil:
-  `harness-catalog`) - and `extras/api-client-go`, a client of the API generated from its published schema,
-  which the gate neither builds nor runs.
+  `harness-catalog`) - `extras/api-client-go`, a client of the API generated from its published schema,
+  which the gate neither builds nor runs, and `extras/pane-type-go`, a file browser whose code is a program in Go,
+  which the daemon's tests build and run where Go is installed.
 - `packaging/` is everything that exists only so that Zeno can leave this machine: the icon and its source, the
   signing entitlements, the Homebrew cask, which `./release promote` copies to the tap, and `release-notes/<version>.md`,
   which it puts above the install instructions.
