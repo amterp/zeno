@@ -1,0 +1,8 @@
+disallowed-methods = [
+    { path = "mlua::Table::pairs", reason = "a read-only table is empty to it: read through `crate::given::GivenTable`" },
+    { path = "mlua::Table::sequence_values", reason = "a read-only table is empty to it: read through `crate::given::GivenTable`" },
+    { path = "mlua::Table::for_each", reason = "a read-only table is empty to it: read through `crate::given::GivenTable`" },
+    { path = "mlua::Table::raw_get", reason = "a read-only table is empty to it: read through `crate::given::GivenTable`" },
+    { path = "mlua::Table::raw_len", reason = "a read-only table is empty to it: read through `crate::given::GivenTable`" },
+    { path = "mlua::Table::is_empty", reason = "a read-only table is empty to it: read through `crate::given::GivenTable`" },
+]

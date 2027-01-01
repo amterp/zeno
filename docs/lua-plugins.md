@@ -662,7 +662,7 @@ plugin's store and nothing else. `view` is the first argument of every function 
 
 | | |
 |---|---|
-| `view.fields` | What the pane saves, by the names and types that `fields` declares. Reading or setting another name raises. A value read from it is read-only, so a list is assigned whole. Setting nil puts the default back. |
+| `view.fields` | What the pane saves, by the names and types that `fields` declares. Reading or setting another name raises. A value read from it is read-only, so a list is assigned whole, and any function that takes a table takes it. Setting nil puts the default back. |
 | `view.scratch` | A table for anything that can be made again. |
 | `view.focus` | The id of the piece that has the keys. |
 | `view.pane`, `view.size` | The pane's id, and its `cols` and `rows`. |

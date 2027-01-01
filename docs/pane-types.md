@@ -529,7 +529,9 @@ fields again.
 returns the first answer and does not run the method twice.
 
 - It goes to the machine that holds the pane. One too old for it answers `peer_too_old`.
-- Its arguments are checked first. A wrong one is refused as `invalid`, with the method's own list.
+- Its arguments are checked first. A wrong one is refused as `invalid`, with the method's own list. Text that
+  reads as the argument's type is taken and turned into it, since the command line sends text: for an `int`,
+  `"9"` is 9 and `"nine"` is refused.
 - It ends `done` with the method's result. A method that calls `view:fail` ends `refused`, with
   `failed` and its message: the author is saying that nothing happened. Section 11.1 has the
   exception. One that raises ends the same way if it has not waited yet. After it has waited, or when

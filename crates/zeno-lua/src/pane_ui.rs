@@ -13,6 +13,7 @@ use zeno_rows::{Align, Color, Column, Cut, Input, Item, List, Piece, Row, Span, 
 
 use crate::command::{Param, ParamType};
 use crate::convert::json_to_lua;
+use crate::given::GivenTable;
 use crate::pane_run::PaneShared;
 use crate::pane_source::source_of;
 use crate::plugin::{Shared, located};
@@ -483,7 +484,7 @@ type Parts = (BTreeMap<String, Value>, BTreeMap<i64, Value>);
 
 fn parts(table: &Table) -> Result<Parts, String> {
     let (mut named, mut listed) = (BTreeMap::new(), BTreeMap::new());
-    for pair in table.pairs::<Value, Value>() {
+    for pair in GivenTable::of(table).pairs::<Value, Value>() {
         match pair.map_err(|error| crate::runtime::describe(&error))? {
             (Value::String(name), value) => drop(named.insert(name.to_string_lossy(), value)),
             (Value::Integer(at), value) if at >= 1 => drop(listed.insert(at, value)),

@@ -1,5 +1,7 @@
 //! The Lua plugin runtime (`docs/lua-plugins.md`).
 
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+
 pub mod breaker;
 mod canvas_document;
 pub mod check;
@@ -11,6 +13,7 @@ mod diagnostics;
 pub mod duration;
 mod filter;
 pub mod forward;
+mod given;
 pub mod group_change;
 mod group_defaults;
 pub mod host;

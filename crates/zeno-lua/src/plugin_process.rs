@@ -6,6 +6,7 @@ use mlua::{Function, Lua, Table, Value};
 use zeno_rows::{MemoryList, line_text};
 
 use crate::crew::Lane;
+use crate::given::GivenTable;
 use crate::host::{
     DEFAULT_SPAWN_BATCH_BYTES, DEFAULT_SPAWN_COALESCE, DEFAULT_SPAWN_LINE_BYTES, JsonMap,
     MAX_SPAWN_BATCH_BYTES, MAX_SPAWN_COALESCE, MAX_SPAWN_LINE_BYTES, OutputStream, PidExit,
@@ -57,7 +58,7 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
     let shared = Arc::clone(shared);
     raw.set(
         "spawn",
-        located(lua, move |lua, (argv, opts): (Value, Option<Table>)| {
+        located(lua, move |lua, (argv, opts): (Value, Option<GivenTable>)| {
             let argv = argv_of(SPAWN, argv)?;
             let SpawnOptions { mut request, lines, exit, into } = spawn_of(argv, opts)?;
             let waits = request.await_start;
@@ -175,7 +176,7 @@ pub(crate) fn register_proc(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
     let shared = Arc::clone(shared);
     proc.raw_set(
         "watch_pid",
-        located(lua, move |lua, (pid, opts): (Value, Table)| {
+        located(lua, move |lua, (pid, opts): (Value, GivenTable)| {
             let (watch, function) = pid_watch(&pid, &opts)?;
             let id = ProcessId::next(shared.state_id());
             let owner = Arc::clone(&shared);
@@ -209,7 +210,7 @@ pub(crate) fn register_proc(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
     raw.set("proc", proc)
 }
 
-fn pid_watch(pid: &Value, opts: &Table) -> mlua::Result<(PidWatch, Function)> {
+fn pid_watch(pid: &Value, opts: &GivenTable) -> mlua::Result<(PidWatch, Function)> {
     let pid = match pid {
         Value::Integer(pid) => i32::try_from(*pid).ok().filter(|pid| *pid > 0),
         _ => None,
@@ -261,7 +262,7 @@ struct SpawnOptions {
 /// prints line after line has the pane drawn at most so often.
 const INTO_LIST_COALESCE: Duration = Duration::from_millis(50);
 
-fn spawn_of(argv: Vec<String>, opts: Option<Table>) -> mlua::Result<SpawnOptions> {
+fn spawn_of(argv: Vec<String>, opts: Option<GivenTable>) -> mlua::Result<SpawnOptions> {
     let mut request = Spawn {
         argv,
         cwd: None,
@@ -277,7 +278,7 @@ fn spawn_of(argv: Vec<String>, opts: Option<Table>) -> mlua::Result<SpawnOptions
     };
     let mut lines = None;
     let mut exit = None;
-    let into = match opts.as_ref().map(|opts| opts.raw_get::<Value>("into")).transpose()? {
+    let into = match opts.as_ref().map(|opts| opts.get::<Value>("into")).transpose()? {
         None | Some(Value::Nil) => None,
         Some(list) => Some(lines_list(&list).map_err(|why| io_error(SPAWN, why))?),
     };

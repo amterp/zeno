@@ -1,20 +1,15 @@
 //! Values crossing between Lua and JSON: the store, settings, events and the world a handler
 //! reads are all JSON on the Rust side.
 
-use mlua::{LightUserData, Lua, Table, Value};
+use mlua::{Lua, Table, Value};
 
+use crate::given::GivenTable;
 use crate::host::{Json, JsonMap};
 
 /// How deep a table may nest when it is turned into JSON. A table that holds itself would
 /// otherwise never end.
 const DEEPEST: usize = 32;
 const ARRAY_TAG: &str = "zeno.array";
-
-/// The prelude keeps this key private, so conversion reads its proxies without calling a metamethod.
-pub(crate) fn readonly_source() -> LightUserData {
-    static KEY: u8 = 0;
-    LightUserData(std::ptr::from_ref(&KEY).cast_mut().cast())
-}
 
 pub(crate) fn mark_array(lua: &Lua, table: Table) -> mlua::Result<Table> {
     let metatable = if let Some(metatable) = lua.named_registry_value::<Option<Table>>(ARRAY_TAG)? {
@@ -151,18 +146,9 @@ fn to_json(value: &Value, depth: usize, room: &mut Room) -> Result<Json, String>
     }
 }
 
-/// The table that a read-only one shows, or `table` itself. A read-only table is empty to code that
-/// reads it raw.
-pub(crate) fn held_table(table: &Table) -> Table {
-    let source = table
-        .metatable()
-        .and_then(|metatable| metatable.raw_get::<Option<Table>>(readonly_source()).ok().flatten());
-    source.unwrap_or_else(|| table.clone())
-}
-
 fn table_to_json(table: &Table, depth: usize, room: &mut Room) -> Result<Json, String> {
-    let table = held_table(table);
-    let length = table.raw_len();
+    let table = GivenTable::of(table);
+    let length = table.len();
     let mut fields = JsonMap::new();
     let mut entries = 0;
     for pair in table.pairs::<Value, Value>() {
@@ -181,10 +167,7 @@ fn table_to_json(table: &Table, depth: usize, room: &mut Room) -> Result<Json, S
             }
         }
     }
-    let marked_array = table
-        .metatable()
-        .is_some_and(|metatable| metatable.raw_get::<bool>(ARRAY_TAG).unwrap_or(false));
-    if length == 0 && !marked_array {
+    if length == 0 && !table.is_tagged(ARRAY_TAG) {
         return Ok(Json::Object(fields));
     }
     if entries != length || !fields.is_empty() {
@@ -196,7 +179,7 @@ fn table_to_json(table: &Table, depth: usize, room: &mut Room) -> Result<Json, S
     }
     let mut items = Vec::with_capacity(length);
     for index in 1..=length {
-        let item: Value = table.raw_get(index).map_err(|error| error.to_string())?;
+        let item: Value = table.get(index).map_err(|error| error.to_string())?;
         items.push(to_json(&item, depth + 1, room)?);
     }
     Ok(Json::Array(items))

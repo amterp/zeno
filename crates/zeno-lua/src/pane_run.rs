@@ -20,6 +20,7 @@ use crate::breaker::Breaker;
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
 use crate::crew::{Lane, Seat};
 use crate::declaration::Declaration;
+use crate::given::GivenTable;
 use crate::host::{Json, JsonMap};
 use crate::instance::{Fault, Handler, Instance, Task};
 use crate::pane_code::{Answer, Behavior, Call, CallEnd, Emitted, Queued, Sink, Told, Update};
@@ -561,12 +562,12 @@ fn register_work(lua: &Lua, view: &Table, pane: &Arc<PaneShared>) -> mlua::Resul
     let wrong = mlua::Error::runtime::<String>;
     view.set(
         "fail",
-        located(lua, move |_, (message, opts): (Value, Option<Table>)| {
+        located(lua, move |_, (message, opts): (Value, Option<GivenTable>)| {
             let Value::String(message) = message else {
                 return Err::<(), _>(wrong("view:fail: say in words what went wrong".into()));
             };
             let mut nothing_happened = false;
-            for option in opts.iter().flat_map(Table::pairs::<String, Value>) {
+            for option in opts.iter().flat_map(GivenTable::pairs::<String, Value>) {
                 match option? {
                     (name, Value::Boolean(said)) if name == "nothing_happened" => {
                         nothing_happened = said;
@@ -681,7 +682,7 @@ impl Before {
         Ok(Before {
             fields: held.fields.clone(),
             focus: held.focus.clone(),
-            scratch: run.scratch.pairs().collect::<mlua::Result<_>>()?,
+            scratch: GivenTable::of(&run.scratch).pairs().collect::<mlua::Result<_>>()?,
             timers: shared.state().tickers.clone(),
             board: held.board.clone(),
             made: Arc::clone(&run.made),
@@ -704,7 +705,8 @@ impl Before {
         run.made = self.made;
         self.lists.put_back();
         shared.state().tickers = self.timers;
-        let now: Vec<(Value, Value)> = run.scratch.pairs().collect::<mlua::Result<_>>()?;
+        let now: Vec<(Value, Value)> =
+            GivenTable::of(&run.scratch).pairs().collect::<mlua::Result<_>>()?;
         for (key, _) in now {
             run.scratch.raw_set(key, Value::Nil)?;
         }

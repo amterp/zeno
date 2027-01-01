@@ -26,13 +26,12 @@ use zeno_verbs::{
 use crate::PLUGIN_API;
 use crate::breaker::Breaker;
 use crate::command::{ActionSpec, CommandSpec};
-use crate::convert::{
-    json_to_lua, lua_to_json, lua_to_json_beside, map_to_lua, mark_array, readonly_source,
-};
+use crate::convert::{json_to_lua, lua_to_json, lua_to_json_beside, map_to_lua, mark_array};
 use crate::crew::{Crew, Lane, Seat, StateId};
 use crate::duration;
 use crate::filter::Seen;
 use crate::forward::ForwardChange;
+use crate::given::{GivenTable, readonly_source};
 use crate::group_change::GroupChange;
 use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Cause,
@@ -1693,7 +1692,7 @@ impl Opts {
     /// The options of a call that takes a canvas document, with its `body` taken out of them.
     fn with_body(what: &str, value: &Value) -> mlua::Result<Opts> {
         let body = match value {
-            Value::Table(table) => match table.raw_get("body")? {
+            Value::Table(table) => match GivenTable::of(table).get("body")? {
                 Value::String(body) => {
                     table.raw_set("body", Value::Nil)?;
                     Some(body.as_bytes().to_vec())
@@ -3174,7 +3173,7 @@ pub(crate) fn view_of(lua: &Lua) -> mlua::Result<(Table, Table)> {
 #[allow(clippy::too_many_lines)]
 /// `true`, or nil and the reason it was not done.
 /// Refuses an option `what` does not take, which it would otherwise ignore.
-fn only_options(what: &str, opts: &Table, takes: &[&str]) -> mlua::Result<()> {
+fn only_options(what: &str, opts: &GivenTable, takes: &[&str]) -> mlua::Result<()> {
     for pair in opts.pairs::<Value, Value>() {
         let (key, _) = pair?;
         let known = key.as_string().is_some_and(|key| takes.iter().any(|taken| *key == **taken));
@@ -3495,7 +3494,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                      plugin's tests/*.lua under `zeno plugin test`",
                 ));
             }
-            match loaded.raw_get::<Value>(name.as_str())? {
+            match loaded.get::<Value>(name.as_str())? {
                 Value::Nil => {}
                 Value::Boolean(false) => {
                     return Err(wrong(format!("module `{name}` requires itself")));
@@ -3981,7 +3980,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "command",
-        located(lua, move |lua, (name, spec, runs): (String, Value, Table)| {
+        located(lua, move |lua, (name, spec, runs): (String, Value, GivenTable)| {
             registering(&this, "zeno.command")?;
             let spec = json_arg("zeno.command", &spec)?;
             let spec = CommandSpec::parse(this.id(), &name, &spec).map_err(wrong)?;
@@ -4382,7 +4381,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "screenshot_canvas",
-        located(lua, move |lua, (pane, opts): (String, Table)| {
+        located(lua, move |lua, (pane, opts): (String, GivenTable)| {
             let what = "zeno.canvas.screenshot";
             Suspending::refuse_in_a_hover(this.state().suspending.as_ref(), what)?;
             only_options(what, &opts, &["full_page"])?;
@@ -4414,7 +4413,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "scroll_canvas",
-        located(lua, move |lua, (pane, opts): (String, Table)| {
+        located(lua, move |lua, (pane, opts): (String, GivenTable)| {
             let what = "zeno.canvas.scroll";
             Suspending::refuse_in_a_hover(this.state().suspending.as_ref(), what)?;
             only_options(what, &opts, &["to", "by"])?;

@@ -19,6 +19,7 @@ use crate::convert::{lua_to_json, map_to_lua};
 use crate::crew::StateId;
 use crate::declaration::{Declaration, Event, Method};
 use crate::duration;
+use crate::given::GivenTable;
 use crate::host::{Json, JsonMap, PluginId};
 use crate::loader::PluginSource;
 use crate::pane_ui::{named, refuse_unknown};
@@ -579,7 +580,7 @@ pub(crate) fn check_name(name: &str, what: &str) -> Result<(), String> {
 
 fn entries(table: &Table, what: &str) -> Result<BTreeMap<String, Value>, String> {
     let mut entries = BTreeMap::new();
-    for pair in table.pairs::<Value, Value>() {
+    for pair in GivenTable::of(table).pairs::<Value, Value>() {
         let (key, value) = pair.map_err(|error| describe(&error))?;
         let Value::String(key) = key else {
             return Err(format!("{what} has {}, and it takes only names", named(&key)));
@@ -624,7 +625,7 @@ pub(crate) fn refuse_while_read(lua: &Lua, raw: &Table, shared: &Arc<Shared>) ->
         })
     };
     let mut held = Vec::new();
-    for pair in raw.pairs::<Value, Value>() {
+    for pair in GivenTable::of(raw).pairs::<Value, Value>() {
         let (key, value) = pair?;
         let allowed =
             key.as_string().is_some_and(|key| WHILE_READ.iter().any(|name| *key == **name));
@@ -634,7 +635,7 @@ pub(crate) fn refuse_while_read(lua: &Lua, raw: &Table, shared: &Arc<Shared>) ->
             Value::Table(table)
                 if key.as_string().is_none_or(|key| *key != *"json" && *key != *"view") =>
             {
-                for pair in table.pairs::<Value, Value>() {
+                for pair in GivenTable::of(&table).pairs::<Value, Value>() {
                     if let (key, Value::Function(function)) = pair? {
                         held.push((table.clone(), key, function));
                     }

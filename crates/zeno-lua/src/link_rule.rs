@@ -1,4 +1,4 @@
-use mlua::{Function, Lua, MultiValue, Table, Value};
+use mlua::{Function, Lua, MultiValue, Value};
 use regex_syntax::ast::{ErrorKind, parse::Parser};
 use zeno_core::link_rules::{LinkRule, PluginLayer, PluginLinkRule, Target};
 use zeno_core::overlay::{
@@ -8,6 +8,7 @@ use zeno_core::overlay::{
 
 use crate::breaker::Breaker;
 use crate::convert::lua_to_json;
+use crate::given::GivenTable;
 use crate::host::Json;
 use crate::loader::Layer;
 use crate::plugin::State;
@@ -39,6 +40,7 @@ pub(crate) fn parse(
     let Value::Table(spec) = value else {
         return Err("zeno.link_rule needs a table".to_string());
     };
+    let spec = GivenTable::of(&spec);
     let id = string(&spec, "id")?.ok_or("zeno.link_rule needs an id")?;
     if id.is_empty()
         || !id.bytes().all(|byte| {
@@ -64,13 +66,12 @@ pub(crate) fn parse(
             return Err(invalid("unknown field"));
         }
     }
-    let priority =
-        match spec.raw_get::<Value>("priority").map_err(|_| invalid("invalid priority"))? {
-            Value::Nil => 100,
-            Value::Integer(priority) => priority,
-            _ => return Err(invalid("priority must be an integer")),
-        };
-    let preview = spec.raw_get::<Value>("preview").map_err(|_| invalid("invalid preview"))?;
+    let priority = match spec.get::<Value>("priority").map_err(|_| invalid("invalid priority"))? {
+        Value::Nil => 100,
+        Value::Integer(priority) => priority,
+        _ => return Err(invalid("priority must be an integer")),
+    };
+    let preview = spec.get::<Value>("preview").map_err(|_| invalid("invalid preview"))?;
     let (line, overlay, loader) = match preview {
         Value::Table(_) | Value::Function(_) => {
             let (draft, loader) = draft_preview(lua, preview).map_err(|why| invalid(&why))?;
@@ -125,15 +126,15 @@ fn draft_preview(
             let draft = DraftLinkPreview { overlay: matched_text_card(), ..Default::default() };
             return Ok((draft.loading(PreviewLoad::DEFAULT_CACHE_MS), Some(load)));
         }
-        Value::Table(spec) => spec,
+        Value::Table(spec) => GivenTable::of(&spec),
         _ => return Err("preview must be a string, a table or a function".to_string()),
     };
-    let load = match spec.raw_get::<Value>("load").map_err(unreadable)? {
+    let load = match spec.get::<Value>("load").map_err(unreadable)? {
         Value::Nil => None,
         Value::Function(load) => Some(load),
         _ => return Err("preview.load must be a function".to_string()),
     };
-    let cache_ms = match spec.raw_get::<Value>("cache_ms").map_err(unreadable)? {
+    let cache_ms = match spec.get::<Value>("cache_ms").map_err(unreadable)? {
         Value::Nil => None,
         Value::Integer(cache_ms) => Some(
             u32::try_from(cache_ms)
@@ -156,7 +157,7 @@ fn draft_preview(
         }
     }
     let has_overlay = written.contains_key("overlay").map_err(unreadable)?;
-    let mut draft = if written.is_empty() {
+    let mut draft = if GivenTable::of(&written).is_empty() {
         DraftLinkPreview::default()
     } else {
         let json = lua_to_json(&Value::Table(written))
@@ -210,8 +211,8 @@ pub(crate) fn returned_card(
     }
 }
 
-fn string(spec: &Table, key: &str) -> Result<Option<String>, String> {
-    match spec.raw_get::<Value>(key) {
+fn string(spec: &GivenTable, key: &str) -> Result<Option<String>, String> {
+    match spec.get::<Value>(key) {
         Ok(Value::String(value)) => value
             .to_str()
             .map(|text| Some(text.to_string()))

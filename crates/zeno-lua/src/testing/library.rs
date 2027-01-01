@@ -15,6 +15,7 @@ use super::typed::Called;
 use super::{CaseReport, SpawnFixtureEvent};
 use crate::convert::{json_to_lua, json_to_lua_with_null, lua_to_json, map_to_lua};
 use crate::duration;
+use crate::given::GivenTable;
 use crate::host::{Clock, ExecResult, FakeClock, Json, JsonMap, OutputStream, SpawnExit};
 use crate::loader::PluginSource;
 use crate::pane_code::CallEnd;
@@ -487,7 +488,7 @@ pub(super) fn new_state(source: &PluginSource) -> mlua::Result<(Lua, Shared)> {
             if name == "zeno.test" {
                 return Ok(Value::Table(library.clone()));
             }
-            let already = loaded.raw_get::<Value>(name.as_str())?;
+            let already = loaded.get::<Value>(name.as_str())?;
             if !already.is_nil() {
                 return Ok(already);
             }
@@ -879,17 +880,17 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     t.set(
         "spawn_fixture",
-        lua.create_function(move |lua, events: Table| {
+        lua.create_function(move |lua, events: GivenTable| {
             let events = events
-                .sequence_values::<Table>()
+                .items::<GivenTable>()
                 .map(|row| {
                     let row = row?;
-                    let at = row.raw_get::<Option<String>>("at")?.unwrap_or_else(|| "0s".into());
+                    let at = row.get::<Option<String>>("at")?.unwrap_or_else(|| "0s".into());
                     let delay = duration::parse(&at)
                         .map_err(|error| failed(lua, format!("t.spawn_fixture: {error}")))?;
-                    let stdout = row.raw_get::<Option<mlua::LuaString>>("stdout")?;
-                    let stderr = row.raw_get::<Option<mlua::LuaString>>("stderr")?;
-                    let exit = row.raw_get::<Option<i32>>("exit_code")?;
+                    let stdout = row.get::<Option<mlua::LuaString>>("stdout")?;
+                    let stderr = row.get::<Option<mlua::LuaString>>("stderr")?;
+                    let exit = row.get::<Option<i32>>("exit_code")?;
                     let event = match (stdout, stderr, exit) {
                         (Some(bytes), None, None) => SpawnFixtureEvent::Output(
                             OutputStream::Stdout,
@@ -964,16 +965,16 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     t.set(
         "exec_fixture",
-        lua.create_function(move |lua, result: Table| {
-            let at = result.raw_get::<Option<String>>("at")?.unwrap_or_else(|| "0s".into());
+        lua.create_function(move |lua, result: GivenTable| {
+            let at = result.get::<Option<String>>("at")?.unwrap_or_else(|| "0s".into());
             let delay = duration::parse(&at)
                 .map_err(|error| failed(lua, format!("t.exec_fixture: {error}")))?;
-            let stdout = result.raw_get::<Option<mlua::LuaString>>("stdout")?;
-            let stderr = result.raw_get::<Option<mlua::LuaString>>("stderr")?;
-            let signal = result.raw_get::<Option<i32>>("signal")?;
-            let timed_out = result.raw_get::<Option<bool>>("timed_out")?.unwrap_or_default();
+            let stdout = result.get::<Option<mlua::LuaString>>("stdout")?;
+            let stderr = result.get::<Option<mlua::LuaString>>("stderr")?;
+            let signal = result.get::<Option<i32>>("signal")?;
+            let timed_out = result.get::<Option<bool>>("timed_out")?.unwrap_or_default();
             let exit_code = result
-                .raw_get::<Option<i32>>("exit_code")?
+                .get::<Option<i32>>("exit_code")?
                 .or_else(|| (signal.is_none() && !timed_out).then_some(0));
             let result = ExecResult {
                 exit_code,
@@ -1108,9 +1109,8 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     t.set(
         "tab_reordered",
-        lua.create_function(move |lua, (window, tabs): (String, Table)| {
-            let tabs: Vec<String> =
-                tabs.sequence_values::<String>().collect::<mlua::Result<_>>()?;
+        lua.create_function(move |lua, (window, tabs): (String, GivenTable)| {
+            let tabs: Vec<String> = tabs.items::<String>().collect::<mlua::Result<_>>()?;
             with(lua, &this, |harness| {
                 harness.tab_reordered(&window, tabs);
                 Ok(())
@@ -1373,9 +1373,9 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     t.set(
         "link_preview",
-        lua.create_function(move |lua, (rule, given): (String, Table)| {
-            let text = given.raw_get::<mlua::LuaString>("match")?.as_bytes().to_vec();
-            let captures = match given.raw_get::<Option<Table>>("captures")? {
+        lua.create_function(move |lua, (rule, given): (String, GivenTable)| {
+            let text = given.get::<mlua::LuaString>("match")?.as_bytes().to_vec();
+            let captures = match given.get::<Option<GivenTable>>("captures")? {
                 // A group that did not match is a hole, which a sequence would end at.
                 Some(captures) => {
                     let last = captures
@@ -1387,14 +1387,14 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                         .unwrap_or(0);
                     (1..=last)
                         .map(|index| {
-                            let capture = captures.raw_get::<Option<mlua::LuaString>>(index)?;
+                            let capture = captures.get::<Option<mlua::LuaString>>(index)?;
                             Ok(capture.map(|capture| capture.as_bytes().to_vec()))
                         })
                         .collect::<mlua::Result<Vec<_>>>()?
                 }
                 None => Vec::new(),
             };
-            let pane = given.raw_get::<Option<String>>("pane")?;
+            let pane = given.get::<Option<String>>("pane")?;
             let ran = with(lua, &this, |harness| {
                 harness.link_preview(&rule, text, captures, pane.as_deref())
             })?;
@@ -1420,7 +1420,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                 Value::Boolean(true) => Answer::Yes,
                 Value::String(text) => Answer::Text(text.to_string_lossy()),
                 Value::Table(ids) => Answer::Picked(
-                    ids.clone().sequence_values::<String>().collect::<mlua::Result<_>>()?,
+                    GivenTable::of(ids).items::<String>().collect::<mlua::Result<_>>()?,
                 ),
                 _ => {
                     return Err(failed(
@@ -1454,7 +1454,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                 Value::String(line) => {
                     line.to_string_lossy().split_whitespace().map(str::to_string).collect()
                 }
-                Value::Table(words) => words.clone().sequence_values::<String>().collect::<mlua::Result<_>>()?,
+                Value::Table(words) => GivenTable::of(words).items::<String>().collect::<mlua::Result<_>>()?,
                 other => {
                     return Err(failed(
                         lua,
