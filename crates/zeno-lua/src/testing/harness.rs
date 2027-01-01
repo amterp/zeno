@@ -194,7 +194,7 @@ pub struct Harness {
     pub(super) runtime: Runtime,
     pub(super) clock: Arc<FakeClock>,
     store: MemoryStore,
-    host: RecordingHost,
+    pub(super) host: RecordingHost,
     settings: Settings,
     captured: Captured,
     /// What earlier runtimes of this case logged, before a restart or a handoff replaced them.

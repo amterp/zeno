@@ -173,7 +173,10 @@ decides when an agent's context is compacted and when it is told to compact itse
 machine or another. The app pushes the user's `init.lua` and `panes/`, the `plugins/` beside `config.toml`, the installed packages'
 plugins and the `[plugins]` settings to every daemon it attaches, which keeps the last push under
 `<socket>.plugins/code/` (`docs/lua-plugins.md`, section 10.2). `zeno plugin check` and `zeno plugin test` run a
-plugin with no daemon. `zeno docs plugins` includes the Lua API reference for the running build.
+plugin with no daemon. `zeno docs plugins` includes the Lua API reference for the running build. A plugin's
+`panes/` defines types of pane (`docs/pane-types.md`). The file browser and viewer are the built-in plugin `files`,
+which uses only what any plugin may. Outside the list of built-in plugins, no code in the daemon or the app knows its
+name.
 
 ## Driving Zeno
 
@@ -576,8 +579,9 @@ regenerates on demand; a normal build does it only when the schema's hash change
   `zeno docs`, each harness's wiring that reports a session's state and its context to the daemon that owns
   its pane - `extras/harnesses/`, the harnesses Zeno ships as directories in the format a person's
   `~/.zeno/harnesses/` uses, Claude Code, Codex, Antigravity and OpenCode among them (Fencil:
-  `harness-catalog`) - and `extras/api-client-go`, a client of the API generated from its published schema,
-  which the gate neither builds nor runs.
+  `harness-catalog`) - `extras/api-client-go`, a client of the API generated from its published schema,
+  which the gate neither builds nor runs, and `extras/pane-type-go`, a file browser whose code is a program in Go,
+  which the daemon's tests build and run where Go is installed.
 - `packaging/` is everything that exists only so that Zeno can leave this machine: the icon and its source, the
   signing entitlements, the Homebrew cask, which `./release promote` copies to the tap, and `release-notes/<version>.md`,
   which it puts above the install instructions.

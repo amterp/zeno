@@ -169,6 +169,9 @@ and not which window. The window is, in order:
   since the pane was made;
 - outside every pane, the window in front.
 
+With `$ZENO_DAEMON_SOCKET` set and no `--socket`, a window counts only if it is attached to the daemon
+that names.
+
 A request naming a pane or a tab is answered by the window holding it, whichever window it reached.
 `--window` naming a window the app has not got is refused. Naming a closed one is refused too, with
 how to reopen it, for everything but two commands: `zeno window close`, which has nothing to do

@@ -17,6 +17,7 @@ use zeno_lua::declaration::Declaration;
 use zeno_lua::host::Clock;
 use zeno_lua::runtime::{FirstCommand, PluginType};
 
+use crate::pane_program::{PanePrograms, ProgramCode};
 use crate::pane_view::Code;
 
 type JsonMap = serde_json::Map<String, Json>;
@@ -30,6 +31,11 @@ pub(crate) struct TypeIdentity {
 }
 
 impl TypeIdentity {
+    /// The name of the plugin that it is a type of. None for one that is part of Zeno itself.
+    pub(crate) fn plugin(&self) -> Option<&str> {
+        self.name.split_once('.').map(|(plugin, _)| plugin)
+    }
+
     pub(crate) fn record(&self) -> proto::PaneType {
         proto::PaneType { name: self.name.clone(), source: self.source.clone() }
     }
@@ -67,8 +73,6 @@ impl PaneType {
 
 pub(crate) const STILL_LOADING: &str = "The plugins are still loading. Try again in a moment.";
 
-const NO_PROGRAMS: &str = "This Zeno reads a type whose code is a program, and cannot run it yet.";
-
 /// Every type this daemon knows.
 #[derive(Debug)]
 pub(crate) struct Types {
@@ -80,6 +84,10 @@ pub(crate) struct Types {
     /// Whether the plugins have said which types they have. Until then a pane whose type is not
     /// known waits for it and says nothing.
     listed: bool,
+    programs: Arc<PanePrograms>,
+    /// What runs for each type whose code is a program, by the type's name. It stays the same one
+    /// until its plugin is loaded again.
+    program_codes: BTreeMap<String, Arc<ProgramCode>>,
     /// How many panes with code may be made on this machine.
     pub(crate) max_panes: usize,
 }
@@ -106,7 +114,7 @@ pub(crate) fn is_same_code(before: &CodeFor, after: &CodeFor) -> bool {
 
 impl Types {
     /// The types that are there with no plugin loaded.
-    pub(crate) fn builtin() -> Types {
+    pub(crate) fn new(programs: Arc<PanePrograms>) -> Types {
         let known = [Content::Shell, Content::Web].into_iter().filter_map(PaneType::builtin);
         let own = known.chain(crate::test_type::wanted()).collect();
         Types {
@@ -114,6 +122,8 @@ impl Types {
             of_plugins: Vec::new(),
             refused: BTreeMap::new(),
             listed: false,
+            programs,
+            program_codes: BTreeMap::new(),
             max_panes: DEFAULT_MAX_TYPED_PANES,
         }
     }
@@ -125,16 +135,25 @@ impl Types {
             of_plugins: Vec::new(),
             refused: BTreeMap::new(),
             listed: true,
+            programs: Arc::clone(&self.programs),
+            program_codes: BTreeMap::new(),
             max_panes: self.max_panes,
         };
-        for PluginType { name, plugin, read, code, first_command, plugin_runs } in found {
+        for found in found {
+            let program = self.program_code(&found);
+            if let Some(program) = &program {
+                types.program_codes.insert(found.name.clone(), Arc::clone(program));
+            }
+            let PluginType { name, plugin, read, code, first_command, plugin_runs, .. } = found;
             let identity = TypeIdentity { name, source: plugin.source };
             match read {
                 Ok(read) => types.of_plugins.push(PaneType {
                     identity,
-                    broken: read.program.map(|_| NO_PROGRAMS.to_string()),
+                    broken: None,
                     declaration: read.declaration,
-                    code: code.map(|code| code as Arc<dyn Code>),
+                    code: code
+                        .map(|code| code as Arc<dyn Code>)
+                        .or(program.map(|program| program as Arc<dyn Code>)),
                     first_command,
                 }),
                 Err(why) => {
@@ -155,6 +174,13 @@ impl Types {
             }
         }
         types
+    }
+
+    /// What runs for a type whose code is a program.
+    fn program_code(&self, found: &PluginType) -> Option<Arc<ProgramCode>> {
+        let code = ProgramCode::of(found, &self.programs)?;
+        let known = self.program_codes.get(&found.name).filter(|known| known.is_same(&code));
+        Some(known.map_or_else(|| Arc::new(code), Arc::clone))
     }
 
     /// Why no pane can be made of the type `name` now, when the plugins say.
@@ -208,15 +234,30 @@ impl Types {
     /// Code that fails keeps them, so that a broken type's key is not typed into the shell. Nothing
     /// while the plugins have not said yet which types they have.
     fn keys_for(&self, identity: &TypeIdentity, content: Content) -> Option<Vec<String>> {
+        self.declared(identity, content, |declaration| match content {
+            Content::Rows => Vec::new(),
+            _ => declaration.keys.clone(),
+        })
+    }
+
+    /// Whether files dropped on the pane are for its type, whose code may have stopped. None where
+    /// nobody can say, as in [`Types::keys_for`].
+    fn takes_drops(&self, identity: &TypeIdentity, content: Content) -> Option<bool> {
+        self.declared(identity, content, |declaration| declaration.takes_drops)
+    }
+
+    fn declared<T: Default>(
+        &self,
+        identity: &TypeIdentity,
+        content: Content,
+        read: impl FnOnce(&Declaration) -> T,
+    ) -> Option<T> {
         let is_unread = |unread: &Unread| unread.running_source.as_ref() == Some(&identity.source);
         match self.provides(identity, content) {
-            Ok(known) => known.map(|known| match content {
-                Content::Rows => Vec::new(),
-                _ => known.declaration.keys.clone(),
-            }),
+            Ok(known) => known.map(|known| read(&known.declaration)),
             // A daemon that took the pane over never read the type, and the last one did.
             Err(_) if self.refused.get(&identity.name).is_some_and(is_unread) => None,
-            Err(_) => Some(Vec::new()),
+            Err(_) => Some(T::default()),
         }
     }
 
@@ -226,8 +267,8 @@ impl Types {
         !self.listed && self.find(name).is_none() && !self.refused.contains_key(name)
     }
 
-    /// Writes in `record` which chords its type takes and whether its code can be restarted, and
-    /// says whether that changed. Until the plugins have said which types they have, a pane keeps
+    /// Writes in `record` what its type takes and whether its code can be restarted, and says
+    /// whether that changed. Until the plugins have said which types they have, a pane keeps
     /// what the daemon before this one handed over with it.
     pub(crate) fn describe(&self, record: &mut proto::Pane) -> bool {
         let Some((named, content)) = record.r#type.clone().zip(record.content()) else {
@@ -239,8 +280,12 @@ impl Types {
         }
         let keys = self.keys_for(&identity, content).unwrap_or_else(|| record.type_keys.clone());
         let restarts = matches!(self.code_for(&identity, content), Ok(Some(_)));
-        let changed = record.type_keys != keys || record.type_restarts != restarts;
+        let takes_drops = self.takes_drops(&identity, content).unwrap_or(record.takes_drops);
+        let changed = record.type_keys != keys
+            || record.type_restarts != restarts
+            || record.takes_drops != takes_drops;
         record.type_keys = keys;
+        record.takes_drops = takes_drops;
         record.type_restarts = restarts;
         changed
     }
@@ -284,6 +329,10 @@ mod tests {
 
     use super::*;
 
+    fn builtin() -> Types {
+        Types::new(PanePrograms::new(std::sync::Weak::new()))
+    }
+
     fn types() -> Types {
         let with_a_key = |name: &str, content| PaneType {
             identity: TypeIdentity { name: name.into(), source: "local".into() },
@@ -292,7 +341,7 @@ mod tests {
             first_command: None,
             broken: None,
         };
-        let mut types = Types { listed: true, ..Types::builtin() };
+        let mut types = Types { listed: true, ..builtin() };
         types.of_plugins.push(with_a_key("files.browser", Content::Rows));
         types.of_plugins.push(with_a_key("notes.pad", Content::Shell));
         types
@@ -303,7 +352,7 @@ mod tests {
         let identity =
             |source: &str| TypeIdentity { name: "files.browser".into(), source: source.into() };
         let broken = |plugin_runs| {
-            Types::builtin().with_plugins(vec![found("files.browser", Err("typo"), plugin_runs)])
+            builtin().with_plugins(vec![found("files.browser", Err("typo"), plugin_runs)])
         };
         let keys = |types: &Types, source| types.keys_for(&identity(source), Content::Shell);
         assert_eq!(keys(&broken(true), "local"), None);
@@ -321,17 +370,17 @@ mod tests {
             ..proto::Pane::default()
         };
         let mut record = handed_over.clone();
-        assert!(!Types::builtin().describe(&mut record), "the plugins are still loading");
+        assert!(!builtin().describe(&mut record), "the plugins are still loading");
         assert_eq!(record, handed_over);
 
         let broken = vec![found("files.browser", Err("typo"), true)];
-        assert!(Types::builtin().with_plugins(broken).describe(&mut record));
+        assert!(builtin().with_plugins(broken).describe(&mut record));
         assert_eq!(record, proto::Pane { type_restarts: false, ..handed_over });
     }
 
     #[test]
     fn a_shell_and_a_page_have_a_type_with_no_code_and_no_arguments() {
-        let types = Types::builtin();
+        let types = builtin();
         for (name, content) in [("terminal", Content::Shell), ("canvas", Content::Web)] {
             let known = types.find(name).expect(name);
             assert_eq!(known.identity.source, "builtin");
@@ -366,7 +415,7 @@ mod tests {
         assert!(keys(&identity("files.gone", "local"), Content::Rows).is_empty());
         assert!(keys(&identity("files.browser", "package:a/b"), Content::Rows).is_empty());
         assert!(keys(&identity("files.browser", "local"), Content::Shell).is_empty());
-        let unlisted = Types::builtin();
+        let unlisted = builtin();
         assert_eq!(unlisted.keys_for(&identity("files.browser", "local"), Content::Rows), None);
     }
 
@@ -388,13 +437,14 @@ mod tests {
             code: None,
             first_command: None,
             plugin_runs,
+            directory: None,
         }
     }
 
     #[test]
     fn a_pane_says_nothing_of_a_missing_type_until_the_plugins_have_said_theirs() {
         let gone = TypeIdentity { name: "files.gone".into(), source: "local".into() };
-        let types = Types::builtin();
+        let types = builtin();
         assert!(matches!(types.code_for(&gone, Content::Shell), Ok(None)));
         assert!(types.refusal("files.gone").unwrap().contains("still loading"));
         let types = types.with_plugins(Vec::new());
@@ -407,7 +457,7 @@ mod tests {
     fn a_type_with_a_mistake_in_its_file_keeps_what_it_declared_while_its_plugin_runs() {
         let keys = Declaration { keys: vec!["cmd+j".into()], ..Declaration::plain(Content::Shell) };
         let identity = TypeIdentity { name: "files.shell".into(), source: "local".into() };
-        let good = Types::builtin().with_plugins(vec![found("files.shell", Ok(keys), true)]);
+        let good = builtin().with_plugins(vec![found("files.shell", Ok(keys), true)]);
         let why = "panes/shell.lua:3: unexpected symbol";
         let broken = good.with_plugins(vec![found("files.shell", Err(why), true)]);
         assert_eq!(broken.find("files.shell").unwrap().declaration.keys, ["cmd+j"]);

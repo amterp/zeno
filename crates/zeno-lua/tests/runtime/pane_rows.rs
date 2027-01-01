@@ -4,15 +4,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
+use zeno_core::file_ref::FileRef;
 use zeno_lua::Limits;
 use zeno_lua::host::{Host, JsonMap, OutputStream, SpawnExit, WriteFile};
 use zeno_lua::pane_code::{Behavior, Sink, Told, Update};
 use zeno_lua::testing::{RecordingHost, SpawnFixtureEvent};
 use zeno_lua::workspace::Window;
-use zeno_rows::{Color, NamedColor, RowsInput, Size, Under};
+use zeno_rows::{Color, Dropped, Frame, NamedColor, RowsInput, Size, Under, one_cell_each};
 
 use crate::bench::Bench;
-use crate::pane_code::{Recorder, Typed, source, start_with_focus};
+use crate::pane_code::{Recorder, SIZE, Typed, source, start_with_focus};
 
 /// A type with a list of three files. `more` is of its table, and `drawn` of what it draws, before
 /// the list.
@@ -302,7 +303,7 @@ fn a_saved_focus_whose_piece_is_gone_goes_to_the_first_list() {
         assert_eq!(shown.fault, None);
         assert_eq!(shown.focus.as_deref().unwrap_or(saved), has);
         drop(shown);
-        code.tell(Told::Closing);
+        code.tell(Told::Closing { restarts: false });
     }
 }
 
@@ -385,6 +386,66 @@ fn an_item_is_found_by_its_key() {
     let said = typed.press("c").expect("files are not set");
     assert!(said.contains("source:set: only a list made with `zeno.list` takes items"), "{said}");
     assert_eq!(typed.press("d"), None, "the item is a copy");
+}
+
+/// A list that has its items five seconds after the pane opened, and keys that say what they act on.
+const SLOW: &str = "return { content = 'rows',
+  fields = { file = { type = 'string', optional = true }, said = { type = 'string', default = '' } },
+  open = function(view)
+    view.scratch.files = zeno.list({ key = 'path' })
+    zeno.after('5s', function()
+      view.scratch.files:set({ { path = 'a' }, { path = 'b' }, { path = 'c' } })
+    end)
+  end,
+  keys = {
+    enter = function(view) view.fields.said = view.fields.said .. tostring(view.fields.file) .. ';' end,
+    h = function(view) view.fields.said = view.fields.said .. 'up;' end,
+  },
+  draw = function(view)
+    return { require('zeno.ui').list({
+      id = 'files', source = view.scratch.files, selected = 'file',
+      row = function(file) return { { file.path } } end,
+    }) }
+  end }";
+
+#[test]
+fn a_key_after_a_move_waits_until_the_list_has_loaded() {
+    let mut typed = Typed::new(SLOW);
+    typed.press("h");
+    assert_eq!(typed.fields()["said"], "up;", "no move went before it");
+    for key in ["j", "enter", "j", "enter"] {
+        typed.press(key);
+    }
+    assert_eq!(typed.fields()["said"], "up;");
+    typed.bench.advance(Duration::from_secs(5));
+    assert_eq!(typed.fields()["said"], "up;b;c;");
+}
+
+#[test]
+fn a_move_in_a_list_that_has_yet_to_load_begins_at_the_saved_item() {
+    let mut typed = Typed::with(SLOW, json!({}), json!({ "file": "b" }));
+    for key in ["j", "enter"] {
+        typed.press(key);
+    }
+    assert_eq!((&typed.fields()["file"], &typed.fields()["said"]), (&json!("b"), &json!("")));
+    typed.bench.advance(Duration::from_secs(5));
+    assert_eq!((&typed.fields()["file"], &typed.fields()["said"]), (&json!("c"), &json!("c;")));
+}
+
+#[test]
+fn a_key_gets_through_when_the_one_before_it_has_waited_long() {
+    let mut typed = Typed::new(SLOW);
+    typed.press("j");
+    typed.press("enter");
+    typed.bench.advance(Duration::from_millis(1_900));
+    typed.press("h");
+    assert_eq!(typed.fields()["said"], "");
+    typed.bench.advance(Duration::from_millis(100));
+    typed.press("h");
+    assert_eq!(typed.fields()["said"], "up;", "those that waited are dropped");
+    typed.bench.advance(Duration::from_secs(5));
+    assert_eq!(typed.fields()["said"], "up;");
+    assert_eq!(typed.fields()["file"], "a", "and so is the move");
 }
 
 #[test]
@@ -703,7 +764,13 @@ fn a_pane_draws_once_for_all_that_its_lists_have_new() {
     let code = types[0].code.as_ref().unwrap();
     let code = code.start(&pane.id, Arc::clone(&busy) as Arc<dyn Sink>);
     let size = Some(Size { cols: 80, rows: 24 });
-    code.tell(Told::Open { args: JsonMap::new(), fields: JsonMap::new(), focus: None, size });
+    code.tell(Told::Open {
+        args: JsonMap::new(),
+        fields: JsonMap::new(),
+        focus: None,
+        size,
+        on_screen: true,
+    });
     let shown = busy.shown.0.lock().unwrap();
     assert_eq!(shown.fault, None);
     assert_eq!(shown.frame.parts[0].rows.len(), 3);
@@ -767,4 +834,114 @@ fn the_type_in_the_guide_goes_through_directories() {
 
     resize(40);
     assert!(typed.rows()[1].ends_with("  0 B"), "{:?}", typed.rows());
+}
+
+fn files(paths: &[&str]) -> Vec<FileRef> {
+    let file = |path: &&str| FileRef {
+        daemon: "d9".to_string(),
+        path: (*path).to_string(),
+        ..FileRef::default()
+    };
+    paths.iter().map(file).collect()
+}
+
+/// What files dropped on a row of `frame` are told as, if its item is still there.
+fn on_row(frame: &Frame, row: u16) -> Option<Dropped> {
+    frame.dropped(files(&["/one"]), frame.under((row, 0), SIZE, one_cell_each))
+}
+
+const SAYS_WHAT_IT_TOOK: &str = "drop = function(view, files, target)
+    local on = target and target.path or 'nothing'
+    view.fields.said = view.fields.said .. files[1].daemon .. files[1].path .. ' on ' .. on .. '; '
+    if on == 'c.md' then view:fail('c.md takes none') end
+  end,
+  keys = { x = function(view) view.fields.said = view.fields.said .. 'x; ' end },";
+
+#[test]
+fn files_dropped_on_rows_come_with_the_item_under_them() {
+    let typed = Typed::new(&picker(SAYS_WHAT_IT_TOOK, ""));
+    let drop_on = |row| {
+        let dropped = on_row(&typed.shown().frame, row).expect("the item is there");
+        typed.input(RowsInput::Drop(dropped))
+    };
+    assert_eq!(drop_on(1), None);
+    typed.press("x");
+    assert_eq!(drop_on(20), None);
+    assert_eq!(typed.fields()["said"], "d9/one on b.rs; x; d9/one on nothing; ");
+    assert_eq!(typed.fields()["file"], "a.rs", "the selection stays where it was");
+
+    assert_eq!(drop_on(2).as_deref(), Some("c.md takes none"));
+    assert_eq!(typed.fields()["said"], "d9/one on b.rs; x; d9/one on nothing; ", "it is undone");
+    assert_eq!(typed.fault(), None);
+}
+
+#[test]
+fn files_dropped_on_an_item_that_has_just_gone_are_nobody_s() {
+    let more = "keys = { r = function(view) fill(view, { 'b.rs' }) end },";
+    let typed = Typed::new(&picker(more, ""));
+    let drawn = typed.shown().frame.clone();
+    typed.press("r");
+    assert_eq!(on_row(&drawn, 0), None);
+    let item = on_row(&drawn, 1).expect("b.rs is still there").item.expect("an item");
+    assert_eq!(item.key().to_json(), "b.rs");
+}
+
+#[test]
+fn a_row_that_wraps_goes_on_under_its_text() {
+    let long = "x".repeat(100);
+    let text = format!(
+        "local ui, list = require('zeno.ui'), nil
+         return {{ content = 'rows',
+           open = function() list = zeno.list() list:set({{ {{ text = '{long}' }} }}) end,
+           draw = function() return {{ ui.list({{ id = 'text', source = list, wrap = true,
+             row = function(item)
+               return {{ left = {{ {{ '   1 ', dim = true }} }}, {{ item.text }} }}
+             end }}) }} end }}"
+    );
+    let typed = Typed::new(&text);
+    assert_eq!(typed.fault(), None);
+    let under = format!("     {}", "x".repeat(25));
+    assert_eq!(typed.rows(), [format!("   1 {}", "x".repeat(75)), under]);
+}
+
+#[test]
+fn a_line_can_lose_its_beginning_rather_than_its_end() {
+    let path = format!("/home/{}/file.rs", "directory/".repeat(10));
+    let drawn = |more: &str| {
+        let line = format!("ui.line({{ {{ '{path}' }}, {more} }})");
+        let text = format!(
+            "local ui = require('zeno.ui')
+             return {{ content = 'rows', draw = function() return {{ {line} }} end }}"
+        );
+        let typed = Typed::new(&text);
+        typed.fault().unwrap_or_else(|| typed.rows()[0].clone())
+    };
+    assert_eq!(drawn("cut = 'start'"), format!("…{}", &path[path.len() - 79..]));
+    let right = drawn("cut = 'start', right = { { '9 files' } }");
+    assert_eq!(right, format!("…{} 9 files", &path[path.len() - 71..]));
+    assert_eq!(
+        drawn("left = { { 'in ' } }, cut = 'start'"),
+        format!("in …{}", &path[path.len() - 76..])
+    );
+    assert!(drawn("cut = 'middle'").contains("`cut` is"), "{}", drawn("cut = 'middle'"));
+}
+
+#[test]
+fn files_are_not_lost_in_silence_once_drop_is_off() {
+    let fails = "drop = function() error('boom', 0) end,";
+    let rows = Typed::new(&picker(fails, ""));
+    let on_rows = || {
+        let dropped = on_row(&rows.shown().frame, 1).expect("the item is there");
+        rows.input(RowsInput::Drop(dropped))
+    };
+    let shell = Typed::new(&format!("return {{ content = 'shell', {fails} }}"));
+    let on_shell = || {
+        shell.code.tell(Told::Drop { files: files(&["/one"]) });
+        shell.shown().notice.take()
+    };
+    for drop_files in [&on_rows as &dyn Fn() -> Option<String>, &on_shell] {
+        assert_eq!(drop_files().as_deref(), Some("boom"));
+        let said: Vec<_> = (0..6).map(|_| drop_files().unwrap_or_default()).collect();
+        assert!(said[5].contains("`drop` is off since it kept failing"), "{said:?}");
+    }
 }

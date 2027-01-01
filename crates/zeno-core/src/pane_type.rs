@@ -13,6 +13,8 @@ pub struct TypeFacts {
     pub restarts: bool,
     /// What the type calls the pane, empty when it gives it no title.
     pub title: String,
+    /// Files dropped on the pane are for the type.
+    pub takes_drops: bool,
 }
 
 /// What a pane's type says in the pane's header.

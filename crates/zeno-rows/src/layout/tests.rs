@@ -25,7 +25,8 @@ fn listing(rows: &[&str], selected: usize, wrap: bool) -> Part {
         height: Height::Share,
         rows: rows.collect(),
         listed: Some(Listed { source, wrap, columns: Arc::default() }),
-        foot: Vec::new(),
+        said: None,
+        filter: None,
     }
 }
 
@@ -52,6 +53,36 @@ fn the_part_on_the_right_keeps_to_the_edge_and_cuts_the_left() {
     let at = |text| line(&row(text), 8, one_cell_each).text();
     assert_eq!(at("ab"), "ab    12");
     assert_eq!(at("abcdefgh"), "abcde 12");
+}
+
+#[test]
+fn the_part_on_the_left_stays_and_leaves_room_for_the_text() {
+    let row = Row { left: vec![Span::plain(" 12 ")], ..Row::plain("abcdefgh") };
+    let at = |cols| wrapped(&row, cols, one_cell_each).iter().map(LaidRow::text).collect();
+    let at: [Vec<String>; 3] = [12, 7, 3].map(at);
+    assert_eq!(
+        at,
+        [
+            vec![" 12 abcdefgh"],
+            vec![" 12 abc", "    def", "    gh"],
+            vec![" ab", " cd", " ef", " gh"],
+        ]
+    );
+    let columns = [Column { min: 1, ..Column::default() }, Column::default()];
+    let row = Row { spans: vec![Span::plain("one"), Span::plain("two")], ..row };
+    assert_eq!(in_columns(&row, &columns, 12, one_cell_each).text(), " 12 one  two");
+}
+
+#[test]
+fn a_row_loses_its_beginning_when_it_says_so() {
+    let row = |text| Row { cut: Cut::Start, ..Row::plain(text) };
+    let at = |text, cols| line(&row(text), cols, one_cell_each).text();
+    assert_eq!(at("src/main.rs", 11), "src/main.rs");
+    assert_eq!(at("src/main.rs", 8), "…main.rs");
+    assert_eq!(
+        (at("src/main.rs", 1), at("src/main.rs", 0), at("", 0)),
+        ("…".into(), String::new(), String::new())
+    );
 }
 
 #[test]
@@ -101,7 +132,7 @@ fn a_text_longer_than_its_pane_scrolls_under_its_prompt_to_show_the_cursor() {
     let row = Row { spans: vec![Span::plain("> "), Span::plain("abcdefgh")], ..Row::default() };
     let part = Part { id: Some("box".into()), ..Part::from(row) };
     let at = |letters: usize| {
-        let cursor = Cursor { part: 0, in_foot: false, at_byte: 2 + letters, prompt_bytes: 2 };
+        let cursor = Cursor { part: 0, in_filter: false, at_byte: 2 + letters, prompt_bytes: 2 };
         let frame = Frame { parts: vec![part.clone()], cursor: Some(cursor) };
         let laid = frame.laid_out(size(6, 1), one_cell_each);
         (laid.rows[0].text(), laid.cursor.unwrap().1)
@@ -115,7 +146,7 @@ fn a_text_longer_than_its_pane_scrolls_under_its_prompt_to_show_the_cursor() {
 fn a_click_on_the_prompt_of_a_scrolled_text_is_at_its_start() {
     let row = Row { spans: vec![Span::plain("> "), Span::plain("abcdefgh")], ..Row::default() };
     let part = Part { id: Some("box".into()), ..Part::from(row) };
-    let cursor = Cursor { part: 0, in_foot: false, at_byte: 10, prompt_bytes: 2 };
+    let cursor = Cursor { part: 0, in_filter: false, at_byte: 10, prompt_bytes: 2 };
     let frame = Frame { parts: vec![part], cursor: Some(cursor) };
     let at = |col| frame.under((0, col), size(6, 1), one_cell_each).unwrap().at_byte;
     assert_eq!([at(0), at(1)], [Some(0), Some(1)]);

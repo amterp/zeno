@@ -65,7 +65,7 @@ fn run(hears: &Receiver<Told>, view: &ViewHandle) {
                 Ok(is_on_screen) => so_far.push(is_on_screen),
                 Err(_) => continue,
             },
-            Ok(Told::Closing) | Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Told::Closing { .. }) | Err(RecvTimeoutError::Disconnected) => return,
             Ok(_) => continue,
         }
         let mut pieces = vec![Piece::Line(Row::plain(format!("told {so_far:?}")))];
@@ -75,7 +75,8 @@ fn run(hears: &Receiver<Told>, view: &ViewHandle) {
         board.set_pieces(pieces).expect("the pieces are right");
         let mut fields = JsonMap::new();
         board.settle(&mut fields);
-        let frame = board.frame(&fields, board.wanted(), Vec::new());
+        let wanted = board.wanted();
+        let frame = board.frame(&mut fields, wanted, Vec::new());
         view.update(Update { frame: Some(frame), ..Update::default() });
     }
 }

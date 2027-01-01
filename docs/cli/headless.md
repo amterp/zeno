@@ -25,9 +25,9 @@ zeno --socket "$ZENO_HOME/state/command-$app.sock" window
 `--socket` is needed from a pane, where `zeno` otherwise reaches the Zeno that made the pane. Inside
 the headless Zeno's own panes, `zeno` reaches it without being told. Commands that ask a daemon
 rather than a window, such as `zeno msg` and `zeno ui`, refuse `--socket`. Set `ZENO_DAEMON_SOCKET`
-for those, to the socket `zeno daemons` lists for the headless Zeno. `zeno plugin` asks a window
-which daemons it is attached to, so it takes `--socket`; from a pane, `ZENO_DAEMON_SOCKET` alone
-does not change which Zeno it acts on.
+for those, to the socket `zeno daemons` lists for the headless Zeno. To have every command reach the
+headless Zeno from a pane, set both `ZENO_SOCKET`, to the socket above, and `ZENO_DAEMON_SOCKET`. A
+pane already has both, naming its own Zeno, and a command refuses a pair that names two.
 
 It exits 1 with the reason, and starts nothing, when:
 
@@ -68,8 +68,9 @@ zeno input menu 'Split Right'              # from the open menu, or from the men
 ```
 
 A drag may end outside the window, where letting go of a pane opens it in a window of its own. A
-file on an SSH machine, dragged out by its link, is copied to `dropped-outside/` in the instance's
-home, as it would be to a Finder window.
+file on an SSH machine, dragged out by its link or its row, is copied to `dropped-outside/` in the
+instance's home, as it would be to a Finder window. A file on this machine is not, since the Finder
+would copy it by itself.
 
 A click lands on whatever is in front there: a sheet, a card or a menu before the window under it.
 One that opens a menu prints its items, a line each, and `--json` adds the class of the view that

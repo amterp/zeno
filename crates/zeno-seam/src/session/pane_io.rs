@@ -8,6 +8,7 @@ use zeno_core::canvas::{self, CanvasDocument, CanvasInfo, CanvasKind, CanvasRead
 use zeno_core::composition::{DaemonId, FontSizeChange, PaneKey};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
+use zeno_core::file_ref::FileRef;
 use zeno_core::input::{ImageInput, InputEvent, InputSink, NotSent, PaneInputSettings};
 use zeno_core::intent::{
     ActionCaller, BackendIntent, ListFound, PluginActionStep, PluginAnswer, Refusal,
@@ -1168,6 +1169,36 @@ pub(crate) fn find_in_list(
 ) -> Result<ListFound, String> {
     let found = channel(daemon)?.find_in_list(pane, text, forward, from);
     found.map_err(|refusal| refusal.detail().to_string())
+}
+
+/// Which file a row of `pane` stands for, counted from 0.
+pub(crate) fn file_at(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    row: u16,
+) -> Result<Option<FileRef>, String> {
+    channel(daemon)?.file_at(pane, row).map_err(|refusal| refusal.detail().to_string())
+}
+
+/// Whether files dropped on `pane` are for its type.
+pub(crate) fn takes_drops(pane: &PaneKey) -> bool {
+    let session = poison::lock(&SESSION, "session");
+    session.backends.get(&pane.daemon).is_some_and(|backend| {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        mirror.pane(&pane.pane).is_some_and(|record| record.type_facts.takes_drops)
+    })
+}
+
+/// Hands files that were dropped on `pane` to its type. `cell` is the row and the column under the
+/// pointer, counted from 0.
+pub(crate) fn drop_files(
+    pane: &PaneKey,
+    files: Vec<FileRef>,
+    cell: Option<(u16, u16)>,
+) -> Result<(), String> {
+    channel(&pane.daemon)?
+        .drop_files(&pane.pane, files, cell)
+        .map_err(|refusal| refusal.detail().to_string())
 }
 
 /// Finds the port `pane` listens on and, for a pane on an SSH machine, forwards it here for as

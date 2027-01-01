@@ -741,6 +741,9 @@ message SessionRequest {
     // gives it, with `#` and the package's directory after it for a package in a directory of
     // its repository.
     string repository = 15;
+    // Since 1.32. The plugin's own directory on this daemon's machine, where the program of a pane
+    // type may be. Empty for a daemon on another machine than the app's.
+    string directory = 16;
   }
 
   message PluginFile {
@@ -944,6 +947,10 @@ message PaneRequest {
     RestartType restart_type = 40;
     // Since 1.32. Answered with ListFound.
     FindInList find_in_list = 41;
+    // Since 1.32. Answered with RowFile.
+    FileAt file_at = 42;
+    // Since 1.32.
+    DropFiles drop_files = 43;
   }
   // A pane's own compaction thresholds until 1.20, which made them its own settings of the
   // `compaction` plugin (`SetPluginSettings`).
@@ -962,6 +969,24 @@ message PaneRequest {
     // The match to go on from, as ListFound.at numbers it. Without it the list goes to the match at
     // the item it is at, or to the nearest one in that direction.
     optional uint64 from = 4;
+  }
+
+  // Asks which file a row of a pane that holds rows stands for, so that it can be dragged.
+  message FileAt {
+    string pane = 1;
+    // Counted from 0.
+    uint32 row = 2;
+  }
+
+  // Hands files that a person dropped on a pane to its type, which `Pane.takes_drops` says it
+  // takes. DONE once they wait for its code. REFUSED, saying why, when its code does not run, and
+  // when the item under the pointer has left its list since it was drawn.
+  message DropFiles {
+    string pane = 1;
+    repeated FileRef files = 2;
+    // The cell under the pointer in a pane that holds rows, counted from 0.
+    optional uint32 row = 3;
+    optional uint32 col = 4;
   }
 
   // Starts what a pane's type runs again, with the fields it saved. What the pane holds stays: a
@@ -3052,7 +3077,28 @@ message Answer {
     OpensOn opens_on = 131;
     // Since 1.32.
     ListFound list_found = 132;
+    // Since 1.32.
+    RowFile row_file = 133;
   }
+}
+
+// Since 1.32.
+message RowFile {
+  // Absent for a row that stands for none, and in a pane that holds no rows.
+  optional FileRef file = 1;
+}
+
+// Since 1.32. A file or directory on some machine, as a pane's type names it.
+message FileRef {
+  // The identity of the machine's daemon.
+  string daemon = 1;
+  // The machine's name, for showing.
+  string machine = 2;
+  // Absolute, without `.` or `..`.
+  string path = 3;
+  // `file`, `directory`, `symlink` or `other`, when known.
+  optional string kind = 4;
+  optional uint64 size_bytes = 5;
 }
 
 // A file, folder or directory on one machine.
@@ -4692,6 +4738,9 @@ message Pane {
   // nothing does, a client sends each key without asking an input method first, so that `j` moves
   // in a list whatever language the person writes.
   bool takes_text = 71;
+  // Since 1.32. Whether files dropped on the pane are for its type, as `PaneRequest.drop_files`.
+  // Otherwise a client types their paths into a shell, and a pane that holds rows takes none.
+  bool takes_drops = 72;
   // Since 1.32. What the pane's type calls the pane, kept while its code does not run. `title` is
   // only what the program in the pane says.
   string type_title = 73;

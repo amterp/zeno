@@ -25,7 +25,7 @@ return {
     return {
       ui.list {
         id = "text", source = view.scratch.lines, top = "top", wrap = true,
-        row = function(line) return { { ("%4d "):format(line.number), dim = true }, { line.text } } end,
+        row = function(line) return { left = { { ("%4d "):format(line.number), dim = true } }, { line.text } } end,
       },
     }
   end,

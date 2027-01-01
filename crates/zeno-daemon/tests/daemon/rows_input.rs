@@ -140,6 +140,34 @@ fn keys_clicks_and_the_wheel_reach_a_list() {
     list.until("focused 1\n");
 }
 
+#[test]
+fn a_row_says_which_file_it_stands_for() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    let file = serde_json::json!({ "daemon": "d1", "machine": "devenv", "path": "/srv/a b",
+        "kind": "directory" });
+    let made = Create {
+        r#type: Some("test.list".to_string()),
+        args_json: serde_json::json!({ "file": file }).to_string(),
+        ..create("list", in_new_tab("t1"))
+    };
+    make(&mut control, made);
+    until_text(&mut control, "list", "item 2\n");
+    let mut file_at = |row| {
+        let asked = pane_request::FileAt { pane: "list".into(), row };
+        let said = expect(&mut control, pane(pane_request::Request::FileAt(asked)), Outcome::Done);
+        match said.answer.detail {
+            Some(proto::answer::Detail::RowFile(said)) => said.file,
+            other => panic!("a row's file was answered with {other:?}"),
+        }
+    };
+    // A line and an input are above the items.
+    let file = file_at(3).expect("item 2 stands for a file");
+    assert_eq!((&*file.daemon, &*file.machine, &*file.path), ("d1", "devenv", "/srv/a b"));
+    assert_eq!(file.kind.as_deref(), Some("directory"));
+    assert_eq!((file_at(2), file_at(4), file_at(70_000)), (None, None, None));
+}
+
 fn found_in(
     control: &mut Control,
     name: &str,

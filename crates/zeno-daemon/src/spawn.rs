@@ -14,7 +14,7 @@ use crate::shell_integration::{self, Integration};
 
 /// Variables the daemon sets itself on every pane, which an inherited or requested copy never
 /// overrides: a pane must not be told it is some other pane.
-const PANE_NAME: &str = "ZENO_PANE";
+pub(crate) const PANE_NAME: &str = "ZENO_PANE";
 
 /// What the pane was called as it was made: the name somebody gave it, or its callsign. An agent can say it, and `--pane` and `--to` take it. Not kept current, since nothing
 /// can change a running process's environment, so `zeno window` says what it is called now.

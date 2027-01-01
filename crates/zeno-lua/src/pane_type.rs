@@ -19,6 +19,7 @@ use crate::convert::{lua_to_json, map_to_lua};
 use crate::crew::StateId;
 use crate::declaration::{Declaration, Event, Method};
 use crate::duration;
+use crate::given::GivenTable;
 use crate::host::{Json, JsonMap, PluginId};
 use crate::loader::PluginSource;
 use crate::pane_ui::{named, refuse_unknown};
@@ -27,9 +28,9 @@ use crate::program_type::{self, ProgramFile};
 use crate::runtime::describe;
 
 /// What a type's table may hold.
-pub(crate) const TAKES: [&str; 13] = [
+pub(crate) const TAKES: [&str; 14] = [
     "content", "title", "args", "run", "fields", "open", "changed", "resized", "methods", "events",
-    "keys", "draw", "run_on",
+    "keys", "draw", "drop", "run_on",
 ];
 
 /// What Lua may ask of Zeno while a type's file runs. The file runs again for each pane and once
@@ -91,6 +92,8 @@ pub(crate) struct Functions {
     pub(crate) bindings: Bindings,
     /// A type that holds rows has one, and no other does.
     pub(crate) draw: Option<Function>,
+    /// Takes the files that are dropped on the pane.
+    pub(crate) drop: Option<Function>,
 }
 
 impl Functions {
@@ -102,6 +105,7 @@ impl Functions {
             && self.methods.is_empty()
             && self.keys.is_empty()
             && self.draw.is_none()
+            && self.drop.is_none()
     }
 }
 
@@ -158,12 +162,6 @@ pub(crate) fn type_path(path: &str) -> Option<(&str, &str)> {
     (!name.contains('/') && ["lua", "toml"].contains(&suffix)).then_some((name, suffix))
 }
 
-impl From<(Declaration, ProgramFile)> for TypeRead {
-    fn from((declaration, program): (Declaration, ProgramFile)) -> TypeRead {
-        TypeRead { declaration, runs_code: true, run: None, program: Some(Arc::new(program)) }
-    }
-}
-
 /// The whole name of a type that `plugin` calls `name`: `.viewer` is its own type `viewer`.
 pub(crate) fn whole_name(plugin: &PluginId, name: &str) -> String {
     match name.strip_prefix('.') {
@@ -189,9 +187,7 @@ pub(crate) fn read_all(plugin: &Shared, id: StateId) -> BTreeMap<String, Result<
         let path = file.path();
         let read = match file {
             TypeFile::Lua(path) => read_one(path),
-            TypeFile::Program(path) => {
-                program_type::read(path, &plugin.source.files[path]).map(TypeRead::from)
-            }
+            TypeFile::Program(path) => program_type::read(path, &plugin.source.files[path]),
             TypeFile::Both(_) => Err(format!(
                 "panes/{name}.lua and panes/{name}.toml both define the type `{name}`: remove one"
             )),
@@ -251,7 +247,7 @@ pub(crate) fn first_command(
     })
 }
 
-fn check_line(line: &str) -> Result<(), String> {
+pub(crate) fn check_line(line: &str) -> Result<(), String> {
     if line.trim().is_empty() || line.contains('\0') {
         return Err("`run` gives the shell a line, so it is not empty".to_string());
     }
@@ -323,6 +319,7 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
         open: function(given.remove("open"), "`open`")?,
         resized: function(given.remove("resized"), "`resized`")?,
         draw: function(given.remove("draw"), "`draw`")?,
+        drop: function(given.remove("drop"), "`drop`")?,
         ..Functions::default()
     };
     let holds_rows = content == Content::Rows;
@@ -393,7 +390,16 @@ fn take_apart(table: &Table) -> Result<TypeTable, String> {
         functions.keys = key_functions(keys)?;
     }
     Ok(TypeTable {
-        declaration: Declaration { content, run_on, args, fields, methods, events, keys: names },
+        declaration: Declaration {
+            content,
+            run_on,
+            args,
+            fields,
+            methods,
+            events,
+            keys: names,
+            takes_drops: functions.drop.is_some(),
+        },
         functions,
         run,
     })
@@ -579,7 +585,7 @@ pub(crate) fn check_name(name: &str, what: &str) -> Result<(), String> {
 
 fn entries(table: &Table, what: &str) -> Result<BTreeMap<String, Value>, String> {
     let mut entries = BTreeMap::new();
-    for pair in table.pairs::<Value, Value>() {
+    for pair in GivenTable::of(table).pairs::<Value, Value>() {
         let (key, value) = pair.map_err(|error| describe(&error))?;
         let Value::String(key) = key else {
             return Err(format!("{what} has {}, and it takes only names", named(&key)));
@@ -624,7 +630,7 @@ pub(crate) fn refuse_while_read(lua: &Lua, raw: &Table, shared: &Arc<Shared>) ->
         })
     };
     let mut held = Vec::new();
-    for pair in raw.pairs::<Value, Value>() {
+    for pair in GivenTable::of(raw).pairs::<Value, Value>() {
         let (key, value) = pair?;
         let allowed =
             key.as_string().is_some_and(|key| WHILE_READ.iter().any(|name| *key == **name));
@@ -634,7 +640,7 @@ pub(crate) fn refuse_while_read(lua: &Lua, raw: &Table, shared: &Arc<Shared>) ->
             Value::Table(table)
                 if key.as_string().is_none_or(|key| *key != *"json" && *key != *"view") =>
             {
-                for pair in table.pairs::<Value, Value>() {
+                for pair in GivenTable::of(&table).pairs::<Value, Value>() {
                     if let (key, Value::Function(function)) = pair? {
                         held.push((table.clone(), key, function));
                     }

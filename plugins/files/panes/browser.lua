@@ -22,10 +22,33 @@ local function enter(view)
   local entry = view.scratch.entries:get(view.fields.selected)
   if not entry then return end
   if entry.directory then return go_to(view, entry.file) end
-  if not zeno.pane(view.fields.viewer) then
+  if zeno.pane(view.fields.viewer) then
+    zeno.pane.call_latest(view.fields.viewer, "show", { file = entry.file, anyway = true })
+  else
     view.fields.viewer = view:open_pane { type = ".viewer", args = { file = entry.file }, split = "right" }
   end
   view:emit("opened", { file = entry.file })
+end
+
+local function is_same(one, other) return one.daemon == other.daemon and one.path == other.path end
+
+-- Into the directory under the pointer, or else the one the pane shows.
+local function take(view, files, target)
+  local into = target and target.directory and target.file or view.fields.root
+  local arriving = {}
+  for _, file in ipairs(files) do
+    local above = zeno.fs.parent(file)
+    if not (above and is_same(above, into)) then arriving[#arriving + 1] = file end
+  end
+  if #arriving == 0 then return end
+  view:task("copy", function()
+    local copied = zeno.fs.copy(arriving, into)
+    -- The list of a directory on another machine does not follow what changes there.
+    if is_same(into, view.fields.root) then list_root(view) end
+    -- In a task of its own, since a failure undoes what its task did, such as the new list. Under
+    -- another name than the copies', so that it does not wait for the next one.
+    if not copied.ok then view:task("copy_failed", function() view:fail(copied.error) end) end
+  end)
 end
 
 return {
@@ -53,7 +76,7 @@ return {
 
   draw = function(view)
     return {
-      ui.line { { view.fields.root.path, bold = true } },
+      ui.line { { view.fields.root.path, bold = true }, cut = "start" },
       ui.list {
         id = "entries", source = view.scratch.entries,
         selected = "selected", filter = "filter",
@@ -64,6 +87,8 @@ return {
       },
     }
   end,
+
+  drop = take,
 
   keys = { h = go_up, left = go_up, l = enter, right = enter, enter = enter },
 

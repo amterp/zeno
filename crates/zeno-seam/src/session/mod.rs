@@ -92,15 +92,17 @@ mod other_installs;
 mod pane_io;
 mod pane_questions;
 
+pub(crate) use overlays::{attached_as, identity};
 pub(crate) use pane_io::{
     ImageDestination, OpenUrlContext, adjust_font_size, answer_plugin_prompt, attached_pane,
     cancel_copy_on, cancel_image, canvas_has_keyboard, canvas_opened_by, capture_pane,
-    catalog_actions, context_menu_actions, emit_canvas, find_in_list, find_pane, forward_link_port,
-    forward_pane_port, image_destination, image_held, image_queued_inputs, is_open_as, is_remote,
-    keyboard_pane, lua_backend, open_url_context, plugin_actions, program_url_context, prompt_of,
-    read_canvas, read_pane, refetch_policy_canvases, registers_plugin_action, remove_forward,
-    require_grid, require_links, require_state, require_terminal, reset_pane_input,
-    run_plugin_action, send_to_pane, send_when_idle, type_opens_on, write_canvas,
+    catalog_actions, context_menu_actions, drop_files, emit_canvas, file_at, find_in_list,
+    find_pane, forward_link_port, forward_pane_port, image_destination, image_held,
+    image_queued_inputs, is_open_as, is_remote, keyboard_pane, lua_backend, open_url_context,
+    plugin_actions, program_url_context, prompt_of, read_canvas, read_pane,
+    refetch_policy_canvases, registers_plugin_action, remove_forward, require_grid, require_links,
+    require_state, require_terminal, reset_pane_input, run_plugin_action, send_to_pane,
+    send_when_idle, takes_drops, type_opens_on, write_canvas,
 };
 use pane_io::{
     cancel_all_images, cancel_closed_images, clipboard_writes_allowed, release_closed_forwards,

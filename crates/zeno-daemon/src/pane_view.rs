@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
 
 use serde_json::Value as Json;
 use zeno_core::diagnostics::{log, poison};
@@ -28,8 +29,9 @@ pub(crate) use zeno_lua::pane_code::{
     Answer, Behavior, Call, CallEnd, Emitted, Ended, Sink, Told, Update,
 };
 use zeno_lua::pane_run::TypeCode;
-use zeno_rows::{ListSource, Row, RowsInput, Size, Under};
+use zeno_rows::{ListSource, Row, RowsInput, Size};
 
+use crate::clock;
 use crate::effects::{Reported, Reports};
 use crate::list_find::Searched;
 use crate::pane_history::{Happened, History, Look};
@@ -38,7 +40,7 @@ use crate::pane_types::TypeIdentity;
 use crate::persist::{self, Persister};
 use crate::program_status::display_text;
 use crate::pty::Grid;
-use crate::rows::Drawing;
+use crate::rows::{Drawing, Notice};
 use crate::rows_input::{self, Over, Queue};
 use crate::stream::{Bridge, Refusal};
 use crate::writer::Scroll;
@@ -79,6 +81,13 @@ impl ViewHandle {
     /// The pane, or nothing once it has closed.
     pub(crate) fn pane(&self) -> String {
         self.view.upgrade().map_or_else(String::new, |view| view.pane.clone())
+    }
+
+    /// Takes back what [`Sink::failed`] said. In a pane of rows, drawing does that.
+    pub(crate) fn works_again(&self) {
+        if let Some(view) = self.view.upgrade() {
+            view.works_again(self.run);
+        }
     }
 }
 
@@ -136,10 +145,23 @@ struct Held {
     /// What the running code has not finished, in a pane that holds rows.
     queue: Arc<Queue>,
     scroll: Scroll,
+    pressed: Option<PressedRow>,
     /// What the pane's record was last told.
     takes_text: Option<bool>,
     latest: Latest,
 }
+
+/// The row that the left button is down on, and the file it stood for.
+#[derive(Debug)]
+struct PressedRow {
+    at: clock::Moment,
+    row: u16,
+    file: Option<FileRef>,
+}
+
+/// The app asks for a row's file as the button goes down. A release may never come, and the row
+/// would keep a file that it has long stopped showing.
+const PRESSED_ROW_LASTS: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone)]
 struct Fault {
@@ -252,6 +274,7 @@ impl View {
                 behind_predecessor: false,
                 queue: Arc::default(),
                 scroll: Scroll::default(),
+                pressed: None,
                 takes_text: None,
                 latest: Latest::default(),
             }),
@@ -286,9 +309,9 @@ impl View {
         code: Result<Option<Arc<dyn Code>>, String>,
         over: bool,
     ) -> Result<(), String> {
-        self.pause();
         let run = {
             let mut held = self.held();
+            held.pause(matches!(code, Ok(Some(_))));
             // Before the code can say anything, which may be before its start returns.
             self.nothing_said(&mut held);
             held.run
@@ -312,7 +335,7 @@ impl View {
         if held.run != run {
             // Stopped or started again while this start was still under way.
             if let Ok(code) = started {
-                code.tell(Told::Closing);
+                code.tell(Told::Closing { restarts: false });
             }
             return Err("The type was stopped or started again meanwhile.".to_string());
         }
@@ -326,6 +349,7 @@ impl View {
                     fields: held.fields.clone(),
                     focus: held.focus.clone(),
                     size: held.size,
+                    on_screen: held.is_on_screen,
                 });
                 held.code = Some(code);
                 if !held.behind_predecessor {
@@ -343,6 +367,7 @@ impl View {
                     "daemon.type.not_started",
                     fields! {
                         "pane" => &self.pane,
+                        "plugin" => self.identity.plugin().unwrap_or_default(),
                         "type" => &self.identity.name,
                         "source" => &self.identity.source,
                         "why" => &why,
@@ -364,7 +389,7 @@ impl View {
     fn say(&self, held: &mut Held) {
         let mut told = true;
         if let Some(screen) = &self.screen {
-            held.show_said();
+            held.show_said(self.identity.plugin());
             held.drawing.draw(screen);
         } else {
             let fault = held.notice.is_none();
@@ -392,6 +417,7 @@ impl View {
             self.key_pressed();
         }
         let mut held = self.held();
+        self.follow_button(&mut held, &event);
         if let Some(waiting) = &mut held.waiting {
             let room = waiting.len() < rows_input::MOST;
             // These are of a place on the screen, which may show something else once the code runs.
@@ -489,16 +515,61 @@ impl View {
         if sent { Ok(()) } else { Err(Dropped::Behind) }
     }
 
-    /// The file that the whole of a row stands for, at a row counted from 0.
-    #[expect(dead_code, reason = "a drag and a drop ask it")]
+    /// The file that the whole of a row stands for, at a row counted from 0. Just after a press on
+    /// that row it is the file that was pressed, since the click may have moved the rows.
     pub(crate) fn file_at(&self, row: u16) -> Option<FileRef> {
-        self.held().drawing.file_of(row, self.screen.as_ref()?.grid())
+        let held = self.held();
+        match &held.pressed {
+            Some(pressed) if pressed.row == row && clock::since(pressed.at) < PRESSED_ROW_LASTS => {
+                pressed.file.clone()
+            }
+            _ => held.drawing.file_of(row, self.screen.as_ref()?.grid()),
+        }
     }
 
-    /// The piece, and in a list the item, at a cell counted from 0.
-    #[expect(dead_code, reason = "a drag and a drop ask it")]
-    pub(crate) fn item_at(&self, row: u16, col: u16) -> Option<Under> {
-        self.held().drawing.under((row, col), self.screen.as_ref()?.grid())
+    fn follow_button(&self, held: &mut Held, event: &Event) {
+        let (Event::Mouse(mouse), Some(screen)) = (event, &self.screen) else { return };
+        if mouse.button() != proto::MouseButton::Left {
+            return;
+        }
+        match mouse.action() {
+            proto::MouseAction::Press => {
+                let row = rows_input::row_of(mouse, screen.grid());
+                let file = held.drawing.file_of(row, screen.grid());
+                held.pressed = Some(PressedRow { at: clock::now(), row, file });
+            }
+            proto::MouseAction::Release => held.pressed = None,
+            _ => {}
+        }
+    }
+
+    /// Hands the code files that were dropped on the pane, and in one that holds rows what is at
+    /// the cell `at`. They do not wait for code that is still to start: the person is there to drop
+    /// them again, and may think by then that nothing came of it.
+    pub(crate) fn drop_files(
+        &self,
+        files: Vec<FileRef>,
+        at: Option<(u16, u16)>,
+    ) -> Result<(), String> {
+        let mut held = self.held();
+        if held.fault.is_some() {
+            return Err("the pane's type is broken, and takes files once it is restarted".into());
+        }
+        let running = held.code.clone().filter(|_| held.waiting.is_none());
+        let code = running.ok_or("the pane's type is not running yet, so drop them again")?;
+        let Some(screen) = &self.screen else {
+            self.forget_notice(&mut held);
+            code.tell(Told::Drop { files });
+            return Ok(());
+        };
+        // Found while the notice is there, since nothing behind it was dropped on.
+        let dropped = held
+            .drawing
+            .dropped(files, at, screen.grid())
+            .ok_or("the list has changed under the pointer, so drop them again")?;
+        self.forget_notice(&mut held);
+        self.enter(&mut held, &*code, vec![RowsInput::Drop(dropped)], None)
+            .map_err(|_| "the pane's type is behind, so drop them again in a moment".into())
     }
 
     /// Takes away what the pane says of dropped input, once the code has done all that waited.
@@ -554,10 +625,13 @@ impl View {
     /// A key was pressed in the pane, whoever takes it: what the type told the person goes.
     pub(crate) fn key_pressed(&self) {
         if self.key_has_work.load(Ordering::Relaxed) {
-            let mut held = self.held();
-            held.notice = None;
-            self.say(&mut held);
+            self.forget_notice(&mut self.held());
         }
+    }
+
+    fn forget_notice(&self, held: &mut Held) {
+        held.notice = None;
+        self.say(held);
     }
 
     /// The view's state, when the code of start `run` may still change it.
@@ -579,6 +653,7 @@ impl View {
             "daemon.type.failed",
             fields! {
                 "pane" => &self.pane,
+                "plugin" => self.identity.plugin().unwrap_or_default(),
                 "type" => &self.identity.name,
                 "source" => &self.identity.source,
                 "run" => run,
@@ -613,20 +688,20 @@ impl View {
     /// Leaves the running code behind: nothing it sends from here on is applied, whether or not
     /// it ever hears so.
     pub(crate) fn stop(&self) {
-        self.held().stop();
+        self.held().stop(false);
     }
 
     /// Stops the running code, as [`View::stop`] does, for a start that is to follow. The type's
     /// keys wait for it.
     pub(crate) fn pause(&self) {
-        self.held().pause();
+        self.held().pause(true);
     }
 
     /// Pauses only code that runs: nothing is sure to start what is stopped or did not start.
     pub(crate) fn pause_running(&self) {
         let mut held = self.held();
         if held.code.is_some() {
-            held.pause();
+            held.pause(true);
         }
     }
 
@@ -756,6 +831,14 @@ impl View {
         changed
     }
 
+    fn works_again(&self, run: u64) {
+        if let Some(mut held) = self.held_by(run)
+            && held.fault.take().is_some()
+        {
+            self.say(&mut held);
+        }
+    }
+
     fn emit(&self, held: &mut Held, event: Emitted) {
         let Emitted { name, value } = &event;
         let checked = check_message(&format!("The event {name}"), &Json::Object(value.clone()));
@@ -816,6 +899,9 @@ impl View {
         }
         for (_, list) in held.drawing.lists() {
             list.on_screen(is_on_screen);
+        }
+        if let Some(code) = &held.code {
+            code.tell(Told::OnScreen(is_on_screen));
         }
     }
 
@@ -949,27 +1035,32 @@ impl Held {
         behind.or_else(|| self.notice.clone()).or_else(fault)
     }
 
-    /// Puts what there is to say in the bottom row, once it is drawn.
-    fn show_said(&mut self) {
-        let restarts = self.notice.is_none() && self.fault.as_ref().is_some_and(|it| it.restarts);
+    /// Puts what there is to say at the bottom of the pane, once it is drawn. `plugin` is whose log
+    /// has all of a fault.
+    fn show_said(&mut self, plugin: Option<&str>) {
+        let fault = self.fault.as_ref().filter(|_| self.notice.is_none());
+        let restarts = fault.is_some_and(|fault| fault.restarts);
+        let in_full = plugin.filter(|_| fault.is_some() && !self.queue.is_behind());
+        let in_full = in_full.map(|plugin| format!("zeno plugin logs {plugin}"));
         let said = self.said().map(|said| Row {
             right: if restarts { Row::dim(rows_input::RESTARTS).spans } else { Vec::new() },
-            ..Row::plain(said)
+            // Taken out as a control character otherwise, which would join two words.
+            ..Row::plain(said.replace('\n', " "))
         });
-        self.drawing.set_notice(said);
+        self.drawing.set_notice(said.map(|said| Notice { said, in_full }));
     }
 
-    fn pause(&mut self) {
-        self.stop();
+    fn pause(&mut self, restarts: bool) {
+        self.stop(restarts);
         self.waiting.get_or_insert_default();
     }
 
-    fn stop(&mut self) {
+    fn stop(&mut self, restarts: bool) {
         self.run += 1;
         self.latest.running = None;
         self.queue = Arc::default();
         if let Some(code) = self.code.take() {
-            code.tell(Told::Closing);
+            code.tell(Told::Closing { restarts });
         }
         let revision = self.history.revision();
         for answered in std::mem::take(&mut self.calls.waiting).into_values() {
@@ -1331,7 +1422,7 @@ mod key_tests {
         shell.view.pause();
         shell.press("cmd+j").unwrap();
         shell.press("cmd+k").unwrap();
-        assert_eq!(shell.told(), [Told::Closing]);
+        assert_eq!(shell.told(), [Told::Closing { restarts: true }]);
 
         shell.start(false).unwrap();
         let told = shell.told();

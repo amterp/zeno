@@ -33,6 +33,8 @@ struct FileDragTests {
     var urls: [[String]] = []
     var answer: FileLinks.Answer?
     var drags: [[NSDraggingItem]] = []
+    var rows: [Int] = []
+    var late: (@MainActor () -> Void)?
   }
 
   /// A pane of ten-point cells: `a.txt b.txt` on its first row, each word a link, and `c.txt` on
@@ -60,6 +62,15 @@ struct FileDragTests {
       asked.answer = answer
     }
     view.beginDrag = { [asked] _, items, _ in asked.drags.append(items) }
+    view.findRowFile = { [asked] row, answer in
+      asked.rows.append(row)
+      asked.answer = answer
+    }
+    view.afterRowWait = { [asked] in asked.late = $0 }
+  }
+
+  private func plain(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) -> NSEvent {
+    mouse(type, x, y, [])
   }
 
   private func mouse(
@@ -173,10 +184,122 @@ struct FileDragTests {
     #expect(surface.buttons.map(\.pressed) == [true, false])
   }
 
+  @Test("a press on a row is the surface's at once, and a drag takes the row's file")
+  func aRowIsDraggedByItsFile() {
+    view.holdsRows = true
+    view.mouseDown(with: plain(.leftMouseDown, 5, 15))
+    #expect(surface.buttons.map(\.pressed) == [true])
+    #expect(asked.rows == [1])
+    view.mouseDragged(with: plain(.leftMouseDragged, 30, 15))
+    #expect(asked.drags.isEmpty)
+    asked.answer?(.success([near]))
+    #expect(asked.drags.map(\.count) == [1])
+    #expect(surface.buttons.map(\.pressed) == [true, false], "the drag takes the release")
+    asked.late?()
+    #expect(!surface.positions.contains(NSPoint(x: 30, y: 15)), "no text was selected")
+  }
+
+  @Test("a row with no file, and one whose file is late, selects text from the press on")
+  func aRowWithNoFileSelectsText() {
+    view.holdsRows = true
+    for late in [false, true] {
+      surface.positions = []
+      view.mouseDown(with: plain(.leftMouseDown, 5, 5))
+      view.mouseDragged(with: plain(.leftMouseDragged, 30, 5))
+      view.mouseDragged(with: plain(.leftMouseDragged, 40, 5))
+      #expect(!surface.positions.contains(NSPoint(x: 40, y: 5)))
+      if late { asked.late?() } else { asked.answer?(.success([])) }
+      #expect(surface.positions.last == NSPoint(x: 40, y: 5))
+      asked.answer?(.success([near]))
+      view.mouseDragged(with: plain(.leftMouseDragged, 50, 5))
+      #expect(surface.positions.last == NSPoint(x: 50, y: 5))
+      view.mouseUp(with: plain(.leftMouseUp, 50, 5))
+    }
+    #expect(asked.drags.isEmpty)
+    #expect(surface.buttons.map(\.pressed) == [true, false, true, false])
+  }
+
+  @Test("a row let go before its file is found, or whose file cannot be dragged, selects nothing")
+  func aRowPressThatComesToNothingSelectsNothing() {
+    view.holdsRows = true
+    let refused = Result<[PaneFile], PaneActionFailure>.failure(
+      PaneActionFailure("devenv is not attached"))
+    for found in [nil, refused] {
+      view.mouseDown(with: plain(.leftMouseDown, 5, 5))
+      view.mouseDragged(with: plain(.leftMouseDragged, 30, 5))
+      if let found { asked.answer?(found) }
+      view.mouseDragged(with: plain(.leftMouseDragged, 40, 5))
+      view.mouseUp(with: plain(.leftMouseUp, 40, 5))
+      if found == nil { asked.answer?(.success([near])) }
+    }
+    #expect(asked.drags.isEmpty)
+    #expect(surface.positions.allSatisfy { $0 == NSPoint(x: 5, y: 5) })
+    #expect(surface.buttons.map(\.pressed) == [true, false, true, false])
+  }
+
+  @Test("a press with a key held, a second click, and a pane that holds no rows ask for no file")
+  func otherPressesOnRowsSelectText() {
+    view.mouseDown(with: plain(.leftMouseDown, 5, 5))
+    view.holdsRows = true
+    view.mouseDown(with: mouse(.leftMouseDown, 5, 15, .shift))
+    view.mouseDragged(with: mouse(.leftMouseDragged, 30, 15, .shift))
+    #expect(surface.positions.last == NSPoint(x: 30, y: 15))
+    #expect(asked.rows.isEmpty)
+  }
+
+  @Test("rows take files for their type, with the cell, and not back onto the row they left")
+  func rowsTakeFilesForTheirType() {
+    var dropped: [SurfaceView.Cell?] = []
+    view.onPaneFilesDropped = { dropped.append($1) }
+    view.holdsRows = true
+    let carried = board([near])
+    let onItsRow = FakeDrop(pasteboard: carried, from: view, at: NSPoint(x: 5, y: 85))
+    let below = FakeDrop(pasteboard: carried, from: view, at: NSPoint(x: 5, y: 75))
+    #expect(view.draggingEntered(onItsRow) == [])
+    #expect(!view.performDragOperation(onItsRow))
+
+    view.takesDrops = true
+    #expect(view.draggingEntered(onItsRow) == .copy)
+    #expect(view.performDragOperation(onItsRow))
+    #expect(dropped == [SurfaceView.Cell(row: 1, column: 0)])
+
+    view.mouseDown(with: plain(.leftMouseDown, 5, 15))
+    asked.answer?(.success([near]))
+    view.mouseDragged(with: plain(.leftMouseDragged, 30, 15))
+    #expect(asked.drags.count == 1)
+    #expect(view.draggingEntered(onItsRow) == [])
+    #expect(view.draggingEntered(below) == .copy)
+  }
+
+  @Test("a link in a pane that holds rows is not dropped back onto itself")
+  func aLinkAmongRowsIsNotDroppedOnItself() {
+    view.onPaneFilesDropped = { _, _ in }
+    view.holdsRows = true
+    view.takesDrops = true
+    view.mouseDown(with: mouse(.leftMouseDown, 5, 5, .command))
+    asked.answer?(.success([near]))
+    view.mouseDragged(with: mouse(.leftMouseDragged, 30, 5, .command))
+    #expect(asked.drags.count == 1)
+    let carried = board([near])
+    let onItself = FakeDrop(pasteboard: carried, from: view, at: NSPoint(x: 5, y: 95))
+    let onAnother = FakeDrop(pasteboard: carried, from: view, at: NSPoint(x: 75, y: 95))
+    #expect(view.draggingEntered(onItself) == [])
+    #expect(view.draggingEntered(onAnother) == .copy)
+  }
+
+  @Test("a press whose release never came takes no part in the next one")
+  func aPressWithNoReleaseIsForgotten() {
+    view.holdsRows = true
+    view.mouseDown(with: plain(.leftMouseDown, 5, 15))
+    view.mouseDown(with: mouse(.leftMouseDown, 5, 5, .command))
+    view.mouseUp(with: mouse(.leftMouseUp, 5, 5, .command))
+    #expect(surface.positions.last == NSPoint(x: 5, y: 5))
+  }
+
   @Test("a pane takes files dragged from this app, and not back onto the link they came from")
   func aPaneTakesFilesFromThisApp() {
     var dropped: [[PaneFile]] = []
-    view.onPaneFilesDropped = { dropped.append($0) }
+    view.onPaneFilesDropped = { files, _ in dropped.append(files) }
     let carried = board([far, near])
     let other = NSView()
 

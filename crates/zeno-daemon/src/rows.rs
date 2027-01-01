@@ -10,8 +10,8 @@ use zeno_core::diagnostics::log;
 use zeno_core::fields;
 use zeno_core::file_ref::FileRef;
 use zeno_rows::{
-    Color, Frame, Laid, LaidRow, ListSource, NamedColor, Part, Placed, Row, Size, Span, Style,
-    Under,
+    Color, Dropped, Frame, Laid, LaidRow, ListSource, NamedColor, Part, Placed, Row, Size, Span,
+    Style, Under, wrapped,
 };
 use zeno_vt::Rgb;
 
@@ -130,6 +130,19 @@ fn sequence(style: Style) -> String {
     sequence
 }
 
+/// What is said at the bottom of a pane that holds rows.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Notice {
+    /// Its right part goes below the rest where one row is too narrow for both.
+    pub(crate) said: Row,
+    /// The command that prints all of it, for one too long for the pane.
+    pub(crate) in_full: Option<String>,
+}
+
+/// The most rows that the text of a notice takes, which leaves the pane's own rows readable. It
+/// never takes more than half of them either.
+const MOST_NOTICE_ROWS: usize = 5;
+
 /// What a pane that holds rows shows, and what of it is on the screen.
 #[derive(Debug, Default)]
 pub(crate) struct Drawing {
@@ -137,7 +150,7 @@ pub(crate) struct Drawing {
     daemon: String,
     frame: Frame,
     /// What went wrong with the code behind the rows, at the bottom of the pane.
-    notice: Option<Row>,
+    notice: Option<Notice>,
     /// Each screen row as it was last sent. Empty when nothing is known to be on the screen.
     shown: Vec<String>,
     /// The row and the column where the cursor was last put, from 0, when it shows.
@@ -157,7 +170,7 @@ impl Drawing {
         self.frame = frame;
     }
 
-    pub(crate) fn set_notice(&mut self, notice: Option<Row>) {
+    pub(crate) fn set_notice(&mut self, notice: Option<Notice>) {
         self.notice = notice;
     }
 
@@ -195,6 +208,17 @@ impl Drawing {
         self.frame.under(cell, grid.into(), zeno_vt::clusters)
     }
 
+    /// `files` dropped at a cell, and what is there. None when its item has left the list since it
+    /// was drawn.
+    pub(crate) fn dropped(
+        &self,
+        files: Vec<FileRef>,
+        at: Option<(u16, u16)>,
+        grid: Grid,
+    ) -> Option<Dropped> {
+        self.frame.dropped(files, at.and_then(|cell| self.under(cell, grid)))
+    }
+
     /// The file that the whole of a row stands for, counted from 0.
     pub(crate) fn file_of(&self, row: u16, grid: Grid) -> Option<FileRef> {
         if self.is_on_notice(row, grid.into()) {
@@ -208,24 +232,39 @@ impl Drawing {
         usize::from(row) + self.notice_laid(size).len() >= size.rows.into()
     }
 
-    /// The rows of the notice. Its right part goes below the rest where one row is too narrow for
-    /// both.
     fn notice_laid(&self, size: Size) -> Vec<LaidRow> {
-        let Some(notice) = &self.notice else { return Vec::new() };
+        let Some(Notice { said, in_full }) = &self.notice else { return Vec::new() };
         let cells = |spans: &[Span]| {
             let text: String = spans.iter().map(|span| span.text.as_str()).collect();
             zeno_vt::clusters(&text).iter().map(|(_, cells)| usize::from(*cells)).sum::<usize>()
         };
-        let fits = cells(&notice.spans) + 1 + cells(&notice.right) <= size.cols.into();
-        let (rows, count) = if notice.right.is_empty() || fits || size.rows < 2 {
-            (vec![notice.clone()], 1)
-        } else {
-            let [spans, below] = [&notice.spans, &notice.right]
-                .map(|spans| Row { spans: spans.clone(), ..Row::default() });
-            (vec![spans, below], 2)
+        let one_row = |row: Row| {
+            let size = Size { rows: size.rows.min(1), ..size };
+            Frame::from(vec![row]).laid_out(size, zeno_vt::clusters).rows
         };
-        let size = Size { rows: size.rows.min(count), ..size };
-        Frame::from(rows).laid_out(size, zeno_vt::clusters).rows
+        let beside = if said.right.is_empty() { 0 } else { 1 + cells(&said.right) };
+        if size.rows < 2 || cells(&said.spans) + beside <= size.cols.into() {
+            return one_row(said.clone());
+        }
+        let text = Row { spans: said.spans.clone(), ..Row::default() };
+        let mut rows = wrapped(&text, size.cols, zeno_vt::clusters);
+        let most = usize::from(size.rows / 2).clamp(1, MOST_NOTICE_ROWS);
+        if rows.len() > most {
+            rows.truncate(most);
+            let last = rows.pop().unwrap_or_default();
+            rows.extend(one_row(match in_full.as_ref().filter(|_| most > 1) {
+                Some(command) => Row::dim(format!("… in full: {command}")),
+                None => Row {
+                    spans: last.spans.into_iter().map(|placed| placed.span).collect(),
+                    right: Row::dim("…").spans,
+                    ..Row::default()
+                },
+            }));
+        }
+        if !said.right.is_empty() {
+            rows.extend(one_row(Row { spans: said.right.clone(), ..Row::default() }));
+        }
+        rows
     }
 
     /// Sends the rows that differ from those on the screen.
@@ -326,6 +365,10 @@ mod tests {
         Frame::from(Vec::from(rows))
     }
 
+    fn saying(said: Row) -> Notice {
+        Notice { said, in_full: None }
+    }
+
     fn shown(screen: &Screen) -> Vec<String> {
         screen.rows(screen.oldest_row(), u32::from(GRID.rows)).lines
     }
@@ -393,7 +436,7 @@ mod tests {
         let mut screen = Screen::for_tests(GRID);
         let mut drawing = Drawing::default();
         drawing.set_frame(framed([Row::plain("a"), Row::plain("b"), Row::plain("c")]));
-        drawing.set_notice(Some(Row::dim("gone")));
+        drawing.set_notice(Some(saying(Row::dim("gone"))));
         drawing.draw_locked(&mut screen, GRID);
         assert_eq!(shown(&screen), ["a", "b", "gone"]);
         drawing.set_notice(None);
@@ -406,7 +449,7 @@ mod tests {
         let mut screen = Screen::for_tests(GRID);
         let mut drawing = Drawing::default();
         drawing.set_frame(framed([Row::plain("a"), Row::plain("b"), Row::plain("c")]));
-        let notice = |text| Some(Row { right: Row::dim("r").spans, ..Row::dim(text) });
+        let notice = |text| Some(saying(Row { right: Row::dim("r").spans, ..Row::dim(text) }));
         drawing.set_notice(notice("gone"));
         drawing.draw_locked(&mut screen, GRID);
         assert_eq!(shown(&screen), ["a", "b", "gone r"]);
@@ -414,6 +457,36 @@ mod tests {
         drawing.draw_locked(&mut screen, GRID);
         assert_eq!(shown(&screen), ["a", "broken", "r"]);
         assert!(drawing.is_on_notice(1, GRID.into()) && !drawing.is_on_notice(0, GRID.into()));
+    }
+
+    #[test]
+    fn a_long_notice_goes_on_below() {
+        let grid = Grid { cols: 20, rows: 10, ..GRID };
+        let mut screen = Screen::for_tests(grid);
+        let mut drawing = Drawing::default();
+        let right = Row::dim("Enter restarts").spans;
+        let why = "a part of a row is a list of parts itself: it has one level";
+        drawing.set_notice(Some(saying(Row { right: right.clone(), ..Row::plain(why) })));
+        drawing.draw_locked(&mut screen, grid);
+        let lines = |screen: &Screen| screen.rows(screen.oldest_row(), grid.rows.into()).lines;
+        let rows = lines(&screen);
+        let said = ["a part of a row is a", " list of parts itsel", "f: it has one level"];
+        assert_eq!(rows[6..9], said);
+        assert_eq!(rows[9], "Enter restarts");
+
+        let said = Row { right, ..Row::plain("abcdefghij".repeat(20)) };
+        let in_full = Some("logs desk".to_string());
+        drawing.set_notice(Some(Notice { said: said.clone(), in_full }));
+        drawing.draw_locked(&mut screen, grid);
+        let rows = lines(&screen);
+        let whole = "abcdefghijabcdefghij";
+        assert_eq!(
+            rows[4..],
+            [whole, whole, whole, whole, "… in full: logs desk", "Enter restarts"]
+        );
+        drawing.set_notice(Some(saying(said)));
+        drawing.draw_locked(&mut screen, grid);
+        assert_eq!(lines(&screen)[8], "abcdefghijabcdefgh …");
     }
 
     #[test]
@@ -501,7 +574,7 @@ mod tests {
         drawing.set_frame(frame.clone());
         assert!(!drawing.output(GRID).contains("\x1b[?25h"));
         let at_byte = "日".len();
-        frame.cursor = Some(Cursor { part: 1, in_foot: false, at_byte, prompt_bytes: 0 });
+        frame.cursor = Some(Cursor { part: 1, in_filter: false, at_byte, prompt_bytes: 0 });
         drawing.set_frame(frame.clone());
         assert_eq!(drawing.output(GRID), "\x1b[?2026h\x1b[0m\x1b[2;3H\x1b[?25h\x1b[?2026l");
         assert_eq!(drawing.output(GRID), "");

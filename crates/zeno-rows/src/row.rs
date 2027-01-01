@@ -4,11 +4,17 @@ use std::fmt;
 
 use zeno_core::file_ref::FileRef;
 
+use crate::piece::Cut;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Row {
     pub spans: Vec<Span>,
+    /// Kept at the left edge. What goes on below, in a list that wraps, begins after it.
+    pub left: Vec<Span>,
     /// Kept at the right edge. What is on the left is cut to make room for it.
     pub right: Vec<Span>,
+    /// Where `spans` lose text when they are too long. Columns have one each instead.
+    pub cut: Cut,
     /// What the row stands for, for a drag or a click on any of it.
     pub file: Option<FileRef>,
     pub link: Option<String>,

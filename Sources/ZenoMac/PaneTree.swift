@@ -210,7 +210,8 @@ extension Roster.Pane {
       hasTypeKeys: pane.hasTypeKeys_p,
       typeNotice: pane.hasTypeNotice ? .init(pane.typeNotice) : nil,
       typeRestarts: pane.typeRestarts,
-      typeTitle: pane.typeTitle)
+      typeTitle: pane.typeTitle,
+      takesDrops: pane.takesDrops)
   }
 }
 

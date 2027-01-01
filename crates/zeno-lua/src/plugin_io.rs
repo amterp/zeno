@@ -6,8 +6,9 @@ use mlua::{Function, Lua, MultiValue, Table, Value};
 use serde::Deserialize;
 use zeno_core::file_ref::FileRef;
 
-use crate::convert::{held_table, json_to_lua, lua_to_json};
+use crate::convert::{json_to_lua, lua_to_json};
 use crate::crew::Lane;
+use crate::given::GivenTable;
 use crate::host::{
     DEFAULT_EXEC_CONCURRENCY, DEFAULT_EXEC_OUTPUT_BYTES, DEFAULT_EXEC_TIMEOUT, Exec, ExecId,
     ExecResult, FileAnswer, FileCall, FileList, FilesCopied, IoFailure, MAX_EXEC_OUTPUT_BYTES,
@@ -31,11 +32,11 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
     let shared = Arc::clone(shared);
     raw.set(
         "exec",
-        located(lua, move |lua, (argv, opts): (Value, Option<Table>)| {
+        located(lua, move |lua, (argv, opts): (Value, Option<GivenTable>)| {
             let argv = argv_of(EXEC, argv)?;
             let opts = match opts {
                 Some(opts) => opts,
-                None => lua.create_table()?,
+                None => GivenTable::of(&lua.create_table()?),
             };
             let (timeout, concurrency) = exec_settings(shared.state().settings.for_pane(None));
             let (mut exec, callback) = exec_of(argv, &opts, timeout, concurrency)?;
@@ -116,8 +117,8 @@ pub(crate) fn io_error(what: &str, message: impl std::fmt::Display) -> mlua::Err
 pub(crate) fn argv_of(what: &str, argv: Value) -> mlua::Result<Vec<String>> {
     let invalid = || io_error(what, "argv must be a non-empty list of strings");
     let Value::Table(argv) = argv else { return Err(invalid()) };
-    let argv = held_table(&argv);
-    let len = argv.raw_len();
+    let argv = GivenTable::of(&argv);
+    let len = argv.len();
     if len == 0 {
         return Err(invalid());
     }
@@ -130,7 +131,7 @@ pub(crate) fn argv_of(what: &str, argv: Value) -> mlua::Result<Vec<String>> {
     }
     let argv: Vec<_> = (1..=len)
         .map(|index| {
-            let Value::String(value) = argv.raw_get::<Value>(index)? else {
+            let Value::String(value) = argv.get::<Value>(index)? else {
                 return Err(invalid());
             };
             text_of(what, &value, "argv")
@@ -189,7 +190,7 @@ pub(crate) fn byte_limit(value: &Value, max_bytes: usize) -> Option<usize> {
 
 fn exec_of(
     argv: Vec<String>,
-    opts: &Table,
+    opts: &GivenTable,
     timeout: Duration,
     concurrency: usize,
 ) -> mlua::Result<(Exec, Option<Function>)> {
@@ -254,7 +255,7 @@ fn exec_of(
 
 pub(crate) fn env_of(what: &str, env: &Table) -> mlua::Result<BTreeMap<String, String>> {
     let mut result = BTreeMap::new();
-    for entry in held_table(env).pairs::<Value, Value>() {
+    for entry in GivenTable::of(env).pairs::<Value, Value>() {
         let (key, value) = entry?;
         let (Value::String(key), Value::String(value)) = (key, value) else {
             return Err(io_error(what, "env must be a table of strings"));
@@ -312,7 +313,7 @@ pub(crate) fn register_fs(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua:
     let this = Arc::clone(shared);
     fs.raw_set(
         "read",
-        located(lua, move |lua, (file, opts): (Value, Option<Table>)| {
+        located(lua, move |lua, (file, opts): (Value, Option<GivenTable>)| {
             let file = file_of(&this, file)?;
             let mut max_bytes = MAX_FILE_BYTES;
             if let Some(opts) = opts {
@@ -339,7 +340,7 @@ pub(crate) fn register_fs(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua:
     let this = Arc::clone(shared);
     fs.raw_set(
         "write",
-        located(lua, move |lua, (file, content, opts): (Value, Value, Option<Table>)| {
+        located(lua, move |lua, (file, content, opts): (Value, Value, Option<GivenTable>)| {
             let file = file_of(&this, file)?;
             let Value::String(content) = content else {
                 return Err(fs_error("content must be a string"));
@@ -397,8 +398,8 @@ fn register_copy(lua: &Lua, fs: &Table, shared: &Arc<Shared>) -> mlua::Result<()
             };
             let asked_by = pane.call_id();
             let sources = match files {
-                Value::Table(files) => files
-                    .sequence_values::<Value>()
+                Value::Table(files) => GivenTable::of(&files)
+                    .items::<Value>()
                     .map(|file| file_or_here(&this, file?))
                     .collect::<mlua::Result<Vec<_>>>()?,
                 _ => Vec::new(),
@@ -464,10 +465,10 @@ fn register_lists(lua: &Lua, fs: &Table, shared: &Arc<Shared>) -> mlua::Result<(
     let this = Arc::clone(shared);
     fs.raw_set(
         "open_lines",
-        located(lua, move |lua, (file, opts): (Value, Option<Table>)| {
+        located(lua, move |lua, (file, opts): (Value, Option<GivenTable>)| {
             let file = file_or_here(&this, file)?;
             let mut follow = false;
-            for entry in opts.iter().flat_map(Table::pairs::<Value, Value>) {
+            for entry in opts.iter().flat_map(GivenTable::pairs::<Value, Value>) {
                 let (key, value) = entry?;
                 match (option_name(key)?.as_str(), value) {
                     ("follow", Value::Boolean(value)) => follow = value,
@@ -595,6 +596,10 @@ pub(crate) fn file_table(what: &str, file: Table) -> mlua::Result<FileRef> {
 
 fn file_value(lua: &Lua, file: &FileRef) -> mlua::Result<Value> {
     json_to_lua(lua, &serde_json::to_value(file).map_err(mlua::Error::external)?)
+}
+
+pub(crate) fn files_value(lua: &Lua, files: &[FileRef]) -> mlua::Result<Value> {
+    json_to_lua(lua, &serde_json::to_value(files).map_err(mlua::Error::external)?)
 }
 
 /// An absolute path without its `.` and `..`, which does not read the disk.

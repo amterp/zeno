@@ -97,13 +97,26 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// Samples the live match each frame while there is one, and never otherwise.
   private var linkMatchSampler: CADisplayLink?
 
-  /// Called with the paths of files dropped on this pane from the Finder.
-  public var onFilesDropped: (@MainActor ([String]) -> Void)?
+  /// A cell of a pane that holds rows, counted from 0.
+  struct Cell: Equatable {
+    let row: Int
+    let column: Int
+  }
+  /// Called with the paths of files dropped on this pane from the Finder, and the cell they were
+  /// dropped on.
+  var onFilesDropped: (@MainActor ([String], Cell?) -> Void)?
   /// Called with files dropped on this pane from any pane of this app.
-  var onPaneFilesDropped: (@MainActor ([PaneFile]) -> Void)?
+  var onPaneFilesDropped: (@MainActor ([PaneFile], Cell?) -> Void)?
   /// Finds the files that `file://` links in this pane name. Files are dragged out of the pane
   /// only when this is set.
   var findFiles: (@MainActor ([String], @escaping FileLinks.Answer) -> Void)?
+  /// Finds the file that a row of this pane stands for, counted from 0.
+  var findRowFile: (@MainActor (Int, @escaping FileLinks.Answer) -> Void)?
+  /// Whether the pane's type draws rows, and no program runs in it.
+  var holdsRows = false
+  /// Whether the pane's type takes the files dropped here. A pane that holds rows takes none
+  /// otherwise.
+  var takesDrops = false
 
   /// Called with the link under the pointer as it arrives over one, and nil as it leaves.
   public var onHoverLink: (@MainActor (String?) -> Void)?
@@ -165,12 +178,35 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     var isRefused = false
   }
   private var filePress: FilePress?
+  /// A press on a row, which the surface has had. Only the movement is kept from it, until it is
+  /// known whether the row's file is dragged or text is selected.
+  private struct RowPress {
+    let down: NSEvent
+    let point: NSPoint
+    let row: Int
+    var found: Result<[PaneFile], PaneActionFailure>?
+    /// The last movement, once the pointer has gone far enough to be dragging.
+    var dragging: NSEvent?
+    /// The person was told that the file cannot be dragged.
+    var isRefused = false
+  }
+  private var rowPress: RowPress?
+  /// Calls back once a movement has waited as long as it may for a row's file.
+  var afterRowWait: @MainActor (@escaping @MainActor () -> Void) -> Void = { late in
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) {
+      MainActor.assumeIsolated(late)
+    }
+  }
   /// AppKit's own drag, which a test must not start: it takes the person's pointer.
   var beginDrag: @MainActor (SurfaceView, [NSDraggingItem], NSEvent) -> Void = {
     $0.beginDraggingSession(with: $1, event: $2, source: $0)
   }
-  /// The link a drag that is under way started from.
-  private var draggedLink: String?
+  /// What a drag that is under way started from.
+  private enum DragOrigin {
+    case link(String)
+    case row(Int)
+  }
+  private var dragOrigin: DragOrigin?
   /// Called once when the files of a press are found.
   private var whenFilesAreFound: (@MainActor () -> Void)?
 
@@ -262,6 +298,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     linkMatches.end(.surfaceGone)
     pressedLink = nil
     filePress = nil
+    rowPress = nil
     pointerPosition = nil
     leftButtonIsDown = false
     linkRefreshOwed = false
@@ -632,6 +669,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   public override func mouseDown(with event: NSEvent) {
     takeKeyboard()
     onClick?()
+    // Its release may have gone elsewhere, as to a dialog that opened meanwhile.
+    rowPress = nil
     let point = flipped(event)
     if beginFilePress(event, at: point) { return }
     let stale =
@@ -644,6 +683,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
       linkPressDragged = false
       return
     }
+    beginRowPress(event, at: point)
     button(event, 0, pressed: true)
   }
 
@@ -653,6 +693,12 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
       // Let go before the files were found: a drag that never started, and no click.
       if press.dragging != nil { return }
       button(press.down, 0, pressed: true)
+    }
+    if let press = rowPress {
+      rowPress = nil
+      // Where it was pressed, since the surface would select text up to anywhere else.
+      button(press.down, 0, pressed: false)
+      return
     }
     if let pressedLink {
       self.pressedLink = nil
@@ -737,7 +783,13 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     capturedLink = nil
   }
   public override func mouseDragged(with event: NSEvent) {
-    if filePress == nil { moved(event) } else { dragFilePress(event) }
+    if filePress != nil {
+      dragFilePress(event)
+    } else if rowPress != nil {
+      dragRowPress(event)
+    } else {
+      moved(event)
+    }
   }
   public override func rightMouseDragged(with event: NSEvent) { moved(event) }
   public override func otherMouseDragged(with event: NSEvent) { moved(event) }
@@ -1226,8 +1278,8 @@ extension SurfaceView: @preconcurrency NSTextInputClient {
   }
 }
 
-// Files dropped from the Finder: their paths go to the core, which types them escaped, copying
-// the files first when the pane is on an SSH machine.
+// Files dropped from the Finder or out of a pane. The core types their paths escaped, copying the
+// files first when the pane is on another machine, or hands them to a pane's type that takes them.
 extension SurfaceView {
   /// The paths of the files a drag carries, in the order it carries them.
   static func droppedPaths(_ pasteboard: NSPasteboard) -> [String] {
@@ -1249,30 +1301,44 @@ extension SurfaceView {
   }
 
   public override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+    let cell = dropCell(info)
+    guard !holdsRows || cell != nil else { return false }
     let files = paneFiles(info)
     if !files.isEmpty {
       guard isTypeable, let onPaneFilesDropped else { return false }
       if isCopyModeActive { exitCopyMode() }
-      onPaneFilesDropped(files)
+      onPaneFilesDropped(files, cell)
       return true
     }
     let paths = Self.droppedPaths(info.draggingPasteboard)
     guard isTypeable, !paths.isEmpty, let onFilesDropped else { return false }
     if isCopyModeActive { exitCopyMode() }
-    onFilesDropped(paths)
+    onFilesDropped(paths, cell)
     return true
   }
 
   private func acceptsDrop(_ info: NSDraggingInfo) -> Bool {
-    guard isTypeable else { return false }
+    let cell = dropCell(info)
+    guard isTypeable, !holdsRows || cell != nil else { return false }
     if !paneFiles(info).isEmpty {
       // Back where it started is a drag somebody thought better of.
-      let returned =
-        info.draggingSource as? NSView === self
-        && fileLink(at: flipped(info.draggingLocation)) == draggedLink
-      return onPaneFilesDropped != nil && !returned
+      let cameFromHere = info.draggingSource as? NSView === self
+      let isAtItsOrigin =
+        switch dragOrigin {
+        case .row(let row): cell?.row == row
+        case .link(let link): fileLink(at: flipped(info.draggingLocation)) == link
+        case nil: false
+        }
+      return onPaneFilesDropped != nil && !(cameFromHere && isAtItsOrigin)
     }
     return onFilesDropped != nil && !Self.droppedPaths(info.draggingPasteboard).isEmpty
+  }
+
+  /// The cell that files are dragged over, in a pane that holds rows and takes them.
+  private func dropCell(_ info: NSDraggingInfo) -> Cell? {
+    guard holdsRows, takesDrops, let cell = pointerCell(at: flipped(info.draggingLocation))
+    else { return nil }
+    return Cell(row: max(0, Int(cell.y)), column: max(0, Int(cell.x)))
   }
 
   /// Only from this app: another one could write the same type and name any file.
@@ -1324,7 +1390,7 @@ extension SurfaceView: NSDraggingSource {
     guard event.modifierFlags.contains(.command), let findFiles, let link = fileLink(at: point)
     else { return false }
     filePress = FilePress(down: event, point: point)
-    draggedLink = link
+    dragOrigin = .link(link)
     // Asked now rather than once the drag starts, since a machine far away takes a while to say.
     findFiles(linksToDrag(with: link, at: point)) { [weak self] found in
       guard let self, filePress?.down === event else { return }
@@ -1357,22 +1423,88 @@ extension SurfaceView: NSDraggingSource {
         title: "This file cannot be dragged", in: window, loggedAs: "file_drag.refused")
     case .success(let files):
       filePress = nil
-      let items = files.enumerated().map { index, file in
-        let item = NSDraggingItem(pasteboardWriter: FileDrag.writer(for: file))
-        let picture = FileDrag.picture(of: file)
-        item.setDraggingFrame(
-          NSRect(
-            x: press.point.x + 8, y: frame.height - press.point.y - 12 - CGFloat(index) * 26,
-            width: picture.size.width, height: picture.size.height), contents: picture)
-        return item
-      }
-      beginDrag(self, items, event)
+      drag(files, from: press.point, event)
     }
+  }
+
+  private func drag(_ files: [PaneFile], from point: NSPoint, _ event: NSEvent) {
+    let items = files.enumerated().map { index, file in
+      let item = NSDraggingItem(pasteboardWriter: FileDrag.writer(for: file))
+      let picture = FileDrag.picture(of: file)
+      item.setDraggingFrame(
+        NSRect(
+          x: point.x + 8, y: frame.height - point.y - 12 - CGFloat(index) * 26,
+          width: picture.size.width, height: picture.size.height), contents: picture)
+      return item
+    }
+    beginDrag(self, items, event)
+  }
+
+  /// Asks for the file of the row under a plain press. With any key held, or on a second click, a
+  /// drag selects text.
+  private func beginRowPress(_ event: NSEvent, at point: NSPoint) {
+    let keys: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+    guard holdsRows, event.clickCount == 1, event.modifierFlags.isDisjoint(with: keys),
+      let findRowFile, let cell = pointerCell(at: point), cell.y >= 0
+    else { return }
+    rowPress = RowPress(down: event, point: point, row: Int(cell.y))
+    findRowFile(Int(cell.y)) { [weak self] found in
+      guard let self, rowPress?.down === event else { return }
+      rowPress?.found = found
+      if let dragging = rowPress?.dragging { startRowDrag(dragging) }
+      let then = whenFilesAreFound
+      whenFilesAreFound = nil
+      then?()
+    }
+  }
+
+  private func dragRowPress(_ event: NSEvent) {
+    guard let press = rowPress else { return }
+    let point = flipped(event)
+    if press.dragging == nil {
+      let moved = hypot(point.x - press.point.x, point.y - press.point.y)
+      guard moved > Self.dragStartsAfterPoints else { return }
+      if press.found == nil {
+        afterRowWait { [weak self] in
+          guard let self, rowPress?.down === press.down, rowPress?.found == nil else { return }
+          selectFromRowPress()
+        }
+      }
+    }
+    rowPress?.dragging = event
+    startRowDrag(event)
+  }
+
+  private func startRowDrag(_ event: NSEvent) {
+    guard let press = rowPress, let found = press.found, !press.isRefused else { return }
+    switch found {
+    case .failure(let failure):
+      rowPress?.isRefused = true
+      failure.show(
+        title: "This file cannot be dragged", in: window, loggedAs: "file_drag.refused")
+    case .success(let files) where files.isEmpty:
+      selectFromRowPress()
+    case .success(let files):
+      rowPress = nil
+      dragOrigin = .row(press.row)
+      // The drag takes the release, which the surface waits for.
+      button(press.down, 0, pressed: false)
+      drag(files, from: press.point, event)
+    }
+  }
+
+  /// Gives the surface the movement kept from it, which selects text from the press on.
+  private func selectFromRowPress() {
+    guard let press = rowPress else { return }
+    rowPress = nil
+    if let dragging = press.dragging { moved(dragging) }
   }
 
   /// Calls `then` once the files of the press under way are found, and says whether it will.
   func whenFilesAreFound(_ then: @escaping @MainActor () -> Void) -> Bool {
-    guard let filePress, filePress.found == nil else { return false }
+    let isLookedFor =
+      filePress.map { $0.found == nil } ?? rowPress.map { $0.found == nil } ?? false
+    guard isLookedFor else { return false }
     whenFilesAreFound = then
     return true
   }
@@ -1387,7 +1519,7 @@ extension SurfaceView: NSDraggingSource {
   public func draggingSession(
     _ session: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation
   ) {
-    draggedLink = nil
+    dragOrigin = nil
   }
 }
 

@@ -671,7 +671,11 @@ fn past_nudge_at_an_agent_is_told_to_compact_itself_once_per_crossing() {
     p1.until_painted();
     p1.reports(70.0);
     let past = p1.daemon.advance(NUDGE_RETRIED);
-    assert_eq!(p1.nudges_posted(), 1, "nudged again while still past it");
+    let nudges = p1.nudges_posted();
+    if nudges != 1 {
+        let log = std::fs::read_to_string(p1.daemon.root().join("daemon.log")).unwrap_or_default();
+        panic!("nudged {nudges} times while still past it: {:#?}\n{log}", p1.record());
+    }
     assert_eq!(p1.typed(past), 0, "70 is under compact_at");
 
     p1.reports(30.0);

@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock, Weak};
 
 use serde_json::Value as Json;
+use zeno_core::file_ref::{FileKind, FileRef};
 use zeno_core::overlay::Tone;
 use zeno_core::pane_type::Content;
 use zeno_core::plugin_prompt::{Confirm, Pick, PluginAsks, PluginReply};
@@ -145,11 +146,13 @@ fn run_row(hears: &Receiver<Told>, view: &ViewHandle) {
             Told::Resized(_) => {
                 view.update(row.clone());
             }
-            Told::Closing => return,
+            Told::Closing { .. } => return,
             Told::Input(queued) => queued.ignored(),
             Told::Key { .. }
+            | Told::Drop { .. }
             | Told::Focused
             | Told::SourceChanged
+            | Told::OnScreen(_)
             | Told::Call { .. }
             | Told::CancelCall { .. } => {}
         }
@@ -250,8 +253,10 @@ fn run_counter(hears: &Receiver<Told>, view: &ViewHandle) {
             | Told::Input(_)
             | Told::Focused
             | Told::SourceChanged
+            | Told::OnScreen(_)
+            | Told::Drop { .. }
             | Told::Resized(_) => continue,
-            Told::Closing => return,
+            Told::Closing { .. } => return,
         };
         view.update(update);
     }
@@ -272,12 +277,13 @@ const COUNT: &str = "cmd+j";
 const FAIL: &str = "cmd+shift+f";
 const HANG: &str = "cmd+shift+h";
 
-/// `test.shell`: a shell with [`COUNT`], [`FAIL`] and [`HANG`]. Made with the argument `broken`,
-/// it fails as it opens.
+/// `test.shell`: a shell with [`COUNT`], [`FAIL`] and [`HANG`], which says what files it took. Made
+/// with the argument `broken`, it fails as it opens.
 fn shell_with_keys() -> PaneType {
     let declaration = Declaration {
         args: vec![Param { required: false, ..param("text", ParamType::String) }],
         keys: [COUNT, FAIL, HANG].map(String::from).to_vec(),
+        takes_drops: true,
         ..Declaration::plain(Content::Shell)
     };
     test_type("test.shell", declaration, take_keys)
@@ -309,16 +315,30 @@ fn take_keys(hears: &Receiver<Told>, view: &ViewHandle) {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }
             }
+            Told::Drop { files } => {
+                let notice = Some(format!("took {}", places(&files)));
+                view.update(Update { notice, ..Update::default() });
+            }
             Told::Key { .. }
             | Told::Input(_)
             | Told::Focused
             | Told::SourceChanged
+            | Told::OnScreen(_)
             | Told::Resized(_)
             | Told::Call { .. }
             | Told::CancelCall { .. } => {}
-            Told::Closing => return,
+            Told::Closing { .. } => return,
         }
     }
+}
+
+/// Each file with its machine's name and its kind.
+fn places(files: &[FileRef]) -> String {
+    let place = |file: &FileRef| {
+        let kind = file.kind.map_or("unknown", FileKind::as_str);
+        format!("{kind} {}:{}", file.machine, file.path)
+    };
+    files.iter().map(place).collect::<Vec<_>>().join(", ")
 }
 
 fn argument(args: &JsonMap) -> &str {
@@ -335,7 +355,7 @@ fn add_one(fields: &mut JsonMap, name: &str) -> u64 {
 /// `test.terminal`: the built-in terminal over again, as a plugin would write it.
 fn copied_terminal() -> PaneType {
     test_type(COPY, Declaration::plain(Content::Shell), |hears, _| {
-        hears.iter().find(|told| matches!(told, Told::Closing));
+        hears.iter().find(|told| matches!(told, Told::Closing { .. }));
     })
 }
 
@@ -398,7 +418,7 @@ fn ask(hears: &Receiver<Told>, view: &ViewHandle) {
                 }
                 view.update(refused(id, "Canceled."));
             }
-            Told::Closing => {
+            Told::Closing { .. } => {
                 let mut session = shared.lock();
                 for question in open.into_values() {
                     session.withdraw_question(question);
@@ -407,9 +427,11 @@ fn ask(hears: &Receiver<Told>, view: &ViewHandle) {
             }
             Told::Open { .. }
             | Told::Key { .. }
+            | Told::Drop { .. }
             | Told::Input(_)
             | Told::Focused
             | Told::SourceChanged
+            | Told::OnScreen(_)
             | Told::Resized(_) => {}
         }
     }

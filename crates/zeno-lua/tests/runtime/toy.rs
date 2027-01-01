@@ -18,7 +18,7 @@ fn the_toy_plugins_own_tests_pass() {
 
 #[test]
 fn a_plugin_s_own_tests_open_its_pane_types() {
-    for (name, cases) in [("shelf", 14), ("diff", 3), ("reviews", 4)] {
+    for (name, cases) in [("shelf", 14), ("diff", 4), ("reviews", 6)] {
         let plugins = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/plugins");
         let source = PluginSource::from_path(&plugins.join(name)).unwrap();
         let checked = check(&source);

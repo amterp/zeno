@@ -196,7 +196,7 @@ impl Key {
 }
 
 /// One item of a list.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
     /// An entry of a directory.
     Entry { file: FileRef, name: String, modified_at_ms: Option<u64> },
@@ -209,7 +209,7 @@ pub enum Item {
 }
 
 /// An item whose row its type made already.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Made {
     pub key: Key,
     pub row: Row,

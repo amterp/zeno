@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use zeno_core::Key;
 use zeno_core::canvas::{CanvasDocumentKind, CanvasRead, ScriptErrors};
+use zeno_core::file_ref::FileRef;
 use zeno_core::input::{InputEvent, InputSink, NotSent};
 use zeno_core::intent::{
     ActionCaller, ActiveHelper, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards,
@@ -1316,6 +1317,34 @@ impl BackendChannel for DaemonBackend {
             return Err(Refusal::Declined("the daemon did not say what it found".into()));
         };
         Ok(ListFound { list, matching, at })
+    }
+
+    fn file_at(&self, pane: &PaneId, row: u16) -> Result<Option<FileRef>, Refusal> {
+        self.speaks_since(proto::version::PANE_TYPES, "say which file a row stands for")?;
+        let asked = pane_request::FileAt { pane: pane.to_string(), row: row.into() };
+        let request = Some(pane_request::Request::FileAt(asked));
+        let answer = self.ask(Service::Pane(proto::PaneRequest { request }))?;
+        let Some(answer::Detail::RowFile(proto::RowFile { file })) = answer.detail else {
+            return Err(Refusal::Declined("the daemon did not say which file it is".into()));
+        };
+        Ok(file.map(Into::into))
+    }
+
+    fn drop_files(
+        &self,
+        pane: &PaneId,
+        files: Vec<FileRef>,
+        cell: Option<(u16, u16)>,
+    ) -> Result<(), Refusal> {
+        self.speaks_since(proto::version::PANE_TYPES, "hand dropped files to a pane's type")?;
+        let asked = pane_request::DropFiles {
+            pane: pane.to_string(),
+            files: files.into_iter().map(Into::into).collect(),
+            row: cell.map(|(row, _)| row.into()),
+            col: cell.map(|(_, col)| col.into()),
+        };
+        let request = Some(pane_request::Request::DropFiles(asked));
+        self.ask(Service::Pane(proto::PaneRequest { request })).map(drop)
     }
 
     fn grids(&self) -> Result<BTreeMap<PaneId, Grid>, Refusal> {

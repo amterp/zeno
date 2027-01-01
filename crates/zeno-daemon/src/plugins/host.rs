@@ -13,10 +13,10 @@ use zeno_core::file_ref::FileRef;
 
 use zeno_lua::crew::StateId;
 use zeno_lua::host::{
-    Bound, Called, Cause, Clock, CopyDone, Exec, ExecId, FileAnswer, FileCall, FileDone, FileList,
-    FileStat, FilesCopied, Holding, Host, Intent, IoFailure, JsonMap, Machine, PaneAnswered,
-    PanePlacement, PidInfo, PidWatch, PluginId, PluginIdentity, ProcessEvent, ProcessId,
-    Publication, RecordPane, Refused, Spawn, SystemClock, Wake, World, WriteFile,
+    Bound, Called, Cause, Clock, CopyDone, Exec, ExecId, FileCall, FileDone, FileList, FileStat,
+    FilesCopied, Holding, Host, Intent, IoFailure, JsonMap, Machine, PaneAnswered, PanePlacement,
+    PidInfo, PidWatch, PluginId, PluginIdentity, ProcessEvent, ProcessId, Publication, RecordPane,
+    Refused, Spawn, SystemClock, Wake, World, WriteFile,
 };
 
 use zeno_lua::prompt::Prompt;
@@ -219,23 +219,7 @@ impl Host for DaemonHost {
             done(Err(IoFailure::new("fs_unavailable")));
             return Box::new(());
         };
-        let run = Run::of_state(asker);
-        Box::new(match call {
-            FileCall::Read { file, max_bytes } => {
-                let done = move |read: Result<_, _>| done(read.map(FileAnswer::Read));
-                shared.work.read(&run, &file, max_bytes, Box::new(done))
-            }
-            FileCall::Write { file, content, options } => {
-                let bytes = content.len();
-                let done =
-                    move |wrote: Result<(), _>| done(wrote.map(|()| FileAnswer::Written(bytes)));
-                shared.work.write(&run, &file, content, options, Box::new(done))
-            }
-            FileCall::Stat { file } => {
-                let done = move |stat: Result<_, _>| done(stat.map(FileAnswer::Stat));
-                shared.work.stat(&run, &file, Box::new(done))
-            }
-        })
+        Box::new(shared.work.file_call(&Run::of_state(asker), call, done))
     }
 
     fn copy_files(

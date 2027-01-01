@@ -12,7 +12,8 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
 - `files` has a file browser and a file viewer, as the pane types `files.browser` and `files.viewer`.
   `Open File Browser` in the omni bar, or `zeno action run files.open`, opens one beside the pane, in its
   directory and on its machine. In it, Return goes into a directory or shows a file beside the browser,
-  `h` goes up and `/` filters. The viewer then follows the selection. To start somewhere else, use
+  `h` goes up and `/` filters. The viewer then follows the selection. It says when a file is not text,
+  and Return shows it anyway. To start the browser somewhere else, use
   `zeno pane new --type files.browser root=~/src`.
 - `helpers` tells a parent when its helper needs attention and closes orphaned helpers at rest.
   A disabled or failed plugin leaves orphaned helpers open.
@@ -28,7 +29,7 @@ Each daemon runs the built-in plugins in its data directory, in `plugins/<name>/
   agent, helper and canvas when you leave their step, pause, or close the window.
 
 A plugin can also define kinds of pane, in its `panes/`. `zeno docs pane-type-guide` builds one from an
-empty directory.
+empty directory, and `zeno docs pane-programs` says how to write one in a language other than Lua.
 
 Your own plugins are the `init.lua` beside `config.toml`, which is the plugin named `user` and can
 `require` any other `.lua` file beside it by its name (`require("helpers")` for `helpers.lua`), and
@@ -468,6 +469,18 @@ t.case("a narrow pane leaves out the sizes", function()
   t.eq(t.rows(pane)[2].parts, { { text = "a.txt" }, { text = "3 B", dim = true } })
   t.resize(pane, { cols = 20, rows = 6 })
   t.eq(t.view(pane).rows[2], "a.txt")
+end)
+```
+
+`t.drop` drops files on a pane, at a place in one that draws rows. A file is a path or a `{ daemon, path }`:
+
+```lua
+t.case("a file dropped on a directory is copied into it", function()
+  t.file_fixture("/work/src/main.rs", "fn main() {}")
+  t.file_fixture("/home/new.txt", "new")
+  local pane = t.open_type(".files", { args = { directory = { daemon = "local", path = "/work" } } })
+  t.drop(pane, { "/home/new.txt" }, { row = 2 })
+  t.eq(t.view(pane).notice, nil)
 end)
 ```
 

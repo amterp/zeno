@@ -1,0 +1,939 @@
+{
+  "cases": [
+    {
+      "expect": {
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "directory",
+            "path": "$ROOT/src"
+          }
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt"
+        ],
+        "title": "shop"
+      },
+      "given": {},
+      "name": "it opens on the first entry",
+      "why": "Directories come first and then files by name. Zeno selects the first, which the browser hears of."
+    },
+    {
+      "expect": {
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "file",
+            "path": "$ROOT/a.txt",
+            "size_bytes": 13
+          }
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt"
+        ],
+        "title": "shop"
+      },
+      "given": {
+        "keys": [
+          "j"
+        ]
+      },
+      "name": "j goes to the next entry",
+      "why": "Zeno moves the selection, and the program draws nothing for it."
+    },
+    {
+      "expect": {
+        "events": [
+          {
+            "name": "opened",
+            "value": {
+              "file": {
+                "kind": "file",
+                "path": "$ROOT/a.txt",
+                "size_bytes": 13
+              }
+            }
+          }
+        ],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "file",
+            "path": "$ROOT/a.txt",
+            "size_bytes": 13
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt"
+        ],
+        "title": "shop",
+        "viewer_shows": "$ROOT/a.txt"
+      },
+      "given": {
+        "keys": [
+          "enter"
+        ]
+      },
+      "name": "Return shows a file beside the browser",
+      "why": "It tells of the event, and it has the id of the pane that it opened in a field."
+    },
+    {
+      "expect": {
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "file",
+            "path": "$ROOT/b.txt",
+            "size_bytes": 6
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt"
+        ],
+        "title": "shop",
+        "viewer_shows": "$ROOT/b.txt"
+      },
+      "given": {
+        "keys": [
+          "j"
+        ]
+      },
+      "name": "the viewer follows the selection",
+      "why": "The program hears of the field that Zeno changed, and calls a method of the other pane."
+    },
+    {
+      "expect": {
+        "events": [],
+        "fields": {
+          "filter": "b",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "file",
+            "path": "$ROOT/b.txt",
+            "size_bytes": 6
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "b.txt",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "/b"
+        ],
+        "title": "shop",
+        "viewer_shows": "$ROOT/b.txt"
+      },
+      "given": {
+        "keys": [
+          "/",
+          "b",
+          "enter"
+        ]
+      },
+      "name": "a filter leaves the entries that match",
+      "why": "Zeno asks the program for the entries under the filter, and keeps the selection among them. Return leaves the line that the filter is typed on."
+    },
+    {
+      "expect": {
+        "ended": "done",
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "directory",
+            "path": "$ROOT/src"
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt"
+        ],
+        "title": "shop",
+        "viewer_shows": "$ROOT/b.txt"
+      },
+      "given": {
+        "reveal": "src"
+      },
+      "name": "a call goes to an entry and takes the filter away",
+      "why": "The call ends only once the fields are changed, so whoever called reads them at once."
+    },
+    {
+      "expect": {
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "kind": "directory",
+            "path": "$ROOT/src"
+          },
+          "selected": {
+            "kind": "file",
+            "path": "$ROOT/src/main.rs",
+            "size_bytes": 13
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/src/main.rs",
+              "size_bytes": 13
+            },
+            "name": "main.rs",
+            "size_bytes": 13
+          }
+        ],
+        "rows": [
+          "$ROOT/src",
+          "main.rs"
+        ],
+        "title": "src",
+        "viewer_shows": "$ROOT/src/main.rs"
+      },
+      "given": {
+        "keys": [
+          "enter"
+        ]
+      },
+      "name": "Return goes into a directory",
+      "why": "The list is another one, and starts at its top."
+    },
+    {
+      "expect": {
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "directory",
+            "path": "$ROOT/src"
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt"
+        ],
+        "title": "shop",
+        "viewer_shows": "$ROOT/src/main.rs"
+      },
+      "given": {
+        "keys": [
+          "h"
+        ]
+      },
+      "name": "h goes up to the directory it left",
+      "why": "It selects the directory in the list of the one above, before the entries of that list are read."
+    },
+    {
+      "expect": {
+        "ended": {
+          "refused": "$ROOT/none is not there"
+        },
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "directory",
+            "path": "$ROOT/src"
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt"
+        ],
+        "title": "shop",
+        "viewer_shows": "$ROOT/src/main.rs"
+      },
+      "given": {
+        "reveal": "none"
+      },
+      "name": "a file that is not there is refused",
+      "why": "Nothing changes, and the caller is told why."
+    },
+    {
+      "expect": {
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "directory",
+            "path": "$ROOT/src"
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/c.txt",
+              "size_bytes": 4
+            },
+            "name": "c.txt",
+            "size_bytes": 4
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt",
+          "c.txt"
+        ],
+        "title": "shop",
+        "viewer_shows": "$ROOT/src/main.rs"
+      },
+      "given": {
+        "write": "c.txt"
+      },
+      "name": "a new file appears",
+      "why": "Zeno watches the directory, and asks nobody to press a key."
+    },
+    {
+      "expect": {
+        "ended": "done",
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "file",
+            "path": "$ROOT/c.txt"
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/c.txt",
+              "size_bytes": 4
+            },
+            "name": "c.txt",
+            "size_bytes": 4
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt",
+          "c.txt"
+        ],
+        "title": "shop",
+        "viewer_shows": "$ROOT/c.txt"
+      },
+      "given": {
+        "reveal": "c.txt"
+      },
+      "name": "a call to a file has the viewer show it",
+      "why": "What follows the selection does so however it was moved."
+    },
+    {
+      "expect": {
+        "events": [
+          {
+            "name": "opened",
+            "value": {
+              "file": {
+                "kind": "file",
+                "path": "$ROOT/c.txt",
+                "size_bytes": 4
+              }
+            }
+          }
+        ],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "kind": "file",
+            "path": "$ROOT/c.txt"
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/c.txt",
+              "size_bytes": 4
+            },
+            "name": "c.txt",
+            "size_bytes": 4
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt",
+          "c.txt"
+        ],
+        "title": "shop",
+        "viewer_shows": "$ROOT/c.txt"
+      },
+      "given": {
+        "keys": [
+          "enter"
+        ]
+      },
+      "name": "Return tells of a file that a call selected",
+      "why": "The event has the file as the list has it, with its size, which the caller did not say."
+    },
+    {
+      "expect": {
+        "ended": "done",
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT/src"
+          },
+          "selected": {
+            "kind": "file",
+            "path": "$ROOT/src/main.rs"
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/src/main.rs",
+              "size_bytes": 13
+            },
+            "name": "main.rs",
+            "size_bytes": 13
+          }
+        ],
+        "rows": [
+          "$ROOT/src",
+          "main.rs"
+        ],
+        "title": "src",
+        "viewer_shows": "$ROOT/src/main.rs"
+      },
+      "given": {
+        "reveal": "src/main.rs"
+      },
+      "name": "a call goes into another directory",
+      "why": "One step changes the directory, the selection and the filter together."
+    },
+    {
+      "expect": {
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "path": "$ROOT"
+          },
+          "selected": {
+            "path": "$ROOT/src"
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": true,
+            "file": {
+              "kind": "directory",
+              "path": "$ROOT/src"
+            },
+            "name": "src",
+            "size_bytes": null
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/a.txt",
+              "size_bytes": 13
+            },
+            "name": "a.txt",
+            "size_bytes": 13
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/b.txt",
+              "size_bytes": 6
+            },
+            "name": "b.txt",
+            "size_bytes": 6
+          },
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/c.txt",
+              "size_bytes": 4
+            },
+            "name": "c.txt",
+            "size_bytes": 4
+          }
+        ],
+        "rows": [
+          "$ROOT",
+          "src",
+          "a.txt",
+          "b.txt",
+          "c.txt"
+        ],
+        "title": "shop",
+        "viewer_shows": "$ROOT/src/main.rs"
+      },
+      "given": {
+        "keys": [
+          "h"
+        ]
+      },
+      "name": "h goes up from a directory that a call named",
+      "why": "The browser has only the path of that directory, and selects it in the list by that."
+    },
+    {
+      "expect": {
+        "events": [],
+        "fields": {
+          "filter": "",
+          "root": {
+            "kind": "directory",
+            "path": "$ROOT/src"
+          },
+          "selected": {
+            "kind": "file",
+            "path": "$ROOT/src/main.rs",
+            "size_bytes": 13
+          },
+          "viewer": "$VIEWER"
+        },
+        "items": [
+          {
+            "directory": false,
+            "file": {
+              "kind": "file",
+              "path": "$ROOT/src/main.rs",
+              "size_bytes": 13
+            },
+            "name": "main.rs",
+            "size_bytes": 13
+          }
+        ],
+        "rows": [
+          "$ROOT/src",
+          "main.rs"
+        ],
+        "title": "src",
+        "viewer_shows": "$ROOT/src/main.rs"
+      },
+      "given": {
+        "keys": [
+          "enter"
+        ]
+      },
+      "name": "Return goes back into it",
+      "why": "The file that is selected does not say that it is a directory, and the entry in the list does."
+    }
+  ],
+  "concept": "paneProgram.browser",
+  "regenerate": "ZENO_RECORD_CONTRACT=1 cargo test -p zeno-daemon --test daemon -- pane_contract::the_shipped",
+  "source": "recorded",
+  "why": "A pane type whose code is a program can do what one in Lua can. These are the steps of one person in a file browser, in order, and what the browser that Zeno ships has on screen, in its fields, in its list and among its events after each. Its code is Lua, and the same browser as a program in Rust and in Go is held to the same recording. Only the names that every run has anew are replaced: the directory with $ROOT and the viewer's pane with $VIEWER. Of a file, its machine and when it changed are left out, and the size of a directory."
+}

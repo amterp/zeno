@@ -119,18 +119,6 @@ pub enum Task {
     },
 }
 
-impl Task {
-    pub(crate) fn command(&self) -> &'static str {
-        match self {
-            Task::Describe { .. } => "`zeno pane describe`",
-            Task::Get { .. } => "`zeno pane get`",
-            Task::Items { .. } => "`zeno pane items`",
-            Task::Call { .. } => "`zeno pane call`",
-            Task::NextEvent { .. } => "`zeno pane next-event`",
-        }
-    }
-}
-
 pub(crate) fn run(
     task: Task,
     here: Option<&Path>,
@@ -290,8 +278,8 @@ fn hidden_by(bindings: &zeno_proto::Bindings, keys: &[String]) -> BTreeMap<Strin
         .collect()
 }
 
-/// Turns the words given for the files that a type is made with into the files they name. A type that
-/// is not known here is left for whoever makes the pane to refuse.
+/// Turns the words given for the files that a type is made with into the files they name. An error
+/// when the type cannot be looked up, since a path would otherwise go to it as text.
 pub(crate) fn read_files(
     r#type: &str,
     args_json: &mut String,
@@ -301,9 +289,9 @@ pub(crate) fn read_files(
     if r#type.is_empty() || args_json.is_empty() {
         return Ok(());
     }
-    let Ok((mut stream, _)) = connected(environment) else { return Ok(()) };
+    let (mut stream, _) = connected(environment)?;
     let of = api::DescribePane { pane: String::new(), r#type: Some(r#type.to_string()) };
-    let Ok(description) = describe(&mut stream, of) else { return Ok(()) };
+    let description = describe(&mut stream, of)?;
     let mut given = serde_json::from_str(args_json)
         .map_err(|why| Trouble::Refused(format!("the arguments cannot be read: {why}")))?;
     name_files(&mut given, &description.args, here, environment)?;

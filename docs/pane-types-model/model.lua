@@ -202,7 +202,7 @@ function M.open(W, type_, args, saved, rows, given)
   local id = given or "p" .. W.next
   if not given then W.next = W.next + 1 end
   local self = setmetatable({ W = W, id = id, spec = spec, args = args or {}, saved = {}, running = {},
-    queued = {}, events = {}, rows = rows or 14, at = {}, dropped = 0,
+    queued = {}, events = {}, rows = rows or 14, at = {}, kept = {}, dropped = 0,
     program = {}, directory = "/" }, Pane)
   W.panes[id] = self
   for f, r in pairs(spec.fields or {}) do
@@ -398,6 +398,9 @@ function Pane:fit_lists()
       self.at[list.id] = at
       local key = at and rows[at].key or nil
       if not names_same(key, self.live[field]) then self.live[field] = copy(key) end
+      local kept = self.kept[list.id]
+      self.kept[list.id] = nil
+      if kept and kept.source == s then for _, verb in ipairs(kept) do self:act(list.id .. "." .. verb) end end
     end
   end
 end
@@ -407,6 +410,13 @@ function Pane:act(command)
   local lists = self:lists()
   id, verb = id or self.focus or lists[1].id, verb or command
   local list = lists[id]
+  if list.selected and not list.source.loaded then
+    -- Where a move ends shows once the list has its items.
+    local kept = self.kept[id]
+    if not kept or kept.source ~= list.source then kept = { source = list.source } self.kept[id] = kept end
+    kept[#kept + 1] = verb
+    return
+  end
   local rows = shown(list, self.live)
   if list.selected then
     local at = self.at[id] or 1
@@ -539,6 +549,7 @@ local function text_of(row, columns, width)
     return (table.concat(out):gsub("%s+$", ""))
   end
   local out = {}
+  for _, span in ipairs(row.left or {}) do out[#out + 1] = span[1] end
   for _, span in ipairs(row) do out[#out + 1] = span[1] end
   local right = row.right and row.right[1] and row.right[1][1]
   return table.concat(out) .. (right and right ~= "" and "  >> " .. right or "")

@@ -8,7 +8,8 @@ use mlua::{
 use zeno_core::file_ref::FileRef;
 use zeno_rows::{Asked, From, Item, Kept, Key, ListOf, ListSource, MemoryList, Page};
 
-use crate::convert::{held_table, lua_to_json};
+use crate::convert::lua_to_json;
+use crate::given::GivenTable;
 use crate::host::{FileList, Json, JsonMap};
 use crate::pane_run::{self, PaneShared};
 use crate::pane_ui::{item_value, named};
@@ -30,7 +31,7 @@ const METHODS: &str = "pane.list_methods";
 impl UserData for Source {
     fn add_methods<M: mlua::UserDataMethods<Source>>(methods: &mut M) {
         methods.add_meta_method(MetaMethod::Index, |lua, _, name: Value| {
-            lua.named_registry_value::<Table>(METHODS)?.raw_get::<Value>(name)
+            lua.named_registry_value::<Table>(METHODS)?.get::<Value>(name)
         });
     }
 }
@@ -168,7 +169,7 @@ fn items_of(given: &Value) -> Result<Vec<JsonMap>, String> {
     let Value::Table(list) = given else {
         return Err(format!("it takes a list of items, and was given {}", named(given)));
     };
-    let list = held_table(list);
+    let list = GivenTable::of(list);
     let item = |(at, item): (usize, Value)| match lua_to_json(&item) {
         Ok(Json::Object(item)) => Ok(item),
         // An empty table is an item with nothing in it.
@@ -179,7 +180,7 @@ fn items_of(given: &Value) -> Result<Vec<JsonMap>, String> {
         )),
         Err(held) => Err(format!("item {at} holds {held}")),
     };
-    let count = list.raw_len();
+    let count = list.len();
     if let Some(name) = list.pairs::<Value, Value>().flatten().find_map(|(key, _)| match key {
         Value::Integer(at) if usize::try_from(at).is_ok_and(|at| (1..=count).contains(&at)) => None,
         key => Some(key),
@@ -188,7 +189,7 @@ fn items_of(given: &Value) -> Result<Vec<JsonMap>, String> {
         return Err(format!("it takes a list of items, and this table has `{name}`"));
     }
     let items = (1..=count).map(|at| {
-        let value = list.raw_get(at).map_err(|error| crate::runtime::describe(&error))?;
+        let value = list.get(at).map_err(|error| crate::runtime::describe(&error))?;
         item((at, value))
     });
     items.collect()
@@ -218,7 +219,7 @@ fn list_of(given: &Value) -> Result<ListOf, String> {
         }
     };
     let mut of = ListOf::default();
-    for pair in options.pairs::<Value, Value>() {
+    for pair in GivenTable::of(options).pairs::<Value, Value>() {
         let (name, value) = pair.map_err(|error| crate::runtime::describe(&error))?;
         let name = name.to_string().unwrap_or_default();
         match (name.as_str(), &value) {

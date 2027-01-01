@@ -27,6 +27,8 @@ public protocol ShellWindow: AnyObject {
   func hold(_ held: HeldPaste)
   func apply(pane: PaneKey, imagePasting: Bool, error: String)
   func apply(pane: PaneKey, fileCopying: Bool, error: String)
+  /// Says why files that were dropped on a pane went nowhere.
+  func refuseDrop(_ error: String)
   /// Opens a link the core forwarded from a pane on an SSH machine, or says why it could not.
   func openForwarded(link url: String, error: String)
   /// Whether this window draws the banners for messages to the human now: it is the main window,

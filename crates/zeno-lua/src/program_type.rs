@@ -1,22 +1,24 @@
 //! Reading a pane type whose code is a program, from its `.toml` (`docs/cli/pane-programs.md`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use zeno_core::input::Chord;
 use zeno_core::pane_type::Content;
 use zeno_core::plugin_action::ActionRunOn;
+use zeno_rows::Board;
 
 use crate::declaration::{Declaration, Event, Method};
 use crate::host::{Json, JsonMap};
-use crate::pane_type::{check_name, check_type_name, param};
+use crate::pane_type::{Run, TypeRead, check_line, check_name, check_type_name, param};
 
 /// The version of the messages between Zeno and a program that this Zeno speaks.
 pub const CONTRACT: &str = "0.1";
 
 /// What a type's file may hold.
-const TAKES: [&str; 10] = [
-    "contract", "content", "command", "args", "fields", "events", "methods", "keys", "drops",
-    "run_on",
+const TAKES: [&str; 11] = [
+    "contract", "content", "command", "run", "args", "fields", "events", "methods", "keys",
+    "drops", "run_on",
 ];
 
 /// How a type's program is run, and what its keys are called.
@@ -26,12 +28,10 @@ pub struct ProgramFile {
     pub command: Vec<String>,
     /// Each chord with the name of a list's command, or one that the program is told.
     pub keys: BTreeMap<String, String>,
-    /// Whether it takes files that are dropped on its pane.
-    pub drops: bool,
 }
 
 /// Reads the text of the file at `path` in a plugin.
-pub(crate) fn read(path: &str, text: &str) -> Result<(Declaration, ProgramFile), String> {
+pub(crate) fn read(path: &str, text: &str) -> Result<TypeRead, String> {
     let name = path.trim_start_matches("panes/").trim_end_matches(".toml");
     check_type_name(path, name)?;
     let table = toml::from_str::<JsonMap>(text)
@@ -39,7 +39,7 @@ pub(crate) fn read(path: &str, text: &str) -> Result<(Declaration, ProgramFile),
     take_apart(table).map_err(|wrong| format!("{path}: {wrong}"))
 }
 
-fn take_apart(mut given: JsonMap) -> Result<(Declaration, ProgramFile), String> {
+fn take_apart(mut given: JsonMap) -> Result<TypeRead, String> {
     if let Some(unknown) = given.keys().find(|key| !TAKES.contains(&key.as_str())) {
         return Err(format!("the type has `{unknown}`, and it takes only {}", TAKES.join(", ")));
     }
@@ -64,6 +64,7 @@ fn take_apart(mut given: JsonMap) -> Result<(Declaration, ProgramFile), String> 
         }
     };
     let command = command(given.remove("command"))?;
+    let run = first_line(given.remove("run"), content)?;
     let args = params(given.remove("args"), "args")?;
     let fields = params(given.remove("fields"), "fields")?;
     let mut methods = Vec::new();
@@ -88,7 +89,7 @@ fn take_apart(mut given: JsonMap) -> Result<(Declaration, ProgramFile), String> 
         }
         events.push(Event { fields: params(Some(spec), &format!("events.{name}"))?, name });
     }
-    let keys = keys(given.remove("keys"))?;
+    let keys = keys(given.remove("keys"), content)?;
     let drops = match given.remove("drops") {
         None => false,
         Some(Json::Bool(drops)) => drops,
@@ -101,10 +102,37 @@ fn take_apart(mut given: JsonMap) -> Result<(Declaration, ProgramFile), String> 
     };
     let run_on = run_on.ok_or("`run_on` is \"pane\" or \"workstation\"")?;
     let chords = keys.keys().cloned().collect();
-    Ok((
-        Declaration { content, run_on, args, fields, methods, events, keys: chords },
-        ProgramFile { command, keys, drops },
-    ))
+    Ok(TypeRead {
+        declaration: Declaration {
+            content,
+            run_on,
+            args,
+            fields,
+            methods,
+            events,
+            keys: chords,
+            takes_drops: drops,
+        },
+        runs_code: true,
+        run,
+        program: Some(Arc::new(ProgramFile { command, keys })),
+    })
+}
+
+fn first_line(given: Option<Json>, content: Content) -> Result<Option<Run>, String> {
+    match given {
+        None => Ok(None),
+        Some(_) if content != Content::Shell => {
+            Err("`run` is the first command of a shell, and a \
+             type that holds rows has none: `command` is the program that powers the pane"
+                .to_string())
+        }
+        Some(Json::String(line)) => {
+            check_line(&line)?;
+            Ok(Some(Run::Line(line)))
+        }
+        Some(_) => Err("`run` is the line that a new shell runs first".to_string()),
+    }
 }
 
 fn command(given: Option<Json>) -> Result<Vec<String>, String> {
@@ -124,7 +152,7 @@ fn command(given: Option<Json>) -> Result<Vec<String>, String> {
     }
 }
 
-fn keys(given: Option<Json>) -> Result<BTreeMap<String, String>, String> {
+fn keys(given: Option<Json>, content: Content) -> Result<BTreeMap<String, String>, String> {
     let mut keys = BTreeMap::new();
     let mut chords = BTreeSet::new();
     for (key, name) in table(given, "keys")? {
@@ -133,8 +161,15 @@ fn keys(given: Option<Json>) -> Result<BTreeMap<String, String>, String> {
         if name.is_empty() {
             return Err(format!("`{what}` has to give the key a name"));
         }
+        let has_lists = content == Content::Rows;
+        if !has_lists && Board::is_command(&name) {
+            return Err(format!(
+                "`{what}` names a list's command, and only a pane that holds rows has lists: give \
+                 it another name"
+            ));
+        }
         // A letter alone says by its case whether shift is held, in a pane that holds rows.
-        let capital = key.len() == 1 && key.as_bytes()[0].is_ascii_uppercase();
+        let capital = has_lists && key.len() == 1 && key.as_bytes()[0].is_ascii_uppercase();
         let spelled = if capital { format!("shift+{key}") } else { key.clone() };
         let chord = Chord::parse(&spelled).map_err(|wrong| format!("`{what}`: {wrong}"))?;
         if !chords.insert(chord) {
@@ -185,7 +220,9 @@ mod tests {
 
     #[test]
     fn a_file_says_what_the_type_declares_and_how_its_program_runs() {
-        let (declaration, program) = read("panes/fruit.toml", FRUIT).unwrap();
+        let TypeRead { declaration, program, run, .. } = read("panes/fruit.toml", FRUIT).unwrap();
+        let program = program.unwrap();
+        assert_eq!(run, None);
         assert_eq!(declaration.content, Content::Rows);
         assert!(!declaration.args[0].required);
         assert_eq!(declaration.fields[0].default, Some(Json::Array(Vec::new())));
@@ -195,7 +232,20 @@ mod tests {
         assert_eq!(program.command, ["fruit-pane", "--fresh"]);
         assert_eq!(program.keys["J"], "page_down");
         assert_eq!(declaration.run_on, ActionRunOn::Workstation);
-        assert!(program.drops);
+        assert!(declaration.takes_drops);
+    }
+
+    #[test]
+    fn the_types_that_the_guide_and_the_example_in_go_show_are_read() {
+        let page = include_str!("../../../docs/cli/pane-programs.md");
+        let blocks = page.split("\n```toml\n").skip(1);
+        let blocks = blocks.map(|rest| rest.split("\n```").next().unwrap());
+        let go = include_str!("../../../extras/pane-type-go/browser.toml");
+        let types: Vec<&str> = blocks.chain([go]).collect();
+        assert!(types.len() >= 3, "{types:?}");
+        for text in types {
+            read("panes/fruit.toml", text).unwrap_or_else(|wrong| panic!("{wrong}\n{text}"));
+        }
     }
 
     #[test]
@@ -214,6 +264,13 @@ mod tests {
             (format!("{least}methods.eat = {{ run = 'x' }}"), "`methods.eat` has `run`"),
             (format!("{least}keys = {{ 'no key' = 'eat' }}"), "`keys.\"no key\"`: "),
             (format!("{least}keys = {{ G = 'a', 'shift+g' = 'b' }}"), "under another spelling too"),
+            (
+                format!("{}keys = {{ 'cmd+j' = 'fruit.down' }}", least.replace("rows", "shell")),
+                "`keys.\"cmd+j\"` names a list's command",
+            ),
+            (format!("{least}run = 'ls'"), "`run` is the first command of a shell"),
+            (format!("{}run = ' '", least.replace("rows", "shell")), "so it is not empty"),
+            (format!("{}run = ['ls']", least.replace("rows", "shell")), "`run` is the line"),
             (format!("{least}run_on = 'devenv'"), "`run_on` is"),
             ("content = ".to_string(), "panes/fruit.toml: TOML parse error at line 1"),
         ] {

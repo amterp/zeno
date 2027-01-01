@@ -1,0 +1,24 @@
+id = "cli-asks-the-daemon"
+question = "Does a zeno command ask the app or the daemon?"
+tags = ["cli", "daemon", "app"]
+paths = ["crates/zeno-cli/src/windowless.rs", "crates/zeno-cli/src/dial.rs"]
+
+[[revisions]]
+id = "5hnk0yuq"
+date = 2026-12-31
+recorded_by = "other"
+level = "shown"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+The daemon. A command asks the app only for what nothing else can do, such as a picture of what it
+draws. Commands that ask the app first today are to be moved.'''
+why = '''
+The app is a window onto the daemons and owns nothing. A command that depends on it fails when a window
+closes, although the panes and agents it is about are still running.'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "I feel like depending on the application is wrong and the CLI shouldn't do that. ... most of the CLI should probably be ... audited to rely more on the daemon rather than the application. The application is just kind of a window into the daemons"
+  note = "After a command that waits on a pane failed because the app was closed."

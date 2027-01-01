@@ -61,6 +61,8 @@ pub(crate) struct Plugin {
     package: String,
     repository: String,
     replaces: Vec<String>,
+    /// Where it is on this machine, when the app that pushed it is here too.
+    directory: String,
     files: BTreeMap<String, Vec<u8>>,
 }
 
@@ -210,6 +212,7 @@ fn check_plugin(
         package: pushed.package,
         repository: pushed.repository,
         replaces: pushed.replaces,
+        directory: pushed.directory,
         files,
     };
     plugin.source()?;
@@ -263,6 +266,8 @@ impl Plugin {
         let mut source = built.map_err(|error| format!("the plugin `{name}`: {error}"))?;
         source.replaces.clone_from(&self.replaces);
         source.repository.clone_from(&self.repository);
+        source.directory =
+            Some(&self.directory).filter(|directory| !directory.is_empty()).map(PathBuf::from);
         check_directory_name(name, source.id())?;
         Ok(source)
     }
@@ -292,6 +297,8 @@ struct ManifestPlugin {
     repository: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     replaces: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    directory: String,
     /// Each file's SHA-256 in hex, by path.
     files: BTreeMap<String, String>,
 }
@@ -311,6 +318,7 @@ impl Manifest {
                     package: plugin.package.clone(),
                     repository: plugin.repository.clone(),
                     replaces: plugin.replaces.clone(),
+                    directory: plugin.directory.clone(),
                     files: plugin
                         .files
                         .iter()
@@ -571,6 +579,7 @@ fn read_generation(path: &Path) -> Result<Push, String> {
             package: listed.package,
             repository: listed.repository,
             replaces: listed.replaces,
+            directory: listed.directory,
             files: BTreeMap::new(),
         };
         let directory = path.join(plugin.directory());
@@ -620,6 +629,7 @@ mod tests {
             package: String::new(),
             repository: String::new(),
             replaces: Vec::new(),
+            directory: String::new(),
             files,
         }
     }
@@ -645,6 +655,7 @@ mod tests {
             package: String::new(),
             repository: String::new(),
             replaces: Vec::new(),
+            directory: String::new(),
             files: vec![file("plugin.toml", &manifest), file("init.lua", init)],
         }
     }
@@ -717,12 +728,14 @@ mod tests {
     #[test]
     fn a_pushed_plugin_keeps_its_types_of_both_kinds() {
         let paths = ["init.lua", "panes/fruit.toml", "panes/notes.lua", "readme.md", "notes.toml"];
-        let pushed = user(paths.iter().map(|path| file(path, "")).collect());
+        let mut pushed = user(paths.iter().map(|path| file(path, "")).collect());
+        pushed.directory = "/home/kim/.zeno".to_string();
         let (push, rejected) = check(set(vec![pushed])).unwrap();
         assert_eq!(rejected, []);
         let sources = push.sources();
         let kept: Vec<_> = sources[0].files.keys().collect();
         assert_eq!(kept, ["init.lua", "panes/fruit.toml", "panes/notes.lua"]);
+        assert_eq!(sources[0].directory.as_deref(), Some(Path::new("/home/kim/.zeno")));
     }
 
     #[test]
@@ -768,7 +781,9 @@ mod tests {
         let code = code.hold();
         assert!(code.current().is_none(), "nothing pushed yet");
 
-        let first = check(set(vec![user(vec![file("init.lua", RULE)])])).unwrap().0;
+        let mut pushed = user(vec![file("init.lua", RULE)]);
+        pushed.directory = "/home/kim/.zeno".to_string();
+        let first = check(set(vec![pushed])).unwrap().0;
         let first_name = code.install(&first).unwrap();
         assert_eq!(code.current().unwrap().unwrap(), first);
         assert_eq!(code.install(&first).unwrap(), first_name, "the same push, the same name");

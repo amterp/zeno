@@ -154,7 +154,7 @@ return {
     return {
       ui.list {
         id = "text", source = view.scratch.lines, top = "top", wrap = true,
-        row = function(line) return { { ("%4d "):format(line.number), dim = true }, { line.text } } end,
+        row = function(line) return { left = { { ("%4d "):format(line.number), dim = true } }, { line.text } } end,
       },
     }
   end,
@@ -268,7 +268,9 @@ end)
 
 **`view:fail(message)` ends a handler that could not do its work**, such as when `gh` is not logged in.
 It undoes what a raised error undoes and does not count as a fault in the type. The message shows until
-the next key, in the pane's bottom row for rows and in its header for a shell or a page.
+the next key, at the bottom of a pane that holds rows and in the header of a shell or a page. At the bottom
+it wraps, up to five rows and half the pane. When the type has stopped and its error is longer than that, the
+last of those rows names the command that prints all of it, `zeno plugin logs <plugin>`.
 
 These calls wait: `zeno.exec` without `on_exit`, `zeno.fs.read`, `write` and `stat`, a verb with
 `await = true`, `ui.pick`, `ui.input`, `ui.confirm`, and any other call that asks the app or another
@@ -327,7 +329,7 @@ side inside a pane, since splits do that.
 
 | Piece | What it does |
 |---|---|
-| `ui.line` | One row, with an optional part on the right. |
+| `ui.line` | One row, with an optional part at the left and at the right. With `cut = "start"`, for a path, a row too long for the pane loses its beginning and shows `…` there. |
 | `ui.input` | One line of text with a cursor, bound to a `string` field. Return calls its `submit(view, text)` and Esc its `cancel(view)`. A line break in a paste becomes a space. |
 | `ui.list` | Rows from a list kept in Rust. It scrolls, filters, and handles the wheel and clicks. |
 
@@ -365,10 +367,21 @@ handler sets the field.
   at once. For one further away, or after the filter changed, the source has to answer first, and until
   then `selected` names the item that the person has left. So the function runs once the answer is there,
   and the keys after it wait in turn. Down and then Return never act on two rows.
+- **A move made while the source loads waits for it too**, and starts from the item that is selected once it
+  has loaded. So Return into a slow directory, Down and Return open the second item. A function's key with no
+  move before it runs at once, so the person can leave a directory that loads slowly. If the load fails, the
+  machine is away, or the type sets `selected`, the move is dropped and the keys behind it go on.
+- **A load that does not end holds nobody up.** Once a key has waited for 2 s, the next key drops the move and
+  the keys that waited for it, and runs at once.
 - **If the item is not there once it has loaded**, because it was deleted or the filter hides it, the
   list selects the item that took its place, and sets the field.
-- `height` is a number of rows. Lists without one share what is left. `wrap = true` wraps long rows,
-  which a list with `columns` cannot do.
+- `height` is a number of rows. Lists without one share what is left.
+- **`wrap = true` wraps long rows**, which a list with `columns` cannot do. What a row has in `left`, such as
+  a line's number, stays at the left, and its text goes on under its text. Only the finished rows say how
+  many items fit, so a list that wraps and selects nothing finds its end, and how far a page goes, once it
+  has them. It then sets `top`, and `changed` runs for that as for any move.
+- **What a list says for itself wraps too**: that it is empty, that it loads, or why it failed. Below items that
+  it still has, that takes at most half of its rows.
 - **`columns` lines up the rows**, one span to a column:
   `{ { width = 6 }, { min = 20 }, { width = 12, drop = 1 } }`. A column has a `width` in cells or shares
   what is left. When one that shares would get less than its `min`, the columns with `drop` go, 1 first.
@@ -529,7 +542,9 @@ fields again.
 returns the first answer and does not run the method twice.
 
 - It goes to the machine that holds the pane. One too old for it answers `peer_too_old`.
-- Its arguments are checked first. A wrong one is refused as `invalid`, with the method's own list.
+- Its arguments are checked first. A wrong one is refused as `invalid`, with the method's own list. Text that
+  reads as the argument's type is taken and turned into it, since the command line sends text: for an `int`,
+  `"9"` is 9 and `"nine"` is refused.
 - It ends `done` with the method's result. A method that calls `view:fail` ends `refused`, with
   `failed` and its message: the author is saying that nothing happened. Section 11.1 has the
   exception. One that raises ends the same way if it has not waited yet. After it has waited, or when
@@ -697,6 +712,15 @@ plugins read `reason` as "it did not start". One that ran out of time has `timed
 | `unreachable` | It was never sent. |
 | `unknown` | It was sent and the link went. It may have run. |
 | `timeout` | A file call took too long. Part of it may be done. |
+| `peer_too_old` | The Zeno on that machine is from before files and programs could be shared. Nothing was sent. |
+| `far_limit` | That machine does as much for this one as it will at a time. Nothing was done. |
+| `cancelled` | The pane, the load or the person stopped it. A write or a program that had begun may have done part. |
+| `not_found`, `permission_denied`, `not_regular`, `invalid_path`, `home_unavailable` | The path cannot be used, for the reason that the word gives. |
+| `too_large` | The file, the list, or a program's arguments and environment are past a limit. |
+| `not_supported` | It cannot be done from where it was asked, as with another machine's file in `init.lua`. |
+| `io_error` | Anything else. `error` has the system's words. |
+
+A daemon that gets a reason it does not know, from a newer one, hands on `io_error` with the same `error`.
 
 **Zeno never repeats a command or a write by itself.** Reads are safe to repeat, and it does so.
 
@@ -747,7 +771,7 @@ only there. A pane whose files are on several machines, or that takes none, open
 
 ## 12. A type in any language
 
-`files/panes/browser.toml` in place of `browser.lua` names a command that powers the type. It also
+`panes/browser.toml` in place of `browser.lua` names a command that powers the type. It also
 declares the contract's version and the type's content, arguments, fields, methods, events and keys, so
 `pane describe` and `zeno plugin check` work while the process is stopped or missing.
 
@@ -758,13 +782,14 @@ command = ["files-go"]
 args.root = { type = "file", optional = true }
 fields.root = { type = "file" }
 fields.selected = { type = "file", optional = true }
-keys = { enter = "open", h = "parent" }
+keys = { enter = "enter", h = "go_up" }
 ```
 
 The daemon starts one process for each open pane, on the pane's machine, in the environment
-`zeno.spawn` gives. The process has no terminal. It reads messages on stdin and writes them on stdout,
-one JSON object to a line. What it writes to stderr goes to the plugin's log. It is the type's code, as
-Lua is in other types. It is not what a shell runs.
+`zeno.spawn` gives. `ZENO_PANE` and `ZENO_DAEMON_SOCKET` are set too, so a `zeno` command that it runs acts
+on its own pane and daemon. The process has no terminal. It reads messages on stdin and writes them on
+stdout, one JSON object to a line. What it writes to stderr goes to the plugin's log. It is the type's
+code, as Lua is in other types. It is not what a shell runs.
 
 **A type's code is Lua or a process, never both.** Two of them could set one field or answer one call
 differently.
@@ -772,30 +797,40 @@ differently.
 **For rows, a process sends the pieces of section 5, and Zeno does the rest.** It gives a list's items
 with their rows already made, and Zeno scrolls, filters, wraps and selects. The spike had processes send
 screen rows, so each had to write its own scrolling, and rows made for the old size could arrive after
-a resize. For a page it sends the document or URL. For a shell it has keys, fields and methods alone.
+a resize. For a shell it has keys, fields, methods and a title alone. A program for a page comes after
+those: `content = "web"` is refused until then.
 
-These parts are settled, and the exact messages are not:
+**A list's items may stay in the program.** A list says `asks`, Zeno asks for the items that it needs as
+the person moves, and the program answers with a page. A directory on another machine is read the same way,
+since the program passes each such `ask` on to the list that it had Zeno open.
 
-- **One `update` message** may carry changed fields, pieces, changes to a list's items, a document,
-  events, a title and the answer to a call. Zeno applies all of it at once, so an agent whose call has
-  returned reads the fields the call left.
+`docs/cli/pane-programs.md` has every message, and `proto/zeno_pane.schema.json` describes them. This is how
+they fit together:
+
+- **One `update` message** may carry changed fields, pieces, changes to a list's items, events, a title, a
+  notice and the answer to a call. Zeno applies all of it at once, so an agent whose call has returned
+  reads the fields the call left.
 - **When a process writes faster than the pane is drawn**, newer pieces replace older ones, and changes
   to items are applied in order. None is skipped.
 - **Each message to the process has a number, and an `update` repeats the last one it has handled.** If
   Zeno has changed a field since then, Zeno's value stays.
 - **Zeno tells a process what it changed.** Zeno moves the lists and edits the inputs, so a `changed`
   message carries each field it set and the new value. A process's browser drives its viewer with it.
-- **Zeno asks for work with `open`, `key`, `submit`, `input_cancelled`, `call`, `cancel`, `drop`, `resize`,
-  `shown` and `close`.** A process asks for `open_pane`, `call`, `close`, and the file and command calls of
-  section 11, and gets an answer. That is how it works on another machine's files.
+- **Zeno asks for work with `open`, `key`, `submit`, `input_canceled`, `ask`, `call`, `cancel`, `drop`,
+  `resize`, `shown` and `close`.** `close` has a `reason`, so that a program removes its temporary files when
+  the pane is closed, and not when Zeno is about to start it again. A process asks for `open_pane`, `call`,
+  `close`, a question for the person, and the file and command calls of section 11, and gets an answer. That
+  is how it works on another machine's files. A question is refused unless a key, a drop or an input that
+  the person gave began it.
 - **Both sides ignore a message or a field they do not know.** The daemon refuses a contract version it
   does not serve, and says which it does.
 - **Values follow `contracts.md` 5.12**, so a whole number keeps all 64 bits. Names are written as they
   are in Lua. A JSON Schema describes the messages, since protobuf's JSON form would rename
   `size_bytes` to `sizeBytes` and write its value as a string.
 
-We publish the messages as a contract of their own, 0.x like the others, once two Lua types run on the
-same Rust code. Until then they would only describe a guess.
+The messages are a contract of their own, 0.1, and may still change. One recording holds three browsers to
+the same rows, fields and events: the one in Lua that Zeno ships, one in Rust, and one in Go, which is the
+example in `extras/pane-type-go`.
 
 - **A process that exits is started again** after 1, 2, 4 and 8 s, with its saved fields. After five
   exits, each within 10 s of its start, the pane shows the error and waits for the person.
@@ -820,8 +855,12 @@ selects text, and ⌘-click still opens. **Out of rows:** a plain drag on a row 
 **Into a pane:** a shell gets the file's path typed, and the file is copied to that machine first if
 it is elsewhere, as a Finder drop is today. A type that wants drops has `drop = function(view, files,
 target)`, and `target` is the item under the pointer. `zeno.fs.copy(files, directory)` waits, and has
-the copy service bring them there from any machine.
+the copy service bring them there from any machine. A pane of rows whose type has no `drop` takes none.
 
+- **A drag on a row with a modifier held, or from a second click, selects text.** So does one on a row
+  with no `file`.
+- **A drop on a type that is stopped, starting or behind is refused**, and the person is told why. A shell
+  whose type is gone or turned off gets the paths typed.
 - **A drag copies, and never moves.** A name that is taken in the target folder gets a number: `notes
   2.txt`. `zeno cp` still replaces a file at the path it is given.
 - **The drag shows the file's real name and machine**, because a program can print one name and link to
@@ -977,7 +1016,7 @@ canvases and conversations. Panes that are open during the upgrade stay open wit
   one is left. Beside a long file being read on a 2 MB/s link, typing echo rises by at most 10 ms at
   the median.
 - **Following keeps up:** `j` held for 10 s in the browser ends with the viewer on the selected file.
-- **What an author relies on:** the 75 checks of the interface model run against the real thing, with
+- **What an author relies on:** the 80 checks of the interface model run against the real thing, with
   others for a list that loads after a restart and a reload onto changed fields.
 - **One contract:** recorded message exchanges in `corpus/` run against a Lua type and a Go process, and
   must give the same rows, fields and events.

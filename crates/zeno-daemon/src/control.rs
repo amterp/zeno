@@ -25,7 +25,7 @@ use crate::copies::Copies;
 use crate::ready_line;
 use crate::restart::Restarting;
 use crate::session::{Handled, Reply, Session, Shared, Starting, Stop};
-use crate::{handoff, list_find, messages};
+use crate::{handoff, list_find, messages, pane_files};
 
 /// How many messages a control connection may have waiting before the daemon gives up on it.
 ///
@@ -549,6 +549,13 @@ pub(crate) fn serve(
                 run_later(shared, &outbox, "find", work, &reader_ended, answered);
                 continue;
             }
+            // Outside the session's lock, since it lays out all that the pane shows.
+            Some(Service::Pane(proto::PaneRequest {
+                request: Some(pane_request::Request::FileAt(asked)),
+            })) => Handled::Reply(pane_files::file_at(shared, &asked)),
+            Some(Service::Pane(proto::PaneRequest {
+                request: Some(pane_request::Request::DropFiles(asked)),
+            })) => Handled::Reply(pane_files::drop_files(shared, asked)),
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::CancelCopy(asked)),
             })) => Handled::Reply(shared.copies.cancel(&asked.id)),

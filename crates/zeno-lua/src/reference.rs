@@ -271,6 +271,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V14 "t.key" "(pane, chord)" "Press a key: any key in a pane of rows, such as `\"down\"` or `\"/\"`, and in any other pane one that its type declares.";
     V14 "t.type_text" "(pane, text)" "Type text into the input or the filter that has the keys in a pane of rows. Raises when none has.";
     V14 "t.click" "(pane, { row, [col] })" "Click in a pane of rows, at a row and a column that count from 1.";
+    V14 "t.drop" "(pane, files, [{ row, [col] }])" "Drop files on a pane whose type has a `drop`. A file is a path or a `{ daemon, path }`. The place is for a pane of rows, and counts from 1.";
     V14 "t.resize" "(pane, { cols, rows })" "Give the pane a new size.";
     V14 "t.call" "(pane, method, [args], [{ caller }])" "Call a method of the pane's type. Returns `{ ended = \"done\", value }`, `{ ended = \"refused\" or \"unknown\", error }`, or `{ waits = true, call }`. `caller` is a pane.";
     V14 "t.call_ended" "(pane, call)" "How a call that waited has ended since, as `t.call` returns it.";
@@ -313,6 +314,7 @@ const PANE_TYPE: &[Item] = items![
     V14 "events" "table" "What the pane sends with `view:emit`, by name, each with the fields of its value.";
     V14 "keys" "table of function(view) or string" "By chord, what runs when it is pressed in the pane. In a pane that holds rows also a list's command, `down` for the list that has the keys or `files.down` for one by its id: `down`, `up`, `top`, `bottom`, `page_down`, `page_up`, `half_page_down` or `half_page_up`.";
     V14 "draw" "function(view)" "Returns a list of the pane's pieces from the top, skipping nil and false. Runs after every other function of the type and when a list has something new. It may read `view` and change only `view.scratch`. Required with `rows`, and refused without.";
+    V14 "drop" "function(view, files, target)" "Takes files that a person drops on the pane. Each is a file on whatever machine it was dragged from, and nothing is copied: `zeno.fs.copy` does that, in a `view:task`. In a pane of rows `target` is the item under the pointer, as its source gives it, or nil where there is none. A shell whose type has no `drop` gets the files' paths typed, and a pane of rows whose type has none takes no files.";
     V14 "run_on" "string" "Where a pane opens when nobody names a machine. `pane`, the default, is the machine that all its `file` arguments are on, or else where a pane of no type would open. `workstation` is the person's own machine.";
 ];
 

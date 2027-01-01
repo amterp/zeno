@@ -4,6 +4,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use serde_json::json;
+use zeno_core::file_ref::FileRef;
 use zeno_core::input::Chord;
 use zeno_lua::Limits;
 use zeno_lua::host::{Intent, Json, JsonMap};
@@ -69,7 +70,7 @@ impl Sink for Recorder {
 }
 
 /// Of the pane, until a test resizes it.
-const SIZE: Size = Size { cols: 80, rows: 24 };
+pub(crate) const SIZE: Size = Size { cols: 80, rows: 24 };
 
 /// A pane with a type's code running in it.
 pub(crate) struct Typed {
@@ -184,6 +185,7 @@ pub(crate) fn start_with_focus(
         fields: object(saved),
         focus: focus.map(str::to_string),
         size: Some(SIZE),
+        on_screen: true,
     });
     (code, shown)
 }
@@ -256,7 +258,7 @@ fn of_several_sizes_in_a_row_only_the_newest_is_told() {
     dragged.code.set(Arc::downgrade(&code)).unwrap();
     let (args, fields) = (JsonMap::new(), JsonMap::new());
     let size = Some(Size { cols: 80, rows: 24 });
-    code.tell(Told::Open { args, fields, focus: None, size });
+    code.tell(Told::Open { args, fields, focus: None, size, on_screen: true });
     code.tell(Told::Key { chord: "cmd+j".to_string() });
     assert_eq!(dragged.shown.0.lock().unwrap().fields, json!({ "sizes": "begins;100;" }));
 }
@@ -797,7 +799,7 @@ fn the_code_of_a_plugin_that_loads_again_does_nothing_more() {
     assert_eq!(typed.fields(), json!({ "a": 0 }), "the pane waits for the new code");
     let late = before.start(&typed.pane.id, Arc::new(Recorder::default()));
     let (args, fields) = (JsonMap::new(), JsonMap::new());
-    late.tell(Told::Open { args, fields, focus: None, size: None });
+    late.tell(Told::Open { args, fields, focus: None, size: None, on_screen: true });
     assert_eq!(typed.bench.host.recorded().submissions.len(), 1, "the new code opens it");
 }
 
@@ -813,4 +815,24 @@ fn a_plugin_cannot_name_an_operation_as_a_pane_s_are_named() {
     let printed = bench.printed();
     assert!(printed[0].starts_with("false") && printed[0].contains("view:"), "{printed:?}");
     assert!(printed[1].starts_with("true"), "{printed:?}");
+}
+
+#[test]
+fn a_shell_s_type_takes_files_and_has_no_target() {
+    let typed = Typed::new(
+        "return { content = 'shell', fields = { said = { type = 'string', default = '' } },
+           drop = function(view, files, target)
+             view.fields.said = #files .. ' ' .. files[2].path .. ' ' .. tostring(target)
+             if #files == 3 then view:fail('Three are too many.') end
+           end }",
+    );
+    let drop_files = |paths: &[&str]| {
+        let file = |path: &&str| FileRef { path: (*path).to_string(), ..FileRef::default() };
+        typed.code.tell(Told::Drop { files: paths.iter().map(file).collect() });
+        typed.shown().notice.take()
+    };
+    assert_eq!(drop_files(&["/a", "/b"]), None);
+    assert_eq!(drop_files(&["/a", "/c", "/d"]).as_deref(), Some("Three are too many."));
+    assert_eq!(typed.fields()["said"], "2 /b nil");
+    assert_eq!(typed.fault(), None);
 }

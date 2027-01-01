@@ -5,10 +5,12 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 serde_json.workspace = true
 zeno-core.workspace = true
 zeno-lua.workspace = true
 zeno-rows.workspace = true
+zeno-verbs.workspace = true
 
 [dev-dependencies]
 boon.workspace = true

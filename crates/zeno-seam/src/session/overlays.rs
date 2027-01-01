@@ -421,6 +421,10 @@ pub(crate) fn attached_as(identity: &str) -> Option<DaemonId> {
 }
 
 /// The identity of the daemon attached here as `daemon`, once it has said it.
+pub(crate) fn identity(daemon: &DaemonId) -> Option<String> {
+    identity_of(&poison::lock(&OVERLAYS, "overlays"), daemon.as_str())
+}
+
 fn identity_of(overlays: &Overlays, daemon: &str) -> Option<String> {
     overlays
         .identities

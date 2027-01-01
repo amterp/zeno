@@ -24,6 +24,7 @@ fn typed(rest: &str) -> Typed {
          return {{ content = 'shell', fields = {{
              log = {{ type = 'string', default = '' }},
              command = {{ type = 'list', of = 'string', optional = true }},
+             marked = {{ type = 'list', of = 'file', optional = true }},
            }},
            {rest} }}",
     );
@@ -298,6 +299,18 @@ fn a_copy_says_where_each_file_is_now_and_numbers_a_name_that_is_taken() {
 }
 
 #[test]
+fn a_copy_takes_the_files_that_a_field_holds() {
+    let typed = copying(
+        "(function()
+           view.fields.marked = { zeno.fs.file('/a.txt'), zeno.fs.file('/folder') }
+           return zeno.fs.copy(view.fields.marked, far)
+         end)()",
+    );
+    assert_eq!(typed.key("cmd+j"), None);
+    assert_eq!(typed.log(), "true nil;far /work/a 2.txt;far /work/folder;");
+}
+
+#[test]
 fn a_copy_that_fails_says_why() {
     let typed = copying("zeno.fs.copy({ '/a.txt', '/none', '/folder' }, far)");
     assert_eq!(typed.key("cmd+j"), None);
@@ -445,7 +458,7 @@ fn what_a_job_waits_for_ends_with_the_pane_and_a_stopped_type_refuses_calls() {
     );
     typed.call(1, "it", json!({}));
     assert!(typed.bench.host.next_exec().is_some());
-    typed.code.tell(Told::Closing);
+    typed.code.tell(Told::Closing { restarts: false });
     typed.bench.advance(Duration::from_secs(1));
     assert_eq!(typed.bench.host.next_exec(), None, "its program is stopped");
 

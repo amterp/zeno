@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Deserialize;
 use zeno_core::diagnostics::poison;
+use zeno_core::file_ref::{FileRef, normalized};
 use zeno_core::input::Chord;
 use zeno_core::pane_type::Content;
 use zeno_rows::{Frame, LaidRow, RowsInput, Size, one_cell_each, with_shift};
@@ -139,13 +140,19 @@ impl TypedPane {
         let (fields, focus) = (held.fields.clone(), held.focus.clone());
         let shown = Arc::new(Shown(Mutex::new(held)));
         let code = of.start(pane, Arc::clone(&shown) as Arc<dyn Sink>);
-        code.tell(Told::Open { args: args.clone(), fields, focus, size: Some(size) });
+        code.tell(Told::Open {
+            args: args.clone(),
+            fields,
+            focus,
+            size: Some(size),
+            on_screen: true,
+        });
         TypedPane { type_name, args, size, of, code, shown }
     }
 
     fn end(&self) {
         self.shown.held().gone = true;
-        self.code.tell(Told::Closing);
+        self.code.tell(Told::Closing { restarts: false });
     }
 }
 
@@ -272,6 +279,46 @@ impl Harness {
             format!("{WHAT}: there is no list or input at row {row}, column {col}")
         })?;
         self.rows_input(WHAT, reference, RowsInput::Click(under))
+    }
+
+    /// Drops files on a pane, and in one of rows at a place in it.
+    pub(super) fn drop_files(
+        &mut self,
+        reference: &str,
+        mut files: Vec<FileRef>,
+        at: Option<GivenCell>,
+    ) -> Result<(), String> {
+        const WHAT: &str = "t.drop";
+        for file in &mut files {
+            file.path = normalized(&file.path);
+            if file.daemon.is_empty() {
+                file.daemon.clone_from(&self.host.recorded().world.machine.daemon);
+            }
+        }
+        let wrong = |why: String| format!("{WHAT}: {why}");
+        let name = self.typed_pane(WHAT, reference)?.type_name.clone();
+        let declared = self.type_named(&name).and_then(|found| found.read).map_err(wrong)?;
+        if !declared.declaration.takes_drops {
+            return Err(wrong(format!("`{name}` has no `drop`")));
+        }
+        if declared.declaration.content == Content::Rows {
+            self.rows_of_type(WHAT, reference)?;
+            let typed = self.typed_pane(WHAT, reference)?;
+            let cell = at.and_then(|at| at.row.checked_sub(1).zip(at.col.checked_sub(1)));
+            let dropped = typed.shown.held().frame.as_ref().and_then(|frame| {
+                let under = cell.and_then(|cell| frame.under(cell, typed.size, one_cell_each));
+                frame.dropped(files, under)
+            });
+            let dropped =
+                dropped.ok_or_else(|| wrong("the list has lost the item there".to_string()))?;
+            return self.rows_input(WHAT, reference, RowsInput::Drop(dropped));
+        }
+        let typed = self.typed_pane(WHAT, reference)?;
+        // The person has read it.
+        typed.shown.held().notice = None;
+        typed.code.tell(Told::Drop { files });
+        self.settle();
+        Ok(())
     }
 
     /// Presses a key: any in a pane of rows, and in any other one that its type declares.

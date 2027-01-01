@@ -1806,6 +1806,7 @@ dependencies = [
  "zeno-harness",
  "zeno-lua",
  "zeno-msg",
+ "zeno-pane-program",
  "zeno-rows",
  "zeno-ssh",
  "zeno-verbs",
@@ -1907,6 +1908,7 @@ dependencies = [
  "libc",
  "prost",
  "serde_json",
+ "sha2",
  "zeno-daemon-proto",
  "zeno-frame",
  "zeno-harness",
@@ -1950,12 +1952,14 @@ dependencies = [
 name = "zeno-pane-program"
 version = "0.40.2"
 dependencies = [
+ "base64",
  "boon",
  "conformance",
  "serde_json",
  "zeno-core",
  "zeno-lua",
  "zeno-rows",
+ "zeno-verbs",
  "zeno-vt",
 ]
 

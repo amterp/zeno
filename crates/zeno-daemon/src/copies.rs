@@ -373,6 +373,20 @@ impl Copy {
         if matches!(target, Target::Replacing(_)) && sources.len() != 1 {
             return refused("only one file can replace another".into());
         }
+        let directory = match &target {
+            Target::Into(place) => Some((&place.machine, Path::new(&place.path))),
+            Target::Replacing(place) => {
+                Path::new(&place.path).parent().map(|parent| (&place.machine, parent))
+            }
+            Target::Drops(_) => None,
+        };
+        if let Some((machine, directory)) = directory
+            && let Some(source) = sources
+                .iter()
+                .find(|source| source.machine == *machine && directory.starts_with(&source.path))
+        {
+            return refused(format!("{} cannot be copied into itself", name_of(&source.path)));
+        }
         Ok(Copy { id, sources, target })
     }
 
@@ -577,6 +591,28 @@ mod tests {
         ] {
             assert!(Copy::checked(refused).is_err(), "{why}");
         }
+    }
+
+    #[test]
+    fn a_folder_is_not_copied_into_itself_or_a_folder_inside_it() {
+        let refused = |sources: &[&str], target| {
+            Copy::checked(asked("c1", sources, Some(target))).err().map(|why| match why {
+                Failure::Failed(why) => why,
+                other => panic!("{other:?}"),
+            })
+        };
+        let into = |path| Target::Into(place(path));
+        let words = Some("tree cannot be copied into itself".to_string());
+        assert_eq!(refused(&["/a/tree"], into("/a/tree")), words);
+        assert_eq!(refused(&["/a/tree/"], into("/a/tree/deep/er")), words);
+        assert_eq!(refused(&["/a/one", "/a/tree"], into("/a/tree")), words);
+        assert_eq!(refused(&["/a/tree"], Target::Replacing(place("/a/tree/one"))), words);
+
+        assert_eq!(refused(&["/a/tree"], into("/a")), None);
+        assert_eq!(refused(&["/a/tree"], into("/a/tree-2")), None);
+        assert_eq!(refused(&["/a/tree"], Target::Replacing(place("/a/tree"))), None);
+        let there = proto::CopyPlace { machine: "devenv".into(), ..place("/a/tree") };
+        assert_eq!(refused(&["/a/tree"], Target::Into(there)), None);
     }
 
     fn state(began: Instant) -> (State, Arc<Watch>) {

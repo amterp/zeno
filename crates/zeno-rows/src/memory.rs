@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::Value as Json;
 use zeno_core::diagnostics::poison;
+use zeno_core::file_ref::FileRef;
 
 use crate::JsonMap;
 use crate::row::{Row, Span};
@@ -85,7 +86,10 @@ pub struct MemoryList {
 /// What a list held at some moment, for undoing what a handler did to it. Taking one costs
 /// nothing, and the items are copied only if they change while it is kept.
 #[derive(Debug, Clone)]
-pub struct Kept(Arc<Items>);
+pub struct Kept {
+    items: Arc<Items>,
+    max_items: Option<usize>,
+}
 
 #[derive(Debug)]
 struct Held {
@@ -223,11 +227,13 @@ impl MemoryList {
     }
 
     pub fn kept(&self) -> Kept {
-        Kept(Arc::clone(&self.held().items))
+        let held = self.held();
+        Kept { items: Arc::clone(&held.items), max_items: held.max_items }
     }
 
-    pub fn put_back(&self, Kept(items): Kept) {
+    pub fn put_back(&self, Kept { items, max_items }: Kept) {
         let mut held = self.held();
+        held.max_items = max_items;
         self.room.put_back(held.items.size_bytes, items.size_bytes);
         held.change(items);
     }
@@ -332,15 +338,32 @@ fn item_bytes(item: &Item) -> usize {
     let holds = match item {
         Item::Given { value, .. } => fields_bytes(value),
         Item::Made(made) => {
-            let Made { key, row: Row { spans, right, .. }, text, value } = &**made;
-            let spans = spans.iter().chain(right).map(|span| size_of::<Span>() + span.text.len());
+            let Made { key, row, text, value } = &**made;
+            let Row { spans, left, right, cut: _, file, link } = row;
+            let leads_to = |file: &Option<FileRef>, link: &Option<String>| {
+                file.as_ref().map_or(0, file_bytes) + link.as_ref().map_or(0, String::len)
+            };
+            let key = match key {
+                Key::File(file) => file_bytes(file),
+                Key::Text(text) => text.len(),
+                Key::Number(_) => 0,
+            };
+            let spans =
+                spans.iter().chain(left).chain(right).map(|Span { text, file, link, .. }| {
+                    size_of::<Span>() + text.len() + leads_to(file, link)
+                });
+            let row = spans.sum::<usize>() + leads_to(file, link);
             let value = value.as_deref().map_or(0, fields_bytes);
             let text = text.as_ref().map_or(0, String::len);
-            size_of::<Made>() + key.text().len() + spans.sum::<usize>() + text + value
+            size_of::<Made>() + key + row + text + value
         }
         Item::Entry { .. } | Item::Line { .. } => 0,
     };
     size_of::<Item>() + holds
+}
+
+fn file_bytes(FileRef { daemon, machine, path, .. }: &FileRef) -> usize {
+    daemon.len() + machine.len() + path.len()
 }
 
 fn fields_bytes(fields: &JsonMap) -> usize {
@@ -493,6 +516,34 @@ mod tests {
         drop(log);
         other.append(mebibyte()).unwrap();
         assert!(other.append(mebibyte()).is_err(), "what was put back counts again");
+    }
+
+    #[test]
+    fn the_links_and_files_of_a_row_take_room_too() {
+        let long = "x".repeat(1024);
+        let file = FileRef { path: format!("/{long}"), ..FileRef::default() };
+        let span = Span { link: Some(long.clone()), file: Some(file.clone()), ..Span::default() };
+        let row = Row {
+            spans: vec![span.clone()],
+            left: vec![span.clone()],
+            right: vec![span],
+            file: Some(file),
+            link: Some(long),
+            ..Row::default()
+        };
+        let item = Item::Made(Arc::new(Made { key: Key::Number(1), row, text: None, value: None }));
+        assert!(item_bytes(&item) > 8 * 1024, "{}", item_bytes(&item));
+
+        let long = "x".repeat(1024);
+        let file = FileRef {
+            machine: long.clone(),
+            daemon: long,
+            path: "/a".into(),
+            ..FileRef::default()
+        };
+        let made = Made { key: Key::File(file), row: Row::default(), text: None, value: None };
+        let item = Item::Made(Arc::new(made));
+        assert!(item_bytes(&item) > 2 * 1024, "{}", item_bytes(&item));
     }
 
     #[test]

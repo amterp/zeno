@@ -13,6 +13,26 @@ The guide starts at 0.40.0. For earlier releases, read their notes at
 
 ## Unreleased
 
+### `ZENO_DAEMON_SOCKET` says which windows a command may use
+
+**What changed:** when `ZENO_DAEMON_SOCKET` is set and `--socket` is not, a command uses only a window
+attached to that daemon. Before, it used any window it found, so `zeno pane new` could make a pane in
+one Zeno after looking up its type in another. When no window is attached to the daemon, the command
+behaves as it does with no window open. When `ZENO_SOCKET` names a window of another daemon, the
+command is refused and names both sockets.
+
+**Who is affected:** scripts that set only `ZENO_DAEMON_SOCKET`, or change it inside a pane, and
+counted on reaching a window of another Zeno. Commands run in a pane with its environment unchanged
+are not affected.
+
+**What to do:** name the window.
+
+    # before: made the pane in whichever window was open
+    ZENO_DAEMON_SOCKET=/tmp/a.sock zeno pane new
+
+    # after
+    zeno --socket "$window_socket" pane new
+
 ### `zeno.exec` waits for its turn
 
 **What changed:** when a plugin already runs as many programs as it may, `zeno.exec` starts the next

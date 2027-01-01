@@ -82,26 +82,28 @@ impl Frame {
         for (index, (part, height)) in self.parts.iter().zip(heights).enumerate() {
             let cursor = self.cursor.filter(|cursor| cursor.part == index);
             let from = laid.rows.len();
-            let feet = part.foot.len().min(height);
+            let filters = usize::from(part.filter.is_some()).min(height);
+            let mut said = said_below(part.said.as_ref(), height - filters, size.cols, clusters);
             let mut place = |row: &Row, cursor: Option<Cursor>, at: usize| {
                 let Some(cursor) = cursor else { return line(row, size.cols, clusters) };
                 let (line, col) = line_with_cursor(row, cursor, size.cols, clusters);
                 laid.cursor = u16::try_from(at).ok().map(|at| (at, col));
                 line
             };
-            let body = height - feet;
+            let body = height - filters - said.len();
             let mut rows = match (&part.listed, part.rows.first()) {
                 (Some(listed), _) => list(part, listed, body, size.cols, clusters),
                 (None, Some(first)) if body > 0 => {
-                    let line = place(&first.row, cursor.filter(|cursor| !cursor.in_foot), from);
+                    let line = place(&first.row, cursor.filter(|cursor| !cursor.in_filter), from);
                     vec![LaidRow { selected: first.selected, ..line }]
                 }
                 (None, _) => Vec::new(),
             };
             rows.resize(body, LaidRow::default());
-            for (at, foot) in part.foot.iter().enumerate().skip(part.foot.len() - feet) {
-                let cursor = cursor.filter(|cursor| cursor.in_foot && at + 1 == part.foot.len());
-                let row = place(foot, cursor, from + rows.len());
+            rows.append(&mut said);
+            for filter in part.filter.iter().take(filters) {
+                let cursor = cursor.filter(|cursor| cursor.in_filter);
+                let row = place(filter, cursor, from + rows.len());
                 rows.push(row);
             }
             for row in &mut rows {
@@ -130,6 +132,18 @@ impl Frame {
     }
 }
 
+/// What a list says below its items, in a part of `height` rows without the one of its filter.
+pub(crate) fn said_below(
+    said: Option<&Row>,
+    height: usize,
+    cols: u16,
+    clusters: Clusters,
+) -> Vec<LaidRow> {
+    let mut rows = said.map_or_else(Vec::new, |said| wrapped(said, cols, clusters));
+    rows.truncate((height / 2).max(1).min(height));
+    rows
+}
+
 /// The rows of a list that show in `height`: from its first, or from as far down as it takes for
 /// the selected item to be whole.
 fn list(
@@ -145,12 +159,13 @@ fn list(
         if laid.len() >= height {
             break;
         }
-        let rows = if !listed.columns.is_empty() && row.item.is_some() {
-            vec![in_columns(&row.row, &listed.columns, cols, clusters)]
-        } else if listed.wrap {
+        // One that is of no item is what the list says, which is shown whole.
+        let rows = if listed.wrap || row.item.is_none() {
             wrapped(&row.row, cols, clusters)
-        } else {
+        } else if listed.columns.is_empty() {
             vec![line(&row.row, cols, clusters)]
+        } else {
+            vec![in_columns(&row.row, &listed.columns, cols, clusters)]
         };
         laid.extend(rows.into_iter().map(|laid| LaidRow {
             selected: row.selected,
@@ -163,7 +178,7 @@ fn list(
 }
 
 /// The first of `rows` to show for the selected one to fit in `height` with all that is above it.
-pub(crate) fn first_shown(
+fn first_shown(
     rows: &[FrameRow],
     wrap: bool,
     height: usize,
@@ -171,14 +186,29 @@ pub(crate) fn first_shown(
     clusters: Clusters,
 ) -> usize {
     let Some(selected) = rows.iter().position(|row| row.selected) else { return 0 };
-    let mut left = height;
-    let mut from = selected;
-    for (index, row) in rows[..=selected].iter().enumerate().rev() {
-        let takes = if wrap { wrapped(&row.row, cols, clusters).len() } else { 1 };
-        let Some(after) = left.checked_sub(takes) else { break };
-        (left, from) = (after, index);
+    if !wrap {
+        return (selected + 1).saturating_sub(height).min(selected);
     }
-    from
+    selected - fitting(rows[..selected].iter().rev(), &rows[selected], height, cols, clusters)
+}
+
+/// How many of the rows `others`, each wrapped, fit in `height` next to `first`, which shows
+/// whether or not it fits.
+pub(crate) fn fitting<'a>(
+    others: impl Iterator<Item = &'a FrameRow>,
+    first: &FrameRow,
+    height: usize,
+    cols: u16,
+    clusters: Clusters,
+) -> usize {
+    let takes = |row: &FrameRow| wrapped(&row.row, cols, clusters).len();
+    let mut left = height.saturating_sub(takes(first));
+    let fits = others.take_while(|row| {
+        let after = left.checked_sub(takes(row));
+        left = after.unwrap_or(0);
+        after.is_some()
+    });
+    fits.count()
 }
 
 /// The text of some spans, by the clusters it is drawn in.
@@ -306,11 +336,50 @@ fn placed_right(row: &Row, cols: u16, clusters: Clusters, placed: &mut Vec<Place
     cols.saturating_sub(takes + u16::from(takes > 0))
 }
 
+/// Puts the part of `row` that keeps to the left edge, and says where the text after it begins. It
+/// leaves that two cells, which the widest cluster takes.
+fn placed_left(row: &Row, room: u16, clusters: Clusters, placed: &mut Vec<Placed>) -> u16 {
+    let line = Line::new(&row.left, clusters);
+    line.place(0..line.end(0, room.saturating_sub(2)), 0, placed)
+}
+
+/// Puts a line in these cells, without what there is no room for.
+fn place_cut(line: &Line<'_>, cut: Cut, room: Range<u16>, placed: &mut Vec<Placed>) {
+    let all = line.cells.len();
+    let Some(kept) = (room.end - room.start).checked_sub(1) else { return };
+    let more = |col, next_to: usize| {
+        let span = &line.spans[line.cells[next_to.min(all - 1)].span];
+        Placed { col, cols: 1, span: Span { text: "…".into(), ..span.clone() } }
+    };
+    if line.cols(0..all) <= kept + 1 {
+        line.place(0..all, room.start, placed);
+        return;
+    }
+    match cut {
+        Cut::End => {
+            let to = line.end(0, kept);
+            let after = line.place(0..to, room.start, placed);
+            placed.push(more(after, to));
+        }
+        Cut::Start => {
+            let from = line.start(all, kept);
+            placed.push(more(room.start, from));
+            line.place(from..all, room.start + 1, placed);
+        }
+    }
+}
+
 fn line(row: &Row, cols: u16, clusters: Clusters) -> LaidRow {
     let (mut placed, mut right) = (Vec::new(), Vec::new());
-    let left = placed_right(row, cols, clusters, &mut right);
+    let room = placed_right(row, cols, clusters, &mut right);
+    let from = placed_left(row, room, clusters, &mut placed);
     let line = Line::new(&row.spans, clusters);
-    line.place(0..line.end(0, left), 0, &mut placed);
+    match row.cut {
+        Cut::End => {
+            line.place(0..line.end(0, room - from), from, &mut placed);
+        }
+        Cut::Start => place_cut(&line, Cut::Start, from..room, &mut placed),
+    }
     placed.append(&mut right);
     of(row, placed)
 }
@@ -328,25 +397,27 @@ fn line_with_cursor(row: &Row, cursor: Cursor, cols: u16, clusters: Clusters) ->
     (of(row, placed), col.min(cols.saturating_sub(1)))
 }
 
-/// A row on as many rows as it needs. Its right part is on the first.
-fn wrapped(row: &Row, cols: u16, clusters: Clusters) -> Vec<LaidRow> {
-    let mut right = Vec::new();
-    let mut room = placed_right(row, cols, clusters, &mut right);
+/// A row on as many rows as it needs, each beginning after its left part. That and its right part
+/// are on the first.
+pub fn wrapped(row: &Row, cols: u16, clusters: Clusters) -> Vec<LaidRow> {
+    let (mut placed, mut right) = (Vec::new(), Vec::new());
+    let first = placed_right(row, cols, clusters, &mut right);
+    let begin = placed_left(row, first, clusters, &mut placed);
+    let mut room = first - begin;
     let line = Line::new(&row.spans, clusters);
     let mut rows = Vec::new();
     let mut from = 0;
     loop {
-        let mut placed = Vec::new();
         // At least one, for a pane narrower than what it shows.
         let to = line.end(from, room).max(from + usize::from(room > 0));
         let to = to.min(line.cells.len());
-        line.place(from..to, 0, &mut placed);
+        line.place(from..to, begin, &mut placed);
         placed.append(&mut right);
-        rows.push(of(row, placed));
+        rows.push(of(row, std::mem::take(&mut placed)));
         if to >= line.cells.len() || (to == from && rows.len() > 1) {
             return rows;
         }
-        (from, room) = (to, cols);
+        (from, room) = (to, cols - begin);
     }
 }
 
@@ -354,29 +425,16 @@ fn wrapped(row: &Row, cols: u16, clusters: Clusters) -> Vec<LaidRow> {
 fn in_columns(row: &Row, columns: &[Column], cols: u16, clusters: Clusters) -> LaidRow {
     let (mut placed, mut right) = (Vec::new(), Vec::new());
     let left = placed_right(row, cols, clusters, &mut right);
-    for (index, room) in widths(columns, left) {
+    let begin = placed_left(row, left, clusters, &mut placed);
+    for (index, room) in widths(columns, left - begin) {
         let (column, Some(span)) = (&columns[index], row.spans.get(index)) else { continue };
         let line = Line::new(std::slice::from_ref(span), clusters);
-        let all = 0..line.cells.len();
-        let takes = line.cols(all.clone());
-        let (col, width) = (room.start, room.end - room.start);
-        if takes <= width {
-            let blank = if column.align == Align::Right { width - takes } else { 0 };
-            line.place(all, col + blank, &mut placed);
-            continue;
-        }
-        let Some(kept) = width.checked_sub(1) else { continue };
-        let more = |col| Placed { col, cols: 1, span: Span { text: "…".into(), ..span.clone() } };
-        match column.cut {
-            Cut::End => {
-                let after = line.place(0..line.end(0, kept), col, &mut placed);
-                placed.push(more(after));
-            }
-            Cut::Start => {
-                placed.push(more(col));
-                line.place(line.start(all.end, kept)..all.end, col + 1, &mut placed);
-            }
-        }
+        let blank = match column.align {
+            Align::Left => 0,
+            Align::Right => (room.end - room.start).saturating_sub(line.cols(0..line.cells.len())),
+        };
+        let room = begin + room.start + blank..begin + room.end;
+        place_cut(&line, column.cut, room, &mut placed);
     }
     placed.append(&mut right);
     of(row, placed)

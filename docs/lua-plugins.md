@@ -624,6 +624,7 @@ Since Lua API 0.14, a file in a plugin's `panes/` defines a type of pane (`docs/
 are there to be required. A person's own types go in the `panes/` beside `config.toml` and are named
 `user.<file>`. In `zeno.pane.new`, `view:open_pane` and `t.open_type` a dot in front stands for the plugin that asks:
 `type = ".viewer"` is `files.viewer` in the plugin `files`. A plugin with a type needs no `init.lua`.
+`zeno docs pane-type-guide` builds a file browser step by step, for somebody writing a first type.
 
 **A `.toml` in place of the `.lua` has a program power the type**, in any language (`zeno docs pane-programs`).
 Zeno reads what the type declares from that file and runs nothing to do so. A type has a file of one
@@ -654,6 +655,27 @@ panes on the person's own machine instead, for a type that needs a program insta
 for `view:open_pane`, `zeno.pane.new`, the API and `zeno pane new --type`. A helper opens on its parent's
 machine all the same.
 
+**`drop(view, files, target)` takes files that a person drops on the pane**, from the Finder or out of another pane.
+Each is a file, `{ daemon, path }`, on the machine it was dragged from. Nothing has been copied, so a type that wants a
+file somewhere else copies it:
+
+```lua
+drop = function(view, files, target)
+  local into = target and target.directory and target.file or view.fields.root
+  view:task("copy", function()
+    local copied = zeno.fs.copy(files, into)
+    if not copied.ok then view:fail(copied.error) end
+  end)
+end,
+```
+
+In a pane of rows `target` is the item under the pointer, as its source gives it, and nil anywhere else. In a shell it
+is always nil. `drop` is a handler, so it may not wait itself.
+
+A shell whose type has no `drop` gets the paths typed, as a shell of no type does, and a pane of rows without one takes
+no files. While a type with a `drop` is stopped, starting or behind with its input, a drop is refused and the person is
+told why. When no plugin provides the type any more, or its plugin is off, a shell gets the paths typed again.
+
 #### What a type does in its pane
 
 **Each pane whose type has code or fields has a Lua state of its own**, made when the pane opens and ended when
@@ -662,7 +684,7 @@ plugin's store and nothing else. `view` is the first argument of every function 
 
 | | |
 |---|---|
-| `view.fields` | What the pane saves, by the names and types that `fields` declares. Reading or setting another name raises. A value read from it is read-only, so a list is assigned whole. Setting nil puts the default back. |
+| `view.fields` | What the pane saves, by the names and types that `fields` declares. Reading or setting another name raises. A value read from it is read-only, so a list is assigned whole, and any function that takes a table takes it. Setting nil puts the default back. |
 | `view.scratch` | A table for anything that can be made again. |
 | `view.focus` | The id of the piece that has the keys. |
 | `view.pane`, `view.size` | The pane's id, and its `cols` and `rows`. |
@@ -830,9 +852,19 @@ so this example shows the size of each file only while the pane has 40 columns o
 
 **A row is a list of parts, and each part is a table with its text first**: `{ { "M ", fg = "yellow" }, { path } }`.
 A part takes `fg`, `bg`, `bold`, `dim`, `link` and `file`. A color is one of the theme's, such as `"red"` or
-`"bright_red"`, or a hex value. The row itself takes `file` and `link` for what all of it stands for, and `right`,
-a list of parts at the right edge. Any of these may be `false`, as in the example, and is then left out. A part of a row that is `nil` or `false` is empty, so the parts after it keep
-their columns.
+`"bright_red"`, or a hex value. The row itself takes `file` and `link` for what all of it stands for, and `left`
+and `right`, each a list of parts that stay at that edge. Any of these may be `false`, as in the example, and is then
+left out. A part of a row that is `nil` or `false` is empty, so the parts after it keep their columns.
+
+**A row too long for the pane loses its end.** With `cut = "start"` it loses its beginning instead and shows `…` there,
+which suits a path: `ui.line({ { path }, cut = "start" })`. In a list with `wrap = true` it goes on below, after the
+width of its `left`, so a line's number there has the text beside it and nothing under it:
+`{ left = { { "  12 ", dim = true } }, { line.text } }`.
+
+**A row with a `file` can be dragged by the mouse**: onto another pane, which takes it as it takes a file from the
+Finder, or to the Finder, which copies it from whatever machine it is on. The `file` has to be the row's own and not
+only a part's. On such a row a plain drag no longer selects text. A drag with a modifier held, such as Shift, still
+does, and so does one that starts with a second click.
 
 | Option of `ui.list` | |
 |---|---|
@@ -844,7 +876,7 @@ their columns.
 | `top` | The field with the key of the first item on screen. |
 | `follow` | The `bool` field that keeps the list at its end while it is true. |
 | `height` | How many rows it has. Lists without one share what is left. |
-| `wrap` | `true` wraps long rows. |
+| `wrap` | `true` wraps long rows, each under its own text when the row has a `left`. |
 | `columns` | Lines up the parts of the rows, one to a column: `{ { width = 6 }, { min = 20 }, { width = 12, drop = 1 } }`. A column takes `width` or `min`, and `drop`, `align` and `cut` (`docs/pane-types.md`, section 5.1). Rows with columns do not wrap. |
 | `empty` | What an empty list says. |
 
@@ -1111,8 +1143,9 @@ Since Lua API 0.14, `cwd` may be a file, `{ daemon, path }`, such as a field of 
 `zeno.fs.file(path)` makes. The program then runs on that file's machine, in that directory, with the environment
 of a login shell there: it gets the `env` you pass and nothing else of this machine. `ZENO_PANE` is not set,
 because the pane is not there. Its failure may have the reason `unreachable`, when it was never sent, or
-`unknown`, when the connection was lost and it may have run. Zeno never sends a program twice. Such a program
-takes none of the eight places.
+`unknown`, when the connection was lost and it may have run. It is `peer_too_old` when the Zeno there is older
+than protocol 1.32, and `too_large` when the arguments and the environment pass 2 MiB. Zeno never sends a program
+twice. Such a program takes none of the eight places.
 
 The timeout kills the process group. Disabling, unloading or reloading a plugin, or handing its
 daemon to a successor, sends TERM to its active groups, then KILL after two seconds. The daemon

@@ -78,6 +78,7 @@ use zeno_core::fields;
 use zeno_daemon_proto::version::FLOATING_PANES;
 use zeno_daemon_proto::{self as proto, making};
 
+use crate::pane_program::PanePrograms;
 use crate::restart::Restarting;
 use proto::event::Event as Payload;
 use proto::request::Service;
@@ -177,6 +178,8 @@ pub(crate) struct Shared {
     pub(crate) machine_links: crate::machine_links::MachineLinks,
     pub(crate) copies: crate::copies::Copies,
     pub(crate) work: crate::work::Work,
+    /// The programs that power panes.
+    pub(crate) pane_programs: Arc<PanePrograms>,
     /// The manifests panes are detected by, which the doorbell reads a prompt with too.
     pub(crate) detecting: Arc<Detecting>,
     /// Told when the daemon should exit, and why.
@@ -234,6 +237,7 @@ impl Shared {
             }
             persister.start(shared.clone());
             let work = crate::work::Work::new(shared.clone());
+            let pane_programs = PanePrograms::new(shared.clone());
             let shared = shared.clone();
             let ended: Ended = Arc::new(move |serial, status| {
                 if let Some(shared) = shared.upgrade() {
@@ -276,6 +280,7 @@ impl Shared {
                 machine_links: crate::machine_links::MachineLinks::beside(&socket.path),
                 copies: crate::copies::Copies::default(),
                 work,
+                pane_programs: Arc::clone(&pane_programs),
                 detecting: Arc::clone(&detecting),
                 session: Counted::new(Session {
                     instance,
@@ -284,7 +289,7 @@ impl Shared {
                     panes: Vec::new(),
                     settings,
                     warned_missing_shell: Arc::default(),
-                    types: Types::builtin(),
+                    types: Types::new(Arc::clone(&pane_programs)),
                     views_stopped: false,
                     predecessor_sends_keys: false,
                     settled,
@@ -1153,7 +1158,9 @@ impl Session {
             | P::ParentClosed(_)
             | P::Delegate(_)
             | P::RevokeDelegation(_)
-            | P::FindInList(_) => Reply::unsupported(),
+            | P::FindInList(_)
+            | P::FileAt(_)
+            | P::DropFiles(_) => Reply::unsupported(),
         };
         Handled::Reply(reply)
     }
@@ -1246,6 +1253,10 @@ impl Session {
             self.api.end_all(zeno_api::ended::Reason::Stopping);
         }
         self.stopping = true;
+        // The next daemon starts these types again with the fields they have now.
+        for view in self.panes.iter().filter_map(|pane| pane.view.as_ref()) {
+            view.pause();
+        }
         while let Some(tab) = self.tabs.first() {
             let name = tab.name.clone();
             self.close_tab(&name);

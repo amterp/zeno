@@ -139,6 +139,10 @@ An SSH drop copies at most 1 GiB of file contents across all items, over the con
 refuses the whole drop. What you type during the copy arrives after the paths. Escape or Ctrl+C
 cancels the copy. The remote daemon deletes drops older than seven days.
 
+A pane whose type takes files gets them instead of their paths, each still on its own machine, and the
+type decides what to do. The file browser copies them into the folder under the pointer, or else into the
+one it shows. A name that is taken gets a number. Other panes that draw rows take no files.
+
 Every copy that lasts over a second shows at the foot of the agent list, or in the window's bottom left
 corner while the list is hidden: those between machines, and those a pane's code makes within one. The row has the file's name, the machine, how
 far the copy is, and a button that cancels it. It says `stalled` when nothing has moved for a while.
@@ -151,6 +155,9 @@ out of the pane. Dropped on another pane, it is treated as a file from the Finde
 typed, after a copy to that pane's machine if it is on another one. Dropped on a Finder window or
 the desktop, it is copied there from any machine, and a name that is taken gets a number. A drag
 copies and never moves. Without Cmd a drag still selects text, and Cmd-click still opens the link.
+
+In a pane that draws rows, such as the file browser, drag the row of a file without Cmd. Hold Shift, or
+start with a double click, to select text there instead.
 
 Pressing on a link that is part of the selection drags every file whose link is selected and on
 screen. A press on a link outside the selection drags that file alone.

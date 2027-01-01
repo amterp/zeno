@@ -2050,6 +2050,7 @@ impl Instance {
             }
         }
         self.settle();
+        self.take_kept_inputs();
     }
 
     fn run_ticker(&mut self, id: u64) {

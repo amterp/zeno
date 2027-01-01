@@ -1821,8 +1821,8 @@ is written to neither the run log nor telemetry.
 
 Every pane has a type: a name, and the source the name came from. A type picks what the pane holds
 and may add code (`docs/pane-types.md`). A shell has the type `terminal`, a document or web page
-`canvas`, and a group's messages `conversation`. These three are built in and have no code. No type
-that a person can open holds rows yet.
+`canvas`, and a group's messages `conversation`. These three are built in and have no code. The `files`
+plugin has two types that hold rows, a file browser and a file viewer.
 
 The daemon owns a pane's arguments, saved fields and focus. The type's code runs on a thread of its
 own (`crates/zeno-daemon/src/pane_view.rs`). The daemon queues what happened for it: the pane
@@ -1831,11 +1831,20 @@ likes, with everything the pane should now hold, and nothing in the daemon waits
 of the code has a number, and the daemon drops what an earlier start sends, so code that never
 returns can be left behind.
 
-When the code is missing or fails, the pane keeps its rows and its fields, and says why: on its
-bottom row when it holds rows, and in its header when it holds anything else. The code can put a
+When the code is missing or fails, the pane keeps its rows and its fields, and says why: at its
+bottom when it holds rows, and in its header when it holds anything else. The code can put a
 notice of its own in the same place, which goes at the next key. A pane remembers its type's source
 as well as its name. A type of the same name from another source does not run for it, since that
 code would not know the fields.
+
+The code is Lua, or a program of the person's own in any language (`docs/cli/pane-programs.md`). The
+daemon starts one process for each open pane and the two write JSON lines to each other.
+`crates/zeno-pane-program` turns what happened into messages and the program's lines into what the
+pane should hold. It has no process, thread or clock, so its tests need none.
+`crates/zeno-daemon/src/pane_program/` runs the process and does what it asks for, such as a command
+or a file on another machine. Code in Lua and a program answer with the same `Update`, so the rest of
+the daemon cannot tell them apart. The daemon reads the program's stdout whether or not the program
+reads its stdin, so neither can block the other.
 
 A pane that holds rows has libghostty's screen and a bridge, as a terminal does, and no PTY. The
 daemon draws the rows on the alternate screen, cuts each to the pane's width, and sends only those

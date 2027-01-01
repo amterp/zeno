@@ -16,6 +16,12 @@ local function paths(pane)
   return { fields.root.path, fields.selected and fields.selected.path }
 end
 
+local function names(pane)
+  local names = {}
+  for _, row in ipairs(t.rows(pane)) do names[#names + 1] = row.text end
+  return names
+end
+
 local function shown()
   local files = {}
   for _, call in ipairs(t.latest_calls()) do
@@ -47,6 +53,36 @@ t.case("h stays at the top directory", function()
   t.eq(t.view(pane).notice, nil)
 end)
 
+t.case("a file dropped on a directory goes into it, and one dropped elsewhere into the one shown", function()
+  local pane = open()
+  t.file_fixture({ daemon = "laptop", path = "/home/new.txt" }, "new\n")
+  local new = { { daemon = "laptop", path = "/home/new.txt" } }
+  t.drop(pane, new, { row = 2 })
+  t.drop(pane, new, { row = 3 })
+  t.drop(pane, new)
+  reveal(pane, "/work/new 2.txt")
+  t.eq(paths(pane), { "/work", "/work/new 2.txt" })
+  reveal(pane, "/work/src/new.txt")
+  t.eq(paths(pane), { "/work/src", "/work/src/new.txt" })
+end)
+
+t.case("a file that is dropped in the directory it is in stays one file", function()
+  local pane = open()
+  t.drop(pane, { file("/work/a.txt"), file("/work/b.txt") }, { row = 4 })
+  t.eq(reveal(pane, "/work/a 2.txt").ended, "refused")
+  t.drop(pane, { file("/work/a.txt") }, { row = 2 })
+  reveal(pane, "/work/src/a.txt")
+  t.eq(paths(pane)[1], "/work/src")
+end)
+
+t.case("a test may drop a file of this machine by its path alone", function()
+  t.file_fixture("/work/a.txt", "here\n")
+  local root = { daemon = "local", path = "/work" }
+  local pane = t.open_type(".browser", { args = { root = root } })
+  t.drop(pane, { "/work/./a.txt" })
+  t.eq(names(pane), { "/work", "a.txt" })
+end)
+
 t.case("Return opens a viewer beside the browser, which then follows the selection", function()
   local pane = open()
   reveal(pane, "/work/a.txt")
@@ -66,6 +102,8 @@ t.case("Return opens a viewer beside the browser, which then follows the selecti
   t.key(pane, "enter")
   t.eq(t.view(pane).fields.viewer, viewer)
   t.expect_no_intent()
+  local calls = t.latest_calls()
+  t.eq(calls[#calls].args.anyway, true)
 end)
 
 t.case("a directory named without its kind is gone into and never shown", function()
@@ -98,4 +136,25 @@ t.case("the action opens a browser in the directory of its pane", function()
   local otter = t.pane{ callsign = "otter", directory = "/work" }
   t.run_action("open", {}, { pane = otter.id })
   t.expect_intent{ intent = "new", placement = { beside = otter.id, split = "right" } }
+end)
+
+t.case("j and Return open what is selected, and the rows say where it is", function()
+  local pane = open()
+  t.key(pane, "j")
+  t.key(pane, "enter")
+  t.eq(t.view(pane).events[1].value.file.path, "/work/a.txt")
+  local rows = t.rows(pane)
+  t.eq({ rows[1].text, rows[2].text, rows[3].text, rows[4].text }, { "/work", "src", "a.txt", "b.txt" })
+  t.eq({ rows[2].parts[1].fg, rows[3].selected, rows[3].file.path }, { "blue", true, "/work/a.txt" })
+end)
+
+t.case("a filter is left behind with its directory", function()
+  local pane = open()
+  t.key(pane, "/")
+  t.type_text(pane, "sr")
+  t.key(pane, "enter")
+  t.eq(t.view(pane).fields.filter, "sr")
+  t.key(pane, "enter")
+  t.eq(paths(pane), { "/work/src", "/work/src/main.rs" })
+  t.eq(t.view(pane).fields.filter, "")
 end)

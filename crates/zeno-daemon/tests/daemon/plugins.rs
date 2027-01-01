@@ -424,7 +424,7 @@ fn intents_submitted_while_a_handoff_exports_are_carried_out_once_it_fails() {
 
 /// A data directory of its own with no plugins in it: the default data ships the built-in ones.
 /// The records the daemon's log file holds about `name`, at `level` or above, the newest `last`.
-fn plugin_log(control: &mut Control, name: &str, level: &str, last: u32) -> Vec<String> {
+pub(crate) fn plugin_log(control: &mut Control, name: &str, level: &str, last: u32) -> Vec<String> {
     let read = ReadPluginLog { name: name.to_string(), level: level.to_string(), last };
     match expect(control, session(S::ReadPluginLog(read)), proto::Outcome::Done).answer.detail {
         Some(proto::answer::Detail::PluginLog(log)) => log.lines,

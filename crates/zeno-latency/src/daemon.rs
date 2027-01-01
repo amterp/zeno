@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use prost::Message;
+use sha2::{Digest, Sha256};
 use zeno_daemon_proto::connection;
 use zeno_daemon_proto::request::Service;
 use zeno_daemon_proto::{
@@ -20,6 +21,9 @@ use crate::glyph;
 /// The grid every measured pane has.
 pub(crate) const GRID: proto::Grid =
     proto::Grid { cols: 80, rows: 24, width_px: 800, height_px: 480 };
+
+/// How long the daemon may take to read a type it was sent, and a pane of it to draw.
+const TYPE_START_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) struct Daemon {
     /// Held so the daemon lives as long as the run, when this run started it.
@@ -93,7 +97,56 @@ impl Daemon {
         })
     }
 
+    /// Sends the type `name`, as `panes/<name>.lua` of a person's own, waits until it is there, and gives
+    /// what a pane of it asks for.
+    pub(crate) fn push_type(&mut self, name: &str, source: &str) -> String {
+        let file = |path: String, content: &str| session_request::PluginFile {
+            path,
+            content: content.as_bytes().to_vec(),
+            sha256: Sha256::digest(content.as_bytes()).to_vec(),
+        };
+        let plugin = session_request::PushedPlugin {
+            source: proto::PluginSourceKind::User.into(),
+            name: "user".to_string(),
+            files: vec![
+                file("init.lua".to_string(), ""),
+                file(format!("panes/{name}.lua"), source),
+            ],
+            ..Default::default()
+        };
+        let set = session_request::Request::SetPlugins(session_request::SetPlugins {
+            plugins: vec![plugin],
+            pushed_by: "zeno-latency".to_string(),
+            ..Default::default()
+        });
+        let asked =
+            self.control.ask(Service::Session(proto::SessionRequest { request: Some(set) }));
+        assert_eq!(asked.outcome(), proto::Outcome::Done, "a type: {}", asked.answer.reason);
+        let typed = format!("user.{name}");
+        // The daemon reads the types of what it was sent after it has answered.
+        let deadline = Instant::now() + TYPE_START_TIMEOUT;
+        loop {
+            let create = pane_request::Create {
+                r#type: Some(typed.clone()),
+                ..pane_request::Create::default()
+            };
+            match self.try_make(create) {
+                Ok(pane) => {
+                    self.close(&pane);
+                    return typed;
+                }
+                Err(refused) => assert!(Instant::now() < deadline, "{refused}"),
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn make(&mut self, create: pane_request::Create) -> String {
+        self.try_make(create).unwrap_or_else(|refused| panic!("making a pane: {refused}"))
+    }
+
+    /// Makes a pane, or says why the daemon refused to.
+    fn try_make(&mut self, create: pane_request::Create) -> Result<String, String> {
         self.made += 1;
         let (pane, tab) =
             (format!("{}p{}", self.prefix, self.made), format!("{}t{}", self.prefix, self.made));
@@ -113,8 +166,10 @@ impl Daemon {
         let asked = self.control.ask(Service::Pane(proto::PaneRequest {
             request: Some(pane_request::Request::Create(create)),
         }));
-        assert_eq!(asked.outcome(), proto::Outcome::Done, "making a pane: {}", asked.answer.reason);
-        pane
+        match asked.outcome() {
+            proto::Outcome::Done => Ok(pane),
+            _ => Err(asked.answer.reason),
+        }
     }
 
     pub(crate) fn close(&mut self, pane: &str) {
@@ -170,6 +225,19 @@ impl Daemon {
         let total = self.read(pane, 0, 1, 0).total_rows;
         let first = total.saturating_sub(u64::from(GRID.rows));
         self.read(pane, first, GRID.rows, 0).text.lines().map(str::to_string).collect()
+    }
+
+    /// Waits for a pane whose type may still be starting.
+    pub(crate) fn wait_until_it_shows(&mut self, pane: &str, text: &str) {
+        let deadline = Instant::now() + TYPE_START_TIMEOUT;
+        loop {
+            let screen = self.screen(pane).join("\n");
+            if screen.contains(text) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "no {text:?} in {pane}:\n{screen}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// `pane`'s last `rows` rows that hold anything, as `zeno pane read --rows` asks for them.

@@ -74,7 +74,7 @@ pub(crate) fn headless(
     } else {
         None
     };
-    let plugins = pushing::set_plugins(&code, &config.panes.plugin_settings);
+    let plugins_for = |remote| pushing::set_plugins(&code, &config.panes.plugin_settings, remote);
     let read_at = read_at(&code, dir, home.as_deref());
     let mut reloaded = Vec::new();
     let mut refused = Vec::new();
@@ -99,7 +99,15 @@ pub(crate) fn headless(
         let may_start = daemon::MayStart { environment, json };
         let (stream, welcome) =
             daemon::connect_or_start(&socket, ConnectionKind::Control, may_start)?;
-        push_at(stream, &socket, &welcome, &plugins, schedules.as_ref(), local_name, false)
+        push_at(
+            stream,
+            &socket,
+            &welcome,
+            &plugins_for(false),
+            schedules.as_ref(),
+            local_name,
+            false,
+        )
     });
     match local_result {
         Ok(reports) => {
@@ -111,6 +119,7 @@ pub(crate) fn headless(
     }
 
     if all {
+        let plugins = plugins_for(true);
         for daemon in &config.daemons {
             let Endpoint::Ssh { host, options, socket_path } = &daemon.endpoint else {
                 continue;

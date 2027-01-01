@@ -111,6 +111,9 @@ public struct Roster: Equatable {
     /// What its type calls it, empty when it gives it no title.
     public let typeTitle: String
 
+    /// Whether files dropped on it are for its type.
+    public let takesDrops: Bool
+
     public init(
       key: PaneKey, place: Int = 0, tabPress: Int = 0, press: Int = 0, label: String,
       subtitle: String = "", givenName: String = "", onScreen: Bool, compactable: Bool = false,
@@ -122,7 +125,7 @@ public struct Roster: Equatable {
       conversationBody: ConversationGroup? = nil, isRows: Bool = false, color: String = "",
       floatingMinimized: Bool? = nil, zoomSelected: Bool = false, showInSidebar: Bool = true,
       hasTypeKeys: Bool = false, typeNotice: TypeNotice? = nil, typeRestarts: Bool = false,
-      typeTitle: String = ""
+      typeTitle: String = "", takesDrops: Bool = false
     ) {
       self.key = key
       self.place = place
@@ -156,6 +159,7 @@ public struct Roster: Equatable {
       self.typeNotice = typeNotice
       self.typeRestarts = typeRestarts
       self.typeTitle = typeTitle
+      self.takesDrops = takesDrops
     }
   }
 

@@ -89,10 +89,19 @@
           "items": {"$ref": "#/$defs/Span"},
           "description": "From the left. In a list with `columns`, one for each column."
         },
+        "left": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/Span"},
+          "description": "Kept at the left edge. What goes on below, in a list with `wrap`, begins after it."
+        },
         "right": {
           "type": "array",
           "items": {"$ref": "#/$defs/Span"},
           "description": "Kept at the right edge. What is on the left is cut to make room for it."
+        },
+        "cut": {
+          "enum": ["end", "start"],
+          "description": "Which end of `spans` too long for the row is lost. `start` suits a path. In a list with `columns`, each column has its own."
         },
         "file": {
           "description": "The file the row stands for, for a drag or a click on any of it.",
@@ -210,6 +219,7 @@
             "columns": {
               "type": "array",
               "items": {"$ref": "#/$defs/Column"},
+              "maxItems": 64,
               "description": "Lines the rows up."
             },
             "empty": {"type": "string", "description": "Shown when there is no item."}
@@ -368,7 +378,7 @@
               "$ref": "#/$defs/Fields"
             },
             "focus": {"description": "The piece that had the keys.", "$ref": "#/$defs/PieceId"},
-            "size": {"description": "Only in a pane of rows.", "$ref": "#/$defs/Size"},
+            "size": {"description": "Always there in a pane of rows, and in a shell once Zeno knows it.", "$ref": "#/$defs/Size"},
             "on_screen": {"type": "boolean", "description": "Whether some window shows the pane."}
           },
           "required": [
@@ -551,19 +561,18 @@
             "lines": {
               "type": "array",
               "items": {"type": "string"},
-              "description": "Without their line breaks."
+              "description": "Without their line breaks. Bytes that are not UTF-8 are replaced."
             },
-            "dropped": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "How many lines were left out before these."
+            "truncated": {
+              "type": "boolean",
+              "description": "A line among these was longer than 64 KiB, and its end is missing."
             }
           },
           "required": ["type", "seq", "id", "stream", "lines"]
         },
         {
           "type": "object",
-          "description": "A list that `open_list` or `open_lines` opened has other items.",
+          "description": "The items that the last `read_list` for the screen gave are others now. Read them again.",
           "properties": {
             "type": {"const": "list_changed"},
             "seq": {"$ref": "#/$defs/Seq"},
@@ -796,7 +805,7 @@
               "description": "The program and its arguments."
             },
             "cwd": {
-              "description": "The directory to run in. A file runs the command on that file's machine. A string is a path on the pane's machine, which is also where it runs without one.",
+              "description": "The directory to run in. A file runs the command on that file's machine. A string is a path on the pane's machine that begins with `/` or `~/`. Without one it runs in the home directory there.",
               "anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/$defs/File"}]
             },
             "env": {
@@ -808,12 +817,14 @@
             "timeout_ms": {
               "type": "integer",
               "minimum": 1,
-              "description": "It is ended after this long."
+              "maximum": 300000,
+              "description": "It is ended after this long. 30,000 when left out."
             },
             "max_output_bytes": {
               "type": "integer",
               "minimum": 0,
-              "description": "Output past this is dropped, for each stream."
+              "maximum": 4194304,
+              "description": "Output past this is dropped, for each stream. 1,048,576 when left out."
             }
           },
           "required": ["type", "id", "argv"]
@@ -831,7 +842,7 @@
               "description": "The program and its arguments."
             },
             "cwd": {
-              "description": "The directory to run in. A file runs the command on that file's machine. A string is a path on the pane's machine, which is also where it runs without one.",
+              "description": "The directory to run in. A file runs the command on that file's machine. A string is a path on the pane's machine that begins with `/` or `~/`. Without one it runs in the home directory there.",
               "anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/$defs/File"}]
             },
             "env": {
@@ -856,7 +867,8 @@
             "max_bytes": {
               "type": "integer",
               "minimum": 0,
-              "description": "A larger file is refused."
+              "maximum": 4194304,
+              "description": "A larger file is refused. 4,194,304 when left out."
             }
           },
           "required": ["type", "id", "file"]
@@ -892,6 +904,17 @@
         },
         {
           "type": "object",
+          "description": "Copies files and folders into a directory, each from and to any machine. The result has `files`, where each is now. After a failure it has those that arrived.",
+          "properties": {
+            "type": {"const": "copy"},
+            "id": {"$ref": "#/$defs/RequestId"},
+            "files": {"type": "array", "items": {"$ref": "#/$defs/File"}, "minItems": 1},
+            "directory": {"$ref": "#/$defs/File"}
+          },
+          "required": ["type", "id", "files", "directory"]
+        },
+        {
+          "type": "object",
           "description": "Has Zeno read a directory, and keep it up to date where it can. The answer says that it began, and `list_changed` that there is more.",
           "properties": {
             "type": {"const": "open_list"},
@@ -913,14 +936,20 @@
         },
         {
           "type": "object",
-          "description": "Reads items of a list that Zeno opened. The result has the parts of a `page`, with items as Lua sees them.",
+          "description": "Reads items of a list that Zeno opened. The result has the parts of a `page`, with items as Lua sees them. Takes the parts of an `ask` as they are.",
           "properties": {
             "type": {"const": "read_list"},
             "id": {"$ref": "#/$defs/RequestId"},
             "list": {"description": "The `id` that opened it.", "$ref": "#/$defs/RequestId"},
             "filter": {"type": "string", "description": "What the items must hold."},
+            "find": {"type": "string", "description": "What they must hold as well."},
             "from": {"$ref": "#/$defs/From"},
-            "count": {"type": "integer", "minimum": 1, "maximum": 512}
+            "count": {"type": "integer", "minimum": 1, "maximum": 512},
+            "screen": {
+              "type": "boolean",
+              "description": "`false` for a read that is not for the screen. `list_changed` is about the last one that is."
+            },
+            "reload": {"type": "boolean", "description": "Look at the directory or the file again."}
           },
           "required": ["type", "id", "list", "from", "count"]
         },

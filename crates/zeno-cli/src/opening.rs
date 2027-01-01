@@ -136,6 +136,9 @@ fn ask_a_running_app(
         if !ours && !window.install.is_empty() {
             continue;
         }
+        if !dial::shows_the_daemon(&socket, &window, environment) {
+            continue;
+        }
         if let Some(name) = name
             && before.contains(name)
         {
@@ -215,8 +218,10 @@ fn awaited(
 /// An app the caller can reach, if one of this install is already running.
 pub(crate) fn live_socket(environment: &BTreeMap<String, String>) -> Option<String> {
     apps(environment).into_iter().find(|socket| {
-        windows_open(socket, environment)
-            .is_ok_and(|(_, _, window)| window.install == install::INSTALL)
+        windows_open(socket, environment).is_ok_and(|(_, _, window)| {
+            window.install == install::INSTALL
+                && dial::shows_the_daemon(socket, &window, environment)
+        })
     })
 }
 

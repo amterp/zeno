@@ -22,7 +22,7 @@ use zeno_core::file_ref::FileRef;
 use zeno_daemon_proto::work_request::{ReadFile, Request, StatFile};
 use zeno_daemon_proto::{WorkAnswer, WorkRequest, work_answer, work_request};
 use zeno_lua::crew::StateId;
-use zeno_lua::host::{FileStat, IoFailure, WriteFile};
+use zeno_lua::host::{FileAnswer, FileCall, FileStat, IoFailure, WriteFile};
 
 use crate::clock;
 use crate::plugins::files;
@@ -220,6 +220,30 @@ impl Work {
             },
             done,
         )
+    }
+
+    pub(crate) fn file_call(
+        &self,
+        run: &Run,
+        call: FileCall,
+        done: impl FnOnce(Result<FileAnswer, IoFailure>) + Send + 'static,
+    ) -> Ticket {
+        match call {
+            FileCall::Read { file, max_bytes } => {
+                let done = move |read: Result<_, _>| done(read.map(FileAnswer::Read));
+                self.read(run, &file, max_bytes, Box::new(done))
+            }
+            FileCall::Write { file, content, options } => {
+                let bytes = content.len();
+                let done =
+                    move |wrote: Result<(), _>| done(wrote.map(|()| FileAnswer::Written(bytes)));
+                self.write(run, &file, content, options, Box::new(done))
+            }
+            FileCall::Stat { file } => {
+                let done = move |stat: Result<_, _>| done(stat.map(FileAnswer::Stat));
+                self.stat(run, &file, Box::new(done))
+            }
+        }
     }
 
     /// Cancels everything started for `run` and refuses whatever is still asked for it. Never

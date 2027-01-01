@@ -13,11 +13,20 @@ use zeno_rows::{
 };
 
 use crate::read::{At, Parts, Unknown, any, cells, count, flag, many, map, seq, text, whole, word};
+use crate::request::{self, Asker, Request};
+
+/// Each is measured for every row on screen.
+const MOST_COLUMNS: usize = 64;
 
 #[derive(Debug)]
 pub(crate) enum FromProgram {
     Update(Box<Update>),
     Page(PageOf),
+    Request(Request),
+    /// Ends the request with this id.
+    Cancel {
+        id: u64,
+    },
     Close,
 }
 
@@ -107,7 +116,11 @@ pub(crate) struct Answer {
 }
 
 /// Reads a line. None for a message that Zeno does not know, which `unknown` has then.
-pub(crate) fn read(line: &[u8], unknown: &Unknown) -> Result<Option<FromProgram>, String> {
+pub(crate) fn read(
+    line: &[u8],
+    unknown: &Unknown,
+    asker: &Asker,
+) -> Result<Option<FromProgram>, String> {
     let value = serde_json::from_slice(line)
         .map_err(|wrong| format!("a line from the program is not JSON: {wrong}"))?;
     let at = At::Message(unknown);
@@ -123,9 +136,17 @@ pub(crate) fn read(line: &[u8], unknown: &Unknown) -> Result<Option<FromProgram>
             parts.end();
             FromProgram::Close
         }
+        "cancel" => {
+            let id = parts.must("id", whole)?;
+            parts.end();
+            FromProgram::Cancel { id }
+        }
         _ => {
-            unknown.note(format!("the message `{kind}`"));
-            return Ok(None);
+            let Some(request) = request::read(&kind, parts, asker) else {
+                unknown.note(format!("the message `{kind}`"));
+                return Ok(None);
+            };
+            FromProgram::Request(request?)
         }
     };
     Ok(Some(message))
@@ -237,15 +258,22 @@ fn list(parts: &mut Parts<'_>) -> Result<DrawnList, String> {
         follow: parts.may("follow", text)?,
         height: parts.may("height", cells)?,
         wrap: parts.may("wrap", flag)?.unwrap_or_default(),
-        columns: parts.may("columns", many(column))?.unwrap_or_default(),
+        columns: parts.may("columns", columns)?.unwrap_or_default(),
         empty: parts.may("empty", text)?,
     })
+}
+
+fn columns(at: &At<'_>, value: Json) -> Result<Vec<Column>, String> {
+    let columns = many(column)(at, value)?;
+    if columns.len() > MOST_COLUMNS {
+        return Err(format!("`{at}` has {}, and the most is {MOST_COLUMNS}", columns.len()));
+    }
+    Ok(columns)
 }
 
 fn column(at: &At<'_>, value: Json) -> Result<Column, String> {
     let mut parts = Parts::of(at, value)?;
     let align = word(&[("left", Align::Left), ("right", Align::Right)]);
-    let cut = word(&[("end", Cut::End), ("start", Cut::Start)]);
     let column = Column {
         width: parts.may("width", cells)?,
         min: parts.may("min", cells)?.unwrap_or_default(),
@@ -257,11 +285,17 @@ fn column(at: &At<'_>, value: Json) -> Result<Column, String> {
     Ok(column)
 }
 
+fn cut(at: &At<'_>, value: Json) -> Result<Cut, String> {
+    word(&[("end", Cut::End), ("start", Cut::Start)])(at, value)
+}
+
 fn row(at: &At<'_>, value: Json) -> Result<Row, String> {
     let mut parts = Parts::of(at, value)?;
     let row = Row {
         spans: parts.must("spans", many(span))?,
+        left: parts.may("left", many(span))?.unwrap_or_default(),
         right: parts.may("right", many(span))?.unwrap_or_default(),
+        cut: parts.may("cut", cut)?.unwrap_or_default(),
         file: parts.may("file", file)?,
         link: parts.may("link", text)?,
     };
@@ -320,7 +354,7 @@ pub(crate) fn file(at: &At<'_>, value: Json) -> Result<FileRef, String> {
     Ok(file)
 }
 
-fn key(at: &At<'_>, value: Json) -> Result<Key, String> {
+pub(crate) fn key(at: &At<'_>, value: Json) -> Result<Key, String> {
     match value {
         Json::Object(_) => file(at, value).map(Key::File),
         other => Key::from_json(&other)

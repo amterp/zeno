@@ -3,7 +3,7 @@
 //! `config.toml`, and the `init.lua` and `panes/` beside it, which are the `user` plugin. A daemon
 //! reads no file of the app's machine, so the app reads them and sends their bytes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -32,7 +32,10 @@ pub struct Plugin {
     /// For a package plugin, what `[packages.<name>] replaces` lists: without its name there,
     /// it does not take the place of a built-in plugin, nor its commands those of one.
     pub replaces: Vec<String>,
-    /// Each file by its path inside the plugin, with `/` between parts.
+    /// Where it was read, on this machine.
+    pub directory: PathBuf,
+    /// Each file by its path inside the plugin, with `/` between parts. Not the programs that its
+    /// pane types run from there, which run on this machine only.
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
@@ -129,6 +132,7 @@ impl PluginCode {
             package: None,
             repository: None,
             replaces: Vec::new(),
+            directory: directory.to_path_buf(),
             files,
         });
     }
@@ -159,7 +163,7 @@ impl PluginCode {
     fn read_plugin(&mut self, directory: &Path, source: Source, package: Option<String>) {
         let name = directory.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let mut files = BTreeMap::new();
-        match read_tree(directory, directory, &mut files) {
+        match read_tree(directory, directory, &programs_of(directory), &mut files) {
             Ok(()) => {
                 self.plugins.push(Plugin {
                     source,
@@ -167,6 +171,7 @@ impl PluginCode {
                     package,
                     repository: None,
                     replaces: Vec::new(),
+                    directory: directory.to_path_buf(),
                     files,
                 });
             }
@@ -260,11 +265,30 @@ fn files_in(directory: &Path, endings: &[&str]) -> (Vec<PathBuf>, Option<std::io
     (found, unlisted)
 }
 
-/// Every file under `directory`, by its path from `root`. Hidden files and directories, an
-/// editor's swap file among them, are left out.
+/// The programs inside the plugin in `directory` that its pane types run, each by its one real path,
+/// however the type spells it.
+fn programs_of(directory: &Path) -> BTreeSet<PathBuf> {
+    let Ok(types) = std::fs::read_dir(directory.join("panes")) else { return BTreeSet::new() };
+    let program = |path: PathBuf| {
+        let read: toml::Table = std::fs::read_to_string(path).ok()?.parse().ok()?;
+        let beside = read.get("command")?.as_array()?.first()?.as_str()?.strip_prefix("./")?;
+        std::fs::canonicalize(directory.join(beside)).ok()
+    };
+    types
+        .flatten()
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ending| ending == "toml"))
+        .filter_map(program)
+        .collect()
+}
+
+/// Every file under `directory` but the `programs`, by its path from `root`. Hidden files and
+/// directories, an editor's swap file among them, are left out too.
 fn read_tree(
     root: &Path,
     directory: &Path,
+    programs: &BTreeSet<PathBuf>,
     files: &mut BTreeMap<String, Vec<u8>>,
 ) -> std::io::Result<()> {
     for entry in std::fs::read_dir(directory)? {
@@ -274,8 +298,13 @@ fn read_tree(
         }
         let path = entry.path();
         if entry.file_type()?.is_dir() {
-            read_tree(root, &path, files)?;
+            read_tree(root, &path, programs, files)?;
         } else {
+            let is_program = !programs.is_empty()
+                && std::fs::canonicalize(&path).is_ok_and(|path| programs.contains(&path));
+            if is_program {
+                continue;
+            }
             let relative = path.strip_prefix(root).unwrap_or(&path);
             let parts: Vec<String> = relative
                 .components()
@@ -339,6 +368,43 @@ mod tests {
             "only the .lua directly beside it, not hidden"
         );
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// A program runs where the plugin's directory is, and other machines have no use for its bytes.
+    #[test]
+    fn the_program_of_a_pane_type_stays_on_this_machine() {
+        let directory =
+            std::env::temp_dir().join(format!("zeno-code-program-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let shop = directory.join("plugins/shop");
+        std::fs::create_dir_all(shop.join("panes")).unwrap();
+        std::fs::create_dir_all(shop.join("bin")).unwrap();
+        for (path, text) in [
+            ("plugin.toml", "name = 'shop'"),
+            ("panes/fruit.toml", "command = ['./bin/fruit', './bin/basket.txt']"),
+            ("panes/nuts.toml", "command = ['./nuts']"),
+            ("panes/on_path.toml", "command = ['helper']"),
+            ("panes/broken.toml", "command = "),
+            ("panes/.old.toml", "command = ['./helper']"),
+            ("bin/fruit", "x"),
+            ("bin/basket.txt", "x"),
+            ("nuts", "x"),
+            ("helper", "x"),
+            ("seeds", "x"),
+        ] {
+            std::fs::write(shop.join(path), text).unwrap();
+        }
+        std::fs::write(directory.join("shared.toml"), "command = ['./seeds']").unwrap();
+        std::os::unix::fs::symlink("../../../shared.toml", shop.join("panes/seeds.toml")).unwrap();
+        let code = PluginCode::read(&directory, None);
+        std::fs::remove_dir_all(&directory).unwrap();
+        let files: Vec<&str> = code.plugins[0].files.keys().map(String::as_str).collect();
+        let types = ["broken", "fruit", "nuts", "on_path", "seeds"]
+            .map(|name| format!("panes/{name}.toml"));
+        let sent = ["bin/basket.txt", "helper"].into_iter();
+        let sent: Vec<&str> =
+            sent.chain(types.iter().map(String::as_str)).chain(["plugin.toml"]).collect();
+        assert_eq!(files, sent);
     }
 
     /// A package's plugins come first, labelled with the package; a second package's plugin of

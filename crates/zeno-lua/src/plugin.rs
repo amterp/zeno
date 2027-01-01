@@ -26,13 +26,12 @@ use zeno_verbs::{
 use crate::PLUGIN_API;
 use crate::breaker::Breaker;
 use crate::command::{ActionSpec, CommandSpec};
-use crate::convert::{
-    json_to_lua, lua_to_json, lua_to_json_beside, map_to_lua, mark_array, readonly_source,
-};
+use crate::convert::{json_to_lua, lua_to_json, lua_to_json_beside, map_to_lua, mark_array};
 use crate::crew::{Crew, Lane, Seat, StateId};
 use crate::duration;
 use crate::filter::Seen;
 use crate::forward::ForwardChange;
+use crate::given::{GivenTable, readonly_source};
 use crate::group_change::GroupChange;
 use crate::host::{
     Adoptees, Beside, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasMove, Cause,
@@ -47,7 +46,7 @@ use crate::operations::{self, Calling, Operation, Retry, WatchRun};
 use crate::pane_jobs::AwaitedVerb;
 use crate::pane_run::{self, PaneBreakers, PaneShared};
 use crate::plugin_process::{ProcessCallback, ProcessCallbackKind, SpawnHandlers};
-use crate::prompt::{Asking, Asks, MOST_WAITING, Prompt};
+use crate::prompt::{self, Asking, Asks, MOST_WAITING, Prompt};
 use crate::sandbox;
 use crate::store::{Kept, SharedStore, StoredTimer};
 use crate::watch::Watch;
@@ -133,8 +132,6 @@ pub(crate) struct Env {
     crew: Weak<dyn Crew>,
     /// The number the last Lua state was given.
     last_state: AtomicU64,
-    /// The id the last prompt was given.
-    pub(crate) last_prompt: AtomicU64,
     /// Moved each time a plugin's actions or its defaults for groups may have changed.
     pub(crate) action_revision: AtomicU64,
     pub(crate) group_defaults_revision: AtomicU64,
@@ -281,9 +278,6 @@ impl Env {
         limits: Limits,
         crew: Weak<dyn Crew>,
     ) -> Env {
-        // A window can still show a question from before a restart, so the ids go on from where
-        // any earlier runtime's could have got to rather than starting again.
-        let last_prompt = AtomicU64::new(clock.now_ms() << 12);
         Env {
             host,
             store,
@@ -291,7 +285,6 @@ impl Env {
             outbox: Outbox::default(),
             crew,
             last_state: AtomicU64::new(0),
-            last_prompt,
             action_revision: AtomicU64::new(0),
             group_defaults_revision: AtomicU64::new(0),
             listening_revision: AtomicU64::new(0),
@@ -316,7 +309,7 @@ impl Env {
 
     /// The number of a new question or of anything else that a handler waits for.
     pub(crate) fn next_wait(&self) -> u64 {
-        self.last_prompt.fetch_add(1, Ordering::SeqCst) + 1
+        prompt::next_id(self.clock.now_ms())
     }
 
     /// Counts `shared` among the states that run a type in a pane, for as long as it runs.
@@ -1699,7 +1692,7 @@ impl Opts {
     /// The options of a call that takes a canvas document, with its `body` taken out of them.
     fn with_body(what: &str, value: &Value) -> mlua::Result<Opts> {
         let body = match value {
-            Value::Table(table) => match table.raw_get("body")? {
+            Value::Table(table) => match GivenTable::of(table).get("body")? {
                 Value::String(body) => {
                     table.raw_set("body", Value::Nil)?;
                     Some(body.as_bytes().to_vec())
@@ -3180,7 +3173,7 @@ pub(crate) fn view_of(lua: &Lua) -> mlua::Result<(Table, Table)> {
 #[allow(clippy::too_many_lines)]
 /// `true`, or nil and the reason it was not done.
 /// Refuses an option `what` does not take, which it would otherwise ignore.
-fn only_options(what: &str, opts: &Table, takes: &[&str]) -> mlua::Result<()> {
+fn only_options(what: &str, opts: &GivenTable, takes: &[&str]) -> mlua::Result<()> {
     for pair in opts.pairs::<Value, Value>() {
         let (key, _) = pair?;
         let known = key.as_string().is_some_and(|key| takes.iter().any(|taken| *key == **taken));
@@ -3501,7 +3494,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                      plugin's tests/*.lua under `zeno plugin test`",
                 ));
             }
-            match loaded.raw_get::<Value>(name.as_str())? {
+            match loaded.get::<Value>(name.as_str())? {
                 Value::Nil => {}
                 Value::Boolean(false) => {
                     return Err(wrong(format!("module `{name}` requires itself")));
@@ -3987,7 +3980,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "command",
-        located(lua, move |lua, (name, spec, runs): (String, Value, Table)| {
+        located(lua, move |lua, (name, spec, runs): (String, Value, GivenTable)| {
             registering(&this, "zeno.command")?;
             let spec = json_arg("zeno.command", &spec)?;
             let spec = CommandSpec::parse(this.id(), &name, &spec).map_err(wrong)?;
@@ -4388,7 +4381,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "screenshot_canvas",
-        located(lua, move |lua, (pane, opts): (String, Table)| {
+        located(lua, move |lua, (pane, opts): (String, GivenTable)| {
             let what = "zeno.canvas.screenshot";
             Suspending::refuse_in_a_hover(this.state().suspending.as_ref(), what)?;
             only_options(what, &opts, &["full_page"])?;
@@ -4420,7 +4413,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "scroll_canvas",
-        located(lua, move |lua, (pane, opts): (String, Table)| {
+        located(lua, move |lua, (pane, opts): (String, GivenTable)| {
             let what = "zeno.canvas.scroll";
             Suspending::refuse_in_a_hover(this.state().suspending.as_ref(), what)?;
             only_options(what, &opts, &["to", "by"])?;

@@ -1,20 +1,23 @@
-//! `test.list`: a line that counts, an input and a list, which a [`Board`] runs.
+//! `test.list`: a line that counts, an input and a list, which a [`Board`] runs. Its second item
+//! stands for the file it is given. It says what files it took, and on which item.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+use serde::Deserialize as _;
 use serde_json::Value as Json;
+use zeno_core::file_ref::FileRef;
 use zeno_core::pane_type::Content;
 use zeno_lua::command::{Param, ParamType};
 use zeno_lua::declaration::Declaration;
 use zeno_rows::{
-    Bindings, Board, Bound, Color, Input, Item, List, ListOf, ListSource, MemoryList, NamedColor,
-    Outcome, Piece, Room, Row, RowsInput, Size, Span, Style,
+    Bindings, Board, Bound, Color, Dropped, Input, Item, List, ListOf, ListSource, MemoryList,
+    NamedColor, Outcome, Piece, Room, Row, RowsInput, Size, Span, Style,
 };
 
-use super::{param, test_type};
+use super::{param, places, test_type};
 use crate::pane_types::PaneType;
 use crate::pane_view::{JsonMap, Sink as _, Told, Update, ViewHandle};
 
@@ -33,20 +36,24 @@ const KEYS: [&str; 5] = [WAIT, FAIL, STOP[0], STOP[1], TELL];
 
 pub(super) fn list() -> PaneType {
     let gate = Param { required: false, ..param("gate", ParamType::String) };
+    let file = Param { required: false, ..param("file", ParamType::File) };
     let declaration = Declaration {
-        args: vec![gate],
+        args: vec![gate, file],
         fields: vec![
             param("selected", ParamType::Int),
             param("filter", ParamType::String),
             param("note", ParamType::String),
         ],
         keys: KEYS.map(String::from).to_vec(),
+        takes_drops: true,
         ..Declaration::plain(Content::Rows)
     };
     test_type("test.list", declaration, |hears, view| {
-        if let Ok(Told::Open { args, fields, focus, size }) = hears.recv() {
+        if let Ok(Told::Open { args, fields, focus, size, .. }) = hears.recv() {
             let gate = args.get("gate").and_then(Json::as_str).map(PathBuf::from);
-            Pane::new(fields, focus, size.expect("rows have a size"), gate).run(hears, view);
+            let file = args.get("file").and_then(|file| FileRef::deserialize(file).ok());
+            let pane = Pane::new(fields, focus, size.expect("rows have a size"), gate);
+            Pane { file, ..pane }.run(hears, view);
         }
     })
 }
@@ -78,6 +85,7 @@ struct Pane {
     fields: JsonMap,
     source: Arc<MemoryList>,
     gate: Option<PathBuf>,
+    file: Option<FileRef>,
     /// How many times the pane got the keyboard.
     focused: usize,
 }
@@ -98,6 +106,7 @@ impl Pane {
             fields,
             source: Arc::new(source),
             gate,
+            file: None,
             focused: 0,
         };
         pane.draw();
@@ -131,6 +140,11 @@ impl Pane {
                             notice = Some(format!("selected {}", self.fields["selected"]));
                         }
                         Outcome::Submit { text, .. } => notice = Some(format!("submitted {text}")),
+                        Outcome::Drop(Dropped { files, item, .. }) => {
+                            let onto =
+                                item.map_or(Json::from("nothing"), |item| item.key().to_json());
+                            notice = Some(format!("took {} on {onto}", places(&files)));
+                        }
                         Outcome::Done | Outcome::Cancel { .. } => {}
                     }
                 }
@@ -139,10 +153,12 @@ impl Pane {
                     self.focused += 1;
                     self.board.reload();
                 }
-                Told::Closing => return,
+                Told::Closing { .. } => return,
                 Told::Open { .. }
                 | Told::Key { .. }
+                | Told::Drop { .. }
                 | Told::SourceChanged
+                | Told::OnScreen(_)
                 | Told::Call { .. }
                 | Told::CancelCall { .. } => {}
             }
@@ -183,12 +199,16 @@ impl Pane {
         self.draw();
         let wanted = self.board.wanted();
         let row = |item: &Item| match item {
-            Item::Given { value, .. } => item_row(value["name"].as_str().unwrap_or_default()),
+            Item::Given { value, .. } => {
+                let name = value["name"].as_str().unwrap_or_default();
+                let file = self.file.clone().filter(|_| name == "item 2");
+                Row { file, ..item_row(name) }
+            }
             other => panic!("{other:?} is not in a list in memory"),
         };
         let made = wanted.iter().map(|wanted| row(&wanted.item)).collect();
         Update {
-            frame: Some(self.board.frame(&self.fields, wanted, made)),
+            frame: Some(self.board.frame(&mut self.fields, wanted, made)),
             fields: Some(self.fields.clone()),
             focus: self.board.focus().map(str::to_string),
             notice,

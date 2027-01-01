@@ -103,7 +103,8 @@ pub struct Spawn {
     pub coalesce: Duration,
     pub max_batch_bytes: usize,
     pub max_line_bytes: usize,
-    /// Whether no line may be dropped. The program waits instead while its lines are not taken.
+    /// Whether no line may be dropped. The program waits instead while its lines are not taken, and
+    /// each batch is of one stream.
     pub keeps_all: bool,
 }
 
@@ -291,7 +292,15 @@ impl IoFailure {
             std::io::ErrorKind::PermissionDenied => "permission_denied",
             _ => "io_error",
         };
-        Self { reason, error: Some(error.to_string()) }
+        let error = match error.raw_os_error() {
+            Some(_) if reason != "io_error" => return Self::new(reason).worded(),
+            Some(number) => {
+                let said = error.to_string();
+                format!("{}.", said.trim_end_matches(&format!(" (os error {number})")))
+            }
+            None => error.to_string(),
+        };
+        Self { reason, error: Some(error) }
     }
 }
 
@@ -392,5 +401,22 @@ pub fn expand_home(path: &str, home: &str) -> String {
         format!("{}/{rest}", home.trim_end_matches('/'))
     } else {
         path.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Error, ErrorKind};
+
+    use super::*;
+
+    #[test]
+    fn an_error_of_the_system_is_said_in_words_and_without_its_number() {
+        let said = |error: Error| IoFailure::from_error(&error).error.unwrap();
+        assert_eq!(said(Error::from_raw_os_error(libc::EACCES)), "Permission denied.");
+        assert_eq!(said(Error::from_raw_os_error(libc::ENOENT)), "No such file or directory.");
+        assert_eq!(said(Error::from_raw_os_error(libc::EISDIR)), "Is a directory.");
+        let named = "could not start `tool`: No such file or directory (os error 2)";
+        assert_eq!(said(Error::new(ErrorKind::NotFound, named)), named);
     }
 }

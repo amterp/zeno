@@ -1,5 +1,6 @@
 //! Which machine a pane opens on when nobody names one (`docs/pane-types.md`, section 11).
 
+use proto::session_request::PushedPlugin;
 use serde_json::{Value, json};
 use zeno_api as api;
 use zeno_harness::new_pane;
@@ -10,7 +11,7 @@ use crate::lua_types::{make_of_type, with_types};
 use crate::machine_links::set;
 use crate::pane_types::Listening;
 use crate::persistence::record;
-use crate::pushed_plugins::pushed;
+use crate::pushed_plugins::{file, pushed};
 use crate::support::*;
 use crate::work::Machines;
 use crate::workspace::put;
@@ -98,8 +99,12 @@ fn a_daemon_refuses_to_say_where_a_type_opens_that_it_cannot_make_a_pane_of() {
 /// Gives `daemon` the type `user.moves`, and waits until it opens on `machine`, or nowhere of its
 /// own for an empty one.
 fn says(daemon: &Daemon, text: &str, machine: &str) {
+    read_as(daemon, with_types(&[("moves", text)]), machine);
+}
+
+fn read_as(daemon: &Daemon, plugins: Vec<PushedPlugin>, machine: &str) {
     let mut control = daemon.connect();
-    pushed(&mut control, with_types(&[("moves", text)]), &Value::Null);
+    pushed(&mut control, plugins, &Value::Null);
     let asked = proto::TypeOpensOn { r#type: "user.moves".into(), ..Default::default() };
     let asked = session(proto::session_request::Request::TypeOpensOn(asked));
     until(
@@ -110,6 +115,20 @@ fn says(daemon: &Daemon, text: &str, machine: &str) {
         },
         (),
     );
+}
+
+#[test]
+fn a_type_whose_code_is_a_program_opens_where_its_toml_says() {
+    let machines = Machines::start();
+    let daemon = &machines.ssh.near;
+    let least = "contract = '0.1'\ncontent = 'rows'\ncommand = ['moves']\n";
+    for (run_on, machine) in
+        [("run_on = 'workstation'\n", machines.near_machine.as_str()), ("run_on = 'pane'\n", "")]
+    {
+        let mut plugins = with_types(&[]);
+        plugins[0].files.push(file("panes/moves.toml", &format!("{least}{run_on}")));
+        read_as(daemon, plugins, machine);
+    }
 }
 
 /// A program asks again when it did not hear the answer, and much can have changed by then.

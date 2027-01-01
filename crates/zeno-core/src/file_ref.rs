@@ -31,6 +31,23 @@ pub enum FileKind {
     Other,
 }
 
+impl FileKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FileKind::File => "file",
+            FileKind::Directory => "directory",
+            FileKind::Symlink => "symlink",
+            FileKind::Other => "other",
+        }
+    }
+
+    /// What `word` names. A kind that a newer daemon may know is another kind.
+    pub fn of(word: &str) -> FileKind {
+        let known = [FileKind::File, FileKind::Directory, FileKind::Symlink];
+        known.into_iter().find(|kind| kind.as_str() == word).unwrap_or(FileKind::Other)
+    }
+}
+
 /// An absolute path without `.`, `..`, doubled slashes or a slash at its end. Read from the text
 /// alone, since the file may be on another machine, so a `..` after a link goes back over the link.
 pub fn normalized(path: &str) -> String {

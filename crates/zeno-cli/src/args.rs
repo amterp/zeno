@@ -3233,6 +3233,15 @@ fn workspace_verb_for_window(
 }
 
 impl Asking {
+    /// Whether it asks a daemon about a pane of a type, or for one, so that with `--socket` it asks
+    /// that Zeno's.
+    pub(crate) fn asks_a_pane_type(&self) -> bool {
+        matches!(
+            self,
+            Asking::PaneType(_) | Asking::RestartPaneType { .. } | Asking::WorkspaceNewPane { .. }
+        )
+    }
+
     /// The command and the variable that says which Zeno it acts on, for one that acts on a daemon
     /// or a home without asking a window. `--socket` would otherwise be ignored, and the command
     /// carried out on the Zeno this runs in.
@@ -3256,7 +3265,6 @@ impl Asking {
             Asking::PluginCommand(_) => "a plugin's command",
             Asking::Message(_) => "`zeno msg`",
             Asking::Events => "`zeno events`",
-            Asking::PaneType(task) => task.command(),
             Asking::Forward(_) => "`zeno forward`",
             Asking::Links(_) => "`zeno daemons reconnect`",
             Asking::Copy { .. } => "`zeno cp`",

@@ -193,11 +193,12 @@ impl Answer {
         if items.len() > asked.count {
             return Err(format!("`items` has {}, and {} were asked for", items.len(), asked.count));
         }
-        if matching > total || from + items.len() > *matching {
+        let ends = from.checked_add(items.len());
+        if matching > total || ends.is_none_or(|ends| ends > *matching) {
             return Err(format!(
-                "`items` ends at {}, `matching` is {matching} and `total` is {total}, and none may \
-                 be more than the next",
-                from + items.len()
+                "`from` is {from} with {} `items`, `matching` is {matching} and `total` is {total}: \
+                 the items end at `matching` or before, and that is at most `total`",
+                items.len()
             ));
         }
         if at.is_none() && self.state == State::Ready && matches!(asked.from, From::Around(_)) {
