@@ -344,9 +344,11 @@ the background, and the list shows "Loading" until then:
 | `zeno.fs.open_lines(file, { follow = true })` | A file's lines, read as they are needed. `follow` adds lines as the file grows. | the line's number |
 | `zeno.list{ key, text, max_items }` | What the type gives it, with `:set(items)` and `:append(items)`. Past `max_items` the oldest go. | the field that `key` names, or a number in order of arrival |
 
-`zeno.spawn(argv, { into = list })` puts a program's output lines straight into a list. Going through
-Lua, today's `on_lines` drops lines when there are many. Search in files and highlighting get sources
-of the same shape when a plugin needs them.
+`zeno.spawn(argv, { into = list })` puts a program's output lines straight into a `zeno.list`, each as
+`{ text = line }`. Going through Lua, `on_lines` drops lines when there are many. With `into` the program
+waits instead. The list may have no `key`, since a program may print a line twice, and a program whose
+list is full is stopped, which `max_items` avoids. Search in files and highlighting get sources of the
+same shape when a plugin needs them.
 
 **A list is bound to fields by name.** Zeno sets the field when the list moves, and moves the list when a
 handler sets the field.

@@ -47,7 +47,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "zeno.on" "(kind, [opts], fn)" "Register an event handler. Pass a name, a list of names or a prefix ending in .*.";
     V01 "zeno.every" "(duration, fn)" "Run a handler at an interval. Returns a cancellable timer.";
     V05 "zeno.exec" "(argv, [opts])" "Run a command on this daemon. Pass `on_exit` for a callback, or omit it in an action or command to await the result. An optional `match` byte regex checks stdout lines and sets `matched` in the result.";
-    V05 "zeno.spawn" "(argv, [opts])" "Start a subprocess on this daemon. Deliver output to `on_lines` and the exit to `on_exit`. Returns a handle with `:stop()`, or nil and an error. Pass `await = true` in an action or command to wait for the child to launch.";
+    V05 "zeno.spawn" "(argv, [opts])" "Start a subprocess on this daemon. Deliver output to `on_lines` and the exit to `on_exit`. Since 0.14, `into` in a pane type names a `zeno.list` that gets every line as `{ text = line }` in place of `on_lines`. Returns a handle with `:stop()`, or nil and an error. Pass `await = true` in an action or command to wait for the child to launch.";
     V05 "zeno.proc" "" "Watch a process on the daemon running this plugin.";
     V05 "zeno.proc.watch_pid" "(pid, opts)" "Watch a PID until it exits. Pass `on_exit` and an optional `expected_start_time_ns`. Returns a handle and the process identity, or nil and an error.";
     V05 "zeno.fs" "" "Read, write and inspect local files on the daemon running this plugin.";
@@ -337,6 +337,7 @@ const UI_LIST: &[Item] = items![
 /// What `zeno.list`, `zeno.fs.open_list` and `zeno.fs.open_lines` return.
 const SOURCE: &[Item] = items![
     V14 "source:get" "(key)" "Return the item with this key, or nil. Never waits: in a list of files it looks among the items that the pane holds now, which are those around the screen.";
+    V14 "source:items" "([from], [count])" "Return items that the filter leaves, by position: `count` of them, 100 without one and at most 512, from position `from`, 1 without one. In a list of files it waits, so call it in a load, a task or a method, and it returns nil and a message when the read fails.";
     V14 "source:set" "(items)" "Have a `zeno.list` hold these items and no others. Items that are there again keep their place on screen. Refused when two have one key.";
     V14 "source:append" "(items)" "Add items at the end of a `zeno.list`.";
 ];

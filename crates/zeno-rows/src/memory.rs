@@ -145,6 +145,16 @@ impl MemoryList {
         Ok(())
     }
 
+    /// Some of its items, as [`ListSource::page`] gives them.
+    pub fn read(&self, asked: &Asked) -> Page {
+        self.held().page(&self.of, asked)
+    }
+
+    /// Whether its items are numbered as they arrive, for want of a part that is their key.
+    pub fn numbers_items(&self) -> bool {
+        self.of.key.is_none()
+    }
+
     /// Adds items at the end. An error leaves the list as it was.
     pub fn append(&self, values: Vec<JsonMap>) -> Result<(), String> {
         let held = self.held();
@@ -407,8 +417,7 @@ impl ListSource for MemoryList {
     fn reload(&self) {}
 
     fn page(&self, asked: Asked, done: Paged) -> Ticket {
-        let page = self.held().page(&self.of, &asked);
-        done(Ok(page));
+        done(Ok(self.read(&asked)));
         Box::new(())
     }
 }

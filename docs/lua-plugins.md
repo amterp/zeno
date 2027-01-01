@@ -861,6 +861,17 @@ plugin's memory.
 **`source:get(key)` returns the item with that key**, and never waits. On a list of files it looks among the items
 that the pane holds now, which are those around the screen, and returns nil for any other.
 
+**`source:items(from, count)` returns some of the items that the filter leaves**, from position `from`, which is 1
+without one, and at most `count` of them, which is 100 without one and never more than 512. A list from `zeno.list`
+answers at once, in any function. A list of files may have to read them from its machine, so there it waits, and only a
+load, a task or a method may call it. If the read fails it returns nil and a message.
+
+**A program can print straight into a list.** `zeno.spawn(argv, { into = list })` adds each line to a `zeno.list` as an
+item `{ text = line }`. The text is what the program printed, so have one that would color its output leave that out. No
+line is lost: a program that prints faster than the list takes the lines waits. The list may not have a `key`, since a
+program may print a line twice. When the pane's lists are full the program is stopped and the pane says so, which
+`max_items` avoids by letting the oldest lines go.
+
 **Every list has keys of its own**: the arrows, `j`, `k`, `g`, `G`, ⌃D, ⌃U, page up and down, `/` to filter, and Tab
 to go to the next list or input. In `keys` a value is a function or a list's command, such as `"down"` for the list
 that has the keys and `"files.down"` for one by its id. The commands are `down`, `up`, `top`, `bottom`,
@@ -1140,6 +1151,7 @@ in `env`.
 | `max_batch_bytes` | Bytes retained for a batch, including one byte per line delimiter. Defaults to 4,096 bytes and accepts 1 through 65,536. |
 | `max_line_bytes` | Bytes kept from one line before filtering. Defaults to 16,384 bytes and accepts 1 through 65,536. |
 | `on_lines` | Function called with a batch `{ lines, stream, dropped, truncated }`. |
+| `into` | In a pane type, a `zeno.list` that gets the lines in place of `on_lines`, and loses none of them ([5.4](#54-pane-types)). Lines are then collected for 50 ms by default. Since 0.14. |
 | `on_exit` | Function called after the last batch, with `{ exit_code, signal, reason?, error? }`. The run reports `reason = "error"` if it could not start or read the process, and `error` says why: for a program that could not start, as `zeno.exec` does. |
 
 Lines are byte strings without their newline delimiters. A batch says `stdout`, `stderr`, or

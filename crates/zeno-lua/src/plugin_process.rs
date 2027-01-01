@@ -3,14 +3,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mlua::{Function, Lua, Table, Value};
+use zeno_rows::{MemoryList, line_text};
 
 use crate::crew::Lane;
 use crate::host::{
-    DEFAULT_SPAWN_BATCH_BYTES, DEFAULT_SPAWN_COALESCE, DEFAULT_SPAWN_LINE_BYTES,
+    DEFAULT_SPAWN_BATCH_BYTES, DEFAULT_SPAWN_COALESCE, DEFAULT_SPAWN_LINE_BYTES, JsonMap,
     MAX_SPAWN_BATCH_BYTES, MAX_SPAWN_COALESCE, MAX_SPAWN_LINE_BYTES, OutputStream, PidExit,
     PidWatch, ProcessEvent, ProcessId, Spawn, SpawnBatch, SpawnExit, SpawnStreams,
 };
 use crate::instance::Task;
+use crate::pane_source::lines_list;
 use crate::plugin::{Shared, Suspending, caller, located};
 use crate::plugin_io::{argv_of, byte_limit, env_of, failure_table, file_table, io_error, text_of};
 
@@ -45,6 +47,8 @@ pub(crate) struct ProcessCallback {
 pub(crate) struct SpawnHandlers {
     pub(crate) pane: Option<String>,
     pub(crate) lines: Option<ProcessCallback>,
+    /// The list of the pane's that the lines go to, in place of a callback.
+    pub(crate) into: Option<Arc<MemoryList>>,
     pub(crate) exit: Option<ProcessCallback>,
     pub(crate) start_handle: Option<Table>,
 }
@@ -55,7 +59,7 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
         "spawn",
         located(lua, move |lua, (argv, opts): (Value, Option<Table>)| {
             let argv = argv_of(SPAWN, argv)?;
-            let (mut request, lines, exit) = spawn_of(argv, opts)?;
+            let SpawnOptions { mut request, lines, exit, into } = spawn_of(argv, opts)?;
             let waits = request.await_start;
             if waits
                 && let Some(reason) = Suspending::refuses_await(
@@ -108,7 +112,7 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
 
             // Before the process starts: it can end before the call that starts it returns.
             let start_handle = waits.then(|| handle.clone());
-            let handlers = SpawnHandlers { pane, lines, exit, start_handle };
+            let handlers = SpawnHandlers { pane, lines, into, exit, start_handle };
             if waits && shared.pane().is_some() {
                 if let Some(suspending) = &mut shared.state().suspending {
                     suspending.spawn = Some(id);
@@ -246,10 +250,18 @@ pub(crate) fn pid_exit_table(lua: &Lua, exit: PidExit) -> mlua::Result<Table> {
     Ok(table)
 }
 
-fn spawn_of(
-    argv: Vec<String>,
-    opts: Option<Table>,
-) -> mlua::Result<(Spawn, Option<Function>, Option<Function>)> {
+struct SpawnOptions {
+    request: Spawn,
+    lines: Option<Function>,
+    exit: Option<Function>,
+    into: Option<Arc<MemoryList>>,
+}
+
+/// How long the lines for a list are collected: a person sees nothing of it, and a program that
+/// prints line after line has the pane drawn at most so often.
+const INTO_LIST_COALESCE: Duration = Duration::from_millis(50);
+
+fn spawn_of(argv: Vec<String>, opts: Option<Table>) -> mlua::Result<SpawnOptions> {
     let mut request = Spawn {
         argv,
         cwd: None,
@@ -265,6 +277,15 @@ fn spawn_of(
     };
     let mut lines = None;
     let mut exit = None;
+    let into = match opts.as_ref().map(|opts| opts.raw_get::<Value>("into")).transpose()? {
+        None | Some(Value::Nil) => None,
+        Some(list) => Some(lines_list(&list).map_err(|why| io_error(SPAWN, why))?),
+    };
+    if into.is_some() {
+        request.keeps_all = true;
+        request.coalesce = INTO_LIST_COALESCE;
+        request.max_batch_bytes = MAX_SPAWN_BATCH_BYTES;
+    }
     if let Some(opts) = opts {
         for pair in opts.pairs::<Value, Value>() {
             let (key, value) = pair?;
@@ -300,6 +321,10 @@ fn spawn_of(
                     request.max_line_bytes =
                         output_limit("max_line_bytes", &value, MAX_SPAWN_LINE_BYTES)?;
                 }
+                ("into", _) => {}
+                ("on_lines", _) if into.is_some() => {
+                    return Err(io_error(SPAWN, "lines go `into` a list or to on_lines, not both"));
+                }
                 ("on_lines", Value::Function(function)) => lines = Some(function),
                 ("on_exit", Value::Function(function)) => exit = Some(function),
                 ("on_lines" | "on_exit", _) => {
@@ -309,7 +334,7 @@ fn spawn_of(
             }
         }
     }
-    Ok((request, lines, exit))
+    Ok(SpawnOptions { request, lines, exit, into })
 }
 
 fn streams(value: &Value) -> mlua::Result<SpawnStreams> {
@@ -340,6 +365,13 @@ fn output_limit(key: &str, value: &Value, max_bytes: usize) -> mlua::Result<usiz
     byte_limit(value, max_bytes)
         .filter(|value| *value > 0)
         .ok_or_else(|| io_error(SPAWN, format!("{key} must be an integer from 1 to {max_bytes}")))
+}
+
+/// The items that a list gets for a program's lines, as `zeno.fs.open_lines` has a file's.
+pub(crate) fn line_items(batch: &SpawnBatch) -> Vec<JsonMap> {
+    let item =
+        |line: &Vec<u8>| JsonMap::from_iter([("text".to_string(), line_text(line, false).into())]);
+    batch.lines.iter().map(item).collect()
 }
 
 pub(crate) fn batch_table(lua: &Lua, batch: &SpawnBatch) -> mlua::Result<Table> {

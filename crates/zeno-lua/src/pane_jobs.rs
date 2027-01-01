@@ -12,6 +12,7 @@ use std::time::Duration;
 use mlua::thread::ThreadStatus;
 use mlua::{Function, Lua, MultiValue, Thread, Value};
 use zeno_core::file_ref::FileRef;
+use zeno_rows::Ticket;
 
 use crate::convert::{lua_to_json, map_to_lua};
 use crate::crew::Lane;
@@ -87,6 +88,8 @@ pub(crate) struct Waits {
     file: Option<FileUnderWay>,
     /// What ends each copy under way when it is dropped, once the copy has begun.
     copies: BTreeMap<u64, Option<Box<dyn Any + Send>>>,
+    /// Reads of a list's items, each with what stops it when it is dropped.
+    pages: Vec<(u64, Ticket)>,
     /// Calls that were canceled and whose turn has not come yet.
     pub(crate) canceled: BTreeSet<u64>,
 }
@@ -114,6 +117,10 @@ impl Waits {
         self.files.push_back(FileInLine { wait, asked_by, call });
     }
 
+    pub(crate) fn add_page(&mut self, wait: u64, ticket: Ticket) {
+        self.pages.push((wait, ticket));
+    }
+
     fn take_verb(&mut self, operation: &str, submission: u64) -> Option<u64> {
         let at = self
             .verbs
@@ -138,11 +145,13 @@ impl Waits {
         self.verbs.retain(|verb| verb.wait != wait);
         self.files.retain(|each| each.wait != wait);
         self.copies.remove(&wait);
+        self.pages.retain(|(of, _)| *of != wait);
         // A write goes on without whoever asked for it, and must land before the next one does.
         self.file.take_if(|under_way| under_way.wait == wait && !under_way.writes);
     }
 
-    fn ended(&mut self, wait: u64) {
+    fn answered(&mut self, wait: u64) {
+        self.pages.retain(|(of, _)| *of != wait);
         self.file.take_if(|under_way| under_way.wait == wait);
         self.copies.remove(&wait);
     }
@@ -641,7 +650,7 @@ impl Instance {
     pub(crate) fn job_answered(&mut self, answered: Answered) {
         let Answered { wait, values, unknown } = answered;
         if let Some(pane) = self.shared.pane() {
-            pane.waits().ended(wait);
+            pane.waits().answered(wait);
         }
         self.go_on_with(
             |each| matches!(each, Wait::Answer(number) if *number == wait),
@@ -756,7 +765,7 @@ mod tests {
         assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(1));
         waits.forget(1);
         assert!(waits.next_file_call().is_none(), "the first write is still under way");
-        waits.ended(1);
+        waits.answered(1);
         assert_eq!(waits.next_file_call().map(|(wait, _)| wait), Some(2));
     }
 

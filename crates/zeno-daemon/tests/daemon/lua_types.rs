@@ -231,6 +231,48 @@ fn a_pane_of_rows_shows_what_its_type_draws() {
     assert_eq!(record(&snapshot(&mut control), "rows").type_title, "2 opened");
 }
 
+#[test]
+fn a_program_s_lines_all_reach_the_list_it_prints_into() {
+    let text = "local ui = require('zeno.ui')
+        return { content = 'rows',
+          fields = {
+            said = { type = 'string', default = '' },
+            follow = { type = 'bool', default = true },
+          },
+          open = function(view)
+            view.scratch.lines = zeno.list({ text = 'text' })
+            assert(zeno.spawn({ 'seq', '1', '200000' }, { into = view.scratch.lines,
+              on_exit = function(exit)
+                view.fields.said = 'ended ' .. tostring(exit.exit_code)
+              end }))
+          end,
+          title = function(view) return view.fields.said end,
+          draw = function(view) return {
+            ui.line({ { view.fields.said } }),
+            ui.list({ id = 'lines', source = view.scratch.lines, follow = 'follow',
+              row = function(line) return { { 'line ' .. line.text } } end }),
+          } end,
+          keys = {
+            x = function(view)
+              local found = view.scratch.lines:items(200000, 2)
+              view.fields.said = 'the last of ' .. #found .. ' is ' .. found[#found].text
+            end,
+          } }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("run", text)]), &Value::Null);
+    let open = || {
+        let asked = of_type("rows", "user.run");
+        control.ask(create_request(asked)).answer.outcome() == Outcome::Done
+    };
+    until("the pane to be made", open, ());
+    until_text(&mut control, "rows", "ended 0");
+    until_text(&mut control, "rows", "line 199999\nline 200000");
+    let mut input = Input::connect(daemon.socket_path());
+    press_in_rows(&mut input, "rows", Key::KeyX, "x");
+    until_text(&mut control, "rows", "the last of 1 is 200000");
+}
+
 /// It is the new code's to do, and not the copy's that makes way.
 #[test]
 fn a_types_key_pressed_while_its_plugin_loads_again_is_told_once() {

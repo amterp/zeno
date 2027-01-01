@@ -1,12 +1,13 @@
 //! A pane type that holds rows (`docs/pane-types.md`, section 5).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::json;
 use zeno_lua::Limits;
-use zeno_lua::host::{Host, JsonMap, WriteFile};
+use zeno_lua::host::{Host, JsonMap, OutputStream, SpawnExit, WriteFile};
 use zeno_lua::pane_code::{Behavior, Sink, Told, Update};
-use zeno_lua::testing::RecordingHost;
+use zeno_lua::testing::{RecordingHost, SpawnFixtureEvent};
 use zeno_rows::{Color, NamedColor, RowsInput, Size, Under};
 
 use crate::bench::Bench;
@@ -383,6 +384,194 @@ fn an_item_is_found_by_its_key() {
     let said = typed.press("c").expect("files are not set");
     assert!(said.contains("source:set: only a list made with `zeno.list` takes items"), "{said}");
     assert_eq!(typed.press("d"), None, "the item is a copy");
+}
+
+#[test]
+fn a_list_gives_its_items_by_position() {
+    let typed = Typed::new(
+        &picker(
+            "keys = {
+           a = function(view) say(view, view.scratch.files:items()) end,
+           b = function(view) say(view, view.scratch.files:items(2, 1)) end,
+           c = function(view) say(view, view.scratch.files:items(3, 2)) end,
+           h = function(view) say(view, view.scratch.files:items(9)) end,
+           d = function(view) view.fields.filter = 'rs' end,
+           e = function(view) view.scratch.files:items(0) end,
+           f = function(view) view.scratch.files:items(1, 513) end,
+           g = function(view) view.scratch.files:items(1.5) end,
+         }",
+            "",
+        )
+        .replace(
+            "return { content",
+            "function say(view, items)
+           local names = {}
+           for i, item in ipairs(items) do names[i] = item.path end
+           view.fields.said = table.concat(names, ' ')
+         end
+         return { content",
+        ),
+    );
+    let said = |key: &str| {
+        assert_eq!(typed.press(key), None);
+        typed.fields()["said"].clone()
+    };
+    assert_eq!(said("a"), "a.rs b.rs c.md");
+    assert_eq!(said("b"), "b.rs");
+    assert_eq!(said("c"), "c.md");
+    assert_eq!(said("h"), "");
+    said("d");
+    assert_eq!(said("a"), "a.rs b.rs", "those that the filter leaves");
+    for (key, wrong) in [
+        ("e", "`from` is a whole number, 1 or more"),
+        ("f", "`count` is a whole number, 1 to 512"),
+        ("g", "`from` is a whole number, 1 or more"),
+    ] {
+        let said = typed.press(key).expect("a number is wrong");
+        assert!(said.contains(&format!("source:items: {wrong}")), "{said}");
+    }
+}
+
+#[test]
+fn a_job_waits_for_the_items_of_a_list_of_files() {
+    let typed = Typed::new(
+        "local ui, files = require('zeno.ui'), nil
+         return { content = 'rows',
+           fields = { said = { type = 'string', default = '' } },
+           open = function(view) files = zeno.fs.open_list('~/work') end,
+           keys = {
+             a = function(view)
+               view:load('names', function()
+                 local items, why = files:items(1, 2)
+                 view.fields.said = items and items[1].name .. ' ' .. #items or why
+               end)
+             end,
+             b = function(view) files:items() end,
+           },
+           draw = function(view) return {
+             ui.list({ id = 'files', source = files, row = function(item) return { { item.name } } end }),
+           } end }",
+    );
+    let host = &typed.bench.host;
+    for name in ["a", "b", "c"] {
+        write_empty(host, &format!("~/work/{name}"));
+    }
+    assert_eq!(typed.press("a"), None);
+    assert_eq!(typed.fields()["said"], "a 2");
+    let said = typed.press("b").expect("a key may not wait");
+    assert!(said.contains("source:items waits, so call it in a load"), "{said}");
+    assert_eq!(typed.fault(), None);
+}
+
+/// A type whose list has the lines of a program that key `x` starts. `options` are more of
+/// `zeno.spawn`'s, and `list` of `zeno.list`'s.
+fn printer(options: &str, list: &str) -> String {
+    format!(
+        "local ui, lines = require('zeno.ui'), nil
+         return {{ content = 'rows',
+           fields = {{ said = {{ type = 'string', default = '' }} }},
+           open = function(view) lines = zeno.list({{ {list} }}) end,
+           keys = {{
+             x = function(view)
+               local started, why = zeno.spawn({{ 'build' }}, {{ into = lines, {options} }})
+               if not started then error(why, 0) end
+             end,
+             b = function(view) lines:append({{ {{ text = 'mine' }} }}) error('boom', 0) end,
+           }},
+           draw = function(view) return {{
+             ui.list({{ id = 'lines', source = lines, empty = 'Nothing',
+               row = function(line) return {{ {{ line.text }} }} end }}),
+           }} end }}"
+    )
+}
+
+/// Has the program that starts next print `texts`, one after another, and then end.
+fn prints(typed: &Typed, texts: &[&str]) {
+    let output = |text: &&str| {
+        let output = SpawnFixtureEvent::Output(OutputStream::Stdout, text.as_bytes().to_vec());
+        (Duration::ZERO, output)
+    };
+    let exit = (Duration::ZERO, SpawnFixtureEvent::Exit(SpawnExit::default()));
+    typed.bench.host.expect_spawn(texts.iter().map(output).chain([exit]).collect());
+}
+
+fn run_programs(typed: &mut Typed) {
+    while let Some(event) = typed.bench.host.take_process() {
+        typed.bench.runtime.process_event(event);
+    }
+}
+
+#[test]
+fn a_program_prints_into_a_list() {
+    let mut typed = Typed::new(&printer(
+        "on_exit = function() lines:append({ { text = 'ended' } }) end",
+        "text = 'text'",
+    ));
+    let many = (1..=500).map(|line| format!("line {line}")).collect::<Vec<_>>().join("\n") + "\n";
+    prints(&typed, &[&many, "twice\r\ntwice\r\n", "no newline"]);
+    assert_eq!(typed.press("x"), None);
+    let frames = typed.shown().frames;
+    run_programs(&mut typed);
+    assert_eq!(typed.fault(), None);
+    let rows = typed.rows();
+    assert_eq!((rows[0].as_str(), rows[1].as_str()), ("line 1", "line 2"));
+    assert!(typed.shown().frames - frames <= 4, "drawn {} times", typed.shown().frames - frames);
+    typed.press("end");
+    let rows = typed.rows();
+    let last: Vec<_> = rows.iter().rev().take(5).rev().map(String::as_str).collect();
+    assert_eq!(last, ["line 500", "twice", "twice", "no newline", "ended"]);
+
+    assert_eq!(typed.press("b").as_deref(), Some("boom"));
+    assert_eq!(typed.rows(), rows, "a handler that fails takes back only what it did itself");
+}
+
+#[test]
+fn a_program_that_prints_nothing_leaves_an_empty_list() {
+    let mut typed = Typed::new(&printer("", ""));
+    assert_eq!(typed.rows(), ["Loading"]);
+    prints(&typed, &[]);
+    typed.press("x");
+    assert_eq!(typed.rows(), ["Loading"]);
+    run_programs(&mut typed);
+    assert_eq!(typed.rows(), ["Nothing"]);
+}
+
+#[test]
+fn a_program_is_stopped_when_its_list_is_full() {
+    let limits = || Limits { pane_lists_bytes: 4_000, ..Limits::default() };
+    let text = format!("{}\n", "x".repeat(400));
+    let many: Vec<_> = std::iter::repeat_n(text.as_str(), 40).collect();
+
+    let mut typed = Typed::within(limits(), &printer("", ""));
+    prints(&typed, &many);
+    typed.press("x");
+    run_programs(&mut typed);
+    assert_eq!(typed.bench.host.spawn_stops()[0].1, "list_full");
+    let said = typed.shown().notice.clone().expect("the pane says why");
+    assert!(said.contains("the list it prints into is full"), "{said}");
+    assert!(said.contains("`max_items`"), "{said}");
+
+    let mut typed = Typed::within(limits(), &printer("", "max_items = 3"));
+    prints(&typed, &many);
+    typed.press("x");
+    run_programs(&mut typed);
+    assert_eq!(typed.bench.host.spawn_stops(), []);
+    assert_eq!(typed.rows().len(), 3);
+}
+
+#[test]
+fn what_a_program_cannot_print_into_is_refused() {
+    for (options, list, wrong) in [
+        ("on_lines = function() end", "", "lines go `into` a list or to on_lines, not both"),
+        ("", "key = 'text'", "into takes a list without a `key`"),
+        ("into = 'lines'", "", "into is a list from `zeno.list`, and was given a string"),
+        ("into = zeno.fs.open_list('~/work')", "", "into is a list from `zeno.list`"),
+    ] {
+        let typed = Typed::new(&printer(options, list));
+        let said = typed.press("x").unwrap_or_else(|| panic!("`{options}` `{list}` is taken"));
+        assert!(said.contains(wrong), "{said}");
+        assert_eq!(typed.bench.host.spawn_requests().len(), 0);
+    }
 }
 
 fn write_empty(host: &RecordingHost, path: &str) {

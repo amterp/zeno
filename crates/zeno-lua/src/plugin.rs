@@ -3147,6 +3147,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     let raw = raw_table(&lua, shared)?;
     if let Some(pane) = shared.pane() {
         pane_run::register_view(&lua, &raw, pane)?;
+        pane_source::register(&lua, &raw, shared, pane)?;
         refuse_in_a_pane(&lua, &raw)?;
     }
     if !matches!(shared.role, Role::Plugin) {
@@ -3158,8 +3159,7 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
         lua.set_named_registry_value("reference.pane_methods", pane_methods)?;
         lua.set_named_registry_value("reference.live", live)?;
     }
-    if let Some(pane) = shared.pane() {
-        pane_source::register(&lua, pane)?;
+    if shared.pane().is_some() {
         let view = lua.load(include_str!("pane_view.lua")).set_name("=zeno");
         let parts = (raw, given.get::<Function>("readonly")?, given.get::<Function>("call")?);
         let (view, scratch) = view.set_mode(ChunkMode::Text).call::<(Table, Table)>(parts)?;

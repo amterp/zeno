@@ -2,9 +2,11 @@
 
 use std::sync::{Arc, Weak};
 
-use mlua::{AnyUserData, Function, Lua, MetaMethod, Table, UserData, UserDataRef, Value};
+use mlua::{
+    AnyUserData, Function, Lua, MetaMethod, MultiValue, Table, UserData, UserDataRef, Value,
+};
 use zeno_core::file_ref::FileRef;
-use zeno_rows::{Item, Kept, Key, ListOf, ListSource, MemoryList};
+use zeno_rows::{Asked, From, Item, Kept, Key, ListOf, ListSource, MemoryList, Page};
 
 use crate::convert::lua_to_json;
 use crate::host::{FileList, Json, JsonMap};
@@ -53,8 +55,13 @@ impl Source {
     }
 }
 
-/// Puts in the registry what a list can do.
-pub(crate) fn register(lua: &Lua, pane: &Arc<PaneShared>) -> mlua::Result<()> {
+/// Puts in the registry what a list can do, and in `raw` for the prelude to have some of it wait.
+pub(crate) fn register(
+    lua: &Lua,
+    raw: &Table,
+    shared: &Arc<Shared>,
+    pane: &Arc<PaneShared>,
+) -> mlua::Result<()> {
     let methods = lua.create_table()?;
     methods.raw_set(
         "get",
@@ -68,9 +75,78 @@ pub(crate) fn register(lua: &Lua, pane: &Arc<PaneShared>) -> mlua::Result<()> {
             source.get(&key).map_or(Ok(Value::Nil), |item| item_value(lua, &item))
         })?,
     )?;
+    methods.raw_set("items", items_method(lua, shared)?)?;
     methods.raw_set("set", changes(lua, pane, "set", MemoryList::set)?)?;
     methods.raw_set("append", changes(lua, pane, "append", MemoryList::append)?)?;
+    raw.set("list_methods", &methods)?;
     lua.set_named_registry_value(METHODS, methods)
+}
+
+/// `source:items(from, count)`: some of the items that the list's filter leaves. A list of files
+/// may have to read them, so a job waits for those.
+fn items_method(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Function> {
+    const WHAT: &str = "source:items";
+    const COUNT: usize = 100;
+    let shared = Arc::clone(shared);
+    located(lua, move |lua, (source, from, count): (UserDataRef<Source>, Value, Value)| {
+        let number = |name: &str, given: &Value, without: usize, most: usize| {
+            let number = match given {
+                Value::Nil => Some(without),
+                given => given.as_integer().and_then(|number| usize::try_from(number).ok()),
+            };
+            number.filter(|number| (1..=most).contains(number)).ok_or_else(|| {
+                let most = if most == usize::MAX { String::new() } else { format!(" to {most}") };
+                let least = if most.is_empty() { "1 or more" } else { "1" };
+                mlua::Error::runtime(format!("{WHAT}: `{name}` is a whole number, {least}{most}"))
+            })
+        };
+        let from = number("from", &from, 1, usize::MAX)?;
+        let count = number("count", &count, COUNT, Asked::MOST)?;
+        let filter = source.list.shown().asked.filter.clone();
+        let asked = Asked { filter, from: From::Index(from - 1), count, ..Asked::default() };
+        if let Some(given) = &source.given {
+            return page_values(lua, Ok(given.read(&asked)), from - 1);
+        }
+        let wait = shared.begin_wait(lua, WHAT)?;
+        let list = Arc::clone(&source.list);
+        shared.send(move |shared| read_page(shared, wait, &list, asked, from - 1))?;
+        Ok(MultiValue::from_iter([Value::Boolean(true)]))
+    })
+}
+
+/// Reads items of a list of files for the job that waits for them.
+fn read_page(
+    shared: &Arc<Shared>,
+    wait: u64,
+    list: &Arc<dyn ListSource>,
+    asked: Asked,
+    first: usize,
+) {
+    // The read is held by the state it answers, so it may not hold the state.
+    let this = Arc::downgrade(shared);
+    let done = Box::new(move |page: Result<Page, String>| {
+        if let Some(this) = this.upgrade() {
+            this.answer_wait(wait, Box::new(move |lua| page_values(lua, page, first)));
+        }
+    });
+    let ticket = list.page(asked, done);
+    if let Some(pane) = shared.pane() {
+        pane.waits().add_page(wait, ticket);
+    }
+}
+
+/// The items of a page from position `first` on. A page near the end starts before what was asked
+/// for, so that it fills a screen.
+fn page_values(lua: &Lua, page: Result<Page, String>, first: usize) -> mlua::Result<MultiValue> {
+    Ok(match page {
+        Ok(page) => {
+            let before = first.saturating_sub(page.from);
+            let items = page.items.iter().skip(before).map(|item| item_value(lua, item));
+            let items = items.collect::<mlua::Result<Vec<_>>>()?;
+            MultiValue::from_iter([Value::Table(lua.create_sequence_from(items)?)])
+        }
+        Err(why) => MultiValue::from_iter([Value::Nil, Value::String(lua.create_string(why)?)]),
+    })
 }
 
 fn changes(
@@ -219,6 +295,21 @@ pub(crate) fn source_of(value: &Value) -> Result<Arc<dyn ListSource>, String> {
         ));
     };
     Ok(Arc::clone(&source.list))
+}
+
+/// The list for a program's lines that a Lua value is.
+pub(crate) fn lines_list(value: &Value) -> Result<Arc<MemoryList>, String> {
+    let source = value.as_userdata().map(AnyUserData::borrow::<Source>);
+    let list = source.and_then(Result::ok).and_then(|source| source.given.clone());
+    let list = list.ok_or_else(|| {
+        format!("into is a list from `zeno.list`, and was given {}", named(value))
+    })?;
+    if !list.numbers_items() {
+        return Err(
+            "into takes a list without a `key`, since a program may print a line twice".into()
+        );
+    }
+    Ok(list)
 }
 
 /// Opens a list of files for the pane whose code runs.
