@@ -37,6 +37,7 @@ mod hold;
 mod images;
 mod input;
 mod kill;
+mod list_find;
 mod machine_links;
 mod messages;
 mod operations;

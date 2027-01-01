@@ -349,7 +349,9 @@ contract corpus at this seam is the executable form of this vocabulary and the d
 surface, so the marks on screen and the count in the bar come from one matcher. It reaches what the surface holds:
 the history its bridge was replayed on attaching, and everything since, on whichever screen is showing - so behind a
 full-screen program it reaches that program's screen and none of the history under it. A pane's text read by the CLI
-or an agent comes from the daemon instead, and has a reach of its own (`cli/limits.md`).
+or an agent comes from the daemon instead, and has a reach of its own (`cli/limits.md`). A list in a pane of rows is
+the exception: the surface has only the rows on screen, so the pane's daemon counts the matches among the list's items
+and moves the list (`FindInList`), and the surface only marks what shows.
 
 Agent states are working / blocked / stuck / waiting / idle / done / crashed / **unknown** / unreachable - nine; unknown
 renders as itself, never as success. State is daemon truth, but three of the nine are presented by the window from

@@ -274,6 +274,11 @@ fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Optio
              to do, in the window itself",
         ));
     }
+    if matches!(payload, request::Payload::FindInList(_)) {
+        return Some(Response::failure(
+            "the window's find bar searches a pane's list. Read its items with `zeno pane items`",
+        ));
+    }
     if matches!(payload, request::Payload::ActionUsed(_)) {
         return Some(Response::failure(
             "only the window says which actions the person picked; nothing was recorded",
@@ -671,6 +676,7 @@ fn route(
         request::Payload::OpenPaneLink(open) => open_pane_link(window, open),
         request::Payload::DropFiles(drop) => crate::file_drop::drop_files(window, &drop),
         request::Payload::CancelCopy(asked) => crate::copies::cancel(asked),
+        request::Payload::FindInList(asked) => crate::list_find::find(window, asked),
         request::Payload::ResolvePaneFiles(asked) => crate::pane_file::resolve(window, asked),
         request::Payload::FetchPaneFile(asked) => crate::pane_file::fetch(window, asked),
         request::Payload::SendToPane(send) => send_to_pane(window, &send),

@@ -9,8 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use zeno_core::diagnostics::poison;
 use zeno_core::file_ref::{FileKind, FileRef};
 use zeno_rows::{
-    Asked, EntryName, From, Item, Key, ListSource, Page, Paged, Search, Shown, State, Ticket,
-    line_text,
+    Asked, EntryName, Item, Key, ListSource, Page, Paged, Search, Shown, State, Ticket, line_text,
 };
 
 use super::host::RecordingHost;
@@ -91,9 +90,8 @@ struct Held {
 
 impl Default for Held {
     fn default() -> Held {
-        let asked = Asked { filter: String::new(), from: From::Index(0), count: 0 };
         let [items, known] = [Vec::new(), Vec::new()];
-        Held { items, known, state: State::Loading, asked, generation: 0 }
+        Held { items, known, state: State::Loading, asked: Asked::default(), generation: 0 }
     }
 }
 
@@ -148,10 +146,11 @@ fn page_of(items: &[Item], asked: &Asked) -> Result<Page, String> {
     let found = if asked.filter.is_empty() {
         None
     } else {
-        let search = Search::new(&asked.filter)?;
+        let texts = [&asked.filter, &asked.find].into_iter().filter(|text| !text.is_empty());
+        let searches = texts.map(|text| Search::new(text)).collect::<Result<Vec<_>, _>>()?;
         let holds = |item: &Item| match item {
             Item::Entry { name: text, .. } | Item::Line { text, .. } => {
-                search.is_in(text.as_bytes())
+                searches.iter().all(|search| search.is_in(text.as_bytes()))
             }
             Item::Given { .. } => false,
         };
@@ -244,6 +243,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::channel;
 
+    use zeno_rows::From;
+
     use super::*;
     use crate::crew::StateId;
     use crate::host::{FilesCopied, Host};
@@ -269,7 +270,7 @@ mod tests {
     }
 
     fn asked(filter: &str, from: From) -> Asked {
-        Asked { filter: filter.to_string(), from, count: 3 }
+        Asked { filter: filter.to_string(), from, count: 3, ..Asked::default() }
     }
 
     impl Opened {

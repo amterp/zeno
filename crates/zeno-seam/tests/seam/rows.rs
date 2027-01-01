@@ -1,8 +1,12 @@
 //! A pane of rows is drawn with a terminal surface, though no program runs in it.
 
+use std::sync::Mutex;
+
+use prost::Message;
 use zeno::proto::{
-    CopyMode, CreateTab, FindPane, FocusPane, ReadPane, ReadWindow, ReattachPane, SendToPane,
-    SplitPane, ViewChanged, WatchPanes, request, response,
+    CopyMode, CreateTab, Event, FindInList, FindPane, FocusPane, ListSearched, ReadPane,
+    ReadWindow, ReattachPane, SendToPane, SplitPane, ViewChanged, WatchPanes, event, request,
+    response,
 };
 use zeno_harness::{Daemon, built_daemon, until, until_some};
 
@@ -71,6 +75,57 @@ fn what_a_pane_of_rows_shows_is_read_and_searched() {
     let found = answer(request::Payload::FindPane(find), "");
     let response::Payload::PaneMatches(found) = found else { panic!("{found:?}") };
     assert_eq!(found.rows.len(), 1);
+}
+
+static SEARCHED: Mutex<Vec<ListSearched>> = Mutex::new(Vec::new());
+
+extern "C" fn note(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which
+    // is the contract in include/zeno.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    if let Some(event::Payload::ListSearched(searched)) = event.payload {
+        SEARCHED.lock().unwrap().push(searched);
+    }
+}
+
+#[test]
+fn the_find_bar_hears_how_many_items_match_and_which_one_the_list_went_to() {
+    let _turn = zeno::testing::fresh_session();
+    let daemon = Daemon::start_with(built_daemon(), &[("ZENO_DAEMON_TEST_TYPES", "1")]);
+    let opener = start(&daemon.zeno_config());
+    zeno::ffi::zeno_set_event_callback(Some(note));
+    let split = SplitPane {
+        pane_id: opener.clone(),
+        side: "right".into(),
+        r#type: "test.list".into(),
+        ..SplitPane::default()
+    };
+    let list = made(answer(request::Payload::SplitPane(split), &opener)).pane_id;
+    let find = |request_id, pane: &str, forward| {
+        let find = FindInList {
+            request_id,
+            daemon_id: "local".into(),
+            pane_id: pane.into(),
+            text: "item 9999".into(),
+            forward,
+            from: None,
+        };
+        let asked = answer(request::Payload::FindInList(find), "");
+        assert!(matches!(asked, response::Payload::Ok(_)), "{asked:?}");
+        until_some("the search to be answered", || {
+            let searched = SEARCHED.lock().unwrap();
+            searched.iter().find(|searched| searched.request_id == request_id).cloned()
+        })
+    };
+    let mut asks = 1..;
+    let counted = until_some("the list to be drawn", || {
+        Some(find(asks.next()?, &list, None)).filter(|counted| counted.has_list)
+    });
+    assert_eq!((counted.matching, counted.at, counted.error.as_str()), (1, None, ""));
+    assert_eq!(find(1001, &list, Some(true)).at, Some(0));
+    assert!(!find(1002, &opener, None).has_list, "a shell shows no list");
+    assert!(find(1003, "gone", None).error.contains("no pane gone"));
 }
 
 #[test]

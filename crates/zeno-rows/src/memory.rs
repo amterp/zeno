@@ -8,7 +8,7 @@ use serde_json::Value as Json;
 use zeno_core::diagnostics::poison;
 
 use crate::JsonMap;
-use crate::source::{Asked, From, Item, Key, ListSource, Page, Paged, Shown, State, Ticket};
+use crate::source::{Asked, Item, Key, ListSource, Page, Paged, Shown, State, Ticket};
 
 /// How a type describes the items it will give.
 #[derive(Debug, Clone, Default)]
@@ -113,7 +113,7 @@ struct Items {
 impl MemoryList {
     /// An empty list whose items go in `room`, with those of the pane's other lists.
     pub fn new(of: ListOf, room: Room) -> MemoryList {
-        let asked = Asked { filter: String::new(), from: From::Index(0), count: 0 };
+        let asked = Asked::default();
         let held = Held { items: Arc::default(), asked, shown: None, found: None };
         MemoryList { of, room, held: Mutex::new(held) }
     }
@@ -239,6 +239,17 @@ impl Items {
         (over, self.size_bytes - gone.sum::<usize>() + new.sum::<usize>())
     }
 
+    /// Which of the items at `positions` hold a text.
+    fn holding(
+        &self,
+        of: &ListOf,
+        text: &str,
+        positions: impl Iterator<Item = usize>,
+    ) -> Vec<usize> {
+        let lowercase = text.to_lowercase();
+        positions.filter(|position| of.holds(&self.list[*position], &lowercase)).collect()
+    }
+
     /// Adds items at the end, and drops as many as `over` says from the front.
     fn append(&mut self, new: Vec<(Option<Key>, JsonMap)>, over: usize) {
         for (key, value) in new {
@@ -289,14 +300,16 @@ impl Held {
         if asked.filter.is_empty() {
             return page(&self.items, None, asked);
         }
+        let items = &self.items;
         if self.found.as_ref().is_none_or(|(filter, _)| *filter != asked.filter) {
-            let wanted = asked.filter.to_lowercase();
-            let items = self.items.list.iter().enumerate();
-            let found = items.filter(|(_, item)| of.holds(item, &wanted)).map(|(at, _)| at);
-            self.found = Some((asked.filter.clone(), found.collect()));
+            let every = 0..items.list.len();
+            self.found = Some((asked.filter.clone(), items.holding(of, &asked.filter, every)));
         }
-        let found = self.found.as_ref().map(|(_, found)| found.as_slice());
-        page(&self.items, found, asked)
+        let found = self.found.as_ref().map(|(_, found)| found.as_slice()).unwrap_or_default();
+        if asked.find.is_empty() {
+            return page(items, Some(found), asked);
+        }
+        page(items, Some(&items.holding(of, &asked.find, found.iter().copied())), asked)
     }
 }
 
@@ -346,7 +359,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::source::At;
+    use crate::source::{At, From};
 
     fn values(values: Json) -> Vec<JsonMap> {
         serde_json::from_value(values).unwrap()
@@ -357,7 +370,7 @@ mod tests {
     }
 
     fn keys(list: &MemoryList, filter: &str, from: From, count: usize) -> Vec<Json> {
-        list.ask(Asked { filter: filter.into(), from, count });
+        list.ask(Asked { filter: filter.into(), from, count, ..Asked::default() });
         list.shown().page.items.iter().map(|item| item.key().to_json()).collect()
     }
 
@@ -430,6 +443,28 @@ mod tests {
         assert_eq!(page.at, Some(At { index: 2, exact: false }), "between lines 3 and 5");
         keys(&list, "", From::Around(Key::Number(9)), 3);
         assert_eq!(list.shown().page.at, None);
+    }
+
+    #[test]
+    fn a_text_is_found_among_the_items_that_the_filter_leaves() {
+        let list = numbered(None);
+        let texts = ["red pear", "red fig", "pear", "RED PEAR"].map(|text| json!({ "text": text }));
+        list.set(values(json!(texts))).unwrap();
+        keys(&list, "red", From::Index(0), 10);
+        let shown = list.shown();
+        let (done, page) = std::sync::mpsc::channel();
+        let asked = Asked {
+            filter: "red".into(),
+            find: "Pear".into(),
+            from: From::Around(Key::Number(2)),
+            count: 10,
+        };
+        drop(list.page(asked, Box::new(move |page| done.send(page).unwrap())));
+        let page = page.recv().unwrap().unwrap();
+        let found: Vec<Json> = page.items.iter().map(|item| item.key().to_json()).collect();
+        assert_eq!((found, page.matching), (vec![json!(1), json!(4)], 2));
+        assert_eq!(page.at, Some(At { index: 1, exact: false }), "between the two");
+        assert_eq!(list.shown(), shown, "the screen shows what it did");
     }
 
     #[test]

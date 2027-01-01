@@ -54,6 +54,9 @@ pub const PLUGIN_RUN_PATIENCE: std::time::Duration = std::time::Duration::from_s
 /// How long a link rule's function may take to load its card, waits included.
 pub const LINK_PREVIEW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
+/// How long a search of a pane's list may take (`FindInList`).
+pub const LIST_FIND_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(1);
+
 include!(concat!(env!("OUT_DIR"), "/zeno.daemon.rs"));
 
 macro_rules! redact_resume_debug {
@@ -405,6 +408,7 @@ fn pane_service_name(request: Option<&pane_request::Request>) -> &'static str {
         Some(pane_request::Request::ParentClosed(_)) => "pane.parent_closed",
         Some(pane_request::Request::Restart(_)) => "pane.restart",
         Some(pane_request::Request::RestartType(_)) => "pane.restart_type",
+        Some(pane_request::Request::FindInList(_)) => "pane.find_in_list",
         Some(pane_request::Request::StoreImage(_)) => "pane.store_image",
         Some(pane_request::Request::Reopen(_)) => "pane.reopen",
         Some(pane_request::Request::Send(_)) => "pane.send",

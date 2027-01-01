@@ -198,6 +198,7 @@ message Request {
     FetchPaneFile fetch_pane_file = 411;
     CancelCopy cancel_copy = 412;
     RestartType restart_type = 420;
+    FindInList find_in_list = 421;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -3499,6 +3500,20 @@ message ResolvePaneFiles {
   repeated string urls = 3;
 }
 
+// Looks for a text in the items of the list in a pane of rows, on screen or not. ListSearched
+// answers. A newer one for the same pane ends it, and with no text that is all it does.
+message FindInList {
+  uint64 request_id = 1;
+  string daemon_id = 2;
+  string pane_id = 3;
+  string text = 4;
+  // Has the list go to the next match, or to the one before, round the ends. Unset, it only counts.
+  optional bool forward = 5;
+  // The match to go on from, as ListSearched.at numbers it. Without it the list begins with the
+  // item it is at.
+  optional uint64 from = 6;
+}
+
 // Copies a file into a directory on this machine, under its own name. PaneFileFetched answers
 // once it is there.
 message FetchPaneFile {
@@ -4730,6 +4745,7 @@ message Event {
     CopiesChanged copies_changed = 410;
     PaneFilesResolved pane_files_resolved = 411;
     PaneFileFetched pane_file_fetched = 412;
+    ListSearched list_searched = 413;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -4871,6 +4887,17 @@ message PaneFilesResolved {
   // In the links' order. Empty when `error` is set.
   repeated PaneFile files = 2;
   string error = 3;
+}
+
+message ListSearched {
+  uint64 request_id = 1;
+  // False when the pane shows no list, so nothing was searched.
+  bool has_list = 2;
+  uint64 matching = 3;
+  // Which match the list went to, from 0.
+  optional uint64 at = 4;
+  // Why there is no answer, or empty. A newer request for the pane is one reason.
+  string error = 5;
 }
 
 message PaneFileFetched {

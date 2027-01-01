@@ -71,6 +71,12 @@ pub enum RowsInput {
         piece: String,
         rows: isize,
     },
+    /// Move a list to the item at this position among those its filter leaves. The keys stay where
+    /// they are.
+    Reveal {
+        list: String,
+        index: usize,
+    },
 }
 
 /// What is left to do after an input.
@@ -295,6 +301,26 @@ impl Board {
 
     /// Scrolls the list `id`. What it has selected stays, while that is on screen.
     fn wheel(&mut self, id: &str, rows: isize, fields: &mut JsonMap) -> Outcome {
+        self.with_place(id, fields, |place, list, height, fields| {
+            place.scroll_by(list, rows, height, fields);
+        })
+    }
+
+    fn reveal(&mut self, id: &str, index: usize, fields: &mut JsonMap) -> Outcome {
+        self.with_place(id, fields, |place, list, height, fields| {
+            let height = place.rows_for_items(list, height);
+            let furthest = list.furthest(list.source.shown().page.matching, height);
+            place.go_to(list, Target::Index(index), furthest, fields);
+        })
+    }
+
+    /// Moves the list `id` in some way.
+    fn with_place(
+        &mut self,
+        id: &str,
+        fields: &mut JsonMap,
+        go: impl FnOnce(&mut Place, &List, usize, &mut JsonMap),
+    ) -> Outcome {
         let pieces = Arc::clone(&self.pieces);
         let list = pieces.iter().zip(self.heights()).find_map(|(piece, height)| match piece {
             Piece::List(list) if list.id == id => Some((list, height)),
@@ -302,7 +328,7 @@ impl Board {
         });
         let Some((list, height)) = list else { return Outcome::Ignored };
         let place = self.places.entry(list.id.clone()).or_default();
-        place.scroll_by(list, rows, height, fields);
+        go(place, list, height, fields);
         place.settle(list, height, fields);
         Outcome::Done
     }
@@ -346,6 +372,7 @@ impl Board {
             }),
             RowsInput::Click(under) => Ok(self.click(&under, fields)),
             RowsInput::Wheel { piece, rows } => Ok(self.wheel(&piece, rows, fields)),
+            RowsInput::Reveal { list, index } => Ok(self.reveal(&list, index, fields)),
         }
     }
 
@@ -607,7 +634,15 @@ impl Place {
             if let Some(follow) = &list.follow {
                 fields.insert(follow.clone(), true.into());
             }
-        } else if target != Target::Index(furthest) {
+            self.moving = Some(target);
+        } else {
+            self.go_to(list, target, furthest, fields);
+        }
+    }
+
+    /// Moves the list to a place, and stops holding it at its end unless that is there.
+    fn go_to(&mut self, list: &List, target: Target, furthest: usize, fields: &mut JsonMap) {
+        if target != Target::Index(furthest) {
             list.unfollow(fields);
         }
         self.moving = Some(target);
@@ -665,7 +700,8 @@ impl Place {
                 (None, None) if field.is_some() => From::Index(0),
                 (None, None) => around(self.at.unwrap_or(0)),
             };
-            let asked = Asked { filter: filter.unwrap_or_default().to_string(), from, count };
+            let filter = filter.unwrap_or_default().to_string();
+            let asked = Asked { filter, from, count, ..Asked::default() };
             list.source.ask(asked.clone());
             let shown = list.source.shown();
             if shown.asked != asked || shown.state != State::Ready {

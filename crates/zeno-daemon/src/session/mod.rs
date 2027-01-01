@@ -1152,7 +1152,8 @@ impl Session {
             | P::Send(_)
             | P::ParentClosed(_)
             | P::Delegate(_)
-            | P::RevokeDelegation(_) => Reply::unsupported(),
+            | P::RevokeDelegation(_)
+            | P::FindInList(_) => Reply::unsupported(),
         };
         Handled::Reply(reply)
     }
@@ -1506,7 +1507,7 @@ impl Session {
     // -----------------------------------------------------------------------------------------
     // Lookups
 
-    fn find_pane(&self, name: &str) -> Result<&Pane, Reply> {
+    pub(crate) fn find_pane(&self, name: &str) -> Result<&Pane, Reply> {
         let index = self
             .pane_index(name)
             .ok_or_else(|| Reply::not_there(format!("no pane {name} on this daemon")))?;

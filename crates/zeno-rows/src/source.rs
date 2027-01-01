@@ -40,10 +40,14 @@ pub type Ticket = Box<dyn Any + Send>;
 
 pub type Paged = Box<dyn FnOnce(Result<Page, String>) + Send>;
 
-/// Some of the items that hold `filter`, which is empty for all of them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Some of the items that hold `filter`, which is empty for all of them. The default asks for no
+/// item, only for the counts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Asked {
     pub filter: String,
+    /// Text that the items hold as well as `filter`, or empty. Only a [`ListSource::page`] has one,
+    /// and its `filter` is not empty then.
+    pub find: String,
     pub from: From,
     /// At most [`Asked::MOST`].
     pub count: usize,
@@ -61,6 +65,12 @@ pub enum From {
     Around(Key),
     /// The last ones.
     End,
+}
+
+impl Default for From {
+    fn default() -> From {
+        From::Index(0)
+    }
 }
 
 /// What a source has for the screen.

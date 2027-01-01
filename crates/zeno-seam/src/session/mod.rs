@@ -95,7 +95,7 @@ mod pane_questions;
 pub(crate) use pane_io::{
     ImageDestination, OpenUrlContext, adjust_font_size, answer_plugin_prompt, attached_pane,
     cancel_copy_on, cancel_image, canvas_has_keyboard, canvas_opened_by, capture_pane,
-    catalog_actions, context_menu_actions, emit_canvas, find_pane, forward_link_port,
+    catalog_actions, context_menu_actions, emit_canvas, find_in_list, find_pane, forward_link_port,
     forward_pane_port, image_destination, image_held, image_queued_inputs, is_open_as, is_remote,
     keyboard_pane, lua_backend, open_url_context, plugin_actions, program_url_context, prompt_of,
     read_canvas, read_pane, refetch_policy_canvases, registers_plugin_action, remove_forward,

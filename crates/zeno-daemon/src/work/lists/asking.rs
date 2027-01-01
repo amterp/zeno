@@ -129,7 +129,7 @@ impl std::fmt::Debug for Wanted {
 
 impl Asking {
     fn new() -> Asking {
-        let asked = Asked { filter: String::new(), from: From::Index(0), count: 0 };
+        let asked = Asked::default();
         let shown = Shown { asked, state: State::Loading, page: Page::default(), generation: 0 };
         Asking {
             last: 0,
@@ -539,5 +539,6 @@ fn to_wire(number: u64, asked: &Asked, beside_screen: bool) -> WorkListAsk {
         beside_screen,
         reload: false,
         on_clock: false,
+        find: asked.find.clone(),
     }
 }

@@ -451,3 +451,33 @@ fn pieces_that_could_not_be_told_apart_are_refused() {
     assert!(board.set_pieces(vec![list("a.b")]).is_err());
     assert!(board.set_pieces(vec![list("")]).is_err());
 }
+
+#[test]
+fn a_list_goes_to_an_item_without_taking_the_keys() {
+    let reveal = |list: &str, index| RowsInput::Reveal { list: list.into(), index };
+    let mut fields = map(json!({ "follow": true }));
+    let log = List {
+        top: Some("top".into()),
+        follow: Some("follow".into()),
+        ..List::new("log", lines(20) as _)
+    };
+    let pieces = vec![
+        Piece::List(List { height: Some(2), ..selecting("text", &lines(9)) }),
+        Piece::List(List { height: Some(2), ..log }),
+    ];
+    let mut board = board(pieces, &mut fields);
+    assert_eq!((&fields["selected"], &fields["top"]), (&json!(1), &json!(19)));
+    let mut go = |input, fields: &mut JsonMap| {
+        let outcome = board.input(input, &Bindings::default(), fields).unwrap();
+        board.settle(fields);
+        (outcome, board.focus().map(str::to_string))
+    };
+    let done = (Outcome::Done, Some("text".to_string()));
+    assert_eq!(go(reveal("log", 6), &mut fields), done);
+    assert_eq!((&fields["top"], &fields["follow"]), (&json!(7), &json!(false)));
+    assert_eq!(go(reveal("text", 4), &mut fields), done);
+    assert_eq!(fields["selected"], 5);
+    go(reveal("text", 100), &mut fields);
+    assert_eq!(fields["selected"], 9, "the list may have become shorter");
+    assert_eq!(go(reveal("gone", 1), &mut fields).0, Outcome::Ignored);
+}

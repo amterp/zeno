@@ -395,7 +395,12 @@ terminal output, and the app receives the same bytes as from any terminal.
 - It puts the terminal's cursor in the input that has the keys, which is where macOS places an input
   method's window.
 
-⌘F searches the rows on screen, as it does today, and a list's rows that are not on screen.
+⌘F searches the rows on screen, as it does today, and a list's items that are not on screen. In a
+pane with a list it searches the list that has the keys, or else the first one, among the items that
+the list's filter leaves. The find bar counts the items that hold the text, which can be more than
+once in one of them. Return, ⌘G and the down button move the list to the next match, and the up
+button to the one before, round the ends. The keys stay with the find bar, and a list that follows its
+end stops doing so unless the match is there. The matches on screen are marked in any piece.
 
 This changes `lua-ui-and-cli-surfaces`, which gives plugins no layout language. That ruling kept
 plugins from building native widgets and from running Lua on the app's main thread. Rows in a grid do

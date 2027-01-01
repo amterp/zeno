@@ -353,6 +353,8 @@ message WorkListAsk {
   // As `reload`, and asked at every tick of a clock: it is passed over while there is still work, or
   // when looking takes long.
   bool on_clock = 9;
+  // Text that the items are to hold as well as `filter`. Only beside the screen, and with a filter.
+  string find = 10;
 
   message Key {
     int64 line = 1;
@@ -940,11 +942,27 @@ message PaneRequest {
     Find find = 34;
     // Since 1.32.
     RestartType restart_type = 40;
+    // Since 1.32. Answered with ListFound.
+    FindInList find_in_list = 41;
   }
   // A pane's own compaction thresholds until 1.20, which made them its own settings of the
   // `compaction` plugin (`SetPluginSettings`).
   reserved 17;
   reserved "set_compaction";
+
+  // Looks for a text, in whatever case, in the items of a list, on screen or not: the list that has
+  // the keys, or else the pane's first one. A newer one for the same pane ends it, and with no text
+  // that is all it does.
+  message FindInList {
+    string pane = 1;
+    string text = 2;
+    // Has the list go to the next match, or to the one before, round the ends. Unset, it only
+    // counts.
+    optional bool forward = 3;
+    // The match to go on from, as ListFound.at numbers it. Without it the list goes to the match at
+    // the item it is at, or to the nearest one in that direction.
+    optional uint64 from = 4;
+  }
 
   // Starts what a pane's type runs again, with the fields it saved. What the pane holds stays: a
   // shell keeps its program. REFUSED, saying why, for a pane whose type has nothing to start, and
@@ -3030,6 +3048,8 @@ message Answer {
     Copied copied = 130;
     // Since 1.32.
     OpensOn opens_on = 131;
+    // Since 1.32.
+    ListFound list_found = 132;
   }
 }
 
@@ -3090,6 +3110,15 @@ message PaneMatches {
   // One entry for each row where a match starts, oldest first, numbered as PaneText.
   repeated uint64 rows = 1;
   bool alternate = 2;
+}
+
+message ListFound {
+  // The id of the list that was searched. Unset when the pane shows none.
+  optional string list = 1;
+  // How many of the items that its filter leaves hold the text.
+  uint64 matching = 2;
+  // Which of those the list went to, from 0.
+  optional uint64 at = 3;
 }
 
 message QuickTerminalPane {

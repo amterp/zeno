@@ -9,7 +9,9 @@ use zeno_core::composition::{DaemonId, FontSizeChange, PaneKey};
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
 use zeno_core::input::{ImageInput, InputEvent, InputSink, NotSent, PaneInputSettings};
-use zeno_core::intent::{ActionCaller, BackendIntent, PluginActionStep, PluginAnswer, Refusal};
+use zeno_core::intent::{
+    ActionCaller, BackendIntent, ListFound, PluginActionStep, PluginAnswer, Refusal,
+};
 use zeno_core::mirror::backend::{PaneId, PluginAction, PluginPaneUse, TabId};
 use zeno_core::mirror::{Health, Mirror};
 use zeno_core::open_url::LoopbackHost;
@@ -1154,6 +1156,18 @@ pub(crate) struct PanePort {
     /// Whether `address` reaches the port from the pane that asked, or this machine when none
     /// did: a pane on an SSH machine cannot reach this machine's end of a forward.
     pub(crate) reachable_from_asker: bool,
+}
+
+/// Has the daemon look for a text in the list that `pane` shows, and waits for it.
+pub(crate) fn find_in_list(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    text: &str,
+    forward: Option<bool>,
+    from: Option<u64>,
+) -> Result<ListFound, String> {
+    let found = channel(daemon)?.find_in_list(pane, text, forward, from);
+    found.map_err(|refusal| refusal.detail().to_string())
 }
 
 /// Finds the port `pane` listens on and, for a pane on an SSH machine, forwards it here for as

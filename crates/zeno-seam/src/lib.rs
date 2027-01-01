@@ -27,6 +27,7 @@ mod handler;
 mod holding;
 mod image_paste;
 mod launch_job;
+mod list_find;
 mod omni_bar;
 mod pane_file;
 mod presence;

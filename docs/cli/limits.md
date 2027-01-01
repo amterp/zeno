@@ -489,7 +489,7 @@ screen and its history (`zeno docs agents`). It searches what the daemon holds, 
 nothing and scrolls nothing. The matches `cmd+f` shows are Ghostty's own search, running in the
 pane's surface. `zeno action run core.find` opens its bar, but no command can say what to look for
 there or read the matches. The same goes for `cmd+f` in a canvas, whose document `zeno canvas
-read` prints.
+read` prints, and in a list, whose items `zeno pane items` prints.
 
 ## A pane's callsign is not completed
 

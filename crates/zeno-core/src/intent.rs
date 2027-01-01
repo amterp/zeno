@@ -886,6 +886,16 @@ pub enum PluginAnswer {
     WindowClosed,
 }
 
+/// What a search of a pane's list found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ListFound {
+    /// The id of the list, or None when the pane shows none.
+    pub list: Option<String>,
+    pub matching: u64,
+    /// Which match the list went to, from 0.
+    pub at: Option<u64>,
+}
+
 /// A way to ask one backend for a change.
 ///
 /// One per daemon rather than one per pane, unlike the input channels: these are about
@@ -1013,6 +1023,18 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     fn capture(&self, pane: &PaneId, base: Option<&str>) -> Result<Vec<u8>, Refusal>;
 
     fn listen_ports(&self, pane: &PaneId) -> Result<Vec<std::net::SocketAddr>, Refusal>;
+
+    /// Looks for `text` in the items of the list in a pane of rows, for as long as that takes.
+    /// With `forward` the list goes to the match after `from`, or to the one before it.
+    fn find_in_list(
+        &self,
+        _pane: &PaneId,
+        _text: &str,
+        _forward: Option<bool>,
+        _from: Option<u64>,
+    ) -> Result<ListFound, Refusal> {
+        Err(Refusal::Declined("this backend shows no lists".to_string()))
+    }
 
     /// How big every pane's terminal is, by pane. A read, for the reason [`Self::read`] is.
     ///

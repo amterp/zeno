@@ -6,8 +6,9 @@ import ZenoRenderer
 // macos/Sources/Ghostty/Surface View/SurfaceView.swift, MIT, Mitchell Hashimoto and Ghostty
 // contributors, see NOTICE. The layout, the corner-snapping drag, the button style, the return
 // behavior and the counter are theirs. Libghostty searches terminal history and reports its
-// counts. WebKit selects and reveals matches in canvas pages. Zeno's keymap opens and steps
-// the same bar in both, and Escape closes it and returns focus to the pane.
+// counts. WebKit selects and reveals matches in canvas pages. A list in a pane of rows is searched
+// by its daemon, which has the items that are off the screen. Zeno's keymap opens and steps
+// the same bar in all of them, and Escape closes it and returns focus to the pane.
 //
 // **This was the first file in `Sources/` to import SwiftUI, and here is what that cost** -
 // worth reading before hosting another SwiftUI view. The hosting view's layer background has
@@ -328,6 +329,21 @@ public final class FindBar {
   /// A short needle waiting out the debounce, cancelled by whatever is typed next.
   private(set) var waiting: Task<Void, Never>?
 
+  /// Searches the list in a pane of rows.
+  var findInList: ListFinds.Finder = ListFinds.find
+
+  /// Who has the items of the pane the bar is over: its daemon, for a list, or else its content.
+  private enum Searches: Equatable {
+    case content
+    /// The newest thing asked of the daemon, by its number, or 0 when no answer is waited for.
+    case list(asked: Int)
+  }
+
+  private var searches = Searches.content
+  private var listFindsAsked = 0
+  /// What the terminal itself counted in a pane of rows, for one that turns out to have no list.
+  private var counted: (total: Int?, selected: Int?) = (nil, nil)
+
   public init() {}
 
   /// What asking to find means: the bar over this pane with the keyboard in its field, or, if
@@ -367,6 +383,7 @@ public final class FindBar {
     leave()
     chrome.overlay = hosting
     self.chrome = chrome
+    if chrome.isRows { searches = .list(asked: 0) }
     chrome.terminal?.onSearch = { [weak self] report in self?.apply(report) }
     chrome.canvas?.onFindResult = { [weak self] found in self?.state.canvasMatch = found }
     if !state.needle.isEmpty {
@@ -384,6 +401,8 @@ public final class FindBar {
     state.total = nil
     state.selected = nil
     state.canvasMatch = nil
+    counted = (nil, nil)
+    if case .list = searches { searches = .list(asked: 0) }
     guard chrome?.terminal != nil, !needle.isEmpty, needle.count < FindBar.shortNeedle else {
       search(needle)
       return
@@ -400,6 +419,9 @@ public final class FindBar {
   /// Nothing with no bar up: the chords work with the keyboard back in the pane, which means
   /// they can be pressed with no bar at all.
   public func step(forward: Bool) {
+    if stepList(forward: forward, otherwise: { [weak self] in self?.step(forward: forward) }) {
+      return
+    }
     chrome?.terminal?.navigateSearch(next: forward)
     chrome?.canvas?.stepFind(forward: forward)
   }
@@ -407,8 +429,56 @@ public final class FindBar {
   /// Steps in the direction of an arrow button: up moves earlier (older in terminal scrollback,
   /// higher on a canvas page) and down moves later.
   public func stepArrow(up: Bool) {
+    if stepList(forward: !up, otherwise: { [weak self] in self?.stepArrow(up: up) }) { return }
     chrome?.terminal?.navigateSearch(next: up)
     chrome?.canvas?.stepFind(forward: !up)
+  }
+
+  /// Has the list of a pane of rows go to its next match. False when the bar searches no list.
+  private func stepList(forward: Bool, otherwise: @escaping @MainActor () -> Void) -> Bool {
+    guard case .list = searches, !state.needle.isEmpty else { return false }
+    if waiting != nil {
+      waiting?.cancel()
+      waiting = nil
+      search(state.needle)
+    }
+    let from = state.selected
+    if let from, let total = state.total, total > 0 {
+      // The next press may come before the answer, and goes on from here.
+      state.selected = (from + (forward ? 1 : total - 1)) % total
+    }
+    ask(ListFind(text: state.needle, step: .init(forward: forward, from: from))) { otherwise() }
+    return true
+  }
+
+  /// Asks the pane's daemon to search its list. `otherwise` is called when there is none.
+  private func ask(_ find: ListFind, otherwise: @escaping @MainActor () -> Void = {}) {
+    guard let pane = chrome?.key else { return }
+    listFindsAsked += 1
+    let number = listFindsAsked
+    searches = .list(asked: number)
+    findInList(find, pane) { [weak self] answer in
+      guard let self, self.searches == .list(asked: number), !find.text.isEmpty else { return }
+      switch answer {
+      case .success(let found?):
+        self.state.total = found.matching
+        self.state.selected = found.at
+      case .success(nil):
+        self.searches = .content
+        (self.state.total, self.state.selected) = self.counted
+        otherwise()
+      case .failure(let failure):
+        self.state.total = nil
+        self.state.selected = nil
+        Core.warn(
+          "find.listNotSearched",
+          [
+            "why": failure.reason,
+            "impact": "the find bar shows no count for the list, which may not have moved",
+            "check": "whether the pane's type is broken, or its machine or its file is slow",
+          ])
+      }
+    }
   }
 
   /// Takes the bar down, and ends the search with it.
@@ -489,21 +559,27 @@ public final class FindBar {
       return
     }
     guard let terminal = chrome?.terminal else { return }
+    // The terminal of a pane of rows searches too, which marks the matches on screen.
     let refused = terminal.search(needle)
     if !refused.isEmpty { onRefused?(refused) }
+    if chrome?.isRows == true { ask(ListFind(text: needle)) }
   }
 
   private func apply(_ report: SearchReport) {
     switch report {
-    case .total(let total): state.total = total
-    case .selected(let selected): state.selected = selected
+    case .total(let total): counted.total = total
+    case .selected(let selected): counted.selected = selected
     }
+    if searches == .content { (state.total, state.selected) = counted }
   }
 
   /// Ends the search of the pane the bar is over, and stops listening to it.
   private func leave() {
     waiting?.cancel()
     waiting = nil
+    if case .list = searches { ask(ListFind(text: "")) }
+    searches = .content
+    counted = (nil, nil)
     chrome?.terminal?.onSearch = nil
     chrome?.terminal?.search(nil)
     chrome?.canvas?.onFindResult = nil
@@ -512,5 +588,59 @@ public final class FindBar {
     state.total = nil
     state.selected = nil
     state.canvasMatch = nil
+  }
+}
+
+/// What the find bar asks of the list in a pane of rows.
+struct ListFind: Equatable {
+  struct Step: Equatable {
+    var forward: Bool
+    /// The match to go on from, counted from zero. Nil begins with the item the list is at.
+    var from: Int?
+  }
+
+  /// Empty ends the search before it.
+  var text: String
+  /// Nil only counts.
+  var step: Step?
+}
+
+struct ListFound: Equatable {
+  var matching: Int
+  /// Which match the list went to, counted from zero.
+  var at: Int?
+}
+
+/// Searches of lists, which their daemons answer when they are done.
+@MainActor
+enum ListFinds {
+  /// Nil when the pane shows no list.
+  typealias Answer = @MainActor (Result<ListFound?, PaneActionFailure>) -> Void
+  typealias Finder = @MainActor (ListFind, PaneKey, @escaping Answer) -> Void
+  private static var waiting: [UInt64: Answer] = [:]
+  private static var last: UInt64 = 0
+
+  static func find(_ find: ListFind, in pane: PaneKey, answer: @escaping Answer) {
+    last += 1
+    waiting[last] = answer
+    if let failure = Core.findInList(find, in: pane, id: last) {
+      waiting.removeValue(forKey: last)?(.failure(failure))
+    }
+  }
+
+  static func apply(_ searched: Zeno_ListSearched) {
+    guard let answer = waiting.removeValue(forKey: searched.requestID) else { return }
+    guard searched.error.isEmpty else {
+      answer(.failure(PaneActionFailure(searched.error)))
+      return
+    }
+    guard searched.hasList_p else {
+      answer(.success(nil))
+      return
+    }
+    answer(
+      .success(
+        ListFound(
+          matching: Int(searched.matching), at: searched.hasAt ? Int(searched.at) : nil)))
   }
 }

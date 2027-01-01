@@ -225,7 +225,8 @@ fn items_asked(asked: &Json) -> Asked {
         From::Index(size("index").unwrap_or_default())
     };
     let filter = asked["filter"].as_str().unwrap_or_default().to_string();
-    Asked { filter, from, count: size("count").unwrap_or(10) }
+    let find = asked["find"].as_str().unwrap_or_default().to_string();
+    Asked { filter, find, from, count: size("count").unwrap_or(10) }
 }
 
 fn paged(page: &Page) -> Json {
