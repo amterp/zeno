@@ -100,7 +100,7 @@ return {
         if not above then return go_to(view, args.file) end
         -- A path from the command line does not say what is there, and `show` has to know.
         local found = zeno.fs.stat(args.file)
-        if not found.ok then view:fail(args.file.path .. ": " .. (found.error or found.reason)) end
+        if not found.ok then view:fail(args.file.path .. ": " .. found.error) end
         if not found.exists then view:fail(args.file.path .. " is not there") end
         local file = {
           daemon = args.file.daemon, machine = args.file.machine, path = args.file.path,

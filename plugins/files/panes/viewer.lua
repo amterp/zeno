@@ -42,7 +42,6 @@ return {
   changed = { file = open_file },
 
   draw = function(view)
-    local known = view.scratch.is_text ~= nil
     if view.scratch.is_text == false and not view.fields.show_anyway then
       return {
         ui.line { { "This file is not text.", dim = true } },
@@ -54,7 +53,8 @@ return {
         id = "text", source = view.scratch.lines, top = "top", wrap = true,
         empty = "This file is empty",
         row = function(line)
-          if not known then return {} end
+          -- Blank until the file is known to be text, so that no bytes flash by.
+          if view.scratch.is_text == nil then return {} end
           return { left = { { ("%4d "):format(line.number), dim = true } }, { line.text } }
         end,
       },
