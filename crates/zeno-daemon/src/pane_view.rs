@@ -213,6 +213,10 @@ fn tell_latest(held: &mut Held) {
     code.tell(Told::Call { id, call });
 }
 
+fn has(lists: &[(String, Arc<dyn ListSource>)], list: &Arc<dyn ListSource>) -> bool {
+    lists.iter().any(|(_, known)| Arc::ptr_eq(known, list))
+}
+
 impl View {
     /// A view with no code running yet.
     pub(crate) fn new(of: ViewOf) -> Arc<View> {
@@ -687,9 +691,16 @@ impl View {
         if let Some(frame) = drawn {
             let before = held.drawing.lists();
             held.drawing.set_frame(frame);
-            for (_, list) in held.drawing.lists() {
-                if !before.iter().any(|(_, known)| Arc::ptr_eq(known, &list)) {
+            let after = held.drawing.lists();
+            for (_, list) in &after {
+                if !has(&before, list) {
                     list.on_screen(held.is_on_screen);
+                }
+            }
+            // The type may keep one that it draws no more, and nobody sees that.
+            for (_, list) in &before {
+                if !has(&after, list) {
+                    list.on_screen(false);
                 }
             }
             held.fault = None;
