@@ -143,8 +143,14 @@ pub(crate) struct Notice {
 /// never takes more than half of them either.
 const MOST_NOTICE_ROWS: usize = 5;
 
-/// The most of a notice's text that is kept, which is more than its rows have room for.
-const MOST_NOTICE_BYTES: usize = 16 * 1024;
+/// As much of what a pane says as is kept to be shown, which is more than its rows have room for.
+pub(crate) fn kept_to_show(said: String) -> String {
+    const MOST_BYTES: usize = 16 * 1024;
+    if said.len() <= MOST_BYTES {
+        return said;
+    }
+    said[..said.floor_char_boundary(MOST_BYTES)].to_string()
+}
 
 /// What a pane that holds rows shows, and what of it is on the screen.
 #[derive(Debug, Default)]
@@ -173,10 +179,7 @@ impl Drawing {
         self.frame = frame;
     }
 
-    pub(crate) fn set_notice(&mut self, mut notice: Option<Notice>) {
-        for span in notice.iter_mut().flat_map(|notice| &mut notice.said.spans) {
-            span.text.truncate(span.text.floor_char_boundary(MOST_NOTICE_BYTES));
-        }
+    pub(crate) fn set_notice(&mut self, notice: Option<Notice>) {
         self.notice = notice;
     }
 
@@ -395,9 +398,9 @@ mod tests {
     #[test]
     fn of_a_very_long_error_only_what_may_show_is_kept() {
         let mut drawing = Drawing::default();
-        drawing.set_notice(Some(saying(Row::plain("é".repeat(1 << 20)))));
-        let kept = drawing.notice.as_ref().unwrap().said.spans[0].text.capacity();
-        assert!(kept <= 16 * 1024, "{kept} bytes");
+        let kept = kept_to_show("é".repeat(1 << 20));
+        assert!(kept.capacity() <= 16 * 1024, "{} bytes", kept.capacity());
+        drawing.set_notice(Some(saying(Row::plain(kept))));
         let size = Size { cols: 20, rows: 10 };
         assert_eq!(drawing.notice_laid(size).len(), 5);
     }

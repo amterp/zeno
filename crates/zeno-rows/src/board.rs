@@ -64,11 +64,23 @@ struct Place {
     end: Option<End>,
     /// Whether it was last moved to its end, wherever its rows turn out to put that.
     to_end: bool,
-    /// Where the selected item was before the wheel turned, in a list that wraps. Its rows say which
-    /// of the items on screen is nearest to that.
-    wheeled: Option<usize>,
+    /// The first item on screen that the wheel takes a list to that wraps and selects, until its
+    /// rows say which item that leaves selected.
+    wheel: Option<usize>,
+    /// The type set the field that holds its place, and the source has still to find the item.
+    is_sent: bool,
+    progress: Progress,
+}
+
+/// Whether the source shows the items where a list is going.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Progress {
+    #[default]
+    There,
     /// The source has still to say where a move or a filter takes the list.
-    is_moving: bool,
+    Moving,
+    /// It does not, and nobody waits for it: the source gives no answer, or the type chose the item.
+    Elsewhere,
 }
 
 /// The first item on screen when the last one is at the bottom, which takes the rows to know. It
@@ -337,7 +349,7 @@ impl Board {
     /// Whether a list has still to hear where a move or a filter takes it. Until then its field
     /// names an item that the person has left.
     pub fn is_moving(&self) -> bool {
-        self.places.values().any(|place| place.is_moving)
+        self.places.values().any(|place| place.progress == Progress::Moving)
     }
 
     /// Leaves each list where its field says it is, whatever move it still had to make.
@@ -345,7 +357,8 @@ impl Board {
         for place in self.places.values_mut() {
             place.moving = None;
             place.kept.clear();
-            place.is_moving = false;
+            place.wheel = None;
+            place.progress = Progress::Elsewhere;
         }
     }
 
@@ -395,6 +408,8 @@ impl Board {
             });
         };
         let place = self.places.entry(list.id.clone()).or_default();
+        // An answer may have come since, and the move starts from where that puts the list.
+        place.settle(list, height, fields);
         place.go(list, step, height, fields);
         place.settle(list, height, fields);
         Ok(())
@@ -429,6 +444,7 @@ impl Board {
         });
         let Some((list, height)) = list else { return Outcome::Ignored };
         let place = self.places.entry(list.id.clone()).or_default();
+        place.settle(list, height, fields);
         go(place, list, height, fields);
         place.settle(list, height, fields);
         Outcome::Done
@@ -646,11 +662,14 @@ impl Board {
                     let place = self.places.get_mut(&list.id);
                     if let Some(place) = place.filter(|_| list.wrap) {
                         let (cols, clusters) = (self.size.cols, self.clusters);
-                        place.fit(list, &mut rows, from, height, |others, first, height| {
-                            fitting(others, first, height, cols, clusters)
-                        });
-                        place.select_after_wheel(list, &mut rows, fields);
-                        place.keep_top(list, rows.first(), fields);
+                        place.fit(
+                            list,
+                            &mut rows,
+                            from,
+                            height,
+                            fields,
+                            |others, first, height| fitting(others, first, height, cols, clusters),
+                        );
                     }
                     let part = self.list_part(list, rows, fields);
                     if self.filtering && self.focus == part.id && part.filter.is_some() {
@@ -738,6 +757,7 @@ impl Place {
 
     /// Moves the list, once its source has the item it moves to.
     fn go(&mut self, list: &List, step: Move, height: usize, fields: &mut JsonMap) {
+        self.wheel = None;
         let shown = list.source.shown();
         if shown.state == State::Loading || list.filters_anew(&shown, fields) {
             if self.kept.len() < MOST_KEPT {
@@ -781,6 +801,7 @@ impl Place {
             list.unfollow(fields);
         }
         self.moving = Some(target);
+        self.wheel = None;
     }
 
     fn scroll_by(&mut self, list: &List, rows: isize, height: usize, fields: &mut JsonMap) {
@@ -791,14 +812,27 @@ impl Place {
         if list.filters_anew(&shown, fields) {
             return;
         }
-        let height = self.rows_for_items(height).max(1);
         let matching = self.matching(list);
         let furthest = matching.saturating_sub(1);
-        // Where a list that wraps ends shows once it has its rows.
-        let lowest = if list.wrap { furthest } else { matching.saturating_sub(height) };
-        self.top = self.top.saturating_add_signed(rows).min(lowest);
+        let height = self.rows_for_items(height);
+        if list.wrap {
+            if self.moving.is_some() || !self.kept.is_empty() {
+                return;
+            }
+            let end = self.end.filter(|end| (end.matching, end.height) == (matching, height));
+            let from = self.wheel.unwrap_or(self.top);
+            let to = from.saturating_add_signed(rows).min(end.map_or(furthest, |end| end.at));
+            if to != from {
+                self.wheel = Some(to);
+            }
+            if to < self.top {
+                list.unfollow(fields);
+            }
+            return;
+        }
+        let height = height.max(1);
+        self.top = self.top.saturating_add_signed(rows).min(matching.saturating_sub(height));
         let was = self.at.unwrap_or(0);
-        self.wheeled = self.at.filter(|_| list.wrap);
         let at = was.clamp(self.top, self.top + height - 1).min(furthest);
         if at != furthest {
             list.unfollow(fields);
@@ -821,21 +855,29 @@ impl Place {
     }
 
     /// Moves the list to where its rows put it, now that they say how many fit, and leaves out
-    /// those above it. `rows` are those of the items at `from` and after it.
+    /// those above it. `rows` are those of the items at `from` and after it. It sets the fields
+    /// that hold the first item, and the selected one when the wheel has turned.
     fn fit(
         &mut self,
         list: &List,
         rows: &mut Vec<FrameRow>,
         from: usize,
         height: usize,
+        fields: &mut JsonMap,
         fitting: impl Fn(&mut dyn Iterator<Item = &FrameRow>, &FrameRow, usize) -> usize,
     ) {
         let height = self.rows_for_items(height);
         let Some(final_row) = rows.len().checked_sub(1) else { return };
+        if self.progress != Progress::There {
+            // The rows are of other items, and say nothing of where it is going.
+            rows.drain(..self.top.saturating_sub(from).min(final_row));
+            return;
+        }
+        let has_wheeled = self.wheel.take().is_some();
         let first_with =
             |at: usize| from + at - fitting(&mut rows[..at].iter().rev(), &rows[at], height);
         if let Some(selected) = rows.iter().position(|row| row.selected)
-            && self.wheeled.is_none()
+            && !has_wheeled
         {
             self.top = self.top.max(first_with(selected));
         }
@@ -850,18 +892,25 @@ impl Place {
             self.at = Some(self.top);
         }
         rows.drain(..self.top.saturating_sub(from).min(final_row));
-        self.fitted = Some(1 + fitting(&mut rows[1..].iter(), &rows[0], height));
+        let fitted = 1 + fitting(&mut rows[1..].iter(), &rows[0], height);
+        self.fitted = Some(fitted);
+        if has_wheeled {
+            self.select_on_screen(list, rows, fitted, fields);
+        }
+        self.keep_top(list, rows.first(), fields);
     }
 
     /// Takes the selection along with the wheel, to the nearest of the items that fit on screen.
-    fn select_after_wheel(&mut self, list: &List, rows: &mut [FrameRow], fields: &mut JsonMap) {
-        let Some((was, field)) = self.wheeled.take().zip(list.selected.as_ref()) else { return };
-        let fitted = self.fitted.unwrap_or(1).clamp(1, rows.len().max(1));
-        let at = was.clamp(self.top, self.top + fitted - 1);
+    fn select_on_screen(
+        &mut self,
+        list: &List,
+        rows: &mut [FrameRow],
+        fitted: usize,
+        fields: &mut JsonMap,
+    ) {
+        let Some(field) = &list.selected else { return };
+        let at = self.at.unwrap_or(0).clamp(self.top, self.top + fitted - 1);
         let Some(item) = rows.get(at - self.top).and_then(|row| row.item.clone()) else { return };
-        if at + 1 < list.source.shown().page.matching {
-            list.unfollow(fields);
-        }
         for (index, row) in rows.iter_mut().enumerate() {
             row.selected = self.top + index == at;
         }
@@ -883,7 +932,7 @@ impl Place {
             let (shows_filter, said_rows) = (self.shows_filter, self.said_rows);
             *self = Place { source, shows_filter, said_rows, ..Place::default() };
         }
-        let was_moving = std::mem::take(&mut self.is_moving);
+        let was_moving = std::mem::replace(&mut self.progress, Progress::There) == Progress::Moving;
         let whole_height = height;
         let height = self.rows_for_items(height);
         let field = list.selected.as_ref().or(list.top.as_ref());
@@ -891,24 +940,25 @@ impl Place {
         let same = self.seen == key;
         if !same {
             // The type set the field, which goes before a move that has not ended.
-            self.moving = None;
+            (self.moving, self.wheel) = (None, None);
             self.kept.clear();
             self.seen.clone_from(&key);
+            self.is_sent = true;
         }
         let filter = list.filter_text(fields);
         if self.asked.as_ref().is_some_and(|asked| asked.filter != filter) {
             // It was going to one of the items before the filter.
-            self.moving = None;
+            (self.moving, self.wheel) = (None, None);
         }
         if list.follow.as_ref().and_then(|name| fields.get(name)) == Some(&Json::Bool(true)) {
-            self.moving = Some(Target::End);
+            (self.moving, self.wheel) = (Some(Target::End), None);
         }
         let count = height.saturating_mul(3).clamp(1, Asked::MOST);
         let to_end = self.moving == Some(Target::End);
         // Asked again when the item turns out to be outside what the first ask gave.
         for _ in 0..3 {
             let around = |index: usize| From::Index(index.saturating_sub(count / 2));
-            let from = match (self.moving, &key) {
+            let from = match (self.moving.or(self.wheel.map(Target::Index)), &key) {
                 (Some(Target::Index(index)), _) => around(index),
                 (Some(Target::End), _) => From::End,
                 (None, Some(key)) => From::Around(key.clone()),
@@ -921,30 +971,21 @@ impl Place {
             let shown = list.source.shown();
             let page = &shown.page;
             let same_items = shown.asked.filter == asked.filter;
-            // The item that a move goes to is most often among those on and around the screen, and
-            // then the move need not wait for the machine the list is on.
-            let target = self.moving.map(|target| match target {
-                Target::Index(index) => index,
-                Target::End => page.matching.saturating_sub(1),
-            });
-            let has_target = target.is_some_and(|index| page.item(index).is_some());
-            let answers = shown.asked == asked || (same_items && has_target);
+            let answers = shown.asked == asked || (same_items && self.has_target(page, height));
             if !answers || shown.state != State::Ready {
-                let will_answer = match shown.state {
-                    State::Ready => true,
-                    // A list that begins to load again has no items for a moment.
-                    State::Loading => page.total > 0 || was_moving || self.at.is_some(),
-                    State::NotConnected(_) | State::Failed(_) => {
-                        self.moving = None;
-                        self.kept.clear();
-                        false
-                    }
-                };
-                self.is_moving = !self.kept.is_empty()
-                    || (will_answer && (self.moving.is_some() || !same_items));
+                // A list that begins to load again has no items for a moment.
+                let has_rows = page.total > 0 || was_moving || self.at.is_some();
+                self.wait(&shown.state, has_rows, same_items);
                 return;
             }
             self.matching = page.matching;
+            self.is_sent = false;
+            if let Some(to) = self.wheel.filter(|_| page.matching > 0) {
+                // Its rows say the rest, in `fit`.
+                self.top = to.min(page.matching - 1);
+                return;
+            }
+            self.wheel = None;
             let furthest = list.furthest(page.matching, height);
             let index = match (self.moving, page.at, &key) {
                 (Some(Target::Index(index)), ..) => index,
@@ -982,6 +1023,43 @@ impl Place {
             self.make_kept_moves(list, whole_height, fields);
             return;
         }
+    }
+
+    /// Whether a page has what a move or the wheel goes to. That is most often among the items on
+    /// and around the screen, and then the move need not wait for the machine the list is on.
+    fn has_target(&self, page: &Page, height: usize) -> bool {
+        let last = page.matching.saturating_sub(1);
+        let has = |index: usize| page.item(index).is_some();
+        match (self.moving, self.wheel) {
+            (Some(Target::Index(index)), _) => has(index),
+            (Some(Target::End), _) => has(last),
+            // A screen of items from there on, or the last screen.
+            (None, Some(to)) => {
+                has(to.min(page.matching.saturating_sub(height))) && has((to + height).min(last))
+            }
+            (None, None) => false,
+        }
+    }
+
+    /// The source does not show the items where the list is going.
+    fn wait(&mut self, state: &State, has_rows: bool, same_items: bool) {
+        let will_answer = match state {
+            State::Ready => true,
+            State::Loading => has_rows,
+            State::NotConnected(_) | State::Failed(_) => {
+                (self.moving, self.wheel) = (None, None);
+                self.kept.clear();
+                false
+            }
+        };
+        let is_going = self.moving.is_some() || self.wheel.is_some() || !same_items;
+        self.progress = if !self.kept.is_empty() || (will_answer && is_going) {
+            Progress::Moving
+        } else if is_going || self.is_sent {
+            Progress::Elsewhere
+        } else {
+            Progress::There
+        };
     }
 
     /// Where the type put the first item on screen of a list that selects, when it just did.

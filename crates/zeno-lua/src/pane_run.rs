@@ -240,6 +240,8 @@ struct Held {
     asked_focus: bool,
     /// `view.focus` was read since `draw` began.
     read_focus: bool,
+    /// How much the pieces take that the function that runs has made.
+    made_bytes: usize,
 }
 
 type Note = Box<dyn FnOnce(&Arc<Shared>) + Send>;
@@ -368,6 +370,16 @@ impl PaneShared {
                 Err(format!("`{name}` only says what the pane shows, and may not change it"))
             }
         }
+    }
+
+    /// Counts a piece that the code has just made. Lua sees next to nothing of what it takes.
+    pub(crate) fn make_piece(&self, size_bytes: usize) -> Result<(), String> {
+        let mut held = self.held();
+        held.made_bytes += size_bytes;
+        if held.made_bytes > pane_ui::MOST_DRAWN_BYTES {
+            return Err("all that this made takes more than 16 MiB".to_string());
+        }
+        Ok(())
     }
 
     /// Err when what runs only says something of the pane.
@@ -645,8 +657,8 @@ pub(crate) struct PaneRun {
 /// How long an input waits for a list before the next key ends the wait.
 pub const INPUT_WAIT: Duration = Duration::from_secs(2);
 
-/// How many inputs wait for a list before the next one ends the wait. The daemon takes no more than
-/// twice as many that are not done, and the one that ends the wait has to get through.
+/// How many inputs wait for a list before the next one ends the wait. The daemon holds no more than
+/// twice as many that are not done, and once that is full it takes the next when half are done.
 const MOST_KEPT_INPUTS: usize = 500;
 
 /// Makes the state of one pane, and runs its type's file in it.
@@ -1207,6 +1219,9 @@ impl Instance {
             Doing::Handler | Doing::Opening => None,
         };
         let before = self.env.clock.thread_cpu();
+        if let Some(run) = &self.pane {
+            run.shared.held().made_bytes = 0;
+        }
         let values = self.run_step(handler, suspending, step);
         // Taken now, since `changed` runs as a handler of its own.
         let left = self.shared.state().suspending.take();
@@ -1346,6 +1361,7 @@ impl Instance {
             let mut held = pane.held();
             held.only_reads = Some(DRAW);
             held.read_focus = false;
+            held.made_bytes = 0;
             held.focus.clone()
         };
         let gave = self.run_step(&handler, None, || function.call(view));

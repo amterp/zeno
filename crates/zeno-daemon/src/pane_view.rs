@@ -40,7 +40,7 @@ use crate::pane_types::TypeIdentity;
 use crate::persist::{self, Persister};
 use crate::program_status::display_text;
 use crate::pty::Grid;
-use crate::rows::{Drawing, Notice};
+use crate::rows::{Drawing, Notice, kept_to_show};
 use crate::rows_input::{self, Over, Queue};
 use crate::stream::{Bridge, Refusal};
 use crate::writer::Scroll;
@@ -668,7 +668,7 @@ impl View {
 
     /// A fault newer than what the type last told the person is what they are shown.
     fn broken(&self, held: &mut Held, fault: Fault) {
-        held.fault = Some(fault);
+        held.fault = Some(Fault { why: kept_to_show(fault.why), ..fault });
         held.notice = None;
         self.say(held);
         self.tell_takes_text(held);
@@ -796,7 +796,7 @@ impl View {
             held.fault = None;
         }
         if notice.is_some() {
-            held.notice = notice;
+            held.notice = notice.map(kept_to_show);
         }
         if says {
             self.say(&mut held);

@@ -224,7 +224,8 @@ struct Cell {
     span: usize,
 }
 
-/// The most bytes that the text in one cell is taken to have. An emoji of a whole family has 25.
+/// The bytes that the text in one cell has at most, as a first guess. An emoji of a whole family
+/// has 25.
 const CELL_BYTES: usize = 64;
 
 impl Line<'_> {
@@ -235,7 +236,20 @@ impl Line<'_> {
     /// As much of the text as it takes to fill `cells`, and a little more. Cutting a text into
     /// clusters costs far more than reading it.
     fn beginning(spans: &[Span], cells: usize, clusters: Clusters) -> Line<'_> {
-        let most_bytes = cells.saturating_add(2).saturating_mul(CELL_BYTES);
+        let mut most_bytes = cells.saturating_add(2).saturating_mul(CELL_BYTES);
+        loop {
+            let line = Line::of_bytes(spans, most_bytes, clusters);
+            // The last cluster may go on after the cut.
+            let whole = &line.cells[..line.cells.len().saturating_sub(1)];
+            let filled: usize = whole.iter().map(|cell| usize::from(cell.cols)).sum();
+            if line.text.len() < most_bytes || filled >= cells {
+                return line;
+            }
+            most_bytes = most_bytes.saturating_mul(4);
+        }
+    }
+
+    fn of_bytes(spans: &[Span], most_bytes: usize, clusters: Clusters) -> Line<'_> {
         let mut text = String::new();
         let mut ends = Vec::with_capacity(spans.len());
         for span in spans {

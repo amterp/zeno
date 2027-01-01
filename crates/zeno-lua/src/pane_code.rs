@@ -91,8 +91,21 @@ pub enum Ended {
 }
 
 struct Sent {
-    ended: Mutex<Ended>,
+    state: Mutex<SentState>,
     over: Box<dyn Fn(Ended) + Send + Sync>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SentState {
+    ended: Ended,
+    /// How many of them the code has still to come to.
+    left: usize,
+}
+
+impl SentState {
+    fn of(count: usize) -> Mutex<SentState> {
+        Mutex::new(SentState { ended: Ended::Unread, left: count })
+    }
 }
 
 impl Queued {
@@ -103,24 +116,29 @@ impl Queued {
         inputs: Vec<RowsInput>,
         over: impl Fn(Ended) + Send + Sync + 'static,
     ) -> Vec<Queued> {
-        let sent = Arc::new(Sent { ended: Mutex::new(Ended::Unread), over: Box::new(over) });
+        let sent = Arc::new(Sent { state: SentState::of(inputs.len()), over: Box::new(over) });
         let queued = |input| Queued { input, sent: Arc::clone(&sent) };
         inputs.into_iter().map(queued).collect()
     }
 
-    /// What to do now. None when nothing took the text it was sent with, since a Return after a
-    /// word that went nowhere would act on something else, or when one before it was dropped.
+    /// What to do now, which the code asks once for each. None when nothing took the text it was
+    /// sent with, since a Return after a word that went nowhere would act on something else, or
+    /// when one before it was dropped.
     pub fn input(&self) -> Option<&RowsInput> {
-        let mut ended = self.sent.ended();
-        if *ended == Ended::Unread {
-            *ended = Ended::Done;
+        let mut state = self.sent.state();
+        if state.ended != Ended::Unread {
+            return None;
         }
-        (*ended == Ended::Done).then_some(&self.input)
+        state.left = state.left.saturating_sub(1);
+        if state.left == 0 {
+            state.ended = Ended::Done;
+        }
+        Some(&self.input)
     }
 
     /// Whether it is a key that is still to be done. Asking does not count as coming to it.
     pub fn is_key(&self) -> bool {
-        let is_over = matches!(*self.sent.ended(), Ended::NoText | Ended::Dropped);
+        let is_over = matches!(self.sent.state().ended, Ended::NoText | Ended::Dropped);
         !is_over && matches!(self.input, RowsInput::Key(_))
     }
 
@@ -130,25 +148,27 @@ impl Queued {
 
     /// It is not done yet, and [`Queued::input`] gives it again later.
     pub(crate) fn waits(&self) {
-        *self.sent.ended() = Ended::Unread;
+        let mut state = self.sent.state();
+        state.ended = Ended::Unread;
+        state.left += 1;
     }
 
     /// It waited too long, and is not done.
     pub(crate) fn dropped(&self) {
-        *self.sent.ended() = Ended::Dropped;
+        self.sent.state().ended = Ended::Dropped;
     }
 
     /// Nothing in the pane took the input, and it changed nothing.
     pub fn ignored(&self) {
         if matches!(self.input, RowsInput::Text(_) | RowsInput::Paste(_)) {
-            *self.sent.ended() = Ended::NoText;
+            self.sent.state().ended = Ended::NoText;
         }
     }
 }
 
 impl From<RowsInput> for Queued {
     fn from(input: RowsInput) -> Queued {
-        let sent = Sent { ended: Mutex::new(Ended::Unread), over: Box::new(|_| ()) };
+        let sent = Sent { state: SentState::of(1), over: Box::new(|_| ()) };
         Queued { input, sent: Arc::new(sent) }
     }
 }
@@ -160,21 +180,21 @@ impl PartialEq for Queued {
 }
 
 impl Sent {
-    fn ended(&self) -> MutexGuard<'_, Ended> {
-        poison::lock(&self.ended, "lua.pane.queued")
+    fn state(&self) -> MutexGuard<'_, SentState> {
+        poison::lock(&self.state, "lua.pane.queued")
     }
 }
 
 impl Drop for Sent {
     fn drop(&mut self) {
-        let ended = *self.ended();
+        let ended = self.state().ended;
         (self.over)(ended);
     }
 }
 
 impl Debug for Sent {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("Sent").field("ended", &*self.ended()).finish_non_exhaustive()
+        formatter.debug_struct("Sent").field("state", &*self.state()).finish_non_exhaustive()
     }
 }
 

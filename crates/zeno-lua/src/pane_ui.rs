@@ -41,7 +41,12 @@ pub(crate) fn module(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
         let (what, shared) = (format!("ui.{name}"), Arc::clone(shared));
         let function = located(lua, move |lua, given: Value| {
             let given = Given::read(&what, &given);
-            let made = given.and_then(|given| make(given, shared.pane().map(Arc::as_ref)));
+            let pane = shared.pane().map(Arc::as_ref);
+            let made = given.and_then(|given| make(given, pane)).and_then(|made| {
+                let took = pane.map_or(Ok(()), |pane| pane.make_piece(made.size_bytes()));
+                took.map_err(|why| format!("{what}: {why}"))?;
+                Ok(made)
+            });
             lua.create_userdata(made.map_err(mlua::Error::runtime)?)
         })?;
         ui.set(name, function)
@@ -65,7 +70,9 @@ fn input(mut given: Given, pane: Option<&PaneShared>) -> Result<Made, String> {
     let prompt = match given.named.remove("prompt") {
         None => Vec::new(),
         Some(Value::String(text)) => vec![Span::plain(text.to_string_lossy())],
-        Some(Value::Table(spans)) => spans_of(&spans, "`prompt`").map_err(|why| given.at(&why))?,
+        Some(Value::Table(spans)) => {
+            spans_of(&spans, "`prompt`", &mut 0).map_err(|why| given.at(&why))?
+        }
         Some(other) => return Err(given.wrong("prompt", "a string or a list of parts", &other)),
     };
     Ok(Made {
@@ -310,8 +317,13 @@ impl Made {
         size_of::<Made>()
             + match &self.piece {
                 Piece::Line(row) => row.size_bytes(),
-                Piece::Input(input) => input.prompt.iter().map(Span::size_bytes).sum(),
-                Piece::List(list) => list.empty.as_ref().map_or(0, String::len),
+                Piece::Input(Input { id, field, prompt }) => {
+                    id.len() + field.len() + prompt.iter().map(Span::size_bytes).sum::<usize>()
+                }
+                Piece::List(List { id, empty, columns, .. }) => {
+                    let empty = empty.as_ref().map_or(0, String::len);
+                    id.len() + empty + columns.len() * size_of::<Column>()
+                }
             }
     }
 }
@@ -359,9 +371,10 @@ fn row_of(
     }
     refuse_unknown(&named, &["left", "right", "cut", "file", "link"], "a row")?;
     leave_out_false(&mut named);
+    let mut taken_bytes = 0;
     let mut edge = |name: &str| match named.remove(name) {
         None => Ok(Vec::new()),
-        Some(Value::Table(parts)) => spans_of(&parts, &format!("`{name}`")),
+        Some(Value::Table(parts)) => spans_of(&parts, &format!("`{name}`"), &mut taken_bytes),
         Some(Value::String(text)) => Err(bare(&text.to_string_lossy(), &format!("`{name}`"))),
         Some(other) => Err(format!("`{name}` is a list of parts, and not {}", self::named(&other))),
     };
@@ -379,7 +392,7 @@ fn row_of(
         }
     };
     Ok(Row {
-        spans: listed_spans(listed, "a row")?,
+        spans: listed_spans(listed, "a row", &mut taken_bytes)?,
         left,
         right,
         cut,
@@ -391,18 +404,23 @@ fn row_of(
 /// What a part of a row has beside its text and what it stands for.
 const STYLES: [&str; 4] = ["fg", "bg", "bold", "dim"];
 
-fn spans_of(table: &Table, what: &str) -> Result<Vec<Span>, String> {
+fn spans_of(table: &Table, what: &str, taken_bytes: &mut usize) -> Result<Vec<Span>, String> {
     let (named, listed) = parts(table)?;
     if let Some(name) = named.keys().next() {
         return Err(format!(
             "{what} is a list of parts, and has `{name}`: write {{ {{ \"text\", {name} = ... }} }}"
         ));
     }
-    listed_spans(&listed, what)
+    listed_spans(&listed, what, taken_bytes)
 }
 
-/// One for each place up to the last, so that a part left out keeps its column.
-fn listed_spans(listed: &BTreeMap<i64, Value>, what: &str) -> Result<Vec<Span>, String> {
+/// One for each place up to the last, so that a part left out keeps its column. `taken_bytes` is what
+/// the row has so far.
+fn listed_spans(
+    listed: &BTreeMap<i64, Value>,
+    what: &str,
+    taken_bytes: &mut usize,
+) -> Result<Vec<Span>, String> {
     let last = listed.keys().next_back().copied().unwrap_or(0);
     if last > MOST_PARTS {
         return Err(format!("{what} has {last} parts, and the most is {MOST_PARTS}"));
@@ -411,7 +429,12 @@ fn listed_spans(listed: &BTreeMap<i64, Value>, what: &str) -> Result<Vec<Span>, 
         .map(|at| match listed.get(&at) {
             None | Some(Value::Nil | Value::Boolean(false)) => Ok(Span::default()),
             Some(Value::Table(part)) => {
-                span(part).map_err(|why| format!("part {at} of {what}: {why}"))
+                let span = span(part).map_err(|why| format!("part {at} of {what}: {why}"))?;
+                *taken_bytes += span.size_bytes();
+                if *taken_bytes > MOST_DRAWN_BYTES {
+                    return Err("a row takes more than 16 MiB".to_string());
+                }
+                Ok(span)
             }
             Some(Value::String(text)) => Err(bare(&text.to_string_lossy(), what)),
             Some(other) => Err(format!(

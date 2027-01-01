@@ -83,12 +83,13 @@ pub struct MemoryList {
     held: Mutex<Held>,
 }
 
-/// What a list held at some moment, for undoing what a handler did to it. Taking one costs
-/// nothing, and the items are copied only if they change while it is kept.
+/// What a list held and was asked at some moment, for undoing what a handler did to it. Taking one
+/// costs nothing, and the items are copied only if they change while it is kept.
 #[derive(Debug, Clone)]
 pub struct Kept {
     items: Arc<Items>,
     max_items: Option<usize>,
+    asked: Asked,
 }
 
 #[derive(Debug)]
@@ -242,12 +243,17 @@ impl MemoryList {
 
     pub fn kept(&self) -> Kept {
         let held = self.held();
-        Kept { items: Arc::clone(&held.items), max_items: held.max_items }
+        Kept {
+            items: Arc::clone(&held.items),
+            max_items: held.max_items,
+            asked: held.asked.clone(),
+        }
     }
 
-    pub fn put_back(&self, Kept { items, max_items }: Kept) {
+    pub fn put_back(&self, Kept { items, max_items, asked }: Kept) {
         let mut held = self.held();
         held.max_items = max_items;
+        held.asked = asked;
         self.room.put_back(held.items.size_bytes, items.size_bytes);
         held.change(items);
     }

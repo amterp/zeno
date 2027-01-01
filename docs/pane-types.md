@@ -621,8 +621,9 @@ own.** Each state has a queue and runs one handler at a time. A pool of threads 
   queue for each pane, so a paste and the Return after it stay in order. For a shell or a page, only
   declared keys and drops that the type takes enter it. A state takes input before anything else it has
   queued, and a free thread takes input before other work.
-- **A queue holds 1,000 inputs.** Past that, new input is dropped until the code has done all that waits,
-  and the bottom row says so, as a terminal does when its program stops reading. Dropping the oldest
+- **A queue holds 1,000 inputs.** Past that, new input is dropped until the code has done half of them, and
+  the bottom row says so, as a terminal does when its program stops reading. It takes input again with half
+  left because 500 keys may wait for a list, and the next key is what ends that wait. Dropping the oldest
   instead would turn Down, Down, Return into Return on the wrong row. A `pane send` goes in whole or is
   refused.
 - **The pool has half as many threads as the machine has cores**, at least 2 and at most 4, and one
@@ -949,8 +950,9 @@ built-in plugins alone, and a pane whose type is not among them says the same.
 | `[plugins] pane_fields_kib` | 64, for each pane |
 | `[plugins] max_typed_panes` | 100 on a machine, counting those whose type has code |
 
-What `draw` returns, and the rows on screen, may take 16 MiB each in Rust, which no setting changes. One Lua
-table given a thousand times over would otherwise be copied a thousand times.
+What `draw` returns, the rows on screen, and the pieces that one function makes may take 16 MiB each in Rust,
+which no setting changes. One Lua table given a thousand times over would otherwise be copied a thousand
+times.
 
 **The run log** gets an event when a type opens, fails, restarts or is stopped, and one for any key that
 takes over 50 ms, with the time of each step. It never holds a key, a row or a field's value. Usage

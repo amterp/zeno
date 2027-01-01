@@ -21,6 +21,10 @@ use crate::writer::{Input, OwnedKey, Scroll};
 /// As many inputs as wait for a type's code.
 pub(crate) const MOST: usize = 1000;
 
+/// Once the queue has been full, it takes input again when no more than these are left. The code may
+/// keep as many until a list has loaded, and the next key is what ends that.
+const MOST_KEPT: usize = MOST / 2;
+
 /// What the bottom row says while input is dropped.
 pub(crate) const BEHIND: &str =
     "This pane is behind. What you type is dropped until it catches up.";
@@ -36,7 +40,7 @@ pub(crate) type Over = Box<dyn Fn(Ended) + Send + Sync>;
 #[derive(Debug, Default)]
 pub(crate) struct Queue {
     waiting: AtomicUsize,
-    /// It was full, and takes nothing until the code has finished them all.
+    /// It was full, and takes nothing until the code has finished half of them.
     behind: AtomicBool,
 }
 
@@ -49,13 +53,14 @@ impl Queue {
         self.behind.store(true, Ordering::Release);
     }
 
-    /// Whether the code has just finished all there was, after the queue had been full.
+    /// Whether the code has just finished enough of them, after the queue had been full.
     pub(crate) fn catches_up(&self) -> bool {
-        self.waiting.load(Ordering::Acquire) == 0 && self.behind.swap(false, Ordering::AcqRel)
+        self.waiting.load(Ordering::Acquire) <= MOST_KEPT
+            && self.behind.swap(false, Ordering::AcqRel)
     }
 
     /// Gives all of `inputs` a place, or none. `emptied` is called once a queue that had been full
-    /// is empty.
+    /// has room again.
     pub(crate) fn enter(
         self: &Arc<Self>,
         inputs: Vec<RowsInput>,
@@ -70,7 +75,8 @@ impl Queue {
         let queue = Arc::clone(self);
         Some(Queued::together(inputs, move |ended| {
             let left = queue.waiting.fetch_sub(count, Ordering::AcqRel) - count;
-            if left == 0 && queue.is_behind() {
+            let has_room_now = left <= MOST_KEPT && left + count > MOST_KEPT;
+            if has_room_now && queue.is_behind() {
                 emptied();
             }
             if let Some(over) = &over {
@@ -203,8 +209,8 @@ pub(crate) fn send(pane: &str, view: &View, send: input_event::Send) -> Result<S
              {pane}` starts it again."
         )),
         Err(Dropped::Behind) => Err(format!(
-            "pane {pane} is behind, and takes no input until its type has done what waits, so \
-             nothing was sent"
+            "pane {pane} is behind, and takes no input until its type has done half of what \
+             waits, so nothing was sent"
         )),
     }
 }

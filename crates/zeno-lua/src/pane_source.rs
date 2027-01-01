@@ -264,7 +264,11 @@ pub(crate) struct Lists {
 }
 
 /// What the lists that a type gives their items held at some moment.
-pub(crate) struct KeptLists(Vec<(Arc<MemoryList>, Kept)>);
+pub(crate) struct KeptLists {
+    given: Vec<(Arc<MemoryList>, Kept)>,
+    /// What those of files had answered, since a handler may have asked for something else.
+    opened: Vec<(Arc<dyn ListSource>, Asked)>,
+}
 
 impl Lists {
     fn count_opened(&mut self) -> usize {
@@ -275,14 +279,20 @@ impl Lists {
     pub(crate) fn kept(&mut self) -> KeptLists {
         self.given.retain(|list| list.strong_count() > 0);
         let lists = self.given.iter().filter_map(Weak::upgrade);
-        KeptLists(lists.map(|list| (Arc::clone(&list), list.kept())).collect())
+        let given = lists.map(|list| (Arc::clone(&list), list.kept())).collect();
+        let opened = self.opened.iter().filter_map(Weak::upgrade);
+        let opened = opened.map(|list| (Arc::clone(&list), list.shown().asked.clone())).collect();
+        KeptLists { given, opened }
     }
 }
 
 impl KeptLists {
     pub(crate) fn put_back(self) {
-        for (list, kept) in self.0 {
+        for (list, kept) in self.given {
             list.put_back(kept);
+        }
+        for (list, asked) in self.opened {
+            list.ask(asked);
         }
     }
 }
