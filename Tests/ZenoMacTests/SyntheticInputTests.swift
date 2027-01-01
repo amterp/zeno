@@ -11,6 +11,7 @@ import WebKit
 private final class Pad: NSView, NSDraggingSource {
   static let type = NSPasteboard.PasteboardType("dev.zeno.test")
   var heard: [String] = []
+  var promise: NSFilePromiseProvider?
   var submenu: NSMenu?
   private var began = false
 
@@ -39,14 +40,19 @@ private final class Pad: NSView, NSDraggingSource {
     let item = NSPasteboardItem()
     item.setString("carried", forType: Self.type)
     beginDraggingSession(
-      with: [NSDraggingItem(pasteboardWriter: item)], event: event, source: self)
+      with: [NSDraggingItem(pasteboardWriter: promise ?? item)], event: event, source: self)
   }
   func draggingSession(
     _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
   ) -> NSDragOperation { .move }
   func draggingSession(
     _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
-  ) { heard.append(operation == .move ? "moved" : "abandoned") }
+  ) {
+    let ends: [NSDragOperation.RawValue: String] = [
+      NSDragOperation.move.rawValue: "moved", NSDragOperation.copy.rawValue: "copied",
+    ]
+    heard.append(ends[operation.rawValue] ?? "abandoned")
+  }
 
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .move }
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
@@ -80,6 +86,17 @@ private func pads() -> (window: NSWindow, left: Pad, right: Pad) {
   window.contentView?.addSubview(right)
   window.makeKeyAndOrderFront(nil)
   return (window, left, right)
+}
+
+/// Promises a file, as a drag of one on another machine does.
+private final class Promise: NSObject, NSFilePromiseProviderDelegate {
+  func filePromiseProvider(_ promise: NSFilePromiseProvider, fileNameForType type: String)
+    -> String
+  { "far.txt" }
+  func filePromiseProvider(
+    _ promise: NSFilePromiseProvider, writePromiseTo url: URL,
+    completionHandler: @escaping (Error?) -> Void
+  ) { completionHandler(nil) }
 }
 
 @MainActor
@@ -257,20 +274,29 @@ struct SyntheticInputTests {
     }
   }
 
-  @Test("a page is not told of a drag whose pasteboard WebKit could not find")
+  @Test("a page is not told of a drag, and no promised file is copied out of the window for it")
   func dragsOverAPage() async {
     await #expect(processExitsWith: .success) {
       try await MainActor.run {
         startHeadless()
-        let (window, left, right) = pads()
-        let page = Page(frame: right.bounds)
-        right.addSubview(page)
-        var drag = Zeno_InputDrag()
-        (drag.from, drag.to, drag.steps) = (at(10, 10), at(300, 100), 5)
-        _ = try SyntheticInput.give(.drag(drag), to: window)
-        #expect(page.entered == 0)
-        #expect(right.heard.isEmpty)
-        #expect(left.heard == ["down 1 at 10,190", "abandoned"])
+        let home = FileManager.default.temporaryDirectory
+          .appendingPathComponent("zeno-drag-\(UUID().uuidString)", isDirectory: true)
+        setenv("ZENO_HOME", home.path, 1)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let delegate = Promise()
+        for (end, heard) in [(at(300, 100), "abandoned"), (at(900, 100), "copied")] {
+          let (window, left, right) = pads()
+          let page = Page(frame: right.bounds)
+          right.addSubview(page)
+          left.promise = NSFilePromiseProvider(fileType: "public.plain-text", delegate: delegate)
+          var drag = Zeno_InputDrag()
+          (drag.from, drag.to, drag.steps) = (at(10, 10), end, 5)
+          _ = try SyntheticInput.give(.drag(drag), to: window)
+          #expect(page.entered == 0)
+          #expect(right.heard.isEmpty)
+          #expect(left.heard == ["down 1 at 10,190", heard])
+          window.orderOut(nil)
+        }
       }
     }
   }
