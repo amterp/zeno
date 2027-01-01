@@ -381,13 +381,17 @@ mod tests {
             ("bin/basket.txt", "x"),
             ("nuts", "x"),
             ("helper", "x"),
+            ("seeds", "x"),
         ] {
             std::fs::write(shop.join(path), text).unwrap();
         }
+        std::fs::write(directory.join("shared.toml"), "command = ['./seeds']").unwrap();
+        std::os::unix::fs::symlink("../../../shared.toml", shop.join("panes/seeds.toml")).unwrap();
         let code = PluginCode::read(&directory, None);
         std::fs::remove_dir_all(&directory).unwrap();
         let files: Vec<&str> = code.plugins[0].files.keys().map(String::as_str).collect();
-        let types = ["broken", "fruit", "nuts", "on_path"].map(|name| format!("panes/{name}.toml"));
+        let types = ["broken", "fruit", "nuts", "on_path", "seeds"]
+            .map(|name| format!("panes/{name}.toml"));
         let sent = ["bin/basket.txt", "helper"].into_iter();
         let sent: Vec<&str> =
             sent.chain(types.iter().map(String::as_str)).chain(["plugin.toml"]).collect();

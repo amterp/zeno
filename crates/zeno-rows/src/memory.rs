@@ -523,6 +523,17 @@ mod tests {
         };
         let item = Item::Made(Arc::new(Made { key: Key::Number(1), row, text: None, value: None }));
         assert!(item_bytes(&item) > 6 * 1024, "{}", item_bytes(&item));
+
+        let long = "x".repeat(1024);
+        let file = FileRef {
+            machine: long.clone(),
+            daemon: long,
+            path: "/a".into(),
+            ..FileRef::default()
+        };
+        let made = Made { key: Key::File(file), row: Row::default(), text: None, value: None };
+        let item = Item::Made(Arc::new(made));
+        assert!(item_bytes(&item) > 2 * 1024, "{}", item_bytes(&item));
     }
 
     #[test]

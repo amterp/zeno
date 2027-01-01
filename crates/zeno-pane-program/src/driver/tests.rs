@@ -7,6 +7,7 @@ use zeno_core::file_ref::FileRef;
 use zeno_core::input::Chord;
 use zeno_lua::command::Param;
 use zeno_lua::declaration::Event;
+use zeno_lua::pane_code::Ended;
 use zeno_rows::{Asked, From, Page, RowsInput};
 
 use super::*;
@@ -891,4 +892,113 @@ fn a_page_that_begins_past_every_number_is_refused() {
     wrong["from"] = u64::MAX.into();
     let said = run.says_wrong(wrong);
     assert!(said.contains("`matching` is 1000"), "{said}");
+}
+
+/// A pane with a list of 1,000 that asks, at its first item, whose program has heard of it all.
+fn at_the_first_of_many() -> Run {
+    let mut run = Run::opened();
+    run.says(json!({ "type": "update", "handled": 1, "pieces": [list(json!({ "asks": true }))] }));
+    let ask = run.hears().pop().unwrap();
+    run.says(page(&ask, 0));
+    run.hears();
+    run
+}
+
+/// A piece to type in.
+fn add() -> Json {
+    json!({ "type": "input", "id": "add", "field": "draft" })
+}
+
+#[test]
+fn a_return_sent_with_a_text_that_does_not_fit_is_not_done() {
+    let mut run = Run::opened();
+    let draft = json!({ "draft": "fig" });
+    run.says(json!({ "type": "update", "handled": 1, "fields": draft, "pieces": [add()] }));
+    run.hears();
+    let enter = Chord::parse("enter").unwrap().pressed();
+    let inputs = vec![RowsInput::Paste("x".repeat(1000)), RowsInput::Key(enter)];
+    let ended = Arc::new(Mutex::new(None));
+    let over = Arc::clone(&ended);
+    let sent = Queued::together(inputs, move |how| *over.lock().unwrap() = Some(how));
+    let told: Vec<_> = sent.into_iter().map(|one| run.driver.tell(Told::Input(one))).collect();
+    assert!(told[0].as_ref().unwrap_err().contains("the pane's fields would be 1"), "{told:?}");
+    assert_eq!(run.hears(), [] as [Json; 0]);
+    assert_eq!(*ended.lock().unwrap(), Some(Ended::NoText));
+}
+
+#[test]
+fn a_key_that_waits_keeps_its_meaning_when_another_piece_gets_the_keys() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    run.presses("enter");
+    let ask = run.hears().pop().unwrap();
+    run.says(json!({
+        "type": "update", "handled": ask["seq"], "focus": "add",
+        "pieces": [list(json!({ "asks": true })), add()],
+    }));
+    run.says(page(&ask, 982));
+    let heard = run.hears();
+    let told: Vec<_> =
+        heard.iter().map(|told| &told["type"]).filter(|kind| *kind != "ask").collect();
+    assert_eq!(told, ["changed", "key"], "{heard:?}");
+}
+
+#[test]
+fn a_key_waits_while_the_page_says_that_it_loads() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    run.presses("enter");
+    let ask = run.hears().pop().unwrap();
+    run.says(json!({
+        "type": "page", "ask": ask["seq"], "state": "loading", "total": 0, "matching": 0,
+        "from": 0, "items": [],
+    }));
+    assert_eq!(run.hears(), [] as [Json; 0]);
+    run.says(page(&ask, 982));
+    let heard = run.hears();
+    assert_eq!(
+        (&heard[0]["fields"]["selected"], &heard[1]["name"]),
+        (&json!("n999"), &json!("eat"))
+    );
+}
+
+#[test]
+fn a_list_that_is_gone_holds_up_no_input() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    run.presses("enter");
+    let ask = run.hears().pop().unwrap();
+    let instead = json!({ "type": "input", "id": "fruit", "field": "draft" });
+    run.says(json!({ "type": "update", "handled": ask["seq"], "pieces": [instead] }));
+    assert_eq!(run.hears()[0]["type"], "key");
+    run.presses("p");
+    assert_eq!(run.hears()[0]["fields"]["draft"], "p");
+}
+
+#[test]
+fn a_move_cannot_give_a_field_a_value_of_another_type() {
+    let mut run = Run::opened();
+    run.says(json!({
+        "type": "update", "handled": 1, "pieces": [list(json!({}))],
+        "items": [{ "source": "s", "set": [item("a"), item(2)] }],
+    }));
+    run.hears();
+    let down = Chord::parse("down").unwrap().pressed();
+    let wrong = run.driver.tell(Told::Input(RowsInput::Key(down).into())).unwrap_err();
+    assert!(wrong.starts_with("a list's item does not fit its field"), "{wrong}");
+    let said = run.says_wrong(json!({ "type": "update", "handled": 2, "act": ["down"] }));
+    assert!(said.starts_with("a list's item does not fit its field"), "{said}");
+    assert_eq!(run.hears(), [] as [Json; 0]);
+}
+
+#[test]
+fn an_update_is_taken_whatever_comes_of_the_inputs_that_waited_for_it() {
+    let mut run = at_the_first_of_many();
+    run.presses("end");
+    run.presses("enter");
+    run.driver.tell(Told::Input(RowsInput::Paste("x".repeat(1000)).into())).unwrap();
+    let ask = run.hears().pop().unwrap();
+    run.says(json!({ "type": "update", "handled": ask["seq"], "pieces": [add()] }));
+    let heard = run.hears();
+    assert_eq!(heard.iter().filter(|told| told["type"] == "key").count(), 1, "{heard:?}");
 }
