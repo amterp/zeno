@@ -190,6 +190,21 @@ func focusedHeaderTintFollowsTheRaisedColor() throws {
   }
 }
 
+@Test("a pane of rows has its title in its header once, and no agent state")
+@MainActor func rowsHeaderIdentity() {
+  let pane = Roster.Pane(
+    key: PaneKey(daemon: "local", pane: "p1"), label: "otter · Files", onScreen: true,
+    callsign: "otter", besideCallsign: "Files", isRows: true)
+  let drawn = header(
+    row: SidebarModel.paneRow(
+      pane, in: "w1:t1", agent: PaneAgent(state: "unknown"), now: epoch, presses: (0, 1),
+      onScreen: true)
+  ).header
+  #expect(drawn.shownName == "otter  Files")
+  #expect(drawn.shownIcon == nil)
+  #expect(drawn.shownStateWord == nil)
+}
+
 @Test("a web page's own title gives way to the name somebody gave its pane")
 @MainActor func aPagesOwnTitleYieldsToAGivenName() {
   for (givenName, text) in [("", "otter  Docs"), ("Release", "otter  Release")] {
@@ -1116,4 +1131,28 @@ private let pluginStatus60 = Zeno_PaneDecoration.with {
       statusFrame(withReport: true)?.width == statusFrame(withReport: false)?.width,
       "width \(width)")
   }
+}
+
+@Test("what a pane's type says takes a plugin status's place, whole on hover, red when broken")
+@MainActor func aTypesNotice() {
+  let fault = "No plugin provides the pane type files.browser."
+  var row = testHeaderRow("p1", decorations: [pluginStatus60])
+  row.typeNotice = TypeNotice(text: fault, isFault: true)
+  let header = PaneHeaderView(frame: NSRect(x: 0, y: 0, width: 900, height: 24))
+  header.show(row)
+  header.layout()
+  #expect(header.shownPluginStatus == fault)
+  #expect(header.toolTip?.contains(fault) == true)
+  let broken = header.pluginStatusColor
+
+  row.typeNotice = TypeNotice(text: "Saved\nnotes.md", isFault: false)
+  header.show(row)
+  header.layout()
+  #expect(header.shownPluginStatus == "Saved notes.md", "one line")
+  #expect(header.pluginStatusColor != broken)
+
+  row.typeNotice = nil
+  header.show(row)
+  header.layout()
+  #expect(header.shownPluginStatus == "Deploy")
 }

@@ -22,6 +22,7 @@ members = [
     "crates/zeno-msg",
     "crates/zeno-perf",
     "crates/zeno-proto",
+    "crates/zeno-rows",
     "crates/zeno-seam",
     "crates/zeno-ssh",
     "crates/zeno-verbs",
@@ -53,6 +54,7 @@ zeno-harness = { path = "crates/zeno-harness" }
 zeno-lua = { path = "crates/zeno-lua" }
 zeno-msg = { path = "crates/zeno-msg" }
 zeno-proto = { path = "crates/zeno-proto" }
+zeno-rows = { path = "crates/zeno-rows" }
 zeno-seam = { path = "crates/zeno-seam" }
 zeno-ssh = { path = "crates/zeno-ssh" }
 zeno-verbs = { path = "crates/zeno-verbs" }
@@ -157,6 +159,11 @@ debug = false
 # Starting the SSH fixture hashes the debug daemon and CLI on every attach.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# clap declares all of `zeno pane` in one function, whose frame unoptimized is about 2 MB, which is
+# all the stack a test's thread has.
+[profile.dev.package.zeno-cli]
+opt-level = 1
 
 # The perf harness measures this core, and a debug build describes a binary nobody runs.
 # Line tables kept so a profile names functions instead of addresses.

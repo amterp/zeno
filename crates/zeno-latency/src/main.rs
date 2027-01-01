@@ -20,6 +20,7 @@
 mod burners;
 mod daemon;
 mod glyph;
+mod keys;
 mod navigation;
 mod stats;
 mod surface;
@@ -52,6 +53,8 @@ build running beside Zeno.
 
 Then, with --daemon, a tab switch and a pane focus in the core, with a daemon answering and
 with every request that changes its workspace held: neither may wait for the daemon.
+And a keystroke timed from the core, as the app hands it over, in a pane whose type
+declares no keys and in one that declares 100.
 
 --daemon starts that zeno-daemon for the run. --socket measures one already running,
 such as a devenv's through a forwarded socket; the bare PTY is still this machine's.
@@ -279,6 +282,10 @@ fn main() {
         let (navigated, judged) = navigation::run(binary, options.samples);
         verdicts.extend(judged);
         report.push(("navigation in the core", navigated));
+        println!("a key from the core ({})", load());
+        let (pressed, judged) = keys::run(binary, options.samples);
+        verdicts.push(judged);
+        report.push(("a key from the core", pressed));
     }
 
     if options.json {

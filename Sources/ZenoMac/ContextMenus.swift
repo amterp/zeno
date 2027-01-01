@@ -93,7 +93,7 @@ public enum ContextMenuModel {
   public static func pane(
     machines: [String], splitSide: DropSide = .right, hasSelection: Bool, canPaste: Bool,
     canCompact: Bool = false, canClear: Bool = false, canRestart: Bool = false,
-    canMarkUnread: Bool = false,
+    canMarkUnread: Bool = false, typeRestarts: Bool = false,
     quiet: Bool = false, floatingMinimized: Bool? = nil, zoom: Zoom? = nil
   ) -> [ContextEntry] {
     let split = "split_\(splitSide.rawValue)"
@@ -122,6 +122,10 @@ public enum ContextMenuModel {
         .item(.action("compact_pane"), enabled: canCompact),
         .item(.action("clear_pane"), enabled: canClear),
         .item(.action("restart_agent"), enabled: canRestart),
+      ]
+    entries += typeChoices(typeRestarts)
+    entries +=
+      [
         .item(.action("mark_unread"), enabled: canMarkUnread),
         .item(.action("hide_pane")),
         .toggle(.action("quiet_pane"), on: quiet),
@@ -132,6 +136,13 @@ public enum ContextMenuModel {
       ]
     return entries
   }
+
+  /// Only on a pane whose type runs code, which most panes' does not.
+  private static func typeChoices(_ restarts: Bool) -> [ContextEntry] {
+    restarts ? typeActions.map { .item(.action($0)) } : []
+  }
+
+  static let typeActions = ["restart_pane_type", "start_pane_type_over"]
 
   private static func floatingChoices(_ minimized: Bool?) -> [ContextEntry] {
     var entries: [ContextEntry] = [.item(.action("new_floating_pane"))]
@@ -190,8 +201,9 @@ public enum ContextMenuModel {
   /// neither, which is most panes.
   public static func agentRow(
     canCompact: Bool = false, canClear: Bool = false, canRestart: Bool = false,
-    canMarkUnread: Bool = false, quiet: Bool = false, helpers: Helpers? = nil,
-    color: ContextEntry? = nil, floatingMinimized: Bool? = nil, zoom: Zoom? = nil
+    canMarkUnread: Bool = false, typeRestarts: Bool = false, quiet: Bool = false,
+    helpers: Helpers? = nil, color: ContextEntry? = nil, floatingMinimized: Bool? = nil,
+    zoom: Zoom? = nil
   ) -> [ContextEntry] {
     var entries: [ContextEntry] = [
       .item(.action("mark_unread"), enabled: canMarkUnread),
@@ -203,6 +215,9 @@ public enum ContextMenuModel {
       .item(.action("compact_pane"), enabled: canCompact),
       .item(.action("clear_pane"), enabled: canClear),
       .item(.action("restart_agent"), enabled: canRestart),
+    ]
+    entries += typeChoices(typeRestarts)
+    entries += [
       .item(.action("move_pane_to_new_tab")),
       .item(.action("hide_pane")),
     ]
@@ -420,6 +435,7 @@ public enum PaneRefusal {
   public static let openInNewWindow = "The pane was not opened in a new window"
   public static let compact = "The agent was not compacted"
   public static let clear = "The agent's context was not cleared"
+  public static let restartType = "The pane's type was not restarted"
   public static let markUnread = "The pane was not marked unread"
   public static let removeFromTab = "The pane was not removed from its tab"
 }
@@ -462,7 +478,7 @@ public enum ContextMenus {
     _ pane: PaneKey, surface: SurfaceView?, machines: [String], splitSide: DropSide = .right,
     canCompact: Bool = false,
     canClear: Bool = false, canRestart: Bool = false, canMarkUnread: Bool = false,
-    quiet: Bool = false, window: String = "",
+    typeRestarts: Bool = false, quiet: Bool = false, window: String = "",
     floatingMinimized: Bool? = nil, zoom: ContextMenuModel.Zoom? = nil,
     rename: @escaping @MainActor (PaneKey) -> Void,
     restart: @escaping @MainActor (PaneKey) -> Void = { _ in },
@@ -473,8 +489,8 @@ public enum ContextMenus {
     let entries = ContextMenuModel.pane(
       machines: machines, splitSide: splitSide, hasSelection: surface?.hasSelection ?? false,
       canPaste: surface?.canPaste ?? false, canCompact: canCompact, canClear: canClear,
-      canRestart: canRestart, canMarkUnread: canMarkUnread, quiet: quiet,
-      floatingMinimized: floatingMinimized, zoom: zoom)
+      canRestart: canRestart, canMarkUnread: canMarkUnread, typeRestarts: typeRestarts,
+      quiet: quiet, floatingMinimized: floatingMinimized, zoom: zoom)
     return ContextMenu.build(entries, subject: subject(pane), window: window) { choice in
       switch choice {
       case .copy: surface?.copy(nil)
@@ -514,7 +530,8 @@ public enum ContextMenus {
   /// too; a menu with no `close` closes at once, which only a test wants.
   public static func agentRow(
     _ pane: PaneKey, canCompact: Bool = false, canClear: Bool = false,
-    canRestart: Bool = false, canMarkUnread: Bool = false, quiet: Bool = false,
+    canRestart: Bool = false, canMarkUnread: Bool = false, typeRestarts: Bool = false,
+    quiet: Bool = false,
     helpers: ContextMenuModel.Helpers? = nil, pasteboard: NSPasteboard = .general,
     window: String = "", color: ColorMenu? = nil, floatingMinimized: Bool? = nil,
     zoom: ContextMenuModel.Zoom? = nil,
@@ -526,7 +543,8 @@ public enum ContextMenus {
     ContextMenu.build(
       ContextMenuModel.agentRow(
         canCompact: canCompact, canClear: canClear, canRestart: canRestart,
-        canMarkUnread: canMarkUnread, quiet: quiet, helpers: helpers, color: color?.entry,
+        canMarkUnread: canMarkUnread, typeRestarts: typeRestarts, quiet: quiet, helpers: helpers,
+        color: color?.entry,
         floatingMinimized: floatingMinimized, zoom: zoom),
       subject: subject(pane), window: window
     ) { choice in
@@ -729,6 +747,10 @@ public enum ContextMenus {
     case .action("mark_unread"):
       Core.markUnread(pane: pane) { why in
         if let why { refused(PaneRefusal.markUnread, why) }
+      }
+    case .action(let name) where ContextMenuModel.typeActions.contains(name):
+      Core.runTypeAction(name, pane: pane) { why in
+        if let why { refused(PaneRefusal.restartType, why) }
       }
     case .showPane:
       Core.showPane(

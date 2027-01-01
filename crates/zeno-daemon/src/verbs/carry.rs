@@ -26,6 +26,7 @@ use crate::compaction::{Rank, Ticket};
 use crate::messages::{
     self, Also, Answered, Holds, PluginPost, PostEnded, Said, TellBetween, TellPerson,
 };
+use crate::pane_view::Call;
 use crate::ready_line;
 use crate::session::{Asking, Queueing, Shared};
 
@@ -40,6 +41,8 @@ pub(super) enum Carried {
     /// Work that takes seconds, begun on a thread of its own so the verbs behind it are not
     /// held up. That thread ends it.
     Working,
+    /// A method that the code of a pane's type runs, which ends it.
+    Calling(super::calling::Running),
     Ended(Ending),
 }
 
@@ -285,6 +288,7 @@ fn act(
         }
         Intent::Rename { .. }
         | Intent::Color { .. }
+        | Intent::RestartType { .. }
         | Intent::Quiet { .. }
         | Intent::Seen { .. }
         | Intent::Hidden { .. } => {
@@ -295,6 +299,15 @@ fn act(
                 shared.doorbell.nudge();
             }
             Carried::Ended(ending)
+        }
+        Intent::Call { pane, method, args, caller, through, .. } => {
+            let call = Call {
+                method: method.clone(),
+                args: args.clone(),
+                caller: caller.clone(),
+                through: through.clone(),
+            };
+            super::calling::carry(verbs, shared, use_id, pane, &call)
         }
         Intent::Restart { pane, env, .. } => restart(verbs, shared, use_id, pane, env),
         Intent::New { .. } => make(verbs, shared, use_id, intent),
@@ -351,6 +364,9 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
             let set = pane_request::SetColor { pane: pane.clone(), color: color.clone() };
             (session.set_pane_color(&set), Reason::Invalid)
         }
+        Intent::RestartType { pane, start_over, .. } => {
+            (session.restart_type(pane, *start_over), Reason::Cannot)
+        }
         Intent::Quiet { pane, quiet, .. } => {
             let quiet = pane_request::Quiet { pane: pane.clone(), quiet: *quiet };
             (session.quiet(&quiet), Reason::Cannot)
@@ -379,10 +395,17 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
                     "verb" => intent.name(),
                     "pane" => intent.pane().unwrap_or_default(),
                     "reason" => refusal.as_str(),
-                    "why" => reply.reason,
+                    "why" => &reply.reason,
                 },
             );
-            Ending::refused(refusal)
+            let ending = Ending::refused(refusal);
+            // `cannot` alone would not tell a plugin that is off from a type with no code.
+            match intent {
+                Intent::RestartType { .. } => {
+                    ending.with(Detail::Explanation { message: reply.reason })
+                }
+                _ => ending,
+            }
         }
     }
 }
@@ -392,6 +415,7 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
 /// reserved that runs on a thread of its own.
 fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Intent) -> Carried {
     let Intent::New {
+        pane,
         run,
         directory,
         env,
@@ -434,7 +458,8 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
         ..making::NewPane::default()
     };
     let mut drawn = Minter::new(Mint::Drawn);
-    let minted = making::Minted { pane: drawn.pane().to_string(), tab: drawn.tab().to_string() };
+    let pane = pane.clone().unwrap_or_else(|| drawn.pane().to_string());
+    let minted = making::Minted { pane, tab: drawn.tab().to_string() };
     let mut session = shared.lock();
     let held = |pane: &str| Ok::<_, Infallible>(session.held(pane));
     let create = match making::create(new, held, minted) {
@@ -462,7 +487,7 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
         move || {
             let Some(mut starting) = poison::lock(&slot, "verb new").take() else { return };
             let started = starting.start();
-            let ran = started.is_ok();
+            let ran = matches!(started, Ok(Some(_)));
             let mut session = shared.lock();
             let reply = session.started(starting, started);
             session.state_changed();

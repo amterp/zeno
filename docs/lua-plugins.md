@@ -388,6 +388,12 @@ up. The fields are absent when the owner supplied no close record. A daemon that
 `pane.closed` for the panes it runs, since its next run brings them back. Until it has gone,
 `zeno.pane.lifecycle(id)` answers `closed` for them.
 
+`pane.type_event` tells what the type of a pane says of it (`docs/pane-types.md`, section 8). When the
+type tells of an event, `event` is its name and `value` holds its fields. When one of the pane's
+fields changes, `field` is that field's name, and its value is left for `zeno.pane.get` to read.
+`revision` is the pane's as it was then. Several changes to one field in quick succession can arrive
+as one.
+
 `pane.forgotten` means the pane cannot be reopened. Listen with `scope = "all"` to include
 linked panes. The feed also delivers this event if a refreshed snapshot shows that the owner
 no longer holds a pane the feed remembered. Use `zeno.pane.lifecycle(id)` after a resync or
@@ -484,6 +490,7 @@ compaction/
   plugin.toml      what it is, read without running any code
   init.lua         runs once at load; registers listeners, timers, actions, commands
   lib/*.lua        optional; reached with require("lib.name")
+  panes/*.lua      optional; each defines a pane type (section 5.4)
   tests/*.lua      optional; run by `zeno plugin test`
 ```
 
@@ -608,6 +615,130 @@ timeout of 30 seconds unless `--timeout` gives another, 300 seconds at most. At 
 when the caller's connection closes, the daemon ends the chunk and the process it waits on. It
 runs as a plugin of its own that no list shows and that is gone when the chunk ends, so one run
 shares nothing with the next.
+
+### 5.4 Pane types
+
+Since Lua API 0.14, a file in a plugin's `panes/` defines a type of pane (`docs/pane-types.md`, section 4).
+`files/panes/viewer.lua` is the type `files.viewer`. Files in directories below `panes/` define nothing and
+are there to be required. A person's own types go in the `panes/` beside `config.toml` and are named
+`user.<file>`. A plugin with a type needs no `init.lua`.
+
+**The file returns one table and does nothing else.** It runs in a Lua state of its own, where `init.lua` does
+not run, under the budgets of a load. It may `require` the plugin's other files, read `zeno.config`, and log.
+Anything else it asks of Zeno raises, because the file runs once to read what the type declares and
+again for every pane.
+
+**Types are read after their plugin has loaded**, on the threads that run the plugins. A type can therefore be
+missing for a moment after a push, and `zeno pane new --type` then says that the plugins are still loading.
+A pane that a restart brought back waits for its type and says nothing meanwhile.
+
+A mistake in one file stops that type alone. The log has it as `plugin.pane_type.refused` with the file and
+the line, `zeno plugin status` lists it among the recent errors, and a pane of that type says it. Until
+the file is right again, open panes keep what they hold and the keys that the type last declared, so those
+keys do not fall through to the shell. When the plugin is off, does not load or is gone, its types go
+with it, and the keys are the shell's again.
+
+Only `content = "shell"` is taken so far. A type that asks for `rows` or `web` is refused by that name.
+
+#### What a type does in its pane
+
+**Each pane whose type has code or fields has a Lua state of its own**, made when the pane opens and ended when
+it closes, when its plugin is loaded again, and when the type's file changes. Two panes of one type share the
+plugin's store and nothing else. `view` is the first argument of every function of the type:
+
+| | |
+|---|---|
+| `view.fields` | What the pane saves, by the names and types that `fields` declares. Reading or setting another name raises. A value read from it is read-only, so a list is assigned whole. Setting nil puts the default back. |
+| `view.scratch` | A table for anything that can be made again. |
+| `view.focus` | The id of the piece that has the keys. |
+| `view.pane`, `view.size` | The pane's id, and its `cols` and `rows`. |
+| `view:emit(name, value)` | Sends one of the type's `events`, whose value is checked against what it declares. |
+| `view:open_pane{ type, args, split }` | Opens a pane beside this one and returns its id at once. It takes what `zeno.pane.new` does, except `operation`, and splits to the right unless told otherwise. Until the pane is there `zeno.pane(id)` has only `pane` and `opening = true`, and it is nil when the pane could not be made. |
+| `view:close()` | Closes the pane. |
+| `view:load(name, fn)`, `view:task(name, fn)` | Starts work that may wait, and returns at once. `view:cancel(name)` drops it. |
+| `view.caller` | In a method, the id of the pane it was called from, or nil when that was no pane. Nil elsewhere. |
+| `view:fail(message)` | Ends the handler and tells the person why, until the next key. In a method it tells the caller. It is not a fault of the type. |
+
+`open(view, args)` runs first. The fields hold what the pane saved, or their defaults in a new pane. A saved value
+that no longer fits its field goes back to the default, and `plugin.pane.fields_dropped` in the log names it. A
+function in `keys` runs when its key is pressed. After any of them `changed[field](view)` runs for each field
+that has a new value, but not for what `open` set, and again for what `changed` itself set, up to eight times.
+`resized(view)` runs once
+`view.size` has a new value. While a divider is dragged only the newest size waits, and it does not run for the
+size at `open`. After any handler `title(view)` gives the pane's title. It may read and not change anything.
+
+**`run` is the first command of the pane's shell**, such as `run = "lazygit"`. When it ends, the shell is there.
+It may be a function of the arguments that returns the line. That function may do what the file itself may, runs
+before the shell starts, and makes no pane if it fails. A command that the caller gives replaces it, and neither
+runs again when a pane is brought back.
+
+**A handler and all that follows from it are kept or undone together.** What it sends goes out only once it has
+ended well: its events, `zeno.emit`, records, tags, decorations, and every verb. If any of it raises, the
+fields, the focus and the entries of `scratch` go back to what they were, and nothing is sent. The plugin's store,
+the log, a program that was started, and a table inside `scratch` that was changed in place are not undone.
+
+So a verb called in a pane returns only its `operation`. The daemon has not seen the call yet, so reading
+`submission` or `outcome` raises and says so. An operation's name belongs to the pane: two panes of a type may
+use the same one, and `intent.ended` tells each only of its own calls.
+
+**What a pane listens for, times and starts ends with it.** `open` may call `zeno.on`, and any of the type's
+functions may call `zeno.after`, `zeno.every`, and `zeno.exec` and `zeno.spawn` with callbacks. Those functions are
+handlers like the others, so `changed` and `title` follow them, and one that fails is undone and said in the pane. A
+pane runs two of its programs from `zeno.exec` at a time. `zeno.emit` reaches `init.lua` and the plugin's other
+panes, and not the pane that sent it. `init.lua` runs once for the plugin, so what holds for as long as the plugin runs
+belongs there and raises in a pane: `zeno.action`, `zeno.command`, `zeno.link_rule`, `zeno.group_defaults`,
+`zeno.schedule`, `zeno.watch`, `zeno.ui.overlay` and a post's `track_reply`.
+
+A change of the plugin's settings loads it again, its panes too, unless its `init.lua` listens for
+`config.changed`. Its types may then listen for it as well, and must if they keep something made from a setting.
+
+**Only a load, a task or a method may wait.** These calls wait there, and raise in any other function of the
+type: `zeno.exec` without `on_exit`, `zeno.spawn` with `await = true`, a verb with `await = true`,
+`zeno.fs.read`, `write` and `stat`, a question of `zeno.ui`, and what asks the app or a group's log, such as
+`zeno.pane.read` and `zeno.canvas.screenshot`.
+
+```lua
+keys = {
+  ["s"] = function(view)
+    view:task("stage", function()
+      local ran = zeno.exec({ "git", "add", "--", view.fields.path }, { cwd = view.fields.repo })
+      if not ran.ok then view:fail("git: " .. ran.error) end
+      view:emit("staged", { path = view.fields.path })
+    end)
+  end,
+}
+```
+
+- **A load drops the one of its name that is running**, and the program that one waited for is ended. Use it to
+  fetch what the pane shows. **A task waits its turn** behind the others of its name, however they end. Use it to
+  do what the person asked for. The two share their names. `fn` gets no arguments.
+- **Each stretch between two waits is kept or undone by itself**, and `changed` and `title` follow each. The other
+  functions of the type run while it waits, so read `view.fields` again afterwards.
+- Eight may wait at a time, and a pane may hold 100 loads and tasks. File calls are made one at a time.
+- A load or a task that a key started may ask the person, and so may what it starts. Until the Zeno window can
+  show such a question, it is answered as one that nobody could be asked.
+- A load, a task or a method has the CPU of one handler between two waits, and 1 s over all of them.
+- When the code stops, all of them end. After a handoff that failed they go on: a program that was waited for has
+  ended with the reason `handoff`.
+
+**A method answers whoever called it.** `methods[name].run(view, args)` gets arguments that were checked against
+`args`, and returns plain data of at most 64 KiB. It may wait. How it fails says what the caller may do next:
+
+| How it ends | The call ends |
+|---|---|
+| It returns | `done`, with what it returned |
+| `view:fail(message)` | `refused` with the message: nothing happened, and asking again is safe |
+| `view:fail` after a program or a write that timed out or whose end is unknown | `unknown`. `view:fail(message, { nothing_happened = true })` says that it is `refused` all the same |
+| It raises before it has waited | `refused` |
+| It raises later, is canceled while it waits, or its code stops | `unknown`: part of it may have happened |
+
+A caller that stops waiting does not end the method. Asking again with the same `operation` gives its answer.
+
+**A failure is said in the pane.** One in a load or a task, and one in a key's function shows until the next key. If `open` fails, by
+`view:fail` too, the type stops at once, because its fields may be half set. A function that keeps failing is turned
+off by the circuit breaker (section 7.3) and the others run on. `changed` and `title` have breakers of their own.
+Both stay on screen until the code starts again. The budgets of section 7.2 hold for each pane by itself, and a
+pane's fields may take 64 KiB as JSON.
 
 ## HTML canvas events
 
@@ -794,7 +925,7 @@ Use an absolute path or a daemon-relative path for `cwd`. The following options 
 
 | Option | Meaning |
 |---|---|
-| `cwd` | Working directory. Defaults to the daemon's current directory. |
+| `cwd` | Working directory, or since 0.14 a file. Defaults to the daemon's current directory. |
 | `env` | Map of environment variables to set for this process. |
 | `stdin` | Bytes to write to the program's stdin, up to 1 MiB. The daemon closes stdin after writing. |
 | `timeout_ms` | Deadline in milliseconds from admission. Defaults to 30,000 and accepts 1 through 300,000. |
@@ -819,7 +950,16 @@ A process result contains `ok`, `matched`, `exit_code`, `signal`, `stdout`, `std
 code was zero. `matched` is true if the regex matched a stdout line, regardless of exit code.
 `exit_code` and `signal` are present when they apply. Output is returned as Lua
 byte strings. The daemon drains both streams even after reaching their retention limits. A failure
-to start the program has `reason` and may include `error`.
+to start the program has `reason` and may include `error`. Since Lua API 0.14, `error` is also set for a program
+that ran and failed: the last line it wrote to stderr, or how it ended. Only one that did not run to its end
+for a reason of Zeno's has a `reason`.
+
+Since Lua API 0.14, `cwd` may be a file, `{ daemon, path }`, such as a field of the type `file` holds or
+`zeno.fs.file(path)` makes. The program then runs on that file's machine, in that directory, with the environment
+of a login shell there: it gets the `env` you pass and nothing else of this machine. `ZENO_PANE` is not set,
+because the pane is not there. Its failure may have the reason `unreachable`, when it was never sent, or
+`unknown`, when the connection was lost and it may have run. Zeno never sends a program twice. Such a program
+takes none of the eight places.
 
 The timeout kills the process group. Disabling, unloading or reloading a plugin, or handing its
 daemon to a successor, sends TERM to its active groups, then KILL after two seconds. The daemon
@@ -857,7 +997,7 @@ in `env`.
 
 | Option | Meaning |
 |---|---|
-| `cwd` | Working directory. Defaults to the local pane's directory when the handler is for a pane, or the daemon's home otherwise. |
+| `cwd` | Working directory. Defaults to the local pane's directory when the handler is for a pane, or the daemon's home otherwise. Since 0.14 it may be a file, as for `zeno.exec`. A lost connection does not end such a program. `on_exit` has the reason `restarted` or `handoff` when that machine's daemon was replaced, and `unreachable` when the machine was away too long. |
 | `await` | With `true`, suspend the action or command until the OS starts the child. A launch failure returns `nil, err` and skips callbacks. Listeners and timers must omit this option or pass `false`. |
 | `env` | Environment overrides. A spawn for a pane also gets `ZENO_PANE`, which `env` can override. |
 | `streams` | `"stdout"` by default. Use `"stderr"` or `"both"` to select other streams. |
@@ -907,8 +1047,14 @@ the old timestamp can report `pid_reused` for a process that is still running.
 #### Reading and writing files
 
 File paths expand `~` and `~/` against the daemon's home. Paths must be nonempty UTF-8 strings
-without NUL bytes. Relative paths resolve against the daemon's current directory. The file calls
-return synchronously.
+without NUL bytes. Relative paths resolve against the daemon's current directory. In `init.lua` the file
+calls return synchronously. In a pane they wait (section 5.4).
+
+Since Lua API 0.14, `path` may be a file, `{ daemon, path }`. In a pane it may be on any machine that this daemon is
+linked with, and the call may then fail with `unreachable`, when nothing was done, or `unknown`, when a write may
+have been done. In `init.lua` a file on another machine fails with `not_supported`. `zeno.fs.file(path)`
+makes a file of this machine from an absolute path or one that starts with `~`, and `zeno.fs.parent(file)` gives
+the directory above, or nil at the root. Neither reads the disk.
 
 | Call | Result |
 |---|---|
@@ -1622,6 +1768,11 @@ It also warns when a direct `zeno.exec` call inside an inline `zeno.on` listener
 omits `on_exit`. It reports the call's file and line. The runtime checks calls through helpers
 and options supplied at runtime when the listener runs.
 
+It reads the plugin's pane types (section 5.4), and one that cannot be read is an error. It warns about
+a `view.fields.x` that the type does not declare, a key that the default keymap takes first, and in any
+file a `cwd` made from a file's `path`. These look at the text of the file, so they see only what is
+written out: a field reached through another name is checked when it is used.
+
 ### 15.2 `zeno plugin test`
 
 `zeno plugin test <dir>` runs each `tests/*.lua` file in a fresh `Runtime` with a `FakeClock`, an
@@ -1636,8 +1787,9 @@ its exit. A PID with no fixture is already gone.
 directories named, in their place.
 
 Both commands take the user plugin too, as `~/.zeno/init.lua` or the directory holding it, and
-read it as the app pushes it (section 10.2): `init.lua` and the `.lua` files directly beside it.
-Its tests are the `tests/*.lua` beside it, and nothing else in Zeno's home is read.
+read it as the app pushes it (section 10.2): `init.lua`, the `.lua` files directly beside it, and
+`panes/`. A directory with a `panes/` needs no `init.lua`. Its tests are the `tests/*.lua` beside it,
+and nothing else in Zeno's home is read.
 
 ```lua
 local t = require("zeno.test")
@@ -1662,6 +1814,8 @@ end)
 |---|---|
 | `t.pane{...}`, `t.group{...}`, `t.close(pane)`, `t.forget(pane)` | Build the world. `t.pane{ machine = "devenv", owned = false }` makes a mirrored pane and adds `devenv` to `zeno.machines()`. |
 | `t.pane_text(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })` | Set what `zeno.pane.read` finds in a pane. `rows` is a list of strings, oldest first, numbered from `oldest_row` (0 when left out). Without `turn_row`, a read of the turn returns `cannot`. |
+| `t.pane_type(pane, { [description], [fields], [revision] })` | Set what `zeno.pane.describe` and `zeno.pane.get` find for a pane. `description` has any fields that `zeno.pane.describe` returns, and lists left out are empty. |
+| `t.latest_calls()` | List what `zeno.pane.call_latest` was asked for, oldest first, each as `{ pane, method, args }`. |
 | `t.group_log(group, { entries, [held_after], [deleted] })` | Set the log `zeno.msg.history` finds for a group. Each entry is as the API gives it, such as `{ number = 4, post = { author = "otter", body = "Done" } }`. One with no `number` follows the one before it. `t.post` adds its post to the log. |
 | `t.forwards([forwards])` | Set the SSH forwards `zeno.forward.list` finds, such as `{ machine = "devenv", listen = "127.0.0.1:3000", to = "127.0.0.1:3000" }`. `id` is made up and `active` is true when left out. Called with nothing, the read returns `unsupported`, as it does on an SSH machine. |
 | `t.group_default([name])` | Returns the policy a new group of that name, or with no name, would start with: the daemon's fallback with the plugin's declaration laid over it. |
@@ -1924,6 +2078,7 @@ or, for `--watch`, `LuaWatched`.
 | `~/.zeno/daemon/<install>.plugins/code/` | Pushed plugins and `manifest.json` (section 10.2). |
 | `~/.zeno/plugins/<name>/` | A person's own plugins, on the machine the app runs on. |
 | `~/.zeno/init.lua` | The `user` plugin. |
+| `~/.zeno/panes/*.lua` | The `user` plugin's pane types (section 5.4). |
 | `~/.zeno/state/plugin-commands.json` | The CLI's cache of command specs (section 14.2). |
 
 ## 18. The run log
@@ -1937,6 +2092,7 @@ other warnings do.
 | `plugin.load_failed` | error | `error`, `at` (file and line) |
 | `plugin.not_loaded` | warn | `reason` (`needs_api`, `shadowed`, `disabled`, `store_newer`) |
 | `plugin.unloaded` | info | `why` |
+| `plugin.pane_type.refused` | warn | `type`, `error` |
 | `plugin.handler.error` | warn | `handler`, `kind`, `error`, `at`, `failures` |
 | `plugin.handler.timeout` | warn | `handler`, `limit` (`instructions` or `wall`), `failures` |
 | `plugin.handler.disabled` | error | `handler`, `failures`, `last_error` |
@@ -2219,9 +2375,9 @@ Each step is a card. Steps 1 to 4 are the runtime and have no card yet. The rest
    built-in plugins in its daemon's data, of the installed packages' and of the local ones, and
    refuses the file for one nobody declares, as it does an unknown key; the daemon checks a
    pane's own value against the plugin it loaded. It pushes the packages' plugins, `init.lua` with
-   the other `.lua` files beside it, the `plugins/` beside `config.toml` and the settings when it
-   reads the file, and `ConfigWatcher` watches them. `[lua]` replaces the budgets of section 7.2,
-   and a change to it loads every plugin again. A daemon older than `version::PLUGINS` is sent
+   the other `.lua` files beside it and those directly in the `panes/` beside it, the `plugins/` beside `config.toml` and the
+   settings when it reads the file, and `ConfigWatcher` watches them. `[lua]` replaces the budgets
+   of section 7.2, and a change to it loads every plugin again. A daemon older than `version::PLUGINS` is sent
    nothing, and `zeno window` and `zeno reload` say so. `zeno plugin status` names who
    pushed what runs. `--no-scripts` and `ZENO_NO_SCRIPTS=1` turn off every plugin that is not
    built in, as `disable --all-user` does.

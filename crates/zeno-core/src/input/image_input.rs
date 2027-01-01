@@ -339,6 +339,7 @@ fn held_input(event: &InputEvent) -> bool {
             | InputEvent::Paste { .. }
             | InputEvent::Send { .. }
             | InputEvent::Bytes(_)
+            | InputEvent::TypeKey { .. }
     )
 }
 
@@ -367,6 +368,7 @@ fn input_bytes(event: &InputEvent) -> usize {
             text.len() + keys.iter().map(String::len).sum::<usize>()
         }
         InputEvent::Bytes(bytes) => bytes.len(),
+        InputEvent::TypeKey { chord } => chord.len(),
         _ => 0,
     }
 }
@@ -545,7 +547,9 @@ mod tests {
         let upload = graph.begin();
         let typing = InputEvent::Bytes(b"explain this".to_vec());
         let enter = key(Key::Enter, Modifiers::NONE);
+        let types = InputEvent::TypeKey { chord: "cmd+j".into() };
         graph.send(typing.clone());
+        graph.send(types.clone());
         graph.send(enter.clone());
         let other = PaneId::new("p2");
         graph.input.send(&other, InputEvent::Bytes(b"other".to_vec())).unwrap();
@@ -560,6 +564,7 @@ mod tests {
                     InputEvent::Paste { text: "/tmp/image.png".into(), confirmed: false }
                 ),
                 (graph.pane.clone(), typing),
+                (graph.pane.clone(), types),
                 (graph.pane.clone(), enter),
             ]
         );

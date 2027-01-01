@@ -110,6 +110,11 @@ pub enum Action {
     /// `pane restart` with no environment. The window asks first unless the agent is idle with
     /// nothing unread, since it ends the agent.
     RestartAgent,
+    /// Starts what the type of the pane the keyboard is on runs again - the CLI's
+    /// `pane restart-type`.
+    RestartPaneType,
+    /// The same, once what the type saved is forgotten - `pane restart-type --start-over`.
+    StartPaneTypeOver,
     MarkUnread,
     RenameTab,
     /// Closes the tab the keyboard is in, and every pane in it.
@@ -278,7 +283,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 94] = [
+    pub const ALL: [Action; 96] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -305,6 +310,8 @@ impl Action {
         Action::CompactPane,
         Action::ClearPane,
         Action::RestartAgent,
+        Action::RestartPaneType,
+        Action::StartPaneTypeOver,
         Action::MarkUnread,
         Action::MovePaneToNewTab,
         Action::HidePane,
@@ -431,6 +438,8 @@ impl Action {
             Action::CompactPane => "compact_pane",
             Action::ClearPane => "clear_pane",
             Action::RestartAgent => "restart_agent",
+            Action::RestartPaneType => "restart_pane_type",
+            Action::StartPaneTypeOver => "start_pane_type_over",
             Action::MarkUnread => "mark_unread",
             Action::RenameTab => "rename_tab",
             Action::CloseTab => "close_tab",
@@ -580,6 +589,8 @@ impl Action {
             Action::CompactPane => "Compact Agent",
             Action::ClearPane => "Clear Agent",
             Action::RestartAgent => "Restart Agent",
+            Action::RestartPaneType => "Restart Pane Type",
+            Action::StartPaneTypeOver => "Start Pane Type Over",
             Action::MarkUnread => "Mark as Unread",
             Action::MovePaneToNewTab => "Move Pane to New Tab",
             Action::HidePane => "Hide Pane",
@@ -662,6 +673,8 @@ impl Action {
                 | Action::CompactPane
                 | Action::ClearPane
                 | Action::RestartAgent
+                | Action::RestartPaneType
+                | Action::StartPaneTypeOver
                 | Action::MarkUnread
                 | Action::MovePaneToNewTab
                 | Action::HidePane
@@ -716,6 +729,8 @@ impl Action {
                 | Action::CompactPane
                 | Action::ClearPane
                 | Action::RestartAgent
+                | Action::RestartPaneType
+                | Action::StartPaneTypeOver
                 | Action::MarkUnread
                 | Action::MovePaneToNewTab
                 | Action::HidePane
@@ -830,6 +845,8 @@ impl Action {
             | Action::CompactPane
             | Action::ClearPane
             | Action::RestartAgent
+            | Action::RestartPaneType
+            | Action::StartPaneTypeOver
             | Action::MarkUnread
             | Action::HidePane
             | Action::QuietPane

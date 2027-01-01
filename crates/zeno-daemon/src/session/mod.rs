@@ -41,7 +41,7 @@ pub(crate) mod workspace;
 use events::{live_record, pending_work, replaced, sync_episodes, sync_last_input};
 pub(crate) use handoff::SavedResumeLeft;
 pub(crate) use handoff::{HANDING_OVER, HandedPane, Handing, Replacement, Resuming};
-use handoff::{Replacing, changes_anything};
+use handoff::{PREDECESSOR_STAYS, Replacing, changes_anything};
 pub(crate) use helpers::Orphans;
 use layout::{Target, place_in, put_back};
 pub(crate) use layout::{grid, node_from_record, node_record, side, valid_name, valid_ratio};
@@ -175,6 +175,7 @@ pub(crate) struct Shared {
     pub(crate) peers: Arc<Peers>,
     pub(crate) machine_links: crate::machine_links::MachineLinks,
     pub(crate) copies: crate::copies::Copies,
+    pub(crate) work: crate::work::Work,
     /// The manifests panes are detected by, which the doorbell reads a prompt with too.
     pub(crate) detecting: Arc<Detecting>,
     /// Told when the daemon should exit, and why.
@@ -231,6 +232,7 @@ impl Shared {
                 );
             }
             persister.start(shared.clone());
+            let work = crate::work::Work::new(shared.clone());
             let shared = shared.clone();
             let ended: Ended = Arc::new(move |serial, status| {
                 if let Some(shared) = shared.upgrade() {
@@ -272,6 +274,7 @@ impl Shared {
                 peers: Arc::clone(&peers),
                 machine_links: crate::machine_links::MachineLinks::beside(&socket.path),
                 copies: crate::copies::Copies::default(),
+                work,
                 detecting: Arc::clone(&detecting),
                 session: Counted::new(Session {
                     instance,
@@ -282,6 +285,7 @@ impl Shared {
                     warned_missing_shell: Arc::default(),
                     types: Types::builtin(),
                     views_stopped: false,
+                    predecessor_sends_keys: false,
                     settled,
                     deferred: Vec::new(),
                     orphaned_helpers: false,
@@ -594,6 +598,8 @@ pub(crate) struct Session {
     types: Types,
     /// The panes' types were stopped for a handoff, and start again if it fails.
     views_stopped: bool,
+    /// Whether the daemon this one replaced may still send keys for the panes' types.
+    predecessor_sends_keys: bool,
     /// Where a pane starts when nothing says where.
     home: PathBuf,
     /// The plugin settings an app last pushed, with their directories placed on this machine.
@@ -1093,6 +1099,7 @@ impl Session {
             P::SetFloating(set) => self.set_floating(&set),
             P::Rename(rename) => self.rename_pane(rename),
             P::SetColor(set) => self.set_pane_color(&set),
+            P::RestartType(restart) => self.restart_type(&restart.pane, restart.start_over),
             P::Report(report) => self.report(report),
             P::Seen(seen) => self.seen(&seen.panes),
             P::Compact(compact) => self.compact(&compact),

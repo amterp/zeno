@@ -1,18 +1,23 @@
 //! Panes whose type draws rows (`docs/pane-types.md`): made, read, attached, closed, and brought
 //! back by a reopen, a restart and another daemon. `test.row` draws its argument and how many
-//! times its code was started, which it keeps in a field.
+//! times its code was started, which it keeps in a field. `test.shell` is a shell with keys.
+
+use std::time::Duration;
 
 use proto::Outcome;
+use proto::input_event::{self, Input as Event};
 use proto::pane_request::{self, Create};
+use proto::session_request;
+use zeno_harness::{Input, LUA_TERMINAL, TEST_TYPES, write_script};
 
 use crate::persistence::{record, state_file, stop, until_restored, until_saved};
 use crate::reopen::{close, reopened};
 use crate::support::*;
 
-const TYPES: (&str, &str) = ("ZENO_DAEMON_TEST_TYPES", "1");
+pub(crate) const TYPES: (&str, &str) = (TEST_TYPES, "1");
 const FAULT: &str = "ZENO_DAEMON_HANDOFF_FAULT";
 
-fn row(name: &str, placement: proto::Placement, text: &str) -> Create {
+pub(crate) fn row(name: &str, placement: proto::Placement, text: &str) -> Create {
     Create {
         r#type: Some("test.row".to_string()),
         args_json: serde_json::json!({ "text": text }).to_string(),
@@ -274,6 +279,35 @@ fn the_state_file_takes_the_new_format_only_while_a_type_needs_it() {
     until("the old format", || version(&daemon) == Some(1), ());
 }
 
+/// The same once the time to reopen its last pane of a type is over, with nothing else changing.
+#[test]
+fn the_state_file_leaves_the_new_format_when_a_closed_pane_can_no_longer_be_reopened() {
+    let daemon = Daemon::start_held_with(&[TYPES]);
+    let mut control = daemon.connect();
+    let saved = || -> Option<serde_json::Value> {
+        serde_json::from_slice(&std::fs::read(state_file(&daemon)).ok()?).ok()
+    };
+    let version = || saved()?["version"].as_u64();
+    // With no shell open, whose own changes would have the file written again.
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    crate::reopen::set_reopen_closed(&mut control, 10);
+    close(&mut control, "rows");
+    daemon.advance(Duration::from_secs(5));
+    until(
+        "the closed pane in the file",
+        || {
+            saved().is_some_and(|saved| {
+                saved["closed_panes"].as_array().is_some_and(|closed| closed.len() == 1)
+            })
+        },
+        (),
+    );
+    assert_eq!(version(), Some(11));
+
+    daemon.advance(Duration::from_mins(11));
+    until("the old format", || version() == Some(1), ());
+}
+
 #[test]
 fn another_daemon_taking_over_starts_the_type_with_what_it_saved() {
     let mut daemon = daemon_with(&[TYPES]);
@@ -330,6 +364,25 @@ fn a_daemon_from_before_types_is_not_handed_a_pane_it_cannot_hold() {
     assert_eq!(replaced.outcome(), Outcome::Done, "with no such pane left: {replaced:?}");
 }
 
+/// Until the new daemon serves, the old one may take its panes back, and code that had run in both
+/// would have done whatever it does twice.
+#[test]
+fn a_daemon_that_dies_before_it_serves_has_started_no_type() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "exit-after-commit")]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_text(&mut control, "rows", "hello, opened 1");
+    let refused = daemon.replace(None);
+    assert_eq!(refused.outcome(), Outcome::Refused, "{refused:?}");
+    until_text(&mut control, "rows", "hello, opened 2");
+
+    let started = |pid| {
+        let logged = crate::plugins::logged_by(&daemon, pid);
+        logged.iter().filter(|record| record["event"] == "daemon.type.started").count()
+    };
+    assert_eq!((started(Some(daemon.pid().cast_signed())), started(None)), (2, 2));
+}
+
 #[test]
 fn a_handoff_that_fails_starts_the_types_again() {
     let mut daemon = daemon_with(&[TYPES, (FAULT, "exit-before-ready")]);
@@ -340,3 +393,541 @@ fn a_handoff_that_fails_starts_the_types_again() {
     assert_eq!(refused.outcome(), Outcome::Refused, "{refused:?}");
     until_text(&mut control, "rows", "hello, opened 2");
 }
+
+const COUNT: &str = "cmd+j";
+const FAIL: &str = "cmd+shift+f";
+const HANG: &str = "cmd+shift+h";
+
+/// A pane of a type on a shell, whose program writes every byte it is sent to a file.
+pub(crate) struct Listening {
+    pub(crate) control: Control,
+    input: Input,
+    heard: std::path::PathBuf,
+}
+
+impl Listening {
+    fn made(daemon: &Daemon, text: &str) -> Listening {
+        Listening::of_type(daemon, "test.shell", &serde_json::json!({ "text": text }))
+    }
+
+    pub(crate) fn of_type(daemon: &Daemon, r#type: &str, args: &serde_json::Value) -> Listening {
+        let mut control = daemon.connect();
+        let heard = daemon.root().join("heard");
+        let command = format!("stty raw -echo; echo ready; exec cat > {}", heard.display());
+        let made = Create {
+            r#type: Some(r#type.to_string()),
+            args_json: args.to_string(),
+            command: Some(command),
+            ..create("keys", in_new_tab("t1"))
+        };
+        make(&mut control, made);
+        until_text(&mut control, "keys", "ready");
+        Listening { control, input: Input::connect(daemon.socket_path()), heard }
+    }
+
+    pub(crate) fn take(&mut self, chord: &str) {
+        self.input.send("keys", Event::TypeKey(input_event::TypeKey { chord: chord.to_string() }));
+    }
+
+    pub(crate) fn press(&mut self, letter: char, action: proto::KeyAction) {
+        let key = input_event::Key {
+            action: action.into(),
+            text: letter.to_string(),
+            unshifted_codepoint: u32::from(letter),
+            ..input_event::Key::default()
+        };
+        self.input.send("keys", Event::Key(key));
+    }
+
+    pub(crate) fn until_heard(&self, bytes: &[u8]) {
+        let heard = || bytes_in(&self.heard);
+        until("the program to hear it", || heard() == bytes, || format!("{:?}", heard()));
+    }
+
+    pub(crate) fn until_says(&mut self, text: &str, fault: bool) {
+        until_says(&mut self.control, Some((text, fault)));
+    }
+}
+
+pub(crate) fn until_says(control: &mut Control, expected: Option<(&str, bool)>) {
+    let expected =
+        expected.map(|(text, fault)| proto::TypeNotice { text: text.to_string(), fault });
+    until(
+        &format!("the header to say {expected:?}"),
+        || record(&snapshot(control), "keys").type_notice == expected,
+        (),
+    );
+}
+
+pub(crate) fn keys_of(control: &mut Control) -> Vec<String> {
+    record(&snapshot(control), "keys").type_keys.clone()
+}
+
+#[test]
+fn a_pane_is_announced_with_its_types_keys_and_code() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    expect(&mut control, subscribe_request(), Outcome::Done);
+    for (tab, name) in [("t1", "test.shell"), ("t2", "test.row")] {
+        let pane = name.rsplit('.').next().unwrap();
+        let asked = Create {
+            r#type: Some(name.to_string()),
+            args_json: serde_json::json!({ "text": "" }).to_string(),
+            ..create(pane, in_new_tab(tab))
+        };
+        let events = make(&mut control, asked).events;
+        let opened: Vec<_> = events
+            .iter()
+            .filter_map(|event| match &event.event {
+                Some(proto::event::Event::PaneOpened(opened)) => opened.pane.as_ref(),
+                _ => None,
+            })
+            .collect();
+        let [opened] = opened[..] else { panic!("{events:?}") };
+        assert!(opened.type_restarts, "{opened:?}");
+        assert_eq!(opened.type_keys.is_empty(), name == "test.row", "{opened:?}");
+    }
+}
+
+#[test]
+fn a_declared_key_reaches_the_type_and_never_its_shell() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    assert_eq!(keys_of(&mut pane.control), [COUNT, FAIL, HANG]);
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    pane.take(COUNT);
+    pane.until_says("pressed 2, opened 1", false);
+
+    pane.press('a', proto::KeyAction::Release);
+    pane.until_says("pressed 2, opened 1", false);
+    pane.press('b', proto::KeyAction::Press);
+    until_says(&mut pane.control, None);
+    pane.until_heard(b"b");
+}
+
+#[test]
+fn a_binding_that_types_takes_the_types_notice_away() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    let bound = input_event::perform::Action::Raw(b"\x1b[15~".to_vec());
+    let bound = input_event::Perform { action: Some(bound), ..Default::default() };
+    pane.input.send("keys", Event::Perform(bound));
+    pane.until_heard(b"\x1b[15~");
+    until_says(&mut pane.control, None);
+}
+
+#[test]
+fn a_shell_pane_declares_no_keys_and_takes_none() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("keys", in_new_tab("t1")));
+    assert!(keys_of(&mut control).is_empty());
+    let mut input = Input::connect(daemon.socket_path());
+    input.send("keys", Event::TypeKey(input_event::TypeKey { chord: COUNT.to_string() }));
+    crate::handoff::type_line(&mut input, "keys", "echo still $((40 + 2))");
+    until_text(&mut control, "keys", "still 42");
+}
+
+#[test]
+fn a_type_that_fails_says_so_and_keeps_its_keys_from_the_shell() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    pane.take(FAIL);
+    pane.until_says("Failed on purpose.", true);
+    assert_eq!(keys_of(&mut pane.control), [COUNT, FAIL, HANG]);
+
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    pane.press('b', proto::KeyAction::Press);
+    pane.until_says("Failed on purpose.", true);
+    pane.until_heard(b"b");
+}
+
+#[test]
+fn a_type_that_is_stuck_does_not_hold_up_what_is_typed() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    pane.take(HANG);
+    pane.take(COUNT);
+    pane.press('b', proto::KeyAction::Press);
+    pane.until_heard(b"b");
+    assert_eq!(record(&snapshot(&mut pane.control), "keys").type_notice, None);
+}
+
+#[test]
+fn a_reopened_shell_keeps_its_types_keys_and_fields() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    close(&mut pane.control, "keys");
+    reopened(&mut pane.control, "keys", "t2");
+    assert_eq!(keys_of(&mut pane.control), [COUNT, FAIL, HANG]);
+    pane.take(COUNT);
+    pane.until_says("pressed 2, opened 2", false);
+}
+
+#[test]
+fn a_shell_whose_type_is_gone_gives_its_keys_back_and_says_why() {
+    let mut daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    stop(&mut daemon, &mut pane.control);
+
+    daemon.set_environment(TYPES.0, None);
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 1);
+    until_says(&mut control, Some(("No plugin provides the pane type test.shell.", true)));
+    assert!(keys_of(&mut control).is_empty());
+    assert!(!record(&snapshot(&mut control), "keys").type_restarts);
+    stop(&mut daemon, &mut control);
+
+    daemon.set_environment(TYPES.0, Some(TYPES.1));
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 1);
+    until_says(&mut control, None);
+    assert_eq!(keys_of(&mut control), [COUNT, FAIL, HANG]);
+    assert!(record(&snapshot(&mut control), "keys").type_restarts);
+}
+
+#[test]
+fn another_daemon_taking_over_a_shell_keeps_its_types_keys_and_program() {
+    let mut daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    pane.take(FAIL);
+    pane.until_says("Failed on purpose.", true);
+    pane.press('a', proto::KeyAction::Press);
+    pane.until_heard(b"a");
+
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), Outcome::Done, "{replaced:?}");
+    pane.control = daemon.connect();
+    pane.input = Input::connect(daemon.socket_path());
+    until_says(&mut pane.control, None);
+    assert_eq!(keys_of(&mut pane.control), [COUNT, FAIL, HANG]);
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 2", false);
+    pane.press('b', proto::KeyAction::Press);
+    pane.until_heard(b"ab");
+}
+
+/// A key of the type's pressed once its code has stopped for a handoff waits for the daemon that
+/// starts it next, whichever that is.
+#[test]
+fn a_types_key_pressed_during_a_handoff_is_told_once() {
+    for (faults, outcome) in [
+        ("pause-before-hold", Outcome::Done),
+        ("pause-before-ready", Outcome::Done),
+        ("pause-before-hold,exit-before-ready", Outcome::Refused),
+        ("pause-before-ready,exit-before-ready", Outcome::Refused),
+    ] {
+        let mut daemon = daemon_with(&[TYPES, (FAULT, faults)]);
+        let mut pane = Listening::made(&daemon, "");
+        let replacing = daemon.start_replacing(None);
+        daemon.paused();
+        pane.take(COUNT);
+        pane.press('a', proto::KeyAction::Press);
+        pane.until_heard(b"a");
+        daemon.resume();
+        let answer = daemon.finish_replacing(replacing);
+        assert_eq!(answer.outcome(), outcome, "{faults}: {}", answer.reason);
+
+        pane.control = daemon.connect();
+        pane.input = Input::connect(daemon.socket_path());
+        pane.until_says("pressed 1, opened 2", false);
+        pane.take(COUNT);
+        pane.until_says("pressed 2, opened 2", false);
+    }
+}
+
+/// The daemon handing over is sent keys until it is gone, and until then the new one can neither
+/// hand over in turn nor end the run they were pressed for.
+#[test]
+fn a_types_key_sent_to_a_daemon_on_its_way_out_reaches_the_one_that_serves() {
+    let mut daemon = daemon_with(&[TYPES, (FAULT, "pause-after-serving")]);
+    let mut pane = Listening::made(&daemon, "");
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    pane.take(COUNT);
+    let next = session_request::Replace::default();
+    let again = session(session_request::Request::Replace(next));
+    let refused = expect(&mut daemon.connect(), again, Outcome::Refused).answer.reason;
+    assert!(refused.contains("ask again"), "{refused}");
+    let refused = restart_type(&mut daemon.connect(), "keys", true, Outcome::Refused);
+    assert!(refused.contains("ask again"), "{refused}");
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), Outcome::Done, "{}", answer.reason);
+
+    pane.control = daemon.connect();
+    pane.until_says("pressed 1, opened 2", false);
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), Outcome::Done, "{}", answer.reason);
+}
+
+/// The daemon taking over may still die and give the panes back, so its types are told none of the
+/// keys that the other would then tell its own.
+#[test]
+fn a_types_key_is_not_told_twice_when_the_new_daemon_dies_after_it_starts() {
+    let faults = "pause-before-hold,pause-before-serving,exit-after-commit";
+    let mut daemon = daemon_with(&[TYPES, (FAULT, faults)]);
+    let mut pane = Listening::made(&daemon, "");
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    pane.take(FAIL);
+    pane.press('a', proto::KeyAction::Press);
+    pane.until_heard(b"a");
+    daemon.resume();
+    daemon.paused();
+    daemon.resume();
+    let answer = daemon.finish_replacing(replacing);
+    assert_eq!(answer.outcome(), Outcome::Refused, "{}", answer.reason);
+
+    pane.control = daemon.connect();
+    pane.until_says("Failed on purpose.", true);
+    let log = written(&daemon.root().join("daemon.log"));
+    assert_eq!(log.matches("daemon.type.failed").count(), 1, "{log}");
+}
+
+fn restart_type(control: &mut Control, name: &str, start_over: bool, outcome: Outcome) -> String {
+    let restart = pane_request::RestartType { pane: name.to_string(), start_over };
+    expect(control, pane(pane_request::Request::RestartType(restart)), outcome).answer.reason
+}
+
+#[test]
+fn a_restarted_type_keeps_what_it_saved_and_its_program() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    pane.take(FAIL);
+    pane.until_says("Failed on purpose.", true);
+
+    restart_type(&mut pane.control, "keys", false, Outcome::Done);
+    until_says(&mut pane.control, None);
+    pane.take(COUNT);
+    pane.until_says("pressed 2, opened 2", false);
+
+    restart_type(&mut pane.control, "keys", true, Outcome::Done);
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    pane.press('b', proto::KeyAction::Press);
+    pane.until_heard(b"b");
+}
+
+#[test]
+fn a_stuck_type_is_freed_by_a_restart() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    pane.take(HANG);
+    pane.press('b', proto::KeyAction::Press);
+    pane.until_heard(b"b");
+    restart_type(&mut pane.control, "keys", false, Outcome::Done);
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 2", false);
+}
+
+#[test]
+fn a_plugin_starts_a_type_over_from_its_first_arguments() {
+    let daemon = daemon_with(&[TYPES]);
+    let mut control = daemon.connect();
+    make(&mut control, row("rows", in_new_tab("t1"), "hello"));
+    until_drawn(&mut control, "rows", "hello, opened 1");
+    for (operation, start_over, shown) in
+        [("again", false, "hello, opened 2"), ("over", true, "hello, opened 1")]
+    {
+        let ended = crate::workspace::eval(
+            &mut control,
+            &format!(
+                "return {{ outcome = zeno.pane.restart_type('rows', {{ start_over = {start_over},
+                     operation = '{operation}', await = true }}).outcome }}"
+            ),
+        );
+        assert_eq!(ended["outcome"], "done", "{ended}");
+        until_text(&mut control, "rows", shown);
+    }
+}
+
+#[test]
+fn a_type_with_nothing_to_start_is_refused_and_forgets_nothing() {
+    let mut daemon = daemon_with(&[TYPES]);
+    let mut pane = Listening::made(&daemon, "");
+    make(&mut pane.control, create("plain", in_new_tab("t2")));
+    let why = restart_type(&mut pane.control, "plain", false, Outcome::Refused);
+    assert!(why.contains("nothing to restart"), "{why}");
+    pane.take(COUNT);
+    pane.until_says("pressed 1, opened 1", false);
+    stop(&mut daemon, &mut pane.control);
+
+    daemon.set_environment(TYPES.0, None);
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 2);
+    let why = restart_type(&mut control, "keys", true, Outcome::Refused);
+    assert!(why.contains("No plugin provides"), "{why}");
+    stop(&mut daemon, &mut control);
+
+    daemon.set_environment(TYPES.0, Some(TYPES.1));
+    daemon.restart();
+    pane.control = daemon.connect();
+    pane.input = Input::connect(daemon.socket_path());
+    until_restored(&mut pane.control, 2);
+    pane.take(COUNT);
+    pane.until_says("pressed 2, opened 2", false);
+}
+
+/// Hands the daemon over to one started with `environment`, as `env` takes it.
+fn taken_over_with(daemon: &mut Daemon, environment: &str) -> proto::Answer {
+    let program = daemon.root().join("next-daemon");
+    let built = env!("CARGO_BIN_EXE_zeno-daemon");
+    write_script(&program, &format!("exec env {environment} {built} \"$@\"\n"));
+    daemon.replace(Some(&program))
+}
+
+/// Whatever becomes of its type, an agent goes on in the same process with the same wait, and
+/// reads each line typed into it once.
+#[test]
+fn a_live_agent_survives_what_becomes_of_its_type() {
+    let mut daemon = Daemon::start_detecting_with(&[TYPES]);
+    let mut control = daemon.connect();
+    let shell = create("keys", in_new_tab("t1"));
+    make(&mut control, Create { r#type: Some("test.shell".into()), ..shell });
+    daemon.run_agent("keys");
+    daemon.set_agent_state("keys", proto::AgentState::Working);
+    let report = pane_request::Report {
+        pane: "keys".into(),
+        waiting: Some("the full gate".into()),
+        ..pane_request::Report::default()
+    };
+    expect(&mut control, pane(pane_request::Request::Report(report)), Outcome::Done);
+
+    let home = daemon.root().join("home");
+    let pid = written(&home.join("fake-agent-pid"));
+    let heard = home.join("fake-agent-heard");
+    let mut expected = written(&heard);
+    let mut goes_on = |daemon: &Daemon, after: &str| {
+        let line = format!("say after-{after}");
+        daemon.type_into("keys", &line);
+        expected.push_str(&line);
+        expected.push('\n');
+        until(
+            &format!("the agent to read one line after its type was {after}"),
+            || written(&heard) == expected,
+            || written(&heard),
+        );
+        let mut control = daemon.connect();
+        until_text(&mut control, "keys", &format!("after-{after}"));
+        let state = snapshot(&mut control);
+        let record = record(&state, "keys");
+        assert_eq!(record.agent_state(), proto::AgentState::Working, "{after}");
+        let waiting = record.facts.as_ref().and_then(|facts| facts.waiting.as_deref());
+        assert_eq!(waiting, Some("the full gate"), "{after}");
+        assert_eq!(written(&home.join("fake-agent-pid")), pid, "{after}");
+        assert!(!process_state(pid.trim()).is_empty(), "{after}: the agent ended");
+    };
+    let press = |daemon: &Daemon, chord: &str| {
+        let key = input_event::TypeKey { chord: chord.to_string() };
+        Input::connect(daemon.socket_path()).send("keys", Event::TypeKey(key));
+    };
+    let counts = |daemon: &Daemon, says: &str| {
+        press(daemon, COUNT);
+        until_says(&mut daemon.connect(), Some((says, false)));
+    };
+
+    counts(&daemon, "pressed 1, opened 1");
+    press(&daemon, FAIL);
+    until_says(&mut control, Some(("Failed on purpose.", true)));
+    goes_on(&daemon, "broken");
+
+    let refused = taken_over_with(&mut daemon, &format!("{FAULT}=refuse"));
+    assert_eq!(refused.outcome(), Outcome::Refused, "{refused:?}");
+    counts(&daemon, "pressed 2, opened 1");
+    goes_on(&daemon, "kept-by-a-refusal");
+    press(&daemon, HANG);
+    goes_on(&daemon, "stuck");
+    let failed = taken_over_with(&mut daemon, &format!("{FAULT}=exit-before-ready"));
+    assert_eq!(failed.outcome(), Outcome::Refused, "{failed:?}");
+    counts(&daemon, "pressed 3, opened 2");
+    goes_on(&daemon, "kept-by-a-failure");
+
+    let replaced = taken_over_with(&mut daemon, "");
+    assert_eq!(replaced.outcome(), Outcome::Done, "{replaced:?}");
+    counts(&daemon, "pressed 4, opened 3");
+    goes_on(&daemon, "handed-over");
+
+    let without = taken_over_with(&mut daemon, &format!("-u {TEST_TYPES}"));
+    assert_eq!(without.outcome(), Outcome::Done, "{without:?}");
+    let mut control = daemon.connect();
+    until_says(&mut control, Some(("No plugin provides the pane type test.shell.", true)));
+    assert!(keys_of(&mut control).is_empty());
+    goes_on(&daemon, "gone");
+
+    let again = taken_over_with(&mut daemon, &format!("{TEST_TYPES}=1"));
+    assert_eq!(again.outcome(), Outcome::Done, "{again:?}");
+    counts(&daemon, "pressed 5, opened 4");
+    goes_on(&daemon, "back");
+}
+
+/// It hands over to a daemon from before types, which only a pane of a built-in type can go to.
+const TO_AN_OLDER_DAEMON: &str =
+    "handoff::an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff";
+
+/// Runs the tests of `module` again, on daemons whose shells all have the type `copy`, which is the
+/// built-in terminal type over again.
+fn passes_on_a_copy_of_the_terminal(copy: &str, module: &str) {
+    let daemon = daemon_with(&[(TEST_TYPES, copy)]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    assert_eq!(record(&snapshot(&mut control), "p1").r#type.as_ref().unwrap().name, copy);
+
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([module, "--skip", &format!("_{module}"), "--skip", TO_AN_OLDER_DAEMON])
+        .env(TEST_TYPES, copy)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success(), "{said}{}", String::from_utf8_lossy(&run.stderr));
+    assert!(!said.contains("running 0 tests"), "{module} has no tests: {said}");
+}
+
+macro_rules! passes_on_a_copy_of_the_terminal {
+    ($($module:ident),+) => {
+        /// The modules whose tests are about a shell, whatever its type.
+        mod copy_of_the_terminal {
+            $(#[test]
+            fn $module() {
+                let module = concat!(stringify!($module), "::");
+                super::passes_on_a_copy_of_the_terminal("test.terminal", module);
+            })+
+        }
+
+        /// The same with a type in a plugin, so that each shell has a Lua state beside it.
+        mod copy_of_the_terminal_in_lua {
+            $(#[test]
+            fn $module() {
+                let module = concat!(stringify!($module), "::");
+                super::passes_on_a_copy_of_the_terminal(super::LUA_TERMINAL, module);
+            })+
+        }
+    };
+}
+passes_on_a_copy_of_the_terminal!(
+    flood,
+    handoff,
+    panes,
+    persistence,
+    reopen,
+    restart,
+    streams,
+    terminal,
+    typing
+);

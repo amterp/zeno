@@ -42,6 +42,7 @@ pub(super) struct Worker {
 
 #[derive(Default)]
 struct NewPaneWork {
+    pane: Option<String>,
     machine: Option<String>,
     run: Option<String>,
     directory: Option<String>,
@@ -176,6 +177,7 @@ pub(super) fn carry_new(
     left_ms: u64,
 ) -> Carried {
     let Intent::New {
+        pane,
         machine,
         run,
         directory,
@@ -197,6 +199,7 @@ pub(super) fn carry_new(
         use_id: use_id.clone(),
         from: by.from.clone(),
         work: Work::New(Box::new(NewPaneWork {
+            pane: pane.clone(),
             machine: machine.clone(),
             run: run.clone(),
             directory: directory.clone(),
@@ -733,7 +736,7 @@ fn local_part(shared: &Shared, mut ask: TabPartRequest) -> TabPartReply {
         Err(reply) => return session_workspace::tab_part_reply(reply),
     };
     let started = starting.start();
-    let ran = started.is_ok();
+    let ran = matches!(started, Ok(Some(_)));
     let mut session = shared.lock();
     let reply = session.started(starting, started);
     session.state_changed();

@@ -1400,6 +1400,7 @@ dependencies = [
  "mimalloc",
  "prost",
  "prost-reflect",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
@@ -1416,6 +1417,7 @@ dependencies = [
  "zeno-harness",
  "zeno-lua",
  "zeno-msg",
+ "zeno-rows",
  "zeno-ssh",
  "zeno-verbs",
  "zeno-vt",
@@ -1542,6 +1544,7 @@ dependencies = [
  "zeno-api",
  "zeno-core",
  "zeno-msg",
+ "zeno-rows",
  "zeno-verbs",
 ]
 
@@ -1579,6 +1582,14 @@ dependencies = [
  "protox",
  "zeno-core",
  "zeno-frame",
+]
+
+[[package]]
+name = "zeno-rows"
+version = "0.40.2"
+dependencies = [
+ "serde_json",
+ "zeno-core",
 ]
 
 [[package]]

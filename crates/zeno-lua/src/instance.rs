@@ -6,14 +6,14 @@
 //! on any thread, and one that is stuck holds up no other.
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use mlua::chunk::ChunkMode;
 use mlua::thread::ThreadStatus;
-use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Thread};
+use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Thread, Value};
 use zeno_core::diagnostics::{LogLevel, poison};
 use zeno_core::plugin_prompt::PluginReply;
 
@@ -22,12 +22,18 @@ use crate::convert::map_to_lua;
 use crate::crew::StateId;
 use crate::diagnostics::slow_handler_threshold;
 use crate::host::{
-    BannerAnswer, ExecId, ExecResult, JsonMap, Kind, Observation, PanePlacement, PluginId,
-    PluginIdentity, ProcessEvent, ProcessId, Publication, SpawnExit, Subject, World, ending_of,
+    BannerAnswer, ExecId, ExecResult, JsonMap, Kind, Observation, PanePlacement, PluginIdentity,
+    ProcessEvent, ProcessId, Publication, SpawnExit, Subject, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
-use crate::plugin::{self, Env, HandlerWorld, Newest, Phase, Settled, Shared, Suspending};
+use crate::pane_code::Told;
+use crate::pane_jobs::Answered;
+use crate::pane_run::{self, Doing, Meant, PaneRun};
+use crate::pane_type::TypeRead;
+use crate::plugin::{
+    self, Env, HandlerWorld, Newest, Phase, PluginParts, Role, Settled, Shared, Suspending,
+};
 use crate::plugin_io;
 use crate::plugin_process::{self, ProcessCallback, ProcessCallbackKind};
 use crate::prompt::{MOST_WAITING, Prompt};
@@ -208,6 +214,12 @@ pub(crate) enum Task {
     Resume,
     /// Has the runtime end this ephemeral plugin, once the work before this is done.
     End,
+    /// Something happened to the pane this state runs a type in.
+    Pane(Told),
+    /// The turn has come of a load or a task of the pane.
+    BeginJob(u64),
+    /// What a job of the pane waited for has come.
+    Answered(Answered),
 }
 
 /// A run of an action, a command, a link preview or a script, which its instance tells the end
@@ -234,7 +246,7 @@ pub(crate) enum Begin {
 /// What an instance leaves for the runtime to carry on.
 pub(crate) enum Outgoing {
     Emitted {
-        from: PluginId,
+        from: StateId,
         observation: Observation,
         chain: u32,
         /// The linked machine's pane whose change it was emitted in answer to, and whether that
@@ -268,7 +280,15 @@ pub(crate) enum Outgoing {
     End {
         state: StateId,
     },
+    /// What the pane types of the plugin that `state` runs say about themselves, by name.
+    Types {
+        state: StateId,
+        types: TypesRead,
+    },
 }
+
+/// Each pane type of a plugin by its name there, or why it is none.
+pub(crate) type TypesRead = BTreeMap<String, Result<TypeRead, String>>;
 
 /// What instances leave for the runtime, in the order they left it.
 #[derive(Default)]
@@ -351,7 +371,7 @@ impl Parked {
 
 /// Which of a plugin's handlers a call is, to find its breaker and to name it in the log.
 #[derive(Clone)]
-enum Handler {
+pub(crate) enum Handler {
     Listener(usize, Option<Arc<zeno_api::Pane>>, Option<String>),
     Watch(usize),
     Ticker {
@@ -371,10 +391,55 @@ enum Handler {
     LinkLoader(usize),
     /// A chunk run once by [`Runtime::start_eval`].
     Eval,
+    /// A function of a pane's type, named as its file names it.
+    Pane {
+        label: String,
+        at: String,
+    },
+}
+
+/// Why a step of a handler did not go through.
+pub(crate) enum Fault {
+    /// The handler said that it could not do its work, with `view:fail`.
+    Meant(Meant),
+    Raised {
+        /// Which limit it passed, or `error`.
+        limit: &'static str,
+        error: String,
+        raised: Option<mlua::Error>,
+    },
+    /// The state does no more work, and whoever has to know has been told.
+    Over(String),
+}
+
+impl Fault {
+    pub(crate) fn raised(error: mlua::Error) -> Fault {
+        Fault::Raised { limit: "error", error: describe(&error), raised: Some(error) }
+    }
+
+    pub(crate) fn wrong(error: String) -> Fault {
+        Fault::Raised { limit: "error", error, raised: None }
+    }
+
+    /// What to tell the person of it.
+    pub(crate) fn said(&self) -> Option<String> {
+        match self {
+            Fault::Meant(meant) => Some(meant.message.clone()),
+            Fault::Raised { error, .. } => Some(error.clone()),
+            Fault::Over(_) => None,
+        }
+    }
+
+    pub(crate) fn into_text(self) -> String {
+        match self {
+            Fault::Meant(meant) => meant.message,
+            Fault::Over(text) | Fault::Raised { error: text, .. } => text,
+        }
+    }
 }
 
 impl Handler {
-    fn breaker<'a>(&self, state: &'a mut plugin::State) -> Option<&'a mut Breaker> {
+    pub(crate) fn breaker<'a>(&self, state: &'a mut plugin::State) -> Option<&'a mut Breaker> {
         Some(match self {
             Self::Listener(i, ..) => &mut state.listeners.get_mut(*i)?.breaker,
             Self::Watch(i) => &mut state.watches.get_mut(*i)?.breaker,
@@ -386,6 +451,7 @@ impl Handler {
             Self::Process { kind, at, .. } => {
                 state.process_breakers.entry((*kind, at.clone())).or_default()
             }
+            Self::Pane { label, .. } => state.pane_breakers.entry(label.clone()).or_default(),
             // Run once, so there is nothing to stop running.
             Self::Eval => return None,
         })
@@ -413,7 +479,7 @@ impl Handler {
                 let loader = state.link_loaders.get(*i)?;
                 (format!("link rule \"{}\" preview", loader.rule), loader.at.clone())
             }
-            Self::Ticker { label, at } => (label.clone(), at.clone()),
+            Self::Ticker { label, at } | Self::Pane { label, at } => (label.clone(), at.clone()),
             Self::Exec { at } => ("zeno.exec on_exit".to_owned(), at.clone()),
             Self::Process { kind, at, .. } => (kind.label().to_owned(), at.clone()),
             Self::Eval => return None,
@@ -442,6 +508,14 @@ impl Handler {
             Self::Ticker { .. } => "a timer",
             Self::Exec { .. } => "an exec callback",
             Self::Process { .. } => "a process callback",
+            Self::Pane { .. } => "a function of the pane's type",
+        }
+    }
+
+    pub(crate) fn label(&self) -> Option<&str> {
+        match self {
+            Self::Ticker { label, .. } | Self::Pane { label, .. } => Some(label),
+            _ => None,
         }
     }
 
@@ -580,10 +654,11 @@ pub(crate) struct LoadFailed {
 }
 
 pub struct Instance {
-    id: StateId,
-    env: Arc<Env>,
-    lua: Lua,
-    shared: Arc<Shared>,
+    pub(crate) env: Arc<Env>,
+    pub(crate) lua: Lua,
+    pub(crate) shared: Arc<Shared>,
+    /// The type at work, in a state that runs one in a pane.
+    pub(crate) pane: Option<PaneRun>,
     /// Durable timers whose handler has failed and is being tried again.
     firing: HashMap<String, Firing>,
     /// Durable timers that are due and cannot be delivered yet: their pane is closed, or the
@@ -600,7 +675,7 @@ pub struct Instance {
     world: OnceCell<Arc<World>>,
     linked_batch: Option<LinkedBatch>,
     /// The piece of work in hand declared defaults for groups, which the runtime's owner publishes.
-    declared: bool,
+    pub(crate) declared: bool,
     local_fact_reports: Vec<Arc<zeno_api::Pane>>,
 }
 
@@ -608,21 +683,50 @@ impl std::fmt::Debug for Instance {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Instance")
-            .field("id", &self.id)
+            .field("id", &self.shared.state_id())
             .field("plugin", self.shared.id())
             .finish_non_exhaustive()
     }
 }
 
 impl Instance {
+    /// A state with nothing of its own yet.
+    fn new(lua: Lua, shared: Arc<Shared>) -> Instance {
+        Instance {
+            env: Arc::clone(&shared.env),
+            lua,
+            shared,
+            pane: None,
+            firing: HashMap::new(),
+            waiting: HashMap::new(),
+            parked: Vec::new(),
+            declared: false,
+            reconfiguring: false,
+            emitted: 0,
+            chain: 0,
+            world: OnceCell::new(),
+            linked_batch: None,
+            local_fact_reports: Vec::new(),
+        }
+    }
+
+    /// The state of one pane, whose type's file has run in `lua`.
+    pub(crate) fn of_pane(lua: Lua, shared: Arc<Shared>, run: PaneRun) -> Instance {
+        Instance { pane: Some(run), ..Instance::new(lua, shared) }
+    }
+
     /// Makes the state and runs its `init.lua`.
     pub(crate) fn load(loading: Loading) -> Result<Instance, LoadFailed> {
         let Loading { id, env, source, store, kept_as, settings, workstation } = loading;
         let failed = |error: String| LoadFailed { error, link_rule_problem: None };
         let restored_at_ms = env.clock.now_ms();
         let persisted = store.kept().stored().records.clone();
-        let shared =
-            Arc::new(Shared::new(Arc::clone(&env), source, store, kept_as, settings, workstation));
+        let shared = Arc::new(Shared::new(
+            id,
+            Role::Plugin,
+            Arc::clone(&env),
+            PluginParts { source: Arc::new(source), store, kept_as, settings, workstation },
+        ));
         let lua = plugin::new_state(&shared).map_err(|error| failed(describe(&error)))?;
         for record in persisted {
             // Published again before any of the plugin's code runs, so a client that joins
@@ -678,25 +782,10 @@ impl Instance {
             shared.cancel_execs();
             shared.cancel_spawns("load_failed");
             shared.cancel_pid_watches();
-            env.host().remove_plugin_records(shared.id());
+            shared.withdraw();
             return Err(LoadFailed { error, link_rule_problem });
         }
-        let instance = Instance {
-            id,
-            env,
-            lua,
-            shared,
-            firing: HashMap::new(),
-            waiting: HashMap::new(),
-            parked: Vec::new(),
-            declared: false,
-            reconfiguring: false,
-            emitted: 0,
-            chain: 0,
-            world: OnceCell::new(),
-            linked_batch: None,
-            local_fact_reports: Vec::new(),
-        };
+        let instance = Instance::new(lua, shared);
         instance.read_back_in_flight();
         if std::mem::take(&mut instance.shared.state().save_now) {
             save_now(&instance.shared);
@@ -737,6 +826,9 @@ impl Instance {
 
     /// Does one piece of work, with the newest settings.
     pub fn perform(&mut self, work: Work) {
+        if self.is_over() {
+            return self.end_pane();
+        }
         self.emitted = 0;
         self.chain = 0;
         self.declared = false;
@@ -752,6 +844,8 @@ impl Instance {
                 self.hear_answers(home.as_deref(), &answers, all);
                 self.settle();
             }
+            // A pane has none of these, and has taken its settings by now.
+            Task::CatchUp if self.pane.is_some() => {}
             Task::CatchUp => {
                 self.world.take();
                 self.deliver_held_endings();
@@ -785,7 +879,18 @@ impl Instance {
                 }
             }
             Task::Resume => self.resume(),
-            Task::End => self.env.outbox.put(Outgoing::End { state: self.id }),
+            Task::End => self.env.outbox.put(Outgoing::End { state: self.shared.state_id() }),
+            Task::Pane(told) => self.pane_told(told),
+            Task::BeginJob(id) => self.begin_job(id),
+            Task::Answered(answered) => self.job_answered(answered),
+        }
+    }
+
+    /// Ends what a pane's code left running, once the pane has no use for it. A plugin's is ended
+    /// by the runtime.
+    fn end_pane(&mut self) {
+        if self.pane.is_some() {
+            self.cancel_io("cancelled");
         }
     }
 
@@ -797,6 +902,12 @@ impl Instance {
         dues
     }
 
+    /// Whether another state has taken this one's place, or nobody wants one any more.
+    #[must_use]
+    pub fn is_over(&self) -> bool {
+        self.shared.gate.is_left_behind()
+    }
+
     /// Whether what the instances made for others waits for the runtime to carry it on.
     #[must_use]
     pub fn left_something(&self) -> bool {
@@ -805,14 +916,14 @@ impl Instance {
 
     /// Has the runtime tell the plugin that `dropped` events never reached it.
     pub fn lost(&self, dropped: u64) {
-        self.env.outbox.put(Outgoing::Lost { state: self.id, dropped });
+        self.env.outbox.put(Outgoing::Lost { state: self.shared.state_id(), dropped });
     }
 
     /// Stops the plugin after a panic while it ran, which leaves its state in no known order.
     pub fn panicked(&mut self) {
         // Not a panic: the state ended its work by unwinding, and another stands in its place.
         if self.shared.gate.is_left_behind() {
-            return;
+            return self.end_pane();
         }
         self.env.interrupts().ran(self.shared.born());
         if self.stop_all_work("Zeno failed while running it".to_string()) {
@@ -827,13 +938,12 @@ impl Instance {
                     ("check", "a bug in Zeno: the panic is logged just before this. The plugin is stopped until it is reloaded".to_string()),
                 ]),
             );
-            self.env.outbox.put(Outgoing::Stopped {
-                state: self.id,
-                what: "it stopped".to_string(),
-                detail: "Zeno failed while running it, which is a bug in Zeno.".to_string(),
-            });
+            self.say_stopped(
+                "it stopped".to_string(),
+                "Zeno failed while running it, which is a bug in Zeno.".to_string(),
+            );
         }
-        self.env.outbox.put(Outgoing::LostRuns { state: self.id });
+        self.env.outbox.put(Outgoing::LostRuns { state: self.shared.state_id() });
     }
 
     fn take_newest_settings(&mut self) {
@@ -877,16 +987,34 @@ impl Instance {
         let mut resynced = false;
         for observation in observations {
             if observation.kind == Kind::IntentEnded {
-                let mut observation = observation.clone();
-                let ended = self.take_in(&mut observation);
-                self.deliver_now(&observation);
-                while self.resume_one_awaiting(&observation, ended.as_ref()) {}
+                self.hear_ending(observation.clone());
             } else {
                 self.deliver_now(observation);
             }
             resynced |= observation.kind == Kind::Resync;
         }
         resynced
+    }
+
+    fn hear_ending(&mut self, mut observation: Observation) {
+        let operation = observation.body.get("operation").and_then(Json::as_str);
+        let Some(operation) = operation.map(str::to_string) else { return };
+        // The pane may have closed, or its code started, since the ending was sent here.
+        if !self.shared.takes_in(&operation) {
+            return;
+        }
+        let ended = self.take_in(&mut observation);
+        let told = match plugin::pane_of_operation(&operation) {
+            None => observation.clone(),
+            // The pane is gone, and nobody else gave the operation its name.
+            Some(_) if self.pane.is_none() => return,
+            Some(_) => {
+                let name = operation.split_once('/').map(|(_, name)| name).unwrap_or_default();
+                observation.clone().with("operation", name)
+            }
+        };
+        self.deliver_now(&told);
+        while self.resume_one_awaiting(&observation, ended.as_ref()) {}
     }
 
     /// What follows the listeners of one delivery: the watches they called for.
@@ -1231,7 +1359,7 @@ impl Instance {
     }
 
     /// Leaves what a handler emitted for the other plugins.
-    fn emit(&mut self, events: Vec<Observation>) {
+    pub(crate) fn emit(&mut self, events: Vec<Observation>) {
         for observation in events {
             if self.chain >= LONGEST_CHAIN || self.emitted >= EVENTS_PER_WORK {
                 self.rate_limited(
@@ -1244,7 +1372,7 @@ impl Instance {
             }
             self.emitted += 1;
             self.env.outbox.put(Outgoing::Emitted {
-                from: self.shared.id().clone(),
+                from: self.shared.state_id(),
                 observation,
                 chain: self.chain + 1,
                 linked: self
@@ -1366,7 +1494,10 @@ impl Instance {
         // Read before the state is locked, which is never held while the host answers.
         let about = if filtered { self.about(observation, subject_pane) } else { About::default() };
         let state = self.shared.state();
-        let turned_off = subject_pane.is_some() && !self.enabled_for(subject_pane, &state.settings);
+        let is_own_ending = self.pane.is_some() && observation.kind == Kind::IntentEnded;
+        let turned_off = subject_pane.is_some()
+            && !is_own_ending
+            && !self.enabled_for(subject_pane, &state.settings);
         let mut matching = Vec::new();
         for (at, listener) in state.listeners.iter().enumerate() {
             if !listener_hears(listener, observation, subject_pane, &about) {
@@ -1482,7 +1613,7 @@ impl Instance {
         }
     }
 
-    fn mark_dirty(&self) {
+    pub(crate) fn mark_dirty(&self) {
         let mut kept = self.shared.kept();
         if kept.dirty_since.is_none() && kept.is_dirty() {
             kept.dirty_since = Some(self.env.clock.monotonic());
@@ -1498,7 +1629,7 @@ impl Instance {
     }
 
     /// Takes back all the plugin does because of `why`. False when it had stopped already.
-    fn stop_all_work(&mut self, why: String) -> bool {
+    pub(crate) fn stop_all_work(&mut self, why: String) -> bool {
         self.cancel_io("cancelled");
         {
             let mut state = self.shared.state();
@@ -1519,16 +1650,18 @@ impl Instance {
             }
             state.emitted.clear();
         }
-        self.env.host().retire_overlays(&self.shared.overlay_owner);
-        self.env.host().remove_plugin_records(self.shared.id());
+        if matches!(self.shared.role, Role::Plugin) {
+            self.shared.withdraw();
+        }
         for run in self.unpark_intents() {
             self.finished(run, Ran::failed(1, GONE_WHILE_WAITING));
         }
+        self.end_jobs();
         true
     }
 
     fn stop_for_memory(&mut self) {
-        let limit_bytes = self.env.limits().memory_bytes;
+        let limit_bytes = self.shared.most_memory_bytes();
         let limit_mib = limit_bytes / 1024 / 1024;
         if !self.stop_all_work(format!("it ran out of its {limit_mib} MiB of memory")) {
             return;
@@ -1549,11 +1682,23 @@ impl Instance {
                 ),
             ]),
         );
-        self.env.outbox.put(Outgoing::Stopped {
-            state: self.id,
-            what: "it ran out of memory".to_string(),
-            detail: format!("It used all {limit_mib} MiB of memory a plugin may."),
-        });
+        self.say_stopped(
+            "it ran out of memory".to_string(),
+            format!("It used all {limit_mib} MiB of memory a plugin may."),
+        );
+    }
+
+    /// Tells the person that some or all of the state's work has stopped: in its pane, or through
+    /// the runtime.
+    fn say_stopped(&self, what: String, detail: String) {
+        match self.shared.pane() {
+            Some(pane) => drop(pane.sink.failed(detail)),
+            None => self.env.outbox.put(Outgoing::Stopped {
+                state: self.shared.state_id(),
+                what,
+                detail,
+            }),
+        }
     }
 
     /// Runs one handler under its budget, and settles what it left: its breaker, its store,
@@ -1564,7 +1709,13 @@ impl Instance {
         func: &Function,
         args: impl IntoLuaMulti,
     ) -> Result<MultiValue, String> {
-        self.run_budgeted(handler, None, || func.call::<MultiValue>(args))
+        if self.pane.is_none() {
+            return self.run_budgeted(handler, None, || func.call::<MultiValue>(args));
+        }
+        self.transact(handler, Doing::Handler, |_| func.call::<MultiValue>(args)).map_err(|fault| {
+            self.say_in_pane(&fault);
+            fault.into_text()
+        })
     }
 
     fn begin_handler(&self, handler: &Handler, suspending: Option<Suspending>) {
@@ -1605,10 +1756,19 @@ impl Instance {
         suspending: Option<Suspending>,
         step: impl FnOnce() -> mlua::Result<MultiValue>,
     ) -> Result<MultiValue, String> {
+        self.run_step(handler, suspending, step).map_err(Fault::into_text)
+    }
+
+    pub(crate) fn run_step(
+        &mut self,
+        handler: &Handler,
+        suspending: Option<Suspending>,
+        step: impl FnOnce() -> mlua::Result<MultiValue>,
+    ) -> Result<MultiValue, Fault> {
         let shared = Arc::clone(&self.shared);
         let interrupts = self.env.interrupts();
         if shared.is_interrupted() {
-            return Err(plugin::TURNED_OFF.to_string());
+            return Err(Fault::Over(plugin::TURNED_OFF.to_string()));
         }
         let withheld = suspending.as_ref().and_then(|run| run.withholds_error);
         self.begin_handler(handler, suspending);
@@ -1641,7 +1801,10 @@ impl Instance {
         self.emit(emitted);
         // Turned off, not broken: the handler is not charged a failure.
         if shared.is_interrupted() {
-            return Err(plugin::TURNED_OFF.to_string());
+            return Err(Fault::Over(plugin::TURNED_OFF.to_string()));
+        }
+        if let Some(said) = result.as_ref().err().and_then(pane_run::meant) {
+            return Err(Fault::Meant(said));
         }
 
         let lua_error = result.as_ref().err().filter(|_| withheld.is_none());
@@ -1651,7 +1814,7 @@ impl Instance {
             state.counters.error(self.env.clock.now_ms(), &label, "not enough memory", lua_error);
             drop(state);
             self.stop_for_memory();
-            return Err("not enough memory".to_string());
+            return Err(Fault::Over("not enough memory".to_string()));
         }
         let limits = self.env.limits();
         let late = cpu > limits.handler_cpu;
@@ -1670,8 +1833,14 @@ impl Instance {
             (Ok(_), false) => None,
         });
         // A preview's step that ends well may only be waiting, or may have returned a bad card.
-        // Its breaker hears of a success once the run has ended.
-        if failure.is_some() || !matches!(handler, Handler::LinkLoader(_)) {
+        // Its breaker hears of a success once the run has ended, and a pane's once all that
+        // followed from the handler has.
+        let settles_later = match handler {
+            _ if self.pane.is_some() => true,
+            Handler::LinkLoader(_) => failure.is_none(),
+            _ => false,
+        };
+        if !settles_later {
             self.settle_breaker(handler, failure.as_ref(), lua_error, now);
         }
 
@@ -1684,9 +1853,13 @@ impl Instance {
         self.mark_dirty();
 
         match (failure, result) {
-            (Some((_, error)), _) => Err(error),
-            (None, Err(error)) => Err(describe(&error)),
-            (None, Ok(_)) if schedule_lost => Err("could not save the schedule".to_string()),
+            (Some((limit, error)), result) => {
+                Err(Fault::Raised { limit, error, raised: result.err() })
+            }
+            (None, Err(error)) => Err(Fault::raised(error)),
+            (None, Ok(_)) if schedule_lost => {
+                Err(Fault::wrong("could not save the schedule".to_string()))
+            }
             (None, Ok(values)) => Ok(values),
         }
     }
@@ -1722,7 +1895,7 @@ impl Instance {
         }
     }
 
-    fn settle_breaker(
+    pub(crate) fn settle_breaker(
         &mut self,
         handler: &Handler,
         failure: Option<&(&str, String)>,
@@ -1777,7 +1950,9 @@ impl Instance {
             self.env.log(LogLevel::Warn, event, common(extra));
         }
         if newly_disabled {
-            self.env.host().retire_overlays(&self.shared.overlay_owner);
+            if self.pane.is_none() {
+                self.env.host().retire_overlays(&self.shared.overlay_owner);
+            }
             self.env.log(
                 LogLevel::Error,
                 "plugin.handler.disabled",
@@ -1787,13 +1962,10 @@ impl Instance {
                     ("check", "the handler is off until the plugin is reloaded; fix the error it names first".to_string()),
                 ]),
             );
-            self.env.outbox.put(Outgoing::Stopped {
-                state: self.id,
-                what: format!("{} stopped", handler.kind()),
-                detail: format!(
-                    "`{label}` at `{at}` failed {failures} times. Last error: `{error}`."
-                ),
-            });
+            self.say_stopped(
+                format!("{} stopped", handler.kind()),
+                format!("`{label}` at `{at}` failed {failures} times. Last error: `{error}`."),
+            );
         }
     }
 
@@ -1833,6 +2005,10 @@ impl Instance {
         }
         if let Some(at_ms) = state.watches.iter().filter_map(Watch::next_due_at_ms).min() {
             consider(At::Wall(at_ms), Due::Watches);
+        }
+        // The plugin's own state runs what `zeno.schedule` keeps.
+        if self.pane.is_some() {
+            return;
         }
         for timer in kept.timers() {
             let generation = state.generations.get(&timer.key).copied();
@@ -2059,6 +2235,9 @@ impl Instance {
         observation: &Observation,
         ended: Option<&Operation>,
     ) -> bool {
+        if self.pane.is_some() {
+            return !self.shared.is_stopped() && self.job_verb_ended(observation, ended);
+        }
         let named = observation
             .body
             .get("operation")
@@ -2119,6 +2298,8 @@ impl Instance {
                     Err(error) => self.failed_outside_a_handler(&error),
                 }
             }
+        } else if self.pane.is_some() {
+            self.job_exec_finished(id, result);
         } else if let Some(at) = self
             .parked
             .iter()
@@ -2194,6 +2375,17 @@ impl Instance {
             let Some(handle) = spawn.start_handle.take() else { return };
             handle
         };
+        if self.pane.is_some() {
+            let given = match &result {
+                Ok(()) => Ok(MultiValue::from_iter([Value::Table(handle)])),
+                Err(failure) => plugin_io::failure_table(&self.lua, failure)
+                    .map(|failed| MultiValue::from_iter([Value::Nil, Value::Table(failed)])),
+            };
+            if !self.job_spawn_started(id, given) {
+                self.shared.stop_spawn(id, "cancelled");
+            }
+            return;
+        }
         let Some(at) = self
             .parked
             .iter()
@@ -2267,6 +2459,7 @@ impl Instance {
             let exit = SpawnExit { reason: Some("handoff"), ..SpawnExit::default() };
             self.call_process(callback, 0, |lua| plugin_process::exit_table(lua, &exit));
         }
+        self.go_on_after_handoff();
         self.settle();
     }
 
@@ -2376,6 +2569,7 @@ impl Instance {
             awaited: None,
             exec: None,
             spawn: None,
+            answer: None,
         };
         running.may_ask = may_ask;
         // What a run does after it waited is no longer the answer to the request.
@@ -2394,7 +2588,7 @@ impl Instance {
         let step_failed = result.is_err();
         let waits = match (&result, asked, awaited, exec, spawn) {
             (Ok(_), Some(asks), _, _, _) if suspended => Some(Waits::Prompt(Prompt {
-                id: self.env.last_prompt.fetch_add(1, Ordering::SeqCst) + 1,
+                id: self.env.next_wait(),
                 plugin: self.shared.id().clone(),
                 layer: self.shared.source.layer,
                 asks,
@@ -2724,6 +2918,7 @@ mod tests {
             Box::new(MemoryStore::new()),
             Arc::new(SystemClock::new()),
             Limits::default(),
+            std::sync::Weak::<crate::crew::Inline>::new(),
         ));
         let source = PluginSource::in_memory(
             "name = \"subject\"\nversion = \"1.0.0\"\napi = \"0.5\"\n",

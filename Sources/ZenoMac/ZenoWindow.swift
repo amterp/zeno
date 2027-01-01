@@ -1237,6 +1237,10 @@ extension ZenoWindow: NSMenuItemValidation {
     if item.action == #selector(quietPane(_:)) {
       item.state = keyboard?.quiet == true ? .on : .off
     }
+    if let action = item.action, Self.typeActions.contains(action) {
+      item.isHidden = keyboard?.typeRestarts != true
+      item.allowsKeyEquivalentWhenHidden = true
+    }
     if isUnderSheet, let action = item.action, !Self.sheetless.contains(action) {
       return action == #selector(selectAllInPane(_:)) && textBeingEdited != nil
     }
@@ -1297,6 +1301,8 @@ extension ZenoWindow: NSMenuItemValidation {
     case #selector(compactAgent(_:)): keyboard?.compactable ?? false
     case #selector(clearAgent(_:)): keyboard?.clearable ?? false
     case #selector(restartAgent(_:)): !(keyboard?.resumesAs.isEmpty ?? true)
+    case #selector(restartPaneType(_:)), #selector(startPaneTypeOver(_:)):
+      keyboard?.typeRestarts ?? false
     case #selector(markUnread(_:)): markableUnread
     case #selector(floatPane(_:)), #selector(floatPaneInWindow(_:)):
       keyboard != nil && keyboard?.floatingMinimized == nil
@@ -1309,7 +1315,12 @@ extension ZenoWindow: NSMenuItemValidation {
 }
 
 extension ZenoWindow {
+  static let typeActions: Set<Selector> = [
+    #selector(restartPaneType(_:)), #selector(startPaneTypeOver(_:)),
+  ]
+
   static let terminalActions: Set<Selector> = [
+    #selector(restartPaneType(_:)), #selector(startPaneTypeOver(_:)),
     #selector(compactAgent(_:)), #selector(clearAgent(_:)), #selector(restartAgent(_:)),
     #selector(markUnread(_:)),
     #selector(find(_:)), #selector(findNext(_:)),
@@ -2074,6 +2085,19 @@ extension ZenoWindow {
     }
   }
 
+  @objc public func restartPaneType(_ sender: Any?) { runTypeAction("restart_pane_type") }
+
+  /// As `restartPaneType`, once what the type saved is forgotten.
+  @objc public func startPaneTypeOver(_ sender: Any?) { runTypeAction("start_pane_type_over") }
+
+  private func runTypeAction(_ action: String) {
+    speaking {
+      Core.runTypeAction(action) { [weak self] why in
+        if let why { self?.tell(PaneRefusal.restartType, why) }
+      }
+    }
+  }
+
   @objc public func markUnread(_ sender: Any?) {
     speaking {
       Core.markUnread { [weak self] why in
@@ -2359,6 +2383,7 @@ extension ZenoWindow {
       canClear: namedPane(pane)?.clearable ?? false,
       canRestart: !(namedPane(pane)?.resumesAs.isEmpty ?? true),
       canMarkUnread: agents[pane]?.markableUnread ?? false,
+      typeRestarts: namedPane(pane)?.typeRestarts ?? false,
       quiet: namedPane(pane)?.quiet ?? false, window: name,
       floatingMinimized: namedPane(pane)?.floatingMinimized, zoom: zoomMenu(for: pane),
       rename: { [weak self] in self?.rename(pane: $0) },
@@ -2398,7 +2423,8 @@ extension ZenoWindow {
       let menu = ContextMenus.agentRow(
         pane, canCompact: entry?.compactable ?? false,
         canClear: entry?.clearable ?? false, canRestart: !(entry?.resumesAs.isEmpty ?? true),
-        canMarkUnread: row.agent?.markableUnread ?? false, quiet: row.quiet,
+        canMarkUnread: row.agent?.markableUnread ?? false,
+        typeRestarts: entry?.typeRestarts ?? false, quiet: row.quiet,
         helpers: roster.helpers(of: pane), window: name,
         color: colorMenu(entry?.color ?? "", title: "Pane Color: \(row.label)"),
         floatingMinimized: entry?.floatingMinimized, zoom: zoomMenu(for: pane),

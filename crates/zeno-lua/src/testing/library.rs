@@ -6,14 +6,17 @@ use std::time::Duration;
 use mlua::chunk::ChunkMode;
 use mlua::{Function, HookTriggers, Lua, Table, Value, Variadic, VmState};
 use zeno_core::diagnostics::poison;
+use zeno_core::file_ref::FileRef;
 use zeno_core::plugin_prompt::{Pick, PluginAsks};
 
 use super::harness::{Answer, EndingFields, Finishing, Harness, ending};
+use super::typed::Called;
 use super::{CaseReport, SpawnFixtureEvent};
 use crate::convert::{json_to_lua, json_to_lua_with_null, lua_to_json, map_to_lua};
 use crate::duration;
 use crate::host::{Clock, ExecResult, FakeClock, Json, JsonMap, OutputStream, SpawnExit};
 use crate::loader::PluginSource;
+use crate::pane_code::CallEnd;
 use crate::plugin::caller;
 use crate::runtime::{Outcome, Ran, describe};
 use crate::sandbox;
@@ -160,6 +163,112 @@ fn list(lua: &Lua, items: impl IntoIterator<Item = Json>) -> mlua::Result<Table>
         table.raw_push(json_to_lua(lua, &item)?)?;
     }
     Ok(table)
+}
+
+/// How a call of a pane type's method ended, or `{ waits = true, call }`.
+fn called_table(lua: &Lua, called: Called) -> mlua::Result<Value> {
+    let said = match called {
+        Called::Waits(call) => serde_json::json!({ "waits": true, "call": call }),
+        Called::Ended(CallEnd::Done(value)) => {
+            serde_json::json!({ "ended": "done", "value": value })
+        }
+        Called::Ended(CallEnd::Refused(error)) => {
+            serde_json::json!({ "ended": "refused", "error": error })
+        }
+        Called::Ended(CallEnd::Unknown(error)) => {
+            serde_json::json!({ "ended": "unknown", "error": error })
+        }
+    };
+    json_to_lua(lua, &said)
+}
+
+/// What a test does with a pane whose type the plugin defines.
+fn register_types(lua: &Lua, shared: &Shared, t: &Table) -> mlua::Result<()> {
+    let this = Arc::clone(shared);
+    t.set(
+        "open_type",
+        lua.create_function(move |lua, (name, given): (String, Value)| {
+            let given = fields(lua, "t.open_type", &given)?;
+            let pane = with(lua, &this, |harness| harness.open_type(&name, given))?;
+            json_to_lua(lua, &serde_json::to_value(pane).map_err(mlua::Error::external)?)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "key",
+        lua.create_function(move |lua, (pane, chord): (Value, String)| {
+            let pane = reference(lua, "t.key", &pane)?;
+            with(lua, &this, |harness| harness.type_key(&pane, &chord))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "resize",
+        lua.create_function(move |lua, (pane, size): (Value, Value)| {
+            let pane = reference(lua, "t.resize", &pane)?;
+            let size = serde_json::from_value(Json::Object(fields(lua, "t.resize", &size)?))
+                .map_err(|error| failed(lua, format!("t.resize: {error}")))?;
+            with(lua, &this, |harness| harness.resize(&pane, size))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "call",
+        lua.create_function(
+            move |lua, (pane, method, args, opts): (Value, String, Value, Option<Table>)| {
+                let pane = reference(lua, "t.call", &pane)?;
+                let args = fields(lua, "t.call", &args)?;
+                let caller = opts.map_or(Ok(Value::Nil), |opts| opts.get("caller"))?;
+                let caller = optional_reference(lua, "t.call", &caller)?;
+                let call = |harness: &mut Harness| harness.call_type(&pane, &method, &args, caller);
+                called_table(lua, with(lua, &this, call)?)
+            },
+        )?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "call_ended",
+        lua.create_function(move |lua, (pane, call): (Value, u64)| {
+            let pane = reference(lua, "t.call_ended", &pane)?;
+            called_table(lua, with(lua, &this, |harness| harness.call_of_type(&pane, call))?)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "cancel_call",
+        lua.create_function(move |lua, (pane, call): (Value, u64)| {
+            let pane = reference(lua, "t.cancel_call", &pane)?;
+            with(lua, &this, |harness| harness.cancel_call_of_type(&pane, call))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "view",
+        lua.create_function(move |lua, pane: Value| {
+            let pane = reference(lua, "t.view", &pane)?;
+            json_to_lua(lua, &with(lua, &this, |harness| harness.view_of_type(&pane))?)
+        })?,
+    )?;
+
+    Ok(())
+}
+
+/// `value` as Lua sees it, where a table with nothing in it may be either.
+fn empty_lists_as_tables(value: &Json) -> Json {
+    match value {
+        Json::Array(items) if items.is_empty() => Json::Object(JsonMap::new()),
+        Json::Array(items) => items.iter().map(empty_lists_as_tables).collect(),
+        Json::Object(map) => {
+            map.iter().map(|(name, held)| (name.clone(), empty_lists_as_tables(held))).collect()
+        }
+        other => other.clone(),
+    }
 }
 
 fn outcome_table(lua: &Lua, outcome: &Outcome) -> mlua::Result<Table> {
@@ -342,6 +451,7 @@ pub(super) fn new_state(source: &PluginSource) -> mlua::Result<(Lua, Shared)> {
 #[allow(clippy::too_many_lines)]
 fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     let t = lua.create_table()?;
+    register_types(lua, shared, &t)?;
 
     let this = Arc::clone(shared);
     t.set(
@@ -380,7 +490,7 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     .map_err(|error| failed(lua, format!("t.eq: a value holds {error}")))
             };
             let (got, want) = (as_json(&got)?, as_json(&want)?);
-            if got == want {
+            if got == want || empty_lists_as_tables(&got) == empty_lists_as_tables(&want) {
                 return Ok(());
             }
             let what = what.map(|what| format!("{what}: ")).unwrap_or_default();
@@ -432,6 +542,25 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             let pane = reference(lua, "t.pane_text", &pane)?;
             let spec = fields(lua, "t.pane_text", &spec)?;
             with(lua, &this, |harness| harness.pane_text(&pane, &spec))
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "latest_calls",
+        lua.create_function(move |lua, ()| {
+            let calls = with(lua, &this, |harness| Ok(harness.latest_calls()))?;
+            json_to_lua(lua, &calls)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "pane_type",
+        lua.create_function(move |lua, (pane, spec): (Value, Value)| {
+            let pane = reference(lua, "t.pane_type", &pane)?;
+            let spec = fields(lua, "t.pane_type", &spec)?;
+            with(lua, &this, |harness| harness.pane_type(&pane, &spec))
         })?,
     )?;
 
@@ -751,11 +880,21 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     t.set(
         "file_fixture",
-        lua.create_function(move |lua, (path, content): (String, Option<mlua::LuaString>)| {
+        lua.create_function(move |lua, (file, content): (Value, Option<mlua::LuaString>)| {
+            let file = match file {
+                Value::String(path) => {
+                    FileRef { path: path.to_string_lossy(), ..FileRef::default() }
+                }
+                other => {
+                    let file = fields(lua, "t.file_fixture", &other)?;
+                    serde_json::from_value(Json::Object(file))
+                        .map_err(|error| failed(lua, format!("t.file_fixture: {error}")))?
+                }
+            };
             let content = content.as_ref().map(mlua::LuaString::as_bytes);
             with(lua, &this, |harness| {
                 harness
-                    .fixture_file(&path, content.as_deref())
+                    .fixture_file(&file, content.as_deref())
                     .map_err(|reason| format!("t.file_fixture: {reason}"))
             })
         })?,
@@ -800,7 +939,8 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                 .into_iter()
                 .map(|(_, request)| {
                     serde_json::json!({
-                        "argv": request.argv, "cwd": request.cwd, "env": request.env,
+                        "argv": request.argv, "env": request.env,
+                        "cwd": request.directory.map_or(serde_json::json!(request.cwd), |file| serde_json::json!(file)),
                         "timeout_ms": request.timeout.as_millis(),
                     })
                 })

@@ -1,10 +1,12 @@
 //! A `Host` that records what plugins ask for and answers as a daemon would, without one.
 
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use zeno_core::diagnostics::poison;
+use zeno_core::file_ref::FileRef;
 use zeno_core::input::{Chord, check_key_count};
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode, Scope};
 use zeno_verbs::asked::{self, Bindings, Change, Effect, Standing};
@@ -13,6 +15,7 @@ use zeno_verbs::{Ending, Reason, Rules, UseId, lines};
 use super::FixtureWorld;
 use super::fixtures::Tag;
 use super::io::{Execs, Files, Processes, SpawnFixtureEvent};
+use crate::crew::StateId;
 use crate::host::{
     Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap,
     MachineStatus, Observation, PanePlacement, PaneRead, PluginId, PluginIdentity, Publication,
@@ -22,6 +25,7 @@ use crate::host::{
     Exec, ExecId, ExecResult, FileStat, IoFailure, PidInfo, PidWatch, ProcessEvent, ProcessId,
     Spawn, WriteFile,
 };
+use crate::host_io::{FileCall, FileDone};
 use crate::plugin::expect_to_json;
 
 type LinkedSettings = BTreeMap<String, JsonMap>;
@@ -123,6 +127,9 @@ pub struct Recorded {
     pub canvases: BTreeMap<String, crate::host::CanvasRead>,
     /// The rows `zeno.pane.read` finds, by pane ID. A pane with none is blank.
     pub pane_rows: BTreeMap<String, super::pane_text::PaneRows>,
+    /// What `zeno.pane.describe` and `zeno.pane.get` find, by pane ID.
+    pub pane_types: BTreeMap<String, super::pane_type::PaneType>,
+    pub latest_calls: Vec<crate::host::LatestCall>,
     /// The logs `zeno.msg.history` finds, by group. A group with none has an empty one.
     pub group_logs: BTreeMap<String, super::group_log::GroupLog>,
     /// The SSH forwards `zeno.forward.list` finds. None for a daemon that holds no SSH links.
@@ -203,6 +210,8 @@ impl Default for Recorded {
         Recorded {
             canvases: BTreeMap::new(),
             pane_rows: BTreeMap::new(),
+            pane_types: BTreeMap::new(),
+            latest_calls: Vec::new(),
             group_logs: BTreeMap::new(),
             forwards: Some(Vec::new()),
             canvas_screenshots: BTreeMap::new(),
@@ -421,6 +430,15 @@ impl RecordingHost {
         host
     }
 
+    /// Where the test keeps `file`: a file of another machine is apart from this one's.
+    pub(super) fn fixture_path(&self, file: &FileRef) -> String {
+        if file.daemon.is_empty() || file.daemon == self.recorded().world.machine.daemon {
+            file.path.clone()
+        } else {
+            format!("/machines/{}{}", file.daemon, file.path)
+        }
+    }
+
     pub fn expect_exec(&self, delay: Duration, result: ExecResult) {
         poison::lock(&self.execs, "plugin.test.exec").answers.push_back((delay, result));
     }
@@ -485,6 +503,17 @@ impl RecordingHost {
         poison::lock(&self.processes, "plugin.test.processes").take(self.clock.monotonic())
     }
 
+    /// What a test gave a pane that is open and within reach.
+    fn typed(&self, pane: &str) -> Result<super::pane_type::PaneType, Reason> {
+        let recorded = self.recorded();
+        let fixture = recorded.world.panes.iter().find(|fixture| fixture.id == pane);
+        let fixture = fixture.ok_or(Reason::NoPane)?;
+        if recorded.down.contains(&fixture.machine) {
+            return Err(Reason::Unreachable);
+        }
+        Ok(recorded.pane_types.get(pane).cloned().unwrap_or_default())
+    }
+
     pub fn recorded(&self) -> MutexGuard<'_, Recorded> {
         poison::lock(&self.recorded, "plugin.test.host")
     }
@@ -545,6 +574,10 @@ impl Host for RecordingHost {
     }
 
     fn exec(&self, _: &PluginIdentity, id: ExecId, exec: Exec) -> Result<(), IoFailure> {
+        let machine = exec.directory.as_ref().map(|directory| &directory.daemon);
+        if machine.is_some_and(|machine| self.recorded().down.contains(machine)) {
+            return Err(IoFailure::new("unreachable"));
+        }
         poison::lock(&self.execs, "plugin.test.exec").submit(id, exec, self.clock.monotonic())
     }
 
@@ -590,6 +623,19 @@ impl Host for RecordingHost {
             &self.recorded().world.machine.home,
             max_bytes,
         )
+    }
+
+    fn on_file(&self, _: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
+        let mut call = call;
+        let (FileCall::Read { file, .. } | FileCall::Write { file, .. } | FileCall::Stat { file }) =
+            &mut call;
+        done(if self.recorded().down.contains(&file.daemon) {
+            Err(IoFailure::new("unreachable"))
+        } else {
+            file.path = self.fixture_path(file);
+            call.make_here(self)
+        });
+        Box::new(())
     }
 
     fn write_file(&self, path: &str, content: &[u8], options: WriteFile) -> Result<(), IoFailure> {
@@ -639,6 +685,22 @@ impl Host for RecordingHost {
         }
         let rows = recorded.pane_rows.get(&asked.pane).cloned().unwrap_or_default();
         rows.read(asked.rows.as_ref())
+    }
+
+    fn describe_pane(&self, pane: &str) -> Result<Json, Reason> {
+        Ok(self.typed(pane)?.described(pane))
+    }
+
+    fn call_latest(&self, call: crate::host::LatestCall) -> Result<(), Reason> {
+        if !self.is_opening(&call.pane) {
+            self.typed(&call.pane)?;
+        }
+        self.recorded().latest_calls.push(call);
+        Ok(())
+    }
+
+    fn pane_fields(&self, pane: &str, field: Option<&str>) -> Result<Json, Reason> {
+        self.typed(pane)?.read(field)
     }
 
     fn history(&self, asked: &crate::host::HistoryAsked) -> Result<zeno_api::Page, Reason> {
@@ -797,6 +859,14 @@ impl Host for RecordingHost {
         let now_ms = recorded.now_ms;
         let change = recorded.bindings.cancel(&caller, operation, now_ms);
         recorded.carry_out(change);
+    }
+
+    fn is_opening(&self, pane: &str) -> bool {
+        let recorded = self.recorded();
+        recorded.submissions.iter().any(|submission| {
+            matches!(&submission.intent, Intent::New { pane: Some(opened), .. } if opened == pane)
+                && submission.ending.is_none()
+        })
     }
 
     fn read(&self, plugin: &PluginIdentity, operation: &str) -> Option<Bound> {

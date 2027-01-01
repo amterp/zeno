@@ -2120,12 +2120,12 @@ struct SidebarTests {
     #expect(!isInSight(1), "a state changing scrolled the list back")
   }
 
-  @Test("a pane of rows has no agent state, where a shell shows its own")
+  @Test("a pane of rows has no agent state, where a shell shows its own, and says its title")
   @MainActor func aPaneOfRowsHasNoState() {
     func row(isRows: Bool) -> SidebarRowView? {
       let pane = Roster.Pane(
         key: PaneKey(daemon: "local", pane: "p1"), label: "prism · Files", onScreen: true,
-        callsign: "prism", isRows: isRows)
+        callsign: "prism", besideCallsign: "Files", isRows: isRows)
       let sidebar = SidebarView(
         frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
       sidebar.apply(roster: roster([pane]), agents: [:])
@@ -2134,6 +2134,7 @@ struct SidebarTests {
     }
     #expect(row(isRows: true) != nil)
     #expect(row(isRows: true)?.shownIcon == nil)
+    #expect(row(isRows: true)?.shownStateText == "Files")
     #expect(row(isRows: false)?.shownIcon != nil)
   }
 

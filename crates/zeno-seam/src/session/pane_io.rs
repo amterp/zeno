@@ -50,6 +50,10 @@ pub(crate) fn require_terminal(daemon: &DaemonId, pane: &PaneId) -> Result<(), S
     poison::lock(&SESSION, "session").require_terminal(daemon, pane)
 }
 
+pub(crate) fn require_state(daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
+    poison::lock(&SESSION, "session").require_state(daemon, pane)
+}
+
 pub(crate) fn require_grid(daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
     poison::lock(&SESSION, "session").require_grid(daemon, pane)
 }

@@ -20,8 +20,8 @@ use zeno_core::daemons::Holding;
 use zeno_core::equalize::Evenly;
 use zeno_core::font::{self, FontReport};
 use zeno_core::input::{
-    Action, CompositionOutcome, InputEvent, Modifiers, Mouse, MouseAction, MouseButton, Wheel,
-    check_sent_keys, composition_outcome,
+    Action, CompositionOutcome, InputEvent, KeyEvent, Modifiers, Mouse, MouseAction, MouseButton,
+    Wheel, check_sent_keys, composition_outcome,
 };
 use zeno_core::intent::{
     BackendIntent, Branch, Directory, NewPane, NewPaneBody, NewPaneType, Outcome, PanePlacement,
@@ -555,6 +555,13 @@ fn route(
         request::Payload::CreateTab(create) => create_tab(window, &create, since),
         request::Payload::BridgeExited(exited) => bridge_exited(&exited),
         request::Payload::BridgeStarted(started) => bridge_started(&started),
+        request::Payload::KeyDown(down) if down.before_input_method => {
+            // Escape is no input method's while nothing is composed, and may leave a zoom first.
+            if down.key.as_ref().is_some_and(|key| key.key == "Escape") {
+                return key_handled(false, false);
+            }
+            with_pane(window, "a keystroke", |pane| key_down(pane, &down))
+        }
         request::Payload::KeyDown(down) => {
             if down.key.as_ref().is_some_and(|key| {
                 key.key == "Escape"
@@ -564,7 +571,7 @@ fn route(
                 let payload = if down.canvas_target.is_some() {
                     response::Payload::CanvasKeyHandled(proto::CanvasKeyHandled { to_view: false })
                 } else {
-                    response::Payload::KeyHandled(proto::KeyHandled { to_pane: false })
+                    response::Payload::KeyHandled(proto::KeyHandled::default())
                 };
                 return Response { payload: Some(payload) };
             }
@@ -905,6 +912,7 @@ fn route(
         request::Payload::PaneCompaction(set) => pane_thresholds(window, &set),
         request::Payload::SetPanePluginSettings(set) => set_pane_plugin_settings(window, set),
         request::Payload::RestartAgent(restart) => restart_agent(window, restart),
+        request::Payload::RestartType(restart) => restart_type(window, &restart),
         request::Payload::ReopenPane(reopen) => reopen_pane(window, &reopen),
         request::Payload::ReadClosedPanes(_) => read_closed_panes(window),
         request::Payload::SearchOmniBar(search) => crate::omni_bar::search(window, &search),
@@ -1029,7 +1037,7 @@ fn log_disarm(payload: &request::Payload) {
 /// the pane rather than from whatever region is focused - `zeno window` names panes across
 /// every attached machine, and a name is meant to be enough on its own.
 fn read_pane(window: WindowId, read: &proto::ReadPane) -> Response {
-    let (daemon, pane) = match terminal_pane(window, &read.daemon_id, &read.pane_id, "read") {
+    let (daemon, pane) = match drawn_pane(window, &read.daemon_id, &read.pane_id, "read") {
         Ok(found) => found,
         Err(refused) => return Response::failure(refused),
     };
@@ -1051,7 +1059,7 @@ fn read_pane(window: WindowId, read: &proto::ReadPane) -> Response {
 }
 
 fn find_pane(window: WindowId, find: &proto::FindPane) -> Response {
-    let (daemon, pane) = match terminal_pane(window, &find.daemon_id, &find.pane_id, "search") {
+    let (daemon, pane) = match drawn_pane(window, &find.daemon_id, &find.pane_id, "search") {
         Ok(found) => found,
         Err(refused) => return Response::failure(refused),
     };
@@ -1072,12 +1080,24 @@ fn terminal_pane(
     verb: &str,
 ) -> Result<(DaemonId, PaneId), String> {
     let (daemon, pane) = any_pane(window, daemon_id, pane_id, verb)?;
-    if let Err(why) = session::require_terminal(&daemon, &pane) {
-        return Err(format!(
-            "{why}. A canvas is read with `zeno canvas read`, a conversation with `zeno msg read`"
-        ));
-    }
+    session::require_terminal(&daemon, &pane).map_err(|why| read_elsewhere(&why))?;
     Ok((daemon, pane))
+}
+
+/// [`terminal_pane`], or a pane of rows, for a request about the text on its screen.
+fn drawn_pane(
+    window: WindowId,
+    daemon_id: &str,
+    pane_id: &str,
+    verb: &str,
+) -> Result<(DaemonId, PaneId), String> {
+    let (daemon, pane) = any_pane(window, daemon_id, pane_id, verb)?;
+    session::require_grid(&daemon, &pane).map_err(|why| read_elsewhere(&why))?;
+    Ok((daemon, pane))
+}
+
+fn read_elsewhere(why: &str) -> String {
+    format!("{why}. A canvas is read with `zeno canvas read`, a conversation with `zeno msg read`")
 }
 
 /// The pane of any kind a request names, or the focused one when it names none, and the daemon
@@ -1421,6 +1441,20 @@ fn cancel_guards(intent: &BackendIntent) -> Option<&CompactionGuards> {
         }
         _ => None,
     }
+}
+
+/// Starts what a pane's type runs again. The keyboard stays where it is.
+fn restart_type(window: WindowId, restart: &proto::RestartType) -> Response {
+    let target = match target(window, &restart.daemon_id, &restart.pane_id) {
+        Ok(target) => target,
+        Err(refusal) => return *refusal,
+    };
+    let Some(pane) = target.pane.clone() else {
+        return nothing_to_act_on(window, &target.daemon);
+    };
+    let intent = BackendIntent::RestartType { pane, start_over: restart.start_over };
+    let outcome = session::submit(window, &target.daemon, &intent, Keyboard::StaysPut);
+    placed(outcome.map(|_| Response::ok()), &target)
 }
 
 /// Restarts the agent in a pane, in its session, and says what its daemon did. The keyboard
@@ -1984,6 +2018,12 @@ fn equalize_panes(window: WindowId, even: &proto::EqualizePanes) -> Response {
 /// exactly one thing may come of a press: the text a composition produced, or the key
 /// itself, or nothing at all.
 fn key_down(pane: &AttachedPane, down: &proto::KeyDown) -> Response {
+    if down.before_input_method {
+        return match read_key(down.key.as_ref()) {
+            Ok(key) => key_handled(false, pane.input.send_to_type(&key)),
+            Err(refusal) => *refusal,
+        };
+    }
     let to_pane = match composition_outcome(
         down.was_composing,
         down.committed.as_deref(),
@@ -1999,7 +2039,12 @@ fn key_down(pane: &AttachedPane, down: &proto::KeyDown) -> Response {
             Err(refusal) => return *refusal,
         },
     };
-    Response { payload: Some(response::Payload::KeyHandled(proto::KeyHandled { to_pane })) }
+    key_handled(to_pane, false)
+}
+
+fn key_handled(to_pane: bool, to_type: bool) -> Response {
+    let handled = proto::KeyHandled { to_pane, to_type };
+    Response { payload: Some(response::Payload::KeyHandled(handled)) }
 }
 
 fn key_up(pane: &AttachedPane, up: &proto::KeyUp) -> Response {
@@ -2043,7 +2088,8 @@ fn canvas_key(
     let pane = PaneId::new(&target.pane_id);
     // Every key, `[text]` chords included: those are bytes for a terminal, and a canvas has none.
     // A field in the page wants ⌘⌫ and ⌥← to edit its text, as every other macOS field does.
-    let mut to_view = session::canvas_has_keyboard(window, &daemon, &pane);
+    let mut to_view = session::canvas_has_keyboard(window, &daemon, &pane)
+        && !session::keys_held_for_types().takes(&key);
     // Except a URL canvas's own chords, which are no menu's and so arrive here.
     if to_view
         && let Some(action) = session::canvas_navigation::action_for_key(&key)
@@ -2066,8 +2112,13 @@ fn canvas_key(
     }
 }
 
-/// Sends a key to the pane unless the keymap takes it, and says whether the pane got it.
+/// Sends a key to the pane unless the keymap or the pane's type takes it, and says whether the
+/// pane's program got it.
 fn send_key(pane: &AttachedPane, key: Option<&proto::KeyEvent>) -> Result<bool, Box<Response>> {
+    read_key(key).map(|key| pane.input.send(&key))
+}
+
+fn read_key(key: Option<&proto::KeyEvent>) -> Result<KeyEvent, Box<Response>> {
     let Some(key) = key else {
         return Err(Box::new(Response::failure(
             "the core was handed a keystroke with no key in it, so nothing reached the pane. \
@@ -2075,9 +2126,7 @@ fn send_key(pane: &AttachedPane, key: Option<&proto::KeyEvent>) -> Result<bool, 
              recovering from.",
         )));
     };
-    convert::key(key)
-        .map(|key| pane.input.send(&key))
-        .map_err(|reason| Box::new(Response::failure(reason)))
+    convert::key(key).map_err(|reason| Box::new(Response::failure(reason)))
 }
 
 /// A paste, into the pane with the keyboard or the one a held paste named.
@@ -2243,13 +2292,16 @@ fn with_pane(
 /// way that could make an unknown name right a moment later: this acts on what this window
 /// already knows, so what it knows is the answer.
 fn reattach_pane(window: WindowId, daemon_id: &str, pane_id: &str) -> Response {
-    let target = match terminal_target(window, daemon_id, pane_id) {
+    let target = match target(window, daemon_id, pane_id) {
         Ok(target) => target,
         Err(refusal) => return *refusal,
     };
     let Some(pane) = target.pane.clone() else {
         return nothing_to_act_on(window, &target.daemon);
     };
+    if let Err(why) = session::require_grid(&target.daemon, &pane) {
+        return Response::failure(why);
+    }
     let key = PaneKey::new(&target.daemon, &pane);
     if !session::reattach(&key) {
         let why = session::why_no_pane(&pane, "there was nothing to give a bridge to");
@@ -3077,7 +3129,7 @@ pub(crate) fn watch_panes(request: &proto::WatchPanes) -> Result<watch::Watch, B
                 let why = session::why_no_pane(&pane, "there is nothing to watch");
                 return Err(Box::new(Response::failure(why)));
             };
-            session::require_terminal(&daemon, &pane)
+            session::require_state(&daemon, &pane)
                 .map_err(|why| Box::new(Response::failure(why)))?;
             keys.insert(PaneKey::new(&daemon, &pane));
         }
@@ -3671,6 +3723,13 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
             pane_id,
             ..proto::RestartAgent::default()
         }),
+        Action::RestartPaneType | Action::StartPaneTypeOver => {
+            request::Payload::RestartType(proto::RestartType {
+                daemon_id,
+                pane_id,
+                start_over: action == Action::StartPaneTypeOver,
+            })
+        }
         Action::MarkUnread => {
             request::Payload::MarkUnread(proto::MarkUnread { daemon_id, pane_id })
         }

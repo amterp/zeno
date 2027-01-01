@@ -30,6 +30,7 @@ use super::store::FilePluginStore;
 use super::usage::Used;
 use super::{Asked, AskedBy, Feed, Started, WorkerSender};
 use crate::clock::{self, Moment};
+use crate::programs::Login;
 use crate::session::{Reply, Shared};
 use crate::settle::Round;
 use crate::test_hold;
@@ -141,6 +142,7 @@ pub(super) struct Starting {
     pub(super) verbs: Arc<Verbs>,
     pub(super) interrupts: Arc<zeno_lua::Interrupts>,
     pub(super) round: Round,
+    pub(super) login: Arc<Login>,
 }
 
 /// A built-in plugin that is installed and could not be loaded.
@@ -228,6 +230,9 @@ struct Worker {
     home: String,
     action_revision: u64,
     group_defaults_revision: u64,
+    listening_revision: u64,
+    /// Which of the plugins' pane types the session has. None until it was told any.
+    types_revision: Option<u64>,
     feed: Arc<Feed>,
     shared: Weak<Shared>,
     builtin: PathBuf,
@@ -369,7 +374,7 @@ fn runtime_of(
         clock,
         Box::new(store.clone()),
         Limits::default(),
-        Box::new(pool),
+        Arc::new(pool),
     );
     runtime.claim_builtin_commands(super::BUILTIN_COMMANDS.iter().map(|(command, plugin)| {
         (command.to_string(), PluginId::new(plugin).expect("a built-in plugin's name"))
@@ -391,10 +396,11 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         verbs,
         interrupts,
         round,
+        login,
     } = starting;
     let store = recover_store(&state, carried);
     let clock = Arc::new(PluginClock::new());
-    let exec = Arc::new(super::exec::Pool::start(&sender));
+    let exec = Arc::new(super::exec::Pool::start(&sender, login));
     let spawns = Arc::new(super::spawn::Spawns::new(&sender));
     let pid_watches = super::pid::PidWatches::new(&sender)
         .map_err(|error| {
@@ -435,6 +441,8 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         home,
         action_revision: 0,
         group_defaults_revision: 0,
+        listening_revision: 0,
+        types_revision: None,
         feed,
         shared,
         builtin,
@@ -597,6 +605,12 @@ impl Worker {
         );
         if let Some(spawns) = &self.spawns {
             spawns.set_limit(limits.max_spawns);
+        }
+        if let Some(shared) = self.shared.upgrade() {
+            let most = self.pushed.as_ref().map(|push| push.settings.max_typed_panes());
+            shared
+                .lock()
+                .set_max_typed_panes(most.unwrap_or(super::settings::DEFAULT_MAX_TYPED_PANES));
         }
         if let Some(pool) = &self.pool {
             let threads = self.pushed.as_ref().and_then(|push| push.settings.threads());
@@ -1679,7 +1693,26 @@ impl Worker {
         }
     }
 
+    /// Hands the session the pane types the plugins define, once all of them have been read.
+    fn publish_types(&mut self) {
+        let revision = self.runtime.types_revision();
+        if self.types_revision == Some(revision) {
+            return;
+        }
+        let Some(types) = self.runtime.pane_types() else { return };
+        self.types_revision = Some(revision);
+        if let Some(shared) = self.shared.upgrade() {
+            shared.lock().set_plugin_types(types);
+        }
+    }
+
     fn publish(&mut self, loaded_plugins: bool) {
+        self.publish_types();
+        let listening = self.runtime.listening_revision();
+        if self.listening_revision != listening {
+            self.listening_revision = listening;
+            self.listened();
+        }
         let actions = self.runtime.action_revision();
         let defaults = self.runtime.group_defaults_revision();
         let publish_actions = loaded_plugins || self.action_revision != actions;
@@ -2227,6 +2260,8 @@ end)
             last_status: 0,
             action_revision: 0,
             group_defaults_revision: 0,
+            listening_revision: 0,
+            types_revision: None,
             feed: Arc::clone(&feed),
             shared: Weak::new(),
             builtin,
@@ -2312,6 +2347,8 @@ zeno.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watch"
             last_status: 0,
             action_revision: 0,
             group_defaults_revision: 0,
+            listening_revision: 0,
+            types_revision: None,
             feed: Arc::clone(&feed),
             shared: Weak::new(),
             builtin,

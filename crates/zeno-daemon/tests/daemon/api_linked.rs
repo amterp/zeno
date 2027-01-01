@@ -19,7 +19,7 @@ use crate::support::*;
 use api::event::Event;
 use api::pane_request::Request as Pane;
 
-fn identity(daemon: &Daemon) -> String {
+pub(crate) fn identity(daemon: &Daemon) -> String {
     daemon.api().welcome().machine.as_ref().and_then(|m| m.source.clone()).unwrap().daemon
 }
 
@@ -94,7 +94,7 @@ impl Drop for LogsOnFailure<'_> {
 
 /// Waits until `client` hears that `machine` reads `state`, printing the logs of `daemons` if it
 /// never does. A state `client`'s subscription already held when it was made is never heard.
-fn until_machine(
+pub(crate) fn until_machine(
     daemons: &[&Daemon],
     client: &mut Api,
     machine: &str,

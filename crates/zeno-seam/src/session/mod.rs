@@ -23,7 +23,7 @@ use zeno_core::config::Config;
 use zeno_core::daemon_settings::DaemonSettings;
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
-use zeno_core::input::{ImageInput, InputSink, PaneInput};
+use zeno_core::input::{HeldKeys, ImageInput, InputSink, PaneInput};
 use zeno_core::intent::{BackendChannel, BackendIntent, NewPane, PanePlacement, Refusal};
 use zeno_core::link_latency::LinkLatency;
 use zeno_core::message_groups::MessageGroup;
@@ -97,8 +97,8 @@ pub(crate) use pane_io::{
     image_destination, image_held, image_queued_inputs, is_open_as, is_remote, keyboard_pane,
     lua_backend, open_url_context, plugin_actions, program_url_context, prompt_of, read_canvas,
     read_pane, refetch_policy_canvases, registers_plugin_action, remove_forward, require_grid,
-    require_links, require_terminal, reset_pane_input, run_plugin_action, send_to_pane,
-    send_when_idle, write_canvas,
+    require_links, require_state, require_terminal, reset_pane_input, run_plugin_action,
+    send_to_pane, send_when_idle, write_canvas,
 };
 use pane_io::{
     cancel_all_images, cancel_closed_images, clipboard_writes_allowed, release_closed_forwards,
@@ -298,6 +298,13 @@ pub(crate) fn set_tab_holders(record: &str, arrangement: &str, socket: &str) {
     session.windows[first].name = holding.register(arrangement);
     session.holding = holding;
     session.boxes = conversation::Boxes::restore(record, arrangement);
+}
+
+/// One for the process, since every window's panes are typed into from the same keyboard.
+static KEYS_HELD_FOR_TYPES: LazyLock<Arc<HeldKeys>> = LazyLock::new(Arc::default);
+
+pub(crate) fn keys_held_for_types() -> &'static HeldKeys {
+    &KEYS_HELD_FOR_TYPES
 }
 
 /// Everything one attached pane needs to be typed into.
@@ -1000,6 +1007,7 @@ impl Session {
             )
         })?;
         let sink = Arc::clone(&backend.input);
+        let mirror = Arc::clone(&backend.mirror);
         let path = self.next_socket_path();
         let attached = PaneKey::new(daemon, pane);
         let stopped = attached.clone();
@@ -1019,13 +1027,13 @@ impl Session {
             )
         })?;
 
-        self.panes.entry(daemon.clone()).or_default().insert(
-            pane.clone(),
-            Arc::new(AttachedPane {
-                input: PaneInput::new(pane.clone(), sink, &pane_input()),
-                link: Arc::new(link),
-            }),
-        );
+        let held = Arc::clone(&KEYS_HELD_FOR_TYPES);
+        let input = PaneInput::new(pane.clone(), sink, &pane_input(), held);
+        poison::lock(&mirror, "mirror").keep_type_keys(pane, input.type_keys());
+        self.panes
+            .entry(daemon.clone())
+            .or_default()
+            .insert(pane.clone(), Arc::new(AttachedPane { input, link: Arc::new(link) }));
         // The socket is bound and the shell has not been told about it yet, so this is the
         // earliest moment the wait for a bridge can be said to have started.
         watchdog::opened(PaneKey::new(daemon, pane));
@@ -1038,6 +1046,11 @@ impl Session {
 
     fn require_terminal(&self, daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
         self.require(daemon, pane, zeno_core::mirror::Pane::require_terminal)
+    }
+
+    /// Refuses a pane that has no agent state to wait for.
+    fn require_state(&self, daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
+        self.require(daemon, pane, zeno_core::mirror::Pane::require_state)
     }
 
     /// Refuses a pane the window does not draw with a terminal surface.

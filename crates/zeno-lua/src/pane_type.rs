@@ -1,0 +1,530 @@
+//! Reading a pane type from its file (`docs/pane-types.md`, section 4).
+//!
+//! The file gives back one table. What it says about the type becomes a [`Declaration`], which the
+//! daemon keeps without the code, and the rest is functions.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use mlua::chunk::ChunkMode;
+use mlua::{Function, Lua, MultiValue, Table, Value};
+use zeno_core::diagnostics::LogLevel;
+use zeno_core::input::Chord;
+use zeno_core::pane_type::Content;
+
+use crate::command::{Param, ParamType, valid_name};
+use crate::convert::{lua_to_json, map_to_lua};
+use crate::crew::StateId;
+use crate::declaration::{Declaration, Event, Method};
+use crate::duration;
+use crate::host::{Json, JsonMap, PluginId};
+use crate::loader::PluginSource;
+use crate::plugin::{self, HandlerWorld, Phase, Role, Shared, located};
+use crate::runtime::describe;
+
+/// What a type's table may hold.
+pub(crate) const TAKES: [&str; 11] = [
+    "content", "title", "args", "run", "fields", "open", "changed", "resized", "methods", "events",
+    "keys",
+];
+
+/// What Lua may ask of Zeno while a type's file runs. The file runs again for each pane and once
+/// more to read what the type declares, so it may do nothing that somebody would notice.
+const WHILE_READ: [&str; 13] = [
+    "array",
+    "config",
+    "duration_ms",
+    "log",
+    "machine",
+    "message",
+    "now_ms",
+    "out_of_memory",
+    "person",
+    "print",
+    "require",
+    "spent",
+    "thread",
+];
+
+/// What a type says about itself, and whether its panes run any code.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypeRead {
+    pub declaration: Declaration,
+    pub runs_code: bool,
+    pub run: Option<Run>,
+}
+
+/// The first command of a type's shells, as its `run` gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Run {
+    Line(String),
+    /// A function of the pane's arguments returns it.
+    Function,
+}
+
+/// A type's table, taken apart.
+pub(crate) struct TypeTable {
+    pub(crate) declaration: Declaration,
+    pub(crate) functions: Functions,
+    run: Option<Run>,
+}
+
+#[derive(Default)]
+pub(crate) struct Functions {
+    /// Called for each new pane before it has any code, so it is none of what makes a pane run some.
+    run: Option<Function>,
+    pub(crate) title: Option<Function>,
+    pub(crate) open: Option<Function>,
+    /// By the field each is for.
+    pub(crate) changed: BTreeMap<String, Function>,
+    pub(crate) resized: Option<Function>,
+    pub(crate) methods: BTreeMap<String, Function>,
+    /// By the chord as the file spells it.
+    pub(crate) keys: BTreeMap<String, Function>,
+}
+
+impl Functions {
+    fn is_empty(&self) -> bool {
+        self.title.is_none()
+            && self.open.is_none()
+            && self.changed.is_empty()
+            && self.resized.is_none()
+            && self.methods.is_empty()
+            && self.keys.is_empty()
+    }
+}
+
+impl TypeTable {
+    pub(crate) fn said(&self) -> TypeRead {
+        TypeRead {
+            declaration: self.declaration.clone(),
+            // A field needs the code that sets it, if only to check that one without a default
+            // has a value once the pane is open.
+            runs_code: !self.functions.is_empty() || !self.declaration.fields.is_empty(),
+            run: self.run.clone(),
+        }
+    }
+}
+
+/// The files of `source` that each define a type, by the type's name within the plugin.
+pub(crate) fn files(source: &PluginSource) -> impl Iterator<Item = (&str, &str)> {
+    source.files.keys().filter_map(|path| {
+        let name = path.strip_prefix("panes/")?.strip_suffix(".lua")?;
+        (!name.contains('/')).then_some((name, path.as_str()))
+    })
+}
+
+/// Reads every pane type of the plugin that `plugin` runs, each in a state of its own, so that one
+/// file cannot spoil another.
+pub(crate) fn read_all(plugin: &Shared, id: StateId) -> BTreeMap<String, Result<TypeRead, String>> {
+    let read_one = |path: &str| {
+        let shared = Arc::new(plugin.beside(id, Role::Types));
+        let lua = plugin::new_state(&shared).map_err(|error| describe(&error))?;
+        let interrupts = shared.env.interrupts();
+        interrupts.runs(shared.born(), shared.id());
+        let read = read_within_budget(&lua, &shared, path);
+        interrupts.ran(shared.born());
+        read.map(|table| table.said())
+    };
+    let mut types = BTreeMap::new();
+    for (name, path) in files(&plugin.source) {
+        let read = read_one(path);
+        if let Err(error) = &read {
+            plugin.state().counters.error(plugin.env.clock.now_ms(), path, error, None);
+            plugin.env.log(
+                LogLevel::Warn,
+                "plugin.pane_type.refused",
+                BTreeMap::from([
+                    ("plugin".to_string(), plugin.id().to_string()),
+                    ("type".to_string(), format!("{}.{name}", plugin.id())),
+                    ("error".to_string(), error.clone()),
+                    (
+                        "impact".to_string(),
+                        "no pane of this type can be made, and those there are keep what they hold \
+                         and run no code"
+                            .to_string(),
+                    ),
+                    ("check".to_string(), format!("{path} in the plugin")),
+                ]),
+            );
+        }
+        types.insert(name.to_string(), read);
+    }
+    types
+}
+
+/// Runs the file at `path` as a plugin's `init.lua` runs, with a load's budget.
+pub(crate) fn read_within_budget(
+    lua: &Lua,
+    shared: &Shared,
+    path: &str,
+) -> Result<TypeTable, String> {
+    within_budget(shared, path, || read(lua, &shared.source, path))
+}
+
+/// The first command that the type at `path` gives a pane made with `args`.
+pub(crate) fn first_command(
+    lua: &Lua,
+    shared: &Shared,
+    path: &str,
+    args: &JsonMap,
+) -> Result<String, String> {
+    let table = read_within_budget(lua, shared, path)?;
+    let run = table.functions.run.ok_or_else(|| format!("{path} has no function `run` now"))?;
+    within_budget(shared, path, || {
+        let args = map_to_lua(lua, args).map_err(|error| describe(&error))?;
+        let line = match run.call::<Value>(args).map_err(|error| describe(&error))? {
+            Value::String(line) => line.to_string_lossy(),
+            other => {
+                return Err(format!("`run` returns the line to run, and not {}", named(&other)));
+            }
+        };
+        check_line(&line)?;
+        Ok(line)
+    })
+}
+
+fn check_line(line: &str) -> Result<(), String> {
+    if line.trim().is_empty() || line.contains('\0') {
+        return Err("`run` gives the shell a line, so it is not empty".to_string());
+    }
+    Ok(())
+}
+
+/// Does `work` with a load's budget, and allows it what a type's file may do.
+fn within_budget<T>(
+    shared: &Shared,
+    path: &str,
+    work: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let limits = shared.env.limits();
+    shared.begin(
+        Phase::Declaring,
+        limits.init_instructions,
+        limits.load_cpu,
+        HandlerWorld::Unread,
+        None,
+    );
+    let done = work();
+    let mut state = shared.state();
+    state.phase = Phase::Idle;
+    if let Some((_, detail)) = state.budget.failure(|| path.to_string()) {
+        return Err(detail);
+    }
+    if std::mem::take(&mut state.out_of_memory) {
+        return Err(format!("{path} ran out of memory"));
+    }
+    done
+}
+
+/// Runs the file at `path` and takes its table apart. The caller has begun a budget for it.
+fn read(lua: &Lua, source: &PluginSource, path: &str) -> Result<TypeTable, String> {
+    let name = path.trim_start_matches("panes/").trim_end_matches(".lua");
+    PluginId::new(name).map_err(|_| {
+        format!(
+            "{path}: a pane type is named by its file, which starts with a lowercase letter and \
+             holds at most 32 lowercase letters, digits and underscores"
+        )
+    })?;
+    let text = source.files.get(path).map(String::as_str).unwrap_or_default();
+    let given = lua
+        .load(text)
+        .set_name(format!("@{path}"))
+        .set_mode(ChunkMode::Text)
+        .call::<Value>(())
+        .map_err(|error| describe(&error))?;
+    let Value::Table(table) = given else {
+        return Err(format!(
+            "{path}: a pane type's file returns the type's table, and this one returned {}",
+            named(&given)
+        ));
+    };
+    take_apart(&table).map_err(|wrong| format!("{path}: {wrong}"))
+}
+
+fn take_apart(table: &Table) -> Result<TypeTable, String> {
+    let mut given = entries(table, "the type")?;
+    if given.contains_key("draw") {
+        return Err("`draw` gives rows, and this version has no pane types that hold rows".into());
+    }
+    refuse_unknown(&given, &TAKES, "the type")?;
+    let content = content_of(given.remove("content"))?;
+    let mut functions = Functions {
+        title: function(given.remove("title"), "`title`")?,
+        open: function(given.remove("open"), "`open`")?,
+        resized: function(given.remove("resized"), "`resized`")?,
+        ..Functions::default()
+    };
+    let run = match given.remove("run") {
+        None => None,
+        Some(Value::String(line)) => {
+            let line = line.to_string_lossy();
+            check_line(&line)?;
+            Some(Run::Line(line))
+        }
+        Some(Value::Function(run)) => {
+            functions.run = Some(run);
+            Some(Run::Function)
+        }
+        Some(other) => {
+            let other = named(&other);
+            return Err(format!("`run` is a line or a function that returns one, and not {other}"));
+        }
+    };
+    let args = params(given.remove("args"), "args")?;
+    let fields = params(given.remove("fields"), "fields")?;
+    for (name, run) in table_entries(given.remove("changed"), "`changed`")? {
+        if !fields.iter().any(|field| field.name == name) {
+            return Err(format!("`changed.{name}` is for a field, and `fields` has no `{name}`"));
+        }
+        functions.changed.insert(name.clone(), function_of(&run, &format!("`changed.{name}`"))?);
+    }
+    let mut methods = Vec::new();
+    for (name, spec) in table_entries(given.remove("methods"), "`methods`")? {
+        let what = format!("`methods.{name}`");
+        check_name(&name, "a method")?;
+        let mut spec = table_entries(Some(spec), &what)?;
+        refuse_unknown(&spec, &["args", "run"], &what)?;
+        let args = params(spec.remove("args"), &format!("methods.{name}.args"))?;
+        let run = spec.remove("run").unwrap_or(Value::Nil);
+        functions.methods.insert(name.clone(), function_of(&run, &format!("{what}: `run`"))?);
+        methods.push(Method { name, args });
+    }
+    let mut events = Vec::new();
+    for (name, spec) in table_entries(given.remove("events"), "`events`")? {
+        check_name(&name, "an event")?;
+        if fields.iter().any(|field| field.name == name) {
+            return Err(format!(
+                "`{name}` is both a field and an event, and whoever waits for one waits for it by \
+                 its name alone"
+            ));
+        }
+        events.push(Event { fields: params(Some(spec), &format!("events.{name}"))?, name });
+    }
+    let mut chords = BTreeSet::new();
+    for (key, run) in table_entries(given.remove("keys"), "`keys`")? {
+        let chord = Chord::parse(&key).map_err(|wrong| format!("`keys[\"{key}\"]`: {wrong}"))?;
+        if !chords.insert(chord) {
+            return Err(format!("`keys[\"{key}\"]` is there under another spelling too"));
+        }
+        if matches!(run, Value::String(_)) {
+            return Err(format!(
+                "`keys[\"{key}\"]` names a list's command, and only a pane that holds rows has \
+                 lists: give it a function"
+            ));
+        }
+        functions.keys.insert(key.clone(), function_of(&run, &format!("`keys[\"{key}\"]`"))?);
+    }
+    let keys = functions.keys.keys().cloned().collect();
+    Ok(TypeTable {
+        declaration: Declaration { content, args, fields, methods, events, keys },
+        functions,
+        run,
+    })
+}
+
+/// The one place that says which contents a type in Lua may have.
+fn content_of(given: Option<Value>) -> Result<Content, String> {
+    let wanted = "`content` says what the type's panes hold: \"shell\", \"rows\" or \"web\"";
+    let Some(Value::String(word)) = given else { return Err(wanted.to_string()) };
+    let word = word.to_string_lossy();
+    match Content::parse(&word) {
+        Some(Content::Shell) => Ok(Content::Shell),
+        Some(Content::Rows | Content::Web) => Err(format!(
+            "this version has no pane types that hold {word} yet: `content` can be \"shell\""
+        )),
+        Some(Content::Conversation) | None => Err(format!("{wanted}, and is {word:?}")),
+    }
+}
+
+fn params(given: Option<Value>, what: &str) -> Result<Vec<Param>, String> {
+    let given = given.unwrap_or(Value::Nil);
+    let specs = match lua_to_json(&given).map_err(|held| format!("`{what}` holds {held}"))? {
+        Json::Null => return Ok(Vec::new()),
+        Json::Object(specs) => specs,
+        _ => return Err(format!("`{what}` is a table of named types")),
+    };
+    let mut params = specs
+        .iter()
+        .map(|(name, spec)| param(name, spec, &format!("`{what}.{name}`")))
+        .collect::<Result<Vec<_>, _>>()?;
+    params.sort_by(|one, other| one.name.cmp(&other.name));
+    Ok(params)
+}
+
+/// A field, an argument or a part of an event: a type's name, or a table with one.
+fn param(name: &str, spec: &Json, what: &str) -> Result<Param, String> {
+    check_name(name, what)?;
+    let short;
+    let spec = match spec {
+        Json::String(word) => {
+            short = JsonMap::from_iter([("type".to_string(), Json::from(word.as_str()))]);
+            &short
+        }
+        Json::Object(spec) => spec,
+        _ => return Err(format!("{what} is a type's name or a table with a `type`")),
+    };
+    let known = ["type", "of", "values", "default", "optional", "help"];
+    if let Some(unknown) = spec.keys().find(|key| !known.contains(&key.as_str())) {
+        return Err(format!("{what} has `{unknown}`, and it takes only {}", known.join(", ")));
+    }
+    let word = |key: &str| spec.get(key).and_then(Json::as_str);
+    let list = word("type") == Some("list");
+    if !list && spec.contains_key("of") {
+        return Err(format!("{what}: `of` says what a list holds, and this is no list"));
+    }
+    let kind =
+        word(if list { "of" } else { "type" }).and_then(ParamType::parse).ok_or_else(|| {
+            let of = if list { "`of` for what the list holds" } else { "a `type`" };
+            let or_list = if list { "" } else { " or list" };
+            format!(
+                "{what} needs {of}: string, int, number, bool, duration, time, pane, enum, \
+             file{or_list}"
+            )
+        })?;
+    let values = match spec.get("values") {
+        None => Some(Vec::new()),
+        Some(Json::Array(values)) => {
+            values.iter().map(|value| value.as_str().map(str::to_string)).collect()
+        }
+        Some(_) => None,
+    };
+    let values = values.ok_or_else(|| format!("{what}: `values` is a list of strings"))?;
+    if (kind == ParamType::Enum) == values.is_empty() {
+        return Err(format!("{what}: an `enum` lists its `values`, and no other type does"));
+    }
+    let optional = match spec.get("optional") {
+        None => false,
+        Some(Json::Bool(optional)) => *optional,
+        Some(_) => return Err(format!("{what}: `optional` is true or false")),
+    };
+    let help = match spec.get("help") {
+        None => String::new(),
+        Some(Json::String(help)) => help.clone(),
+        Some(_) => return Err(format!("{what}: `help` is a string")),
+    };
+    let mut param = Param {
+        name: name.to_string(),
+        kind,
+        values,
+        required: !optional,
+        default: None,
+        help,
+        repeatable: list,
+        variadic: false,
+    };
+    if let Some(default) = spec.get("default") {
+        let default = match default {
+            Json::String(text) if kind == ParamType::Duration && !list => {
+                let length = duration::parse(text).map_err(|wrong| format!("{what}: {wrong}"))?;
+                Json::from(u64::try_from(length.as_millis()).unwrap_or(u64::MAX))
+            }
+            given => given.clone(),
+        };
+        let fitting = param.fits(&default).map_err(|wrong| format!("{what}: its default: {wrong}"));
+        param.default = Some(fitting?);
+    }
+    Ok(param)
+}
+
+fn check_name(name: &str, what: &str) -> Result<(), String> {
+    if valid_name(name) {
+        return Ok(());
+    }
+    Err(format!(
+        "{what} is named `{name}`, and a name holds at most 32 lowercase letters, digits, `_` and \
+         `-` and starts with a letter"
+    ))
+}
+
+fn entries(table: &Table, what: &str) -> Result<BTreeMap<String, Value>, String> {
+    let mut entries = BTreeMap::new();
+    for pair in table.pairs::<Value, Value>() {
+        let (key, value) = pair.map_err(|error| describe(&error))?;
+        let Value::String(key) = key else {
+            return Err(format!("{what} has {}, and it takes only names", named(&key)));
+        };
+        entries.insert(key.to_string_lossy(), value);
+    }
+    Ok(entries)
+}
+
+fn table_entries(given: Option<Value>, what: &str) -> Result<BTreeMap<String, Value>, String> {
+    match given {
+        None => Ok(BTreeMap::new()),
+        Some(Value::Table(table)) => entries(&table, what),
+        Some(other) => Err(format!("{what} is a table, and was given {}", named(&other))),
+    }
+}
+
+fn refuse_unknown(
+    given: &BTreeMap<String, Value>,
+    known: &[&str],
+    what: &str,
+) -> Result<(), String> {
+    match given.keys().find(|key| !known.contains(&key.as_str())) {
+        Some(unknown) => {
+            Err(format!("{what} has `{unknown}`, and it takes only {}", known.join(", ")))
+        }
+        None => Ok(()),
+    }
+}
+
+fn function(given: Option<Value>, what: &str) -> Result<Option<Function>, String> {
+    given.map(|given| function_of(&given, what)).transpose()
+}
+
+fn function_of(given: &Value, what: &str) -> Result<Function, String> {
+    match given {
+        Value::Function(function) => Ok(function.clone()),
+        other => Err(format!("{what} is a function, and was given {}", named(other))),
+    }
+}
+
+fn named(value: &Value) -> String {
+    match value {
+        Value::Nil => "nothing".to_string(),
+        other => format!("a {}", other.type_name()),
+    }
+}
+
+/// Has every function of `raw` that does more than [`WHILE_READ`] allows raise while the state
+/// runs a type's file.
+pub(crate) fn refuse_while_read(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua::Result<()> {
+    let refusing = |function: Function| {
+        let shared = Arc::clone(shared);
+        located(lua, move |_, given: MultiValue| {
+            if shared.state().phase == Phase::Declaring {
+                return Err(mlua::Error::runtime(
+                    "a pane type's file only returns the type's table, and `run` only a line: do \
+                     this in `open` or in another function that is given the `view`",
+                ));
+            }
+            function.call::<MultiValue>(given)
+        })
+    };
+    let mut held = Vec::new();
+    for pair in raw.pairs::<Value, Value>() {
+        let (key, value) = pair?;
+        let allowed =
+            key.as_string().is_some_and(|key| WHILE_READ.iter().any(|name| *key == **name));
+        match value {
+            Value::Function(function) if !allowed => held.push((raw.clone(), key, function)),
+            // `zeno.json` only turns text into tables and back, and the file is not given the view.
+            Value::Table(table)
+                if key.as_string().is_none_or(|key| *key != *"json" && *key != *"view") =>
+            {
+                for pair in table.pairs::<Value, Value>() {
+                    if let (key, Value::Function(function)) = pair? {
+                        held.push((table.clone(), key, function));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for (table, key, function) in held {
+        table.raw_set(key, refusing(function)?)?;
+    }
+    Ok(())
+}

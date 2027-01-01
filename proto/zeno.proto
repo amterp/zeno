@@ -197,6 +197,7 @@ message Request {
     ResolvePaneFiles resolve_pane_files = 410;
     FetchPaneFile fetch_pane_file = 411;
     CancelCopy cancel_copy = 412;
+    RestartType restart_type = 420;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -603,6 +604,15 @@ message RestartAgent {
 
   // When true, refuse without ending the agent if its prompt holds unsent text.
   bool refuse_with_draft = 4;
+}
+
+// Starts what a pane's type runs again, which leaves the pane's program running.
+message RestartType {
+  string daemon_id = 1;
+  // Empty means the pane the keyboard is on.
+  string pane_id = 2;
+  // Forget what the type saved first, so that it starts from its arguments.
+  bool start_over = 3;
 }
 
 // What a RestartAgent did.
@@ -4211,6 +4221,10 @@ message KeyDown {
   bool still_composing = 4;
 
   CanvasKeyTarget canvas_target = 5;
+
+  // The input method has not seen this press yet. The pane's type may take it, and nothing else
+  // is done with it: when KeyHandled.to_type is false, the press is sent again without this.
+  bool before_input_method = 6;
 }
 
 // A key release.
@@ -4246,6 +4260,8 @@ message SendText {
 // program saw, and for no chord Zeno kept.
 message KeyHandled {
   bool to_pane = 1;
+  // The pane's type took it.
+  bool to_type = 2;
 }
 
 // The clipboard, on its way to the pane.
@@ -5465,6 +5481,20 @@ message RosterPane {
   string type_source = 33;
   // Defaults to true. False excludes the pane from the sidebar.
   optional bool show_in_sidebar = 30;
+
+  // What the pane's type says in its header.
+  TypeNotice type_notice = 34;
+  // Whether the pane's type takes keys before its program does, so that the shell sends each
+  // press as KeyDown.before_input_method first.
+  bool has_type_keys = 35;
+  // Whether the pane's type can be started again, for the menu items that do it.
+  bool type_restarts = 36;
+}
+
+message TypeNotice {
+  string text = 1;
+  // The type is broken or missing, rather than telling the person something itself.
+  bool fault = 2;
 }
 
 message Terminal {}

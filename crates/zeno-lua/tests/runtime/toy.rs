@@ -17,6 +17,17 @@ fn the_toy_plugins_own_tests_pass() {
 }
 
 #[test]
+fn a_plugin_s_own_tests_open_its_pane_types() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/plugins/shelf");
+    let source = PluginSource::from_path(&directory).unwrap();
+    let checked = check(&source);
+    assert!(checked.ok() && checked.warnings.is_empty(), "{}", checked.render());
+    let report = testing::run(&source);
+    assert!(report.passed(), "\n{}", report.render());
+    assert_eq!(report.passed_cases(), 6, "\n{}", report.render());
+}
+
+#[test]
 fn check_lists_what_the_toy_plugin_registers() {
     let checked = check(&toy());
     assert!(checked.ok(), "{}", checked.render());

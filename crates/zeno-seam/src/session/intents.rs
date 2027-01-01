@@ -183,6 +183,7 @@ pub(crate) fn submit_from(
             | BackendIntent::MarkSeen { .. }
             | BackendIntent::SetPanePluginSettings { .. }
             | BackendIntent::RestartAgent { .. }
+            | BackendIntent::RestartType { .. }
             | BackendIntent::RenameTab { .. }
             | BackendIntent::SetTabColor { .. }
             | BackendIntent::SetTabTree { .. }

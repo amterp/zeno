@@ -820,7 +820,7 @@ fn diagnostic_lines(report: &daemon_proto::PluginReport, lines: &mut Vec<String>
 
 /// A plugin's words as they are, but with each control character escaped, since a terminal would
 /// act on one.
-fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     text.chars().fold(String::with_capacity(text.len()), |mut shown, character| {
         if character.is_control() {
             shown.extend(character.escape_debug());
@@ -1027,7 +1027,7 @@ fn run_action_task(
     errors: &mut impl Write,
 ) -> i32 {
     let args_json = match values_by_name(arguments).map_err(Trouble::Refused) {
-        Ok(json) => json,
+        Ok(args) => Value::Object(args).to_string(),
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
     if action.starts_with("core.") {
@@ -1133,19 +1133,27 @@ fn core_action_output(payload: Option<zeno_proto::response::Payload>) -> String 
     }
 }
 
-/// `NAME=VALUE` words as a JSON object of strings, which the daemon reads as what is declared.
-pub(crate) fn values_by_name(arguments: &[String]) -> Result<String, String> {
+/// `NAME=VALUE` words as a JSON object of strings, which the daemon reads as what is declared. A
+/// name given again makes a list of its values.
+pub(crate) fn values_by_name(
+    arguments: &[String],
+) -> Result<serde_json::Map<String, Value>, String> {
     let mut args = serde_json::Map::new();
     for argument in arguments {
         let (name, value) = argument
             .split_once('=')
             .filter(|(name, _)| !name.is_empty())
             .ok_or_else(|| format!("an argument needs NAME=VALUE: {argument}"))?;
-        if args.insert(name.to_string(), Value::String(value.to_string())).is_some() {
-            return Err(format!("argument {name} was given twice"));
+        let value = Value::String(value.to_string());
+        match args.get_mut(name) {
+            None => {
+                args.insert(name.to_string(), value);
+            }
+            Some(Value::Array(values)) => values.push(value),
+            Some(first) => *first = Value::Array(vec![first.take(), value]),
         }
     }
-    Ok(Value::Object(args).to_string())
+    Ok(args)
 }
 
 fn list_actions(

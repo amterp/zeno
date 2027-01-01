@@ -60,6 +60,9 @@ The tabs come first because that is what the window is: it holds an ordered list
 shows one. The machines follow rather than heading the list, because a tab can hold panes on more
 than one - so a pane's row says which machine it is on, and only while more than one is attached.
 
+A pane that runs no program has no state. In its place is what the pane holds: `canvas`,
+`conversation`, or `rows` for one whose type draws it.
+
 Beside each state is how long the pane has been in it, in the largest whole unit: `45s`, `12m`,
 `3h`, `2d`. `▸` marks the pane the window's keyboard is on. `(off screen)` means the pane exists and the window
 is not showing it, which is ordinary: a tab that is not on screen still holds its panes, and they
@@ -282,7 +285,7 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
 - `content` - what the pane holds: `shell`, a program on the terminal grid; `rows`, drawn by the
   pane's type; `web`, a document or a page; or `conversation`. It is `null` when Zeno does not know,
   and such a pane refuses terminal commands. Read `content` to learn whether you can type into a
-  pane, and `type` to find the panes of one type.
+  pane, and `type` to find the panes of one type. `zeno docs pane-types` says how to use one.
 - `canvas` - a canvas pane's document metadata, with `kind`, `title`, and `revision`. Use
   `zeno canvas read` to get its document.
 - `subtitle` - what its agent is working on, empty when there is nothing worth a second line.

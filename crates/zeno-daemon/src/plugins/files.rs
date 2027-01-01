@@ -6,9 +6,10 @@ use std::time::UNIX_EPOCH;
 
 use zeno_lua::host::{FileStat, IoFailure, MAX_FILE_BYTES, WriteFile, expand_home};
 
+use super::write_turns::Turn;
 use crate::test_hold;
 
-fn checked_path(path: &str, home: &str) -> Result<PathBuf, IoFailure> {
+pub(crate) fn checked_path(path: &str, home: &str) -> Result<PathBuf, IoFailure> {
     if path.is_empty() || path.contains('\0') {
         return Err(IoFailure::new("invalid_path"));
     }
@@ -22,7 +23,7 @@ fn regular(metadata: &Metadata) -> Result<(), IoFailure> {
     if metadata.is_file() { Ok(()) } else { Err(IoFailure::new("not_regular")) }
 }
 
-pub(super) fn read(path: &str, home: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
+pub(crate) fn read(path: &str, home: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
     let path = checked_path(path, home)?;
     regular(&fs::metadata(&path).map_err(IoFailure::from)?)?;
     let file = OpenOptions::new()
@@ -46,16 +47,19 @@ pub(super) fn read(path: &str, home: &str, max_bytes: usize) -> Result<Vec<u8>, 
     Ok(content)
 }
 
-pub(super) fn write(
+/// Writes the file once every earlier write to it has ended, if it is `still_wanted` then.
+pub(crate) fn write(
     path: &str,
     home: &str,
     content: &[u8],
     options: WriteFile,
+    still_wanted: &dyn Fn() -> bool,
 ) -> Result<(), IoFailure> {
     if content.len() > MAX_FILE_BYTES {
         return Err(IoFailure::new("too_large"));
     }
     let path = checked_path(path, home)?;
+    let _turn = Turn::wait_for(&path, still_wanted).ok_or_else(|| IoFailure::new("cancelled"))?;
     let directory =
         path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mode = match path.symlink_metadata() {
@@ -99,6 +103,7 @@ fn replace(path: &Path, directory: &Path, content: &[u8], mode: Option<u32>) -> 
             file.set_permissions(Permissions::from_mode(mode))?;
         }
         file.sync_data()?;
+        test_hold::hold_first(&path.with_added_extension("hold"));
         fs::rename(&temporary, path)
     })();
     if result.is_err() {
@@ -107,7 +112,7 @@ fn replace(path: &Path, directory: &Path, content: &[u8], mode: Option<u32>) -> 
     result
 }
 
-pub(super) fn stat(path: &str, home: &str) -> Result<Option<FileStat>, IoFailure> {
+pub(crate) fn stat(path: &str, home: &str) -> Result<Option<FileStat>, IoFailure> {
     let path = checked_path(path, home)?;
     let metadata = match path.symlink_metadata() {
         Ok(metadata) => metadata,

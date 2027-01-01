@@ -1,0 +1,320 @@
+//! Pane types written in Lua, in a plugin a client pushes (`docs/pane-types.md`, section 4).
+
+use proto::Outcome;
+use proto::input_event::{self, Input as Event};
+use proto::pane_request::Create;
+use proto::session_request::PushedPlugin;
+use serde_json::Value;
+use zeno_harness::Input;
+use zeno_harness::requests::machine_link;
+
+use crate::api_linked::{LogsOnFailure, identity};
+use crate::machine_links::{Ssh, set};
+use crate::pane_types::{Listening, keys_of, until_says};
+use crate::persistence::record;
+use crate::pushed_plugins::{file, init_lua, pushed};
+use crate::support::*;
+use crate::workspace::{put, workstation};
+
+/// The user plugin with `types`, each by its file's name in `panes/`.
+fn with_types(types: &[(&str, &str)]) -> Vec<PushedPlugin> {
+    let mut plugin = init_lua("");
+    let files = types.iter().map(|(name, text)| file(&format!("panes/{name}.lua"), text));
+    plugin.files.extend(files);
+    vec![plugin]
+}
+
+fn of_type(pane: &str, r#type: &str) -> Create {
+    Create { r#type: Some(r#type.to_string()), ..create(pane, in_new_tab(&format!("t-{pane}"))) }
+}
+
+/// Makes a pane once its type is there: a daemon reads the types of what it was just sent after it
+/// has answered.
+fn make_of_type(control: &mut Control, pane: &str, r#type: &str) {
+    let what = format!("a pane of the type {type}");
+    let made =
+        || control.ask(create_request(of_type(pane, r#type))).answer.outcome() == Outcome::Done;
+    until(&what, made, ());
+}
+
+fn refused_until(control: &mut Control, r#type: &str, saying: &str) {
+    let what = format!("{type} to be refused, saying {saying}");
+    let refused = || {
+        let answer = control.ask(create_request(of_type("none", r#type))).answer;
+        answer.outcome() != Outcome::Done && answer.reason.contains(saying)
+    };
+    until(&what, refused, ());
+}
+
+#[test]
+fn a_type_in_a_plugin_makes_a_shell_of_that_type() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(
+        &mut control,
+        with_types(&[("plain", "return { content = 'shell' }"), ("broken", "return {")]),
+        &Value::Null,
+    );
+    make_of_type(&mut control, "p1", "user.plain");
+    let snapshot = snapshot(&mut control);
+    let pane = record(&snapshot, "p1");
+    let named = pane.r#type.clone().unwrap();
+    assert_eq!((named.name.as_str(), named.source.as_str()), ("user.plain", "user"));
+    assert!(matches!(pane.kind, Some(proto::pane::Kind::Terminal(_))), "{pane:?}");
+    daemon.type_into("p1", "echo it-is-a-$((40 + 2))-shell");
+    until_text(&mut control, "p1", "it-is-a-42-shell");
+
+    refused_until(&mut control, "user.broken", "panes/broken.lua:1:");
+    refused_until(&mut control, "user.gone", "no pane type");
+    pushed(&mut control, vec![init_lua("nope(")], &Value::Null);
+    refused_until(&mut control, "user.plain", "no pane type");
+}
+
+/// A type that counts how often its key was pressed, and calls its pane by that.
+fn counter(says: &str) -> String {
+    format!(
+        "return {{ content = 'shell', fields = {{ count = {{ type = 'int', default = 0 }} }},
+           title = function(view) return '{says} ' .. view.fields.count end,
+           keys = {{
+             ['cmd+j'] = function(view) view.fields.count = view.fields.count + 1 end,
+             ['cmd+k'] = function(view) view.fields.count = 0 error('Broken in the key.', 0) end,
+             ['cmd+l'] = function(view) view:fail('Not logged in.') end,
+           }} }}"
+    )
+}
+
+fn until_called(pane: &mut Listening, title: &str) {
+    let called = || record(&snapshot(&mut pane.control), "keys").title == title;
+    until(&format!("the pane to be called {title}"), called, ());
+}
+
+#[test]
+fn a_shell_runs_the_lua_of_its_type_and_outlives_its_mistakes() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("counter", &counter("pressed"))]), &Value::Null);
+    make_of_type(&mut control, "first", "user.counter");
+    let mut pane = Listening::of_type(&daemon, "user.counter", &serde_json::json!({}));
+    until_called(&mut pane, "pressed 0");
+    pane.take("cmd+j");
+    pane.take("cmd+j");
+    until_called(&mut pane, "pressed 2");
+
+    pane.take("cmd+k");
+    pane.until_says("Broken in the key.", false);
+    pane.take("cmd+l");
+    pane.until_says("Not logged in.", false);
+    pane.take("cmd+j");
+    until_says(&mut pane.control, None);
+    until_called(&mut pane, "pressed 3");
+
+    pushed(&mut control, with_types(&[("counter", "return {")]), &Value::Null);
+    let broken = || {
+        let notice = record(&snapshot(&mut pane.control), "keys").type_notice.clone();
+        notice.is_some_and(|said| said.fault && said.text.contains("panes/counter.lua:1:"))
+    };
+    until("the pane to say where its file is wrong", broken, ());
+    assert_eq!(keys_of(&mut pane.control), ["cmd+j", "cmd+k", "cmd+l"]);
+    pane.take("cmd+j");
+
+    pushed(&mut control, with_types(&[("counter", &counter("counted"))]), &Value::Null);
+    until_called(&mut pane, "counted 3");
+    until_says(&mut pane.control, None);
+    pane.take("cmd+j");
+    until_called(&mut pane, "counted 4");
+
+    pane.press('b', proto::KeyAction::Press);
+    pane.until_heard(b"b");
+}
+
+/// It has the source of a type that Zeno's own code is, and is not one.
+#[test]
+fn a_type_of_a_plugin_that_zeno_ships_runs_its_code() {
+    let manifest = "name = \"shipped\"\nversion = \"1.0.0\"\napi = \"0.14\"\n";
+    let counter = counter("pressed");
+    let files: &[(&str, &str)] =
+        &[("plugin.toml", manifest), ("init.lua", ""), ("panes/counter.lua", &counter)];
+    let binary = env!("CARGO_BIN_EXE_zeno-daemon");
+    let daemon = Daemon::start_with_plugins(binary, &[("shipped", files)]);
+    make_of_type(&mut daemon.connect(), "first", "shipped.counter");
+    let mut pane = Listening::of_type(&daemon, "shipped.counter", &serde_json::json!({}));
+    let named = record(&snapshot(&mut pane.control), "keys").r#type.clone().unwrap();
+    assert_eq!((named.name.as_str(), named.source.as_str()), ("shipped.counter", "builtin"));
+    until_called(&mut pane, "pressed 0");
+}
+
+#[test]
+fn a_type_opens_a_pane_beside_its_own_and_knows_its_id_at_once() {
+    let text = "return { content = 'shell',
+        fields = { viewer = { type = 'pane', optional = true } },
+        title = function(view)
+          local viewer = view.fields.viewer and zeno.pane(view.fields.viewer)
+          return (view.fields.viewer or 'none') .. (viewer and ' known' or ' unknown')
+        end,
+        keys = { ['cmd+j'] = function(view)
+          view.fields.viewer = view:open_pane{ type = 'user.opener', split = 'down', ratio = 0.25 }
+        end } }";
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("opener", text)]), &Value::Null);
+    make_of_type(&mut control, "first", "user.opener");
+    let mut pane = Listening::of_type(&daemon, "user.opener", &serde_json::json!({}));
+    put(&mut control, "window-1", &["t1"]);
+    until_called(&mut pane, "none unknown");
+
+    pane.take("cmd+j");
+    let opened = || {
+        let title = record(&snapshot(&mut pane.control), "keys").title.clone();
+        title.strip_suffix(" known").map(str::to_string)
+    };
+    let id = until_some("the pane to name the one it opened", opened);
+    let there = || snapshot(&mut control).panes.iter().any(|pane| pane.pane == id);
+    until("the pane it opened to be there", there, ());
+    let snapshot = snapshot(&mut control);
+    let made = record(&snapshot, &id).r#type.clone().map(|named| named.name);
+    assert_eq!(made.as_deref(), Some("user.opener"));
+    assert_eq!(tab_shape(&mut control, "t1"), format!("[keys/{id} 0.25]"));
+}
+
+/// A type works in a directory of whichever machine it is on: it writes and reads a file there,
+/// and runs programs there with that machine's environment.
+#[test]
+fn a_load_works_on_the_files_of_another_machine_as_on_its_own() {
+    let text = "return { content = 'shell',
+        args = { dir = { type = 'file', optional = true } },
+        fields = { dir = { type = 'file' }, said = { type = 'string', default = 'nothing' } },
+        open = function(view, args) if args.dir then view.fields.dir = args.dir end end,
+        title = function(view) return view.fields.said end,
+        keys = { ['cmd+j'] = function(view) view:load('work', function()
+          local dir = view.fields.dir
+          local note = { daemon = dir.daemon, path = dir.path .. '/note' }
+          local wrote = zeno.fs.write(note, 'a note')
+          if not wrote.ok then view:fail(wrote.error or wrote.reason) end
+          local read = zeno.fs.read(note)
+          local ran = zeno.exec({ 'sh', '-c', 'cat note; printf %s \" $WHERE\"' }, { cwd = dir })
+          local failed = zeno.exec({ 'sh', '-c', 'echo no such thing >&2; exit 3' }, { cwd = dir })
+          view.fields.said = ('%s, %s, %s'):format(read.content, ran.stdout, failed.error)
+          zeno.spawn({ 'sh', '-c', 'echo \"$WHERE streams\"' }, { cwd = dir,
+            on_lines = function(batch)
+              view.fields.said = view.fields.said .. ', ' .. batch.lines[1]
+            end,
+            on_exit = function(ended)
+              view.fields.said = view.fields.said .. ', ' .. tostring(ended.exit_code)
+            end })
+        end) end } }";
+    let ssh = Ssh::start_between(&[("WHERE", "near")], &[("WHERE", "far")]);
+    let _logs = LogsOnFailure(&[&ssh.near, &ssh.far]);
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    machine_link(&mut control, "devenv");
+    pushed(&mut control, with_types(&[("work", text)]), &Value::Null);
+
+    for (daemon, name) in [(&ssh.near, "near"), (&ssh.far, "far")] {
+        let directory = ssh.far.root().join(name);
+        std::fs::create_dir(&directory).unwrap();
+        let args = serde_json::json!({
+            "dir": { "daemon": identity(daemon), "machine": name, "path": directory },
+        });
+        let open = || {
+            let asked = Create { args_json: args.to_string(), ..of_type(name, "user.work") };
+            control.ask(create_request(asked)).answer.outcome() == Outcome::Done
+        };
+        until("the pane to be made", open, ());
+        Input::connect(ssh.near.socket_path())
+            .send(name, Event::TypeKey(input_event::TypeKey { chord: "cmd+j".to_string() }));
+        let expected = format!("a note, a note {name}, no such thing, {name} streams, 0");
+        let worked = || record(&snapshot(&mut control), name).title == expected;
+        until(&format!("the work on the {name} machine"), worked, ());
+    }
+}
+
+#[test]
+fn the_run_of_a_type_is_the_first_command_of_its_shell() {
+    let made = "return { content = 'shell', args = { sum = 'string' }, run = function(args)
+        if args.sum == '' then error('Give a sum.', 0) end
+        return 'echo came-to-$((' .. args.sum .. '))'
+    end }";
+    let line = "return { content = 'shell', run = 'echo said-$((20 + 1))' }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("made", made), ("line", line)]), &Value::Null);
+    make_of_type(&mut control, "p1", "user.line");
+    until_text(&mut control, "p1", "said-21");
+    daemon.type_into("p1", "echo then-$((40 + 2))");
+    until_text(&mut control, "p1", "then-42");
+
+    let mut of_sum = |pane: &str, sum: &str, command: Option<&str>| {
+        let args = serde_json::json!({ "sum": sum });
+        control.ask(create_request(Create {
+            args_json: args.to_string(),
+            command: command.map(str::to_string),
+            ..of_type(pane, "user.made")
+        }))
+    };
+    assert_eq!(of_sum("p2", "5 * 5", None).answer.outcome(), Outcome::Done);
+    assert_eq!(of_sum("p3", "5 * 5", Some("echo mine-$((3 * 3))")).answer.outcome(), Outcome::Done);
+    let refused = of_sum("p4", "", None).answer;
+    assert_eq!(refused.outcome(), Outcome::Refused);
+    assert!(refused.reason.contains("Give a sum; nothing was made"), "{}", refused.reason);
+    until_text(&mut control, "p2", "came-to-25");
+    until_text(&mut control, "p3", "mine-9");
+    let snapshot = snapshot(&mut control);
+    assert_eq!(record(&snapshot, "p2").command.as_deref(), Some("echo came-to-$((5 * 5))"));
+    assert!(!snapshot.panes.iter().any(|pane| pane.pane == "p4"));
+}
+
+#[test]
+fn a_machine_makes_only_so_many_panes_whose_type_runs_code() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let types = [("counter", counter("pressed")), ("plain", "return { content = 'shell' }".into())];
+    let types = || with_types(&[(types[0].0, &types[0].1), (types[1].0, &types[1].1)]);
+    let most = |most: u32| serde_json::json!({ "pane_limits": { "max_panes": most } });
+    pushed(&mut control, types(), &most(1));
+    make_of_type(&mut control, "p1", "user.counter");
+    let refused = control.ask(create_request(of_type("p2", "user.counter"))).answer;
+    assert_eq!(refused.outcome(), Outcome::Refused);
+    assert!(refused.reason.contains("`max_typed_panes`"), "{}", refused.reason);
+    make_of_type(&mut control, "p3", "user.plain");
+    pushed(&mut control, types(), &most(2));
+    make_of_type(&mut control, "p2", "user.counter");
+}
+
+#[test]
+fn a_load_that_reaches_no_machine_says_so() {
+    let text = "return { content = 'shell', keys = { ['cmd+j'] = function(view)
+        view:load('git', function()
+          local ran = zeno.exec({ 'git', 'status' },
+            { cwd = { daemon = 'gone', machine = 'devenv', path = '/' } })
+          if ran.reason ~= 'unreachable' then error('it was ' .. tostring(ran.reason)) end
+          view:fail('git: ' .. ran.error)
+        end)
+    end } }";
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    pushed(&mut control, with_types(&[("far", text)]), &Value::Null);
+    make_of_type(&mut control, "first", "user.far");
+    let mut pane = Listening::of_type(&daemon, "user.far", &serde_json::json!({}));
+    pane.take("cmd+j");
+    let says = || {
+        let notice = record(&snapshot(&mut pane.control), "keys").type_notice.clone();
+        notice.is_some_and(|said| said.text.starts_with("git: ") && said.text.contains("devenv"))
+    };
+    until("the pane to say which machine is away", says, ());
+}
+
+#[test]
+fn a_type_in_a_built_in_plugin_runs_its_code() {
+    let manifest = "name = \"shipped\"\nversion = \"1.0.0\"\napi = \"0.14\"\n";
+    let files = [("plugin.toml", manifest), ("panes/counter.lua", &counter("pressed"))];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("shipped", &files)]);
+    let mut control = daemon.connect();
+    make_of_type(&mut control, "first", "shipped.counter");
+    let snapshot = snapshot(&mut control);
+    let named = record(&snapshot, "first").r#type.clone().unwrap();
+    assert_eq!((named.name.as_str(), named.source.as_str()), ("shipped.counter", "builtin"));
+    let mut pane = Listening::of_type(&daemon, "shipped.counter", &serde_json::json!({}));
+    pane.take("cmd+j");
+    until_called(&mut pane, "pressed 1");
+}

@@ -69,6 +69,12 @@ declares, each as `NAME=VALUE`. The daemon refuses a type or an argument it does
 which there are. A type that draws rows runs no program, so it takes no `--run`, `--cwd` or
 `--helper`.
 
+Where a type or one of its methods declares a `file`, give a path. It is read from your directory,
+and `~/notes.md` from your home. `devenv:/srv/app/notes.md` names a file on an attached machine, as
+it does for `zeno cp`, so write `./devenv:/x` for a file here whose name looks like that:
+
+    zeno pane new --type NAME file=devenv:/srv/app/notes.md
+
 Pass `--no-sidebar` to leave the pane out of the sidebar and its Hidden section. Commands can
 still address it by callsign.
 
@@ -183,7 +189,9 @@ daemon.
 
 Add `waiting` to the list to hear of a wait too. `--timeout` gives up with exit 5, and
 leaving it off waits for as long as it takes. Give `--pane` more than once to wait for the first of
-several agents.
+several agents. A pane that runs no program has no state, so waiting for one there is refused. Where
+a plugin's type draws the pane, `zeno pane next-event` waits for what that type tells
+(`zeno docs pane-types`).
 
 On a pane running no recognized agent, `pane wait` follows the displayed state (`working`,
 `blocked`, `idle`, `done`, or `error`), which comes from an OSC 7501 report or from the command
@@ -633,6 +641,25 @@ to be asked anyway. That holds for Restart Agent… in the Pane menu, in a pane'
 right-click menu, on the `restart_agent` action, which ships with no chord, and for the Restart…
 button on the notice a stuck agent raises. The CLI does not ask, since an agent running it has
 already decided.
+
+## Restarting a pane's type
+
+    zeno pane restart-type --pane p1w3r0ab2n
+    zeno pane restart-type --pane p1w3r0ab2n --start-over
+
+This stops the code a pane's type runs and starts it again. It is the way out when that code has
+failed, which the pane's header says, or no longer answers its keys. The pane keeps what it holds:
+a shell's program, an agent included, goes on running and does not notice.
+
+The type gets back the fields it had saved. With `--start-over` those are forgotten first, so it
+starts from the arguments the pane was opened with.
+
+A pane whose type runs no code, such as an ordinary terminal, is refused. So is one whose type no
+plugin provides, and its saved fields are kept for when a plugin provides the type again.
+
+The verb asks the daemon, so it works with no window open. In the window, Restart Pane Type and
+Start Pane Type Over are in the Pane menu and in the right-click menus of the pane and its agent
+row, for a pane whose type runs code.
 
 ## Rearranging what you made
 

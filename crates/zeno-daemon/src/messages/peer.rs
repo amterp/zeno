@@ -447,7 +447,7 @@ impl Peers {
     }
 
     /// What this daemon calls itself to another machine.
-    fn us(&self) -> &str {
+    pub(crate) fn us(&self) -> &str {
         self.us.get_or_init(|| this_machine(&self.directory))
     }
 
@@ -901,6 +901,7 @@ fn ended(shared: &Shared, link: &Arc<Link>, why: &str) {
         links.iter().any(|held| held.peer.name == link.peer.name)
     };
     if !still {
+        shared.work.unlinked(&link.peer.name);
         let told = {
             let mut messages = shared.messages();
             messages.service.unlinked(&link.peer.name);
@@ -962,6 +963,7 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
             Some(
                 frame @ (Frame::VerbTry(_)
                 | Frame::VerbCancel(_)
+                | Frame::LatestCall(_)
                 | Frame::VerbAdmitted(_)
                 | Frame::VerbEnded(_)),
             ) => {
@@ -1391,22 +1393,19 @@ fn canvas_posted(shared: &Arc<Shared>, link: &Arc<Link>, asked: &proto::PeerCanv
 
 /// The reply to a call, with what this machine's pane participants it names are called.
 fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Replied, Callsigns) {
-    use crate::verbs::{canvas, forward, group_log, pane_text, workspace};
+    use crate::verbs::{canvas, forward, group_log, pane_text, pane_type, workspace};
     let refused =
         |refusal: &Refusal| (Replied::Refused(wire::refusal_to(refusal)), Callsigns::new());
+    let bare = |replied: Replied| (replied, Callsigns::new());
     let proto::PeerCall { id, called: said, call } = call;
     let Some(call) = call else {
         return refused(&Refusal::Store { error: "an empty call".to_string() });
     };
     match call {
         Called::Replicate(caught) => return replicated(shared, link, caught, said),
-        Called::Forget(forget) => {
-            return (forgotten(shared, link, &forget.group), Callsigns::new());
-        }
+        Called::Forget(forget) => return bare(forgotten(shared, link, &forget.group)),
         Called::Carried(request) => return (carried(shared, link, id, request), Callsigns::new()),
-        Called::CanvasPost(asked) => {
-            return (canvas_posted(shared, link, &asked), Callsigns::new());
-        }
+        Called::CanvasPost(asked) => return bare(canvas_posted(shared, link, &asked)),
         Called::VerbRecord(asked) => {
             return (crate::verbs::record_for(shared, link, asked), Callsigns::new());
         }
@@ -1423,6 +1422,8 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
         Called::ReadPane(asked) => return (pane_text::read_for(shared, asked), Callsigns::new()),
         Called::History(asked) => return (group_log::read_for(shared, asked), Callsigns::new()),
         Called::PanePorts(asked) => return (forward::ports_for(shared, &asked), Callsigns::new()),
+        Called::ReadType(asked) => return bare(pane_type::read_for(shared, &asked)),
+        Called::OpenWork(_) => return bare(work_opened(shared, link)),
         Called::BannerAnswers(ask) => {
             return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());
         }
@@ -1607,6 +1608,36 @@ pub(crate) fn read_pane(
     }
 }
 
+/// What `machine` says of the type of a pane it runs.
+pub(crate) fn read_pane_type(
+    shared: &Shared,
+    machine: &str,
+    asked: zeno_api::pane_request::Request,
+) -> crate::verbs::pane_type::Read {
+    use prost::Message as _;
+    use zeno_verbs::Reason;
+
+    let gone = || (Reason::Unreachable, format!("the link to {machine} is down"));
+    let link = shared.peers.to(machine).ok_or_else(gone)?;
+    if link.speaks.minor < proto::version::PEER_PANE_TYPES {
+        let why = format!("the daemon on {machine} is too old to say anything of a pane's type");
+        return Err((Reason::PeerTooOld, why));
+    }
+    let request = zeno_api::PaneRequest { request: Some(asked) }.encode_to_vec();
+    let unreadable = || (Reason::Cannot, format!("the daemon on {machine} gave no such answer"));
+    match link.call_within(Called::ReadType(proto::peer_call::ReadType { request }), PLUGIN_CALL) {
+        Ok((Replied::TypeRead(answer), _)) => {
+            let answer = zeno_api::Answer::decode(answer.as_slice()).map_err(|_| unreadable())?;
+            answer.detail.ok_or_else(unreadable)
+        }
+        Ok((Replied::Refused(refused), _)) => {
+            Err((Reason::parse(&refused.code).unwrap_or(Reason::Cannot), refused.words))
+        }
+        Ok(_) => Err(unreadable()),
+        Err(_) => Err(gone()),
+    }
+}
+
 /// A page of the log of a group `machine` keeps, in that machine's names.
 pub(crate) fn read_group_log(
     shared: &Shared,
@@ -1654,6 +1685,26 @@ pub(crate) fn pane_ports(
         }
         Ok(_) => Err(failed(Reason::Cannot)),
         Err(_) => Err(failed(Reason::Unreachable)),
+    }
+}
+
+/// Asks `machine`, which can dial this one, for a connection of the WORK kind. It has been accepted
+/// here by the time this returns.
+pub(crate) fn open_work(shared: &Shared, machine: &str, patience: Duration) -> Result<(), String> {
+    let link = shared.peers.to(machine).ok_or_else(|| format!("{machine} is not connected"))?;
+    let asked = Called::OpenWork(proto::peer_call::OpenWork {});
+    match link.call_within(asked, patience) {
+        Ok((Replied::WorkOpened(_), _)) => Ok(()),
+        Ok((Replied::Refused(refused), _)) => Err(refused.words),
+        Ok(_) => Err(format!("{machine} gave an answer this daemon does not know")),
+        Err(why) => Err(why.to_string()),
+    }
+}
+
+fn work_opened(shared: &Arc<Shared>, link: &Link) -> Replied {
+    match shared.work.open_for(shared, &link.peer.name) {
+        Ok(()) => Replied::WorkOpened(true),
+        Err(words) => Replied::Refused(proto::peer_reply::Refused { words, ..Default::default() }),
     }
 }
 

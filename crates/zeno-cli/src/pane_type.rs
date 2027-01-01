@@ -1,0 +1,498 @@
+//! `zeno pane describe`, `get`, `call` and `next-event`: using a pane by what its type declares
+//! (`docs/pane-types.md`, section 8). Each asks the daemon, so none needs a window.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::io::{self, IsTerminal as _};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use zeno_api::json::message_json;
+use zeno_api::{self as api, answer::Detail, pane_request};
+
+use crate::args::{milliseconds, reference};
+use crate::environment::PANE_NAME;
+use crate::files::{self, Near};
+use crate::plugins::{printable, values_by_name};
+use crate::workspace::{exchange, pane_id, panes};
+use crate::{Trouble, daemon, events};
+
+/// The longest one request waits. The daemon allows no longer.
+const ROUND: Duration = Duration::from_mins(1);
+
+/// How long a call waits for its method to end, which `zeno action run` waits too.
+const CALL_WAIT_MS: u32 = 30_000;
+
+/// The verbs of `zeno pane` that use a pane by what its type declares.
+#[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
+pub enum Task {
+    /// Say what a pane's type declares: its fields, methods, events and keys
+    Describe {
+        /// The pane
+        #[arg(value_name = "REF", value_parser = reference)]
+        pane: String,
+    },
+
+    /// Print the fields that a pane's type makes public, or one of them
+    ///
+    /// One field prints its value alone. With --json, `revision` says what the pane was at, for
+    /// `zeno pane next-event --after`.
+    Get {
+        /// The pane
+        #[arg(value_name = "REF", value_parser = reference)]
+        pane: String,
+
+        /// The field; omit for every one
+        field: Option<String>,
+    },
+
+    /// Run a method that a pane's type declares, and print what it returns
+    ///
+    /// `zeno pane describe` lists the methods and what each takes. A method that has not ended
+    /// after 30 seconds goes on, and this exits 4 with how to ask for its result.
+    Call {
+        /// The pane
+        #[arg(value_name = "REF", value_parser = reference)]
+        pane: String,
+
+        /// The method
+        method: String,
+
+        /// Its arguments. A name given more than once makes a list
+        #[arg(value_name = "NAME=VALUE")]
+        args: Vec<String>,
+
+        /// A name for this call. Calling again under it returns the first call's result, or waits
+        /// for it, and does not run the method again
+        #[arg(long, value_name = "NAME", value_parser = reference)]
+        operation: Option<String>,
+    },
+
+    /// Wait for an event of a pane's type, or for one of its fields to change
+    ///
+    /// Prints a revision, then `event` with the event's name and value, or `field` with the
+    /// field's name. `missed` in their place means that something may have happened that the daemon
+    /// no longer knows of: read the fields again with `zeno pane get`. Pass the revision to --after
+    /// to miss nothing in between.
+    NextEvent {
+        /// The pane
+        #[arg(value_name = "REF", value_parser = reference)]
+        pane: String,
+
+        /// The event or the field to wait for; omit for any
+        name: Option<String>,
+
+        /// Count what happened after this revision, however long ago, rather than from now
+        #[arg(long, value_name = "REVISION")]
+        after: Option<String>,
+
+        /// Give up after this long, exiting 5
+        #[arg(long = "timeout", value_name = "TIME", value_parser = milliseconds)]
+        timeout_ms: Option<u64>,
+    },
+}
+
+impl Task {
+    pub(crate) fn command(&self) -> &'static str {
+        match self {
+            Task::Describe { .. } => "`zeno pane describe`",
+            Task::Get { .. } => "`zeno pane get`",
+            Task::Call { .. } => "`zeno pane call`",
+            Task::NextEvent { .. } => "`zeno pane next-event`",
+        }
+    }
+}
+
+pub(crate) fn run(
+    task: Task,
+    here: Option<&Path>,
+    environment: &BTreeMap<String, String>,
+    json: bool,
+) -> Result<String, Trouble> {
+    let (mut stream, welcome) =
+        daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket))?;
+    let machine = welcome.machine.unwrap_or_default();
+    let known = panes(&mut stream)?;
+    match task {
+        Task::Describe { pane } => {
+            let pane = pane_id(&known, &pane)?;
+            let description = describe(&mut stream, api::DescribePane { pane, r#type: None })?;
+            Ok(if json {
+                message_json("zeno.api.PaneDescription", &description).to_string()
+            } else {
+                described(&description)
+            })
+        }
+        Task::Get { pane, field } => {
+            let one = field.is_some();
+            let asked = api::GetPaneFields { pane: pane_id(&known, &pane)?, field };
+            let Detail::PaneFields(held) = ask(&mut stream, pane_request::Request::Get(asked))?
+            else {
+                return Err(another_answer());
+            };
+            Ok(if json {
+                message_json("zeno.api.PaneFields", &held).to_string()
+            } else {
+                legible(fields(held.fields, one), io::stdout().is_terminal())
+            })
+        }
+        Task::Call { pane: named, method, args, operation } => {
+            let operation = operation.unwrap_or_else(fresh_operation);
+            let pane = pane_id(&known, &named)?;
+            let mut given = values_by_name(&args).map_err(Trouble::Refused)?;
+            if !given.is_empty() {
+                let of = api::DescribePane { pane: pane.clone(), r#type: None };
+                let declared = describe(&mut stream, of)?.methods;
+                let declared = declared.into_iter().find(|declared| declared.name == method);
+                let declared = declared.map_or_else(Vec::new, |method| method.args);
+                files::read(&mut given, &declared, &near(&machine, &known, here, environment))
+                    .map_err(Trouble::Refused)?;
+            }
+            let asked = api::CallPane {
+                pane,
+                method: method.clone(),
+                args: api::Value::try_from(&Value::Object(given)).ok(),
+                caller_pane: environment.get(PANE_NAME).cloned().unwrap_or_default(),
+                wait_ms: CALL_WAIT_MS,
+                guards: Some(api::Guards {
+                    operation: Some(operation.clone()),
+                    ..api::Guards::default()
+                }),
+            };
+            let returned = call(&mut stream, asked, || {
+                format!(
+                    "{method} has not ended after 30 seconds, and goes on. To get what it \
+                     returns, call it again with --operation {operation}, which does not run it a \
+                     second time"
+                )
+            })?;
+            Ok(if json {
+                message_json("zeno.api.Returned", &returned).to_string()
+            } else {
+                let result = alone(returned.result.map_or(Value::Null, Value::from));
+                legible(result, io::stdout().is_terminal())
+            })
+        }
+        Task::NextEvent { pane, name, after, timeout_ms } => {
+            let asked =
+                api::NextPaneEvent { pane: pane_id(&known, &pane)?, name, after, wait_ms: 0 };
+            let news = next_event(&mut stream, asked, timeout_ms.map(Duration::from_millis))?;
+            Ok(if json {
+                message_json("zeno.api.PaneNews", &news).to_string()
+            } else {
+                happened(&news)
+            })
+        }
+    }
+}
+
+fn ask(stream: &mut UnixStream, asked: pane_request::Request) -> Result<Detail, Trouble> {
+    let request = api::request::Request::Pane(api::PaneRequest { request: Some(asked) });
+    let answer = exchange(stream, "pane-type", request, false)?;
+    answer.detail.ok_or(Trouble::Refused(answer.reason))
+}
+
+/// Turns the words given for the files that a type is made with into the files they name. A type that
+/// is not known here is left for whoever makes the pane to refuse.
+pub(crate) fn read_files(
+    r#type: &str,
+    args_json: &mut String,
+    here: Option<&Path>,
+    environment: &BTreeMap<String, String>,
+) -> Result<(), Trouble> {
+    if r#type.is_empty() || args_json.is_empty() {
+        return Ok(());
+    }
+    let connected =
+        daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket));
+    let Ok((mut stream, welcome)) = connected else { return Ok(()) };
+    let of = api::DescribePane { pane: String::new(), r#type: Some(r#type.to_string()) };
+    let Ok(description) = describe(&mut stream, of) else { return Ok(()) };
+    if !description.args.iter().any(|arg| arg.r#type == "file") {
+        return Ok(());
+    }
+    let machine = welcome.machine.unwrap_or_default();
+    let known = panes(&mut stream)?;
+    let mut given = serde_json::from_str(args_json)
+        .map_err(|why| Trouble::Refused(format!("the arguments cannot be read: {why}")))?;
+    files::read(&mut given, &description.args, &near(&machine, &known, here, environment))
+        .map_err(Trouble::Refused)?;
+    *args_json = Value::Object(given).to_string();
+    Ok(())
+}
+
+fn near<'a>(
+    machine: &'a api::Machine,
+    attached: &'a api::Snapshot,
+    directory: Option<&'a Path>,
+    environment: &'a BTreeMap<String, String>,
+) -> Near<'a> {
+    let home = environment.get("HOME").filter(|home| !home.is_empty()).map(Path::new);
+    Near { directory, home, machine, attached }
+}
+
+fn describe(
+    stream: &mut UnixStream,
+    of: api::DescribePane,
+) -> Result<api::PaneDescription, Trouble> {
+    match ask(stream, pane_request::Request::Describe(of))? {
+        Detail::PaneDescription(description) => Ok(description),
+        _ => Err(another_answer()),
+    }
+}
+
+fn call(
+    stream: &mut UnixStream,
+    asked: api::CallPane,
+    goes_on: impl FnOnce() -> String,
+) -> Result<api::Returned, Trouble> {
+    let asked = api::PaneRequest { request: Some(pane_request::Request::Call(asked)) };
+    let answer = exchange(stream, "pane-call", api::request::Request::Pane(asked), true)?;
+    match (answer.outcome(), answer.detail) {
+        (_, Some(Detail::Returned(returned))) => Ok(returned),
+        (api::Outcome::Unknown, Some(Detail::Standing(standing)))
+            if standing.standing() == api::Standing::Started =>
+        {
+            Err(Trouble::Unanswered(goes_on()))
+        }
+        (api::Outcome::Unknown, _) => Err(Trouble::Unanswered(answer.reason)),
+        _ => Err(Trouble::Refused(answer.reason)),
+    }
+}
+
+/// A name for a call that nobody named, for asking again when it takes long.
+fn fresh_operation() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    format!("call-{}-{:x}", std::process::id(), now.map_or(0, |now| now.as_nanos()))
+}
+
+fn another_answer() -> Trouble {
+    Trouble::Unanswered("the daemon answered with something else".to_string())
+}
+
+fn next_event(
+    stream: &mut UnixStream,
+    mut asked: api::NextPaneEvent,
+    timeout: Option<Duration>,
+) -> Result<api::PaneNews, Trouble> {
+    let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
+    loop {
+        let left = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+        let wait = left.map_or(ROUND, |left| left.min(ROUND));
+        asked.wait_ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
+        let Detail::PaneNews(news) = ask(stream, pane_request::Request::NextEvent(asked.clone()))?
+        else {
+            return Err(another_answer());
+        };
+        if news.happened.is_some() || news.missed {
+            return Ok(news);
+        }
+        if left.is_some_and(|left| left <= ROUND) {
+            return Err(Trouble::TimedOut(format!(
+                "nothing happened in time. Go on with --after {}, which misses nothing",
+                news.revision
+            )));
+        }
+        asked.after = Some(news.revision);
+    }
+}
+
+fn described(description: &api::PaneDescription) -> String {
+    let content = description.content().as_str_name().trim_start_matches("PANE_CONTENT_");
+    let mut out = format!("type     {}", printable(&description.r#type));
+    if !description.type_source.is_empty() {
+        let _ = write!(out, " ({})", printable(&description.type_source));
+    }
+    let _ = write!(out, "\ncontent  {}", content.to_ascii_lowercase());
+    if let Some(problem) = &description.problem {
+        let _ = write!(out, "\nproblem  {}", printable(problem));
+    }
+    let called = |name: &str, params: &[api::TypeParam]| {
+        let words = std::iter::once(name.to_string()).chain(params.iter().map(word));
+        printable(&words.collect::<Vec<_>>().join(" "))
+    };
+    let methods = description.methods.iter().map(|method| called(&method.name, &method.args));
+    let events = description.events.iter().map(|event| called(&event.name, &event.fields));
+    let sections: [(&str, Vec<String>); 5] = [
+        ("arguments", description.args.iter().map(param).collect()),
+        ("fields", description.fields.iter().map(param).collect()),
+        ("methods", methods.collect()),
+        ("events", events.collect()),
+        ("keys", description.keys.iter().map(|key| printable(key)).collect()),
+    ];
+    for (heading, lines) in sections.iter().filter(|(_, lines)| !lines.is_empty()) {
+        let _ = write!(out, "\n\n{heading}");
+        for line in lines {
+            let _ = write!(out, "\n  {line}");
+        }
+    }
+    if description.fields.is_empty()
+        && description.methods.is_empty()
+        && description.events.is_empty()
+    {
+        out.push_str("\n\nIt has no fields, methods or events.");
+    }
+    out
+}
+
+/// What a parameter may be: its type, or the words an enum has.
+fn kind(param: &api::TypeParam) -> String {
+    if param.values.is_empty() { param.r#type.clone() } else { param.values.join("|") }
+}
+
+/// A parameter as a call gives it: `by=int`, in brackets when it can be left out.
+fn word(param: &api::TypeParam) -> String {
+    let list = if param.list { "..." } else { "" };
+    let word = format!("{}={}{list}", param.name, kind(param));
+    if param.required { word } else { format!("[{word}]") }
+}
+
+fn param(param: &api::TypeParam) -> String {
+    let mut line = format!("{}  {}", param.name, kind(param));
+    if param.list {
+        line.push_str(" list");
+    }
+    if let Some(default) = &param.default {
+        let _ = write!(line, ", {} when left out", shown(&default.clone().into()));
+    }
+    if !param.help.is_empty() {
+        let _ = write!(line, "  {}", param.help);
+    }
+    printable(&line)
+}
+
+/// A value that is all there is to print: a text as it is, and nothing for none.
+fn alone(value: Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::String(text) => text,
+        value => value.to_string(),
+    }
+}
+
+/// The text as it is for a script, and with its control characters escaped for a terminal, which
+/// would act on them. A file's name can hold any.
+fn legible(text: String, for_a_terminal: bool) -> String {
+    if !for_a_terminal {
+        return text;
+    }
+    let line = |line: &str| line.split('\t').map(printable).collect::<Vec<_>>().join("\t");
+    text.split('\n').map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// The value alone when one field was asked for, else a line for each.
+fn fields(held: Option<api::Value>, one: bool) -> String {
+    let Some(Value::Object(held)) = held.map(Value::from) else { return String::new() };
+    if one {
+        return alone(held.into_values().next().unwrap_or_default());
+    }
+    let lines = held.iter().map(|(name, value)| format!("{}  {}", printable(name), shown(value)));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// A value on one line: a text as it is where that is one line, and JSON otherwise.
+fn shown(value: &Value) -> String {
+    match value {
+        Value::String(text) if !text.is_empty() && !text.chars().any(char::is_control) => {
+            text.clone()
+        }
+        value => printable(&value.to_string()),
+    }
+}
+
+fn happened(news: &api::PaneNews) -> String {
+    use api::pane_type_event::What;
+    let Some(what) = news.happened.as_ref().and_then(|told| told.what.as_ref()) else {
+        return format!("{}  missed  Read the fields again.", news.revision);
+    };
+    match what {
+        What::Field(field) => format!("{}  field  {}", news.revision, printable(field)),
+        What::Event(event) => {
+            let value = event.value.clone().map_or(Value::Null, Value::from);
+            let value = printable(&value.to_string());
+            format!("{}  event  {}  {value}", news.revision, printable(&event.name))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn of(value: &Value) -> Option<api::Value> {
+        api::Value::try_from(value).ok()
+    }
+
+    #[test]
+    fn one_field_is_printed_as_it_is_and_all_of_them_a_line_each() {
+        let held = json!({ "count": 3, "note": "one\ntwo", "path": "/tmp/a b" });
+        assert_eq!(fields(of(&held), false), "count  3\nnote  \"one\\ntwo\"\npath  /tmp/a b");
+        assert_eq!(fields(of(&json!({ "note": "one\ntwo" })), true), "one\ntwo");
+        assert_eq!(fields(of(&json!({ "count": 3 })), true), "3");
+        assert_eq!(fields(of(&json!({})), true), "");
+    }
+
+    #[test]
+    fn no_control_character_of_a_type_reaches_the_terminal() {
+        let acts = "a\u{1b}[2J\u{9b}2J\u{7f}";
+        let told = |what| api::PaneNews {
+            revision: "r.1".into(),
+            happened: Some(api::PaneTypeEvent { what: Some(what), ..Default::default() }),
+            ..Default::default()
+        };
+        let event = api::TypeEvent { name: acts.into(), value: of(&json!({ acts: acts })) };
+        for said in [
+            fields(of(&json!({ "text": acts, "list": [acts] })), false),
+            happened(&told(api::pane_type_event::What::Event(event))),
+            happened(&told(api::pane_type_event::What::Field(acts.into()))),
+        ] {
+            let kept = said.chars().filter(|kept| *kept != '\n').any(char::is_control);
+            assert!(!kept, "{said:?}");
+        }
+        assert_eq!(legible(format!("a\n\t{acts}"), true), "a\n\ta\\u{1b}[2J\\u{9b}2J\\u{7f}");
+        assert_eq!(legible(acts.into(), false), acts, "a script gets it as it is");
+    }
+
+    #[test]
+    fn a_description_leaves_out_what_the_type_does_not_have() {
+        let plain = api::PaneDescription {
+            r#type: "terminal".into(),
+            type_source: "built-in".into(),
+            content: api::PaneContent::Shell.into(),
+            ..Default::default()
+        };
+        let said = "type     terminal (built-in)\ncontent  shell\n\n\
+                    It has no fields, methods or events.";
+        assert_eq!(described(&plain), said);
+    }
+
+    #[test]
+    fn a_method_is_written_as_a_call_gives_its_arguments() {
+        let arg = |name: &str, kind: &str| api::TypeParam {
+            name: name.into(),
+            r#type: kind.into(),
+            ..Default::default()
+        };
+        let sort = api::TypeParam {
+            values: vec!["name".into(), "size".into()],
+            default: of(&json!("name")),
+            ..arg("sort", "enum")
+        };
+        let paths = api::TypeParam { required: true, list: true, ..arg("paths", "file") };
+        let said = described(&api::PaneDescription {
+            r#type: "files.browser".into(),
+            content: api::PaneContent::Rows.into(),
+            fields: vec![sort.clone()],
+            methods: vec![api::TypeMethod { name: "open".into(), args: vec![paths, sort] }],
+            ..Default::default()
+        });
+        let wanted = "type     files.browser\ncontent  rows\n\n\
+                      fields\n  sort  name|size, name when left out\n\n\
+                      methods\n  open paths=file... [sort=name|size]";
+        assert_eq!(said, wanted);
+    }
+}

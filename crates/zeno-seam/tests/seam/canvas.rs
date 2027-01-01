@@ -401,9 +401,15 @@ pub(crate) fn made(response: response::Payload) -> zeno::proto::Made {
 }
 
 pub(crate) fn start(config: &Path) -> String {
+    start_serving(config, Path::new(""))
+}
+
+/// As `start`, for a test that also asks over the command socket.
+pub(crate) fn start_serving(config: &Path, command_socket: &Path) -> String {
     for request in [
         request::Payload::Startup(Startup {
             config_path: config.to_string_lossy().into_owned(),
+            command_socket_path: command_socket.to_string_lossy().into_owned(),
             ..Startup::default()
         }),
         request::Payload::OpenWindow(OpenWindow::default()),

@@ -3950,6 +3950,25 @@ fn process_exiting(pid: i32) -> bool {
     state.trim().is_empty() || state.trim_start().starts_with('Z')
 }
 
+/// The daemon blocks this signal for itself, and a program that got the block from it would never
+/// be asked to end, only killed.
+#[test]
+fn a_program_can_be_asked_to_end() {
+    let init = r#"
+zeno.action("ask", {title = "Ask"}, function()
+  return {json = zeno.exec({"/bin/sh", "-c", [[
+    trap "echo asked; exit 0" TERM
+    kill -TERM $$
+    echo "never asked"
+  ]]})}
+end)
+"#;
+    let files = &[("plugin.toml", SPAWN_MANIFEST), ("init.lua", init)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_zeno-daemon"), &[("fixture", files)]);
+    assert_eq!(fixture_action(&mut daemon.connect(), "ask")["stdout"], "asked\n");
+}
+
 #[test]
 fn spawn_stop_reaps_the_process_group_and_suppresses_exit() {
     let daemon = with_spawn_plugin(&[]);

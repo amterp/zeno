@@ -190,7 +190,8 @@ modifiers and a key, in any order and any case, spelled the way you would say th
 `previous_pane`, `next_in_roster`, `previous_in_roster`, `focus_*` and `resize_*` for each
 direction, `numbered_chord_1` to
 `numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `omni_bar`, `omni_bar_actions`,
-`rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `mark_unread`, `hide_pane`, `quiet_pane`,
+`rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `restart_pane_type`, `start_pane_type_over`,
+`mark_unread`, `hide_pane`, `quiet_pane`,
 `rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
 `find_next`, `find_previous`, `copy_mode`, `focus_overlay`, `send_message`, `close_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
@@ -332,6 +333,11 @@ session, asking first unless the agent is idle with nothing unread, so a chord w
 question; its menu item, Restart Agent…, is
 greyed out while that pane's agent has no session Zeno can resume (`zeno docs agents`,
 "Restarting an agent").
+
+`restart_pane_type` and `start_pane_type_over` start what the focused pane's type runs again, the
+second without what the type had saved (`zeno docs agents`, "Restarting a pane's type"). Neither
+ships with a chord. Their menu items, Restart Pane Type and Start Pane Type Over, are there only for
+a pane whose type runs code of its own.
 
 `core.mark_unread` marks the focused pane's idle agent unread. Mark as Unread ships without a
 default chord. Set one under `[keymap]` to use it from the keyboard.
@@ -1157,6 +1163,7 @@ off. Disabling the plugin stops these notices and leaves orphaned helpers open.
 ```toml
 [lua]
 memory_mib = 16                # the memory one plugin's Lua may hold, 1 to 1024; 16 if omitted
+pane_memory_mib = 16           # the same for the Lua of each pane whose type runs code
 handler_instructions = 10000000  # Lua instructions one handler may run, 1,000,000 to 1,000,000,000
 ```
 
@@ -1172,6 +1179,21 @@ old spawns. An ordinary settings edit keeps a plugin's children running.
 `[plugins].threads` is how many plugins each daemon runs at once, from 1 to 64. The default is half the
 machine's cores, at least 2 and at most 4. A plugin that waits on a disk or a window does not count, so
 few people need to change this. A change applies at once and loads no plugin again.
+
+`[plugins].pane_lists_mib` is how much memory the lists that a plugin's pane shows may take together,
+from 1 to 1024 MiB. The default is 64. Adding more to a list than fits is an error in the plugin, which
+names this setting, and leaves the list as it was. A change loads every plugin again.
+
+Two more keys of `[plugins]` limit the panes whose type a plugin defines (`zeno docs plugins`):
+
+```toml
+[plugins]
+pane_fields_kib = 64           # what the fields of one pane may take, 1 to 1024; 64 if omitted
+max_typed_panes = 100          # how many panes whose type runs code each daemon makes, 0 to 1000
+```
+
+A new pane past `max_typed_panes` is refused, and those that are there stay. A change to either, or to
+`pane_memory_mib`, loads every plugin again.
 
 The built-in `watch` plugin reads its settings at the root of `[plugins.watch]`.
 `zeno docs watch` describes the command. Set `enabled = false` in that table to disable it.

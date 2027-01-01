@@ -7,18 +7,19 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
 
 use zeno_core::diagnostics::poison;
+use zeno_core::file_ref::FileRef;
 use zeno_lua::host::{
     DEFAULT_MAX_SPAWNS, IoFailure, OutputStream, PluginIdentity, ProcessEvent, ProcessId, Spawn,
-    SpawnBatch, SpawnExit,
+    SpawnExit,
 };
-use zeno_lua::spawn_output::SpawnOutput;
 
-use super::exec::{self, Environment, Group, POLL_INTERVAL, fd_of, nonblocking, wait_pipes};
 use super::{ToWorker, WorkerSender};
-use crate::clock;
+use crate::programs::{
+    self, Environment, Group, POLL_INTERVAL, Reported, Reports, fd_of, nonblocking, wait_pipes,
+};
+use crate::work::{Program, Run, Work};
 
 pub(super) struct Spawns {
     state: Mutex<State>,
@@ -27,13 +28,15 @@ pub(super) struct Spawns {
 
 struct State {
     jobs: HashMap<ProcessId, Job>,
+    /// The programs on other machines, which count toward the same limit.
+    elsewhere: HashMap<ProcessId, (PluginIdentity, Program)>,
     max_spawns: u32,
 }
 
 struct Job {
     plugin: PluginIdentity,
     cancelled: Arc<AtomicBool>,
-    pending: Arc<Mutex<Pending>>,
+    reports: Arc<Reports>,
     wake: UnixStream,
     thread: JoinHandle<()>,
 }
@@ -49,27 +52,20 @@ impl Job {
     }
 }
 
-struct Pending {
-    output: SpawnOutput,
-    start: Option<Result<(), IoFailure>>,
-    batches: Vec<SpawnBatch>,
-    exit: Option<SpawnExit>,
-    notified: bool,
-}
-
 struct Reader {
-    id: ProcessId,
     cancelled: Arc<AtomicBool>,
-    pending: Arc<Mutex<Pending>>,
+    reports: Arc<Reports>,
     wake: UnixStream,
-    sender: WorkerSender,
-    started: Instant,
 }
 
 impl Spawns {
     pub(super) fn new(sender: &WorkerSender) -> Self {
         Self {
-            state: Mutex::new(State { jobs: HashMap::new(), max_spawns: DEFAULT_MAX_SPAWNS }),
+            state: Mutex::new(State {
+                jobs: HashMap::new(),
+                elsewhere: HashMap::new(),
+                max_spawns: DEFAULT_MAX_SPAWNS,
+            }),
             sender: sender.clone(),
         }
     }
@@ -79,56 +75,64 @@ impl Spawns {
         plugin: &PluginIdentity,
         id: ProcessId,
         request: Spawn,
-        login: Arc<exec::Login>,
+        login: Arc<programs::Login>,
     ) -> Result<(), IoFailure> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
-        let (active, stopping) = state.jobs.values().filter(|job| &job.plugin == plugin).fold(
-            (0, 0),
-            |(active, stopping), job| {
-                if job.cancelled.load(Ordering::Acquire) {
-                    (active, stopping + 1)
-                } else {
-                    (active + 1, stopping)
-                }
-            },
-        );
-        let limit = state.max_spawns as usize;
-        let stopping_limit = limit.max(DEFAULT_MAX_SPAWNS as usize);
-        if active >= limit || active + stopping >= limit + stopping_limit {
-            return Err(IoFailure::new("spawn_limit"));
-        }
-
-        let output = SpawnOutput::new(&request)?;
-        let pending = Arc::new(Mutex::new(Pending {
-            output,
-            start: None,
-            batches: Vec::new(),
-            exit: None,
-            notified: false,
-        }));
+        state.has_room(plugin)?;
+        let reports = Arc::new(Reports::new(&request, self.ready(id))?);
         let cancelled = Arc::new(AtomicBool::new(false));
         let (wake, read_wake) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         read_wake.set_nonblocking(true)?;
         let reader = Reader {
-            id,
             cancelled: Arc::clone(&cancelled),
-            pending: Arc::clone(&pending),
+            reports: Arc::clone(&reports),
             wake: read_wake,
-            sender: self.sender.clone(),
-            started: clock::machine_now(),
         };
         let thread = thread::Builder::new().name("plugin-spawn".into()).spawn(move || {
             let exit = reader.run(&request, &login.environment());
-            reader.finished(exit);
+            reader.reports.finished(exit.unwrap_or_else(|error| SpawnExit {
+                reason: Some("error"),
+                error: Some(error.to_string()),
+                ..SpawnExit::default()
+            }));
         })?;
-        state.jobs.insert(id, Job { plugin: plugin.clone(), cancelled, pending, wake, thread });
+        state.jobs.insert(id, Job { plugin: plugin.clone(), cancelled, reports, wake, thread });
         Ok(())
     }
 
+    /// Starts a program in `directory`, on another machine.
+    pub(super) fn submit_elsewhere(
+        &self,
+        work: &Work,
+        plugin: &PluginIdentity,
+        id: ProcessId,
+        directory: &FileRef,
+        request: &Spawn,
+    ) -> Result<(), IoFailure> {
+        let mut state = poison::lock(&self.state, "plugin.spawn");
+        state.has_room(plugin)?;
+        let run = Run::of_state(id.state());
+        let program = work.spawn(&run, directory, request, self.ready(id))?;
+        state.elsewhere.insert(id, (plugin.clone(), program));
+        Ok(())
+    }
+
+    /// Tells the worker that there is something to take from the program `id`.
+    fn ready(&self, id: ProcessId) -> Box<dyn Fn() + Send + Sync> {
+        let sender = self.sender.clone();
+        Box::new(move || {
+            let _ = sender.send(ToWorker::SpawnReady(id));
+        })
+    }
+
     pub(super) fn stop(&self, id: ProcessId) {
-        if let Some(job) = poison::lock(&self.state, "plugin.spawn").jobs.get(&id) {
+        let state = poison::lock(&self.state, "plugin.spawn");
+        if let Some(job) = state.jobs.get(&id) {
             job.cancel();
+        }
+        if let Some((_, program)) = state.elsewhere.get(&id) {
+            program.stop();
         }
     }
 
@@ -138,12 +142,12 @@ impl Spawns {
 
     pub(super) fn take(&self, id: ProcessId) -> Vec<ProcessEvent> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
-        let Some(job) = state.jobs.get(&id) else { return Vec::new() };
-        let (start, batches, exit) = {
-            let mut pending = poison::lock(&job.pending, "plugin.spawn.output");
-            pending.notified = false;
-            (pending.start.take(), std::mem::take(&mut pending.batches), pending.exit.take())
+        let reported = match (state.jobs.get(&id), state.elsewhere.get(&id)) {
+            (Some(job), _) => job.reports.take(),
+            (None, Some((_, program))) => program.take(),
+            (None, None) => return Vec::new(),
         };
+        let Reported { start, batches, exit } = reported;
         let mut events = Vec::with_capacity(3);
         if let Some(start) = start {
             events.push(ProcessEvent::SpawnStarted(id, start));
@@ -152,19 +156,45 @@ impl Spawns {
             events.push(ProcessEvent::Lines(id, batches));
         }
         if let Some(exit) = exit {
-            let job = state.jobs.remove(&id).expect("the finished job was just read");
-            let _ = job.thread.join();
+            state.elsewhere.remove(&id);
+            if let Some(job) = state.jobs.remove(&id) {
+                let _ = job.thread.join();
+            }
             events.push(ProcessEvent::SpawnExited(id, exit));
-        } else {
+        } else if let Some(job) = state.jobs.get(&id) {
             job.wake();
         }
         events
     }
 }
 
+impl State {
+    /// Whether `plugin` may start another program.
+    fn has_room(&self, plugin: &PluginIdentity) -> Result<(), IoFailure> {
+        let elsewhere = self.elsewhere.values().filter(|(owner, _)| owner == plugin).count();
+        let (active, stopping) = self.jobs.values().filter(|job| &job.plugin == plugin).fold(
+            (elsewhere, 0),
+            |(active, stopping), job| {
+                if job.cancelled.load(Ordering::Acquire) {
+                    (active, stopping + 1)
+                } else {
+                    (active + 1, stopping)
+                }
+            },
+        );
+        let limit = self.max_spawns as usize;
+        let stopping_limit = limit.max(DEFAULT_MAX_SPAWNS as usize);
+        if active >= limit || active + stopping >= limit + stopping_limit {
+            return Err(IoFailure::new("spawn_limit"));
+        }
+        Ok(())
+    }
+}
+
 impl Drop for Spawns {
     fn drop(&mut self) {
         let state = self.state.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.elsewhere.clear();
         for job in state.jobs.values() {
             job.cancel();
         }
@@ -178,20 +208,20 @@ impl Reader {
     fn run(&self, request: &Spawn, environment: &Environment) -> io::Result<SpawnExit> {
         if self.cancelled.load(Ordering::Acquire) {
             if request.await_start {
-                self.started(Err(IoFailure::new("cancelled")));
+                self.reports.started(Err(IoFailure::new("cancelled")));
             }
             return Ok(SpawnExit { reason: Some("killed"), ..SpawnExit::default() });
         }
         let pipe =
             |stream| if request.streams.includes(stream) { Stdio::piped() } else { Stdio::null() };
         let mut command =
-            exec::command(&request.argv, request.cwd.as_deref(), &request.env, environment);
+            programs::command(&request.argv, request.cwd.as_deref(), &request.env, environment);
         command
             .stdin(Stdio::null())
             .stdout(pipe(OutputStream::Stdout))
             .stderr(pipe(OutputStream::Stderr));
         let child = command.spawn().map_err(|error| {
-            exec::launch_error(
+            programs::launch_error(
                 &error,
                 &request.argv,
                 request.cwd.as_deref(),
@@ -200,7 +230,7 @@ impl Reader {
             )
         });
         if request.await_start {
-            self.started(child.as_ref().map(|_| ()).map_err(IoFailure::from_error));
+            self.reports.started(child.as_ref().map(|_| ()).map_err(IoFailure::from_error));
         }
         let mut group = Group::new(child?);
         let mut stdout = group.child.stdout.take();
@@ -216,18 +246,21 @@ impl Reader {
                 group.terminate();
                 return group.wait().map(|status| result(status, Some("killed")));
             }
-            let mut wait = self.deliver_ready();
+            let mut wait = self.reports.deliver_ready();
             if stdout.is_none() && stderr.is_none() {
                 if let Some(status) = group.try_wait()? {
                     return Ok(result(status, None));
                 }
                 wait = Some(wait.map_or(POLL_INTERVAL, |wait| wait.min(POLL_INTERVAL)));
             }
+            let has_room = self.reports.has_room();
             let readable = |fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            // What is left in a pipe has the program wait. No pipe is -1, which is not polled.
+            let output = |fd| readable(if has_room { fd } else { -1 });
             let mut pipes = [
                 readable(self.wake.as_raw_fd()),
-                readable(fd_of(stdout.as_ref())),
-                readable(fd_of(stderr.as_ref())),
+                output(fd_of(stdout.as_ref())),
+                output(fd_of(stderr.as_ref())),
             ];
             wait_pipes(&mut pipes, wait)?;
             if pipes[0].revents != 0 {
@@ -236,7 +269,7 @@ impl Reader {
                     continue;
                 }
             }
-            self.deliver_ready();
+            self.reports.deliver_ready();
             if pipes[1].revents != 0 {
                 self.read(&mut stdout, OutputStream::Stdout, &mut bytes)?;
             }
@@ -244,12 +277,6 @@ impl Reader {
                 self.read(&mut stderr, OutputStream::Stderr, &mut bytes)?;
             }
         }
-    }
-
-    fn started(&self, start: Result<(), IoFailure>) {
-        let mut pending = poison::lock(&self.pending, "plugin.spawn.output");
-        pending.start = Some(start);
-        self.notify(&mut pending);
     }
 
     fn read(
@@ -271,53 +298,75 @@ impl Reader {
             }
             Err(error) => return Err(error),
         };
-        let now = clock::machine_now().saturating_duration_since(self.started);
-        let mut pending = poison::lock(&self.pending, "plugin.spawn.output");
         if read == 0 {
-            pending.output.close(stream, now);
+            self.reports.close(stream);
             *pipe = None;
         } else {
-            pending.output.read(stream, &bytes[..read], now);
+            self.reports.read(stream, &bytes[..read]);
         }
         Ok(())
-    }
-
-    fn deliver_ready(&self) -> Option<Duration> {
-        let mut pending = poison::lock(&self.pending, "plugin.spawn.output");
-        if pending.notified {
-            return None;
-        }
-        let now = clock::machine_now().saturating_duration_since(self.started);
-        pending.batches = pending.output.take_ready(now, false);
-        if pending.batches.is_empty() {
-            pending.output.next().map(|due| due.saturating_sub(now))
-        } else {
-            self.notify(&mut pending);
-            None
-        }
-    }
-
-    fn finished(&self, exit: io::Result<SpawnExit>) {
-        let mut pending = poison::lock(&self.pending, "plugin.spawn.output");
-        let now = clock::machine_now().saturating_duration_since(self.started);
-        let batches = pending.output.take_ready(now, true);
-        pending.batches.extend(batches);
-        pending.exit = Some(exit.unwrap_or_else(|error| SpawnExit {
-            reason: Some("error"),
-            error: Some(error.to_string()),
-            ..SpawnExit::default()
-        }));
-        self.notify(&mut pending);
-    }
-
-    fn notify(&self, pending: &mut Pending) {
-        if !pending.notified {
-            pending.notified = true;
-            let _ = self.sender.send(ToWorker::SpawnReady(self.id));
-        }
     }
 }
 
 fn result(status: ExitStatus, reason: Option<&'static str>) -> SpawnExit {
     SpawnExit { exit_code: status.code(), signal: status.signal(), reason, error: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use zeno_lua::host::SpawnStreams;
+
+    use super::*;
+
+    #[test]
+    fn a_program_waits_while_lines_that_may_not_be_dropped_are_not_taken() {
+        const LINES: usize = 50_000;
+        const BATCH_BYTES: usize = 1024;
+        let request = Spawn {
+            argv: vec!["/usr/bin/seq".into(), LINES.to_string()],
+            cwd: None,
+            directory: None,
+            env: BTreeMap::new(),
+            await_start: false,
+            streams: SpawnStreams::Both,
+            pattern: None,
+            coalesce: Duration::from_millis(1),
+            max_batch_bytes: BATCH_BYTES,
+            max_line_bytes: BATCH_BYTES,
+            keeps_all: true,
+        };
+        let (ready, readies) = mpsc::channel();
+        let ready = Box::new(move || ready.send(()).unwrap());
+        let reports = Arc::new(Reports::new(&request, ready).unwrap());
+        let (wake, read_wake) = UnixStream::pair().unwrap();
+        read_wake.set_nonblocking(true).unwrap();
+        let reader =
+            Reader { cancelled: Arc::default(), reports: Arc::clone(&reports), wake: read_wake };
+        thread::spawn(move || {
+            let exit = reader.run(&request, &Environment::default()).unwrap();
+            reader.reports.finished(exit);
+        });
+        let mut lines = Vec::new();
+        loop {
+            readies.recv_timeout(Duration::from_mins(1)).unwrap();
+            thread::sleep(Duration::from_millis(5));
+            let Reported { batches, exit, .. } = reports.take();
+            let _ = (&wake).write(&[1]);
+            for batch in batches {
+                assert_eq!(batch.dropped, 0);
+                let size_bytes: usize = batch.lines.iter().map(|line| line.len() + 1).sum();
+                assert!(size_bytes < BATCH_BYTES + 3 * 8192, "{size_bytes} bytes were kept");
+                lines.extend(batch.lines);
+            }
+            if exit.is_some() {
+                break;
+            }
+        }
+        let expected = (1..=LINES).map(|line| line.to_string().into_bytes());
+        assert!(lines.iter().cloned().eq(expected), "{} lines came", lines.len());
+    }
 }

@@ -1,0 +1,41 @@
+id = "linked-daemon-work"
+question = "How do linked daemons work on each other's files and run programs for each other?"
+tags = ["ssh", "daemon", "protocol", "files"]
+paths = ["crates/zeno-daemon/src/work/**", "docs/pane-types.md"]
+
+[[revisions]]
+id = "wlpgbrb9"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Work happens on the machine the file is on, asked for over a connection of its own kind between the
+two daemons. It goes over the machine's second SSH connection, and over the panes' where a second
+login fails. Each file call, program and list is a stream on it that sends only what the other end
+has room for, and each daemon bounds how much the other may have it do.
+
+A daemon begins nothing before the whole request has arrived. A call cut off before that is
+unreachable. A write or a program cut off after it is unknown, and Zeno never repeats it. Reads are
+repeated.
+
+A program that goes on belongs to one run of the code that started it and outlives a lost
+connection. When the daemons connect again, the asking one names the programs it still wants and the
+other ends the rest. All of them end after a while with no connection.
+
+A list stays where its files are, with its index and its filter. Only the rows on screen travel.
+'''
+why = '''
+On the shared connection a key typed in a pane would wait behind a file's bytes: one 256 KiB answer
+takes 128 ms on a 2 MB/s link. The daemons' link had requests and answers and no way to stop a
+sender, so a program's output would have filled memory at one end. Fetching a log to show its end or
+to filter it costs the whole log. Asking again for a command or a write that may have run could post
+a comment twice, so the caller is told that nobody knows.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-30
+  quote = "this all seems pretty reasonable. I approve it."
+  note = "Asked to approve the pane types design, whose section 11 says how work on another machine's files travels, what a cut link means and that lists stay on the file's machine."

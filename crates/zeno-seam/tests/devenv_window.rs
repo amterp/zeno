@@ -731,7 +731,7 @@ fn dropped_files_and_folders_are_copied_before_held_input_is_typed() {
         let text = over_ssh(&host, &options, &format!("cat {heard}"));
         text.ends_with("AFTER\r").then_some(text)
     });
-    let typed = received.strip_suffix("AFTER\r").unwrap();
+    let typed = received.strip_suffix(" AFTER\r").expect("a space after the last path");
     let (first, rest) = typed.split_once(".png ").expect("the image path first");
     let first = format!("{first}.png");
     let folder_name = r"/source\ \[review\]";
@@ -873,9 +873,9 @@ fn a_file_dragged_out_of_a_devenv_pane_reaches_a_folder_and_a_pane_on_this_machi
     })));
     let typed = until_some("the copy's path to be typed", || {
         assert_eq!(*NOT_DROPPED.lock().unwrap(), "");
-        std::fs::read_to_string(&heard).ok().filter(|text| text.ends_with(r"/a\ b.txt"))
+        std::fs::read_to_string(&heard).ok().filter(|text| text.ends_with(r"/a\ b.txt "))
     });
-    let copy = PathBuf::from(typed.replace('\\', ""));
+    let copy = PathBuf::from(typed.trim_end().replace('\\', ""));
     let drops = zeno_daemon_proto::install::drops_directory(
         &zeno_daemon_proto::install::socket_path(&home),
     );

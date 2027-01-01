@@ -176,7 +176,8 @@ Sections 6 and 7 have a type on a shell and one on a page.
 **`args` declares what the pane is made with**, by the rules of a method's arguments. They are checked
 before the pane exists, so `zeno pane new --type review.queue rpeo=.` is refused with the list of
 arguments. On the command line a `file` is a path from the caller's directory, or `devenv:/path` as in
-`zeno cp`.
+`zeno cp`. The command asks the daemon what the type declares, turns such a word into the file it names,
+and sends that.
 
 ### 4.1 Fields
 
@@ -197,7 +198,7 @@ again.
 
 ### 4.2 Handlers
 
-A handler is any function of the type's that Zeno calls to do something: `open`, `drop`, a key's
+A handler is any function of the type's that Zeno calls to do something: `open`, `resized`, `drop`, a key's
 function, an input's `submit` and `cancel`, a listener, a timer's function, and `on_exit` and
 `on_lines`. Each stretch of a load, a task or a method between two waits is one too (4.3). A state runs
 one handler at a time.
@@ -221,6 +222,15 @@ on `web` has only step 1, and no `draw`.
 `scratch` and the contents of lists go back to what they were, and none of its events, calls, documents
 or new panes are sent. A table inside `scratch` that it changed in place and a process it started are not
 undone.
+
+**A type whose `open` fails stops at once**, and its pane says why until the code starts again. Its fields
+may be half set, and any other handler would save them so. A `changed` that fails counts against itself and
+not against the handler that set the field.
+
+**`resized(view)` runs once `view.size` has a new value**, such as to load what a wider pane has room for.
+While a divider is dragged, a size that still waits is replaced by the next, so a type hears the last one and
+perhaps a few before it. It does not run for the size at `open`. A pane of rows is laid out again first
+(section 5.2), and what `resized` changes is drawn after it.
 
 ### 4.3 Work that waits
 
@@ -267,7 +277,7 @@ rest queue. In a plugin's `init.lua` they work as they do today.
 | `view:act("files.down")` | Runs a list's command, as a key would. |
 | `view:close()` | Closes the pane. |
 | `view.focus` | The id of the list or input that has the keys. It can be set, and is saved. When that piece is no longer drawn, the first list gets the keys. |
-| `view.pane`, `view.size`, `view.caller` | This pane's id, its columns and rows, and who called the method. |
+| `view.pane`, `view.size`, `view.caller` | This pane's id, its columns and rows, and the id of the pane that called the method. A new size runs `resized` (4.2). |
 
 Setting any other field on `view` is an error. In the spike the type's own functions shared a table
 with these, so `self:open("viewer")` called the type's own `open` and reset the pane with no error.
@@ -285,7 +295,9 @@ opening waits for it. `pane call` is a recorded verb, and a plugin gets 20 verbs
 again for each pane, which would have registered its listeners and timers twice. A type shares code
 with its plugin through `require`. It may call `zeno.on` in `open`, and `zeno.after`, `zeno.every`,
 `zeno.exec` and `zeno.spawn` in any handler, and all of them end with the pane. `zeno.action`,
-`zeno.command`, `zeno.schedule` and `zeno.watch` belong to `init.lua` and raise.
+`zeno.command`, `zeno.link_rule`, `zeno.group_defaults`, `zeno.schedule`, `zeno.watch` and
+`zeno.ui.overlay` belong to `init.lua` and raise, as does a post's `track_reply`, whose answer may come
+once the pane has closed. A pane's `zeno.emit` reaches `init.lua` and the plugin's other panes.
 
 ## 5. Rows
 
@@ -325,24 +337,30 @@ handler sets the field.
 | Option | The field |
 |---|---|
 | `selected` | The key of the selected item, or nil when there is none. Without this option the list scrolls and selects nothing. |
-| `filter` | The text that `/` edits. Rust searches the item's name or `text`. |
+| `filter` | The text that `/` edits. Rust searches the item's name or `text`. The list's last row shows the filter while it is edited or hides items, unless an input is bound to the same field. |
 | `top` | The key of the first item on screen. |
 | `follow` | A `bool`. While it is true the list stays at its end. Moving up makes it false, and going to the bottom makes it true. |
 
 - **While its source loads, a list leaves `selected` alone**, so a restart keeps the selection.
 - **If the item is not there once it has loaded**, because it was deleted or the filter hides it, the
   list selects the item that took its place, and sets the field.
-- `height` is a number of rows. Lists without one share what is left. `wrap = true` wraps long rows.
+- `height` is a number of rows. Lists without one share what is left. `wrap = true` wraps long rows,
+  which a list with `columns` cannot do.
 - **`columns` lines up the rows**, one span to a column:
   `{ { width = 6 }, { min = 20 }, { width = 12, drop = 1 } }`. A column has a `width` in cells or shares
   what is left. When one that shares would get less than its `min`, the columns with `drop` go, 1 first.
-  `align = "right"` and `cut = "start"`, for paths, do what they say.
+  `align = "right"` puts the text at the column's right edge. Text too long for its column loses its
+  end, or with `cut = "start"`, for paths, its beginning, and shows `…` there.
+- **No two items of a list have one key.** `:set` and `:append` refuse them, since a field could not say
+  which of the two is selected.
 - `source:get(key)` returns an item, and `source:items(from, count)` some of those the filter leaves, so
   a type needs no copy of its own.
 
 ### 5.2 How it reaches the screen
 
-The daemon turns rows into terminal output, and the app receives the same bytes as from any terminal.
+`crates/zeno-rows` keeps a pane's lists and inputs and puts its rows together. It is a value that the
+type's code owns, so a handler that fails is undone by putting back a copy. The daemon turns those rows into
+terminal output, and the app receives the same bytes as from any terminal.
 
 - It sends only the rows that differ from those on screen, inside synchronized-output marks, so a
   frame appears at once.
@@ -501,13 +519,19 @@ reaching the type. `zeno plugin check` warns when the default keymap hides one o
 ### 9.1 In a pane that holds rows
 
 **Every list answers to the same keys, with nothing written:** arrows, `j`, `k`, `g`, `G`, ⌃D, ⌃U, page
-up and down, and `/` to filter. Tab moves between lists and inputs. A type's own binding for a key
-replaces that. In `keys`, a value is a function, a command such as `"down"` for the list that has the
-keys, or one such as `"files.down"` for a list by name. The wheel goes to the list under the pointer,
-and a click gives a list the keys.
+up and down, and `/` to filter. Return leaves the filter as it is and gives the keys back to the list,
+and Esc clears it. Tab moves between lists and inputs. A type's own binding for a key replaces that. In
+`keys`, a value is a function, a command such as `"down"` for the list that has the keys, or one such as
+`"files.down"` for a list by name. The commands are `down`, `up`, `top`, `bottom`, `page_down`,
+`page_up`, `half_page_down` and `half_page_up`, and ⌃D and ⌃U are the last two. The wheel scrolls the
+list under the pointer, which keeps its selection while that is on screen. A click gives a list the keys
+and selects the item, and in an input it moves the cursor.
 
 **An input that has the keys takes text, the editing keys, Return and Esc.** A letter bound in `keys`
-then types itself. Every other key, Tab and ⌃ chords among them, goes to `keys` as usual.
+then types itself. Every other key, Tab and ⌃ chords among them, goes to `keys` as usual. The editing
+keys are those of a Mac's text fields: the arrows, Home and End, and Delete, with ⌥ for a word and ⌘ for
+the whole line. The ⌃ chords that a shell's line has, such as ⌃A, ⌃E, ⌃W and ⌃U, work where `keys` binds
+nothing to them.
 
 Text from an input method arrives as text once it is composed. The spike did not test this.
 
@@ -618,23 +642,24 @@ file and passing that alone is how `git` could run in a directory of the same na
 `zeno plugin check` warns about a `cwd` built from a file's `path`. A program still gets its other
 arguments as plain text, so a path among them has to be one on the machine it runs on.
 
-In a plugin's `init.lua`, a file on another machine is refused outside an action or a command that may
-wait. A listener would otherwise hold up its plugin on the network.
+In a plugin's `init.lua`, the file calls refuse a file on another machine. They do not wait there, so a
+listener would hold up its plugin on the network. `zeno.exec` and `zeno.spawn` take one, as they do in a pane.
 
 ### 11.1 How a call says it failed
 
-**A failed `exec` or file call returns `ok = false`, a `reason`, and an `error` fit to show.** `error` is
-set for a program that exits with an error too.
+**A failed `exec` or file call returns `ok = false` and an `error` fit to show, and a `reason` when it was
+Zeno that could not do it.** A program that ran and exits with an error has an `error` and no `reason`, since
+plugins read `reason` as "it did not start". One that ran out of time has `timed_out`.
 
 | `reason` | What happened |
 |---|---|
 | `unreachable` | It was never sent. |
 | `unknown` | It was sent and the link went. It may have run. |
-| `timeout` | It was ended part way. |
+| `timeout` | A file call took too long. Part of it may be done. |
 
 **Zeno never repeats a command or a write by itself.** Reads are safe to repeat, and it does so.
 
-**A method in which an `exec` or a write ended `unknown` or `timeout` ends its call `unknown`**, even when
+**A method in which an `exec` or a write ended `unknown` or ran out of time ends its call `unknown`**, even when
 it then calls `view:fail`. An agent that is told `refused` would ask again and post a comment twice.
 `view:fail(message, { nothing_happened = true })` says otherwise.
 
@@ -663,11 +688,15 @@ it then calls `view:fail`. An agent that is told `refused` would ask again and p
 - **A list keeps its rows and says "devenv is not connected".** It loads again when the machine is back. The
   pane's fields, selection included, stay as they were.
 - **A program started there belongs to one run of the pane's code.** When the link returns, the asking
-  daemon names what it still wants, and the far one ends the rest. A handoff of the pane's daemon then
-  leaves no old server beside the new one. A program that nobody claims for 60 s ends too.
+  daemon names what it still wants, and the far one ends the rest. After a handoff of the pane's daemon,
+  a new program starts there once those of the old daemon are gone, so an old server does not hold the port
+  of the new one. A program that nobody claims for 60 s ends too.
 - **When the far daemon hands over or restarts, `on_exit` is called with that reason**, so the type
   can start its program again.
-- A daemon that hands over stops its panes' code before it closes its links.
+- **No code hears of a loss that its own daemon's handoff caused.** The daemon holds every answer back from
+  the moment it closes its links. If the handoff succeeds, that code ends with the daemon. If it fails, the
+  daemon asks again for what was cut off and then gives the answers. A write or a `zeno.exec` that had begun
+  and was not done within a second is `unknown`, since it may have happened.
 
 **A pane opens on the machine its files are on**, unless the caller names one. That is still the better
 place: it needs no link to work, and it goes on while the Mac sleeps. Zeno sends plugins to every machine
@@ -908,7 +937,7 @@ canvases and conversations. Panes that are open during the upgrade stay open wit
   must give the same rows, fields and events.
 - **Order:** daemon tests can take a seed that chooses which state runs next, so a failure can be run
   again.
-- **For authors:** `zeno plugin test` opens a type at a given size, sends keys and calls, reads rows,
+- **For authors:** `zeno plugin test` opens a type at a given size, resizes it, sends keys and calls, reads rows,
   documents, fields and events, disconnects a machine, and presses other keys while a task waits. `zeno
   plugin check` finds an undeclared field, a field and an event with one name, a bad argument type, and
   `draw` on a type that holds no rows.

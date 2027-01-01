@@ -170,7 +170,7 @@ hold text a person typed, a path, or a name they gave to anything but a plugin o
 built-in plugins in its data directory's `plugins/`, which `./dev` copies from the repo's `plugins/` (`compaction`
 decides when an agent's context is compacted and when it is told to compact itself), and `zeno plugin list`, `status`, `logs`, `disable`, `enable` and
 `forget` ask it about them, and `zeno lua` runs Lua on one, once or as a plugin kept until its pane closes. A plugin's intents are carried out by the daemon that owns their pane, on this
-machine or another. The app pushes the user's `init.lua`, the `plugins/` beside `config.toml`, the installed packages'
+machine or another. The app pushes the user's `init.lua` and `panes/`, the `plugins/` beside `config.toml`, the installed packages'
 plugins and the `[plugins]` settings to every daemon it attaches, which keeps the last push under
 `<socket>.plugins/code/` (`docs/lua-plugins.md`, section 10.2). `zeno plugin check` and `zeno plugin test` run a
 plugin with no daemon. `zeno docs plugins` includes the Lua API reference for the running build.

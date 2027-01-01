@@ -1,20 +1,25 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use mlua::{Function, Lua, Table, Value};
+use mlua::{Function, Lua, MultiValue, Table, Value};
+use serde::Deserialize;
+use zeno_core::file_ref::FileRef;
 
+use crate::convert::{json_to_lua, lua_to_json};
+use crate::crew::Lane;
 use crate::host::{
-    DEFAULT_EXEC_CONCURRENCY, DEFAULT_EXEC_OUTPUT_BYTES, DEFAULT_EXEC_TIMEOUT, Exec, ExecResult,
-    IoFailure, MAX_EXEC_OUTPUT_BYTES, MAX_EXEC_STDIN_BYTES, MAX_EXEC_TIMEOUT,
+    DEFAULT_EXEC_CONCURRENCY, DEFAULT_EXEC_OUTPUT_BYTES, DEFAULT_EXEC_TIMEOUT, Exec, ExecId,
+    ExecResult, FileAnswer, FileCall, IoFailure, MAX_EXEC_OUTPUT_BYTES, MAX_EXEC_STDIN_BYTES,
+    MAX_EXEC_TIMEOUT, PANE_EXEC_CONCURRENCY, expand_home,
 };
+use crate::instance::Task;
 use crate::plugin::{Shared, located};
 use crate::prompt::MOST_WAITING;
 
-static LAST_EXEC: AtomicU64 = AtomicU64::new(0);
-
 const EXEC: &str = "zeno.exec";
+
+const FS: &str = "zeno.fs";
 
 pub(crate) struct ExecCallback {
     pub(crate) function: Function,
@@ -32,7 +37,11 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
                 None => lua.create_table()?,
             };
             let (timeout, concurrency) = exec_settings(shared.state().settings.for_pane(None));
-            let (exec, callback) = exec_of(argv, &opts, timeout, concurrency)?;
+            let (mut exec, callback) = exec_of(argv, &opts, timeout, concurrency)?;
+            exec.state_concurrency = shared.pane().map(|_| PANE_EXEC_CONCURRENCY);
+            if let Some(directory) = shared.taken_if_here(&mut exec.directory) {
+                exec.cwd = Some(directory.path);
+            }
             let waits = callback.is_none();
             let callback =
                 callback.map(|function| ExecCallback { function, at: crate::plugin::caller(lua) });
@@ -52,9 +61,12 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
                     suspending.thread == lua.current_thread().to_pointer().addr()
                 });
                 let Some(suspending) = suspending else {
-                    return Err(exec_error(
-                        "pass on_exit outside an action, command or link preview handler",
-                    ));
+                    return Err(exec_error(if shared.pane().is_some() {
+                        "it waits for the program, so call it in a load, a task or a method, or pass \
+                         on_exit"
+                    } else {
+                        "pass on_exit outside an action, command or link preview handler"
+                    }));
                 };
                 if !suspending.room {
                     return Err(exec_error(format!(
@@ -65,7 +77,14 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
             // A failed Lua allocation after submission could leave a child without an owner.
             let accepted = lua.create_table_with_capacity(0, 1)?;
             accepted.raw_set("ok", true)?;
-            let id = LAST_EXEC.fetch_add(1, Ordering::Relaxed) + 1;
+            let id = ExecId::next(shared.state_id());
+            if waits && shared.pane().is_some() {
+                if let Some(suspending) = &mut shared.state().suspending {
+                    suspending.exec = Some(id);
+                }
+                shared.send(move |shared| start_awaited(shared, id, exec))?;
+                return Ok((accepted, true));
+            }
             // Before the program starts: it can end before the call that starts it returns.
             shared.state().execs.insert(id, callback);
             if let Err(failure) = shared.env.host().exec(shared.identity(), id, exec) {
@@ -126,6 +145,18 @@ pub(crate) fn text_of(what: &str, value: &mlua::LuaString, field: &str) -> mlua:
     String::from_utf8(bytes.to_vec()).map_err(|_| io_error(what, format!("{field} must be UTF-8")))
 }
 
+/// Starts the program that a job of a pane waits for, or answers it with why it does not run.
+fn start_awaited(shared: &Arc<Shared>, id: ExecId, exec: Exec) {
+    shared.state().execs.insert(id, None);
+    match shared.env.host().exec(shared.identity(), id, exec) {
+        Ok(()) => shared.state().counters.exec_total += 1,
+        Err(failure) => {
+            let result = ExecResult { failure: Some(failure), ..ExecResult::default() };
+            shared.env.post(shared.state_id(), Lane::Call, Task::ExecFinished(id, result));
+        }
+    }
+}
+
 fn exec_settings(config: &crate::host::JsonMap) -> (Duration, usize) {
     let timeout = config
         .get("exec_timeout_ms")
@@ -160,12 +191,14 @@ fn exec_of(
     let mut exec = Exec {
         argv,
         cwd: None,
+        directory: None,
         env: BTreeMap::new(),
         stdin: Vec::new(),
         pattern: None,
         timeout,
         max_output_bytes: DEFAULT_EXEC_OUTPUT_BYTES,
         concurrency,
+        state_concurrency: None,
     };
     let mut callback = None;
     for pair in opts.pairs::<Value, Value>() {
@@ -176,7 +209,8 @@ fn exec_of(
         let key = key.to_str()?;
         match (&*key, value) {
             ("cwd", Value::String(value)) => exec.cwd = Some(text_of(EXEC, &value, "cwd")?),
-            ("cwd", _) => return Err(exec_error("cwd must be a string")),
+            ("cwd", Value::Table(value)) => exec.directory = Some(file_table(EXEC, value)?),
+            ("cwd", _) => return Err(exec_error("cwd must be a string or a file")),
             ("env", Value::Table(value)) => exec.env = env_of(EXEC, &value)?,
             ("env", _) => return Err(exec_error("env must be a table of strings")),
             ("stdin", Value::String(value)) if value.as_bytes().len() <= MAX_EXEC_STDIN_BYTES => {
@@ -256,6 +290,7 @@ pub(crate) fn exec_table(lua: &Lua, result: &ExecResult) -> mlua::Result<Table> 
     if let Some(failure) = &result.failure {
         set_failure(&table, failure)?;
     }
+    table.raw_set("error", result.error())?;
     Ok(table)
 }
 
@@ -272,8 +307,8 @@ pub(crate) fn register_fs(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua:
     let this = Arc::clone(shared);
     fs.raw_set(
         "read",
-        located(lua, move |lua, (path, opts): (Value, Option<Table>)| {
-            let path = file_path(path)?;
+        located(lua, move |lua, (file, opts): (Value, Option<Table>)| {
+            let file = file_of(&this, file)?;
             let mut max_bytes = MAX_FILE_BYTES;
             if let Some(opts) = opts {
                 for entry in opts.pairs::<Value, Value>() {
@@ -292,24 +327,15 @@ pub(crate) fn register_fs(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua:
                     }
                 }
             }
-            let result = this.env.host().read_file(&path, max_bytes);
-            match result {
-                Ok(bytes) => {
-                    let table = fs_ok(lua)?;
-                    table.raw_set("content", lua.create_string(&bytes)?)?;
-                    table.raw_set("bytes", bytes.len())?;
-                    Ok(table)
-                }
-                Err(failure) => failure_table(lua, &failure),
-            }
+            call_on_file(lua, &this, "zeno.fs.read", FileCall::Read { file, max_bytes })
         })?,
     )?;
 
     let this = Arc::clone(shared);
     fs.raw_set(
         "write",
-        located(lua, move |lua, (path, content, opts): (Value, Value, Option<Table>)| {
-            let path = file_path(path)?;
+        located(lua, move |lua, (file, content, opts): (Value, Value, Option<Table>)| {
+            let file = file_of(&this, file)?;
             let Value::String(content) = content else {
                 return Err(fs_error("content must be a string"));
             };
@@ -331,42 +357,160 @@ pub(crate) fn register_fs(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua:
                 }
             }
             if content.len() > MAX_FILE_BYTES {
-                return failure_table(lua, &IoFailure::new("too_large"));
+                return Ok(Value::Table(failure_table(lua, &IoFailure::new("too_large"))?));
             }
-            let table = fs_ok(lua)?;
-            table.raw_set("bytes", content.len())?;
-            let result = this.env.host().write_file(&path, &content, write);
-            match result {
-                Ok(()) => Ok(table),
-                Err(failure) => failure_table(lua, &failure),
-            }
+            let call = FileCall::Write { file, content: content.to_vec(), options: write };
+            call_on_file(lua, &this, "zeno.fs.write", call)
         })?,
     )?;
 
     let this = Arc::clone(shared);
     fs.raw_set(
         "stat",
+        located(lua, move |lua, file: Value| {
+            let file = file_of(&this, file)?;
+            call_on_file(lua, &this, "zeno.fs.stat", FileCall::Stat { file })
+        })?,
+    )?;
+    let this = Arc::clone(shared);
+    fs.raw_set(
+        "file",
         located(lua, move |lua, path: Value| {
-            let path = file_path(path)?;
-            let result = this.env.host().stat_file(&path);
-            match result {
-                Ok(stat) => {
-                    let table = fs_ok(lua)?;
-                    table.raw_set("exists", stat.is_some())?;
-                    if let Some(stat) = stat {
-                        table.raw_set("kind", stat.kind)?;
-                        table.raw_set("size_bytes", stat.size_bytes)?;
-                        table.raw_set("modified_at_ms", stat.modified_at_ms)?;
-                    }
-                    Ok(table)
-                }
-                Err(failure) => failure_table(lua, &failure),
+            let machine = this.world().machine.clone();
+            let path = expand_home(&file_path(path)?, &machine.home);
+            let Some(path) = normalized(&path) else {
+                return Err(fs_error("a file has an absolute path, or one that begins with `~/`"));
+            };
+            let (daemon, machine) = (machine.daemon, machine.name);
+            file_value(lua, &FileRef { daemon, machine, path, ..FileRef::default() })
+        })?,
+    )?;
+    fs.raw_set(
+        "parent",
+        located(lua, move |lua, file: Value| {
+            let Value::Table(file) = file else {
+                return Err(fs_error("parent takes a file, as `zeno.fs.file` gives"));
+            };
+            let file = file_table(FS, file)?;
+            if file.path == "/" {
+                return Ok(Value::Nil);
             }
+            let above = file.path.rsplit_once('/').map_or("", |(above, _)| above);
+            let path = if above.is_empty() { "/" } else { above }.to_string();
+            let FileRef { daemon, machine, .. } = file;
+            file_value(lua, &FileRef { daemon, machine, path, ..FileRef::default() })
         })?,
     )?;
     #[cfg(test)]
     lua.set_named_registry_value("reference.fs", fs.clone())?;
     raw.raw_set("fs", fs)
+}
+
+/// Makes a call on a file. A job of a pane waits for it, and so does a plugin's state, which has
+/// files of its own machine only.
+fn call_on_file(
+    lua: &Lua,
+    shared: &Arc<Shared>,
+    what: &str,
+    call: FileCall,
+) -> mlua::Result<Value> {
+    if shared.pane().is_some() {
+        let wait = shared.begin_wait(lua, what)?;
+        shared.send(move |shared| {
+            if let Some(pane) = shared.pane() {
+                pane.waits().add_file_call(wait, call);
+            }
+            shared.make_file_call();
+        })?;
+        return Ok(Value::Boolean(true));
+    }
+    let answer = if call.file().daemon == shared.world().machine.daemon {
+        call.make_here(shared.env.host())
+    } else {
+        Err(IoFailure {
+            reason: "not_supported",
+            error: Some(format!(
+                "init.lua reaches only files of this machine, not {}'s",
+                call.file().machine
+            )),
+        })
+    };
+    file_table_of(lua, answer).map(Value::Table)
+}
+
+pub(crate) fn file_answer(
+    lua: &Lua,
+    answer: Result<FileAnswer, IoFailure>,
+) -> mlua::Result<MultiValue> {
+    Ok(MultiValue::from_iter([Value::Table(file_table_of(lua, answer)?)]))
+}
+
+fn file_table_of(lua: &Lua, answer: Result<FileAnswer, IoFailure>) -> mlua::Result<Table> {
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(failure) => return failure_table(lua, &failure),
+    };
+    let table = lua.create_table()?;
+    table.raw_set("ok", true)?;
+    match answer {
+        FileAnswer::Read(content) => {
+            table.raw_set("bytes", content.len())?;
+            table.raw_set("content", lua.create_string(content)?)?;
+        }
+        FileAnswer::Written(bytes) => table.raw_set("bytes", bytes)?,
+        FileAnswer::Stat(stat) => {
+            table.raw_set("exists", stat.is_some())?;
+            if let Some(stat) = stat {
+                table.raw_set("kind", stat.kind)?;
+                table.raw_set("size_bytes", stat.size_bytes)?;
+                table.raw_set("modified_at_ms", stat.modified_at_ms)?;
+            }
+        }
+    }
+    Ok(table)
+}
+
+impl Shared {
+    /// Takes `directory` when it is on this machine.
+    pub(crate) fn taken_if_here(&self, directory: &mut Option<FileRef>) -> Option<FileRef> {
+        let here = &self.world().machine.daemon;
+        directory.take_if(|directory| directory.daemon == *here)
+    }
+}
+
+/// A path on this machine, or a file, which names its own.
+fn file_of(shared: &Shared, value: Value) -> mlua::Result<FileRef> {
+    if let Value::Table(file) = value {
+        return file_table(FS, file);
+    }
+    let path = file_path(value)?;
+    let machine = &shared.world().machine;
+    let (daemon, name) = (machine.daemon.clone(), machine.name.clone());
+    Ok(FileRef { daemon, machine: name, path, ..FileRef::default() })
+}
+
+pub(crate) fn file_table(what: &str, file: Table) -> mlua::Result<FileRef> {
+    let wrong = |why: String| io_error(what, format!("a file has a `daemon` and a `path`: {why}"));
+    let file =
+        lua_to_json(&Value::Table(file)).map_err(|held| wrong(format!("it holds {held}")))?;
+    FileRef::deserialize(file).map_err(|error| wrong(error.to_string()))
+}
+
+fn file_value(lua: &Lua, file: &FileRef) -> mlua::Result<Value> {
+    json_to_lua(lua, &serde_json::to_value(file).map_err(mlua::Error::external)?)
+}
+
+/// An absolute path without its `.` and `..`, which does not read the disk.
+fn normalized(path: &str) -> Option<String> {
+    let mut kept = Vec::new();
+    for part in path.strip_prefix('/')?.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => drop(kept.pop()),
+            part => kept.push(part),
+        }
+    }
+    Some(format!("/{}", kept.join("/")))
 }
 
 fn fs_error(message: impl std::fmt::Display) -> mlua::Error {
@@ -385,10 +529,4 @@ fn file_path(value: Value) -> mlua::Result<String> {
 fn option_name(value: Value) -> mlua::Result<String> {
     let Value::String(value) = value else { return Err(fs_error("option names must be strings")) };
     Ok(value.to_str()?.to_owned())
-}
-
-fn fs_ok(lua: &Lua) -> mlua::Result<Table> {
-    let table = lua.create_table()?;
-    table.raw_set("ok", true)?;
-    Ok(table)
 }

@@ -1,11 +1,15 @@
 //! The mirror is the core's picture of daemon truth, and everything above it renders from
 //! that picture. Cases and their reasoning live in corpus/conformance/mirror.json.
 
+use std::sync::Arc;
+
 use crate::support::backend::{
     read_closed, read_human_notice, read_pane, read_snapshot, read_tab, text,
 };
+use crate::support::input::RecordingSink;
 use conformance::{Conformance, fields};
 use serde_json::{Map, Value, json};
+use zeno_core::input::{Key, KeyAction, KeyEvent, Modifiers, PaneInput, PaneInputSettings};
 use zeno_core::mirror::backend::{CLOSED_PANES_KEPT, PaneId, Progress, ProgressState, TabId};
 use zeno_core::mirror::{BackendEvent, Change, Mirror, Restored};
 
@@ -359,4 +363,43 @@ fn a_queued_close_is_announced_without_changing_the_agents_state() {
             vec![Change::AgentDescribed(PaneId::new("p1"))]
         );
     }
+}
+
+#[test]
+fn the_keys_a_pane_is_typed_into_with_follow_what_its_daemon_says() {
+    let tabs = json!([{ "id": "t1", "root": "p1" }]);
+    let snapshot = |keys: &[&str]| {
+        let mut snapshot = read_snapshot(&json!({ "tabs": tabs, "panes": [] }));
+        snapshot.panes.push(declaring(keys));
+        snapshot
+    };
+    let mut mirror = Mirror::new();
+    mirror.bootstrap(snapshot(&["cmd+j"]));
+    let settings = PaneInputSettings::default();
+    let pane = PaneId::new("p1");
+    let sink = Arc::new(RecordingSink::default());
+    let input = PaneInput::new(pane.clone(), sink, &settings, Arc::default());
+    mirror.keep_type_keys(&pane, input.type_keys());
+    let takes = |key| {
+        let press = KeyEvent { modifiers: Modifiers::SUPER, ..KeyEvent::press(key) };
+        let taken = input.send_to_type(&press);
+        input.send_to_type(&KeyEvent { action: KeyAction::Release, ..press });
+        taken
+    };
+    assert!(takes(Key::KeyJ) && !takes(Key::KeyK), "as it was attached");
+
+    mirror.apply(BackendEvent::PaneChanged(declaring(&["cmd+k"])));
+    assert!(!takes(Key::KeyJ) && takes(Key::KeyK), "as its record changed");
+
+    mirror.bootstrap(snapshot(&["cmd+j"]));
+    assert!(takes(Key::KeyJ) && !takes(Key::KeyK), "as another daemon took over");
+
+    mirror.bootstrap(read_snapshot(&json!({ "tabs": [], "panes": [] })));
+    assert!(!takes(Key::KeyJ), "as the daemon has the pane no more");
+}
+
+fn declaring(keys: &[&str]) -> zeno_core::mirror::backend::Pane {
+    let mut pane = read_pane(&json!({ "id": "p1", "agentState": "idle" }));
+    pane.type_facts.keys = keys.iter().map(ToString::to_string).collect();
+    pane
 }

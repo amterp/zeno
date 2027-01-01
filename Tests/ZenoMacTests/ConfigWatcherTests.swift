@@ -239,3 +239,23 @@ func aLinkedConfigIsReadAgainOnceItsTargetComesBack(withItsDirectory: Bool) asyn
     calls.contents == "option_as_alt = \"right\"\n"
   }
 }
+
+@MainActor
+@Test(arguments: ["panes", "plugins/mine/panes"])
+func aPaneTypeIsReadAgainWhenItIsAddedAndWhenItIsSaved(in place: String) async throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  let panes = scratch.directory.appendingPathComponent(place, isDirectory: true)
+  try FileManager.default.createDirectory(at: panes, withIntermediateDirectories: true)
+  let calls = Reloads()
+  let watcher = calls.watch(scratch.config)
+  #expect(watcher.start())
+
+  let type = panes.appendingPathComponent("notes.lua")
+  try Data("return {}\n".utf8).write(to: type)
+  await until("a new type to be noticed") { calls.count >= 1 }
+
+  try scratch.writeInPlace("return { keys = {} }\n", to: type)
+  await until("a type saved in place to be noticed") { calls.count >= 2 }
+  watcher.stop()
+}

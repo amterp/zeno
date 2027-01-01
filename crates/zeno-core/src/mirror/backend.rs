@@ -169,6 +169,7 @@ pub struct Pane {
     pub decorations: Vec<PaneDecoration>,
     /// The names plugins marked it with, for their filters.
     pub tags: Vec<String>,
+    pub type_facts: crate::pane_type::TypeFacts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -473,6 +474,15 @@ impl Pane {
 
     pub fn require_grid(&self) -> Result<(), String> {
         if self.is_drawn_on_a_grid() { Ok(()) } else { self.require_terminal() }
+    }
+
+    /// Refuses a pane that has no agent state to wait for.
+    pub fn require_state(&self) -> Result<(), String> {
+        self.require_terminal().map_err(|why| {
+            let type_name = self.pane_type.as_ref().map(|held| held.name.as_str());
+            let address = self.callsign.as_deref().unwrap_or(self.id.as_str());
+            PaneType::no_state(type_name, why, address)
+        })
     }
 
     pub fn require_terminal(&self) -> Result<(), String> {

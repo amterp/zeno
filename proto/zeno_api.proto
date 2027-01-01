@@ -984,9 +984,69 @@ message PaneRequest {
     // NEEDS_WINDOW when no Zeno window is attached to draw the canvas, or UNKNOWN when the window
     // did not say.
     ScrollCanvas scroll_canvas = 26;
+    // "pane.restart_type", since 0.18: answered as "pane.rename" is.
+    RestartType restart_type = 40;
+    // "pane.describe", since 0.18: answered with PaneDescription.
+    DescribePane describe = 27;
+    // "pane.get", since 0.18: answered with PaneFields.
+    GetPaneFields get = 28;
+    // "pane.next_event", since 0.18: answered with PaneNews.
+    NextPaneEvent next_event = 29;
+    // "pane.call", since 0.18: answered with Returned once the method ends.
+    CallPane call = 30;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
+}
+
+// What the type of a pane declares, since 0.18. This and the two requests after it are answered for
+// a pane of any type, on this machine or a linked one. A pane whose type has no code, as a terminal's
+// has none, declares nothing.
+message DescribePane {
+  // The pane's id.
+  string pane = 1;
+  // The name of a type, to describe it with no pane, in place of `pane`. The daemon that is asked
+  // answers for the types it knows. INVALID when it knows none of that name.
+  optional string type = 2;
+}
+
+// The fields that a pane's type makes public, since 0.18.
+message GetPaneFields {
+  // The pane's id.
+  string pane = 1;
+  // Only this one. A name the type does not declare is refused INVALID.
+  optional string field = 2;
+}
+
+// The first event that a pane's type told of, or field that it changed, since 0.18. A program that
+// follows panes subscribes to TOPIC_PANES and hears of each as it happens.
+message NextPaneEvent {
+  // The pane's id.
+  string pane = 1;
+  // The name of an event or a field. Absent takes any.
+  optional string name = 2;
+  // A revision of the pane, from an answer or an event. What happened after it counts, however long
+  // ago. Absent counts from now.
+  optional string after = 3;
+  // How long to wait when nothing has happened, 60 seconds at most. The connection's later requests
+  // wait as long.
+  uint32 wait_ms = 4;
+}
+
+// Running a method that a pane's type declares, as `zeno pane call` does, since 0.18.
+message CallPane {
+  // The pane's id.
+  string pane = 1;
+  string method = 2;
+  // An object with the method's arguments by name.
+  Value args = 3;
+  // The pane the call is made from, if any.
+  string caller_pane = 4;
+  // How long to wait for the method to end, 60 seconds at most, which 0 means too. When it has not
+  // ended by then the answer is UNKNOWN with a `standing` of STARTED. The method goes on, and asking
+  // again under the same operation waits for its end or gives it.
+  uint32 wait_ms = 5;
+  Guards guards = 6;
 }
 
 // Naming a pane, as a plugin's `zeno.pane.rename` does, since 0.11. This and the four requests
@@ -1008,6 +1068,16 @@ message ColorPane {
   // A terminal hue (red, green, yellow, blue, magenta or cyan) or #rrggbb. Absent takes the
   // pane's color away. Anything else is refused INVALID.
   optional string color = 2;
+  Guards guards = 3;
+}
+
+// Starting what a pane's type runs again, as `zeno.pane.restart_type` does, since 0.18. The pane
+// keeps what it holds, and a shell its program. REFUSED, saying why, for a pane whose type has
+// nothing to start, or whose type no plugin provides.
+message RestartType {
+  string pane = 1;
+  // Forget what the type saved first, so that it starts from its arguments, as it first opened.
+  bool start_over = 2;
   Guards guards = 3;
 }
 
@@ -1680,9 +1750,86 @@ message Answer {
     Forwarded forwarded = 85;
     // Since 0.15. "forward.list".
     Forwards forwards = 86;
+    // Since 0.18. "pane.describe".
+    PaneDescription pane_description = 88;
+    // Since 0.18. "pane.get".
+    PaneFields pane_fields = 89;
+    // Since 0.18. "pane.next_event".
+    PaneNews pane_news = 90;
+    // Since 0.18. "pane.call".
+    Returned returned = 91;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;
+}
+
+// Since 0.18. What a pane's type declares.
+message PaneDescription {
+  string pane = 1;
+  // As `Pane.type` and `Pane.type_source` say.
+  string type = 2;
+  string type_source = 3;
+  PaneContent content = 4;
+  // What a pane of the type is made with.
+  repeated TypeParam args = 5;
+  repeated TypeParam fields = 6;
+  repeated TypeMethod methods = 7;
+  repeated TypeEventKind events = 8;
+  // The chords the type takes, as a keymap writes them.
+  repeated string keys = 9;
+  // Why the type's code does not run in the pane, when it should.
+  optional string problem = 10;
+}
+
+// An argument, a field, or one part of an event's value.
+message TypeParam {
+  string name = 1;
+  // string, int, number, bool, duration, time, pane, enum or file.
+  string type = 2;
+  // The words an enum may be.
+  repeated string values = 3;
+  bool required = 4;
+  Value default = 5;
+  // It holds a list of values of `type`.
+  bool list = 6;
+  string help = 7;
+}
+
+message TypeMethod {
+  string name = 1;
+  repeated TypeParam args = 2;
+}
+
+message TypeEventKind {
+  string name = 1;
+  repeated TypeParam fields = 2;
+}
+
+// Since 0.18. A pane's fields at one moment.
+message PaneFields {
+  // An object keyed by field name. One with no value is left out.
+  Value fields = 1;
+  // The pane's revision at that moment, for "pane.next_event" to go on from. Absent when the pane's
+  // type has no code.
+  optional string revision = 2;
+}
+
+// Since 0.18. What a method returned.
+message Returned {
+  Value result = 1;
+  // The pane's revision once the method had ended, for "pane.next_event" to go on from.
+  string revision = 2;
+}
+
+// Since 0.18. What a "pane.next_event" found.
+message PaneNews {
+  // The first thing that happened. Absent when nothing did in the time given.
+  PaneTypeEvent happened = 1;
+  // `after` is from before the pane's daemon started or older than the 256 events it keeps, so
+  // something may have happened that it no longer knows. Read the fields again.
+  bool missed = 2;
+  // The revision to ask after next.
+  string revision = 3;
 }
 
 // Since 0.15. The helpers a "pane.adopt" gave a new parent, by id.
@@ -1867,6 +2014,8 @@ message Event {
     PaneClosed pane_closed = 22;
     // Since 1.23. TOPIC_PANES, API 0.11.
     PaneForgotten pane_forgotten = 23;
+    // Since 1.32. TOPIC_PANES, API 0.18.
+    PaneTypeEvent pane_type_event = 24;
     // TOPIC_MESSAGES.
     GroupMade group_made = 30;
     GroupChanged group_changed = 31;
@@ -2031,6 +2180,25 @@ message PaneClosed {
 // Since 1.23. The pane can no longer be reopened on its daemon.
 message PaneForgotten {
   string pane = 1;
+}
+
+// Since 1.32. The type of a pane told of an event, or changed one of its fields.
+message PaneTypeEvent {
+  string pane = 1;
+  // An opaque word for the pane as it was once this had happened.
+  string revision = 2;
+  oneof what {
+    TypeEvent event = 3;
+    // The field of this name has a new value, or none.
+    string field = 4;
+  }
+}
+
+// An event that a pane's type declares.
+message TypeEvent {
+  string name = 1;
+  // An object with the event's own fields.
+  Value value = 2;
 }
 
 // ---------------------------------------------------------------------------------------------

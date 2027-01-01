@@ -300,6 +300,22 @@ copy between two SSH machines passes through it, since they may not reach each o
 number of files with the source's, and then moves the copy into place. The daemon holds back the last 64 KiB until the
 source has ended well, so a copy that was canceled or cut arrives short and the target discards it.
 
+**Linked daemons work on each other's files and run programs for each other** (`crates/zeno-daemon/src/work/`,
+Fencil: `linked-daemon-work`). They use one connection of its own kind between the two daemons, over the machine's second
+SSH connection, and over the panes' where there is no second. Whichever daemon has the links dials it when it is first
+needed, and either then opens streams on it, one for each call, program or list. Each stream may send only what the other
+end has said it has room for, so a program whose output nobody takes waits on its pipe rather than filling memory.
+
+- **What happened stays known when the connection is lost.** A daemon begins nothing before the whole request has
+  arrived. A call cut off before that is `unreachable`, and nothing happened. A write or a program cut off after it is
+  `unknown`, since it may have run, and is never repeated. A read is asked for again.
+- **A program that goes on outlives the connection.** Its output is numbered by the byte, so the next connection
+  continues where the last one stopped, and each daemon names the programs it still wants when it connects. The other
+  ends the rest at once, and all of them after 60 seconds with no connection. A replaced daemon's programs end with it.
+- **A list stays where its files are.** That daemon reads, sorts and filters, and sends the page that is shown. After a
+  lost connection the list is opened again and says whether its lines are still the same ones.
+- **Each daemon bounds what the other may have it do** at one time: calls, programs, lists and the memory they take.
+
 **Zeno's SSH clients leave the control path to the master.** Every ssh that runs a command over a master pins
 `ControlMaster=no` and `ControlPersist=no`, because under a personal config's `ControlMaster auto` a client that finds
 nothing answering its `-S` path becomes the master for it, with no forward, and `-O check` then calls a tunnel healthy
@@ -1180,9 +1196,21 @@ floats, and the agent list gives each a row under no tab.
 ## Input precedence
 
 A keystroke resolves in fixed order: first the Zeno keymap - if the chord is bound to an action, dispatch it and
-stop; otherwise it is reported, with full fidelity, toward the focused pane via the control plane. The wheel is the
-exception: it goes to the surface and to the daemon both (see data plane). The keymap is data in the config file, not
-code.
+stop; then the keys the focused pane's type declares; otherwise it is reported, with full fidelity, toward the focused
+pane via the control plane. The wheel is the exception: it goes to the surface and to the daemon both (see data
+plane). The keymap is data in the config file, not code.
+
+**The core compares a key with a type's keys, so a key nobody declared costs one lookup and no message.** The daemon
+puts the chords in the pane's record, and again when the type's code loads anew. A chord's letter is the key the
+person's layout marks with it, as Dvorak's `cmd+j` is where a US keyboard has `c`. A layout that types no such
+character, as Cyrillic does, falls back to the key's position. The shell asks before the input method sees the key,
+since `opt+e` would otherwise begin an accent, and asks nothing while text is being composed.
+
+A declared key is the type's from its press to its release, through repeats, a move of the keyboard and a reload. The
+daemon hands the chord to the type's code and nothing to the pane's program, also when that code has failed. A chord
+pressed while a handoff has the code stopped waits, and whichever daemon starts the code next hands it over. Only
+when no plugin provides the type does the pane declare no keys, and they reach the program again. `zeno pane send`, a
+paste, composed text and the line that wakes an agent are not keys a person pressed, and pass the type by.
 
 ### Clipboard images
 
@@ -1791,14 +1819,17 @@ and may add code (`docs/pane-types.md`). A shell has the type `terminal`, a docu
 that a person can open holds rows yet.
 
 The daemon owns a pane's arguments, saved fields and focus. The type's code runs on a thread of its
-own (`crates/zeno-daemon/src/pane_view.rs`). The daemon queues what happened for it: the pane opened,
-took a new size, or is closing. The code answers when it likes, with everything the pane should now
-hold, and nothing in the daemon waits for it. Each start of the code has a number, and the daemon
-drops what an earlier start sends, so code that never returns can be left behind.
+own (`crates/zeno-daemon/src/pane_view.rs`). The daemon queues what happened for it: the pane
+opened, took a new size, was sent a key its type declares, or is closing. The code answers when it
+likes, with everything the pane should now hold, and nothing in the daemon waits for it. Each start
+of the code has a number, and the daemon drops what an earlier start sends, so code that never
+returns can be left behind.
 
-When the code is missing or fails, the pane keeps its rows and its fields, and its bottom row says
-why. A pane remembers its type's source as well as its name. A type of the same name from another
-source does not run for it, since that code would not know the fields.
+When the code is missing or fails, the pane keeps its rows and its fields, and says why: on its
+bottom row when it holds rows, and in its header when it holds anything else. The code can put a
+notice of its own in the same place, which goes at the next key. A pane remembers its type's source
+as well as its name. A type of the same name from another source does not run for it, since that
+code would not know the fields.
 
 A pane that holds rows has libghostty's screen and a bridge, as a terminal does, and no PTY. The
 daemon draws the rows on the alternate screen, cuts each to the pane's width, and sends only those

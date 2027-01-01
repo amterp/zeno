@@ -130,8 +130,8 @@ from a pane's forward of that port.
 
 ## Drop files or folders on a pane
 
-Dropping files or folders from the Finder on a pane types their paths into it, separated by
-spaces and escaped as Ghostty escapes them. An SSH pane gets the copied paths. Each dropped item
+Dropping files or folders from the Finder on a pane types their paths into it, each followed
+by a space and escaped as Ghostty escapes them. An SSH pane gets the copied paths. Each dropped item
 keeps its name inside a new private directory under `daemon.drops/`, beside `daemon.sock`.
 
 An SSH drop copies at most 1 GiB of file contents across all items, over the connection that

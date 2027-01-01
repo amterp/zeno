@@ -17,6 +17,7 @@ use zeno_api as api;
 use zeno_api::connection::{self, HandshakeError};
 use zeno_api::json::message_json;
 
+use crate::plugins::printable;
 use crate::{Trouble, daemon};
 
 /// Bounded wait for handshake and the initial subscribe snapshot so a wedged daemon fails fast.
@@ -466,6 +467,13 @@ pub(crate) fn event_json(event: &api::Event) -> Option<Value> {
             "reason": closed.reason,
             "by": closed.by,
         })),
+        api::event::Event::PaneTypeEvent(told) => Some(json!({
+            "type": "pane_type_event",
+            "epoch": event.epoch,
+            "number": event.number,
+            "source": source,
+            "event": message_json("zeno.api.PaneTypeEvent", told),
+        })),
         api::event::Event::SourceChanged(changed) => Some(json!({
             "type": "source_changed",
             "epoch": event.epoch,
@@ -553,6 +561,14 @@ fn event_text(event: &api::Event) -> Option<String> {
         }
         api::event::Event::PaneClosed(closed) => {
             Some(format!("{}  pane_closed  {}", event.number, closed.pane))
+        }
+        api::event::Event::PaneTypeEvent(told) => {
+            use api::pane_type_event::What;
+            let what = match told.what.as_ref()? {
+                What::Event(event) => format!("event  {}", printable(&event.name)),
+                What::Field(field) => format!("field  {}", printable(field)),
+            };
+            Some(format!("{}  pane_type_event  {}  {what}", event.number, told.pane))
         }
         api::event::Event::SourceChanged(changed) => {
             let status = changed.status.as_ref()?;
@@ -715,6 +731,19 @@ mod tests {
         pane.set_display_state_source(api::StateSource::Osc7501);
         pane.set_adapter(api::Adapter::Reporting);
         pane
+    }
+
+    #[test]
+    fn no_control_character_of_a_pane_type_reaches_the_terminal() {
+        use api::pane_type_event::What;
+        let acts = "a\u{1b}[2J\u{9b}2J";
+        let event = api::TypeEvent { name: acts.into(), value: None };
+        for what in [What::Event(event), What::Field(acts.into())] {
+            let told = api::PaneTypeEvent { what: Some(what), ..Default::default() };
+            let event = api::event::Event::PaneTypeEvent(told);
+            let said = event_text(&api::Event { event: Some(event), ..Default::default() });
+            assert!(!said.unwrap().contains(char::is_control));
+        }
     }
 
     #[test]

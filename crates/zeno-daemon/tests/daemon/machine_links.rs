@@ -29,7 +29,15 @@ impl Ssh {
 
     /// [`Ssh::start`], with more in the near daemon's environment.
     pub(crate) fn start_with(near_environment: &[(&str, &str)]) -> Ssh {
-        let far = Daemon::start_built();
+        Ssh::start_between(near_environment, &[])
+    }
+
+    /// [`Ssh::start`], with more in the environment of each daemon.
+    pub(crate) fn start_between(
+        near_environment: &[(&str, &str)],
+        far_environment: &[(&str, &str)],
+    ) -> Ssh {
+        let far = Daemon::start_with(built_daemon(), far_environment);
         let ssh = far.root().join("ssh");
         std::os::unix::fs::symlink(
             concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ssh-link"),

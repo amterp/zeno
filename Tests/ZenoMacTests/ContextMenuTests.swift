@@ -493,6 +493,32 @@ struct ContextMenuTests {
     #expect(sent.isEmpty, "a menu pick restarted an agent without asking")
   }
 
+  @Test("a pane whose type runs code offers to restart it, and each item names that pane")
+  func aTypeThatRunsCodeCanBeRestarted() async {
+    let core = recorder()
+    let menus: [(Bool) -> NSMenu] = [
+      {
+        ContextMenus.pane(
+          laptopPane, surface: nil, machines: [], typeRestarts: $0, rename: { _ in })
+      },
+      { ContextMenus.agentRow(laptopPane, typeRestarts: $0, rename: { _ in }) },
+    ]
+    for menu in menus {
+      #expect(item("Restart Pane Type", in: menu(false)) == nil)
+      #expect(item("Start Pane Type Over", in: menu(false)) == nil)
+      choose("Restart Pane Type", in: menu(true))
+      choose("Start Pane Type Over", in: menu(true))
+    }
+    await settled()
+
+    let sent = core.sent(since: 0) {
+      if case .runAction = $0.payload { true } else { false }
+    }.map(\.runAction)
+    let asked = ["core.restart_pane_type", "core.start_pane_type_over"]
+    #expect(sent.map(\.action) == asked + asked)
+    #expect(sent.allSatisfy { $0.daemonID == laptopPane.daemon && $0.pane == laptopPane.pane })
+  }
+
   @Test("Compact Agent compacts the pane that was right-clicked, keeping nothing in particular")
   func compactNamesItsPane() async {
     let recorder = recorder()

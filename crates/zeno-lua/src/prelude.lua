@@ -27,6 +27,28 @@ end
 pcall = function(f, ...) return passed(pcall_(f, ...)) end
 xpcall = function(f, handler, ...) return passed(xpcall_(f, handler, ...)) end
 
+-- Ends the handler's stretch until Zeno has what it waits for.
+local wait_ = yield_
+if raw.view then
+  -- An answer that is an error is raised where it was waited for.
+  wait_ = function() return raw.view.answer(yield_()) end
+
+  -- What Zeno cannot answer at once is waited for: `true` in place of an answer says so.
+  local function waiting(calls, names)
+    for _, name in ipairs_(names) do
+      local ask = calls[name]
+      calls[name] = function(...)
+        local answer, reason = ask(...)
+        if answer == true then return wait_() end
+        return answer, reason
+      end
+    end
+  end
+  waiting(raw, { "forwards", "history", "read_canvas", "read_pane", "screenshot_canvas",
+    "screenshot_window", "scroll_canvas" })
+  waiting(raw.fs, { "read", "stat", "write" })
+end
+
 -- Lua gives each coroutine its own hook, so one made by Lua itself would run uncounted.
 -- `raw.thread` makes it with the instruction hook installed.
 coroutine.create = function(f)
@@ -50,17 +72,18 @@ string.dump = nil
 print = raw.print
 require = raw.require
 
-local function readonly(value, what)
+-- `hint` says what to do instead.
+local function readonly(value, what, hint)
   if type_(value) ~= "table" then return value end
   return setmetatable_({}, {
     [readonly_source] = value,
-    __index = function(_, key) return readonly(value[key], what) end,
-    __newindex = function() error_(what .. " is read-only", 2) end,
+    __index = function(_, key) return readonly(value[key], what, hint) end,
+    __newindex = function() error_(what .. " is read-only" .. (hint or ""), 2) end,
     __len = function() return #value end,
     __pairs = function()
       return function(_, key)
         local following, held = next_(value, key)
-        return following, readonly(held, what)
+        return following, readonly(held, what, hint)
       end
     end,
     __metatable = false,
@@ -138,8 +161,18 @@ end
 -- Calls a verb. One called with `await` in flight suspends the handler here, and the runtime
 -- resumes it with the intent as it ended.
 local function call(name, pane, opts)
-  local intent, waits = raw.call(name, pane, opts)
-  if waits then return yield_() end
+  local intent, waits, later = raw.call(name, pane, opts)
+  if waits then return wait_() end
+  if later then
+    return setmetatable_(intent, {
+      __index = function(_, key)
+        error_("a call in a pane goes out once the handler has ended, so its `" .. tostring(key)
+          .. "` is not known here: pass `await = true` in a load, a task or a method, or listen for "
+          .. "`intent.ended`", 2)
+      end,
+      __metatable = false,
+    })
+  end
   return intent
 end
 
@@ -268,11 +301,31 @@ local pane_verbs = setmetatable_({
   hide = function(reference, opts) return on_pane("hide", reference, opts) end,
   show = function(reference, opts) return on_pane("show", reference, opts) end,
   restart = function(reference, opts) return on_pane("restart", reference, opts) end,
+  restart_type = function(reference, opts) return on_pane("restart_type", reference, opts) end,
   send = function(reference, opts) return on_pane("send", reference, opts) end,
+  call = function(reference, method, args, opts)
+    return on_pane("call", reference, opts, function(given)
+      given.method = method
+      given.args = args
+    end)
+  end,
   read = function(reference, opts)
     local read, reason = raw.read_pane(pane_id(reference, "zeno.pane.read"), opts)
     if read == nil then return nil, reason end
     return readonly(read, "a pane read")
+  end,
+  call_latest = function(reference, method, args)
+    return raw.call_latest(pane_id(reference, "zeno.pane.call_latest"), method, args)
+  end,
+  describe = function(reference)
+    local described, reason = raw.describe_pane(pane_id(reference, "zeno.pane.describe"))
+    if described == nil then return nil, reason end
+    return readonly(described, "a pane's description")
+  end,
+  get = function(reference, field)
+    local held, reason = raw.pane_fields(pane_id(reference, "zeno.pane.get"), field)
+    if held == nil then return nil, reason end
+    return readonly(held, "a pane's fields")
   end,
   new = function(opts)
     opts = copied(opts, "zeno.pane.new")
@@ -735,12 +788,12 @@ zeno = setmetatable_({
   json = readonly(raw.json, "zeno.json"),
   exec = function(argv, opts)
     local result, waits = raw.exec(argv, opts)
-    if waits then return yield_() end
+    if waits then return wait_() end
     return result
   end,
   spawn = function(argv, opts)
     local handle, err, waits = raw.spawn(argv, opts)
-    if waits then return yield_() end
+    if waits then return wait_() end
     return handle, err
   end,
   proc = readonly(raw.proc, "zeno.proc"),
@@ -794,16 +847,17 @@ ui = {
   -- it. The handler's thread is resumed by the runtime, so the yield is the unwrapped one.
   pick = function(opts)
     raw.prompt("pick", copied(opts, "ui.pick"))
-    return yield_()
+    return wait_()
   end,
   input = function(opts)
     raw.prompt("input", copied(opts, "ui.input"))
-    return yield_()
+    return wait_()
   end,
   confirm = function(opts)
     raw.prompt("confirm", copied(opts, "ui.confirm"))
-    return yield_()
+    return wait_()
   end,
 }
 
-return pane_methods, live
+-- The last one is what `pane_view.lua` is built with.
+return pane_methods, live, { readonly = readonly, call = call }

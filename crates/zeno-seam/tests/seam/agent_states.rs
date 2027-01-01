@@ -692,7 +692,7 @@ fn finished_unseen(open: &Open) -> bool {
 }
 
 /// Opens a watch, and hands back the connection its answers arrive on.
-fn watching(socket: &std::path::Path, asked: WatchPanes) -> UnixStream {
+pub(crate) fn watching(socket: &std::path::Path, asked: WatchPanes) -> UnixStream {
     let mut stream = UnixStream::connect(socket)
         .unwrap_or_else(|error| panic!("nothing is listening on {}: {error}", socket.display()));
     // The harness's own deadline, because every frame here is waiting on a condition the test
@@ -703,7 +703,7 @@ fn watching(socket: &std::path::Path, asked: WatchPanes) -> UnixStream {
     stream
 }
 
-fn frame(stream: &mut UnixStream) -> Response {
+pub(crate) fn frame(stream: &mut UnixStream) -> Response {
     let bytes = read_frame(stream, LARGEST_MESSAGE)
         .unwrap_or_else(|detail| panic!("the watch sent nothing more: {detail}"));
     Response::decode(bytes.as_slice()).expect("a watch answers with responses this build knows")

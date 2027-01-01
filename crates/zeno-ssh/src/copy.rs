@@ -295,7 +295,8 @@ fn last_words(said: &str) -> Option<&str> {
 /// What both ends' scripts begin with. macOS's own `tar` is named because another one may not
 /// know its options, and without them it writes a file's extended attributes as a second file
 /// called `._name`, and a file with holes in a form only some can read. It also needs a UTF-8
-/// locale to read a name that is not ASCII.
+/// locale to read a name that is not ASCII. GNU `tar` takes a backslash in a name it is given for an
+/// escape unless told otherwise.
 ///
 /// Every `cd` is `cd -P`. Without it the shell takes `link/..` for the folder the link is in, where
 /// every other program goes to the one above what the link points at.
@@ -306,6 +307,8 @@ if [ "$(uname)" = Darwin ]; then
   tar() { /usr/bin/tar "$@"; }
   export COPYFILE_DISABLE=1 LC_ALL=en_US.UTF-8
   pack='--no-mac-metadata --no-xattrs --no-acls --no-fflags --no-read-sparse'
+else
+  case "$(tar --version 2>/dev/null)" in *GNU*) pack=--no-unquote ;; esac
 fi
 tree() {
   ( cd -P -- "$1" || exit 1
@@ -513,6 +516,9 @@ fn packing(path: &str, measured: Measured) -> Result<String, Failure> {
     })
 }
 
+/// A signal can come at any time, also when the script has just begun to clean up. So the folder is
+/// made while signals are ignored, and a signal cleans up by itself rather than only ending the
+/// script: a shell that is ended within what it does at its end does no more of it.
 fn unpacking(
     directory: &str,
     name: &str,
@@ -537,11 +543,16 @@ stem={stem}
 extension={extension}
 mode=$(printf %o \"$((0{mode:o} & ~0$(umask)))\")
 item=
+clean() {{
+  trap '' HUP INT TERM PIPE
+  find \"$staged\" -type d -exec chmod u+rwx {{}} \\; 2>/dev/null
+  rm -rf -- \"$staged\"
+}}
 [ -d \"$directory\" ] || fail \"there is no folder $directory\"
+trap '' HUP INT TERM PIPE
 mkdir -m 700 -- \"$staged\" || exit 1
-trap 'trap \"\" HUP INT TERM PIPE
-  find \"$staged\" -type d -exec chmod u+rwx {{}} \\; 2>/dev/null; rm -rf -- \"$staged\"' EXIT
-trap 'exit 1' HUP INT TERM PIPE
+trap clean EXIT
+trap 'clean; exit 1' HUP INT TERM PIPE
 mkdir \"$staged/in\" \"$staged/out\" || exit 1
 ( cd -P -- \"$staged/in\" && tar -x {touch} -o -f - ) || exit 1
 cat > /dev/null

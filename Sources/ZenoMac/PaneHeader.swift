@@ -188,6 +188,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   var shownPluginStatus: String? {
     pluginStatus.superview == nil || pluginStatus.isHidden ? nil : pluginStatus.stringValue
   }
+  var pluginStatusColor: NSColor? { pluginStatus.textColor }
   var shownProgress: Double? { progress?.percent }
   var showsProgressFailure: Bool { progress?.failed == true }
   var progressFrames: (track: CGRect, bar: CGRect)? {
@@ -403,8 +404,12 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       self.layer?.insertSublayer(layer, at: UInt32(index))
     }
 
-    icon.show(state: row.state)
-    layer?.addSublayer(icon)
+    // A pane of rows runs no agent. Its line in the list says its title, which is the name here.
+    let hasState = !row.state.isEmpty
+    if hasState {
+      icon.show(state: row.state)
+      layer?.addSublayer(icon)
+    }
 
     if showChip(
       for: row, on: fill,
@@ -451,14 +456,26 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       layer?.addSublayer(progressTrack)
       layer?.addSublayer(progressBar)
     }
-    if let status = row.agent?.pluginStatus {
+    if let notice = row.typeNotice {
+      pluginStatus.stringValue = notice.text.replacingOccurrences(of: "\n", with: " ")
+      pluginStatus.alignment = .left
+      var color = palette.text
+      if notice.isFault {
+        effectiveAppearance.performAsCurrentDrawingAppearance { color = RGB(NSColor.systemRed) }
+      }
+      pluginStatus.textColor =
+        color.pushed(
+          toward: palette.text, until: ChromePalette.minimumContrast, on: [fill]
+        ).color
+      addSubview(pluginStatus)
+    } else if let status = row.agent?.pluginStatus {
       pluginStatus.stringValue = status.text
       pluginStatus.alignment = status.hasProgressPercent ? .right : .left
       pluginStatus.textColor = status.legibleColor(
         palette.dimText.color, on: fill, chrome: chrome)
       addSubview(pluginStatus)
     }
-    if !row.stateLine.isEmpty {
+    if hasState, !row.stateLine.isEmpty {
       let loud = row.tier == .asks || row.tier == .look
       let foreground = (loud ? palette.stateText[row.state] : nil) ?? palette.dimText
       let wordColor = foreground.pushed(
@@ -582,7 +599,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       x: left, y: ((bounds.height - StateIcon.size) / 2).rounded(), width: StateIcon.size,
       height: StateIcon.size)
     canvasIcon.frame = icon.frame
-    left += StateIcon.size + 7
+    if shownIcon != nil { left += StateIcon.size + 7 }
 
     var right = bounds.width - Self.padding + 2
     let buttonY = ((bounds.height - Self.buttonHeight) / 2).rounded()
@@ -632,8 +649,9 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     // its text stays put as the number moves. A text-only status takes only the width it needs.
     let hasStatus = pluginStatus.superview != nil
     let statusCarriesProgress =
-      hasStatus && shown?.agent?.pluginStatus?.hasProgressPercent == true
-    let statusBudget = share(of: 0.35)
+      hasStatus && shown?.typeNotice == nil
+      && shown?.agent?.pluginStatus?.hasProgressPercent == true
+    let statusBudget = share(of: shown?.typeNotice == nil ? 0.35 : 0.6)
     let fitting = ceil(pluginStatus.fittingSize.width)
     let textOnlyWidth = min(fitting, statusBudget)
     if hasStatus {

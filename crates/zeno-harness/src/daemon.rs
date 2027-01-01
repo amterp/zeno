@@ -36,6 +36,23 @@ pub const FIRST_ANSWER_BUDGET: Duration = Duration::from_millis(25);
 /// harness directories from, as an installed daemon does from the ones beside it.
 pub const EXTRAS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../extras");
 
+/// The daemon's variable that gives it types made for tests (`zeno-daemon`'s `test_type.rs`). A
+/// daemon started by a test that has it too gets the test's.
+pub const TEST_TYPES: &str = "ZENO_DAEMON_TEST_TYPES";
+
+/// Given as [`TEST_TYPES`], makes every shell one of this type, which a plugin beside the built-in
+/// ones has: the built-in terminal over again, written as a person would write it.
+pub const LUA_TERMINAL: &str = "copy.terminal";
+
+const LUA_TERMINAL_PLUGIN: (&str, &[(&str, &str)]) = (
+    "copy",
+    &[
+        ("plugin.toml", "name = \"copy\"\nversion = \"1.0.0\"\napi = \"0.14\"\n"),
+        ("init.lua", ""),
+        ("panes/terminal.lua", "return { content = 'shell', open = function() end }\n"),
+    ],
+);
+
 /// What every daemon here gives its shells, the terminfo entry and the shell integration, and
 /// its built-in plugins: the directory `./dev` assembles in this checkout. Reached through
 /// [`daemon_data`], which checks the plugins in it.
@@ -43,6 +60,19 @@ const STAGED_DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../deps/zeno-
 
 /// The built-in plugins as this checkout has them, which `./dev` copies into [`STAGED_DATA`].
 const REPO_PLUGINS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins");
+
+/// Links what is in `from` into `to`, all but `except`.
+fn link_entries(from: &Path, to: &Path, except: &str) {
+    let entries = std::fs::read_dir(from).unwrap_or_else(|error| {
+        panic!("{} could not be read: {error}. Run ./dev -b, which assembles it.", from.display())
+    });
+    for entry in entries.map(|entry| entry.expect("the data directory lists")) {
+        if entry.file_name() != except {
+            std::os::unix::fs::symlink(entry.path(), to.join(entry.file_name()))
+                .expect("the test root is writable");
+        }
+    }
+}
 
 /// The data directory `./dev` assembled, once its built-in plugins are known to be this
 /// checkout's.
@@ -382,26 +412,29 @@ impl Daemon {
         prepare_home: &dyn Fn(&Path),
     ) -> Daemon {
         let mut daemon = Daemon::prepare(binary, environment, &[], prepare_home);
-        daemon.data = daemon.root.join("data");
-        std::fs::create_dir_all(&daemon.data).expect("the test root is writable");
-        for entry in std::fs::read_dir(STAGED_DATA).unwrap_or_else(|error| {
-            panic!("{STAGED_DATA} could not be read: {error}. Run ./dev -b, which assembles it.")
-        }) {
-            let entry = entry.expect("the data directory lists");
-            std::os::unix::fs::symlink(entry.path(), daemon.data.join(entry.file_name()))
-                .expect("the test root is writable");
-        }
-        let _ = std::fs::remove_file(daemon.data.join("plugins"));
-        for (name, files) in plugins {
+        daemon.with_own_data(plugins);
+        daemon.spawn_and_wait(None);
+        daemon
+    }
+
+    /// Gives the daemon a data directory of its own, whose built-in plugins are `plugins`.
+    fn with_own_data(&mut self, plugins: &[(&str, &[(&str, &str)])]) {
+        self.data = self.root.join("data");
+        std::fs::create_dir_all(self.data.join("plugins")).expect("the test root is writable");
+        link_entries(Path::new(STAGED_DATA), &self.data, "plugins");
+        let copy = self.has_lua_terminal().then_some(&LUA_TERMINAL_PLUGIN);
+        for (name, files) in plugins.iter().chain(copy) {
             for (path, text) in *files {
-                let file = daemon.data.join("plugins").join(name).join(path);
+                let file = self.data.join("plugins").join(name).join(path);
                 std::fs::create_dir_all(file.parent().expect("a file is in a directory"))
                     .expect("the test root is writable");
                 std::fs::write(&file, text).expect("a plugin's file is written");
             }
         }
-        daemon.spawn_and_wait(None);
-        daemon
+    }
+
+    fn has_lua_terminal(&self) -> bool {
+        self.environment.iter().any(|(name, value)| name == TEST_TYPES && value == LUA_TERMINAL)
     }
 
     /// The daemon at `binary`, charged by macOS to the app bundle it is in, as Launch Services
@@ -428,6 +461,11 @@ impl Daemon {
     ) -> Daemon {
         let mut daemon = Daemon::prepare(binary, environment, arguments, prepare_home);
         daemon.data = PathBuf::from(daemon_data());
+        if daemon.has_lua_terminal() {
+            daemon.with_own_data(&[]);
+            let builtin = Path::new(daemon_data()).join("plugins");
+            link_entries(&builtin, &daemon.data.join("plugins"), "");
+        }
         daemon.spawn_and_wait(held);
         daemon
     }
@@ -458,6 +496,11 @@ impl Daemon {
             .iter()
             .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
             .collect();
+        if let Ok(types) = std::env::var(TEST_TYPES)
+            && !environment.iter().any(|(name, _)| name == TEST_TYPES)
+        {
+            environment.push((TEST_TYPES.to_string(), types));
+        }
         let clock =
             environment.iter_mut().find(|(name, _)| name == TEST_CLOCK).map(|(_, value)| {
                 let clock = Clock::start(&root);
@@ -786,13 +829,25 @@ impl Daemon {
         self.replacing.lock().expect("no test panics holding this").push(Arc::clone(&answered));
         let answering = Arc::clone(&answered);
         let thread = std::thread::spawn(move || {
-            let id = control.send(Service::Session(proto::SessionRequest {
+            let service = Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::Replace(replace)),
-            }));
+            });
+            let mut id = control.send(service.clone());
+            let asked = Instant::now();
             // A daemon killed mid-handoff hangs up rather than answering, which a test of that
             // expects.
             loop {
                 match control.next_message(PATIENCE) {
+                    // A daemon that has only just taken over hears that the last one has gone a
+                    // moment after that one's process ends.
+                    Some(proto::control_message::Message::Answer(answer))
+                        if answer.id == id
+                            && answer.reason.contains("ask again in a moment")
+                            && asked.elapsed() < PATIENCE =>
+                    {
+                        std::thread::sleep(Duration::from_millis(20));
+                        id = control.send(service.clone());
+                    }
                     Some(proto::control_message::Message::Answer(answer)) if answer.id == id => {
                         return answering.get_or_init(|| answer).clone();
                     }

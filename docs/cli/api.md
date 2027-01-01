@@ -526,6 +526,14 @@ ended. An agent that was ended but whose session could not be resumed is answere
 REFUSED would say nothing happened: the reason says what was done and gives the line that resumes
 the session.
 
+### pane.restart_type
+
+Since 0.18. Starts what a pane's type runs again, as `zeno pane restart-type` does. The pane keeps
+what it holds, and a shell its program. The type gets back the fields it saved, unless `start_over`
+is set, which forgets them first. It takes `guards` and an operation, and is answered when it ends,
+as `pane.rename` is: DONE, or REFUSED, saying why, for a pane whose type runs no code or is provided
+by no plugin.
+
 ### pane.new_canvas
 
 Since 0.6. Opens a Markdown, HTML, or image document in a canvas pane. Give it an operation id and
@@ -601,6 +609,65 @@ window does not say within 10 seconds what it did, the answer is UNKNOWN, since 
 moved. A request naming a pane on another machine is carried to the daemon running it. Welcome
 advertises `pane.navigate_canvas`.
 
+### pane.describe
+
+Since 0.18, says what the type of a pane declares, for a pane on this machine or a linked one: the
+arguments one is made with, and the fields, methods, events and keys it has. A pane whose type has no
+code, such as a terminal, declares none, and the answer's lists are empty. `problem` says why a
+type's code does not run in the pane, when it should. A linked daemon too old to say is refused
+`UNSUPPORTED`.
+
+With `type` in place of `pane`, it describes a type by its name with no pane of it, from the types the
+daemon that is asked knows. A name it does not know is refused `INVALID`. An argument of the type
+`file` is an object with the machine's identity as `daemon`, its name as `machine` and an absolute
+`path`. `zeno pane call` and `zeno pane new --type` make one of what is typed; other clients send it.
+
+### pane.get
+
+Since 0.18, reads the fields a pane's type makes public, all of them or the one that `field` names. A
+field with no value is left out, and a name the type does not have is refused `INVALID` with those it
+has. `revision` is the pane's at that moment, and is absent for a pane whose type has no code.
+
+### pane.call
+
+Since 0.18, runs a method that the pane's type declares and answers with what it returned, in
+`returned`, together with the pane's `revision` once it had ended. `args` is an object with the
+arguments by name, at most 64 KiB as JSON. A string in it is read as a person's typing is, so `"2"`
+will do for a number. A wrong argument is refused `INVALID` with what the method takes.
+
+A request waits for the method for `wait_ms`, 60 seconds at most, which 0 means too. When the method
+has not ended by then, the answer is UNKNOWN with a `standing` of STARTED, and the method goes on. Ask
+again under the same operation to wait for it further. That gives the first call's result and does
+not run the method again. `api.cancel` asks the method to end early, and the method says how it ended.
+
+A call that did not return has a `standing` whose `ending` gives the reason:
+
+| Outcome | Reason | |
+|---|---|---|
+| REFUSED | `failed` | the method says that nothing happened, and `reason` has its words. It may be asked for again under its operation |
+| REFUSED | `no_method` | the type has no method of that name |
+| REFUSED | `invalid` | the arguments are not what it takes |
+| REFUSED | `cannot` | the code of the pane's type does not run |
+| UNKNOWN | `interrupted` | the method was stopped partway, as by a reload of its plugin. Part of what it does may have happened |
+
+### pane.next_event
+
+Since 0.18, answers with the first event that a pane's type tells of, or field that it changes, after
+the revision `after`, or from now on when that is absent. `name` picks one event or field. The answer
+comes at once when something has already happened, and otherwise after `wait_ms`, 60 seconds at most,
+with nothing in `happened`. Ask again with the answer's `revision` as `after`, and nothing is missed
+between the two. The connection's later requests wait meanwhile.
+
+`missed` says that something may have happened that the pane's daemon no longer knows of, because it
+started again after that revision or has let go of an event since. It keeps each field's last change,
+and the last 256 events of a pane or 1 MiB of them, whichever is less. Read the fields again, and go
+on from the answer's `revision`. A wait on a linked machine's pane goes on while the link is down, and
+one on a pane that closes is refused `NOT_FOUND`.
+
+A client that follows panes for long subscribes to `TOPIC_PANES` instead, and hears of the same things
+in `PaneTypeEvent`. When a pane tells of more at once than it keeps, that client hears only of what was
+kept.
+
 ### api.open_url
 
 Since 0.15. Opens an `http://` or `https://` page in the person's browser, through the Zeno window
@@ -641,6 +708,10 @@ directory, harness, the agent's state and since when, what the agent reports of 
 and whether it is hidden or quiet. An event when a pane appears, when anything a client reads of
 it changes, and its id when it closes. A client replaces what it holds of a pane with each event's.
 The feed carries pane records. A title change arrives with the next pane update.
+
+Since 0.18, `PaneTypeEvent` says what the type of a pane tells of: an event that the type declares,
+with its value, or the name of a field that changed. `revision` is the pane's as it was then. When a
+field changes several times in quick succession, one event may stand for all of them.
 
 Since 0.18, `Pane.type` names the pane's type: `terminal`, `canvas` or `conversation`, which Zeno
 ships, or a plugin's name and the type's, such as `files.browser`. `type_source` says where the type
@@ -960,6 +1031,8 @@ and prints one JSON object per line (NDJSON), flushed per line, until stopped:
 - A `pane_closed` line carries the pane id under `pane`, the close `reason` (`exited` or
   `requested`), and `by` when the closing pane is known. The last two keys are null when the
   owner could not supply them.
+- Since 0.18, a `pane_type_event` line carries the `PaneTypeEvent` under `event`: something the
+  type of a pane told of, or a field of it that changed.
 - The stream can also include `plugin_record_set`, `plugin_record_removed`, and `plugin_event` lines.
   Each `value` is printed as JSON, including every digit of a signed 64-bit integer.
 - Since 0.8, an `intent_ended` line carries the `IntentEnded` event under `intent`: how a verb

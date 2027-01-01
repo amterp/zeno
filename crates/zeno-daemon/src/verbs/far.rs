@@ -31,6 +31,7 @@ use zeno_verbs::{
 
 use super::{Admitted, By, Held, Job, Verbs};
 use crate::messages::{self, peer::Link};
+use crate::pane_view::Call;
 use crate::session::Shared;
 
 /// A try as it arrived over a link, in this machine's names.
@@ -70,9 +71,38 @@ pub(super) struct Outbox {
     tries: Arc<Tries>,
 }
 
+/// What waits for a link, in the order it was given.
+enum Queued {
+    Verb(Box<Outgoing>),
+    /// The place of a pane's call in the queue. The call itself is in [`Following`].
+    Latest(String),
+}
+
+/// The newest call for each pane that waits for one link. A pane that follows another calls faster
+/// than a slow link writes, so a newer call takes the place of the older one, and calls never fill
+/// the queue that other verbs use.
+#[derive(Default)]
+struct Following(Mutex<BTreeMap<String, verb_try::Call>>);
+
+impl Following {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, verb_try::Call>> {
+        poison::lock(&self.0, "daemon.verbs.following")
+    }
+
+    /// Whether the pane had no call waiting, so that this one needs a place in the queue.
+    fn put(&self, call: verb_try::Call) -> bool {
+        self.lock().insert(call.pane.clone(), call).is_none()
+    }
+
+    fn take(&self, pane: &str) -> Option<verb_try::Call> {
+        self.lock().remove(pane)
+    }
+}
+
 struct Writer {
     link: Arc<Link>,
-    frames: SyncSender<Outgoing>,
+    queue: SyncSender<Queued>,
+    following: Arc<Following>,
 }
 
 impl Outbox {
@@ -82,15 +112,10 @@ impl Outbox {
             unsent(link, outgoing.what, &outgoing.use_id);
             return;
         }
-        let at = writers.iter().position(|writer| Arc::ptr_eq(&writer.link, link));
-        let at = if let Some(at) = at {
-            at
-        } else {
-            let Some(writer) = self.writer(link) else { return };
-            writers.push(writer);
-            writers.len() - 1
-        };
-        if let Err(TrySendError::Full(outgoing)) = writers[at].frames.try_send(outgoing) {
+        let Some(writer) = self.writer_of(&mut writers, link) else { return };
+        if let Err(TrySendError::Full(Queued::Verb(outgoing))) =
+            writer.queue.try_send(Queued::Verb(Box::new(outgoing)))
+        {
             log::warn(
                 "verb.far.queue_full",
                 fields! {
@@ -107,16 +132,54 @@ impl Outbox {
         }
     }
 
+    /// Queues a call that only the newest of its pane matters for.
+    fn push_latest(&self, link: &Arc<Link>, call: verb_try::Call) -> Result<(), Reason> {
+        let mut writers = poison::lock(&self.writers, "daemon.verbs.writers");
+        if link.is_closed() {
+            return Err(Reason::Unreachable);
+        }
+        let writer = self.writer_of(&mut writers, link).ok_or(Reason::Unreachable)?;
+        let pane = call.pane.clone();
+        if writer.following.put(call)
+            && writer.queue.try_send(Queued::Latest(pane.clone())).is_err()
+        {
+            writer.following.take(&pane);
+            return Err(Reason::Unreachable);
+        }
+        Ok(())
+    }
+
+    fn writer_of<'a>(&self, writers: &'a mut Vec<Writer>, link: &Arc<Link>) -> Option<&'a Writer> {
+        let at = writers.iter().position(|writer| Arc::ptr_eq(&writer.link, link));
+        let at = if let Some(at) = at {
+            at
+        } else {
+            writers.push(self.writer(link)?);
+            writers.len() - 1
+        };
+        Some(&writers[at])
+    }
+
     fn writer(&self, link: &Arc<Link>) -> Option<Writer> {
-        let (frames, queued) = mpsc::sync_channel::<Outgoing>(WAITING_PER_LINK);
+        let (queue, queued) = mpsc::sync_channel::<Queued>(WAITING_PER_LINK);
         let (to, tries) = (Arc::clone(link), Arc::clone(&self.tries));
+        let following = Arc::new(Following::default());
+        let calls = Arc::clone(&following);
         let writing = move || {
-            for outgoing in queued {
+            for queued in queued {
+                let outgoing = match queued {
+                    Queued::Verb(outgoing) => *outgoing,
+                    Queued::Latest(pane) => {
+                        let Some(call) = calls.take(&pane) else { continue };
+                        let (frame, use_id) = (Frame::LatestCall(call), UseId(String::new()));
+                        Outgoing { frame, what: "latest_call", use_id }
+                    }
+                };
                 write(&to, &tries, outgoing);
             }
         };
         match std::thread::Builder::new().name("verbs-far".to_string()).spawn(writing) {
-            Ok(_) => Some(Writer { link: Arc::clone(link), frames }),
+            Ok(_) => Some(Writer { link: Arc::clone(link), queue, following }),
             Err(error) => {
                 log::error(
                     "verb.far.no_thread",
@@ -264,6 +327,27 @@ fn field_since() -> &'static [(String, u32)] {
         let pairs = said.split(',').filter_map(|pair| pair.split_once('='));
         pairs.filter_map(|(field, minor)| Some((field.to_string(), minor.parse().ok()?))).collect()
     })
+}
+
+/// Sends a call that [`super::calling::latest`] was asked for to the machine that runs its pane.
+pub(super) fn send_latest(
+    shared: &Shared,
+    machine: &str,
+    pane: &str,
+    call: Call,
+) -> Result<(), Reason> {
+    let link = shared.peers.to(machine).ok_or(Reason::Unreachable)?;
+    if link.speaks.minor < proto::version::PEER_PANE_TYPES {
+        return Err(Reason::PeerTooOld);
+    }
+    let call = verb_try::Call {
+        pane: pane.to_string(),
+        method: call.method,
+        args_json: serde_json::Value::Object(call.args).to_string(),
+        caller: call.caller,
+        through: call.through,
+    };
+    shared.plugins.verbs().outbox.push_latest(&link, call)
 }
 
 /// The try as it is sent to `peer`, which speaks protocol 1.`speaks`.
@@ -470,6 +554,12 @@ fn ending_out(speaks: u32, use_id: &UseId, try_number: u32, ending: &Ending) -> 
                     ..verb_ended::Forwarded::default()
                 }))
             }
+            Detail::Returned { result, revision } => {
+                verb_ended::Detail::Returned(verb_ended::Returned {
+                    result_json: result.to_string(),
+                    revision: revision.clone(),
+                })
+            }
             Detail::Explanation { message } => {
                 verb_ended::Detail::Explanation(verb_ended::Explanation {
                     message: message.clone(),
@@ -650,6 +740,13 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Link, frame: Frame) {
                 send_ended(shared, &told);
             }
         }
+        Frame::LatestCall(asked) => {
+            let Ok(args) = serde_json::from_str(&asked.args_json) else { return };
+            let (caller, through) = (asked.caller, asked.through);
+            let call = Call { method: asked.method, args, caller, through };
+            // Dropped with a word in the log when it cannot run, since nobody waits for it.
+            let _ = super::calling::latest_here(shared, &asked.pane, &call);
+        }
         Frame::VerbCancel(cancel) => verbs.queue(Job::CancelArrived(Arrival {
             use_id: UseId(cancel.use_id),
             try_number: cancel.try_number,
@@ -735,6 +832,10 @@ fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
                     Detail::Forwarded { id, listen: made.listen.unwrap_or_default(), url: made.url }
                 }
                 None => Detail::Reached { url: made.url.unwrap_or_default() },
+            },
+            verb_ended::Detail::Returned(returned) => Detail::Returned {
+                result: serde_json::from_str(&returned.result_json).unwrap_or_default(),
+                revision: returned.revision,
             },
             verb_ended::Detail::Explanation(detail) => {
                 Detail::Explanation { message: detail.message }
@@ -851,8 +952,23 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
         Intent::Rename { pane, name, .. } => {
             verb_try::Verb::Rename(verb_try::Rename { pane: pane.clone(), name: name.clone() })
         }
+        Intent::Call { pane, method, args, caller, through, .. } => {
+            verb_try::Verb::Call(verb_try::Call {
+                pane: pane.clone(),
+                method: method.clone(),
+                args_json: serde_json::Value::Object(args.clone()).to_string(),
+                caller: caller.clone(),
+                through: through.clone(),
+            })
+        }
         Intent::Color { pane, color, .. } => {
             verb_try::Verb::Color(verb_try::Color { pane: pane.clone(), color: color.clone() })
+        }
+        Intent::RestartType { pane, start_over, .. } => {
+            verb_try::Verb::RestartType(verb_try::RestartType {
+                pane: pane.clone(),
+                start_over: *start_over,
+            })
         }
         Intent::Quiet { pane, quiet, .. } => {
             verb_try::Verb::Quiet(verb_try::Quiet { pane: pane.clone(), quiet: *quiet })
@@ -868,6 +984,7 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
             env: env.clone().into_iter().collect(),
         }),
         Intent::New {
+            pane,
             machine,
             run,
             directory,
@@ -883,6 +1000,7 @@ fn verb_of(peer: &Peer, naming: &Naming<'_>, intent: &Intent) -> verb_try::Verb 
         } => {
             let p = placement.as_ref();
             verb_try::Verb::New(verb_try::New {
+                pane: pane.clone(),
                 run: run.clone(),
                 directory: directory.clone(),
                 env: env.clone().into_iter().collect(),
@@ -1045,8 +1163,19 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         verb_try::Verb::Rename(rename) => {
             Intent::Rename { pane: rename.pane, name: rename.name, guards }
         }
+        verb_try::Verb::Call(call) => Intent::Call {
+            pane: call.pane,
+            method: call.method,
+            args: serde_json::from_str(&call.args_json).ok()?,
+            caller: call.caller,
+            through: call.through,
+            guards,
+        },
         verb_try::Verb::Color(color) => {
             Intent::Color { pane: color.pane, color: color.color, guards }
+        }
+        verb_try::Verb::RestartType(restart) => {
+            Intent::RestartType { pane: restart.pane, start_over: restart.start_over, guards }
         }
         verb_try::Verb::Quiet(quiet) => {
             Intent::Quiet { pane: quiet.pane, quiet: quiet.quiet, guards }
@@ -1147,6 +1276,7 @@ fn new_intent_in(new: verb_try::New, guards: Guards) -> Option<Intent> {
     };
     let placed = !placement.is_empty();
     Some(Intent::New {
+        pane: new.pane,
         machine: placed.then_some(new.machine).flatten(),
         run: new.run,
         directory: new.directory,
@@ -1323,6 +1453,22 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn only_the_newest_call_for_a_pane_waits_for_a_link() {
+        let following = Following::default();
+        let call = |pane: &str, line: u32| verb_try::Call {
+            pane: pane.into(),
+            args_json: line.to_string(),
+            ..verb_try::Call::default()
+        };
+        let places: Vec<bool> = (0..2000).map(|line| following.put(call("viewer", line))).collect();
+        assert_eq!(places.iter().filter(|needed| **needed).count(), 1, "one place in the queue");
+        assert!(following.put(call("notes", 1)));
+        assert_eq!(following.take("viewer"), Some(call("viewer", 1999)));
+        assert_eq!(following.take("viewer"), None);
+        assert!(following.put(call("viewer", 2000)), "the one before was written");
+    }
+
     /// What a daemon of this build speaks.
     const THIS: u32 = proto::version::PROTOCOL.minor;
 
@@ -1408,60 +1554,7 @@ mod tests {
     }
 
     #[test]
-    fn a_verb_crosses_a_link_with_its_members_renamed_and_its_panes_as_they_are() {
-        let wake = |member: &str, group: &str| Intent::Ring {
-            member: member.into(),
-            group: group.into(),
-            guards: Guards::default(),
-        };
-        assert_eq!(crossed(&wake("otter@devenv", "review")), Some(wake("otter", "review@laptop")));
-
-        let compact = Intent::Compact {
-            pane: "p1".into(),
-            focus: Some("the plan".into()),
-            then: Some("carry on".into()),
-            guards: Guards { unless: vec![Unless::Holding], ..Guards::default() },
-        };
-        assert_eq!(crossed(&compact), Some(compact));
-
-        let restart = Intent::Restart {
-            pane: "p1".into(),
-            env: BTreeMap::from([("DEBUG".to_string(), "1".to_string())]),
-            guards: Guards::default(),
-        };
-        assert_eq!(crossed(&restart), Some(restart));
-
-        // The machine is who the try is sent to, and is not said again inside it.
-        let new = |machine: Option<&str>| Intent::New {
-            typed: NewPaneType::read(Some("files.browser".into()), r#"{"root":"/"}"#).unwrap(),
-            show_in_sidebar: None,
-            machine: machine.map(str::to_string),
-            run: Some("echo 'a b'".into()),
-            directory: Some("/tmp".into()),
-            env: BTreeMap::from([("DEBUG".to_string(), "1".to_string())]),
-            name: Some("reviewer".into()),
-            helper_of: Some("p1".into()),
-            hidden: true,
-            quiet: Some(false),
-            placement: None,
-            guards: Guards::default(),
-        };
-        assert_eq!(crossed(&new(Some("devenv"))), Some(new(None)));
-
-        let reopen = |machine: Option<&str>, focus| Intent::Reopen {
-            pane: "p1".into(),
-            machine: machine.map(str::to_string),
-            focus,
-            guards: Guards::default(),
-        };
-        assert_eq!(crossed(&reopen(Some("devenv"), false)), Some(reopen(None, false)));
-        assert_eq!(crossed(&reopen(Some("box"), true)), Some(reopen(Some("box"), true)));
-
-        for whom in [Adoptees::Pane("p1".into()), Adoptees::HelpersOf("p2".into())] {
-            let adopt = Intent::Adopt { whom, parent: "p3".into(), guards: Guards::default() };
-            assert_eq!(crossed(&adopt), Some(adopt));
-        }
-
+    fn a_canvas_verb_crosses_a_link_as_it_is() {
         let document = |kind, bytes: &[u8]| CanvasDocument {
             kind,
             bytes: bytes.to_vec(),
@@ -1489,6 +1582,63 @@ mod tests {
                 guards: Guards::default(),
             };
             assert_eq!(crossed(&write), Some(write));
+        }
+    }
+
+    #[test]
+    fn a_verb_crosses_a_link_with_its_members_renamed_and_its_panes_as_they_are() {
+        let wake = |member: &str, group: &str| Intent::Ring {
+            member: member.into(),
+            group: group.into(),
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&wake("otter@devenv", "review")), Some(wake("otter", "review@laptop")));
+
+        let compact = Intent::Compact {
+            pane: "p1".into(),
+            focus: Some("the plan".into()),
+            then: Some("carry on".into()),
+            guards: Guards { unless: vec![Unless::Holding], ..Guards::default() },
+        };
+        assert_eq!(crossed(&compact), Some(compact));
+
+        let restart = Intent::Restart {
+            pane: "p1".into(),
+            env: BTreeMap::from([("DEBUG".to_string(), "1".to_string())]),
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&restart), Some(restart));
+
+        // The machine is who the try is sent to, and is not said again inside it.
+        let new = |machine: Option<&str>| Intent::New {
+            pane: Some("p2".into()),
+            typed: NewPaneType::read(Some("files.browser".into()), r#"{"root":"/"}"#).unwrap(),
+            show_in_sidebar: None,
+            machine: machine.map(str::to_string),
+            run: Some("echo 'a b'".into()),
+            directory: Some("/tmp".into()),
+            env: BTreeMap::from([("DEBUG".to_string(), "1".to_string())]),
+            name: Some("reviewer".into()),
+            helper_of: Some("p1".into()),
+            hidden: true,
+            quiet: Some(false),
+            placement: None,
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&new(Some("devenv"))), Some(new(None)));
+
+        let reopen = |machine: Option<&str>, focus| Intent::Reopen {
+            pane: "p1".into(),
+            machine: machine.map(str::to_string),
+            focus,
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&reopen(Some("devenv"), false)), Some(reopen(None, false)));
+        assert_eq!(crossed(&reopen(Some("box"), true)), Some(reopen(Some("box"), true)));
+
+        for whom in [Adoptees::Pane("p1".into()), Adoptees::HelpersOf("p2".into())] {
+            let adopt = Intent::Adopt { whom, parent: "p3".into(), guards: Guards::default() };
+            assert_eq!(crossed(&adopt), Some(adopt));
         }
 
         let post = |about: &str, to: &str, group: &str| Intent::Post {

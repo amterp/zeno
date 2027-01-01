@@ -349,7 +349,16 @@ file and line of each:
     ok
 
 The checker warns with the file and line when a direct exec call in an inline listener omits
-`on_exit`. The warning leaves the exit status unchanged and appears in `warnings` with `--json`.
+`on_exit`, and when a `cwd` is made from a file's `path`, which leaves out the file's machine. A
+warning leaves the exit status unchanged and appears in `warnings` with `--json`.
+
+It reads each pane type in `panes/` too, and lists it with what its panes hold:
+
+      pane types: 1
+        standup.board (shell) in panes/board.lua
+
+It warns about a `view.fields.<name>` that the type does not declare, and about a key that Zeno's
+default keymap takes first. A type that cannot be read is an `error:` line.
 
 It exits 0 when the plugin loads and 1 when it does not, with an `error:` line for each problem:
 a syntax error in any file, an error `init.lua` raised, a `plugin.toml` key that is wrong.
@@ -414,6 +423,24 @@ contain line feeds and goes to the agent as a bracketed paste followed by Return
 refuse other control characters. Invalid text ends the try `refused` with `invalid` in a pane
 running an agent.
 
+`t.open_type` opens a pane of one of the plugin's own types, with its code running. The test presses its
+keys, calls its methods and reads what it holds. A program that a load waits for takes the time its
+`t.exec_fixture` says, so other keys can be pressed meanwhile:
+
+```lua
+t.case("a key stages, and says so once git has ended", function()
+  local pane = t.open_type("shelf.repo", { args = { repo = { daemon = "devenv", path = "/src/app" } } })
+  t.exec_fixture{ at = "5s" }
+  t.key(pane, "cmd+ctrl+s")
+  t.eq(t.view(pane).events, {})
+  t.advance("5s")
+  t.eq(t.view(pane).events[1].name, "staged")
+end)
+```
+
+`t.reload`, `t.restart` and `t.handoff` start the code again with the fields the pane has saved, as a
+daemon does.
+
 A test file may `require` the plugin's own modules, such as `require("lib.thresholds")`, to
 test a function directly. It gets its own copy: the plugin under test is loaded separately for
 each case.
@@ -470,6 +497,7 @@ pane as a record, an id or a callsign:
 | `zeno.pane.mark_seen(pane, {...})` | Marks its finish seen. | |
 | `zeno.pane.hide(pane, {...})`, `zeno.pane.show(pane, {...})` | Hides it in a tab of its own with its agent running, and shows that tab again. | |
 | `zeno.pane.restart(pane, {...})` | Ends its agent and starts it again in its session. | `env` |
+| `zeno.pane.restart_type(pane, {...})` | Starts what its type runs again, leaving its program running. With `start_over`, what the type saved is forgotten first. | `start_over` |
 | `zeno.pane.send(pane, {...})` | Types text, then keys, then Return, into any terminal pane at once. | `text`, `keys`, `enter`, `append`, `confirm`, `force` |
 | `zeno.pane.reopen(pane, {...})` | Brings back a closed pane by its id, its callsign as it closed, or a record from `zeno.pane.reopenable()`, on this machine or a linked one. Takes no guards. | `machine`, `focus` |
 | `zeno.pane.adopt(target, parent, {...})` | Makes a helper, or with `{ helpers_of = pane }` every helper of a pane, the helper of `parent`, on any machine. `helpers_of` takes no guards. | |
@@ -553,6 +581,39 @@ A failed read returns nil and a reason: `no_pane`, `invalid` for a pane with no 
 `peer_too_old`. `cannot` means that no turn has started, a search matched too much, or the result
 does not fit the plugin's memory; ask for fewer rows. In a test, `t.pane_text` sets what a read
 finds.
+
+`zeno.pane.get(pane)` returns the fields that a pane's type makes public, with the pane's `revision`,
+and `zeno.pane.get(pane, "path")` only that one. `zeno.pane.describe(pane)` says which fields, methods
+and events the type has. Both work on a pane of any type, on this machine or a linked one, and a
+terminal has none of them:
+
+    local held, why = zeno.pane.get(pane, "path")
+    if not held then return "not read: " .. why end
+    zeno.log.info("shows", { path = held.fields.path })
+
+    zeno.on("pane.type_event", { scope = "all" }, function(ev)
+      if ev.field == "path" then zeno.log.info("moved", { pane = ev.pane }) end
+    end)
+
+`zeno.pane.call` runs one of the type's methods and returns an intent, whose `result` is what the
+method returned:
+
+    local sorted = zeno.pane.call(pane, "sort", { by = "size" }, { await = true })
+    if sorted.outcome ~= "done" then return "not sorted: " .. (sorted.message or sorted.reason) end
+
+`zeno.pane.call_latest` is for a pane that follows another, such as a preview that follows a selection.
+While one such call runs, only the newest of those that come after it is kept. It has no result, and
+returns true, or nil and why the call was dropped:
+
+    zeno.pane.call_latest(preview, "show", { file = ev.value.file })
+
+A pane type's handler can call the pane it has just opened with `view:open_pane`. The call waits
+until that pane is there. Calls from such a handler go out once the handler has succeeded, so there
+`call_latest` always returns true, and the run log says when one was dropped.
+
+A failed read returns nil and `no_pane`, `invalid` for a field the type does not have, `unreachable`,
+`peer_too_old`, or `cannot` when the result does not fit the plugin's memory. In a test, `t.pane_type`
+sets what both find.
 
 The `zeno.msg` group verbs do what `zeno msg group`, `zeno msg pause` and `zeno msg resume` do, for a
 group on this machine or a linked one. `group` is a group or its name, and a member is a name, a pane

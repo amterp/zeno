@@ -278,6 +278,16 @@ impl Session {
         self.api.publish(topic, self.cause.as_ref(), event);
     }
 
+    /// Tells whoever follows `pane` what happened in it by its type, and did not say yet.
+    pub(super) fn tell_type_news(&self, pane: &Pane) {
+        let Some(view) = &pane.view else { return };
+        for happened in view.news() {
+            let event = happened.told_of(&pane.record.pane);
+            crate::api::type_events::tell(&self.api, &event, true);
+            self.publish(zeno_api::Topic::Panes, || zeno_api::event::Event::PaneTypeEvent(event));
+        }
+    }
+
     /// Numbers an event and queues it for every subscriber. One that cannot take it has fallen
     /// too far behind to catch up from here, so it is dropped and resubscribes.
     pub(crate) fn emit(&mut self, payload: Payload) {
@@ -294,6 +304,7 @@ impl Session {
         if let Payload::PaneClosed(closed) = &payload {
             zeno_core::diagnostics::poison::lock(&self.overlays, "daemon.overlays")
                 .close_pane(&self.identity, &closed.pane);
+            self.api.type_waits.closed(&closed.pane);
             if let Some(feed) = self.api.plugin_feed() {
                 feed.overlays_changed();
             }

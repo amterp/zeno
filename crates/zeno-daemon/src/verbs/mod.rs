@@ -18,6 +18,7 @@
 //! holds it throughout ([`Verbs::step`]), and the lock on [`State`] only to make its change, so
 //! that a thread holding the session's lock can take that one and never wait on a disk.
 
+pub(crate) mod calling;
 pub(crate) mod canvas;
 mod carry;
 mod far;
@@ -26,6 +27,7 @@ mod group;
 pub(crate) mod group_log;
 pub(crate) mod open_url;
 pub(crate) mod pane_text;
+pub(crate) mod pane_type;
 mod program;
 mod reading;
 mod reopen;
@@ -313,6 +315,8 @@ enum Underway {
     AtHome { first_sent_at_ms: u64, lost: Option<Lost> },
     /// Being carried out on a thread of its own, which ends it.
     Working,
+    /// A method that the code of a pane's type runs.
+    Calling(calling::Running),
 }
 
 impl Underway {
@@ -789,6 +793,7 @@ pub(crate) struct Verbs {
     /// Stopped after a handoff succeeded, so the thread carries out nothing more.
     handed_over: AtomicBool,
     outbox: far::Outbox,
+    latest: calling::LatestCalls,
     workspace: workspace::Worker,
     /// Held by the thread while it carries one job out, so a freeze can wait for it.
     carrying: Mutex<()>,
@@ -817,6 +822,7 @@ impl Verbs {
             frozen: AtomicBool::new(false),
             handed_over: AtomicBool::new(false),
             outbox: far::Outbox::default(),
+            latest: calling::LatestCalls::default(),
             workspace: workspace::Worker::default(),
             carrying: Mutex::new(()),
             round: Round::default(),
@@ -1087,7 +1093,28 @@ impl Verbs {
             );
             return host::Called::refused(Reason::RateLimited);
         }
-        self.bind(plugin.caller(), operation, intent, false, None).called
+        let shared = self.shared.get().and_then(Weak::upgrade);
+        let opens = match (&intent, &shared) {
+            (Intent::New { pane: Some(pane), machine, .. }, Some(shared)) => {
+                let is_other =
+                    |name: &String| !name.is_empty() && *name != shared.api.source().daemon;
+                let machine = machine.clone().filter(is_other);
+                self.latest.opens(pane, (plugin.caller(), operation.to_string()), machine);
+                Some((shared, pane.clone()))
+            }
+            _ => None,
+        };
+        let called = self.bind(plugin.caller(), operation, intent, false, None).called;
+        if let (Some((shared, pane)), Some(ending)) = (opens, &called.ending) {
+            calling::opened(shared, &pane, ending);
+        }
+        called
+    }
+
+    /// Whether a call makes `pane` that is still under way, or that has just made it on another
+    /// machine.
+    pub(crate) fn is_opening(&self, pane: &str) -> bool {
+        self.latest.is_opening(pane)
     }
 
     /// A program calls a verb under an operation's name, and may wait for what becomes of it.
@@ -1259,7 +1286,7 @@ impl Verbs {
             let reason = match state.underway.get(&binding.use_id) {
                 Some(Underway::Pane(_)) => "waiting_for_prompt",
                 Some(Underway::AtHome { .. }) => WAITING_FOR_HOME,
-                Some(Underway::Working) => "running",
+                Some(Underway::Working | Underway::Calling(_)) => "running",
                 None if binding.acting != HERE => WAITING_FOR_DAEMON,
                 None => "queued",
             };
@@ -2001,6 +2028,11 @@ impl Verbs {
             .and_then(queued_on)
             .map(|(pane, verb)| (pane.to_string(), verb));
         drop(guard);
+        if let Some(pane) = self.latest.made_by(caller, operation)
+            && let Some(shared) = self.shared.get().and_then(Weak::upgrade)
+        {
+            calling::opened(&shared, &pane, ending);
+        }
         if let Some((pane, verb)) = queued_on
             && let Some(shared) = self.shared.get().and_then(Weak::upgrade)
         {
@@ -2132,6 +2164,7 @@ impl Verbs {
                 Underway::AtHome { first_sent_at_ms, lost: None }
             }
             carry::Carried::Working => Underway::Working,
+            carry::Carried::Calling(running) => Underway::Calling(running),
             carry::Carried::Ended(ending) => {
                 self.work_ended(shared, &arrival.use_id, ending);
                 return;
@@ -2205,7 +2238,7 @@ impl Verbs {
     }
 
     /// A cancel arrived for a use: what it has queued and not typed is dropped, and a try that
-    /// has begun is left to end as it really ends.
+    /// has begun is left to end as it really ends. A method is asked to end early.
     fn cancel_here(self: &Arc<Self>, shared: &Arc<Shared>, arrival: &Arrival) {
         let cancel = |state: &mut State| {
             let cancelled = state.records.on_cancel(arrival);
@@ -2218,17 +2251,21 @@ impl Verbs {
                     state.keep_record(&arrival.use_id, "ended");
                 }
             }
-            let pane = match state.underway.get(&arrival.use_id) {
-                Some(Underway::Pane(pane)) => Some(pane.clone()),
-                _ => None,
-            };
-            (cancelled, pane)
+            (cancelled, state.underway.get(&arrival.use_id).cloned())
         };
-        let Some((cancelled, pane)) = self.step(cancel, |_, cancelled| cancelled) else { return };
+        let Some((cancelled, underway)) = self.step(cancel, |_, cancelled| cancelled) else {
+            return;
+        };
         let ending = match cancelled {
-            Cancelled::Nothing | Cancelled::Underway => return,
+            Cancelled::Nothing => return,
+            Cancelled::Underway => {
+                if let Some(Underway::Calling(running)) = underway {
+                    running.cancel();
+                }
+                return;
+            }
             Cancelled::Drop(ending) => {
-                if let Some(pane) = pane {
+                if let Some(Underway::Pane(pane)) = underway {
                     shared.lock().cancel_use(&pane, &arrival.use_id);
                 }
                 if let Some(state) = self.state().as_mut() {
@@ -2613,6 +2650,45 @@ mod tests {
         assert_eq!(third_told.recv_timeout(zeno_harness::PATIENCE), told);
         verbs.stop();
         thread.join().unwrap();
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_pane_is_not_opening_once_the_call_that_makes_it_is_forgotten() {
+        let (_, directory) = serving("opening");
+        let (shared, _events) = session(&directory.join("daemon.state.json"));
+        let verbs = shared.plugins.verbs();
+        verbs.shared.set(Arc::downgrade(&shared)).unwrap();
+        let (state, journals, _) = State::open(&verbs.directory);
+        *verbs.state() = Some(state);
+        *verbs.journals() = Some(journals);
+        let plugin = PluginIdentity::named(PluginId::new("files").unwrap());
+        let new = Intent::New {
+            pane: Some("viewer".into()),
+            typed: host::NewPaneType::default(),
+            show_in_sidebar: None,
+            machine: None,
+            run: None,
+            directory: None,
+            env: std::collections::BTreeMap::new(),
+            name: None,
+            helper_of: None,
+            hidden: false,
+            quiet: None,
+            placement: None,
+            guards: host::Guards::default(),
+        };
+        assert_eq!(verbs.call(&plugin, "open_pane viewer", new).ending, None);
+        assert!(verbs.is_opening("viewer"));
+
+        verbs.forget(&plugin, "open_pane viewer");
+        let jobs = poison::lock(&verbs.job_receiver, "test").take().unwrap();
+        for job in jobs.try_iter() {
+            if let Job::Effects(effects) = job {
+                verbs.effects(&shared, effects);
+            }
+        }
+        assert!(!verbs.is_opening("viewer"));
         let _ = std::fs::remove_dir_all(&directory);
     }
 

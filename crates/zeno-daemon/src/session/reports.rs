@@ -63,6 +63,7 @@ fn turn_ended(pane: &str, agent: Option<&str>, waiting: bool) {
 fn set_reported_field(record: &mut proto::Pane, what: Reported) -> Result<bool, Reported> {
     match what {
         Reported::Title(title) => Ok(replaced(&mut record.title, title)),
+        Reported::TypeNotice(notice) => Ok(replaced(&mut record.type_notice, notice)),
         Reported::Cwd(directory) => {
             let directory = directory.display().to_string();
             let transcript_cleared = record
@@ -1255,6 +1256,9 @@ impl Session {
         let Some(index) = self.panes.iter().position(|pane| pane.serial == report.serial) else {
             return;
         };
+        if report.what == Reported::TypeNews {
+            return self.tell_type_news(&self.panes[index]);
+        }
         let name = self.panes[index].record.pane.clone();
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else {
@@ -1290,14 +1294,16 @@ impl Session {
             Err(what) => what,
         };
         match what {
-            // Set above; and a settle is answered by the publisher, never applied here.
+            // Applied above; and a settle is answered by the publisher, never applied here.
             Reported::Title(_)
+            | Reported::TypeNotice(_)
             | Reported::Cwd(_)
             | Reported::ShiftCapture(_)
             | Reported::UnreadInput(_)
             | Reported::ImagePaste(_)
             | Reported::ProgramStatus(_)
             | Reported::RunEnded(_)
+            | Reported::TypeNews
             | Reported::Settled(_) => {}
             Reported::AgentEnded(exit) => self.agent_ended(index, exit),
             Reported::CompactionHeard => {

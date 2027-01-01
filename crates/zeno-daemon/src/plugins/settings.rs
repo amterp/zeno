@@ -8,16 +8,25 @@
 //! said as `"none"`, which is how an optional setting is turned off (`Manifest::settle`).
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use zeno_core::compaction::Source;
+use zeno_core::config::PaneLimits;
 use zeno_daemon_proto as proto;
 use zeno_detect::{Agent, Manifests};
 use zeno_lua::Limits;
 use zeno_lua::host::{DEFAULT_MAX_SPAWNS, JsonMap, PanePlacement, Settings};
+
+/// How many panes whose type runs code a daemon makes, unless `[plugins] max_typed_panes` says.
+pub(crate) const DEFAULT_MAX_TYPED_PANES: usize = 100;
+
+fn held_to(given: u64, allowed: &RangeInclusive<u64>) -> u64 {
+    given.clamp(*allowed.start(), *allowed.end())
+}
 
 /// Plugin settings by plugin name.
 type Tables = BTreeMap<String, JsonMap>;
@@ -32,6 +41,8 @@ pub(crate) struct Pushed {
     max_spawns: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     threads: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pane_lists_mib: Option<usize>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     plugins: Tables,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -41,6 +52,9 @@ pub(crate) struct Pushed {
     /// `[lua]`: the budgets every plugin runs under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lua: Option<Lua>,
+    /// The limits of panes whose type runs code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pane_limits: Option<PaneLimits>,
     /// `[plugin_ui]`: what plugins and clients may publish as overlays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     plugin_ui: Option<zeno_core::overlay::Limits>,
@@ -122,6 +136,10 @@ impl Pushed {
             loaded_card_bytes: self.overlay_limits().max_card_bytes,
             ..Limits::default()
         };
+        if let Some(mib) = self.pane_lists_mib {
+            let allowed = zeno_core::config::PANE_LISTS_MIB;
+            limits.pane_lists_bytes = mib.clamp(*allowed.start(), *allowed.end()) * 1024 * 1024;
+        }
         let lua = self.lua.unwrap_or_default();
         if let Some(mib) = lua.memory_mib {
             let bytes = mib.clamp(1, 1024).saturating_mul(1024 * 1024);
@@ -130,7 +148,24 @@ impl Pushed {
         if let Some(instructions) = lua.handler_instructions {
             limits.handler_instructions = instructions.clamp(1_000_000, 1_000_000_000);
         }
+        let panes = self.pane_limits.unwrap_or_default();
+        let bytes = |given: u64, allowed: RangeInclusive<u64>, unit: u64| {
+            usize::try_from(held_to(given, &allowed) * unit).unwrap_or(usize::MAX)
+        };
+        if let Some(mib) = panes.memory_mib {
+            limits.pane_memory_bytes = bytes(mib, PaneLimits::MEMORY_MIB, 1024 * 1024);
+        }
+        if let Some(kib) = panes.fields_kib {
+            limits.pane_fields_bytes = bytes(kib, PaneLimits::FIELDS_KIB, 1024);
+        }
         limits
+    }
+
+    /// How many panes whose type runs code this daemon makes.
+    pub(crate) fn max_typed_panes(&self) -> usize {
+        let given = self.pane_limits.and_then(|limits| limits.max_panes);
+        let held = given.map(|most| held_to(most, &PaneLimits::MAX_PANES));
+        held.and_then(|most| usize::try_from(most).ok()).unwrap_or(DEFAULT_MAX_TYPED_PANES)
     }
 
     /// The overlay limits: the defaults, or what `[plugin_ui]` set, each held to the range the
@@ -496,6 +531,8 @@ mod tests {
         assert_eq!(limits.handler_instructions, 2_000_000);
         assert_eq!(limits.init_instructions, Limits::default().init_instructions);
         assert_eq!(Pushed::default().limits(), Limits::default());
+        let limits = Pushed::parse(r#"{ "pane_lists_mib": 8 }"#).unwrap().limits();
+        assert_eq!(limits.pane_lists_bytes, 8 * 1024 * 1024);
         let pushed = Pushed::parse(r#"{ "plugin_ui": { "max_card_bytes": 300 } }"#).unwrap();
         assert_eq!(pushed.limits().loaded_card_bytes, 300);
         assert!(Pushed::parse(r#"{ "lua": { "memory": 4 } }"#).is_err(), "an unknown budget");

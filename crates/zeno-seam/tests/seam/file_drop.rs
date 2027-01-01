@@ -40,10 +40,17 @@ fn dropped_paths_are_typed_escaped_into_the_pane_they_landed_on() {
     })));
 
     assert_ok(&drop_on("p1", &["/Users/me/My Shots/it's (1).png", "/tmp/plain.txt"]));
-    let typed = br"/Users/me/My\ Shots/it\'s\ \(1\).png /tmp/plain.txt";
+    let typed = br"/Users/me/My\ Shots/it\'s\ \(1\).png /tmp/plain.txt ";
     until(
         "the escaped paths to reach the pane they were dropped on",
         || std::fs::read(&landed).is_ok_and(|bytes| bytes.ends_with(typed)),
+        || format!("{:?}", String::from_utf8_lossy(&std::fs::read(&landed).unwrap_or_default())),
+    );
+    assert_ok(&drop_on("p1", &["/tmp/second.txt"]));
+    let both = [typed.as_slice(), b"/tmp/second.txt "].concat();
+    until(
+        "the second drop to follow the first as a word of its own",
+        || std::fs::read(&landed).is_ok_and(|bytes| bytes == both),
         || format!("{:?}", String::from_utf8_lossy(&std::fs::read(&landed).unwrap_or_default())),
     );
     assert_eq!(std::fs::read(&focused).unwrap(), b"", "the focused pane was not typed into");
@@ -67,10 +74,10 @@ fn a_dropped_path_that_could_end_the_line_is_refused_whole() {
     assert_ok(&drop_on("p1", &["/tmp/after.txt"]));
     until(
         "the later drop to arrive",
-        || std::fs::read(&landed).is_ok_and(|bytes| bytes.ends_with(b"/tmp/after.txt")),
+        || std::fs::read(&landed).is_ok_and(|bytes| bytes.ends_with(b"/tmp/after.txt ")),
         || format!("{:?}", std::fs::read(&landed)),
     );
-    assert_eq!(std::fs::read(&landed).unwrap(), b"/tmp/after.txt", "nothing else was typed");
+    assert_eq!(std::fs::read(&landed).unwrap(), b"/tmp/after.txt ", "nothing else was typed");
 }
 
 #[test]
@@ -223,7 +230,7 @@ fn a_file_link_is_found_on_the_machine_it_names_and_dropped_as_its_path() {
     })));
     until(
         "the dragged file's path to be typed",
-        || std::fs::read(&landed).is_ok_and(|bytes| bytes.ends_with(br"/a\ b.txt")),
+        || std::fs::read(&landed).is_ok_and(|bytes| bytes.ends_with(br"/a\ b.txt ")),
         || format!("{:?}", std::fs::read(&landed)),
     );
     zeno::ffi::zeno_set_event_callback(None);

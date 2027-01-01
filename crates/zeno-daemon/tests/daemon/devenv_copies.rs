@@ -12,14 +12,14 @@ use zeno_daemon_proto::run_copy::Target;
 use zeno_harness::requests::{
     create, events_until, expect, in_new_tab, machine_link, make, session, subscribe_request,
 };
-use zeno_harness::{Control, Daemon, Input, Stream, until_some};
+use zeno_harness::{Control, Daemon, Input, Stream, built_daemon, until_some};
 
 use crate::copies::{answered, at, cancel, copied, newest, run};
 use crate::machine_links::{devenv_assets, devenv_machine};
 use crate::slow_link::SlowLink;
 
-struct Fixture {
-    near: Daemon,
+pub(crate) struct Fixture {
+    pub(crate) near: Daemon,
     control: Control,
     /// The way to each machine, by its name.
     links: BTreeMap<String, SlowLink>,
@@ -30,7 +30,12 @@ struct Fixture {
 impl Fixture {
     /// Links each machine in `names`. All are the devenv, each with a daemon of its own.
     fn start(test: &str, names: &[&str]) -> Fixture {
-        let near = Daemon::start_built();
+        Fixture::start_with(test, names, &[])
+    }
+
+    /// The same, with more in the environment of the daemon here.
+    pub(crate) fn start_with(test: &str, names: &[&str], environment: &[(&str, &str)]) -> Fixture {
+        let near = Daemon::start_with(built_daemon(), environment);
         let mut control = near.connect();
         let far = format!("/tmp/zeno-copy-{test}-{}", std::process::id());
         let links: BTreeMap<String, SlowLink> =
@@ -56,8 +61,25 @@ impl Fixture {
         fixture
     }
 
-    fn link(&self, name: &str) -> &SlowLink {
+    pub(crate) fn link(&self, name: &str) -> &SlowLink {
         &self.links[name]
+    }
+
+    /// A pane on the devenv that gives back what is typed in it.
+    pub(crate) fn echoing(&mut self) -> (Input, Stream) {
+        let far_socket = machine_link(&mut self.control, "devenv").local_socket;
+        let mut far = Control::connect(Path::new(&far_socket));
+        make(
+            &mut far,
+            proto::pane_request::Create {
+                command: Some("stty raw -echo; printf ready; exec cat".into()),
+                ..create("echo", in_new_tab("t1"))
+            },
+        );
+        let input = Input::connect(Path::new(&far_socket));
+        let mut stream = Stream::connect(Path::new(&far_socket));
+        stream.attach("echo", None, false);
+        (input, stream)
     }
 
     fn directory(&self, name: &str) -> PathBuf {
@@ -66,12 +88,12 @@ impl Fixture {
         directory
     }
 
-    fn files_there(&self) -> PathBuf {
+    pub(crate) fn files_there(&self) -> PathBuf {
         PathBuf::from(format!("{}/files", self.far))
     }
 
     /// Runs a script on the far machine, over none of the connections under test.
-    fn there(&self, script: &str) -> String {
+    pub(crate) fn there(&self, script: &str) -> String {
         let machine = devenv_machine("direct", &self.far, None);
         let output = Command::new("ssh")
             .args(["-o", "BatchMode=yes"])
@@ -112,7 +134,7 @@ impl Fixture {
         asking
     }
 
-    fn end(mut self) {
+    pub(crate) fn end(mut self) {
         for name in ["devenv", "other"] {
             let links = machine_links_named(&mut self.control, name);
             for local_socket in links {
@@ -318,7 +340,7 @@ fn a_copy_that_is_cut_or_canceled_fails_and_leaves_nothing_there() {
 }
 
 /// The middle one of `count` times from typing a key in a far pane to seeing it echoed.
-fn echo_ms(input: &mut Input, stream: &mut Stream, count: usize) -> f64 {
+pub(crate) fn echo_ms(input: &mut Input, stream: &mut Stream, count: usize) -> f64 {
     let mut times: Vec<Duration> = (0..count)
         .map(|_| {
             let typed_at = Instant::now();
@@ -347,18 +369,7 @@ fn echo_ms(input: &mut Input, stream: &mut Stream, count: usize) -> f64 {
 /// How long an echo takes on a 2 MB/s link, alone and then beside a copy.
 fn echo_alone_and_beside_a_copy_ms(test: &str, takes_a_second_login: bool) -> (f64, f64) {
     let mut fixture = Fixture::start(test, &["devenv"]);
-    let far_socket = machine_link(&mut fixture.control, "devenv").local_socket;
-    let mut far = Control::connect(Path::new(&far_socket));
-    make(
-        &mut far,
-        proto::pane_request::Create {
-            command: Some("stty raw -echo; printf ready; exec cat".into()),
-            ..create("echo", in_new_tab("t1"))
-        },
-    );
-    let mut input = Input::connect(Path::new(&far_socket));
-    let mut stream = Stream::connect(Path::new(&far_socket));
-    stream.attach("echo", None, false);
+    let (mut input, mut stream) = fixture.echoing();
     let large = large_file(&fixture.directory("from"), 64 << 20);
     let logins = fixture.link("devenv").connections();
 

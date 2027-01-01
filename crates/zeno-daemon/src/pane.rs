@@ -219,6 +219,9 @@ pub(crate) struct PaneIo {
     /// The pane's modes as the writer encodes against them, refreshed under the pane's lock.
     encoding: Arc<Mutex<Encoding>>,
     input: Mutex<InputQueue>,
+    /// What runs the pane's type, for one Zeno does not ship: here so that a key for it needs no
+    /// session lock.
+    view: OnceLock<Arc<View>>,
     first_prompt_held: AtomicBool,
     /// What the writer is to leave unwritten of what is queued, and what not to queue.
     discards: Arc<Discards>,
@@ -433,6 +436,10 @@ impl Deref for PaneIo {
 impl PaneIo {
     pub(crate) fn pane_screen(&self) -> &Arc<PaneScreen> {
         &self.screen
+    }
+
+    pub(crate) fn view(&self) -> Option<&Arc<View>> {
+        self.view.get()
     }
 
     pub(crate) fn program_resume(&self, reopening: bool) -> Option<program_resume::Record> {
@@ -1086,7 +1093,18 @@ impl PaneIo {
         grid: Option<Grid>,
         takeover: bool,
     ) -> Result<(), Refusal> {
-        self.attach_bridge(bridge, grid, takeover, |screen, grid| self.resize_program(screen, grid))
+        self.attach_bridge(bridge, grid, takeover, |screen, grid| {
+            self.resize_program(screen, grid);
+        })?;
+        self.tell_view_its_size();
+        Ok(())
+    }
+
+    /// Not under the pane's lock, which is taken after its view's.
+    fn tell_view_its_size(&self) {
+        if let Some(view) = self.view() {
+            view.resized(self.grid());
+        }
     }
 
     /// Refuses new input once the barrier is queued, so every accepted write drains before
@@ -1177,6 +1195,8 @@ impl PaneIo {
         }
         if grid != self.grid() {
             self.resize_program(&mut screen, grid);
+            drop(screen);
+            self.tell_view_its_size();
         }
     }
 
@@ -1263,6 +1283,17 @@ pub(crate) struct Pane {
     pub(crate) kept_after_parent_closed: bool,
     /// Where it was when it was hidden (`persist::Pane::hidden_from`).
     pub(crate) hidden_from: Option<crate::persist::ClosedTab>,
+}
+
+impl Pane {
+    /// Gives a pane that was just opened what runs its type.
+    pub(crate) fn give_view(&mut self, view: Option<Arc<View>>) {
+        if let (Some(view), PaneBody::Terminal(terminal)) = (&view, &self.body) {
+            let _ = terminal.io.view.set(Arc::clone(view));
+            view.resized(terminal.io.grid());
+        }
+        self.view = view;
+    }
 }
 
 #[derive(Debug)]
@@ -1638,6 +1669,7 @@ impl Pane {
             master: Arc::clone(&master),
             encoding: Arc::clone(&encoding),
             input: Mutex::new(InputQueue { sender: input, held_for_handoff: false }),
+            view: OnceLock::new(),
             first_prompt_held: AtomicBool::new(false),
             discards: Arc::clone(&discards),
             reset_detection: AtomicBool::new(false),
@@ -2785,6 +2817,7 @@ impl PaneIo {
             master: Arc::new(master),
             encoding: Arc::new(Mutex::new(encoding)),
             input: Mutex::new(InputQueue { sender: input, held_for_handoff: false }),
+            view: OnceLock::new(),
             first_prompt_held: AtomicBool::new(false),
             discards: Arc::default(),
             reset_detection: AtomicBool::new(false),

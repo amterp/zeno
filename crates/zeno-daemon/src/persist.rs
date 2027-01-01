@@ -252,11 +252,13 @@ impl State {
             .map(|pane| pane.name.as_str())
     }
 
-    fn canvas_expiry(&self) -> Option<Moment> {
+    /// When the first closed pane goes that leaves something behind until the next write: a canvas
+    /// its document, and a pane of a type the format an older daemon cannot read.
+    fn closed_expiry(&self) -> Option<Moment> {
         let now = clock::now_ms();
         self.closed_panes
             .iter()
-            .filter(|closed| closed.pane.canvas.is_some())
+            .filter(|closed| closed.pane.canvas.is_some() || closed.pane.needs_types())
             .map(|closed| closed.until_ms.saturating_sub(now))
             .min()
             .and_then(|remaining| clock::now().checked_add(Duration::from_millis(remaining)))
@@ -1502,7 +1504,7 @@ impl Persister {
                 retry = (1..=RETRIES)
                     .contains(&failed)
                     .then(|| clock::machine_now() + RETRY_AFTER * 2_u32.pow(failed - 1));
-                expiry = state.canvas_expiry().into_iter().chain(*due).min();
+                expiry = state.closed_expiry().into_iter().chain(*due).min();
                 collect(state, wrote == Wrote::Durable);
             }
             pending = self.pending();

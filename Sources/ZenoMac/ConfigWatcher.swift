@@ -75,10 +75,8 @@ public final class ConfigWatcher {
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
     let plugins = directory.appendingPathComponent("plugins")
     paths.formUnion([path, directory.path, plugins.path])
-    let beside = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-    for name in beside where name.hasSuffix(".lua") && !name.hasPrefix(".") {
-      paths.insert(directory.appendingPathComponent(name).path)
-    }
+    paths.formUnion(Self.luaFiles(in: directory))
+    paths.formUnion(Self.paneTypes(of: directory))
 
     var themeDirs = [directory.appendingPathComponent("themes")]
     // Publishing an installed package replaces its link and leaves the config file alone.
@@ -103,6 +101,7 @@ public final class ConfigWatcher {
       paths.insert(plugin.path)
       paths.insert(plugin.appendingPathComponent("init.lua").path)
       paths.insert(plugin.appendingPathComponent("plugin.toml").path)
+      paths.formUnion(Self.paneTypes(of: plugin))
     }
 
     var previous = sources
@@ -115,6 +114,19 @@ public final class ConfigWatcher {
       }
     }
     for source in previous.values { source.cancel() }
+  }
+
+  /// The `panes/` of a plugin and the types in it.
+  private static func paneTypes(of plugin: URL) -> Set<String> {
+    let panes = plugin.appendingPathComponent("panes")
+    return luaFiles(in: panes).union([panes.path])
+  }
+
+  private static func luaFiles(in directory: URL) -> Set<String> {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    return Set(
+      names.filter { $0.hasSuffix(".lua") && !$0.hasPrefix(".") }
+        .map { directory.appendingPathComponent($0).path })
   }
 
   /// The directory of each file a link leads to, where a target that went away comes back. When

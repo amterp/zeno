@@ -197,7 +197,7 @@ impl Pane {
 }
 
 impl PaneType {
-    /// The source of a type Zeno ships.
+    /// The source of a type Zeno ships, itself or in a plugin.
     pub const BUILTIN: &str = zeno_core::pane_type::PaneType::BUILTIN;
 
     /// The type Zeno ships for a content, which for rows is none.
@@ -206,8 +206,9 @@ impl PaneType {
         Some(PaneType { name, source })
     }
 
-    pub fn is_builtin(&self) -> bool {
-        self.source == PaneType::BUILTIN
+    /// Whether the type is Zeno's own code, and no plugin's.
+    pub fn is_native(&self) -> bool {
+        zeno_core::pane_type::PaneType::is_native(&self.name)
     }
 }
 
@@ -400,6 +401,7 @@ fn pane_service_name(request: Option<&pane_request::Request>) -> &'static str {
         Some(pane_request::Request::Quiet(_)) => "pane.quiet",
         Some(pane_request::Request::ParentClosed(_)) => "pane.parent_closed",
         Some(pane_request::Request::Restart(_)) => "pane.restart",
+        Some(pane_request::Request::RestartType(_)) => "pane.restart_type",
         Some(pane_request::Request::StoreImage(_)) => "pane.store_image",
         Some(pane_request::Request::Reopen(_)) => "pane.reopen",
         Some(pane_request::Request::Send(_)) => "pane.send",

@@ -2,6 +2,7 @@
 //! cross that line (`docs/lua-plugins.md`, section 4.2; `docs/contracts.md`, sections 4, 5.2, 5.3
 //! and 5.4).
 
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,9 +12,12 @@ use zeno_verbs::{
     Detail, Ending, EpisodeFacts, Expect, Field, PaneFacts, Reason, Scalar, Unless, Verb, asked,
 };
 
+use crate::crew::StateId;
 use crate::forward::ForwardChange;
 use crate::group_change::GroupChange;
+use crate::prompt::Prompt;
 use crate::store::{StoreError, Stored};
+use zeno_core::plugin_prompt::PluginReply;
 
 use zeno_core::overlay::{Draft, Owner, Rejection, RejectionCode};
 
@@ -28,6 +32,18 @@ pub use zeno_core::plugin_manifest::PluginId;
 fn overlays_unavailable() -> Rejection {
     Rejection::new(RejectionCode::Unsupported, "this host does not serve overlays")
 }
+
+/// What came of a question that a pane asked the person.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PaneAnswer {
+    Given(PluginReply),
+    /// They dismissed it, or the window that asked them went away.
+    Nothing,
+    /// No window shows the pane, or none that shows it can ask.
+    NoWindow,
+}
+
+pub type PaneAnswered = Box<dyn FnOnce(PaneAnswer) + Send>;
 
 /// Everything the runtime asks of whatever it runs inside: a daemon, or a test.
 ///
@@ -52,6 +68,11 @@ pub trait Host: Send + Sync {
     /// begins ends once, as an `intent.ended` observation carrying its submission. A call while
     /// a try is in flight, or after the operation acted or may have, begins none.
     fn call(&self, plugin: &PluginIdentity, operation: &str, intent: Intent) -> Called;
+    /// Whether `pane` is one that a call of [`Intent::New`] named and that is not in the world
+    /// yet: it is being made, or was made just now.
+    fn is_opening(&self, _pane: &str) -> bool {
+        false
+    }
     /// Takes back what the operation has queued and not typed. It has no ending of its own: the
     /// try it was aimed at ends once, as it really ended.
     fn cancel(&self, plugin: &PluginIdentity, operation: &str);
@@ -66,6 +87,22 @@ pub trait Host: Send + Sync {
     /// when none has started or a search with too many matches, and `unreachable` or
     /// `peer_too_old` for a pane on another machine.
     fn read_pane(&self, _asked: &zeno_api::ReadPane) -> Result<PaneRead, Reason> {
+        Err(Reason::NoPane)
+    }
+    /// What the type of a pane declares, as the API's `PaneDescription`. The reason is `no_pane`
+    /// for a pane nobody knows, and `unreachable` or `peer_too_old` for one on another machine.
+    fn describe_pane(&self, _pane: &str) -> Result<Json, Reason> {
+        Err(Reason::NoPane)
+    }
+    /// The fields of a pane and its revision, as the API's `PaneFields`, or only `field`. The
+    /// reason is `invalid` for a field its type does not have, and otherwise those of
+    /// [`Host::describe_pane`].
+    fn pane_fields(&self, _pane: &str, _field: Option<&str>) -> Result<Json, Reason> {
+        Err(Reason::NoPane)
+    }
+    /// Runs a method in a pane that follows another, and tells nobody how it ended. A newer call for
+    /// the pane replaces one that has not begun. The reason is why it was dropped at once.
+    fn call_latest(&self, _call: LatestCall) -> Result<(), Reason> {
         Err(Reason::NoPane)
     }
     /// A page of a group's log, in this daemon's names. The reason is `no_group` for a group
@@ -211,6 +248,29 @@ pub trait Host: Send + Sync {
     }
 
     fn stop_watching_pid(&self, _id: ProcessId) {}
+
+    /// Makes a call on a file for the state `asker`, beside the states. `done` is called once, on a
+    /// thread that must not be kept. Dropping what is returned cancels the call.
+    fn on_file(&self, _asker: StateId, call: FileCall, done: FileDone) -> Box<dyn Any + Send> {
+        done(call.make_here(self));
+        Box::new(())
+    }
+
+    /// Does `work`, which may wait for the app or for another machine, beside the states.
+    fn beside(&self, work: Box<dyn FnOnce() + Send>) {
+        work();
+    }
+
+    /// Asks the person at the window that shows `pane`, and returns at once. `answered` is called
+    /// once, unless the question is withdrawn first.
+    fn ask_in_pane(&self, _pane: &str, _prompt: Prompt, answered: PaneAnswered) {
+        answered(PaneAnswer::NoWindow);
+    }
+
+    /// Takes back a question of [`ask_in_pane`](Host::ask_in_pane) that nobody waits for any more,
+    /// and drops its `answered` uncalled. Does nothing for the number of anything else that was
+    /// waited for, or of a question that has ended.
+    fn withdraw_question(&self, _id: u64) {}
 
     fn read_file(&self, _path: &str, _max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
         Err(IoFailure::new("fs_unavailable"))
@@ -828,13 +888,14 @@ kinds!(
     PaneUnreadInput => "pane.unread_input" [] "Unread input appeared, changed or cleared.",
     PaneTurn => "pane.turn" ["by"] "The turn or work episode changed.",
     PaneParent => "pane.parent" [] "Parent or orphan state changed.",
+    PaneTypeEvent => "pane.type_event" ["event", "value", "field", "revision"] "The pane's type told of an event, which event names and value holds, or changed the field that field names.",
     MsgPosted => "msg.posted" ["entry"] "A post was kept in a group. The entry includes up to 4 KiB of its body.",
     MsgAnswered => "msg.answered" ["question", "entry", "operation", "data", "answer", "reply"] "The person answered a tracked post from this plugin. Question and entry are the numbers of the post and its answer in the group. Answer is the option picked, and reply is the text typed.",
     MsgRead => "msg.read" ["member", "place"] "A member's read position moved in a group this daemon keeps or replicates.",
     MsgHolding => "msg.holding" ["member", "holding"] "A holding began, changed or ended.",
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "helpers", "id", "listen", "url", "message"] "An intent this plugin submitted ended.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "helpers", "id", "listen", "url", "message", "result"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     UiFeedback => "ui.feedback" ["key", "generation", "signal", "window", "tab", "reason", "effect", "invocation", "subject", "button", "origin", "submission", "choice", "text"] "An overlay this plugin owns changed or received a response.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
@@ -1037,6 +1098,21 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    /// Runs a method of the pane's type.
+    Call {
+        pane: String,
+        method: String,
+        #[serde(default, skip_serializing_if = "JsonMap::is_empty")]
+        args: JsonMap,
+        /// The pane it is called from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caller: Option<String>,
+        /// The panes whose methods led to this call, the first one first.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        through: Vec<String>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
     /// Types text, then keys, then Return into any terminal pane at once, as `zeno pane send`
     /// does.
     Send {
@@ -1139,6 +1215,14 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    /// Starts what the pane's type runs again.
+    RestartType {
+        pane: String,
+        /// Forget what the type saved first.
+        start_over: bool,
+        #[serde(flatten)]
+        guards: Guards,
+    },
     Quiet {
         pane: String,
         quiet: bool,
@@ -1170,6 +1254,9 @@ pub enum Intent {
     /// Makes a pane, as `zeno pane new` does with no window placing it. Its guards are about
     /// `helper_of`, the one pane it names.
     New {
+        /// The id to give it, drawn by whoever asks. None has the daemon draw one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<String>,
         /// The daemon to make it on, by its identity. None is the one the plugin runs on.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         machine: Option<String>,
@@ -1487,6 +1574,17 @@ pub fn msg_answered(plugin: &PluginIdentity, answer: &BannerAnswer, at_ms: u64) 
     answered
 }
 
+/// What `zeno.pane.call_latest` asks for.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LatestCall {
+    pub pane: String,
+    pub method: String,
+    pub args: JsonMap,
+    /// The panes whose methods led to this call, the first one first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub through: Vec<String>,
+}
+
 /// Whom an `adopt` gives a new parent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1509,6 +1607,7 @@ impl Intent {
             Intent::Clear { .. } => Verb::Clear,
             Intent::Type { .. } => Verb::Type,
             Intent::Send { .. } => Verb::Send,
+            Intent::Call { .. } => Verb::Call,
             Intent::Close { .. } => Verb::Close,
             Intent::Post { .. } => Verb::Post,
             Intent::Ring { .. } => Verb::Ring,
@@ -1516,6 +1615,7 @@ impl Intent {
             Intent::Forward { change, .. } => change.verb(),
             Intent::Rename { .. } => Verb::Rename,
             Intent::Color { .. } => Verb::Color,
+            Intent::RestartType { .. } => Verb::RestartType,
             Intent::Quiet { .. } => Verb::Quiet,
             Intent::Seen { seen: true, .. } => Verb::MarkSeen,
             Intent::Seen { seen: false, .. } => Verb::MarkUnread,
@@ -1537,7 +1637,7 @@ impl Intent {
 
     /// Drops what only carrying the intent out needs and nothing reads once its try has ended:
     /// a canvas document's body, which is megabytes to keep for as long as a binding is kept, and
-    /// what a send typed, which can be a secret.
+    /// what a send typed or a method was given, which can be a secret.
     pub fn shed(&mut self) {
         if let Intent::CanvasOpen { document, .. } | Intent::CanvasWrite { document, .. } = self {
             document.bytes = Vec::new();
@@ -1545,6 +1645,9 @@ impl Intent {
         if let Intent::Send { text, keys, .. } = self {
             *text = String::new();
             *keys = Vec::new();
+        }
+        if let Intent::Call { args, .. } = self {
+            *args = JsonMap::new();
         }
     }
 
@@ -1555,9 +1658,11 @@ impl Intent {
             | Intent::Clear { pane, .. }
             | Intent::Type { pane, .. }
             | Intent::Send { pane, .. }
+            | Intent::Call { pane, .. }
             | Intent::Close { pane, .. }
             | Intent::Rename { pane, .. }
             | Intent::Color { pane, .. }
+            | Intent::RestartType { pane, .. }
             | Intent::Quiet { pane, .. }
             | Intent::Seen { pane, .. }
             | Intent::Hidden { pane, .. }
@@ -1583,6 +1688,7 @@ impl Intent {
             | Intent::Clear { guards, .. }
             | Intent::Type { guards, .. }
             | Intent::Send { guards, .. }
+            | Intent::Call { guards, .. }
             | Intent::Close { guards, .. }
             | Intent::Post { guards, .. }
             | Intent::Ring { guards, .. }
@@ -1590,6 +1696,7 @@ impl Intent {
             | Intent::Forward { guards, .. }
             | Intent::Rename { guards, .. }
             | Intent::Color { guards, .. }
+            | Intent::RestartType { guards, .. }
             | Intent::Quiet { guards, .. }
             | Intent::Seen { guards, .. }
             | Intent::Hidden { guards, .. }
@@ -1620,7 +1727,8 @@ impl Intent {
     }
 
     /// What an operation's name is bound to by this intent (`docs/contracts.md`, section 4.4):
-    /// its verb, and its pane, or its group and recipients, or its group and members. A call
+    /// its verb, and its pane, or its group and recipients, or its group and members. For a method
+    /// it is the pane and the method. A call
     /// under the name with any of these different is `operation_reused`, and no other field is
     /// compared.
     pub fn work(&self) -> asked::Work {
@@ -1632,6 +1740,7 @@ impl Intent {
             | Intent::Close { pane, .. }
             | Intent::Rename { pane, .. }
             | Intent::Color { pane, .. }
+            | Intent::RestartType { pane, .. }
             | Intent::Quiet { pane, .. }
             | Intent::Seen { pane, .. }
             | Intent::Hidden { pane, .. }
@@ -1639,6 +1748,7 @@ impl Intent {
             | Intent::Reopen { pane, .. }
             | Intent::CanvasWrite { pane, .. }
             | Intent::Adopt { whom: Adoptees::Pane(pane), .. } => pane.clone(),
+            Intent::Call { pane, method, .. } => format!("{pane} {method}"),
             Intent::CanvasOpen { beside, .. } => {
                 beside.as_ref().map(|beside| beside.pane.clone()).unwrap_or_default()
             }
@@ -1775,7 +1885,11 @@ impl Bound {
         ) && !binding.work.target.starts_with(HELPERS_OF);
         Bound {
             work: binding.work.clone(),
-            pane: on_a_pane.then(|| binding.work.target.clone()),
+            pane: on_a_pane.then(|| {
+                let target = &binding.work.target;
+                let called = target.split_once(' ').filter(|_| binding.work.verb == Verb::Call);
+                called.map_or(target.as_str(), |(pane, _)| pane).to_string()
+            }),
             submission: binding.submission,
             ending: binding.ending().cloned(),
             recorded: None,
@@ -1798,6 +1912,7 @@ pub fn ending_of(ended: &Observation) -> Option<Ending> {
             Detail::of_fields(verb, |name| match (name, &ended.subject) {
                 // The pane a verb made is the event's pane, which is no field of its body.
                 ("pane", Subject::Pane(pane)) => Some(Field::Text(pane.clone())),
+                ("result", _) => body.get(name).cloned().map(Field::Json),
                 _ => match body.get(name)? {
                     Json::String(text) => Some(Field::Text(text.clone())),
                     Json::Bool(flag) => Some(Field::Bool(*flag)),
@@ -1859,6 +1974,7 @@ pub fn intent_ended(
             Field::Bool(flag) => ended.with(name, flag),
             Field::Int(number) => ended.with(name, number),
             Field::Names(names) => ended.with(name, names),
+            Field::Json(value) => ended.with(name, value),
         };
     }
     ended

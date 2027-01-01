@@ -358,6 +358,23 @@ impl Live {
     }
 }
 
+/// A private socket on this machine that leads to one on the far machine. Dropping it closes the
+/// socket, and a connection already made through it goes on.
+pub(crate) struct Passage(Channel);
+
+impl Passage {
+    pub(crate) fn to(remote: Remote, far_socket: &str) -> Result<Passage, String> {
+        let identity = remote.master_identity().ok_or("the machine's SSH master is unavailable")?;
+        let link = Link { remote, daemon_socket: PathBuf::new() };
+        let target = Endpoint::Unix(far_socket.to_string());
+        Channel::open(link, identity, false, &target, &target).map(Passage)
+    }
+
+    pub(crate) fn socket(&self) -> Option<&Path> {
+        self.0.local.as_ref().map(|transport| Path::new(&transport.path))
+    }
+}
+
 struct Channel {
     remote: Remote,
     identity: MasterIdentity,

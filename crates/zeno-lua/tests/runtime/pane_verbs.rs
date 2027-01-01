@@ -37,11 +37,21 @@ fn each_function_reaches_the_host_as_its_intent() {
            zeno.pane.mark_seen(pane) \
            zeno.pane.hide(pane) \
            zeno.pane.show(pane) \
+           zeno.pane.call(pane, 'open', { path = '/a' }) \
+           zeno.pane.call(pane, 'reload') \
          end)",
     );
     bench.pane("otter");
     let pane = || "id-otter".to_string();
     let any = Guards::default;
+    let called = |method: &str, args: serde_json::Value| Intent::Call {
+        pane: pane(),
+        method: method.into(),
+        args: args.as_object().unwrap().clone(),
+        caller: None,
+        through: Vec::new(),
+        guards: any(),
+    };
     assert_eq!(errors(&bench), Vec::<String>::new());
     assert_eq!(
         asked(&bench),
@@ -67,6 +77,8 @@ fn each_function_reaches_the_host_as_its_intent() {
             Intent::Seen { pane: pane(), seen: true, guards: any() },
             Intent::Hidden { pane: pane(), hidden: true, guards: any() },
             Intent::Hidden { pane: pane(), hidden: false, guards: any() },
+            called("open", serde_json::json!({ "path": "/a" })),
+            called("reload", serde_json::json!({})),
         ]
     );
 }
@@ -105,6 +117,33 @@ fn a_repeat_under_one_operation_submits_once_and_another_pane_cannot_take_the_na
 }
 
 #[test]
+fn what_a_method_returned_is_in_the_intent_and_its_ending() {
+    let mut bench = Bench::running(
+        "zeno.on('intent.ended', function(ev) print(ev.pane, ev.result.lines[2], ev.revision) end)
+         zeno.on('pane.facts', function(ev)
+           local read = zeno.pane.call(ev.pane, 'read', {}, { operation = 'read' })
+           print(read.pane, read.outcome, read.result and read.result.lines[2])
+           print(zeno.pane.call(ev.pane, 'write', {}, { operation = 'read' }).reason)
+         end)",
+    );
+    let otter = bench.pane("otter");
+    bench.facts(&otter, serde_json::json!({}));
+    let (result, revision) = (serde_json::json!({ "lines": [1, 2] }), "a.4".to_string());
+    bench.finish(1, Ending::done().with(Detail::Returned { result, revision }));
+    bench.facts(&otter, serde_json::json!({}));
+    assert_eq!(
+        bench.printed(),
+        [
+            "id-otter\tnil\tnil",
+            "operation_reused",
+            "id-otter\t2\ta.4",
+            "id-otter\tdone\t2",
+            "operation_reused",
+        ]
+    );
+}
+
+#[test]
 fn a_call_past_the_rate_cap_returns_an_intent_that_ended_refused() {
     let mut bench = Bench::running(NAMES);
     let otter = bench.pane("otter");
@@ -124,6 +163,8 @@ fn a_wrong_argument_or_guard_raises_and_submits_nothing() {
              raised(zeno.pane.hide, 'otter', { unless = { 'pending' } }),
              raised(zeno.pane.show, nil),
              raised(function() zeno.pane.later = 1 end),
+             raised(zeno.pane.call, 'otter', 'open', { text = ('x'):rep(70000) }),
+             raised(zeno.pane.call_latest, 'otter', 'open', { text = ('x'):rep(70000) }),
              tostring(zeno.pane('otter').callsign),
            }, '\\n')
          end)",
@@ -131,13 +172,15 @@ fn a_wrong_argument_or_guard_raises_and_submits_nothing() {
     bench.pane("otter");
     let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
     let said: Vec<&str> = outcome.stdout.lines().collect();
-    assert_eq!(said.len(), 6, "{outcome:?}");
+    assert_eq!(said.len(), 8, "{outcome:?}");
     assert!(said[0].contains("zeno.pane.quiet: say true or false after the pane"), "{said:?}");
     assert!(said[1].contains("`name` must be a string"), "{said:?}");
     assert!(said[2].contains("it takes no `pending` guard"), "{said:?}");
     assert!(said[3].contains("zeno.pane.show: expected a pane"), "{said:?}");
     assert!(said[4].contains("zeno.pane is read-only"), "{said:?}");
-    assert_eq!(said[5], "otter");
+    assert!(said[5].contains("zeno.pane.call: what the method is given is 70"), "{said:?}");
+    assert!(said[6].contains("zeno.pane.call_latest: what the method is given is 70"), "{said:?}");
+    assert_eq!(said[7], "otter");
     assert!(asked(&bench).is_empty());
 }
 
@@ -336,6 +379,7 @@ fn a_new_pane_is_asked_for_once_and_its_ending_names_the_pane_it_made() {
     assert_eq!(
         asked(&bench),
         [Intent::New {
+            pane: None,
             typed: NewPaneType::default(),
             show_in_sidebar: None,
             machine: Some("devenv".into()),
@@ -1203,6 +1247,7 @@ end)
     assert_eq!(
         intents[3],
         Intent::New {
+            pane: None,
             typed: NewPaneType::default(),
             show_in_sidebar: None,
             machine: None,
@@ -1235,6 +1280,7 @@ end)
     assert_eq!(
         intents[4],
         Intent::New {
+            pane: None,
             typed: NewPaneType::default(),
             show_in_sidebar: None,
             machine: None,

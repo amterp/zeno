@@ -43,6 +43,7 @@ mod operations;
 mod overlays;
 mod own_app;
 mod pane;
+mod pane_history;
 mod pane_ports;
 mod pane_screen;
 mod pane_types;
@@ -54,6 +55,7 @@ mod priority;
 mod process;
 mod program_resume;
 mod program_status;
+mod programs;
 mod pty;
 mod ready_line;
 mod replace;
@@ -82,9 +84,11 @@ mod telemetry;
 mod test_clock;
 mod test_hold;
 mod test_type;
+mod test_work;
 mod tree;
 mod unread;
 mod verbs;
+mod work;
 mod workspace;
 mod writer;
 
@@ -356,6 +360,7 @@ fn run(
     test_clock::serves(&shared);
     serve(&shared, signals, stopping).map_err(Failure::Other)?;
     machine_links::MachineLinks::start(&shared);
+    test_work::start(&shared);
     own_app::say(&shared, own_app);
 
     // Once the socket is served: a shell starting in a directory on a hung mount must not keep
@@ -460,6 +465,7 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     // them after this daemon exits. The new daemon serves meanwhile, so waiting costs nothing.
     let handed_off = || {
         pane::wait_for_kills(pane::KILL_GRACE + Duration::from_secs(1));
+        shared.work.programs_ended();
         write_last_telemetry(shared);
     };
     loop {
@@ -491,8 +497,11 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     }
     test_hold::wait(test_hold::STOP);
     shared.copies.stop("the daemon is stopping, so the copy was ended");
+    shared.work.stop();
     shared.machine_links.pause();
+    shared.work.end_programs();
     shared.plugins.stop(true);
+    shared.work.programs_ended();
     shared.schedules.stop();
     // For a change whose own write failed.
     shared.workspace.save();

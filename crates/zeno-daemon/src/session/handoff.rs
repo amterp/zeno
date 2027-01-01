@@ -173,6 +173,10 @@ pub(crate) struct HandedPane {
 pub(crate) const HANDING_OVER: &str =
     "the daemon is handing its panes to a new one; ask the new one once it serves";
 
+/// Why a daemon refuses what a key still to come from the one it replaced would go wrong with.
+pub(super) const PREDECESSOR_STAYS: &str =
+    "the daemon this one replaced has not gone yet; ask again in a moment";
+
 /// Whether a request changes anything, which a daemon being replaced refuses: what it holds
 /// has been, or is being, handed over as it stands.
 pub(super) fn changes_anything(service: &Service) -> bool {
@@ -254,6 +258,9 @@ impl Session {
     pub(crate) fn begin_draining(&mut self) -> Result<(), &'static str> {
         if let Some(why) = self.cannot_replace() {
             return Err(why);
+        }
+        if self.predecessor_sends_keys {
+            return Err(PREDECESSOR_STAYS);
         }
         self.restarts.prepare_drain();
         self.replacing = Replacing::Draining;
@@ -425,18 +432,65 @@ impl Session {
         self.subscribers.clone()
     }
 
-    /// Stops what every pane's type runs, for a handoff: nothing it does from here on would
-    /// reach the new daemon.
-    pub(crate) fn stop_views(&mut self) {
-        self.views_stopped = true;
-        for view in self.panes.iter().filter_map(|pane| pane.view.as_ref()) {
-            view.stop();
+    /// Tells the types the keys a daemon that is still going away was sent.
+    pub(crate) fn type_keys_pressed(&self, late: proto::handoff::TypeKeys) {
+        for keys in late.panes {
+            let index = self.pane_index(&keys.pane);
+            if let Some(view) = index.and_then(|index| self.panes[index].view.as_ref()) {
+                for chord in keys.chords {
+                    view.key(chord);
+                }
+            }
         }
     }
 
-    pub(crate) fn start_views(&self) {
+    /// Stops what every pane's type runs, for a handoff: nothing it does from here on would
+    /// reach the new daemon. Their keys wait for whichever daemon starts them next.
+    pub(crate) fn stop_views(&mut self) {
+        self.views_stopped = true;
+        for view in self.panes.iter().filter_map(|pane| pane.view.as_ref()) {
+            view.pause();
+        }
+    }
+
+    /// The keys that wait for each pane's type, for the daemon that has taken over.
+    pub(crate) fn take_type_keys(&self) -> proto::handoff::TypeKeys {
+        let keys = |pane: &Pane| {
+            let chords = pane.view.as_ref()?.take_waiting_keys();
+            let pane = pane.record.pane.clone();
+            (!chords.is_empty()).then_some(proto::handoff::type_keys::PaneKeys { pane, chords })
+        };
+        proto::handoff::TypeKeys { panes: self.panes.iter().filter_map(keys).collect() }
+    }
+
+    /// Has every type's keys wait for those the daemon handing over still holds. It may yet take
+    /// its panes back, and then tells them to its own code.
+    pub(crate) fn wait_for_type_keys(&mut self) {
+        for view in self.panes.iter().filter_map(|pane| pane.view.as_ref()) {
+            view.wait_for_predecessor();
+            self.predecessor_sends_keys = true;
+        }
+    }
+
+    /// The daemon this one replaced has gone, or has said nothing for too long.
+    pub(crate) fn predecessor_gone(&mut self) {
+        self.predecessor_sends_keys = false;
+    }
+
+    pub(crate) fn follow_type_keys(&self, earlier: proto::handoff::TypeKeys) {
+        let mut earlier: HashMap<String, Vec<String>> =
+            earlier.panes.into_iter().map(|keys| (keys.pane, keys.chords)).collect();
+        for pane in &self.panes {
+            if let Some(view) = &pane.view {
+                view.follow_predecessor(earlier.remove(&pane.record.pane).unwrap_or_default());
+            }
+        }
+    }
+
+    pub(crate) fn start_views(&mut self) {
         for index in 0..self.panes.len() {
-            self.start_view(index);
+            // What stops a type is said in its pane.
+            let _ = self.start_view(index, false);
         }
     }
 
@@ -584,6 +638,7 @@ impl Session {
             watching,
         )
         .map_err(|error| format!("pane {name}: {error}"))?;
+        pane.give_view(self.view_of(&name, pane.serial, resuming.typed.cloned(), None));
         let terminal = pane.body.terminal_mut().expect("just adopted a terminal pane");
         if resuming.resume.is_some()
             || resuming.resume_left.as_ref().is_some_and(|left| left.restarted)
@@ -613,7 +668,6 @@ impl Session {
         pane.quiet_before_orphaned = resuming.quiet_before_orphaned;
         pane.kept_after_parent_closed = resuming.kept_after_parent_closed;
         pane.hidden_from = resuming.hidden_from.cloned();
-        pane.view = self.view_of(&name, pane.serial, resuming.typed.cloned(), None);
         let (by, at) = resuming.turn;
         terminal.io.resume_turn(by, at);
         pane.episodes = crate::episodes::Episodes::handoff(

@@ -20,10 +20,11 @@ mod plugins;
 mod posting;
 pub(crate) mod reading;
 mod topics;
+pub(crate) mod type_events;
 mod ui;
 mod workspace;
 
-pub(crate) use hub::{Api, Cause};
+pub(crate) use hub::{Api, Cause, draw_epoch};
 pub(crate) use intents::intent_ended;
 pub(crate) use messages::{Published, Whereabouts, entry_of as message_entry, plugin_holding};
 pub(crate) use plugins::{carry_plugin_action, carry_plugin_command};
@@ -73,18 +74,23 @@ const REQUESTS: &[&str] = &[
     "msg.resume",
     "msg.ring",
     "pane.adopt",
+    "pane.call",
     "pane.clear",
     "pane.close",
     "pane.color",
     "pane.compact",
+    "pane.describe",
+    "pane.get",
     "pane.navigate_canvas",
     "pane.new",
     "pane.new_canvas",
+    "pane.next_event",
     "pane.read_canvas",
     "pane.rename",
     "pane.reopen",
     "pane.reopenable",
     "pane.restart",
+    "pane.restart_type",
     "pane.screenshot_canvas",
     "pane.scroll_canvas",
     "pane.send",
@@ -375,6 +381,8 @@ fn waits_on_another_party(request: &api::Request) -> bool {
                     api::pane_request::Request::ScreenshotCanvas(_)
                         | api::pane_request::Request::ScrollCanvas(_)
                         | api::pane_request::Request::NavigateCanvas(_)
+                        | api::pane_request::Request::NextEvent(_)
+                        | api::pane_request::Request::Call(_)
                 ),
             }))
         )
@@ -561,6 +569,16 @@ fn pane_request(
                 guards,
             });
         }
+        Pane::RestartType(asked) => {
+            let guards = asked.guards.as_ref();
+            intents::set_on_pane(shared, caller, correlation, guards, |guards| {
+                Intent::RestartType {
+                    pane: asked.pane.clone(),
+                    start_over: asked.start_over,
+                    guards,
+                }
+            });
+        }
         Pane::SetQuiet(asked) => {
             let guards = asked.guards.as_ref();
             intents::set_on_pane(shared, caller, correlation, guards, |guards| Intent::Quiet {
@@ -588,6 +606,7 @@ fn pane_request(
         Pane::Restart(asked) => acting::restart(shared, caller, correlation, &asked),
         Pane::Reopen(asked) => pane::reopen(shared, caller, correlation, &asked),
         Pane::Adopt(asked) => intents::adopt(shared, caller, correlation, asked),
+        Pane::Call(asked) => intents::call(shared, caller, correlation, asked),
         Pane::Reopenable(api::ListReopenable {}) => pane::reopenable(shared, caller, correlation),
         Pane::NewCanvas(asked) => pane::canvas::new(shared, caller, correlation, asked),
         Pane::WriteCanvas(asked) => pane::canvas::write(shared, caller, correlation, asked),
@@ -600,6 +619,14 @@ fn pane_request(
         }
         Pane::NavigateCanvas(asked) => {
             pane::canvas::navigate(shared, caller, correlation, asked);
+        }
+        asked @ (Pane::Describe(_) | Pane::Get(_)) => {
+            let read = crate::verbs::pane_type::read(shared, &asked);
+            shared.api.answer(caller.connection, type_read(correlation, read));
+        }
+        Pane::NextEvent(asked) => {
+            let read = crate::verbs::pane_type::next_event(shared, asked);
+            shared.api.answer(caller.connection, type_read(correlation, read));
         }
     }
 }
@@ -703,6 +730,14 @@ fn done_by_a_window(
                 ..api::Answer::default()
             };
         }
+        reason => refusal_of(reason),
+    };
+    refused(correlation, refusal, why)
+}
+
+fn refusal_of(reason: zeno_verbs::Reason) -> api::Refusal {
+    use zeno_verbs::Reason;
+    match reason {
         Reason::NoPane => api::Refusal::NotFound,
         Reason::Invalid => api::Refusal::Invalid,
         Reason::Policy => api::Refusal::Policy,
@@ -710,8 +745,24 @@ fn done_by_a_window(
         Reason::RateLimited => api::Refusal::Limit,
         Reason::Unreachable => api::Refusal::Unavailable,
         _ => api::Refusal::Unspecified,
-    };
-    refused(correlation, refusal, why)
+    }
+}
+
+/// The answer to a request that reads the type of a pane.
+fn type_read(correlation: String, read: crate::verbs::pane_type::Read) -> api::Answer {
+    use zeno_verbs::Reason;
+    match read {
+        Ok(detail) => api::Answer {
+            correlation,
+            outcome: api::Outcome::Done.into(),
+            detail: Some(detail),
+            ..api::Answer::default()
+        },
+        Err((Reason::Unsupported | Reason::PeerTooOld, why)) => {
+            refused(correlation, api::Refusal::Unsupported, why)
+        }
+        Err((reason, why)) => refused(correlation, refusal_of(reason), why),
+    }
 }
 
 /// Reads the page outside the session's lock, as the control connection's `pane.read` does: a

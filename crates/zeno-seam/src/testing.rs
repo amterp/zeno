@@ -188,6 +188,19 @@ pub fn is_open_as(daemon: &str, pane: &str, reopened_after: Option<u64>) -> bool
     session::is_open_as(&DaemonId::new(daemon), &PaneId::new(pane), reopened_after)
 }
 
+/// Has an attached pane's type take `chords`, as though its daemon had said so, until the daemon
+/// next says other keys. For measuring what declared keys cost where no plugin runs.
+///
+/// # Panics
+///
+/// When the pane is not attached.
+pub fn declare_type_keys(daemon: &str, pane: &str, chords: &[String]) {
+    session::attached_pane(&DaemonId::new(daemon), &PaneId::new(pane))
+        .expect("the pane is attached")
+        .input
+        .set_type_keys(chords);
+}
+
 /// Input queued until an image or file paste releases it.
 pub fn image_queued_inputs(daemon: &str, pane: &str) -> usize {
     session::image_queued_inputs(&DaemonId::new(daemon), &PaneId::new(pane))

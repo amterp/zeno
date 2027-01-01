@@ -1,0 +1,350 @@
+//! A pane type's loads, tasks and methods, which may wait (`docs/pane-types.md`, sections 4.3, 8
+//! and 11.1).
+
+use std::time::Duration;
+
+use serde_json::json;
+use zeno_lua::host::{ExecResult, IoFailure, Json};
+use zeno_lua::pane_code::{Behavior, Call, CallEnd, Told};
+use zeno_verbs::{Ending, Reason};
+
+use crate::bench::Bench;
+use crate::pane_code::{Typed, object};
+
+/// A type with a field `log`, to which `note(view, text)` adds, and the given functions.
+fn typed(rest: &str) -> Typed {
+    let bench = Bench::new();
+    // Each program runs until a test ends it.
+    for _ in 0..20 {
+        bench.host.expect_exec(Duration::from_hours(1), ExecResult::default());
+    }
+    let text = format!(
+        "local function note(view, text) view.fields.log = view.fields.log .. text .. ';' end
+         local function run(name) return zeno.exec({{ name }}) end
+         return {{ content = 'shell', fields = {{ log = {{ type = 'string', default = '' }} }},
+           {rest} }}",
+    );
+    Typed::in_bench(bench, &text, json!({}), json!({}))
+}
+
+fn said(text: &str) -> ExecResult {
+    ExecResult { exit_code: Some(0), stdout: text.as_bytes().to_vec(), ..ExecResult::default() }
+}
+
+fn failed(reason: &'static str) -> ExecResult {
+    ExecResult { failure: Some(IoFailure::new(reason)), ..ExecResult::default() }
+}
+
+impl Typed {
+    fn log(&self) -> String {
+        self.fields()["log"].as_str().unwrap_or_default().to_string()
+    }
+
+    fn programs(&self) -> Vec<String> {
+        let asked = self.bench.host.exec_requests();
+        asked.into_iter().map(|(_, exec)| exec.argv.join(" ")).collect()
+    }
+
+    /// Lets the program that was asked for as number `at` end as `result` says.
+    fn end_program(&mut self, at: usize, result: &ExecResult) {
+        let (id, _) = self.bench.host.exec_requests()[at].clone();
+        self.bench.runtime.exec_finished(id, result);
+    }
+
+    fn call(&self, id: u64, method: &str, args: Json) {
+        let call = Call {
+            method: method.to_string(),
+            args: object(args),
+            caller: Some("p1caller".to_string()),
+            through: Vec::new(),
+        };
+        self.code.tell(Told::Call { id, call });
+    }
+
+    fn ends(&self) -> Vec<(u64, CallEnd)> {
+        let answers = std::mem::take(&mut self.shown().answers);
+        answers.into_iter().map(|answer| (answer.id, answer.end)).collect()
+    }
+}
+
+#[test]
+fn a_load_waits_while_the_pane_s_other_handlers_run() {
+    let mut typed = typed(
+        "keys = {
+           ['cmd+j'] = function(view)
+             view:load('it', function()
+               note(view, 'began')
+               local ran = run('git')
+               note(view, ran.stdout)
+             end)
+             note(view, 'key')
+           end,
+           ['cmd+k'] = function(view) note(view, 'other') end,
+         }",
+    );
+    typed.key("cmd+j");
+    assert_eq!(typed.log(), "key;began;", "a key does not wait for the load it begins");
+    typed.key("cmd+k");
+    typed.end_program(0, &said("done"));
+    assert_eq!(typed.log(), "key;began;other;done;");
+}
+
+#[test]
+fn a_new_load_replaces_the_one_of_its_name_and_a_task_waits_its_turn() {
+    let mut typed = typed(
+        "keys = {
+           ['cmd+j'] = function(view)
+             view.scratch.n = (view.scratch.n or 0) + 1
+             local name = 'load' .. view.scratch.n
+             view:load('it', function() note(view, run(name).stdout) end)
+           end,
+           ['cmd+k'] = function(view)
+             view.scratch.n = (view.scratch.n or 0) + 1
+             local name = 'task' .. view.scratch.n
+             view:task('one by one', function() note(view, run(name).stdout) end)
+           end,
+           ['cmd+l'] = function(view) view:cancel('one by one') end,
+         }",
+    );
+    typed.key("cmd+j");
+    typed.key("cmd+j");
+    assert_eq!(typed.programs(), ["load1", "load2"]);
+    typed.end_program(0, &said("one"));
+    typed.end_program(1, &said("two"));
+    assert_eq!(typed.log(), "two;", "the first load was dropped where it waited");
+
+    typed.key("cmd+k");
+    typed.key("cmd+k");
+    typed.key("cmd+k");
+    assert_eq!(typed.programs().len(), 3, "one task of a name runs at a time");
+    typed.end_program(2, &said("three"));
+    assert_eq!(typed.programs()[3], "task4");
+    typed.key("cmd+l");
+    typed.end_program(3, &said("four"));
+    assert_eq!(typed.programs().len(), 4, "the task behind it is canceled too");
+    assert_eq!(typed.log(), "two;three;");
+}
+
+#[test]
+fn a_task_that_fails_undoes_one_stretch_and_the_next_task_begins() {
+    let mut typed = typed(
+        "keys = {
+           ['cmd+j'] = function(view)
+             view:task('t', function()
+               note(view, 'one')
+               run('git')
+               note(view, 'two')
+               error('boom', 0)
+             end)
+           end,
+           ['cmd+k'] = function(view) view:task('t', function() note(view, 'next') end) end,
+         }",
+    );
+    typed.key("cmd+j");
+    typed.key("cmd+k");
+    typed.end_program(0, &said(""));
+    assert_eq!(typed.shown().notice.as_deref(), Some("boom"));
+    assert_eq!(typed.log(), "one;next;");
+}
+
+#[test]
+fn what_waits_is_refused_outside_a_load_a_task_or_a_method() {
+    for (does, saying) in [
+        ("run('git')", "call it in a load, a task or a method"),
+        ("zeno.fs.read('/a')", "zeno.fs.read waits, so call it in a load, a task or a method"),
+        ("zeno.canvas.read(view.pane)", "zeno.canvas.read waits"),
+        ("zeno.pane(view.pane):close({ await = true })", "`await` works in a load, a task"),
+        ("ui.confirm({ title = 'Sure?' })", "ui.confirm waits"),
+    ] {
+        let typed = typed(&format!("keys = {{ ['cmd+j'] = function(view) {does} end }}"));
+        let said = typed.key("cmd+j").unwrap_or_else(|| panic!("`{does}` is refused"));
+        assert!(said.contains(saying), "`{does}`: {said}");
+        assert!(typed.programs().is_empty());
+    }
+}
+
+#[test]
+fn a_handler_that_is_undone_begins_no_load_and_a_load_that_is_undone_starts_no_program() {
+    let typed = typed(
+        "changed = { log = function(view) if view.fields.log == 'x;' then error('no', 0) end end },
+         keys = {
+           ['cmd+j'] = function(view)
+             view:load('it', function() run('git') end)
+             error('boom', 0)
+           end,
+           ['cmd+k'] = function(view)
+             view:load('it', function() note(view, 'x') run('git') end)
+           end,
+         }",
+    );
+    typed.key("cmd+j");
+    typed.key("cmd+k");
+    assert_eq!(typed.shown().notice.as_deref(), Some("no"));
+    assert!(typed.programs().is_empty());
+    assert_eq!(typed.log(), "");
+}
+
+#[test]
+fn a_load_waits_for_files_one_at_a_time_and_for_a_verb() {
+    let mut typed = typed(
+        "keys = {
+           ['cmd+j'] = function(view)
+             view:load('files', function()
+               local home = zeno.fs.file('~/notes/../a.txt')
+               note(view, home.path)
+               note(view, tostring(zeno.fs.write(home, 'text', { create_parents = true }).ok))
+               note(view, zeno.fs.read(home).content)
+               note(view, tostring(zeno.fs.stat(zeno.fs.parent(home)).exists))
+               note(view, tostring(zeno.fs.parent(zeno.fs.file('/'))))
+               note(view, zeno.fs.read(zeno.fs.file('/none')).reason)
+             end)
+           end,
+           ['cmd+k'] = function(view)
+             view:load('verb', function()
+               local ok, ended = pcall(function()
+                 return zeno.pane(view.pane):close({ operation = 'shut', await = true })
+               end)
+               note(view, ended.operation .. ' ' .. ended.outcome)
+             end)
+           end,
+         }",
+    );
+    typed.key("cmd+j");
+    let home = typed.bench.host.recorded().world.machine.home.clone();
+    assert_eq!(typed.log(), format!("{home}/a.txt;true;text;true;nil;not_found;"));
+
+    typed.key("cmd+k");
+    assert_eq!(typed.bench.host.recorded().submissions.len(), 1);
+    typed.bench.finish(1, Ending::refused(Reason::Cannot));
+    let (log, notice) = (typed.log(), typed.shown().notice.clone());
+    assert!(log.ends_with(";shut refused;"), "{log}, and said {notice:?}");
+}
+
+#[test]
+fn a_method_answers_with_what_it_returns_and_knows_its_caller() {
+    let mut typed = typed(
+        "methods = {
+           add = { args = { text = 'string' }, run = function(view, args)
+             note(view, args.text)
+             return { log = view.fields.log, caller = view.caller }
+           end },
+           slow = { run = function(view) return run('git').stdout end },
+           odd = { run = function() return print end },
+         },
+         keys = { ['cmd+j'] = function(view) note(view, tostring(view.caller)) end }",
+    );
+    typed.call(1, "add", json!({ "text": "x" }));
+    assert_eq!(typed.ends(), [(1, CallEnd::Done(json!({ "log": "x;", "caller": "p1caller" })))]);
+    typed.key("cmd+j");
+    assert_eq!(typed.log(), "x;nil;");
+
+    typed.call(2, "slow", json!({}));
+    assert!(typed.ends().is_empty());
+    typed.end_program(0, &said("late"));
+    assert_eq!(typed.ends(), [(2, CallEnd::Done(json!("late")))]);
+
+    typed.call(3, "odd", json!({}));
+    let ends = typed.ends();
+    assert!(
+        matches!(&ends[..], [(3, CallEnd::Refused(why))] if why.contains("plain data")),
+        "{ends:?}"
+    );
+}
+
+#[test]
+fn a_method_that_fails_says_whether_anything_may_have_happened() {
+    for (does, result, outcome) in [
+        ("view:fail('no')", None, "refused"),
+        ("error('boom', 0)", None, "refused"),
+        ("run('gh') error('boom', 0)", Some(said("")), "unknown"),
+        ("run('gh') view:fail('no')", Some(said("")), "refused"),
+        ("run('gh') view:fail('no')", Some(failed("unknown")), "unknown"),
+        (
+            "run('gh') view:fail('no')",
+            Some(ExecResult { timed_out: true, ..ExecResult::default() }),
+            "unknown",
+        ),
+        (
+            "run('gh') view:fail('no', { nothing_happened = true })",
+            Some(failed("unknown")),
+            "refused",
+        ),
+        ("run('gh') view:fail('no')", Some(failed("unreachable")), "refused"),
+    ] {
+        let mut typed = typed(&format!(
+            "methods = {{ it = {{ run = function(view) note(view, 'x') {does} end }} }}"
+        ));
+        typed.call(1, "it", json!({}));
+        if let Some(result) = &result {
+            typed.end_program(0, result);
+        }
+        let ends = typed.ends();
+        let ended = match &ends[..] {
+            [(1, CallEnd::Refused(_))] => "refused",
+            [(1, CallEnd::Unknown(_))] => "unknown",
+            _ => panic!("`{does}`: {ends:?}"),
+        };
+        assert_eq!(ended, outcome, "`{does}` after {result:?}");
+        assert_eq!(typed.shown().notice, None, "its caller is told, and not the person");
+    }
+}
+
+#[test]
+fn a_canceled_method_ends_where_it_waits_and_one_that_has_not_begun_never_does() {
+    let typed = typed("methods = { it = { run = function(view) run('git') note(view, 'x') end } }");
+    typed.call(1, "it", json!({}));
+    assert!(typed.bench.host.next_exec().is_some());
+    typed.code.tell(Told::CancelCall { id: 1 });
+    let ends = typed.ends();
+    assert!(matches!(&ends[..], [(1, CallEnd::Unknown(_))]), "{ends:?}");
+    assert_eq!(typed.bench.host.next_exec(), None, "its program is stopped");
+    assert_eq!(typed.log(), "");
+}
+
+#[test]
+fn eight_of_a_pane_s_jobs_wait_at_once() {
+    let mut typed = typed(
+        "keys = { ['cmd+j'] = function(view)
+           for i = 1, 9 do view:load('n' .. i, function() note(view, run('p' .. i).stdout) end) end
+         end }",
+    );
+    let refused = typed.key("cmd+j").expect("the ninth is refused");
+    assert!(refused.contains("8 of this"), "{refused}");
+    assert_eq!(typed.programs().len(), 8);
+    typed.end_program(7, &said("eight"));
+    assert_eq!(typed.log(), "eight;");
+}
+
+#[test]
+fn what_a_job_waits_for_ends_with_the_pane_and_a_stopped_type_refuses_calls() {
+    let mut typed = typed(
+        "methods = { it = { run = function() run('git') end } },
+         keys = { ['cmd+j'] = function() local held = {} while true do held[#held + 1] = {} end end }",
+    );
+    typed.call(1, "it", json!({}));
+    assert!(typed.bench.host.next_exec().is_some());
+    typed.code.tell(Told::Closing);
+    typed.bench.advance(Duration::from_secs(1));
+    assert_eq!(typed.bench.host.next_exec(), None, "its program is stopped");
+
+    let failing = Typed::new(
+        "return { content = 'shell', open = function() error('no', 0) end,
+           methods = { it = { run = function() end } } }",
+    );
+    failing.call(2, "it", json!({}));
+    assert_eq!(failing.ends(), [(2, CallEnd::Refused("no".to_string()))]);
+}
+
+#[test]
+fn a_timer_may_begin_a_load() {
+    let mut typed = typed(
+        "open = function(view)
+           zeno.after('1s', function()
+             view:load('it', function() note(view, run('git').stdout) end)
+           end)
+         end",
+    );
+    typed.bench.advance(Duration::from_secs(2));
+    typed.end_program(0, &said("done"));
+    assert_eq!(typed.log(), "done;");
+}

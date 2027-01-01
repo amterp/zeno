@@ -30,6 +30,7 @@ pub mod dial;
 pub mod docs;
 pub mod environment;
 pub mod events;
+mod files;
 mod forward;
 pub mod harness;
 mod input;
@@ -38,6 +39,7 @@ mod lua;
 pub mod messaging;
 pub mod opening;
 mod package;
+pub mod pane_type;
 #[cfg(test)]
 mod parity;
 mod plugins;
@@ -204,7 +206,7 @@ fn run_command<W: Write>(
         return report(&trouble, json, errors);
     }
 
-    let request = match invocation.asking {
+    let mut request = match invocation.asking {
         args::Asking::Ui(command) => {
             return match ui::run(command, environment, here, out) {
                 Ok(()) => 0,
@@ -410,6 +412,9 @@ fn run_command<W: Write>(
                 Err(trouble) => report(&trouble, json, errors),
             };
         }
+        args::Asking::PaneType(task) => {
+            return finish(pane_type::run(task, here, environment, json), json, out, errors);
+        }
         args::Asking::Send(request) => request,
         args::Asking::ReorderTab(reorder) => {
             let verb = zeno_api::workspace_request::change::Request::TabReorder(*reorder);
@@ -438,7 +443,28 @@ fn run_command<W: Write>(
                 errors,
             );
         }
-        args::Asking::WorkspaceNewPane { request, focus, from_pane, explicit_pane } => {
+        args::Asking::RestartPaneType { pane, start_over } => {
+            if named.is_some() {
+                let trouble = Trouble::Refused(
+                    "pane restart-type asks the daemon. Use ZENO_DAEMON_SOCKET to select it."
+                        .into(),
+                );
+                return report(&trouble, json, errors);
+            }
+            let answer = workspace::restart_type(environment, &pane, start_over);
+            return finish(
+                answer.and_then(|response| answer_here(&response, json, environment)),
+                json,
+                out,
+                errors,
+            );
+        }
+        args::Asking::WorkspaceNewPane { mut request, focus, from_pane, explicit_pane } => {
+            let r#type = request.r#type.clone().unwrap_or_default();
+            let args_json = &mut request.args_json;
+            if let Err(trouble) = pane_type::read_files(&r#type, args_json, here, environment) {
+                return report(&trouble, json, errors);
+            }
             if named.is_some() {
                 let trouble = Trouble::Refused(
                     "pane.new placement asks the workstation daemon. Use ZENO_DAEMON_SOCKET to \
@@ -617,6 +643,13 @@ fn run_command<W: Write>(
             Err(trouble) => return report(&trouble, json, errors),
         },
     };
+
+    if let Some(zeno_proto::request::Payload::SplitPane(split)) = &mut request.payload
+        && let Err(trouble) =
+            pane_type::read_files(&split.r#type, &mut split.args_json, here, environment)
+    {
+        return report(&trouble, json, errors);
+    }
 
     if (no_window || named.is_none())
         && let Some(answer) = workspace::answer(

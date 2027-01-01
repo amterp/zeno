@@ -404,6 +404,12 @@ pub enum BackendIntent {
         refuse_with_draft: bool,
     },
 
+    /// Starts what a pane's type runs again, with what it saved unless it is to start over.
+    RestartType {
+        pane: PaneId,
+        start_over: bool,
+    },
+
     /// Makes a pane quiet, or lets it ask for the person again.
     ///
     /// `None` is the other of what it is now, read from the mirror as zoom is, which is what a

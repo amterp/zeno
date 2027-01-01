@@ -1,0 +1,177 @@
+//! Where a list's items come from.
+
+use std::any::Any;
+use std::fmt::Debug;
+use std::sync::Arc;
+
+use serde_json::{Value as Json, json};
+use zeno_core::file_ref::FileRef;
+
+use crate::JsonMap;
+
+/// The items of one list, wherever they are. The source keeps them in order and filters them, and
+/// only the few that are asked for leave it.
+///
+/// A source is made with something to call when there is a newer [`Shown`]. It is never called from
+/// inside one of these, since whoever asks may hold a lock that it takes. Dropping the last
+/// reference to a source ends whatever it runs, on another machine too.
+pub trait ListSource: Debug + Send + Sync {
+    /// Says what the screen needs, and returns at once. A new ask replaces one that is not
+    /// answered yet, and asking for the same again changes nothing.
+    fn ask(&self, asked: Asked);
+
+    /// The newest answer.
+    fn shown(&self) -> Arc<Shown>;
+
+    /// Reads again what the items were made from.
+    fn reload(&self);
+
+    /// Reads items without changing what the screen asked for. `done` is called at most once, from
+    /// any thread, and can be called before this returns.
+    fn page(&self, asked: Asked, done: Paged) -> Ticket;
+}
+
+/// Stops the read it was given for when it is dropped, unless that has begun to answer.
+pub type Ticket = Box<dyn Any + Send>;
+
+pub type Paged = Box<dyn FnOnce(Result<Page, String>) + Send>;
+
+/// Some of the items that hold `filter`, which is empty for all of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    pub filter: String,
+    pub from: From,
+    /// At most [`Asked::MOST`].
+    pub count: usize,
+}
+
+impl Asked {
+    pub const MOST: usize = 512;
+}
+
+/// Which items. Positions count the items that the filter leaves, from 0.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum From {
+    Index(usize),
+    /// Those on both sides of this item, or of where it would be.
+    Around(Key),
+    /// The last ones.
+    End,
+}
+
+/// What a source has for the screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown {
+    /// What this answers, which can be older than the last thing asked.
+    pub asked: Asked,
+    pub state: State,
+    pub page: Page,
+    /// Changes when the keys of the items stop meaning what they did, as when a log is replaced
+    /// and its line 500 is another line.
+    pub generation: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum State {
+    /// The items and the counts are what there is so far.
+    Loading,
+    Ready,
+    /// The items are the last ones there were. The source loads again when the machine, which
+    /// this names, is back.
+    NotConnected(String),
+    /// Why there are none.
+    Failed(String),
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Page {
+    /// How many items there are, and how many of them the filter leaves.
+    pub total: usize,
+    pub matching: usize,
+    /// The position of the first of `items`.
+    pub from: usize,
+    pub items: Vec<Item>,
+    /// Where the item is that [`From::Around`] asked for. None when the source cannot say.
+    pub at: Option<At>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct At {
+    pub index: usize,
+    /// False when the item is gone or the filter hides it, and `index` is where it would be. That
+    /// can be one past the last.
+    pub exact: bool,
+}
+
+impl Page {
+    /// The item at a position, when it is among these.
+    pub fn item(&self, index: usize) -> Option<&Item> {
+        self.items.get(index.checked_sub(self.from)?)
+    }
+}
+
+/// What tells an item from the others of its list, and what a field that follows the list holds.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Key {
+    Number(i64),
+    Text(String),
+    File(FileRef),
+}
+
+impl Key {
+    /// None for a value that no item can have as its key.
+    pub fn from_json(value: &Json) -> Option<Key> {
+        match value {
+            Json::Number(number) => number.as_i64().map(Key::Number),
+            Json::String(text) => Some(Key::Text(text.clone())),
+            Json::Object(_) => serde_json::from_value(value.clone()).ok().map(Key::File),
+            Json::Null | Json::Bool(_) | Json::Array(_) => None,
+        }
+    }
+
+    pub fn to_json(&self) -> Json {
+        match self {
+            Key::Number(number) => json!(number),
+            Key::Text(text) => json!(text),
+            Key::File(file) => serde_json::to_value(file).unwrap_or_default(),
+        }
+    }
+}
+
+/// One item of a list.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    /// An entry of a directory.
+    Entry { file: FileRef, name: String, modified_at_ms: Option<u64> },
+    /// A line of a file. `cut` when the line is longer than its `text`.
+    Line { number: i64, text: String, cut: bool },
+    /// What a type gave.
+    Given { key: Key, value: Arc<JsonMap> },
+}
+
+impl Item {
+    pub fn key(&self) -> Key {
+        match self {
+            Item::Entry { file, .. } => Key::File(file.clone()),
+            Item::Line { number, .. } => Key::Number(*number),
+            Item::Given { key, .. } => key.clone(),
+        }
+    }
+
+    /// The item as the type's code and other panes see it.
+    pub fn to_json(&self) -> Json {
+        match self {
+            Item::Entry { file, name, modified_at_ms } => json!({
+                "file": Key::File(file.clone()).to_json(),
+                "name": name,
+                "directory": file.kind == Some(zeno_core::file_ref::FileKind::Directory),
+                "size_bytes": file.size_bytes,
+                "modified_at_ms": modified_at_ms,
+            }),
+            Item::Line { number, text, cut } => {
+                json!({ "number": number, "text": text, "cut": cut })
+            }
+            Item::Given { value, .. } => Json::Object(JsonMap::clone(value)),
+        }
+    }
+}

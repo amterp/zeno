@@ -71,7 +71,7 @@ impl Chord {
 }
 
 /// The characters a key types on a US layout, without and with shift.
-fn us_characters(key: Key) -> Option<(char, char)> {
+pub(super) fn us_characters(key: Key) -> Option<(char, char)> {
     let letter = |lower: char| Some((lower, lower.to_ascii_uppercase()));
     match key {
         Key::KeyA => letter('a'),

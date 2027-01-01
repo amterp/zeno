@@ -1,10 +1,18 @@
 //! Requests and results for plugin I/O shared by the daemon and the offline host.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+use zeno_core::file_ref::FileRef;
+
+use crate::crew::StateId;
+use crate::host::Host;
 
 pub const EXEC_WORKERS: usize = 8;
 pub const DEFAULT_EXEC_CONCURRENCY: usize = 8;
+/// How many programs of one pane run at once, so that a stuck pane leaves its plugin's others room.
+pub const PANE_EXEC_CONCURRENCY: usize = 2;
 pub const DEFAULT_EXEC_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_EXEC_TIMEOUT: Duration = Duration::from_mins(5);
 pub const MAX_EXEC_STDIN_BYTES: usize = 1024 * 1024;
@@ -12,8 +20,42 @@ pub const DEFAULT_EXEC_OUTPUT_BYTES: usize = 1024 * 1024;
 pub const MAX_EXEC_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
 
-pub type ExecId = u64;
-pub type ProcessId = u64;
+/// A program a Lua state started or watches. It names the state, so that whoever hears of the
+/// program knows whom to tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProgramId {
+    pub(crate) state: StateId,
+    pub(crate) number: u64,
+}
+
+pub type ExecId = ProgramId;
+pub type ProcessId = ProgramId;
+
+static LAST_PROGRAM: AtomicU64 = AtomicU64::new(0);
+
+impl ProgramId {
+    /// The id of a program that no state started.
+    pub const OF_NO_STATE: ProgramId = ProgramId { state: StateId(0), number: 0 };
+
+    /// A new program of `state`. No two in one process have the same number.
+    pub fn next(state: StateId) -> ProgramId {
+        ProgramId { state, number: LAST_PROGRAM.fetch_add(1, Ordering::Relaxed) + 1 }
+    }
+
+    pub fn state(self) -> StateId {
+        self.state
+    }
+
+    pub fn is_of_the_state_of(self, other: ProgramId) -> bool {
+        self.state == other.state
+    }
+}
+
+impl std::fmt::Display for ProgramId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.number.fmt(formatter)
+    }
+}
 
 pub const DEFAULT_MAX_SPAWNS: u32 = 32;
 pub const DEFAULT_SPAWN_COALESCE: Duration = Duration::from_millis(500);
@@ -52,6 +94,8 @@ pub enum OutputStream {
 pub struct Spawn {
     pub argv: Vec<String>,
     pub cwd: Option<String>,
+    /// Where it runs on another machine, in place of `cwd`.
+    pub directory: Option<FileRef>,
     pub env: BTreeMap<String, String>,
     pub await_start: bool,
     pub streams: SpawnStreams,
@@ -59,6 +103,8 @@ pub struct Spawn {
     pub coalesce: Duration,
     pub max_batch_bytes: usize,
     pub max_line_bytes: usize,
+    /// Whether no line may be dropped. The program waits instead while its lines are not taken.
+    pub keeps_all: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,13 +190,21 @@ impl WatchingPid {
 pub struct Exec {
     pub argv: Vec<String>,
     pub cwd: Option<String>,
+    /// Where it runs on another machine, in place of `cwd`.
+    pub directory: Option<FileRef>,
     pub env: BTreeMap<String, String>,
     pub stdin: Vec<u8>,
     pub pattern: Option<String>,
     pub timeout: Duration,
     pub max_output_bytes: usize,
+    /// How many programs of its plugin may run at once.
     pub concurrency: usize,
+    /// How many programs of the Lua state that starts it may run at once, where that is fewer.
+    pub state_concurrency: Option<usize>,
 }
+
+/// How much of a line of stderr becomes a program's error.
+const MAX_ERROR_CHARS: usize = 300;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExecResult {
@@ -169,6 +223,27 @@ pub struct ExecResult {
 impl ExecResult {
     pub fn ok(&self) -> bool {
         self.exit_code == Some(0) && !self.timed_out && self.failure.is_none()
+    }
+
+    /// What went wrong, fit to show. None for a program that ended well or by its `match`.
+    pub fn error(&self) -> Option<String> {
+        if let Some(failure) = &self.failure {
+            return failure.error.clone();
+        }
+        if self.ok() || self.matched == Some(true) {
+            return None;
+        }
+        if self.timed_out {
+            return Some("it ran out of time".to_string());
+        }
+        let stderr = String::from_utf8_lossy(&self.stderr);
+        let said = stderr.lines().map(str::trim).rfind(|line| !line.is_empty());
+        Some(match (said, self.exit_code, self.signal) {
+            (Some(said), ..) => said.chars().take(MAX_ERROR_CHARS).collect(),
+            (None, Some(code), _) => format!("it ended with exit code {code}"),
+            (None, None, Some(signal)) => format!("signal {signal} ended it"),
+            (None, None, None) => "it failed and did not say why".to_string(),
+        })
     }
 }
 
@@ -209,6 +284,48 @@ pub struct WriteFile {
 impl Default for WriteFile {
     fn default() -> Self {
         Self { atomic: true, append: false, create_parents: false }
+    }
+}
+
+/// A call on one file, which the file's machine carries out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileCall {
+    Read { file: FileRef, max_bytes: usize },
+    Write { file: FileRef, content: Vec<u8>, options: WriteFile },
+    Stat { file: FileRef },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileAnswer {
+    Read(Vec<u8>),
+    /// So many bytes were written.
+    Written(usize),
+    /// None when nothing is there.
+    Stat(Option<FileStat>),
+}
+
+pub type FileDone = Box<dyn FnOnce(Result<FileAnswer, IoFailure>) + Send>;
+
+impl FileCall {
+    pub fn file(&self) -> &FileRef {
+        match self {
+            FileCall::Read { file, .. }
+            | FileCall::Write { file, .. }
+            | FileCall::Stat { file } => file,
+        }
+    }
+
+    /// Makes the call on the machine of `host`, and waits for it.
+    pub(crate) fn make_here(self, host: &(impl Host + ?Sized)) -> Result<FileAnswer, IoFailure> {
+        match self {
+            FileCall::Read { file, max_bytes } => {
+                host.read_file(&file.path, max_bytes).map(FileAnswer::Read)
+            }
+            FileCall::Write { file, content, options } => host
+                .write_file(&file.path, &content, options)
+                .map(|()| FileAnswer::Written(content.len())),
+            FileCall::Stat { file } => host.stat_file(&file.path).map(FileAnswer::Stat),
+        }
     }
 }
 

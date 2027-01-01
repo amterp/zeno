@@ -93,6 +93,271 @@ enum ConnectionKind {
   CONNECTION_KIND_PEER = 4;
   // Since 1.9. The rest of the connection is zeno_api.proto's, its Hello included.
   CONNECTION_KIND_API = 5;
+  // Since 1.32. Files and programs of one daemon's machine, used by the other (WorkFrame).
+  CONNECTION_KIND_WORK = 6;
+}
+
+// A frame of a connection of the WORK kind. After the handshake the dialer sends a WorkHello and
+// the other daemon answers with one. Then either opens streams, each for one piece of work.
+//
+// The one that opens a stream sends `open`, then `data` if the request has content, then `end`.
+// Nothing is done before `end` has arrived, so a request cut off before it was never begun. The
+// other sends `data` and `answer`, and `close` once it has said everything. Either may send
+// `close` at any time to have the stream forgotten.
+//
+// Neither sends more `data` than it was given credit for: 256 KiB on each stream at first,
+// then what `credit_bytes` adds, and across all streams what WorkHello.window_bytes says, added to
+// by `credit_bytes` on stream 0. Since 1.32.
+message WorkFrame {
+  // The dialer's streams are odd and the other daemon's even, each counting up. 0 is the
+  // connection itself.
+  uint64 stream = 1;
+  oneof frame {
+    WorkHello hello = 2;
+    WorkRequest open = 3;
+    bytes data = 4;
+    uint32 credit_bytes = 5;
+    WorkEnd end = 6;
+    WorkAnswer answer = 7;
+    WorkClose close = 8;
+    WorkGoodbye goodbye = 9;
+    // From the one that opened the stream, for an OpenList.
+    WorkListAsk list_ask = 10;
+  }
+}
+
+message WorkHello {
+  // What the sender's machine is called, in the names the two use on their link.
+  string name = 1;
+  // The sender's identity, as in zeno.api.Source.
+  string daemon = 2;
+  uint64 instance = 3;
+  // How much data may be under way each way, on all streams together. The dialer's holds for both.
+  uint32 window_bytes = 4;
+  // The sender took over from an older daemon, whose programs ended with it.
+  bool took_over = 5;
+  // The programs the sender asked the receiver for and still wants (SpawnProgram.number). The
+  // receiver ends its others up to `programs_through`, and all from another `instance`.
+  repeated uint64 programs = 6;
+  uint64 programs_through = 7;
+}
+
+message WorkEnd {}
+
+message WorkClose {
+  // The request was not begun, and will not be.
+  bool never_ran = 1;
+}
+
+// The sender takes no more streams, and closes the connection once those it has are done.
+message WorkGoodbye {
+  // The last of the receiver's streams that the sender took. Any later one was never begun.
+  uint64 taken_through = 1;
+}
+
+message WorkRequest {
+  oneof request {
+    ReadFile read_file = 1;
+    WriteFile write_file = 2;
+    StatFile stat_file = 3;
+    RunProgram run_program = 4;
+    SpawnProgram spawn_program = 5;
+    OpenList open_list = 6;
+  }
+
+  // Answered with the content as data, then `done`.
+  message ReadFile {
+    string path = 1;
+    // A larger file is refused.
+    uint64 max_bytes = 2;
+  }
+
+  // The content is the stream's data. Answered with `done`.
+  message WriteFile {
+    string path = 1;
+    bool atomic = 2;
+    bool append = 3;
+    bool create_parents = 4;
+  }
+
+  // Answered with `file_status`.
+  message StatFile {
+    string path = 1;
+  }
+
+  // Runs a program to its end, with the stream's data as its stdin. Answered with
+  // `program_started` when its turn has come, then its stdout and its stderr as data, then
+  // `program_result`. Closing the stream ends the program.
+  message RunProgram {
+    repeated string argv = 1;
+    string cwd = 2;
+    // Added to the login environment.
+    map<string, string> env = 3;
+    // A regular expression to look for in the lines of stdout.
+    optional string pattern = 4;
+    // Counted from its start.
+    uint64 timeout_ms = 5;
+    // How much of each output to keep.
+    uint64 max_output_bytes = 6;
+  }
+
+  // Starts a program that outlives the connection, or goes on with one already asked for. Answered
+  // with `program_started`, its output as data, and `program_exited`. Data after the end of the
+  // request ends the program, and closing the stream does too.
+  //
+  // The output is in pieces: a byte that names the stream, 1 for stdout and 2 for stderr, the
+  // piece's length in four bytes, the largest first, and the piece. While the asker is behind, the
+  // program waits.
+  message SpawnProgram {
+    // The asker's own number for it, used once in the asker's lifetime.
+    uint64 number = 1;
+    repeated string argv = 2;
+    string cwd = 3;
+    // Added to the login environment.
+    map<string, string> env = 4;
+    // Which outputs are wanted.
+    bool stdout = 5;
+    bool stderr = 6;
+    // How much of the output, as sent, reached the asker on earlier connections.
+    uint64 taken_bytes = 7;
+  }
+
+  // Keeps a list of a directory's entries or of a file's lines until the stream is closed. What is
+  // wanted of it comes as WorkListAsk after the end of the request. Each ask is answered with a
+  // WorkList as data, then `list_shown`. One for the screen is answered again when what it shows
+  // changes, until there is a newer one, and one that a newer one overtook may get no answer.
+  message OpenList {
+    string path = 1;
+    // The lines of a file. Otherwise the entries of a directory.
+    bool lines = 2;
+    // What ListShown said last on an earlier connection.
+    uint64 generation = 3;
+    bytes mark = 4;
+  }
+}
+
+message WorkAnswer {
+  oneof answer {
+    WorkDone done = 1;
+    WorkFailure failure = 2;
+    FileStatus file_status = 3;
+    ProgramStarted program_started = 4;
+    ProgramResult program_result = 5;
+    ProgramExited program_exited = 6;
+    ListShown list_shown = 7;
+  }
+
+  message FileStatus {
+    // Absent when nothing is there.
+    optional Found found = 1;
+  }
+
+  message Found {
+    string kind = 1;
+    uint64 size_bytes = 2;
+    optional int64 modified_at_ms = 3;
+  }
+
+  message ProgramStarted {
+    // Why it did not start, for a SpawnProgram that did not.
+    optional WorkFailure failure = 1;
+  }
+
+  message ProgramResult {
+    optional int32 exit_code = 1;
+    optional int32 signal = 2;
+    // How much of the data is stdout. The rest is stderr.
+    uint64 stdout_bytes = 3;
+    bool stdout_truncated = 4;
+    bool stderr_truncated = 5;
+    bool timed_out = 6;
+    // Whether a line of stdout matched, when a pattern was given.
+    optional bool matched = 7;
+    uint64 duration_ms = 8;
+    optional WorkFailure failure = 9;
+  }
+
+  message ProgramExited {
+    optional int32 exit_code = 1;
+    optional int32 signal = 2;
+    // `killed` when it was ended for its asker and `error` when it could not be run. Otherwise
+    // empty.
+    string reason = 3;
+    string error = 4;
+  }
+
+  message ListShown {
+    // The number of the ask.
+    uint64 number = 1;
+    // Everything was read. Until then the counts are what there is so far.
+    bool ready = 2;
+    // How many items there are, and how many hold the filter.
+    uint64 total = 3;
+    uint64 matching = 4;
+    // The position of the first item sent, among those that hold the filter.
+    uint64 from = 5;
+    // Where the item is that `around` named, or would be.
+    optional uint64 at = 6;
+    bool at_is_exact = 7;
+    // Changes when the numbers of the lines stop meaning what they did.
+    uint64 generation = 8;
+    // For the daemon that sent it: which file the lines are of.
+    bytes mark = 9;
+    // Why there are none.
+    optional WorkFailure failure = 10;
+  }
+}
+
+message WorkListAsk {
+  // Each ask has a higher one than those before it. 0 asks for nothing but what `reload` says.
+  uint64 number = 1;
+  // Text that the items are to hold, in whatever case.
+  string filter = 2;
+  uint32 count = 3;
+  // Which items, by position among those that hold the filter.
+  oneof from {
+    uint64 index = 4;
+    // Those on both sides of it, or of where it would be.
+    Key around = 5;
+    // The last ones.
+    bool end = 6;
+  }
+  // It is answered once, and the screen goes on showing what it did.
+  bool beside_screen = 7;
+  // The file is looked at again.
+  bool reload = 8;
+
+  message Key {
+    int64 line = 1;
+    string path = 2;
+    bool is_directory = 3;
+  }
+}
+
+message WorkList {
+  repeated Item items = 1;
+
+  message Item {
+    // An entry's name, or a line.
+    string text = 1;
+    // An entry's: `file`, `directory`, `symlink` for one that leads nowhere, or `other`.
+    string kind = 2;
+    optional uint64 size_bytes = 3;
+    optional uint64 modified_at_ms = 4;
+    // A line's, from 1.
+    int64 number = 5;
+    // The line is longer than `text`.
+    bool cut = 6;
+  }
+}
+
+message WorkDone {}
+
+message WorkFailure {
+  // A word for a program, such as `not_found`.
+  string reason = 1;
+  // Words for a person. Empty when `reason` says it all.
+  string error = 2;
 }
 
 // The first frame on every connection, from the client.
@@ -409,7 +674,8 @@ message SessionRequest {
     // tables by harness, and `directory` a list of each `[[directory]]`'s `path` and `plugins`.
     // The daemon resolves those three for each pane. Beside them, for the whole daemon: `lua`
     // is the `[lua]` table, `plugin_ui` the `[plugin_ui]` overlay settings, of which the daemon
-    // enforces the publication limits, and `max_spawns` the `plugins.max_spawns` cap. Empty for
+    // enforces the publication limits, `max_spawns` the `plugins.max_spawns` cap, and
+    // since 1.32 `pane_limits` those of panes whose type runs code. Empty for
     // none.
     string settings_json = 2;
     // Which app pushed it, for `zeno plugin status`: the last push wins.
@@ -637,11 +903,23 @@ message PaneRequest {
     EmitCanvas emit_canvas = 33;
     // Since 1.26. Answered with PaneMatches.
     Find find = 34;
+    // Since 1.32.
+    RestartType restart_type = 40;
   }
   // A pane's own compaction thresholds until 1.20, which made them its own settings of the
   // `compaction` plugin (`SetPluginSettings`).
   reserved 17;
   reserved "set_compaction";
+
+  // Starts what a pane's type runs again, with the fields it saved. What the pane holds stays: a
+  // shell keeps its program. REFUSED, saying why, for a pane whose type has nothing to start, and
+  // when no plugin provides the type, which leaves its fields as they were.
+  message RestartType {
+    string pane = 1;
+    // Forget the fields and the focus first, so that it starts from its arguments, as it first
+    // opened.
+    bool start_over = 2;
+  }
 
   // Sets or removes settings a plugin has for one pane alone, which beat every place in the
   // pushed settings (`SetPlugins.settings_json`) for as long as the pane lasts: across a restart,
@@ -4273,6 +4551,23 @@ message Pane {
   // Since 1.32. The type the pane was made with, which `kind` alone does not say. Absent from a
   // daemon before types, whose panes have the built-in type of what they hold.
   PaneType type = 66;
+  // Since 1.32. The chords the pane's type takes before its shell does, as a keymap writes them.
+  // The client compares each key with them and sends a match as `InputEvent.type_key`. Empty when
+  // no plugin provides the type the pane was made with.
+  repeated string type_keys = 67;
+  // Since 1.32. What the pane's type says in the pane's header. Absent for a pane of rows, which
+  // shows it in its bottom row.
+  TypeNotice type_notice = 68;
+  // Since 1.32. Whether `PaneRequest.restart_type` has code to start here.
+  bool type_restarts = 69;
+}
+
+// Since 1.32.
+message TypeNotice {
+  string text = 1;
+  // The type is broken or missing, which holds until it starts again. Otherwise the type said this
+  // itself, and it goes at the next key pressed in the pane.
+  bool fault = 2;
 }
 
 // Since 1.32. A named definition of what a pane holds and what else it does.
@@ -4866,10 +5161,19 @@ message InputEvent {
     Perform perform = 8;
     // Since 1.25. Answers after the daemon tries to queue the send, like a control send.
     AnsweredSend answered_send = 10;
+    // Since 1.32.
+    TypeKey type_key = 11;
   }
   // Since 1.25. Request a receipt carrying this client monotonic timestamp. The daemon echoes
   // it after the first successful PTY write, or after performing a terminal reset.
   optional uint64 sent_at_ns = 9;
+
+  // A key the pane's type takes (`Pane.type_keys`), pressed or repeated. Nothing is written to the
+  // pane's program, whether or not the type's code runs.
+  message TypeKey {
+    // As the pane's record spells it.
+    string chord = 1;
+  }
 
   // The event libghostty carries for a key.
   message Key {
@@ -5455,10 +5759,24 @@ message Handoff {
     // Since 1.23. What the workstation's windows hold, sent after the forward table when
     // Session.has_workspace is set.
     WorkspaceSnapshot workspace = 13;
+    // Since 1.32. Sent once the successor serves and has the trailing logs, and again for keys that
+    // reach the predecessor before it exits.
+    TypeKeys type_keys = 14;
   }
 
   message TrailingLogs {
     repeated string lines = 1;
+  }
+
+  // The keys pressed for the panes' types since the predecessor stopped the types' code.
+  message TypeKeys {
+    repeated PaneKeys panes = 1;
+
+    message PaneKeys {
+      string pane = 1;
+      // `InputEvent.TypeKey.chord` of each, in the order they were pressed.
+      repeated string chords = 2;
+    }
   }
 
   message ForwardTable {
@@ -5791,6 +6109,9 @@ message PeerFrame {
     HomeAttended home_attended = 110;
     // Since 1.23. The tab parts a linked daemon runs, for the workstation's Lua tab reads.
     TabPartMetadata tab_metadata = 111;
+    // Since 1.32. Runs a method in a pane of the receiver that follows one of the sender's. A newer
+    // one for the pane replaces one that has not begun. There is no reply.
+    VerbTry.Call latest_call = 120;
     // Since 1.26. A pane on the sending daemon closed. The receiver drops it from declared
     // message waits. There is no reply or catch-up after a link goes down.
     PeerSenderClosed sender_closed = 112;
@@ -6158,6 +6479,23 @@ message VerbTry {
     string pane = 1;
     bool hidden = 2;
   }
+  // Since 1.32. As PaneRequest.RestartType.
+  message RestartType {
+    string pane = 1;
+    bool start_over = 2;
+  }
+  // Since 1.32. Runs a method of the pane's type.
+  message Call {
+    string pane = 1;
+    string method = 2;
+    // A JSON object with the arguments by name.
+    string args_json = 3;
+    // The pane it is called from.
+    optional string caller = 4;
+    // The panes whose methods led to this call, the first one first. REFUSED `call_loop` when the
+    // pane is one of them.
+    repeated string through = 5;
+  }
   message Restart {
     string pane = 1;
     // Set for the agent the restart starts.
@@ -6202,6 +6540,8 @@ message VerbTry {
     optional string type = 19;
     // Since 1.32.
     string args_json = 20;
+    // Since 1.32. The id to give the pane, drawn by whoever asks. Unset has the daemon draw one.
+    optional string pane = 21;
   }
   // A canvas document as a verb carries one, in the verbs' own words.
   message Document {
@@ -6300,6 +6640,10 @@ message VerbTry {
     MsgRequest.Pause pause = 44;
     // Since 1.28.
     MsgRequest.Resume resume = 45;
+    // Since 1.32.
+    RestartType restart_type = 50;
+    // Since 1.32.
+    Call call = 51;
   }
 }
 
@@ -6410,6 +6754,13 @@ message VerbEnded {
     string message = 1;
   }
 
+  // What the method of a `call` that ended `done` returned, as JSON, and the pane's revision once it
+  // had.
+  message Returned {
+    string result_json = 1;
+    string revision = 2;
+  }
+
   // The helpers an `adopt` that ended `done` gave a new parent, by id.
   message Adopted {
     repeated string helpers = 1;
@@ -6436,6 +6787,8 @@ message VerbEnded {
     Adopted adopted = 20;
     // Since 1.28.
     Forwarded forwarded = 30;
+    // Since 1.32.
+    Returned returned = 31;
   }
 }
 
@@ -6724,10 +7077,24 @@ message PeerCall {
     // loopback. Answered with `pane_ports`, or `refused` with `code` set to `no_pane`, `invalid`
     // for a pane with no terminal, or `cannot`.
     PaneRequest.ListenPorts pane_ports = 136;
+    // Since 1.32. Asks the daemon that can dial this one, over SSH, for a connection of the WORK
+    // kind. Answered with `work_opened` once it is there, or `refused`.
+    OpenWork open_work = 140;
+    // Since 1.32. To the daemon that runs a pane: what its type declares, its fields, or the first
+    // thing that happened after a revision, without waiting for one. Answered with `type_read`, or
+    // `refused`, whose `code` is the reason.
+    ReadType read_type = 145;
     // Since 1.23. An HTML canvas on the sending daemon posts to its opener or a group it is in.
     PeerCanvasPost canvas_post = 61;
   }
   reserved 60;
+
+  message OpenWork {}
+
+  message ReadType {
+    // An encoded zeno.api.PaneRequest: `describe`, `get` or `next_event`.
+    bytes request = 1;
+  }
 
   message CheckGuards {
     string pane = 1;
@@ -6926,6 +7293,10 @@ message PeerReply {
     bytes history_page = 94;
     // Since 1.28.
     PanePorts pane_ports = 95;
+    // Since 1.32.
+    bool work_opened = 100;
+    // Since 1.32. An encoded zeno.api.Answer, of which only `detail` is set.
+    bytes type_read = 105;
     // Since 1.23. Where the canvas's post was kept on its opener's machine.
     CanvasPosted canvas_posted = 61;
   }

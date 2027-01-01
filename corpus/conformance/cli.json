@@ -1942,6 +1942,16 @@
       }
     },
     {
+      "name": "a pane's type is restarted by its daemon, over from the start when asked",
+      "why": "The type runs in the daemon, so no window has to be open to start it again.",
+      "given": {
+        "argv": ["pane", "restart-type", "p1w3r07bsd", "--start-over"]
+      },
+      "expect": {
+        "answers_here": { "restart_pane_type": "p1w3r07bsd", "start_over": true }
+      }
+    },
+    {
       "name": "a variable that is not NAME=value is refused before anything is sent",
       "why": "A restart ends the agent, so one given a variable it cannot set is refused before the agent is touched rather than restarted without it.",
       "given": {
@@ -5401,6 +5411,46 @@
       },
       "expect": {
         "usage": "ArgumentConflict"
+      }
+    },
+    {
+      "name": "a pane is described, and its fields read, by a name given in place",
+      "why": "The type runs in the daemon, so no window has to be open to ask about it.",
+      "given": {
+        "argv": ["pane", "get", "otter", "path"]
+      },
+      "expect": {
+        "answers_here": { "get": "otter", "field": "path" }
+      }
+    },
+    {
+      "name": "waiting for a pane's next event takes a revision and a length of time with its unit",
+      "why": "What happened after a revision that was read counts, so a script misses nothing between two commands.",
+      "given": {
+        "argv": ["pane", "next-event", "otter", "opened", "--after", "a.4", "--timeout", "90s"]
+      },
+      "expect": {
+        "answers_here": { "next_event": "otter", "name": "opened", "after": "a.4", "timeout_ms": 90000 }
+      }
+    },
+    {
+      "name": "a pane's method is called with arguments by name",
+      "why": "The daemon knows what the type declares, so it checks the arguments and this only carries them.",
+      "given": {
+        "argv": ["pane", "call", "otter", "open", "path=a", "path=b", "--operation", "first"]
+      },
+      "expect": {
+        "answers_here": { "call": "otter", "method": "open", "args": ["path=a", "path=b"], "operation": "first" }
+      }
+    },
+    {
+      "name": "describing a pane needs the pane",
+      "why": "The pane this runs in is an agent's or a shell's, which declares nothing, so leaving the name out is a mistake.",
+      "given": {
+        "argv": ["pane", "describe"]
+      },
+      "expect": {
+        "usage": "MissingRequiredArgument"
       }
     },
     {

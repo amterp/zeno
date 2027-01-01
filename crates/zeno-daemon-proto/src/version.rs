@@ -18,6 +18,9 @@ pub const PROTOCOL: Version = Version { major: 1, minor: 32 };
 /// rows as one with nothing in it.
 pub const PANE_TYPES: u32 = 32;
 
+/// The first minor that works on files and runs programs for a linked daemon (`WorkFrame`).
+pub const FAR_WORK: u32 = 32;
+
 /// The first minor whose window shows a `ui.confirm` (`PluginPrompt.confirm`). An older one would
 /// tell the person that the action failed and leave its handler waiting.
 pub const PLUGIN_CONFIRMS: u32 = 30;
@@ -90,6 +93,9 @@ pub const PLUGIN_SPAWN: u32 = 23;
 
 /// The first minor that reads the global `threads` in pushed plugin settings.
 pub const PLUGIN_THREADS: u32 = 32;
+
+/// The first minor that reads the limits of typed panes in pushed plugin settings.
+pub const PANE_LIMITS: u32 = 32;
 
 /// The first minor whose workstation daemon publishes custom terminal link rules.
 pub const PLUGIN_LINK_RULES: u32 = 23;
@@ -170,6 +176,9 @@ pub const PEER_HISTORY: u32 = 28;
 
 /// The first minor whose daemon answers `PeerCall.pane_ports` with the ports a pane listens on.
 pub const PEER_PANE_PORTS: u32 = 28;
+
+/// The first minor whose daemon answers `PeerCall.read_type` about a pane's type.
+pub const PEER_PANE_TYPES: u32 = 32;
 
 /// The first minor whose daemon changes the fields of a group's policy that a request names and
 /// makes a group with its members. An older one would take the policy whole, resetting every field

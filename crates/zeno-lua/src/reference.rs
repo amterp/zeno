@@ -54,6 +54,8 @@ const FUNCTIONS: &[Item] = items![
     V05 "zeno.fs.read" "(path, [opts])" "Read a regular file, up to 4 MiB. Returns a result with bytes and content.";
     V05 "zeno.fs.write" "(path, content, [opts])" "Write up to 4 MiB, atomically by default. Options are atomic, append and create_parents.";
     V05 "zeno.fs.stat" "(path)" "Read existence, kind, size in bytes and modification time in Unix milliseconds.";
+    V14 "zeno.fs.file" "(path)" "Make a file of this machine, `{ daemon, machine, path }`, from an absolute path or one that starts with `~`. The file calls, and the `cwd` of `zeno.exec` and `zeno.spawn`, take one in place of a path, and in a pane it may be on a linked machine. Reads no disk.";
+    V14 "zeno.fs.parent" "(file)" "The directory above a file, on the same machine, or nil at the root. Reads no disk.";
     V09 "zeno.json" "" "Turn Lua values into JSON text and back, by the rules that carry records and events.";
     V09 "zeno.json.encode" "(value)" "Return JSON text for a value. A table with only a sequence is an array, `zeno.array({})` an empty one, and any other table an object with string keys; an empty table is `{}`. `nil` and `zeno.null` are `null`, and object keys come out sorted. Raises for a function, a table nested more than 32 deep or holding itself, a table mixing a sequence with named keys, NaN or infinity, text that is not UTF-8, or more than 100000 values or 4 MiB of text.";
     V09 "zeno.json.decode" "(text)" "Parse JSON text. Returns the value, or nil and a reason naming the line and column; text nested more than 128 deep is refused that way too. Arrays come back marked with `zeno.array`. A number written without a fraction or exponent and within the signed 64-bit range comes back an integer, and any other a float. It decodes `null` in an array as `zeno.null` and in an object as an absent key, and a document that is only `null` as `zeno.null`. Raises when text is not a string, or when what it holds passes the plugin's memory limit.";
@@ -110,8 +112,13 @@ const FUNCTIONS: &[Item] = items![
     V05 "zeno.pane.hide" "(pane, [opts])" "Hide a pane from every window, in a tab of its own, with its agent running.";
     V05 "zeno.pane.show" "(pane, [opts])" "Show the hidden tab that holds a pane.";
     V05 "zeno.pane.restart" "(pane, [opts])" "End a pane's agent and start it again in its session, as `zeno pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`.";
+    V14 "zeno.pane.restart_type" "(pane, [opts])" "Start what a pane's type runs again, as `zeno pane restart-type` does. The pane keeps what it holds, and a shell its program. With `start_over = true` in opts, what the type saved is forgotten first. Refused `cannot`, with a `message` saying why, for a pane whose type has nothing to start.";
     V10 "zeno.pane.send" "(pane, opts)" "Type into any terminal pane at once, as `zeno pane send` does: `text`, then `keys`, then Return with `enter`. It works on a plain shell and on a dialog, and does not wait for an agent to be ready. To give an agent a line once it is idle at an empty prompt, use `pane:type`. Returns an intent. It ends `done` once the input is handed to the pane's terminal, or with `confirm` once the pane shows it. A send that was typed and could not be confirmed ends `unknown` with `interrupted`, and is never typed again under its operation. When the daemon has a sentence about why it typed nothing, or could not confirm, the ending has it as `message`.";
     V10 "zeno.pane.read" "(pane, [opts])" "Read a terminal pane's text, as `zeno pane read` does. With no options it is the newest page, up to 4 MiB. Or give one of: `rows` (also `newest`), the newest that many rows; `from`, a row number to start at, with an optional `count`; `turn = true`, what the pane's agent printed since it last went to work; or `find`, literal text to search for, ignoring ASCII case. Rows are numbered from the start of the pane's history and keep their numbers as older ones are trimmed. A page is `{ text, first_row, rows, oldest_row, end_row, turn_row, turn_moved }`, where `rows` counts the rows in `text`, `end_row` is the row after the last one held, and `turn_row` is nil unless `turn` was asked for. `find` returns `{ rows, alternate }`: the number of each row where a match starts, and whether they number the alternate screen. Returns nil and a reason on failure: `no_pane`, `invalid` for a pane with no terminal, `cannot` when no turn has started, a search matches too much or the result is more than the plugin's memory holds, `unreachable` when the link is down or does not answer within 2 seconds, or `peer_too_old`. Options that do not go together raise an error.";
+    V14 "zeno.pane.describe" "(pane)" "Read what the type of a pane declares, as `zeno pane describe` does: `{ pane, type, type_source, content, args, fields, methods, events, keys, problem }`. Each of `args` and `fields` is `{ name, type, values, required, default, list, help }`, each method `{ name, args }` and each event `{ name, fields }`. A pane whose type has no code, such as a terminal, has empty lists. `problem` says why the type's code does not run in the pane, when it should. Returns nil and a reason on failure: `no_pane`, `unreachable` when the link is down or does not answer within 2 seconds, or `peer_too_old`.";
+    V14 "zeno.pane.get" "(pane, [field])" "Read the fields that a pane's type makes public, or one of them, as `zeno pane get` does. Returns `{ fields, revision }`, where `fields` is a table by name that leaves out a field with no value, and `revision` is nil for a pane whose type has no code. `zeno.on(\"pane.type_event\", fn)` hears of each change. Returns nil and a reason on failure: `invalid` for a field the type does not have, `cannot` when the fields are more than the plugin's memory holds, and otherwise those of `zeno.pane.describe`.";
+    V14 "zeno.pane.call" "(pane, method, [args], [opts])" "Run a method that a pane's type declares, as `zeno pane call` does. `args` is a table of its arguments by name, which are checked first. Returns an intent. It ends `done` with the method's `result`, which is absent when it returned nothing, and the pane's `revision` once it had. It ends `refused` with `failed` and a `message` when the method says that nothing happened, and so may be called again under the same `operation`. It ends `unknown` with `interrupted` when the method was stopped partway. Refused `no_method` when the type has none of that name, `invalid` for arguments it does not take, and `call_loop` when the pane is already waiting for this call. `zeno.cancel` asks the method to end early, and the method says how it ended.";
+    V14 "zeno.pane.call_latest" "(pane, method, [args])" "Run a method in a pane that follows this one, such as a viewer that shows the row a list is on. It has no result and is kept only in memory. A pane runs one such call at a time, and a newer one replaces one that has not begun, so calling at the pace of a held key ends on the last. It does not count against a plugin's rate of verbs. A call to a pane that `view:open_pane` is opening waits for the pane. In a pane type's handler the call goes out once the handler has succeeded, and this returns true. Elsewhere it returns true, or nil and a reason when it was dropped at once: those `zeno.pane.call` is refused with, `unreachable` or `peer_too_old`. Use `zeno.pane.call` when the method has to run.";
     V05 "zeno.pane.new" "{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [show_in_sidebar], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }" "Make a pane, as `zeno pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` (\"tab\" or \"window\"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` \"window\" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. Since 0.6, `show_in_sidebar = false` leaves the pane out of the sidebar. The intent that ended `done` has the new pane's `pane` and `callsign`.";
     V10 "zeno.pane.new" "{ ..., [beside], [ratio] }" "`beside` names the tiled pane to split, by record, ID or callsign, where `split` alone splits the selected pane of `tab`. It needs `split` and takes no `tab` or `window`. `ratio` is the share of the split the existing pane keeps, between 0 and 1, and half without it. It needs `split` too.";
     V14 "zeno.pane.new" "{ ..., [type], [args] }" "`type` names the pane's type, `terminal` when left out, and `args` is a table of the arguments the type declares, by name. Both are checked before anything is made. A type that draws rows runs no program, so it takes no `run`, `command`, `directory`, `env` or `helper_of`.";
@@ -186,6 +193,8 @@ const TEST_FUNCTIONS: &[Item] = items![
     V10 "t.forwards" "([forwards])" "Set the SSH forwards `zeno.forward.list` finds, in place of those it held. Each is a row as that read gives it, such as `{ machine = \"devenv\", listen = \"127.0.0.1:3000\", to = \"127.0.0.1:3000\" }`, with an `id` made up and `active` true when left out. Called with nothing, the daemon is an SSH machine's, where the read returns `unsupported`.";
     V10 "t.group_log" "(group, { entries, [held_after], [deleted] })" "Set the log `zeno.msg.history` finds for a group, in place of what it held. Each of `entries` is an entry as the API gives it, such as `{ number = 4, post = { author = \"otter\", body = \"Done\" } }`, oldest first. An entry with no `number` follows the one before it. `t.post` adds its post to the log.";
     V10 "t.pane_text" "(pane, { rows, [oldest_row], [turn_row], [turn_moved], [alternate] })" "Set what `zeno.pane.read` finds in a pane, in place of what it held. `rows` is a list of strings, oldest first, numbered from `oldest_row`, which defaults to 0. `turn_row` is where the agent's last turn began; without it a read of the turn returns `cannot`. `alternate` is what `find` reports.";
+    V14 "t.latest_calls" "()" "List what `zeno.pane.call_latest` was asked for, oldest first, each as `{ pane, method, args }`.";
+    V14 "t.pane_type" "(pane, { [description], [fields], [revision] })" "Set what `zeno.pane.describe` and `zeno.pane.get` find for a pane, in place of what it held. `description` has any fields that `zeno.pane.describe` returns, and those left out are empty lists. A pane with none set has no fields.";
     V01 "t.group" "{...}" "Makes a group. `members` may be pane callsigns.";
     V01 "t.group_default" "([name])" "Read the policy a new group would start with, including the daemon's fallback and any declared overrides.";
     V01 "t.close" "(pane)" "Close a pane, and end the time in which it can be reopened.";
@@ -251,6 +260,15 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
     V01 "t.now_ms" "()" "The fake clock's time.";
     V02 "t.cancels" "()" "Read each cancellation since the last assertion.";
+    V14 "t.open_type" "(type, { [args], [size], [fields], ... })" "Open a pane of a type the plugin defines, such as `standup.board`, with its code running, and return it. `size` is `{ cols, rows }`, 80 by 24 when left out, and `fields` what the pane had saved. The rest is as for `t.pane`.";
+    V14 "t.view" "(pane)" "What a pane of the plugin's type holds and has sent: `fields`, `focus`, `title`, `notice`, which is what the type says to the person until the next key, `failed`, and `events`, a list of `{ name, value }`.";
+    V14 "t.key" "(pane, chord)" "Press a key that the pane's type declares.";
+    V14 "t.resize" "(pane, { cols, rows })" "Give the pane a new size.";
+    V14 "t.call" "(pane, method, [args], [{ caller }])" "Call a method of the pane's type. Returns `{ ended = \"done\", value }`, `{ ended = \"refused\" or \"unknown\", error }`, or `{ waits = true, call }`. `caller` is a pane.";
+    V14 "t.call_ended" "(pane, call)" "How a call that waited has ended since, as `t.call` returns it.";
+    V14 "t.cancel_call" "(pane, call)" "Cancel a call that has not ended.";
+    V14 "t.file_fixture" "(file, [content])" "The path may be a file, `{ daemon, path }`, on another machine. A call for it fails with `unreachable` while `t.link(daemon, false)` holds the link down, and so does a program with a `cwd` there.";
+    V14 "t.exec_requests" "()" "`cwd` is a file where the plugin gave one on another machine.";
 ];
 
 const PANE_METHODS: &[Item] = items![
@@ -271,6 +289,39 @@ const PANE_METHODS: &[Item] = items![
     V02 "set_record" "(namespace, key, value, [opts])" "Publish a record for this pane.";
     V01 "delete_record" "(namespace, key)" "Remove a record for this pane.";
     V02 "emit" "(namespace, name, [value])" "Send a typed event about this pane.";
+];
+
+/// What the file of a pane type returns.
+const PANE_TYPE: &[Item] = items![
+    V14 "content" "string" "What the pane holds. Only `shell` is taken so far. Required.";
+    V14 "title" "function(view)" "Returns the pane's title. It may read `view` and change nothing.";
+    V14 "args" "table" "What the pane is made with, by name: a type's name, or a table that declares it as a command's parameter is declared.";
+    V14 "run" "string or function(args)" "The first command of the pane's shell. A command the caller gives replaces it, and neither runs again when a pane is brought back.";
+    V14 "fields" "table" "What the pane saves, by name and declared as `args` are, with a `default`, or `optional = true`.";
+    V14 "open" "function(view, args)" "Runs first, when the pane opens and each time its code starts again.";
+    V14 "changed" "table of function(view)" "By a field's name, what runs after any function of the type gave it a new value. Not for what `open` set.";
+    V14 "resized" "function(view)" "Runs once `view.size` has a new value, and not for the size at `open`. Of several in a row only the newest counts.";
+    V14 "methods" "table" "What others may call, by name: `{ args, run = function(view, args) }`. `run` may wait, and returns plain data of at most 64 KiB.";
+    V14 "events" "table" "What the pane sends with `view:emit`, by name, each with the fields of its value.";
+    V14 "keys" "table of function(view)" "By chord, what runs when it is pressed in the pane.";
+];
+
+/// `view`, the first argument of a pane type's functions.
+const VIEW: &[Item] = items![
+    V14 "view.fields" "" "What the pane saves. A value read from it is read-only, so assign a list whole. Nil puts the default back.";
+    V14 "view.scratch" "" "A table for what can be made again. Not saved.";
+    V14 "view.focus" "" "The id of the piece that has the keys. It can be set.";
+    V14 "view.pane" "" "The pane's id.";
+    V14 "view.size" "" "The pane's `cols` and `rows`, or nil before a window has drawn it.";
+    V14 "view.caller" "" "In a method, the id of the pane it was called from, or nil when that was no pane. Nil elsewhere.";
+    V14 "view:emit" "(name, value)" "Send one of the type's events once the handler has ended well.";
+    V14 "view:open_pane" "([opts])" "Open a pane beside this one. Takes what `zeno.pane.new` does except `operation`. Returns the new pane's id at once.";
+    V14 "view:close" "()" "Close the pane.";
+    V14 "view:load" "(name, fn)" "Start work that may wait and return at once. Drops the one of this name that is running, and ends what it waited for.";
+    V14 "view:task" "(name, fn)" "Start work that may wait and return at once. It waits its turn behind the others of its name.";
+    V14 "view:cancel" "(name)" "Drop a load or the tasks of this name.";
+    V14 "view:fail" "(message, [{ nothing_happened }])" "End the handler, undo it and tell the person why, or a method's caller. Not a fault of the type. `nothing_happened = true` says that a method did nothing even though a program or a write it waited for has an unknown end.";
+    V14 "view:act" "(command)" "Move a list of the pane. Raises in a pane that holds none.";
 ];
 
 struct Verb {
@@ -836,6 +887,8 @@ pub fn render() -> String {
     table(&mut out, "Functions and live values", FUNCTIONS, "");
     table(&mut out, "Test functions", TEST_FUNCTIONS, "");
     table(&mut out, "Pane methods (Lua)", PANE_METHODS, "pane:");
+    fields_table(&mut out, "Pane type", PANE_TYPE);
+    table(&mut out, "In a pane type's functions", VIEW, "");
     fields_table(&mut out, "Common intent options", GUARDS);
     for verb in VERBS {
         if verb.options.is_empty() {
@@ -939,6 +992,20 @@ mod tests {
         let methods = names(&lua.named_registry_value("reference.pane_methods").unwrap(), "");
         assert_eq!(methods, PANE_METHODS.iter().map(|row| row.name.to_owned()).collect());
         assert_eq!(testing, TEST_FUNCTIONS.iter().map(|row| row.name.to_owned()).collect());
+    }
+
+    #[test]
+    fn a_pane_type_and_its_view_match_the_reference() {
+        let described: Vec<_> = PANE_TYPE.iter().map(|row| row.name).collect();
+        assert_eq!(described, crate::pane_type::TAKES);
+        let registered: BTreeSet<_> = include_str!("pane_view.lua")
+            .lines()
+            .filter_map(|line| line.strip_prefix("function methods:")?.split_once('('))
+            .map(|(name, _)| name)
+            .collect();
+        assert!(!registered.is_empty());
+        let methods = VIEW.iter().filter_map(|row| row.name.strip_prefix("view:")).collect();
+        assert_eq!(registered, methods);
     }
 
     fn table_fields(reference: &str, record: &str) -> BTreeSet<String> {

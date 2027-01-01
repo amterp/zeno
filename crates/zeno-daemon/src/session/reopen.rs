@@ -125,7 +125,7 @@ pub(crate) fn carry_out<T>(
     let (reply, ran, mut session) = match prepared {
         Handled::Start(mut starting) => {
             let started = starting.start();
-            let ran = started.is_ok();
+            let ran = matches!(started, Ok(Some(_)));
             let mut session = shared.lock();
             session.cause = cause.cloned();
             (session.started(*starting, started), ran, session)
@@ -281,6 +281,7 @@ impl Session {
             label,
             callsign,
             command: resume.as_ref().map(|resume| resume.command.join(" ")),
+            command_from: None,
             quiet: saved.quiet,
             quick_terminal: false,
             show_in_sidebar: saved.show_in_sidebar,

@@ -347,26 +347,34 @@ fn open_input(
         .map_err(|error| format!("could not open an input connection: {error}"))
 }
 
-/// Opens an input connection in place of one the daemon closed, unless the daemon has restarted.
-/// Input from before a restart has to be canceled before any can be sent, which takes connecting
-/// again in full.
+/// Opens an input connection in place of one the daemon closed, unless the daemon has restarted or
+/// its panes' types take other keys. Input from before a restart has to be canceled before any can
+/// be sent, and a key has to be compared with the new keys, which takes connecting again in full.
 fn reopen_input(
     following: &Following,
     connection: &Arc<Connection>,
+    mirror: &Mutex<Mirror>,
     notify: &Notify,
 ) -> Result<Input, String> {
     let input = open_input(following, connection, notify)?;
     let followed = connection.control().map(|control| control.welcome().instance);
-    if followed == Some(input.instance()) || took_over(following, connection, input.instance()) {
+    if followed == Some(input.instance())
+        || took_over(following, connection, mirror, input.instance())
+    {
         Ok(input)
     } else {
-        Err("the daemon may have restarted".to_string())
+        Err("the daemon may have restarted, or its panes' types take other keys".to_string())
     }
 }
 
-/// Whether the daemon's run `instance` took its panes over from a running daemon. False if it does
-/// not answer, since it may have restarted.
-fn took_over(following: &Following, connection: &Connection, instance: u64) -> bool {
+/// Whether the daemon's run `instance` took its panes over from a running daemon, with types that
+/// take the keys `mirror` holds. False if it does not answer, since it may have restarted.
+fn took_over(
+    following: &Following,
+    connection: &Connection,
+    mirror: &Mutex<Mirror>,
+    instance: u64,
+) -> bool {
     let Ok(control) = Control::open(&following.socket, &following.client, |_, _| {}) else {
         return false;
     };
@@ -379,7 +387,12 @@ fn took_over(following: &Following, connection: &Connection, instance: u64) -> b
     let answer = (!stopping).then(|| control.snapshot().wait(following.patience));
     lock(&connection.checking).take();
     let detail = answer.and_then(Result::ok).and_then(|answer| answer.detail);
-    matches!(detail, Some(answer::Detail::Snapshot(snapshot)) if !convert::restarted(&snapshot))
+    let Some(answer::Detail::Snapshot(snapshot)) = detail else { return false };
+    !convert::restarted(&snapshot) && takes_the_same_keys(&snapshot, &lock(mirror))
+}
+
+fn takes_the_same_keys(snapshot: &proto::Snapshot, mirror: &Mirror) -> bool {
+    snapshot.panes.iter().all(|pane| mirror.declares(&PaneId::new(&*pane.pane), &pane.type_keys))
 }
 
 /// A daemon being followed. Dropping it hangs up and stops following.
@@ -707,7 +720,7 @@ fn follow(
             Ok(()) => {
                 connected_before = true;
                 attempts.holding(monotonic_now());
-                let why = hold(following, connection, notify);
+                let why = hold(following, connection, mirror, notify);
                 attempts.holding(monotonic_now());
                 lock(&connection.control).take();
                 lock(&connection.input).take();
@@ -1013,7 +1026,12 @@ fn delivery(
 }
 
 /// Keeps a followed daemon's input open until the connection ends, and returns why it did.
-fn hold(following: &Following, connection: &Arc<Connection>, notify: &Notify) -> String {
+fn hold(
+    following: &Following,
+    connection: &Arc<Connection>,
+    mirror: &Mutex<Mirror>,
+    notify: &Notify,
+) -> String {
     let mut reported = Instant::now();
     let mut measured = reported;
     loop {
@@ -1036,7 +1054,7 @@ fn hold(following: &Following, connection: &Arc<Connection>, notify: &Notify) ->
         match wait_for_end(connection, next.saturating_duration_since(now)) {
             Woke::Ended(why) => return why,
             Woke::Elapsed => {}
-            Woke::InputClosed => match reopen_input(following, connection, notify) {
+            Woke::InputClosed => match reopen_input(following, connection, mirror, notify) {
                 Ok(input) => {
                     *lock(&connection.input) = Some(input);
                     log::info(
@@ -1412,6 +1430,27 @@ mod tests {
 
         assert_eq!(replacements(), [3], "nobody was told that the daemon restarted");
         assert_eq!(connection.input_waits_for.load(Ordering::Relaxed), 3);
+    }
+
+    /// A daemon that takes over serves before the one it replaces is gone, so input can be opened to
+    /// it while the control connection is still the old daemon's.
+    #[test]
+    fn input_opens_to_a_new_daemon_only_with_the_keys_its_types_take() {
+        let snapshot = |keys: &[&str]| proto::Snapshot {
+            panes: vec![proto::Pane {
+                pane: "p1".into(),
+                type_keys: keys.iter().map(ToString::to_string).collect(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut mirror = Mirror::new();
+        assert!(takes_the_same_keys(&snapshot(&[]), &mirror), "a pane not heard of takes none");
+        assert!(!takes_the_same_keys(&snapshot(&["cmd+j"]), &mirror));
+        mirror.bootstrap(convert::snapshot(snapshot(&["cmd+j"])).0);
+        assert!(takes_the_same_keys(&snapshot(&["cmd+j"]), &mirror));
+        assert!(!takes_the_same_keys(&snapshot(&["cmd+k"]), &mirror));
+        assert!(!takes_the_same_keys(&snapshot(&[]), &mirror));
     }
 
     /// The daemon closes an input connection it cannot read and expects the client to open

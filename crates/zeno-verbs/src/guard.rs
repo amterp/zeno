@@ -313,6 +313,8 @@ pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), Guar
         | Verb::Hide
         | Verb::Show
         | Verb::Restart
+        | Verb::RestartType
+        | Verb::Call
         | Verb::Adopt
         | Verb::New
         | Verb::CanvasOpen

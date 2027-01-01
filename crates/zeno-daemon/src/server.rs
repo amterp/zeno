@@ -192,6 +192,7 @@ fn open(mut stream: UnixStream, shared: &Arc<Shared>) {
         Ok(ConnectionKind::Peer) => {
             crate::messages::peer::serve(stream, shared, hello.protocol.unwrap_or_default());
         }
+        Ok(ConnectionKind::Work) => crate::work::accept(stream, shared),
         _ => {
             control::serve(stream, shared, &hello.client, hello.protocol.unwrap_or_default().minor);
         }
@@ -227,7 +228,8 @@ fn judge(hello: &proto::Hello) -> Result<(), String> {
             ConnectionKind::Control
             | ConnectionKind::Stream
             | ConnectionKind::Input
-            | ConnectionKind::Peer,
+            | ConnectionKind::Peer
+            | ConnectionKind::Work,
         ) => Ok(()),
         // Served before the version is judged, so never judged here.
         Ok(ConnectionKind::Unspecified | ConnectionKind::Api) | Err(_) => {

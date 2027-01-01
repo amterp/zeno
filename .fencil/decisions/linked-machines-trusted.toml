@@ -1,0 +1,19 @@
+id = "linked-machines-trusted"
+question = "Does Zeno limit what the daemon of a machine it attaches may do on the person's other machines?"
+tags = ["daemon", "ssh", "security"]
+
+[[revisions]]
+id = "h7nuvk9q"
+date = 2026-12-31
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = "No. A machine with a connected Zeno daemon is trusted: its daemon may read and write files and run programs on the others, with no prompt and no setting to grant it. The documentation says so."
+why = "A pane on an attached machine can already type into a shell on the person's Mac, so a limit on files and programs alone would keep nothing out. Prompts and grants would get in the way of using files across machines."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-31
+  quote = "any machine with a connected [Zeno] daemon is a trusted machine, and therefore ... we don't want to make it annoying and have these barriers"
+  note = "Told that an attached SSH machine's daemon can read and write files and run programs on the Mac, and asked to say if that should be limited."

@@ -18,6 +18,8 @@ use zeno_core::pane_type::Content;
 use zeno_core::telemetry::event::PaneEvent;
 use zeno_daemon_client::environment::{BROWSER, WINDOW_SOCKET};
 use zeno_daemon_proto::{self as proto, compaction as thresholds};
+use zeno_lua::pane_run::TypeCode;
+use zeno_lua::runtime::{FirstCommand, PluginType};
 use zeno_verbs::Expect;
 
 use crate::canvas::{self, Canvas, Document, Failure as CanvasFailure};
@@ -26,6 +28,7 @@ use crate::control::Outbox;
 use crate::messages::LOOK_AGAIN;
 use crate::pane::{CloseAfterTurn, Pane, PaneBody, Process, Turns, Watching};
 use crate::pane_screen::PaneScreen;
+use crate::pane_types::{TypeIdentity, Types, is_same_code};
 use crate::pane_view::{View, ViewOf};
 use crate::persist;
 use crate::plugins::PluginClock;
@@ -35,10 +38,12 @@ use crate::ready_line;
 use crate::screen::Screen;
 use crate::spawn;
 
+use crate::verbs::pane_type::Typed;
+
 use super::{
     Deferred, HANDING_OVER, Handled, Launched, Locked, ProgramLaunch, Reopening, Replacing, Reply,
-    Session, Shared, Started, StartedPane, Target, applying, close_facts, grid, sync_episodes,
-    sync_last_input, valid_name,
+    Session, Shared, Started, StartedPane, Target, applying, close_facts, grid, live_record,
+    sync_episodes, sync_last_input, valid_name,
 };
 
 /// How many closed panes' words a draw passes over, newest first. Under half the list, so a
@@ -82,6 +87,8 @@ pub(crate) struct Starting {
     /// The word drawn for it, and claimed in `naming` with the name it was given, if any.
     pub(super) callsign: String,
     pub(super) command: Option<String>,
+    /// What says the command as the pane starts, in place of `command`.
+    pub(super) command_from: Option<CommandFrom>,
     pub(super) quiet: bool,
     pub(super) quick_terminal: bool,
     pub(super) show_in_sidebar: Option<bool>,
@@ -103,6 +110,14 @@ pub(crate) struct Starting {
     pub(super) typed: Option<persist::PaneType>,
     /// A shell to start, or rows, for which only its type is started.
     pub(super) content: Content,
+}
+
+/// The code of a pane's type, which says its first command.
+#[derive(Debug)]
+pub(super) struct CommandFrom {
+    code: Arc<TypeCode>,
+    /// Why it said none.
+    failed: Option<String>,
 }
 
 /// A pane that runs no program, to open as its record says.
@@ -156,11 +171,29 @@ impl Starting {
         if self.content == Content::Rows {
             return Ok(None);
         }
+        self.have_first_command()?;
         let started = self.start_somewhere()?;
         if let Ok(resolved) = std::fs::canonicalize(&self.cwd) {
             self.cwd = resolved;
         }
         Ok(Some(started))
+    }
+
+    /// Has the type's own code say the command, which is why it is asked here, outside the lock.
+    fn have_first_command(&mut self) -> std::io::Result<()> {
+        let Some(from) = &mut self.command_from else { return Ok(()) };
+        let no_args = serde_json::Map::new();
+        let args = self.typed.as_ref().map_or(&no_args, |typed| &typed.args);
+        let line = from.code.first_command(args).map_err(|why| {
+            from.failed = Some(why);
+            std::io::Error::other("the pane's type gave no command")
+        })?;
+        spawn::set_command(&mut self.environment, &line);
+        if let Some(fallback) = &mut self.shell_fallback {
+            spawn::set_command(&mut fallback.launch.1, &line);
+        }
+        self.command = Some(line);
+        Ok(())
     }
 
     fn start_somewhere(&mut self) -> Started {
@@ -269,6 +302,41 @@ impl StartingCanvas {
     pub(crate) fn name(&self) -> &str {
         &self.record.pane
     }
+}
+
+/// Refuses a create whose pane of `content` could not start with what it was given.
+fn check_what_starts(create: &pane_request::Create, content: Content) -> Result<(), Reply> {
+    if content == Content::Rows
+        && let Some(what) = [
+            ("directory", create.directory.is_some() && !create.directory_inherited),
+            ("command", create.command.is_some()),
+            ("first prompt", create.prompt.is_some()),
+            ("parent", create.parent.is_some()),
+            ("environment", create.env.keys().any(|name| !SET_BY_A_WINDOW.contains(&&**name))),
+        ]
+        .into_iter()
+        .find_map(|(what, given)| given.then_some(what))
+    {
+        let name = create.r#type.as_deref().unwrap_or_default();
+        return Err(Reply::refused(format!(
+            "a {name} pane runs no program, so it takes no {what}; nothing was made"
+        )));
+    }
+    if create.command.as_deref() == Some("") {
+        return Err(Reply::refused("the command is empty; leave it out to start a shell"));
+    }
+    if let Some(prompt) = &create.prompt {
+        if create.command.is_none() {
+            return Err(Reply::refused(
+                "a first prompt is for the agent the pane's command starts, and there is no \
+                     command; nothing was made",
+            ));
+        }
+        if let Some(why) = ready_line::prompt_refusal(prompt) {
+            return Err(Reply::refused(format!("{why}; nothing was made")));
+        }
+    }
+    Ok(())
 }
 
 /// The name somebody gave a pane, as its record reads it (`proto::Pane::name`): blank is none.
@@ -436,14 +504,18 @@ impl Session {
         grid
     }
 
-    /// The type a create names, with its arguments read, and whether it holds rows. None for a type
-    /// Zeno ships.
+    /// The type a create names, with its arguments read, what it holds, and what its shell runs
+    /// first. No type for one that is Zeno's own code.
     fn made_type(
         &self,
         create: &pane_request::Create,
-    ) -> Result<(Option<persist::PaneType>, Content), Reply> {
+    ) -> Result<(Option<persist::PaneType>, Content, Option<FirstCommand>), Reply> {
         let nothing_made = |why: String| Reply::refused(format!("{why}; nothing was made"));
-        let name = create.r#type.as_deref().unwrap_or("terminal");
+        let name = create.r#type.as_deref().unwrap_or(Types::unnamed());
+        if let Some(why) = self.types.refusal(name) {
+            let why = why.trim_end_matches('.');
+            return Err(nothing_made(format!("the pane type {name} cannot be used: {why}")));
+        }
         let Some(known) = self.types.find(name) else {
             return Err(nothing_made(format!(
                 "there is no pane type {name:?}: this daemon has {}",
@@ -457,6 +529,13 @@ impl Session {
             })?,
         };
         let args = known.read_args(&given, &PluginClock::new()).map_err(nothing_made)?;
+        if known.code.is_some() && self.panes_with_code() >= self.types.max_panes {
+            return Err(nothing_made(format!(
+                "this machine has {} panes whose type runs code, and `max_typed_panes` in \
+                 `[plugins]` allows no more",
+                self.panes_with_code()
+            )));
+        }
         if !matches!(known.declaration.content, Content::Shell | Content::Rows) {
             return Err(nothing_made(format!(
                 "a {name} is not made from its type: `zeno canvas open` opens one with what it \
@@ -464,47 +543,28 @@ impl Session {
             )));
         }
         let identity = known.identity.clone();
-        let typed = (!identity.record().is_builtin()).then(|| persist::PaneType {
+        let typed = (!identity.record().is_native()).then(|| persist::PaneType {
             identity,
             args,
             fields: serde_json::Map::new(),
             focus: None,
         });
-        Ok((typed, known.declaration.content))
+        Ok((typed, known.declaration.content, known.first_command.clone()))
     }
 
-    fn prepare(&mut self, create: pane_request::Create) -> Result<Starting, Reply> {
+    fn prepare(&mut self, mut create: pane_request::Create) -> Result<Starting, Reply> {
         self.check_new_pane(&create.pane)?;
-        let (typed, content) = self.made_type(&create)?;
-        if content == Content::Rows
-            && let Some(what) = [
-                ("directory", create.directory.is_some() && !create.directory_inherited),
-                ("command", create.command.is_some()),
-                ("first prompt", create.prompt.is_some()),
-                ("parent", create.parent.is_some()),
-                ("environment", create.env.keys().any(|name| !SET_BY_A_WINDOW.contains(&&**name))),
-            ]
-            .into_iter()
-            .find_map(|(what, given)| given.then_some(what))
-        {
-            let name = create.r#type.as_deref().unwrap_or_default();
-            return Err(Reply::refused(format!(
-                "a {name} pane runs no program, so it takes no {what}; nothing was made"
-            )));
-        }
-        if create.command.as_deref() == Some("") {
-            return Err(Reply::refused("the command is empty; leave it out to start a shell"));
-        }
-        if let Some(prompt) = &create.prompt {
-            if create.command.is_none() {
-                return Err(Reply::refused(
-                    "a first prompt is for the agent the pane's command starts, and there is no \
-                     command; nothing was made",
-                ));
-            }
-            if let Some(why) = ready_line::prompt_refusal(prompt) {
-                return Err(Reply::refused(format!("{why}; nothing was made")));
-            }
+        let (typed, content, first_command) = self.made_type(&create)?;
+        check_what_starts(&create, content)?;
+        let mut command_from = None;
+        if create.command.is_none() {
+            create.command = first_command.map(|first| match first {
+                FirstCommand::Line(line) => line,
+                FirstCommand::From(code) => {
+                    command_from = Some(CommandFrom { code, failed: None });
+                    String::new()
+                }
+            });
         }
         let given = self.check_label(&create.pane, create.name.as_deref())?;
         let parent = create.parent.filter(|parent| !parent.is_empty());
@@ -559,6 +619,7 @@ impl Session {
             label_from_session: false,
             callsign,
             command: create.command,
+            command_from,
             quiet: create.quiet,
             show_in_sidebar: create.show_in_sidebar,
             quick_terminal: false,
@@ -680,9 +741,12 @@ impl Session {
     pub(super) fn open_programless(&mut self, opening: Programless) -> Result<(), String> {
         self.adopt_programless(opening)?;
         let index = self.panes.len() - 1;
-        let record = self.panes[index].record.clone();
+        let record = &mut self.panes[index].record;
+        self.types.describe(record);
+        let record = record.clone();
         self.emit(Payload::PaneOpened(proto::PaneOpened { pane: Some(record) }));
-        self.start_view(index);
+        // What stops the type is said in the pane, which opens all the same.
+        let _ = self.start_view(index, false);
         Ok(())
     }
 
@@ -704,11 +768,95 @@ impl Session {
         }))
     }
 
-    /// Starts what the type of a pane runs, if anything.
-    pub(super) fn start_view(&self, index: usize) {
+    /// The type of an open pane, for whoever reads it.
+    pub(crate) fn typed(&self, pane: &str) -> Option<Typed> {
+        let pane = &self.panes[self.pane_index(pane)?];
+        let content = pane.record.content()?;
+        let proto::PaneType { name, source } = pane.record.r#type.clone().unwrap_or_default();
+        let view = pane.view.clone();
+        let identity = TypeIdentity { name: name.clone(), source: source.clone() };
+        let (declaration, problem) = match self.types.code_for(&identity, content) {
+            Ok(_) => (self.types.find(&name).map(|known| known.declaration.clone()), None),
+            // A conversation's type is known to no table of types, and has nothing to run.
+            Err(why) => (None, view.is_some().then_some(why)),
+        };
+        Some(Typed { name, source, content, declaration, problem, view })
+    }
+
+    /// A type by its name, with no pane of it.
+    pub(crate) fn type_named(&self, name: &str) -> Option<Typed> {
+        let known = self.types.find(name)?;
+        Some(Typed {
+            name: known.identity.name.clone(),
+            source: known.identity.source.clone(),
+            content: known.declaration.content,
+            declaration: Some(known.declaration.clone()),
+            problem: known.broken.clone(),
+            view: None,
+        })
+    }
+
+    /// Starts what the type of a pane runs, if anything, with what it saved or, to start `over`,
+    /// without.
+    pub(super) fn start_view(&mut self, index: usize, over: bool) -> Result<(), String> {
+        self.describe_type(index);
         let pane = &self.panes[index];
-        let Some((view, content)) = pane.view.as_ref().zip(pane.record.content()) else { return };
-        view.start(self.types.code_for(view.identity(), content));
+        let Some((view, content)) = pane.view.clone().zip(pane.record.content()) else {
+            return Ok(());
+        };
+        if self.types.awaits(view.identity()) {
+            view.pause();
+            return Ok(());
+        }
+        view.start(self.types.code_for(view.identity(), content), over)
+    }
+
+    /// Says in a pane's record what its type declares now.
+    fn describe_type(&mut self, index: usize) {
+        let pane = &mut self.panes[index];
+        if pane.view.is_some() && self.types.describe(&mut pane.record) {
+            let record = live_record(pane);
+            self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+    }
+
+    fn panes_with_code(&self) -> usize {
+        let has_code = |pane: &&Pane| {
+            let typed = pane.view.as_ref().zip(pane.record.content());
+            typed.is_some_and(|(view, content)| {
+                matches!(self.types.code_for(view.identity(), content), Ok(Some(_)))
+            })
+        };
+        self.panes.iter().filter(has_code).count()
+    }
+
+    pub(crate) fn set_max_typed_panes(&mut self, most: usize) {
+        self.types.max_panes = most;
+    }
+
+    /// Takes the types the plugins define now, gives the open panes their keys, and starts the
+    /// code of each one whose type came, changed or went.
+    pub(crate) fn set_plugin_types(&mut self, found: Vec<PluginType>) {
+        let types = self.types.with_plugins(found);
+        let before = std::mem::replace(&mut self.types, types);
+        // A handoff under way starts them all if it fails.
+        if self.views_stopped {
+            return;
+        }
+        for index in 0..self.panes.len() {
+            let pane = &self.panes[index];
+            let Some((view, content)) = pane.view.as_ref().zip(pane.record.content()) else {
+                continue;
+            };
+            let code_of = |types: &Types| types.code_for(view.identity(), content);
+            let waited = before.awaits(view.identity());
+            if !waited && is_same_code(&code_of(&before), &code_of(&self.types)) {
+                self.describe_type(index);
+            } else {
+                // What stops a type is said in its pane.
+                let _ = self.start_view(index, false);
+            }
+        }
     }
 
     pub(super) fn check_conversation_available(
@@ -951,6 +1099,12 @@ impl Session {
             Ok(Some(started)) => started,
             Ok(None) => return self.rows_started(starting),
             Err(error) => {
+                if let Some(why) = starting.command_from.and_then(|from| from.failed) {
+                    let why = why.trim_end_matches('.');
+                    return Reply::refused(format!(
+                        "the pane's type did not say what to run: {why}; nothing was made"
+                    ));
+                }
                 let reply = Self::could_not_start(&starting.pane, program, &starting.cwd, &error);
                 return unopened(self, reply);
             }
@@ -1064,6 +1218,7 @@ impl Session {
         let pty::Started { master, child, resume_token, pending_resume } = started;
         record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
         record.fill_type();
+        self.types.describe(&mut record);
         let own = self.usable_own(&record).0;
         let (effective, withheld) = applying(
             &self.pushed_plugin_settings,
@@ -1144,8 +1299,9 @@ impl Session {
         let index = self.panes.len() - 1;
         let pane = &self.panes[index];
         let view = self.view_of(&pane.record.pane, pane.serial, typed, None);
-        self.panes[index].view = view;
-        self.start_view(index);
+        self.panes[index].give_view(view);
+        // What stops the type is said in the pane, which opens all the same.
+        let _ = self.start_view(index, false);
     }
 
     pub(super) fn could_not_start(
@@ -1463,6 +1619,7 @@ impl Session {
             self.orphan(&parent.pane, called, Some(number), at_ms);
         }
         removed.mark_closed();
+        self.tell_type_news(&removed);
         if let Some(terminal) = removed.body.terminal() {
             sync_last_input(&mut removed.record, &terminal.io);
             if let Some(cached) = self.api_panes.get_mut(pane) {
@@ -1556,6 +1713,28 @@ impl Session {
         let record = record.clone();
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         Reply::done()
+    }
+
+    /// Starts what the pane's type runs again, with what it saved or, to `start_over`, without.
+    pub(crate) fn restart_type(&mut self, pane: &str, start_over: bool) -> Reply {
+        let Some(index) = self.pane_index(pane) else {
+            return Reply::not_there(format!("no pane {pane} on this daemon"));
+        };
+        let held = &self.panes[index];
+        let runs = held.view.as_ref().zip(held.record.content()).is_some_and(|(view, content)| {
+            !matches!(self.types.code_for(view.identity(), content), Ok(None))
+        });
+        if !runs {
+            return Reply::refused(format!(
+                "nothing runs in {} for its type, so there is nothing to restart",
+                held.record.name_or_callsign().unwrap_or(pane)
+            ));
+        }
+        // A key on its way from there was pressed for the run this would end.
+        if self.predecessor_sends_keys {
+            return Reply::refused(super::PREDECESSOR_STAYS);
+        }
+        self.start_view(index, start_over).map_or_else(Reply::refused, |()| Reply::done())
     }
 
     pub(crate) fn set_pane_color(&mut self, set: &pane_request::SetColor) -> Reply {

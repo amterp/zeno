@@ -149,6 +149,7 @@ fn unexpected(awaited: &str, came: &handoff::Message) -> String {
         handoff::Message::ForwardTable(_) => "the SSH forwards",
         handoff::Message::TrailingLogs(_) => "trailing log records",
         handoff::Message::Workspace(_) => "the workspace",
+        handoff::Message::TypeKeys(_) => "the types' keys",
     };
     format!("{came} came where {awaited} belonged")
 }
@@ -240,10 +241,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
         );
         return Handoff::Refused(Reply::refused(why));
     }
-    // Before the new daemon starts, since ending an SSH forward can wait on ssh, and the new daemon
-    // waits only so long for its session.
-    shared.copies.stop(HANDING_OVER);
-    shared.machine_links.pause();
+    leave_machines(shared);
     if !shared.canvases.drain_for_handoff(STEP) {
         let why = "the daemon's canvas requests did not finish in time".to_string();
         let reply = failed(shared, replacement, Failure::ThisDaemon(why));
@@ -267,6 +265,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
             }
             let pid = successor.as_ref().map_or(0, Child::id);
             // The new daemon has the plugins' files now; this one writes none of them again.
+            shared.work.end_programs();
             shared.plugins.stop(false);
             shared.scrollback.store().retire();
             let subscribers = shared.lock().replaced(pid, accepted.daemon_version.clone());
@@ -293,11 +292,9 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Hand
                     "ms" => started.elapsed().as_millis(),
                 },
             );
-            finish_trailing_logs(
-                &mut link,
-                handing.log.as_deref(),
-                accepted.protocol.unwrap_or_default(),
-            );
+            let protocol = accepted.protocol.unwrap_or_default();
+            finish_trailing_logs(&mut link, handing.log.as_deref(), protocol);
+            send_type_keys(link, shared, protocol);
             Handoff::Done
         }
         Err(why) => {
@@ -354,6 +351,37 @@ fn close_handed_panes(handing: &Handing) -> Vec<crate::stream::Written> {
     detaches
 }
 
+/// Done before the new daemon starts, since ending an SSH forward can wait on ssh, and the new
+/// daemon waits only so long for its session.
+fn leave_machines(shared: &Shared) {
+    shared.copies.stop(HANDING_OVER);
+    shared.work.stop();
+    shared.machine_links.pause();
+}
+
+/// Hands over the keys that wait here for the panes' types, and then each that still comes. A
+/// retiring daemon can go on for seconds after its last answer, with its clients' input still open.
+fn send_type_keys(mut link: UnixStream, shared: &Arc<Shared>, protocol: proto::Version) {
+    if protocol.minor < PANE_TYPES {
+        return;
+    }
+    let keys = shared.lock().take_type_keys();
+    if send(&mut link, handoff::Message::TypeKeys(keys)).is_err() {
+        return;
+    }
+    let shared = Arc::clone(shared);
+    let _ = std::thread::Builder::new().name("handoff-keys".to_string()).spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_millis(10));
+            let keys = shared.lock().take_type_keys();
+            if !keys.panes.is_empty() && send(&mut link, handoff::Message::TypeKeys(keys)).is_err()
+            {
+                return;
+            }
+        }
+    });
+}
+
 fn finish_trailing_logs(link: &mut UnixStream, log: Option<&DaemonLog>, protocol: proto::Version) {
     let Some(log) = log else { return };
     let lines = log.seal_withheld();
@@ -375,6 +403,7 @@ fn resume_after_failure(shared: &Arc<Shared>) {
     shared.schedules.thaw();
     shared.workspace.thaw();
     MachineLinks::start(shared);
+    shared.work.resume();
     shared.copies.resume();
     shared.doorbell.nudge();
 }
@@ -905,7 +934,9 @@ pub(crate) fn take_over(
         let mut session = shared.lock();
         session.drop_resumes_left(clock::now());
         session.release_readers();
-        session.start_views();
+        if theirs.minor >= PANE_TYPES {
+            session.wait_for_type_keys();
+        }
     }
     shared.point_link();
     crate::serve(&shared, signals, stopping)?;
@@ -915,7 +946,7 @@ pub(crate) fn take_over(
     }
     // This daemon holds every pane from the commit on, so a daemon handing over that has gone
     // since is no reason to stop: exiting now would hang up every pane with nobody to take them.
-    confirm_and_receive_logs(link, &shared, offer.pid, protocol, theirs);
+    confirm_and_receive_last(link, &shared, offer.pid, protocol, theirs);
     // Before Serving the predecessor can resume. A successor must not accept a write that
     // would change a shared document while the predecessor could still keep its old record.
     persister.arm();
@@ -923,13 +954,16 @@ pub(crate) fn take_over(
     shared.start_doorbell();
     shared.telemetry.start();
     // Here too: until Serving the daemon handing over may resume, and the plugins' files are
-    // still its own.
+    // still its own, as is running the code of the panes' types.
     shared.plugins.start(Arc::downgrade(&shared), crate::plugins::Started::Handoff, plugin_states);
+    shared.work.took_over();
+    shared.lock().start_views();
     shared.schedules.start(Arc::downgrade(&shared));
     crate::session::workspace::start(&shared);
     MachineLinks::start(&shared);
     #[cfg(debug_assertions)]
     crate::test_clock::serves(&shared);
+    crate::test_work::start(&shared);
     shared.socket.accepting.release();
     crate::daemon_log::lifecycle(
         "daemon.handoff.serving",
@@ -943,9 +977,9 @@ pub(crate) fn take_over(
     Ok(TakenOver { shared, stop, persister })
 }
 
-fn confirm_and_receive_logs(
+fn confirm_and_receive_last(
     mut link: UnixStream,
-    shared: &Shared,
+    shared: &Arc<Shared>,
     predecessor: u32,
     protocol: proto::Version,
     theirs: proto::Version,
@@ -963,11 +997,11 @@ fn confirm_and_receive_logs(
                             between committing and exiting on its own",
             },
         );
-    } else if protocol.minor >= TRAILING_LOGS
-        && theirs.minor >= TRAILING_LOGS
-        && let Some(log) = shared.lock().log()
-    {
-        receive_trailing_logs(link, log, predecessor);
+        let mut session = shared.lock();
+        session.follow_type_keys(handoff::TypeKeys::default());
+        session.predecessor_gone();
+    } else if protocol.minor >= TRAILING_LOGS && theirs.minor >= TRAILING_LOGS {
+        receive_last(link, shared, predecessor);
     }
 }
 
@@ -1005,20 +1039,41 @@ fn confirm_serving(
     served.map(|_| ())
 }
 
-/// Receives the retiring daemon's post-commit log lines on a short-lived thread so the successor
-/// starts serving immediately while keeping single-writer ownership of `daemon.log`.
-fn receive_trailing_logs(mut link: UnixStream, log: Arc<DaemonLog>, predecessor: u32) {
-    let _ = std::thread::Builder::new().name("handoff-log".to_string()).spawn(move || {
+/// Receives what the retiring daemon sends as it goes, on a short-lived thread so the successor
+/// starts serving immediately: its post-commit log lines, which keeps this daemon the only writer
+/// of `daemon.log`, and then the keys that waited there for the panes' types.
+fn receive_last(mut link: UnixStream, shared: &Arc<Shared>, predecessor: u32) {
+    let receiving = Arc::clone(shared);
+    let spawned = std::thread::Builder::new().name("handoff-last".to_string()).spawn(move || {
         let _ = link.set_read_timeout(Some(STEP * 2));
         let _ = link.set_write_timeout(Some(STEP));
-        if let Ok(handoff::Message::TrailingLogs(trailing)) = receive(&mut link, "trailing logs") {
-            log.take_in_predecessor_log(&trailing.lines, predecessor);
+        let mut last = receive(&mut link, "trailing logs");
+        if let Ok(handoff::Message::TrailingLogs(trailing)) = &last {
+            let log = receiving.lock().log();
+            if let Some(log) = log {
+                log.take_in_predecessor_log(&trailing.lines, predecessor);
+            }
             let _ = send(
                 &mut link,
                 handoff::Message::TrailingLogs(handoff::TrailingLogs { lines: Vec::new() }),
             );
+            last = receive(&mut link, "the types' keys");
         }
+        let keys = match last {
+            Ok(handoff::Message::TypeKeys(keys)) => keys,
+            _ => handoff::TypeKeys::default(),
+        };
+        receiving.lock().follow_type_keys(keys);
+        while let Ok(handoff::Message::TypeKeys(late)) = receive(&mut link, "a late key") {
+            receiving.lock().type_keys_pressed(late);
+        }
+        receiving.lock().predecessor_gone();
     });
+    if spawned.is_err() {
+        let mut session = shared.lock();
+        session.follow_type_keys(handoff::TypeKeys::default());
+        session.predecessor_gone();
+    }
 }
 
 /// The daemon this one becomes, built from the socket and the session handed over, with no pane

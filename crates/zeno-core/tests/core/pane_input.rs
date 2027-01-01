@@ -23,7 +23,7 @@ fn pane_input_conformance() {
             None => OptionAsAlt::Never,
         };
         let settings = PaneInputSettings { option_as_alt, ..PaneInputSettings::default() };
-        let pane = PaneInput::new(PaneId::new("p1"), sink.clone(), &settings);
+        let pane = PaneInput::new(PaneId::new("p1"), sink.clone(), &settings, Arc::default());
 
         for step in given.get("steps").and_then(Value::as_array).unwrap_or(&Vec::new()) {
             apply(step, &pane)?;
@@ -81,6 +81,7 @@ fn describe(event: &InputEvent) -> Value {
             "text": key.text,
             "optionAsAlt": option_as_alt.as_str(),
         }),
+        InputEvent::TypeKey { chord } => json!({ "event": "type_key", "chord": chord }),
         InputEvent::Bytes(bytes) => json!({ "event": "bytes", "bytes_hex": hex(bytes) }),
         InputEvent::Paste { text, confirmed } => {
             json!({ "event": "paste", "text": text, "confirmed": confirmed })
@@ -103,11 +104,114 @@ fn describe(event: &InputEvent) -> Value {
 #[test]
 fn a_release_is_sent_for_programs_that_ask_for_it() {
     let sink = Arc::new(RecordingSink::default());
-    let pane = PaneInput::new(PaneId::new("p1"), sink.clone(), &PaneInputSettings::default());
+    let pane = PaneInput::new(
+        PaneId::new("p1"),
+        sink.clone(),
+        &PaneInputSettings::default(),
+        Arc::default(),
+    );
     let key = Key::parse("KeyQ").expect("KeyQ is a W3C key name");
     for action in [KeyAction::Press, KeyAction::Repeated, KeyAction::Release] {
         pane.send(&KeyEvent { action, key, ..KeyEvent::default() });
     }
 
     assert_eq!(sink.sent().len(), 3);
+}
+
+/// Two panes typed into on one keyboard. The first one's type takes `cmd+j` and `opt+e`.
+struct TwoPanes {
+    sink: Arc<RecordingSink>,
+    typed: PaneInput,
+    plain: PaneInput,
+}
+
+fn two_panes() -> TwoPanes {
+    let sink = Arc::new(RecordingSink::default());
+    let settings = PaneInputSettings::default();
+    let held = Arc::default();
+    let pane = |name| PaneInput::new(PaneId::new(name), sink.clone(), &settings, Arc::clone(&held));
+    let (typed, plain) = (pane("typed"), pane("plain"));
+    typed.set_type_keys(&["cmd+j".to_string(), "opt+e".to_string(), "cmd+left".to_string()]);
+    TwoPanes { sink, typed, plain }
+}
+
+fn event(action: KeyAction, key: Key, modifiers: Modifiers) -> KeyEvent {
+    KeyEvent { action, modifiers, ..KeyEvent::press(key) }
+}
+
+fn told(sink: &RecordingSink) -> Vec<String> {
+    sink.sent()
+        .iter()
+        .map(|(pane, event)| match event {
+            InputEvent::TypeKey { chord } => format!("{pane} type {chord}"),
+            InputEvent::Key { key, .. } => {
+                format!("{pane} {} {}", key.action.as_str(), key.key.as_str())
+            }
+            other => format!("{pane} {}", describe(other)),
+        })
+        .collect()
+}
+
+#[test]
+fn a_declared_key_is_the_types_from_its_press_to_its_release() {
+    let panes = two_panes();
+    for action in [KeyAction::Press, KeyAction::Repeated, KeyAction::Release] {
+        assert!(!panes.typed.send(&event(action, Key::KeyJ, Modifiers::SUPER)), "{action:?}");
+    }
+    assert!(panes.typed.send(&event(KeyAction::Press, Key::KeyK, Modifiers::SUPER)));
+    assert!(panes.plain.send(&event(KeyAction::Press, Key::KeyJ, Modifiers::SUPER)));
+    assert_eq!(
+        told(&panes.sink),
+        ["typed type cmd+j", "typed type cmd+j", "typed press KeyK", "plain press KeyJ"]
+    );
+}
+
+#[test]
+fn a_key_held_for_a_type_reaches_no_program_when_the_keyboard_moves() {
+    let panes = two_panes();
+    panes.typed.send(&event(KeyAction::Press, Key::KeyJ, Modifiers::SUPER));
+    assert!(!panes.plain.send(&event(KeyAction::Repeated, Key::KeyJ, Modifiers::SUPER)));
+    assert!(!panes.plain.send(&event(KeyAction::Release, Key::KeyJ, Modifiers::NONE)));
+    assert_eq!(told(&panes.sink), ["typed type cmd+j"]);
+}
+
+#[test]
+fn a_key_held_for_a_type_outlives_its_declaration_and_its_modifiers() {
+    let panes = two_panes();
+    panes.typed.send(&event(KeyAction::Press, Key::KeyJ, Modifiers::SUPER));
+    panes.typed.set_type_keys(&[]);
+    assert!(!panes.typed.send(&event(KeyAction::Repeated, Key::KeyJ, Modifiers::NONE)));
+    assert!(!panes.typed.send(&event(KeyAction::Release, Key::KeyJ, Modifiers::NONE)));
+    assert_eq!(told(&panes.sink), ["typed type cmd+j"]);
+    assert!(panes.typed.send(&event(KeyAction::Press, Key::KeyJ, Modifiers::SUPER)));
+}
+
+/// macOS sends no release for a key let go while command is down.
+#[test]
+fn a_press_ends_a_hold_whose_release_never_came() {
+    let panes = two_panes();
+    panes.typed.send(&event(KeyAction::Press, Key::KeyJ, Modifiers::SUPER));
+    for action in [KeyAction::Press, KeyAction::Repeated, KeyAction::Release] {
+        assert!(panes.plain.send(&event(action, Key::KeyJ, Modifiers::NONE)), "{action:?}");
+    }
+}
+
+#[test]
+fn a_key_the_program_was_sent_stays_its_own_when_a_type_declares_it() {
+    let panes = two_panes();
+    panes.plain.send(&event(KeyAction::Press, Key::KeyJ, Modifiers::SUPER));
+    panes.plain.set_type_keys(&["cmd+j".to_string()]);
+    assert!(panes.plain.send(&event(KeyAction::Repeated, Key::KeyJ, Modifiers::SUPER)));
+    assert!(panes.plain.send(&event(KeyAction::Release, Key::KeyJ, Modifiers::SUPER)));
+}
+
+#[test]
+fn the_keymap_goes_before_the_type_and_text_never_meets_it() {
+    let panes = two_panes();
+    assert!(panes.typed.send(&event(KeyAction::Press, Key::ArrowLeft, Modifiers::SUPER)));
+    panes.typed.send_text("é");
+    panes.typed.paste("j", false);
+    let told = told(&panes.sink);
+    assert_eq!(told.len(), 3);
+    assert!(told.iter().all(|event| !event.contains("type cmd")), "{told:?}");
 }

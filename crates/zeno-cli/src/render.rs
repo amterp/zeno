@@ -549,6 +549,7 @@ fn pane_state<'a>(
         _ if agent.is_some_and(|agent| agent.state == "unreachable") => "unreachable",
         Some(pane) if pane.conversation().is_some() => "conversation",
         Some(pane) if pane.canvas().is_some() => "canvas",
+        Some(pane) if matches!(pane.kind, Some(zeno_proto::roster_pane::Kind::Rows(_))) => "rows",
         Some(pane) if pane.kind.is_none() => "unknown",
         _ => agent.map_or("unknown", display_state),
     }
@@ -2969,6 +2970,13 @@ mod tests {
         assert_eq!(row.get("content"), Some(&Value::Null));
         assert_eq!(row.get("type"), Some(&Value::Null));
         assert_eq!(pane_state(Some(&pane), None), "unknown");
+    }
+
+    #[test]
+    fn a_pane_of_rows_is_listed_as_rows_where_a_state_would_be() {
+        let kind = Some(zeno_proto::roster_pane::Kind::Rows(zeno_proto::Rows {}));
+        let pane = zeno_proto::RosterPane { pane_id: "p1".into(), kind, ..Default::default() };
+        assert_eq!(pane_state(Some(&pane), None), "rows");
     }
 
     #[test]

@@ -307,6 +307,36 @@ pub(crate) fn new_pane(
     }
 }
 
+/// Starts the type of the pane `reference` names again, on whichever machine runs the pane.
+pub(crate) fn restart_type(
+    environment: &BTreeMap<String, String>,
+    reference: &str,
+    start_over: bool,
+) -> Result<Response, Trouble> {
+    if reference.is_empty() {
+        return Err(Trouble::Refused("name the pane whose type to restart".into()));
+    }
+    let (mut stream, welcome) =
+        daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket))?;
+    let serves = welcome.machine.and_then(|machine| machine.features).is_some_and(|features| {
+        features.requests.iter().any(|request| request == "pane.restart_type")
+    });
+    if !serves {
+        return Err(Trouble::Refused("this daemon cannot restart a pane's type".into()));
+    }
+    let pane = pane_id(&panes(&mut stream)?, reference)?;
+    let restart = api::RestartType { pane, start_over, guards: None };
+    let request = api::request::Request::Pane(api::PaneRequest {
+        request: Some(api::pane_request::Request::RestartType(restart)),
+    });
+    let reply = exchange(&mut stream, "pane-restart-type", request, true)?;
+    match reply.outcome() {
+        api::Outcome::Done | api::Outcome::AlreadySo => Ok(Response::ok()),
+        api::Outcome::Unknown => Err(Trouble::Unanswered(reply.reason)),
+        _ => Err(Trouble::Refused(reply.reason)),
+    }
+}
+
 /// Fills in what `request` takes from the pane it is made from: its machine, its directory, and
 /// its place, which the daemon works out from the pane's id.
 fn resolve_new_pane_context(
@@ -330,7 +360,12 @@ fn resolve_new_pane_context(
     {
         request.machine.clone_from(&source.daemon);
     }
-    if request.directory.is_empty() && std::path::Path::new(&pane.directory).is_absolute() {
+    // For a pane of a type the daemon works it out, since a type may run no program and so take no
+    // directory.
+    if request.r#type.is_none()
+        && request.directory.is_empty()
+        && std::path::Path::new(&pane.directory).is_absolute()
+    {
         request.directory.clone_from(&pane.directory);
     }
     if request.tab.is_none() && request.window.is_none() {
@@ -340,7 +375,7 @@ fn resolve_new_pane_context(
 }
 
 /// The panes this machine's daemon knows of, with the machines that hold them.
-fn panes(stream: &mut UnixStream) -> Result<api::Snapshot, Trouble> {
+pub(crate) fn panes(stream: &mut UnixStream) -> Result<api::Snapshot, Trouble> {
     let asked = api::request::Request::Api(api::ApiRequest {
         request: Some(api::api_request::Request::Subscribe(api::Subscribe {
             topics: vec![api::Topic::Panes.into(), api::Topic::Machines.into()],
@@ -354,7 +389,7 @@ fn panes(stream: &mut UnixStream) -> Result<api::Snapshot, Trouble> {
 }
 
 /// The id of the pane `reference` names, or `reference` itself when it names none of them.
-fn pane_id(snapshot: &api::Snapshot, reference: &str) -> Result<String, Trouble> {
+pub(crate) fn pane_id(snapshot: &api::Snapshot, reference: &str) -> Result<String, Trouble> {
     let candidates: Vec<_> = snapshot
         .panes
         .iter()
@@ -444,7 +479,7 @@ fn active_tab(stream: &mut UnixStream, window: &str) -> Result<String, Trouble> 
         .ok_or_else(|| Trouble::Refused("no tab is selected. Name one explicitly".into()))
 }
 
-fn exchange(
+pub(crate) fn exchange(
     stream: &mut UnixStream,
     correlation: &str,
     request: api::request::Request,
@@ -469,13 +504,9 @@ fn exchange(
             other => {
                 let why = other.err().unwrap_or_else(|| io::ErrorKind::UnexpectedEof.to_string());
                 return Err(if writes {
-                    Trouble::Unanswered(format!(
-                        "the daemon did not answer the workspace verb: {why}"
-                    ))
+                    Trouble::Unanswered(format!("the daemon did not answer: {why}"))
                 } else {
-                    Trouble::Unreachable(format!(
-                        "the daemon did not answer the workspace read: {why}"
-                    ))
+                    Trouble::Unreachable(format!("the daemon did not answer: {why}"))
                 });
             }
         }

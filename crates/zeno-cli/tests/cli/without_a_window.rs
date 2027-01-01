@@ -377,7 +377,7 @@ fn a_pane_is_made_from_a_type_and_its_arguments() {
 
     for (args, saying) in [
         (&["--type", "test.row", "text"][..], "NAME=VALUE"),
-        (&["--type", "test.row", "text=a", "text=b"][..], "given twice"),
+        (&["--type", "test.row", "text=a", "text=b"][..], "takes one string"),
         (&["--type", "test.row"][..], "needs `text`"),
         (&["--type", "no.such"][..], "no.such"),
         (&["--type", "test.row", "text=a", "--run", "top"][..], "no command"),
@@ -386,6 +386,76 @@ fn a_pane_is_made_from_a_type_and_its_arguments() {
         assert!(why.contains(saying), "{args:?}: {why}");
     }
     refused_with(&here.zeno(&["pane", "new", "text=a"]), 2);
+    refused_with(&here.zeno(&["pane", "new", "--type", "", "text=a"]), 2);
+
+    let wait = ["pane", "wait", "--pane", &made, "--until", "idle", "--timeout", "5"];
+    let why = refused_with(&here.zeno(&[&wait[..], &["--no-window"]].concat()), 1);
+    assert!(why.contains("no program runs in it"), "{why}");
+    assert!(why.contains("zeno pane next-event"), "{why}");
+}
+
+/// The fields a type makes public are read, and waited on, with no window. `test.row` keeps in
+/// `opens` how many times its code was started.
+#[test]
+fn a_pane_is_used_by_what_its_type_declares() {
+    let types = [("ZENO_DAEMON_TEST_TYPES", "1")];
+    let here = Here::new(Daemon::start_with(zeno_harness::built_daemon(), &types));
+    let row = made_id(&here, &["--type", "test.row", "text=a"]);
+    let shell = made_id(&here, &[]);
+
+    let described = ok(&here.zeno(&["pane", "describe", &row]));
+    assert!(
+        described.contains("test.row (local)") && described.contains("text  string"),
+        "{described}"
+    );
+    let described = ok(&here.zeno(&["pane", "describe", &shell]));
+    assert!(described.contains("no fields, methods or events"), "{described}");
+
+    until_some("the type to start", || {
+        (ok(&here.zeno(&["pane", "get", &row])) == "opens  1").then_some(())
+    });
+    assert_eq!(ok(&here.zeno(&["pane", "get", &row, "opens"])), "1");
+    let held: Value =
+        serde_json::from_str(&ok(&here.zeno(&["pane", "get", &row, "--json"]))).unwrap();
+    assert_eq!(held["fields"], json!({ "opens": 1 }));
+    let now = held["revision"].as_str().unwrap();
+    let why = refused_with(&here.zeno(&["pane", "get", &row, "closes"]), 1);
+    assert!(why.contains("it has opens"), "{why}");
+
+    let counter = made_id(&here, &["--type", "test.counter"]);
+    let add = |given: &[&str]| here.zeno(&[&["pane", "call", &counter, "add"], given].concat());
+    assert_eq!(ok(&add(&["by=2", "--operation", "first"])), "2");
+    assert_eq!(ok(&add(&["by=2", "--operation", "first"])), "2");
+    let returned: Value = serde_json::from_str(&ok(&add(&["--json"]))).unwrap();
+    assert_eq!(returned["result"], json!(3));
+    let files = ["pane", "call", &counter, "files", "files=/tmp/../a", "files=b"];
+    let files: Value = serde_json::from_str(&ok(&here.zeno(&files))).unwrap();
+    let [first, second] = files.as_array().unwrap().as_slice() else { panic!("{files}") };
+    assert_eq!((&first["path"], &first["daemon"]), (&json!("/a"), &second["daemon"]));
+    assert!(second["path"].as_str().is_some_and(|path| path.ends_with("/b")), "{second}");
+    let rooted = made_id(&here, &["--type", "test.row", "text=a", "root=/srv/repo/"]);
+    let root = ["pane", "get", &rooted, "root"];
+    let root = until_some("the pane to keep its file", || {
+        serde_json::from_slice::<Value>(&here.zeno(&root).stdout).ok()
+    });
+    assert_eq!((&root["path"], &root["daemon"]), (&json!("/srv/repo"), &first["daemon"]));
+    let away = ["pane", "new", "--type", "test.row", "text=a", "root=nowhere:/a"];
+    let why = refused_with(&here.zeno(&away), 1);
+    assert!(why.contains("no machine called nowhere"), "{why}");
+
+    let why = refused_with(&add(&["by=two"]), 1);
+    assert!(why.contains("`add` takes [by=int]"), "{why}");
+    let why = refused_with(&here.zeno(&["pane", "call", &shell, "add"]), 1);
+    assert!(why.contains("no method called add"), "{why}");
+
+    let first = format!("{}.0", now.split_once('.').unwrap().0);
+    let next = ["pane", "next-event", &row, "--after"];
+    let told = ok(&here.zeno(&[&next[..], &[&first]].concat()));
+    assert_eq!(told, format!("{now}  field  opens"));
+    let told = ok(&here.zeno(&[&next[..], &["an-older-daemons.7"]].concat()));
+    assert!(told.starts_with(&format!("{now}  missed")), "{told}");
+    let why = refused_with(&here.zeno(&[&next[..], &[now, "--timeout", "10ms"]].concat()), 5);
+    assert!(why.contains(&format!("--after {now}")), "{why}");
 }
 
 /// With no window, how long an agent has been in its state is the daemon's to say, as the moment
@@ -861,6 +931,8 @@ fn an_agent_is_restarted_by_the_daemon(here: &Here) {
     here.daemon.until_agent("p2", proto::AgentState::Idle);
     let refused = refused_with(&here.zeno(&["pane", "restart", "--pane", "p1"]), 1);
     assert!(refused.contains("nothing to resume"), "{refused}");
+    let refused = refused_with(&here.zeno(&["pane", "restart-type", "p1"]), 1);
+    assert!(refused.contains("nothing to restart"), "{refused}");
 }
 
 /// A pane is hidden, made quiet and shown again with no window, by the daemon holding it, which
@@ -2590,7 +2662,11 @@ fn floating_pane_verbs_work_with_the_app_absent() {
 
 /// A daemon keeping a workspace with `window-1` open in it, and no app.
 fn workstation() -> (Here, zeno_harness::Control) {
-    let here = Here::new(Daemon::start_built());
+    workstation_on(Daemon::start_built())
+}
+
+fn workstation_on(daemon: Daemon) -> (Here, zeno_harness::Control) {
+    let here = Here::new(daemon);
     let mut control = here.daemon.connect();
     expect(
         &mut control,
@@ -2769,6 +2845,35 @@ fn a_float_made_from_a_background_split_stays_with_that_split() {
         .find(|window| window.floating.iter().any(|entry| entry.pane_id == over))
         .map(|window| window.window_id);
     assert_eq!(window.as_deref(), Some("window-1"), "over the window holding the split");
+}
+
+/// A pane made from another takes that pane's directory, which a type that runs no program is
+/// refused when somebody names one.
+#[test]
+fn a_pane_of_a_type_floats_beside_the_pane_it_is_made_from() {
+    let types = [("ZENO_DAEMON_TEST_TYPES", "1")];
+    let (here, mut control) =
+        workstation_on(Daemon::start_with(zeno_harness::built_daemon(), &types));
+    let directory = here.home.join("work");
+    std::fs::create_dir_all(&directory).unwrap();
+    let from = ok(&here.zeno(&["tab", "new", "--focus", "--cwd", directory.to_str().unwrap()]));
+    let from = pane_called(&mut control, &from);
+
+    let mut floated = |given: &[&str], over: &[&str]| {
+        let new = [&["pane", "new", "--type"][..], given, &["--floating"], over].concat();
+        let made = here.command(&new).env("ZENO_PANE", &from.pane).output().unwrap();
+        pane_called(&mut control, &ok(&made))
+    };
+    for over in [
+        &["--rect", "0.125", "0.125", "0.5", "0.5"][..],
+        &["--scope", "window"],
+        &["--scope", "tab", "--minimized"],
+    ] {
+        let rows = floated(&["test.row", "text=a"], over);
+        assert_eq!((rows.r#type.unwrap().name.as_str(), &*rows.directory), ("test.row", ""));
+    }
+    let shell = floated(&["terminal"], &["--scope", "window"]);
+    assert_eq!(shell.directory, from.directory);
 }
 
 /// An SSH machine's daemon keeps no windows, only that its pane floats over one elsewhere.

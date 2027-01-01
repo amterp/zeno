@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use zeno_core::diagnostics::{log, poison};
 use zeno_core::fields;
-use zeno_lua::crew::{Crew, Lane, StateId, Taken};
+use zeno_lua::crew::{Crew, Lane, Seat, StateId, Taken};
 use zeno_lua::host::Clock;
 use zeno_lua::instance::{Dues, Instance, Work};
 
@@ -46,7 +46,7 @@ pub(super) fn seed() -> Option<u64> {
 
 /// A state at rest, and when it next has something to run by the clock.
 struct Resting {
-    instance: Instance,
+    seat: Seat,
     dues: Dues,
     /// What is due has been queued and has yet to run.
     due_queued: bool,
@@ -237,10 +237,16 @@ impl Shared {
 
     fn run(self: &Arc<Self>, job: Job<StateId, Resting, Piece>) {
         let Job { id, state, work: Piece { work, counted }, dropped } = job;
-        let Resting { mut instance, due_queued, .. } = state;
+        let Resting { seat, due_queued, .. } = state;
         let due_queued = due_queued && !work.is_due();
         counted.here();
         RUNS.set(Some((Arc::clone(self), id)));
+        // A panic in the making is told by whoever asked for the state.
+        let made = std::panic::catch_unwind(AssertUnwindSafe(|| seat.made())).ok().flatten();
+        let Some(mut instance) = made else {
+            RUNS.set(None);
+            return self.let_go(id, None);
+        };
         // A panic stops the plugin it happened in. The hook has logged it.
         if std::panic::catch_unwind(AssertUnwindSafe(|| instance.perform(work))).is_err() {
             instance.panicked();
@@ -249,12 +255,17 @@ impl Shared {
             instance.lost(dropped);
         }
         RUNS.set(None);
+        if instance.is_over() {
+            return self.let_go(id, Some(instance));
+        }
 
         let (dues, left_something) = (instance.dues(), instance.left_something());
         let due_ns = self.due_ns(dues);
         let (removed, is_sooner) = {
             let mut held = self.held();
-            let removed = held.schedule.rest(id, Resting { instance, dues, due_queued });
+            let removed = held
+                .schedule
+                .rest(id, Resting { seat: Seat::Made(Box::new(instance)), dues, due_queued });
             let is_sooner = removed.is_none()
                 && due_ns
                     .is_some_and(|due| held.told_due_ns.is_none_or(|told| due + SOONER_NS < told))
@@ -270,6 +281,21 @@ impl Shared {
         }
         // Last, so that whoever waits for the work to be done finds the wake counted.
         drop(counted);
+    }
+
+    /// Forgets a state that has ended by itself, with what waited for it.
+    fn let_go(self: &Arc<Self>, id: StateId, instance: Option<Instance>) {
+        let removed = {
+            let mut held = self.held();
+            let removed = held.schedule.remove(id);
+            self.rest.notify_all();
+            self.staff(&mut held);
+            removed
+        };
+        // Outside the lock: dropping a state runs what Lua frees.
+        drop((removed, instance));
+        // It may have left something for the runtime, and nobody else would say so.
+        (self.wake)();
     }
 }
 
@@ -311,33 +337,33 @@ impl Pool {
 }
 
 impl Crew for Pool {
-    fn add(&mut self, id: StateId, instance: Instance) {
-        let dues = instance.dues();
-        self.0.held().schedule.add(id, Resting { instance, dues, due_queued: false });
+    fn add(&self, id: StateId, seat: Seat) {
+        let dues = seat.instance().map(Instance::dues).unwrap_or_default();
+        self.0.held().schedule.add(id, Resting { seat, dues, due_queued: false });
     }
 
-    fn post(&mut self, id: StateId, lane: Lane, work: Work) {
+    fn post(&self, id: StateId, lane: Lane, work: Work) {
         self.queue(&mut self.0.held(), id, lane, work);
     }
 
-    fn hold(&mut self, id: StateId) {
+    fn hold(&self, id: StateId) {
         self.0.held().schedule.hold(id);
     }
 
-    fn take(&mut self, id: StateId, within: Duration) -> Taken {
+    fn take(&self, id: StateId, within: Duration) -> Taken {
         let mut held = self.0.held();
         held.schedule.hold(id);
         let deadline = clock::machine_now() + within;
         let mut held = self.wait_for(held, deadline, |held| held.schedule.is_at_rest(id));
         let (removed, events) = held.schedule.remove(id);
         let instance = match removed {
-            Removed::AtRest(resting) => Some(resting.instance),
+            Removed::AtRest(Resting { seat: Seat::Made(instance), .. }) => Some(*instance),
+            Removed::AtRest(_) | Removed::Unknown => None,
             Removed::Running => {
                 // Its place is free.
                 self.0.staff(&mut held);
                 None
             }
-            Removed::Unknown => None,
         };
         Taken { instance, events: events.into_iter().map(|piece| piece.work).collect() }
     }
@@ -350,7 +376,7 @@ impl Crew for Pool {
 
     /// Queued behind what waits for the state already, so that a timer that came due while its
     /// plugin was busy does not overtake what happened before it.
-    fn run_due(&mut self) {
+    fn run_due(&self) {
         let mut held = self.0.held();
         let Some((id, due_ns)) = self.soonest(&held) else { return };
         if due_ns > self.now_ns() {
@@ -362,7 +388,7 @@ impl Crew for Pool {
         self.queue(&mut held, id, Lane::Event, Work::due());
     }
 
-    fn pause(&mut self, within: Duration) -> Vec<StateId> {
+    fn pause(&self, within: Duration) -> Vec<StateId> {
         let mut held = self.0.held();
         held.pausing = true;
         self.0.staff(&mut held);
@@ -372,14 +398,16 @@ impl Crew for Pool {
         held.schedule.unfinished()
     }
 
-    fn each_at_rest(&mut self, visit: &mut dyn FnMut(StateId, &mut Instance)) {
+    fn each_at_rest(&self, visit: &mut dyn FnMut(StateId, &mut Instance)) {
         for (id, resting) in self.0.held().schedule.at_rest_mut() {
-            visit(id, &mut resting.instance);
-            resting.dues = resting.instance.dues();
+            if let Some(instance) = resting.seat.instance_mut() {
+                visit(id, instance);
+                resting.dues = instance.dues();
+            }
         }
     }
 
-    fn resume(&mut self) {
+    fn resume(&self) {
         let mut held = self.0.held();
         held.schedule.set_paused(false);
         held.pausing = false;
@@ -396,5 +424,62 @@ impl Drop for Pool {
         self.0.work.notify_all();
         drop(held);
         drop(schedule);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+    use std::sync::mpsc;
+
+    use zeno_lua::host::SystemClock;
+
+    use super::*;
+
+    const WITHIN: Duration = Duration::from_secs(20);
+
+    fn pool() -> Pool {
+        Pool::new(2, None, Arc::new(SystemClock::new()), || {}, || true)
+    }
+
+    /// A state that tells `told` once it is asked for, and then waits aside until `on` is met.
+    fn waiting(told: mpsc::Sender<&'static str>, name: &'static str, on: Arc<Barrier>) -> Seat {
+        Seat::ToMake(Box::new(move || {
+            told.send(name).unwrap();
+            aside(|| on.wait());
+            None
+        }))
+    }
+
+    #[test]
+    fn states_that_wait_while_they_are_made_hold_up_neither_whoever_adds_them_nor_another() {
+        let pool = pool();
+        let (told, heard) = mpsc::channel();
+        let on = Arc::new(Barrier::new(4));
+        for (number, name) in (1..).zip(["one", "two", "three"]) {
+            pool.add(StateId::for_test(number), waiting(told.clone(), name, Arc::clone(&on)));
+        }
+        assert!(heard.try_recv().is_err(), "made with no work for it");
+        for number in 1..=3 {
+            pool.post(StateId::for_test(number), Lane::Event, Work::due());
+        }
+
+        // More than there are places, and none has gone on.
+        let mut asked: Vec<_> = (0..3).map(|_| heard.recv_timeout(WITHIN).unwrap()).collect();
+        asked.sort_unstable();
+        assert_eq!(asked, ["one", "three", "two"]);
+        on.wait();
+        assert!(pool.pause(WITHIN).is_empty(), "a state that could not be made is let go of");
+    }
+
+    #[test]
+    fn a_state_whose_making_panics_is_let_go_of() {
+        let pool = pool();
+        let id = StateId::for_test(1);
+        pool.add(id, Seat::ToMake(Box::new(|| std::panic::resume_unwind(Box::new("made badly")))));
+        pool.post(id, Lane::Event, Work::due());
+        pool.post(id, Lane::Event, Work::due());
+        assert!(pool.pause(WITHIN).is_empty());
+        assert!(pool.0.held().schedule.at_rest().next().is_none());
     }
 }

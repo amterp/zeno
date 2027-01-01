@@ -1,4 +1,4 @@
-//! One pane's input path: keymap first, then out to the daemon.
+//! One pane's input path: keymap first, then the pane's type, then out to the daemon.
 //!
 //! The whole of "what happens when you type" in one place, so the shell above only has to
 //! decide *that* a key was pressed and this decides what it means. It lives in the core
@@ -6,9 +6,14 @@
 //! about macOS - what it needs from the outside, a way to reach the pane's daemon, arrives as
 //! a trait.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
-use super::{InputEvent, InputSink, KeyEvent, Keymap, NotSent, PaneInputSettings, Resolution};
+use super::held_keys::Follows;
+use super::{
+    HeldKeys, InputEvent, InputSink, KeyAction, KeyEvent, Keymap, NotSent, PaneInputSettings,
+    Resolution, TypeKeys,
+};
 use crate::diagnostics::log::{self, LogLevel};
 use crate::fields;
 use crate::mirror::backend::PaneId;
@@ -18,12 +23,19 @@ pub struct PaneInput {
     pane: PaneId,
     sink: Arc<dyn InputSink>,
     typing: RwLock<Typing>,
+    /// What the pane's type takes before its program.
+    type_keys: Arc<TypeKeys>,
+    /// Tells this input path apart from every other in [`HeldKeys`].
+    id: u64,
+    held: Arc<HeldKeys>,
 }
 
 struct Typing {
     keymap: Keymap,
     settings: PaneInputSettings,
 }
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 impl std::fmt::Debug for PaneInput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -35,18 +47,38 @@ impl std::fmt::Debug for PaneInput {
 }
 
 impl PaneInput {
-    pub fn new(pane: PaneId, sink: Arc<dyn InputSink>, settings: &PaneInputSettings) -> PaneInput {
+    /// `held` is shared by every pane whose keys the same keyboard presses.
+    pub fn new(
+        pane: PaneId,
+        sink: Arc<dyn InputSink>,
+        settings: &PaneInputSettings,
+        held: Arc<HeldKeys>,
+    ) -> PaneInput {
         PaneInput {
             pane,
             sink,
             typing: RwLock::new(Typing { keymap: settings.keymap(), settings: settings.clone() }),
+            type_keys: Arc::default(),
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            held,
         }
     }
 
     /// Takes a reloaded config's settings for keystrokes from now on.
     pub fn resettle(&self, settings: &PaneInputSettings) {
         let mut typing = self.typing.write().expect("a panicking sender poisoned the settings");
-        *typing = Typing { keymap: settings.keymap(), settings: settings.clone() };
+        typing.keymap = settings.keymap();
+        typing.settings = settings.clone();
+    }
+
+    /// Takes the chords the pane's type declares, for keys pressed from now on.
+    pub fn set_type_keys(&self, chords: &[String]) {
+        self.type_keys.declare(&self.pane, chords);
+    }
+
+    /// The type's chords themselves, for whoever hears first that they changed.
+    pub fn type_keys(&self) -> &Arc<TypeKeys> {
+        &self.type_keys
     }
 
     pub fn is_unbound(&self, key: &KeyEvent) -> bool {
@@ -54,9 +86,38 @@ impl PaneInput {
         typing.keymap.is_unbound(key)
     }
 
-    /// Sends one keystroke, unless the keymap takes it, and says whether the pane got it: as
-    /// itself, or as the text a binding writes.
+    /// Gives `key` to the pane's type if it is the type's, and says whether it was: declared by the
+    /// type and left alone by the keymap, or pressed for a type and still down.
+    ///
+    /// Asked before the input method sees the key, which would otherwise start an accent for a
+    /// chord such as `opt+e`, and again by [`PaneInput::send`] for every key.
+    pub fn send_to_type(&self, key: &KeyEvent) -> bool {
+        let chord = match self.held.follow(self.id, key) {
+            Some(Follows::Nothing) => return true,
+            Some(Follows::Repeats(chord)) => chord,
+            // Only a press starts it, so that a key the program was sent stays the program's
+            // through a reload that declares it.
+            None if key.action != KeyAction::Press => return false,
+            None => {
+                let Some(chord) = self.type_keys.find(key) else { return false };
+                if !self.is_unbound(key) {
+                    return false;
+                }
+                self.held.press(self.id, key, chord.clone());
+                chord
+            }
+        };
+        log::debug("input.type_key", fields! { "pane" => self.pane.to_string() });
+        self.send_event(InputEvent::TypeKey { chord });
+        true
+    }
+
+    /// Sends one keystroke, unless the keymap or the pane's type takes it, and says whether the
+    /// pane's program got it: as itself, or as the text a binding writes.
     pub fn send(&self, key: &KeyEvent) -> bool {
+        if self.send_to_type(key) {
+            return false;
+        }
         let (resolution, as_alt, option_as_alt) = {
             let typing = self.typing.read().expect("a panicking sender poisoned the settings");
             (typing.keymap.resolve(key), typing.settings.as_alt(key), typing.settings.option_as_alt)

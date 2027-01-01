@@ -112,11 +112,17 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             | Pane::Type(_)
             | Pane::Rename(_)
             | Pane::Color(_)
+            | Pane::RestartType(_)
             | Pane::SetQuiet(_)
             | Pane::SetSeen(_)
             | Pane::SetHidden(_)
             | Pane::Adopt(_)
-            | Pane::Reopenable(_) => None,
+            | Pane::Call(_)
+            | Pane::Reopenable(_)
+            // Read over the link that messages take.
+            | Pane::Describe(_)
+            | Pane::Get(_)
+            | Pane::NextEvent(_) => None,
         },
         _ => None,
     }

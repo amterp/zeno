@@ -103,6 +103,9 @@ struct Known {
     panes: BTreeMap<String, api::Pane>,
     /// Reopenable panes, newest last.
     closed: VecDeque<api::ReopenablePane>,
+    /// Panes that its snapshot lacked while its daemon was bringing back those it had. One is closed
+    /// if it is still missing once that is over.
+    not_restored: BTreeSet<String>,
     /// Whether the far daemon reports pane lifecycle (`reopenable_panes` / `pane_forgotten`, API
     /// 0.11+). When false, plugins cannot learn when a closed pane is forgotten later.
     reports_lifecycle: bool,
@@ -194,6 +197,11 @@ impl Known {
         let changed = self.state != state;
         self.state = state;
         self.unreachable_since_ms = since;
+        if state == api::SourceState::Current {
+            for pane in std::mem::take(&mut self.not_restored) {
+                hub.type_waits.closed(&pane);
+            }
+        }
         if changed {
             say_machine_changed(
                 hub,
@@ -213,6 +221,9 @@ impl Known {
         }
         let source = now.source.clone().unwrap_or_else(|| self.source());
         let before = self.panes.insert(now.pane.clone(), now.clone());
+        if self.not_restored.remove(&now.pane) {
+            hub.type_waits.look_again(&now.pane);
+        }
         if before
             .as_ref()
             .is_none_or(|before| before.harness != now.harness || before.directory != now.directory)
@@ -395,6 +406,15 @@ impl Known {
     }
 }
 
+impl Known {
+    /// Has whoever waits on one of the machine's panes look again.
+    fn wake_waits(&self, hub: &Api) {
+        for pane in self.panes.keys().chain(&self.not_restored) {
+            hub.type_waits.look_again(pane);
+        }
+    }
+}
+
 impl Linked {
     fn view(&self) -> Counting<'_, View> {
         self.view.lock("daemon.api.linked")
@@ -426,8 +446,9 @@ impl Linked {
                 .links
                 .values()
                 .any(|link| link.source.as_ref().is_some_and(|other| other.daemon == source.daemon))
-            && view.machines.remove(&source.daemon).is_some()
+            && let Some(held) = view.machines.remove(&source.daemon)
         {
+            held.wake_waits(hub);
             if let Some(feed) = hub.plugin_feed() {
                 feed.settings_changed();
             }
@@ -480,6 +501,7 @@ impl Linked {
             unreachable_since_ms: None,
             panes: BTreeMap::new(),
             closed: VecDeque::new(),
+            not_restored: BTreeSet::new(),
             reports_lifecycle: false,
             feed: None,
         });
@@ -581,6 +603,11 @@ impl Linked {
             });
             close.reopenable = can_reopen;
             held.drop_pane(hub, close, None);
+            if state == api::SourceState::Restoring {
+                held.not_restored.insert(pane.clone());
+            } else {
+                hub.type_waits.closed(pane);
+            }
         }
         for pane in panes.into_values() {
             held.take(hub, pane, None);
@@ -613,6 +640,9 @@ impl Linked {
         }
         if let Some(taken) = held.feed.as_mut() {
             taken.caught_up = true;
+            for pane in held.panes.keys() {
+                hub.type_waits.look_again(pane);
+            }
         }
     }
 
@@ -643,6 +673,7 @@ impl Linked {
                 }
             }
             Some(api::event::Event::PaneClosed(closed)) => {
+                hub.type_waits.closed(&closed.pane);
                 held.drop_pane(hub, closed, cause);
             }
             Some(api::event::Event::PaneForgotten(forgotten)) => {
@@ -674,6 +705,14 @@ impl Linked {
                 let now = held.plugin_holdings.get(&group).map_or(&[][..], Vec::as_slice);
                 held.tell_plugin_holdings(hub, &group, &old, now);
             }
+            Some(api::event::Event::PaneTypeEvent(event))
+                if held.panes.contains_key(&event.pane) =>
+            {
+                super::type_events::tell(hub, &event, false);
+                hub.publish_from(&held.source(), Feed::Linked, cause, || {
+                    api::event::Event::PaneTypeEvent(event)
+                });
+            }
             // Published only by the daemon the verb was asked of, so each subscriber on either
             // machine hears it once: from its own daemon, or passed on here.
             Some(api::event::Event::IntentEnded(ended)) => {
@@ -692,6 +731,7 @@ impl Linked {
         let mut view = self.view();
         if let Some(held) = view.machines.values_mut().find(|held| held.peer.name == machine) {
             held.set_state(hub, api::SourceState::TooOld, now_ms);
+            held.wake_waits(hub);
         } else if view.unidentified_too_old.insert(machine.to_owned()) {
             say_machine_changed(hub, None, api::SourceState::TooOld, now_ms);
         }
@@ -1094,6 +1134,7 @@ mod tests {
     use prost::Message;
 
     use super::*;
+    use crate::clock;
     use crate::control::Outbox;
 
     #[derive(Debug)]
@@ -1239,6 +1280,72 @@ mod tests {
             api::event::Event::GroupDeleted(deleted) => ("deleted", deleted.group.clone(), 0),
             other => panic!("expected an event about a group, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn whoever_waits_on_a_pane_looks_again_once_its_machine_is_removed_or_too_old() {
+        use crate::api::type_events::Woken;
+
+        let (hub, linked) = (hub(), Linked::default());
+        linked.set_link(
+            &hub,
+            api::MachineLink {
+                name: "devenv".into(),
+                state: api::MachineLinkState::Connected.into(),
+                source: Some(far_source(1)),
+                ..Default::default()
+            },
+        );
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 1_000, None).unwrap();
+        let panes = vec![pane("there", api::PaneState::Idle)];
+        caught_up(&linked, &hub, &feeding, panes, None, api::SourceState::Current, 1_000);
+        let wait = hub.type_waits.on("there");
+        linked.too_old(&hub, "devenv", 2_000);
+        assert_eq!(wait.woken(clock::machine_now()), Some(Woken::LookAgain));
+        linked.remove_link(&hub, "devenv");
+        assert_eq!(wait.woken(clock::machine_now()), Some(Woken::LookAgain));
+        assert!(linked.holding("there").is_none());
+    }
+
+    #[test]
+    fn a_pane_its_daemon_is_still_restoring_is_closed_only_if_it_does_not_come_back() {
+        use api::SourceState::{Current, Restoring};
+        use api::event::Event;
+
+        use crate::api::type_events::Woken;
+
+        let (hub, linked) = (hub(), Linked::default());
+        let claim = |instance| {
+            linked.claim(&hub, far(instance), Arc::new(Nowhere), peer(), 1_000, None).unwrap()
+        };
+        let feeding = claim(1);
+        let idle = |id: &str| pane(id, api::PaneState::Idle);
+        caught_up(&linked, &hub, &feeding, vec![idle("back"), idle("lost")], None, Current, 1_000);
+        let [back, lost] = ["back", "lost"].map(|pane| hub.type_waits.on(pane));
+        let heard = |wait: &crate::api::type_events::Wait<'_>| wait.woken(clock::machine_now());
+        linked.lost(&hub, &feeding, 2_000);
+
+        let feeding = claim(2);
+        caught_up(&linked, &hub, &feeding, Vec::new(), None, Restoring, 3_000);
+        assert_eq!((heard(&back), heard(&lost)), (None, None));
+
+        let source = Some(far_source(2));
+        let says = |event| {
+            let event =
+                api::Event { source: source.clone(), event: Some(event), ..Default::default() };
+            linked.heard(&hub, &feeding, event, None, 4_000);
+        };
+        let pane = Some(Box::new(api::Pane { source: source.clone(), ..idle("back") }));
+        says(Event::PaneAppeared(api::PaneAppeared { pane }));
+        assert_eq!((heard(&back), heard(&lost)), (Some(Woken::LookAgain), None));
+
+        let status = api::SourceStatus {
+            source: source.clone(),
+            state: Current.into(),
+            unreachable_since_ms: None,
+        };
+        says(Event::SourceChanged(api::SourceChanged { status: Some(status) }));
+        assert_eq!((heard(&back), heard(&lost)), (None, Some(Woken::Closed)));
     }
 
     #[test]

@@ -1,0 +1,235 @@
+//! What a daemon and the code of a pane's type tell each other (`docs/pane-types.md`, section 14).
+//!
+//! The daemon tells the code what happened and never waits for it. The code answers when it likes,
+//! from its own thread, with what the pane should now hold.
+
+use std::fmt::{self, Debug};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use zeno_core::diagnostics::poison;
+use zeno_rows::{Frame, RowsInput, Size};
+
+use crate::host::{Json, JsonMap};
+
+/// The code running for one pane.
+pub trait Behavior: Debug + Send + Sync {
+    /// Queues what happened for the code to act on. Never waits, for the code or for anything
+    /// else: it is called with the session's lock held. Calls arrive in the order things happened.
+    fn tell(&self, told: Told);
+}
+
+/// How the code reaches its pane. Each says false when the pane has closed, or its code was started
+/// again or stopped since, and nothing was applied.
+pub trait Sink: Send + Sync {
+    /// Applies `update` whole.
+    fn update(&self, update: Update) -> bool;
+
+    /// Says in the pane that the code went wrong, until the code next gives rows, or in a pane that
+    /// holds none until it is started again. The rows and the fields stay as they were.
+    fn failed(&self, why: String) -> bool;
+}
+
+/// What the code of a type is told.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Told {
+    /// First, at every start: the arguments the pane was made with and the fields as last saved,
+    /// which are empty in a new pane.
+    Open { args: JsonMap, fields: JsonMap, focus: Option<String>, size: Option<Size> },
+    /// The pane's grid has a new size, and its last rows are already laid out in it.
+    Resized(Size),
+    /// A key the type declares was pressed in the pane, or repeated. Spelled as declared, by a
+    /// declaration that a reload may have replaced since.
+    Key { chord: String },
+    /// What a person or a program did in a pane that holds rows, for its [`zeno_rows::Board`].
+    Input(Queued),
+    /// The pane has the keyboard, so its lists read again what may have changed.
+    Focused,
+    /// A list's source has other items to show.
+    SourceChanged,
+    /// A method of the type is to run, and its arguments have been checked. The code answers in
+    /// an [`Answer`] with this id.
+    Call { id: u64, call: Call },
+    /// Somebody asked for this call to be canceled. A caller that only stops waiting for its
+    /// answer does not ask. The call still needs an answer.
+    CancelCall { id: u64 },
+    /// Nothing the code sends from here on is used. The pane is closing, or this daemon is handing
+    /// it over.
+    Closing,
+}
+
+/// One input in the queue of a pane that holds rows. It has left the queue once the last copy is
+/// dropped, which is when the code has done what it asks.
+#[derive(Debug, Clone)]
+pub struct Queued {
+    input: RowsInput,
+    sent: Arc<Sent>,
+}
+
+/// What became of the inputs that were sent together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// The code came to them all.
+    Done,
+    /// Nothing took their text, so the ones after it were not done either.
+    NoText,
+    /// The code was stopped before it came to the first.
+    Unread,
+}
+
+struct Sent {
+    ended: Mutex<Ended>,
+    over: Box<dyn Fn(Ended) + Send + Sync>,
+}
+
+impl Queued {
+    /// The inputs of one person's key or one program's request, in order. `over` hears once what
+    /// became of them, when the last has left the queue. It runs on the code's thread or wherever
+    /// that one is dropped, so it holds up nothing and takes no lock.
+    pub fn together(
+        inputs: Vec<RowsInput>,
+        over: impl Fn(Ended) + Send + Sync + 'static,
+    ) -> Vec<Queued> {
+        let sent = Arc::new(Sent { ended: Mutex::new(Ended::Unread), over: Box::new(over) });
+        let queued = |input| Queued { input, sent: Arc::clone(&sent) };
+        inputs.into_iter().map(queued).collect()
+    }
+
+    /// What to do now. None when nothing took the text it was sent with, since a Return after a
+    /// word that went nowhere would act on something else.
+    pub fn input(&self) -> Option<&RowsInput> {
+        let mut ended = self.sent.ended();
+        if *ended == Ended::Unread {
+            *ended = Ended::Done;
+        }
+        (*ended == Ended::Done).then_some(&self.input)
+    }
+
+    /// Nothing in the pane took the input, and it changed nothing.
+    pub fn ignored(&self) {
+        if matches!(self.input, RowsInput::Text(_) | RowsInput::Paste(_)) {
+            *self.sent.ended() = Ended::NoText;
+        }
+    }
+}
+
+impl From<RowsInput> for Queued {
+    fn from(input: RowsInput) -> Queued {
+        let sent = Sent { ended: Mutex::new(Ended::Unread), over: Box::new(|_| ()) };
+        Queued { input, sent: Arc::new(sent) }
+    }
+}
+
+impl PartialEq for Queued {
+    fn eq(&self, other: &Queued) -> bool {
+        self.input == other.input
+    }
+}
+
+impl Sent {
+    fn ended(&self) -> MutexGuard<'_, Ended> {
+        poison::lock(&self.ended, "lua.pane.queued")
+    }
+}
+
+impl Drop for Sent {
+    fn drop(&mut self) {
+        let ended = *self.ended();
+        (self.over)(ended);
+    }
+}
+
+impl Debug for Sent {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Sent").field("ended", &*self.ended()).finish_non_exhaustive()
+    }
+}
+
+/// One call of a method of a pane's type.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call {
+    pub method: String,
+    pub args: JsonMap,
+    /// The pane it was called from.
+    pub caller: Option<String>,
+    /// The panes whose methods led to this call, the first one first. When this method calls
+    /// another pane it passes them on with its own pane added, so that panes that would call each
+    /// other for ever are stopped.
+    pub through: Vec<String>,
+}
+
+/// What the code answers a call with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    /// The id [`Told::Call`] gave it.
+    pub id: u64,
+    pub end: CallEnd,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CallEnd {
+    /// The method returned this.
+    Done(Json),
+    /// The method says that nothing happened, and why.
+    Refused(String),
+    /// Part of what the method does may have happened, and why nobody knows.
+    Unknown(String),
+}
+
+/// Something that happened in the pane, for whoever waits for it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Emitted {
+    pub name: String,
+    pub value: JsonMap,
+}
+
+/// What the code changes in its pane, all of it at once. What is left out stays as it was.
+#[derive(Debug, Clone, Default)]
+pub struct Update {
+    /// Every field, replacing the ones there were.
+    pub fields: Option<JsonMap>,
+    /// The piece that has the keys.
+    pub focus: Option<String>,
+    /// Everything the pane shows. Ignored in a pane that holds no rows.
+    pub frame: Option<Frame>,
+    pub title: Option<String>,
+    /// What happened, in order. Whoever hears of one reads the fields as this update leaves them.
+    pub events: Vec<Emitted>,
+    /// The calls that ended. A caller likewise reads the fields as this update leaves them.
+    pub answers: Vec<Answer>,
+    /// What the type tells the person, until the next key.
+    pub notice: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+
+    use super::*;
+
+    #[test]
+    fn what_was_sent_with_a_text_that_nothing_took_is_not_done_either() {
+        let (over, heard) = channel();
+        let send = || {
+            let over = over.clone();
+            let inputs = [RowsInput::Paste("word".into()), RowsInput::Text("\r".into())];
+            let mut sent = Queued::together(inputs.into(), move |ended| over.send(ended).unwrap());
+            (sent.remove(0), sent.remove(0))
+        };
+        let (text, after) = send();
+        assert!(text.input().is_some());
+        text.ignored();
+        drop(text);
+        assert_eq!(after.input(), None);
+        assert_eq!(heard.try_recv().ok(), None, "one is still in the queue");
+        drop(after);
+        assert_eq!(heard.try_recv(), Ok(Ended::NoText));
+
+        let (text, after) = send();
+        assert!(text.input().is_some() && after.input().is_some());
+        drop((text, after));
+        assert_eq!(heard.try_recv(), Ok(Ended::Done));
+
+        drop(send());
+        assert_eq!(heard.try_recv(), Ok(Ended::Unread));
+    }
+}

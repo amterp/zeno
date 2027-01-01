@@ -43,6 +43,8 @@ pub(crate) struct Api {
     /// The machines linked to this daemon, under a lock of its own that is taken before this
     /// one's, and after the messages lock when both are held.
     pub(crate) linked: super::linked::Linked,
+    /// Who waits for something to happen in a pane, on this daemon or a linked one.
+    pub(crate) type_waits: super::type_events::Waits,
 }
 
 #[derive(Debug, Default)]
@@ -167,6 +169,7 @@ impl Api {
             connections: Mutex::default(),
             publications: Mutex::default(),
             linked: super::linked::Linked::default(),
+            type_waits: super::type_events::Waits::default(),
         })
     }
 
@@ -595,7 +598,7 @@ pub(super) fn frame(message: api::daemon_message::Message) -> Arc<[u8]> {
 
 /// An epoch no other subscription on any daemon has had: drawn, and never 0, which an answer
 /// on a connection that has not subscribed carries.
-fn draw_epoch() -> u64 {
+pub(crate) fn draw_epoch() -> u64 {
     let mut bytes = [0u8; 8];
     loop {
         if OsRandom.fill_bytes(&mut bytes).is_err() {

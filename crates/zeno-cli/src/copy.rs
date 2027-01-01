@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use zeno_core::names::{Mint, Minter};
 use zeno_daemon_proto as proto;
 
+use crate::files::remote_path;
 use crate::{Trouble, forward};
 
 pub(crate) fn run(
@@ -57,12 +58,6 @@ pub(crate) fn run(
     }
 }
 
-fn remote_path(operand: &str) -> Option<(&str, &str)> {
-    let (machine, path) = operand.split_once(':')?;
-    (!machine.is_empty() && !machine.contains('/') && path.starts_with('/'))
-        .then_some((machine, path))
-}
-
 fn checked(path: &Path) -> Result<&str, Trouble> {
     path.to_str()
         .filter(|path| !path.chars().any(char::is_control))
@@ -77,16 +72,8 @@ fn checked(path: &Path) -> Result<&str, Trouble> {
 
 #[cfg(test)]
 mod tests {
-    use super::{checked, remote_path};
+    use super::checked;
     use std::path::Path;
-
-    #[test]
-    fn one_remote_operand_names_a_configured_machine_and_an_absolute_path() {
-        assert_eq!(remote_path("devenv:/tmp/team:report"), Some(("devenv", "/tmp/team:report")));
-        assert_eq!(remote_path("./devenv:/tmp/team:report"), None);
-        assert_eq!(remote_path("/tmp/local:report"), None);
-        assert_eq!(remote_path("devenv:relative"), None);
-    }
 
     #[test]
     fn a_path_with_a_line_break_is_refused() {

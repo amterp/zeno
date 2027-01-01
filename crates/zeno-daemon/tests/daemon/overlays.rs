@@ -331,7 +331,10 @@ fn pinned_previews_are_filtered_in_live_updates_and_snapshots() {
         proto::Outcome::Done
     );
     let changed = |control: &mut Control| loop {
+        // The built-in plugins announce theirs as each one loads, which may be after the push.
         if let Some(proto::event::Event::PluginActionsChanged(actions)) = control.next_event().event
+            && let Some(rules) = &actions.link_rules
+            && rules.rules.iter().any(|rule| rule.id == "legacy")
         {
             break actions;
         }

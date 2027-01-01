@@ -2,13 +2,14 @@
 //! memory and a recording host, with a method for each fixture `zeno.test` offers. Every
 //! fixture changes the host's world and delivers what a daemon would send for that change.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use zeno_core::composition::DaemonId;
+use zeno_core::file_ref::FileRef;
 use zeno_core::intent::PluginLinkClick;
 use zeno_core::mirror::backend::PaneId;
 use zeno_core::pane_filter::PaneFilter;
@@ -17,6 +18,7 @@ use zeno_verbs::{Detail, Ending, GuardWord, Reason, Step};
 
 use super::group_log::GivenLog;
 use super::host::RecordingHost;
+use super::typed::TypedPane;
 use super::{FixtureGroup as Group, FixturePane as Pane, SpawnFixtureEvent};
 use crate::command::ActionSpec;
 use crate::host::{
@@ -189,8 +191,8 @@ fn ending_detail(
 #[derive(Debug)]
 pub struct Harness {
     source: PluginSource,
-    runtime: Runtime,
-    clock: Arc<FakeClock>,
+    pub(super) runtime: Runtime,
+    pub(super) clock: Arc<FakeClock>,
     store: MemoryStore,
     host: RecordingHost,
     settings: Settings,
@@ -208,6 +210,10 @@ pub struct Harness {
     numbers: Numbers,
     /// How handlers that waited on an intent went on, oldest first.
     resumed: VecDeque<Ran>,
+    /// The panes opened from the plugin's own types, by their ids.
+    pub(super) typed: BTreeMap<String, TypedPane>,
+    /// The number of the last call made to one of them.
+    pub(super) last_call: u64,
 }
 
 /// Numbers a test pane's episodes as a daemon does: an episode that begins takes a number no
@@ -334,6 +340,8 @@ impl Harness {
             before_down: HashMap::new(),
             numbers: Numbers::default(),
             resumed: VecDeque::new(),
+            typed: BTreeMap::new(),
+            last_call: 0,
         };
         harness.start("fresh")?;
         Ok(harness)
@@ -378,6 +386,7 @@ impl Harness {
 
     /// Replaces the runtime with a new one over `store`, as a daemon that starts does.
     fn replace_runtime(&mut self, store: MemoryStore, how: &str) -> Result<(), String> {
+        self.end_types();
         self.runtime.stop_io();
         self.logged.append(&mut zeno_core::diagnostics::poison::lock(&self.captured, "plugin.log"));
         self.daemon_instance += 1;
@@ -421,7 +430,8 @@ impl Harness {
 
     /// Delivers every `intent.ended` that is ready, a try whose deadline has passed among them.
     /// An ending is never dropped.
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
+        self.start_types_again();
         loop {
             let next = {
                 let mut recorded = self.host.recorded();
@@ -471,8 +481,14 @@ impl Harness {
         self.host.fixture_pid(pid, start_time_ns, exit_after);
     }
 
-    pub(super) fn fixture_file(&self, path: &str, content: Option<&[u8]>) -> Result<(), String> {
-        self.host.fixture_file(path, content).map_err(|failure| failure.reason.to_owned())
+    pub(super) fn fixture_file(
+        &self,
+        file: &FileRef,
+        content: Option<&[u8]>,
+    ) -> Result<(), String> {
+        self.host
+            .fixture_file(&self.host.fixture_path(file), content)
+            .map_err(|failure| failure.reason.to_owned())
     }
 
     /// How the handler that has waited longest went on, once it has.
@@ -480,7 +496,7 @@ impl Harness {
         self.resumed.pop_front()
     }
 
-    fn pane_id(&self, reference: &str) -> Result<String, String> {
+    pub(super) fn pane_id(&self, reference: &str) -> Result<String, String> {
         let recorded = self.host.recorded();
         match recorded.world.pane(reference) {
             Some(pane) => Ok(pane.id.clone()),
@@ -678,6 +694,23 @@ impl Harness {
         Ok(())
     }
 
+    /// What `zeno.pane.call_latest` was asked for, oldest first.
+    pub fn latest_calls(&self) -> Json {
+        serde_json::to_value(&self.host.recorded().latest_calls).unwrap_or_default()
+    }
+
+    /// Sets what `zeno.pane.describe` and `zeno.pane.get` find in a pane.
+    pub fn pane_type(&mut self, reference: &str, given: &JsonMap) -> Result<(), String> {
+        let found = overlay("t.pane_type", given)?;
+        let mut recorded = self.host.recorded();
+        let named = |pane: &&Pane| pane.id == reference || pane.callsign == reference;
+        let Some(pane) = recorded.world.panes.iter().find(named).map(|pane| pane.id.clone()) else {
+            return Err(format!("t.pane_type: there is no open pane `{reference}`"));
+        };
+        recorded.pane_types.insert(pane, found);
+        Ok(())
+    }
+
     pub fn close(&mut self, reference: &str) -> Result<(), String> {
         let at_ms = self.now_ms();
         let pane = {
@@ -692,6 +725,7 @@ impl Harness {
             };
             recorded.world.close(at, at_ms)?
         };
+        self.close_type(&pane.id);
         let closed = pane.project()?;
         let event = if closed.owned {
             crate::pane_events::closed(
@@ -1404,7 +1438,7 @@ impl Harness {
         let font_sizes_update = match given.get("font_sizes") {
             None => None,
             Some(Json::Object(sizes)) => {
-                let mut offsets = std::collections::BTreeMap::new();
+                let mut offsets = BTreeMap::new();
                 for (reference, offset) in sizes {
                     let pane = self.pane_id(reference).map_err(|e| format!("t.workspace: {e}"))?;
                     let offset = offset.as_i64().and_then(|offset| i32::try_from(offset).ok());

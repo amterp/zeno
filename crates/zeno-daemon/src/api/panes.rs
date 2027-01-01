@@ -65,7 +65,7 @@ pub(crate) fn pane(record: &proto::Pane, hidden: bool, source: &api::Source) -> 
         last_state: api::PaneState::Unspecified.into(),
         r#type: made_with.name,
         type_source: made_with.source,
-        content: content(record).into(),
+        content: record.content().map(content).unwrap_or_default().into(),
         body: body(record),
         tags: record
             .tags
@@ -151,13 +151,12 @@ fn episode(episode: &proto::PaneEpisode) -> api::PaneEpisode {
     api::PaneEpisode { number: episode.number, since_ms: episode.since_ms }
 }
 
-fn content(record: &proto::Pane) -> api::PaneContent {
-    match record.content() {
-        None => api::PaneContent::Unspecified,
-        Some(Content::Shell) => api::PaneContent::Shell,
-        Some(Content::Rows) => api::PaneContent::Rows,
-        Some(Content::Web) => api::PaneContent::Web,
-        Some(Content::Conversation) => api::PaneContent::Conversation,
+pub(crate) fn content(content: Content) -> api::PaneContent {
+    match content {
+        Content::Shell => api::PaneContent::Shell,
+        Content::Rows => api::PaneContent::Rows,
+        Content::Web => api::PaneContent::Web,
+        Content::Conversation => api::PaneContent::Conversation,
     }
 }
 

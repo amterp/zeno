@@ -170,6 +170,8 @@ pub(crate) enum Reported {
     AgentEnded(Option<crate::command_status::Exit>),
     ProgramStatus(Vec<proto::ProgramStatus>),
     Title(String),
+    /// What the pane's type says in the header of a pane that has no row for it.
+    TypeNotice(Option<proto::TypeNotice>),
     Cwd(PathBuf),
     Shown(Shown),
     /// A paste with a newline, to a program that did not ask for bracketed paste.
@@ -197,6 +199,8 @@ pub(crate) enum Reported {
     ShiftCapture(Option<bool>),
     /// The pane's program has stopped reading its input, or is no longer called stopped.
     UnreadInput(Option<proto::UnreadInput>),
+    /// The pane's type has news, which its view holds.
+    TypeNews,
     /// Detection has read a compaction the agent took, and sent what state came of it first.
     CompactionHeard,
     /// Answered once every report queued before it has been applied ([`Reports::settle`]).

@@ -251,6 +251,13 @@ enum Language {
     Fish,
 }
 
+/// Has the shell of `environment`, which was made to run a command, run `command`.
+pub(crate) fn set_command(environment: &mut [(OsString, OsString)], command: &str) {
+    if let Some((_, value)) = environment.iter_mut().find(|(name, _)| name == PANE_COMMAND) {
+        *value = command.into();
+    }
+}
+
 /// `argv` as a command line for the shell at `shell` to run, every word quoted for that shell.
 pub(crate) fn command_line(shell: &str, argv: &[String]) -> String {
     let language = Language::of(shell);

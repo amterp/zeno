@@ -341,6 +341,7 @@ fn measure_everything() -> Vec<Cost> {
         PaneId::new("p1"),
         Arc::new(Discarded) as Arc<dyn InputSink>,
         &PaneInputSettings::default(),
+        Arc::default(),
     );
     let keystrokes = [
         typed(Key::KeyH, Modifiers::NONE, "h"),
@@ -598,6 +599,7 @@ fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
         program_status: zeno_core::mirror::ProgramStatuses::default(),
         decorations: Vec::new(),
         tags: Vec::new(),
+        type_facts: zeno_core::pane_type::TypeFacts::default(),
     }
 }
 
@@ -672,6 +674,7 @@ fn open_channel(index: usize) -> Option<(Link, PaneInput)> {
         PaneId::new(format!("p{index}")),
         Arc::new(Discarded) as Arc<dyn InputSink>,
         &PaneInputSettings::default(),
+        Arc::default(),
     );
     Some((Link { path, closing }, input))
 }
