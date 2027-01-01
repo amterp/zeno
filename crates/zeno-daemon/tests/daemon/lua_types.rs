@@ -22,7 +22,7 @@ use crate::pushed_plugins::{
 };
 use crate::reopen::{close, reopened};
 use crate::support::*;
-use crate::workspace::{put, workstation};
+use crate::workspace::{a_window_with_two_tiles, eval, put, workstation};
 
 /// The user plugin with `types`, each by its file's name in `panes/`.
 pub(crate) fn with_types(types: &[(&str, &str)]) -> Vec<PushedPlugin> {
@@ -128,8 +128,7 @@ fn a_close_that_replaced_code_asked_for_by_the_id_of_its_pane_is_refused() {
 fn a_client_is_told_which_kind_of_refusal_a_new_pane_got() {
     use api::Refusal;
 
-    let daemon = daemon();
-    let mut control = daemon.connect();
+    let (daemon, mut control) = a_window_with_two_tiles();
     let text = "return { content = 'shell', args = { depth = { type = 'int', default = 1 } },
         keys = { ['cmd+j'] = function() end } }";
     let most_one = serde_json::json!({ "pane_limits": { "max_panes": 1 } });
@@ -146,15 +145,52 @@ fn a_client_is_told_which_kind_of_refusal_a_new_pane_got() {
         ("broken", "user.broken", "", Refusal::Unspecified, "panes/broken.lua:1:"),
         ("full", "user.one", "", Refusal::Limit, "`max_typed_panes`"),
     ] {
-        let answer = client.ask(new_pane(api::NewPane {
-            operation: operation.into(),
+        let asked = |operation: String| api::NewPane {
+            operation,
             r#type: Some(r#type.into()),
             args_json: args_json.into(),
             ..Default::default()
-        }));
-        assert_eq!(answer.outcome(), api::Outcome::Refused, "{operation}: {:?}", answer.answer);
-        assert_eq!(answer.refusal(), refusal, "{operation}: {:?}", answer.answer);
-        assert!(answer.answer.reason.contains(saying), "{operation}: {:?}", answer.answer);
+        };
+        let beside = Some("pane-of-one".to_string());
+        let split = Some("right".to_string());
+        for asked in [
+            asked(operation.to_string()),
+            api::NewPane { beside, split, ..asked(format!("{operation}-split")) },
+        ] {
+            let operation = asked.operation.clone();
+            let answer = client.ask(new_pane(asked));
+            assert_eq!(answer.outcome(), api::Outcome::Refused, "{operation}: {:?}", answer.answer);
+            assert_eq!(answer.refusal(), refusal, "{operation}: {:?}", answer.answer);
+            assert!(answer.answer.reason.contains(saying), "{operation}: {:?}", answer.answer);
+        }
+    }
+}
+
+#[test]
+fn lua_is_told_why_a_new_pane_of_a_type_was_refused() {
+    let (_daemon, mut control) = a_window_with_two_tiles();
+    let text = "return { content = 'shell', keys = { ['cmd+j'] = function() end } }";
+    let most_one = serde_json::json!({ "pane_limits": { "max_panes": 1 } });
+    pushed(&mut control, with_types(&[("one", text), ("broken", "return {")]), &most_one);
+    make_of_type(&mut control, "first", "user.one");
+    for (asked, reason) in [
+        ("type = 'user.one', args = { height = 1 }", "invalid"),
+        ("type = 'user.none'", "no_type"),
+        ("type = 'user.broken'", "cannot"),
+        ("type = 'user.one'", "limit"),
+    ] {
+        for placed in ["", "split = 'right', beside = 'pane-of-one',"] {
+            let ended = eval(
+                &mut control,
+                &format!(
+                    "local r = zeno.pane.new({{ {asked}, {placed} await = true,
+                                                operation = [[{asked} {placed}]] }})
+                     return {{ outcome = r.outcome, reason = r.reason }}"
+                ),
+            );
+            let refused = serde_json::json!({ "outcome": "refused", "reason": reason });
+            assert_eq!(ended, refused, "{asked} {placed}");
+        }
     }
 }
 
